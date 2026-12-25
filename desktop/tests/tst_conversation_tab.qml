@@ -52,14 +52,32 @@ Item {
             compare(conv.Window.activeFocusItem, conv.input)
         }
 
+        function notTheWindow(f) {
+            verify(f !== root.Window.contentItem && !String(f).startsWith("QQuickRootItem"), "not the window itself: " + f)
+        }
+        // (The box shown, its editor not: the box's toolbar, TASK-0857's
+        // stop after the editor; the keyboard never stays on the hidden
+        // editor.)
         function test_tab_from_a_message_with_no_editor_never_drops_the_keyboard() {
             const conv = conversation()
             conv.input.visible = false
             focusMessage(conv)
             keyClick(Qt.Key_Tab)
             const f = conv.Window.activeFocusItem
-            verify(f !== root.Window.contentItem && !String(f).startsWith("QQuickRootItem"), "not the window itself: " + f)
-            compare(f, after, "the next stop after the list")
+            notTheWindow(f)
+            verify(f !== conv.input, "not the hidden editor")
+            let inBox = false
+            for (let p = f; p; p = p.parent) if (p === conv.composeForTest()) inBox = true
+            verify(inBox && f.visible, "the box's toolbar: " + f)
+        }
+        function test_tab_from_a_message_with_no_box_goes_past_it() {
+            const conv = conversation()
+            conv.composeForTest().visible = false
+            focusMessage(conv)
+            keyClick(Qt.Key_Tab)
+            const f = conv.Window.activeFocusItem
+            notTheWindow(f)
+            compare(f, after, "the next stop after the conversation")
         }
     }
 }

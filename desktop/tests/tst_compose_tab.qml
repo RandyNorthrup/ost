@@ -6,25 +6,22 @@ import QtTest
 import com.ost.desktop
 import "../qml" as Ost
 
-// What Tab does in the compose box today (TASK-1110), written down before
-// anything changes it; the real ComposeBox in a Conversation, offscreen
-// (tools/ci/qml-tests.sh). Teams' behaviour is still to be measured (the
-// 22:40 UTC walk); until then this is what OST does:
-// - Tab types a tab character, wherever the cursor is (an empty box, in
-//   the middle or at the end of text); Escape doesn't change that.
+// What Tab does in the compose box (TASK-1110), with the real ComposeBox in
+// a Conversation, offscreen (tools/ci/qml-tests.sh). Since TASK-0857 (Teams'
+// walk 4: "Tab to the message box, Shift+Tab from the box back to the
+// list"):
+// - Tab outside a table leaves the message for the box's toolbar and types
+//   nothing, wherever the cursor is (an empty box, in the middle or at the
+//   end of text); Escape doesn't change that.
 // - With the mention picker open, Tab picks (closes it) and types nothing.
-// - Shift+Tab always leaves the box (the previous stop), so the box is no
-//   trap; F6 leaves it too (the window's sections, Main.qml).
-// - Ctrl+Tab and Ctrl+Shift+Tab do nothing here.
-// This is main's box (2026-12-24). TASK-0857 (1bfc95438, its own branch)
-// makes Tab outside a table leave the box (to the Format button), as the
-// Tab walk on a build with it showed: whichever of the two lands second
-// turns the first test's expectation round, once Teams' own Tab in the
-// box is measured.
+// - Shift+Tab goes back to the message list and types nothing, so the box
+//   is no trap; F6 leaves it too (the window's sections, Main.qml).
+// - Ctrl+Tab and Ctrl+Shift+Tab go as Tab and Shift+Tab do (the editor's
+//   Tab doesn't tell Ctrl apart); Teams' own are still to be measured.
 // (A table's Tab goes to the next cell, adding a row after the last, and
-// Shift+Tab back, out of the box from the first; lists and code blocks
-// take Tab as text. The rich editor behind them is the Rust backend's, so
-// those are read from ComposeBox.qml's key handlers, not run here.)
+// Shift+Tab back, out of the box from the first; the rich editor behind
+// them is the Rust backend's, so those are read from ComposeBox.qml's key
+// handlers, not run here.)
 Item {
     id: root
     width: 1000
@@ -36,9 +33,6 @@ Item {
     SettingsBackend { id: settingsBackend }
     AppHostBackend { id: appHostBackend }
 
-    // The stop Shift+Tab reaches (the tab chain wraps round to it).
-    Rectangle { id: other; objectName: "other"; y: 740; width: 20; height: 20; z: 1; activeFocusOnTab: true }
-
     TestCase {
         name: "ComposeTab"
         when: windowShown
@@ -47,8 +41,6 @@ Item {
             const c = Qt.createComponent(Qt.resolvedUrl("../qml/Conversation.qml"))
             compare(c.status, Component.Ready, c.errorString())
             const conv = createTemporaryObject(c, root, { width: 900, height: 700, chatId: "19:group@thread.v2", chatName: "Project night", messages: [] })
-            other.parent = null
-            other.parent = root
             if (text) conv.composeForTest().setPlain(text)
             conv.input.forceActiveFocus()
             conv.input.cursorPosition = at === undefined ? conv.input.length : at
@@ -57,38 +49,47 @@ Item {
         }
         function text(conv) { return conv.input.getText(0, conv.input.length) }
 
-        function test_tab_types_a_tab_character_wherever_the_cursor_is_data() {
-            return [{ tag: "empty", text: "", at: 0, want: "\t" },
-                    { tag: "middle of text", text: "hello world", at: 5, want: "hello\t world" },
-                    { tag: "end of text", text: "hello world", at: 11, want: "hello world\t" }]
+        // Whether `item` is the box's own (its toolbar), not the editor.
+        function inTheBox(conv, item) {
+            for (let p = item; p; p = p.parent)
+                if (p === conv.composeForTest()) return item !== conv.input
+            return false
         }
-        function test_tab_types_a_tab_character_wherever_the_cursor_is(d) {
-            const conv = box(d.text, d.at)
-            keyClick(Qt.Key_Tab)
-            verify(conv.input.activeFocus, "the box keeps the keyboard")
-            compare(text(conv), d.want)
-            keyClick(Qt.Key_Escape)
-            keyClick(Qt.Key_Tab)
-            verify(conv.input.activeFocus, "Escape then Tab: still in the box")
-            compare(text(conv).split("\t").length - 1, 2)
-        }
-
-        function test_shift_tab_leaves_the_box_data() {
+        function cursorAt_data() {
             return [{ tag: "empty", text: "", at: 0 }, { tag: "middle of text", text: "hello world", at: 5 }, { tag: "end of text", text: "hello world", at: 11 }]
         }
-        function test_shift_tab_leaves_the_box(d) {
+
+        function test_tab_leaves_the_message_for_the_toolbar_data() { return cursorAt_data() }
+        function test_tab_leaves_the_message_for_the_toolbar(d) {
             const conv = box(d.text, d.at)
-            keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
-            compare(root.Window.activeFocusItem, other, "the previous stop")
+            keyClick(Qt.Key_Tab)
+            const f = root.Window.activeFocusItem
+            verify(inTheBox(conv, f) && f.visible, "the box's toolbar: " + f)
+            compare(text(conv), d.text, "nothing typed")
+            conv.input.forceActiveFocus()
+            keyClick(Qt.Key_Escape)
+            verify(conv.input.activeFocus, "Escape keeps the message")
+            keyClick(Qt.Key_Tab)
+            verify(inTheBox(conv, root.Window.activeFocusItem), "Escape then Tab: the toolbar too")
             compare(text(conv), d.text, "nothing typed")
         }
 
-        function test_ctrl_tab_does_nothing_in_the_box() {
-            const conv = box("hello", 5)
+        function test_shift_tab_goes_back_to_the_message_list_data() { return cursorAt_data() }
+        function test_shift_tab_goes_back_to_the_message_list(d) {
+            const conv = box(d.text, d.at)
+            keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
+            compare(root.Window.activeFocusItem, conv.listForTest(), "the message list")
+            compare(text(conv), d.text, "nothing typed")
+        }
+
+        function test_ctrl_tab_goes_as_tab_does() {
+            let conv = box("hello", 5)
             keyClick(Qt.Key_Tab, Qt.ControlModifier)
-            verify(conv.input.activeFocus)
+            verify(inTheBox(conv, root.Window.activeFocusItem), "Ctrl+Tab: the toolbar")
+            compare(text(conv), "hello")
+            conv = box("hello", 5)
             keyClick(Qt.Key_Backtab, Qt.ControlModifier | Qt.ShiftModifier)
-            verify(conv.input.activeFocus)
+            compare(root.Window.activeFocusItem, conv.listForTest(), "Ctrl+Shift+Tab: the message list")
             compare(text(conv), "hello")
         }
 
