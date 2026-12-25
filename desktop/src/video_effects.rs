@@ -110,12 +110,67 @@ struct Roots {
 }
 
 fn roots() -> Roots {
+    #[cfg(test)]
+    if let Some(r) = test_roots::current() {
+        return r;
+    }
     Roots {
         cache: crate::backend::cache_base(),
         data: std::env::var_os("XDG_DATA_HOME")
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
             .unwrap_or_else(std::env::temp_dir),
+    }
+}
+
+/// Folders of the tests' own for [`roots`], and the effects' state (the
+/// background chosen and shown, your organization's backgrounds) theirs
+/// alone, while a test holds them.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod test_roots {
+    use super::Roots;
+    use std::path::Path;
+    use std::sync::Mutex;
+
+    static ROOTS: Mutex<Option<Roots>> = Mutex::new(None);
+    /// Held by the tests that use their own folders or the effects' state.
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    pub(super) fn current() -> Option<Roots> {
+        ROOTS.lock().unwrap().clone()
+    }
+
+    /// The backgrounds kept under `base` (`base/cache`, `base/data`) until
+    /// the guard goes, with none of your organization's loaded.
+    pub(crate) async fn under(base: &Path) -> Guard {
+        let lock = LOCK.lock().await;
+        *ROOTS.lock().unwrap() = Some(Roots {
+            cache: base.join("cache"),
+            data: base.join("data"),
+        });
+        super::forget_tenant();
+        Guard { _lock: lock }
+    }
+
+    /// The effects' state for a test that isn't async (its folders the
+    /// app's own).
+    pub(crate) fn held() -> Guard {
+        Guard {
+            _lock: LOCK.blocking_lock(),
+        }
+    }
+
+    pub(crate) struct Guard {
+        _lock: tokio::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            *ROOTS.lock().unwrap() = None;
+            // (A required one would be chosen for every test after.)
+            super::forget_tenant();
+        }
     }
 }
 
@@ -2044,6 +2099,7 @@ mod tests {
     /// its background is the one in use.
     #[test]
     fn a_background_is_ready_only_once_its_own_choice_is_shown() {
+        let _held = test_roots::held();
         let id = "1b7136b3-71e1-4b1c-bf86-70fc7a066e42";
         *APPLIED.lock().unwrap() = Some(Choice::Catalog(id.into()));
         *FAILED.lock().unwrap() = None;
@@ -2085,3 +2141,7 @@ mod ws_tests;
 #[cfg(test)]
 #[path = "video_effects_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "video_effects_files_tests.rs"]
+mod files_tests;
