@@ -86,12 +86,31 @@ test("a series read from elsewhere: its choice, or none where the form can't sho
     assert.equal(C.readChoice({ type: "relativeMonthly", daysOfWeek: ["thursday"], index: "second" }, d), null);
     assert.equal(C.readChoice({ type: "relativeMonthly", daysOfWeek: ["thursday"], index: "last" }, d), null);
     assert.equal(C.readChoice({ type: "weekly", daysOfWeek: ["thursday"] }, d), null);
+    // By date on a day its rule doesn't name: day 31 read from April 30,
+    // February 29 from February 28, December 24 from a December 31 or a
+    // November 24. Its own rule stays; the form's date is another one.
+    assert.equal(C.readChoice({ type: "absoluteMonthly", dayOfMonth: 31 }, at(2027, 4, 30)), null);
+    assert.equal(C.readChoice({ type: "absoluteYearly", dayOfMonth: 29, month: 2 }, at(2027, 2, 28)), null);
+    assert.equal(C.readChoice({ type: "absoluteYearly", dayOfMonth: 24, month: 12 }, at(2026, 11, 24)), null);
+    assert.deepEqual(C.readChoice({ type: "absoluteYearly", dayOfMonth: 24, month: 12 }, d), { by: "date" });
+});
+
+test("the suggestions ask for a rule the form can't show as it was read", () => {
+    const r = C.rule("month", 2, [5], at(2027, 4, 30), null);
+    r.graph = { pattern: { type: "absoluteMonthly", interval: 1, dayOfMonth: 31 } };
+    assert.deepEqual(C.suggestionPattern(r), { type: "absoluteMonthly", interval: 2, firstDayofWeek: "Sunday", dayOfMonth: 31 });
+    const w = C.rule("month", 1, [1], at(2027, 2, 1), null);
+    w.graph = { pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: ["Monday", "Tuesday"], index: "first" } };
+    assert.deepEqual(C.suggestionPattern(w), { type: "relativeMonthly", interval: 1, firstDayofWeek: "Sunday", daysOfWeek: [1, 2], index: 0 });
+    const y = C.rule("year", 1, [0], at(2027, 2, 28), null);
+    y.graph = { pattern: { type: "absoluteYearly", interval: 1, dayOfMonth: 29, month: 2 } };
+    assert.deepEqual(C.suggestionPattern(y), { type: "absoluteYearly", interval: 1, firstDayofWeek: "Sunday", dayOfMonth: 29, month: 2 });
 });
 
 test("the pattern a relative choice sends, as Teams' middle tier names it", () => {
     const d = at(2026, 12, 24);
     assert.deepEqual(C.relativePattern("month", 2, 3, d), { patternType: 4, relativeMonthly: { interval: 2, dayOfTheWeek: 4, dayOfTheWeekIndex: 3 } });
-    assert.deepEqual(C.relativePattern("year", 1, 4, d), { patternType: 6, relativeYearly: { month: 12, dayOfTheWeek: 4, dayOfTheWeekIndex: 4 } });
+    assert.deepEqual(C.relativePattern("year", 1, 4, d), { patternType: 6, relativeYearly: { interval: 1, month: 12, dayOfTheWeek: 4, dayOfTheWeekIndex: 4 } });
 });
 
 test("one rule: the saved pattern, its day and the suggestions' pattern name the same day", () => {
@@ -107,7 +126,7 @@ test("one rule: the saved pattern, its day and the suggestions' pattern name the
             { weekday: 4, place: 4 }, { type: "relativeMonthly", daysOfWeek: [4], index: 4 }],
         ["year", thu24, { by: "date" }, { patternType: 5, yearly: { interval: 1, month: 12, dayOfMonth: 24 } }, { date: 24, month: 12 },
             { type: "absoluteYearly", dayOfMonth: 24, month: 12 }],
-        ["year", thu24, { by: "relative", place: 3 }, { patternType: 6, relativeYearly: { month: 12, dayOfTheWeek: 4, dayOfTheWeekIndex: 3 } },
+        ["year", thu24, { by: "relative", place: 3 }, { patternType: 6, relativeYearly: { interval: 1, month: 12, dayOfTheWeek: 4, dayOfTheWeekIndex: 3 } },
             { weekday: 4, place: 3, month: 12 }, { type: "relativeYearly", daysOfWeek: [4], index: 3, month: 12 }],
         // A rule the form can't show: its own day by date stands in.
         ["month", thu24, null, { patternType: 3, monthly: { interval: 1, dayOfMonth: 24 } }, { date: 24 }, { type: "absoluteMonthly", dayOfMonth: 24 }],

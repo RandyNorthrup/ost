@@ -983,8 +983,8 @@ Item {
         const days = (p.daysOfWeek || []).map(d => dayNames.map(n => n.toLowerCase()).indexOf(String(d).toLowerCase())).filter(i => i >= 0)
         const parse = t => { if (!t || t.startsWith("0001")) return null; var a = String(t).slice(0, 10).split("-"); return new Date(+a[0], +a[1] - 1, +a[2]) }
         // (A month's or year's day as read: by date, the start's place, or
-        // null for a rule the form can't show as it is, "the first weekday",
-        // which then stays as read; TASK-1098.)
+        // null for a rule the form can't show as it is, "the first weekday"
+        // or day 31 read from April 30, which then stays as read; TASK-1098.)
         const choice = unit === "month" || unit === "year" ? RepeatChoices.readChoice(p, s) : undefined
         const read = makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null, choice, dayStart(s))
         // (As read: the form shows "the fourth Thursday" as a day of the

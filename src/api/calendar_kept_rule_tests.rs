@@ -1190,3 +1190,356 @@ fn a_moved_relative_series_sends_the_place_its_form_names() {
         assert_eq!(ev["eventRecurrencePattern"], want, "middle tier {case}");
     }
 }
+
+/// What Outlook is sent for every changed row of MeetingForm's table
+/// (tst_calendar_repeat_choices.qml's
+/// test_a_month_or_year_series_and_what_is_done_to_it): a month's or year's
+/// series by date or relative, every 1 or 2, read on its own day or one it
+/// was clamped to (day 31 on April 30, February 29 on February 28), with a
+/// new count, another day choice, the Start date a week on or a new unit,
+/// as the form sends each (its rule and marks). Outlook's yearly repeats
+/// have no count: a yearly rule every 2 years, kept or new, is refused, never
+/// sent as every year; one set back to every year goes.
+#[test]
+fn a_series_as_the_form_sends_it_goes_or_is_refused() {
+    fn graph(kind: &str, n: u64, clamped: bool) -> (serde_json::Value, &'static str) {
+        let (pattern, start, at) = match (kind, clamped) {
+            ("absM", false) => (
+                json!({"type": "absoluteMonthly", "dayOfMonth": 24, "month": 0, "daysOfWeek": [], "index": "first"}),
+                "2026-12-24",
+                "2026-12-24",
+            ),
+            ("absM", true) => (
+                json!({"type": "absoluteMonthly", "dayOfMonth": 31, "month": 0, "daysOfWeek": [], "index": "first"}),
+                "2027-01-31",
+                "2027-04-30",
+            ),
+            ("relM", _) => (
+                json!({"type": "relativeMonthly", "dayOfMonth": 0, "month": 0, "daysOfWeek": ["thursday"], "index": "fourth"}),
+                "2026-12-24",
+                "2026-12-24",
+            ),
+            ("absY", false) => (
+                json!({"type": "absoluteYearly", "dayOfMonth": 24, "month": 12, "daysOfWeek": [], "index": "first"}),
+                "2026-12-24",
+                "2026-12-24",
+            ),
+            ("absY", true) => (
+                json!({"type": "absoluteYearly", "dayOfMonth": 29, "month": 2, "daysOfWeek": [], "index": "first"}),
+                "2024-02-29",
+                "2027-02-28",
+            ),
+            _ => (
+                json!({"type": "relativeYearly", "dayOfMonth": 0, "month": 12, "daysOfWeek": ["thursday"], "index": "fourth"}),
+                "2026-12-24",
+                "2026-12-24",
+            ),
+        };
+        let mut p = pattern;
+        p["interval"] = json!(n);
+        p["firstDayOfWeek"] = json!("sunday");
+        (
+            json!({"pattern": p, "range": {"type": "noEnd", "startDate": start, "endDate": "0001-01-01",
+                                            "recurrenceTimeZone": "Pacific Standard Time", "numberOfOccurrences": 0}}),
+            at,
+        )
+    }
+    let m = |n: u64, d: u64| json!({"patternType": 3, "monthly": {"interval": n, "dayOfMonth": d}});
+    let rm = |n: u64, p: u64| json!({"patternType": 4, "relativeMonthly": {"interval": n, "dayOfTheWeek": 4, "dayOfTheWeekIndex": p}});
+    let y = |n: u64, mo: u64, d: u64| json!({"patternType": 5, "yearly": {"interval": n, "month": mo, "dayOfMonth": d}});
+    let ry = |n: u64, p: u64| json!({"patternType": 6, "relativeYearly": {"interval": n, "month": 12, "dayOfTheWeek": 4, "dayOfTheWeekIndex": p}});
+    let abs_m = |d: u64, n: u64| json!({"__type": "AbsoluteMonthlyRecurrence:#Exchange", "__typename": "AbsoluteMonthlyRecurrence", "DayOfMonth": d, "Interval": n});
+    let rel_m = |place: &str, n: u64| json!({"__type": "RelativeMonthlyRecurrence:#Exchange", "__typename": "RelativeMonthlyRecurrence", "DaysOfWeek": "Thursday", "DayOfWeekIndex": place, "Interval": n});
+    let abs_y = |d: u64, mo: &str| json!({"__type": "AbsoluteYearlyRecurrence:#Exchange", "__typename": "AbsoluteYearlyRecurrence", "DayOfMonth": d, "Month": mo});
+    let rel_y = |place: &str| json!({"__type": "RelativeYearlyRecurrence:#Exchange", "__typename": "RelativeYearlyRecurrence", "DaysOfWeek": "Thursday", "DayOfWeekIndex": place, "Month": "December"});
+    // (kind, clamped, n, what was done, the form's rule, its marks ("kept"
+    // with i: count, s: start, or "new"), the event's day, what Outlook is
+    // sent or Null: refused.)
+    let mut rows = Vec::new();
+    for n in [1u64, 2] {
+        let o = if n == 1 { 2 } else { 1 };
+        let yearly_or_refused =
+            |v: serde_json::Value| if n == 1 { v } else { serde_json::Value::Null };
+        rows.extend([
+            (
+                "absM",
+                false,
+                n,
+                "count",
+                m(o, 24),
+                "kept i",
+                "2026-12-24",
+                abs_m(24, o),
+            ),
+            (
+                "absM",
+                false,
+                n,
+                "choice",
+                rm(n, 3),
+                "new",
+                "2026-12-24",
+                rel_m("Fourth", n),
+            ),
+            (
+                "absM",
+                false,
+                n,
+                "start",
+                m(n, 31),
+                "kept s",
+                "2026-12-31",
+                abs_m(31, n),
+            ),
+            (
+                "absM",
+                false,
+                n,
+                "unit",
+                y(1, 12, 24),
+                "new",
+                "2026-12-24",
+                abs_y(24, "December"),
+            ),
+            (
+                "absM",
+                true,
+                n,
+                "count",
+                m(o, 30),
+                "kept i",
+                "2027-04-30",
+                abs_m(31, o),
+            ),
+            (
+                "absM",
+                true,
+                n,
+                "choice",
+                m(n, 30),
+                "new",
+                "2027-04-30",
+                abs_m(30, n),
+            ),
+            (
+                "absM",
+                true,
+                n,
+                "start",
+                m(n, 7),
+                "kept",
+                "2027-05-07",
+                abs_m(31, n),
+            ),
+            (
+                "absM",
+                true,
+                n,
+                "unit",
+                y(1, 4, 30),
+                "new",
+                "2027-04-30",
+                abs_y(30, "April"),
+            ),
+            (
+                "relM",
+                false,
+                n,
+                "count",
+                rm(o, 3),
+                "kept i",
+                "2026-12-24",
+                rel_m("Fourth", o),
+            ),
+            (
+                "relM",
+                false,
+                n,
+                "choice",
+                m(n, 24),
+                "new",
+                "2026-12-24",
+                abs_m(24, n),
+            ),
+            (
+                "relM",
+                false,
+                n,
+                "start",
+                rm(n, 4),
+                "kept s",
+                "2026-12-31",
+                rel_m("Last", n),
+            ),
+            (
+                "relM",
+                false,
+                n,
+                "unit",
+                y(1, 12, 24),
+                "new",
+                "2026-12-24",
+                abs_y(24, "December"),
+            ),
+            (
+                "absY",
+                false,
+                n,
+                "choice",
+                ry(n, 3),
+                "new",
+                "2026-12-24",
+                yearly_or_refused(rel_y("Fourth")),
+            ),
+            (
+                "absY",
+                false,
+                n,
+                "start",
+                y(n, 12, 31),
+                "kept s",
+                "2026-12-31",
+                yearly_or_refused(abs_y(31, "December")),
+            ),
+            (
+                "absY",
+                false,
+                n,
+                "unit",
+                m(n, 24),
+                "new",
+                "2026-12-24",
+                abs_m(24, n),
+            ),
+            (
+                "relY",
+                false,
+                n,
+                "choice",
+                y(n, 12, 24),
+                "new",
+                "2026-12-24",
+                yearly_or_refused(abs_y(24, "December")),
+            ),
+            (
+                "relY",
+                false,
+                n,
+                "start",
+                ry(n, 4),
+                "kept s",
+                "2026-12-31",
+                yearly_or_refused(rel_y("Last")),
+            ),
+            (
+                "relY",
+                false,
+                n,
+                "unit",
+                m(n, 24),
+                "new",
+                "2026-12-24",
+                abs_m(24, n),
+            ),
+            (
+                "absY",
+                true,
+                n,
+                "choice",
+                y(n, 2, 28),
+                "new",
+                "2027-02-28",
+                yearly_or_refused(abs_y(28, "February")),
+            ),
+            (
+                "absY",
+                true,
+                n,
+                "start",
+                y(n, 3, 7),
+                "kept",
+                "2027-03-07",
+                yearly_or_refused(abs_y(29, "February")),
+            ),
+            (
+                "absY",
+                true,
+                n,
+                "unit",
+                m(n, 28),
+                "new",
+                "2027-02-28",
+                abs_m(28, n),
+            ),
+        ]);
+        if n == 2 {
+            rows.extend([
+                (
+                    "absY",
+                    false,
+                    n,
+                    "count",
+                    y(1, 12, 24),
+                    "kept i",
+                    "2026-12-24",
+                    abs_y(24, "December"),
+                ),
+                (
+                    "relY",
+                    false,
+                    n,
+                    "count",
+                    ry(1, 3),
+                    "kept i",
+                    "2026-12-24",
+                    rel_y("Fourth"),
+                ),
+                (
+                    "absY",
+                    true,
+                    n,
+                    "count",
+                    y(1, 2, 28),
+                    "kept i",
+                    "2027-02-28",
+                    abs_y(29, "February"),
+                ),
+            ]);
+        }
+    }
+    for (kind, clamped, n, act, pattern, marks, day, want) in rows {
+        let case = format!("{kind} clamped={clamped} every {n}: {act}");
+        let (read, _) = graph(kind, n, clamped);
+        let range_start = if act == "start" {
+            day
+        } else {
+            read["range"]["startDate"].as_str().unwrap()
+        };
+        let form = MeetingForm {
+            subject: "Plan".into(),
+            start: format!("{day}T10:00:00-08:00"),
+            end: format!("{day}T10:30:00-08:00"),
+            show_as: "Busy".into(),
+            recurrence: Some(
+                json!({"pattern": pattern, "range": {"startDate": format!("{range_start}T00:00:00-08:00")}}),
+            ),
+            recurrence_changed: true,
+            recurrence_kept: marks.starts_with("kept"),
+            recurrence_interval_set: marks.contains(" i"),
+            recurrence_start_set: marks.contains(" s"),
+            scope: "series".into(),
+            ..Default::default()
+        };
+        let sent = update_event_request("M/1=", &master(read), &form, "Pacific Standard Time");
+        if want.is_null() {
+            let err = sent.map(|r| sent_recurrence(&r)).unwrap_err().to_string();
+            assert_eq!(err, KEPT_REPEAT_REFUSED, "{case}");
+            continue;
+        }
+        let r = sent_recurrence(&sent.unwrap_or_else(|e| panic!("{case}: {e}")));
+        assert_eq!(r["RecurrencePattern"], want, "{case}");
+        if act == "start" {
+            assert_eq!(r["RecurrenceRange"]["StartDate"], day, "{case}");
+        }
+    }
+}

@@ -69,13 +69,19 @@ export function firstDay(choice, d) {
 }
 
 /// The choice a series read from elsewhere has (Graph's pattern: type,
-/// daysOfWeek, index), or null for one the form can't show as it is: a
-/// relative rule over several weekdays ("the first weekday"), or one whose
-/// weekday or place isn't the start's (the series' own rule then stays as
-/// read, TASK-1065).
+/// dayOfMonth, month, daysOfWeek, index), or null for one the form can't
+/// show as it is: a relative rule over several weekdays ("the first
+/// weekday"), one whose weekday or place isn't the start's, or one by date
+/// whose day (a year's: or month) isn't the start's, as day 31 read from
+/// April 30 (the series' own rule then stays as read, TASK-1065, and "On day
+/// 30" picked is a new rule).
 export function readChoice(pattern, d) {
     const t = String((pattern && pattern.type) || "").toLowerCase();
-    if (t === "absolutemonthly" || t === "absoluteyearly") return { by: "date" };
+    if (t === "absolutemonthly" || t === "absoluteyearly") {
+        if (pattern.dayOfMonth && +pattern.dayOfMonth !== d.getDate()) return null;
+        if (t === "absoluteyearly" && pattern.month && +pattern.month !== d.getMonth() + 1) return null;
+        return { by: "date" };
+    }
     if (t !== "relativemonthly" && t !== "relativeyearly") return null;
     const names = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
     const days = (pattern.daysOfWeek || []).map(x => names.indexOf(String(x).toLowerCase()));
@@ -89,11 +95,13 @@ export function readChoice(pattern, d) {
 /// The form's pattern for a relative choice, as Teams' middle tier takes a
 /// new event's (its bundle's builder: patternType 4 relativeMonthly
 /// {interval, dayOfTheWeek, dayOfTheWeekIndex}, 6 relativeYearly {month,
-/// dayOfTheWeek, dayOfTheWeekIndex}; a year has no interval).
+/// dayOfTheWeek, dayOfTheWeekIndex}). A year's carries its count too, as
+/// the form's yearly by date does: Teams' has none, but a series read every
+/// 2 years and set to 1 is a changed rule, and its key must see that.
 export function relativePattern(unit, interval, place, d) {
     if (unit === "month")
         return { patternType: 4, relativeMonthly: { interval: interval, dayOfTheWeek: d.getDay(), dayOfTheWeekIndex: place } };
-    return { patternType: 6, relativeYearly: { month: d.getMonth() + 1, dayOfTheWeek: d.getDay(), dayOfTheWeekIndex: place } };
+    return { patternType: 6, relativeYearly: { interval: interval, month: d.getMonth() + 1, dayOfTheWeek: d.getDay(), dayOfTheWeekIndex: place } };
 }
 
 /// A repeat's one rule (TASK-1098): from its unit, interval, weekdays, its
@@ -131,7 +139,11 @@ export function ruleDay(r) {
 /// relative one names its weekday and place the same way, `daysOfWeek:
 /// [4], index: 3` (Graph's relativeMonthly and relativeYearly with their
 /// weekIndex as a number, as the weekdays are); not captured.
+/// A series' rule the form can't show (no choice: day 31 read from April
+/// 30, "the first weekday") is asked as read, the rule a save keeps.
 export function suggestionPattern(r) {
+    const own = r.choice === null && r.graph && r.graph.pattern;
+    if (own) return ownPattern(own, r.interval);
     const p = { type: ["", "daily", "weekly", "absoluteMonthly", "relativeMonthly", "absoluteYearly", "relativeYearly"][r.patternType],
                 interval: r.interval, firstDayofWeek: "Sunday" };
     const k = ruleDay(r);
@@ -139,5 +151,19 @@ export function suggestionPattern(r) {
     if (k && k.place !== undefined) { p.daysOfWeek = [k.weekday]; p.index = k.place; }
     if (k && k.date !== undefined) p.dayOfMonth = k.date;
     if (k && k.month !== undefined) p.month = k.month;
+    return p;
+}
+
+/// Graph's pattern as read (weekday and place names) as the suggestions ask
+/// for it (numbers), with the form's count.
+function ownPattern(g, interval) {
+    const names = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+    const places = ["first", "second", "third", "fourth", "last"];
+    const t = String(g.type || "");
+    const p = { type: t.charAt(0).toLowerCase() + t.slice(1), interval: interval, firstDayofWeek: "Sunday" };
+    if (g.daysOfWeek && g.daysOfWeek.length) p.daysOfWeek = g.daysOfWeek.map(x => names.indexOf(String(x).toLowerCase()));
+    if (/^relative/i.test(t)) p.index = Math.max(0, places.indexOf(String(g.index || "first").toLowerCase()));
+    if (g.dayOfMonth) p.dayOfMonth = +g.dayOfMonth;
+    if (/yearly$/i.test(t) && g.month) p.month = +g.month;
     return p;
 }

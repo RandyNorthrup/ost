@@ -6469,6 +6469,17 @@ fn update_event_request(
     } else if form.recurrence_kept {
         Some(kept().ok_or_else(|| anyhow::anyhow!(KEPT_REPEAT_REFUSED))?)
     } else {
+        // (A new yearly rule other than every year: Outlook's yearly repeats
+        // have no count, and the year's own would go as every year. A
+        // series read every 2 years whose day choice changes comes here.)
+        if form
+            .recurrence
+            .as_ref()
+            .and_then(form_yearly_count)
+            .is_some_and(|n| n != 1)
+        {
+            bail!(KEPT_REPEAT_REFUSED);
+        }
         form.recurrence.as_ref().and_then(ews_recurrence)
     };
     if let Some(mut r) = repeat {
@@ -7264,13 +7275,32 @@ fn form_pattern_relative(
     Some((day, place, month))
 }
 
+/// A yearly repeat's count in the form's repeat (`{pattern: {patternType 5
+/// yearly | 6 relativeYearly: {interval}}}`); None for any other kind.
+fn form_yearly_count(r: &serde_json::Value) -> Option<u64> {
+    let p = r.get("pattern")?;
+    let part = match p.get("patternType")?.as_u64()? {
+        5 => p.get("yearly")?,
+        6 => p.get("relativeYearly")?,
+        _ => return None,
+    };
+    part.get("interval")?.as_u64()
+}
+
 /// The count (Repeat every) of the form's pattern (MeetingForm's
 /// makeRecurrence: `{patternType, daily|weekly|monthly|yearly: {interval}}`).
 fn form_pattern_interval(p: &serde_json::Value) -> Option<u64> {
-    ["daily", "weekly", "monthly", "relativeMonthly", "yearly"]
-        .iter()
-        .find_map(|k| p.get(*k)?.get("interval")?.as_u64())
-        .filter(|n| *n > 0)
+    [
+        "daily",
+        "weekly",
+        "monthly",
+        "relativeMonthly",
+        "yearly",
+        "relativeYearly",
+    ]
+    .iter()
+    .find_map(|k| p.get(*k)?.get("interval")?.as_u64())
+    .filter(|n| *n > 0)
 }
 
 /// Writes `value` as `key` wherever the middle tier's pattern `p` holds its
