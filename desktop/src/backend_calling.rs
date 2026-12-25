@@ -1380,6 +1380,11 @@ pub mod qobject {
         /// Try again).
         #[qsignal]
         fn meeting_action_failed(self: Pin<&mut CallBackend>, action: QString);
+        /// A Meeting options Apply failed after the call had moved on to
+        /// another meeting (TASK-1134): `title` is the meeting it was for
+        /// ("" when not known).
+        #[qsignal]
+        fn meeting_options_not_saved(self: Pin<&mut CallBackend>, title: QString);
         /// A breakout rooms action finished: `error` is empty when it
         /// worked.
         #[qsignal]
@@ -5620,7 +5625,8 @@ impl qobject::CallBackend {
             return;
         };
         let qt = self.qt_thread();
-        runtime().spawn(async move { load_controls(qt, link, Vec::new()).await });
+        let title = self.rust().last_join.1.to_string();
+        runtime().spawn(async move { load_controls(qt, link, title, Vec::new()).await });
     }
 
     pub fn set_meeting_option(self: Pin<&mut Self>, name: &QString, value_json: &QString) {
@@ -5632,7 +5638,8 @@ impl qobject::CallBackend {
         };
         let qt = self.qt_thread();
         let name = name.to_string();
-        runtime().spawn(async move { load_controls(qt, link, vec![(name, value)]).await });
+        let title = self.rust().last_join.1.to_string();
+        runtime().spawn(async move { load_controls(qt, link, title, vec![(name, value)]).await });
     }
 
     pub fn set_meeting_options(self: Pin<&mut Self>, changes_json: &QString) {
@@ -5649,7 +5656,8 @@ impl qobject::CallBackend {
             return;
         }
         let qt = self.qt_thread();
-        runtime().spawn(async move { load_controls(qt, link, changes).await });
+        let title = self.rust().last_join.1.to_string();
+        runtime().spawn(async move { load_controls(qt, link, title, changes).await });
     }
 
     pub fn rejoin_call(self: Pin<&mut Self>, thread: &QString, title: &QString) {

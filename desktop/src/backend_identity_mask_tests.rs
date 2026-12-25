@@ -1096,7 +1096,7 @@ const PEOPLE_SIGNALS: [&str; 10] = [
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 96] = [
+const NO_PEOPLE_SIGNALS: [&str; 97] = [
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -1147,6 +1147,9 @@ const NO_PEOPLE_SIGNALS: [&str; 96] = [
     "meeting_action_failed",
     "meeting_copilot_ready",
     "meeting_move_failed",
+    // A meeting options save that failed after the call moved on: the
+    // meeting's title (TASK-1134).
+    "meeting_options_not_saved",
     "meeting_private_chat_created",
     "meeting_reaction",
     // A meeting title that wasn't saved: its thread's id and the title

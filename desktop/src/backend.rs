@@ -14506,10 +14506,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
 }
 
 /// Read (and with `changes`, first save) the meeting's options for Teams'
-/// Controls menu, into call_controls_json while the call is in that meeting.
+/// Controls menu, into call_controls_json while the call is in that meeting;
+/// `title` is the meeting's, for a failed save the call has moved on from.
 async fn load_controls(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     link: teams_cli::calling::outgoing::MeetingLink,
+    title: String,
     changes: Vec<(String, serde_json::Value)>,
 ) {
     let (tenant, organizer) = (
@@ -14559,6 +14561,7 @@ async fn load_controls(
         }
     }
     .await;
+    let (apply, failed) = (!changes.is_empty(), result.is_err());
     let json = match result {
         Ok(o) => {
             tracing::info!(count = o.options.len(), invitees = o.invitees.len(), changed = ?changes.iter().map(|c| &c.0).collect::<Vec<_>>(), "meeting options");
@@ -14575,17 +14578,26 @@ async fn load_controls(
         }
     };
     // Shown only while the call is still in the meeting it was asked for
-    // (TASK-1134): a late answer of a meeting left doesn't fill the next one's.
+    // (TASK-1134): a late answer of a meeting left doesn't fill the next one's,
+    // and a save that failed there is told where the organizer is now.
     let asked = calling_logic::options_meeting(&link);
     let _ = qt.queue(move |this| {
         let now = this
             .call_meeting_link()
             .map(|l| calling_logic::options_meeting(&l));
-        match calling_logic::options_answer_for_call(&asked, now.as_deref(), json) {
-            Some(json) => calling::set_call_controls_json(QString::from(json.as_str())),
-            None => tracing::info!(
+        let still = calling_logic::still_that_meeting(&asked, now.as_deref());
+        match calling_logic::options_answer(still, apply, failed) {
+            calling_logic::OptionsAnswer::Show => {
+                calling::set_call_controls_json(QString::from(json.as_str()))
+            }
+            calling_logic::OptionsAnswer::Drop => tracing::info!(
+                apply,
                 "meeting options: an answer for a meeting the call has left, dropped"
             ),
+            calling_logic::OptionsAnswer::DropAndTell => {
+                tracing::warn!("meeting options: a save for a meeting the call has left failed");
+                this.meeting_options_not_saved(QString::from(title.as_str()));
+            }
         }
     });
 }
