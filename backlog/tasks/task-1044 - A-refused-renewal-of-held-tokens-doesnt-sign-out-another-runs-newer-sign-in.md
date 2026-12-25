@@ -2,8 +2,10 @@
 id: TASK-1044
 title: A refused renewal of held tokens doesn't sign out another run's newer sign-in
 status: To Do
-assignee: []
+assignee:
+  - '@claude-coverage'
 created_date: '2026-12-24T00:52:00Z'
+updated_date: '2026-12-25T22:21:00Z'
 labels:
   - auth
   - keyring
