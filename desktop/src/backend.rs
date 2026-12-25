@@ -3877,6 +3877,12 @@ static JOIN_MUTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool
 /// stands only if none came after it.
 static MUTE_TURNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
+/// Whether mute click `mine` still stands with `latest` the newest one
+/// numbered: only the newest is set (Codex on #979).
+fn mute_turn_stands(mine: u64, latest: u64) -> bool {
+    mine == latest
+}
+
 /// Which of the slot's calls a mute click sets (TASK-1131): the call shown
 /// (active, or outgoing unless the meeting muted it, which is asked), and
 /// during a move the call being left, which still sends until the next one
@@ -3905,6 +3911,15 @@ fn mute_route(
 #[cfg_attr(ost_coverage, coverage(off))]
 mod join_audio_tests {
     use super::*;
+
+    // Codex on #979: only the newest mute click is set; an older one whose
+    // task gets the slot later does nothing.
+    #[test]
+    fn only_the_newest_mute_click_stands() {
+        assert!(mute_turn_stands(3, 3));
+        assert!(!mute_turn_stands(2, 3));
+        assert!(!mute_turn_stands(1, 3));
+    }
 
     // TASK-1131: a click during a move reaches the call being left, which
     // still sends; an unmute never opens a mic the meeting muted.
@@ -13344,7 +13359,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 let event = event_json(&call.event(), "", "");
                 // Muted: told again now we're in (told in the lobby, the
                 // meeting may not show it once we're let in: TASK-1131).
-                let tell = call.is_muted().then(|| call.publish_mute_request(true));
+                // Changed by the lobby's switch: told as it is, unmuted too,
+                // else the others could keep the join's "muted" (Codex on
+                // #979).
+                let tell =
+                    calling_logic::admission_tell(call.is_muted(), calling::lobby_mic_changed())
+                        .map(|muted| call.publish_mute_request(muted));
                 Some((
                     call.capability(),
                     call.can_send_video(),
