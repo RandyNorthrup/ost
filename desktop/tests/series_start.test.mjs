@@ -3,12 +3,37 @@
 
 // A series' start in the meeting form (desktop/qml/series_start.mjs,
 // TASK-1015): one Start date, as in Teams 26334's panel. `node --test desktop/tests/`.
-// (Run in Vancouver's zone, so the clock changes of March and November fall
-// inside the spans tested, TASK-1147.)
-process.env.TZ = "America/Vancouver";
+// The clock changes of March and November must fall inside the spans
+// tested (TASK-1147): the file runs again in a Node started in Los Angeles'
+// zone (a process reads its zone once, so setting TZ in this one isn't read
+// everywhere), which first checks the zone has both changes, so new zone
+// data that drops them fails here and doesn't leave the rows testing
+// nothing. (Not Vancouver: newer zone data keeps British Columbia at UTC-7
+// all year. Not a POSIX rule such as "PST8PDT,M3.2.0,M11.1.0": Node's ICU
+// reads only a zone's name or offset, not the rule, so a made-up rule
+// changes nothing.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import * as S from "../qml/series_start.mjs";
+
+const ZONE = "America/Los_Angeles";
+if (process.env.OST_SERIES_START_ZONE !== ZONE) {
+    test("the same tests in Los Angeles' zone, with its clock changes", () => {
+        // (Without the runner's NODE_TEST_CONTEXT, or the child reports to
+        // this runner and exits 0 whatever failed.)
+        const env = { ...process.env, TZ: ZONE, OST_SERIES_START_ZONE: ZONE };
+        delete env.NODE_TEST_CONTEXT;
+        const r = spawnSync(process.execPath, ["--test", fileURLToPath(import.meta.url)], { env: env, encoding: "utf8" });
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+    });
+} else {
+    test("the zone has both clock changes", () => {
+        assert.equal(new Date(2027, 0, 20).getTimezoneOffset(), 480, "January: UTC-8");
+        assert.equal(new Date(2027, 6, 1).getTimezoneOffset(), 420, "July: UTC-7");
+    });
+}
 
 const at = (y, m, d, h = 0, min = 0) => new Date(y, m - 1, d, h, min);
 const move = o => S.afterMove(Object.assign({ loading: false, occurrence: false, end: null }, o));
