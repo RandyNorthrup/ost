@@ -6,7 +6,9 @@ import QtTest
 import com.ost.desktop
 import "../qml" as Ost
 
-// Another account's load or sign-in (views_of_another_go, Codex on #976)
+// A refused sign-in saves what a chat's window holds first (draftsDue), as
+// it is still the same account's. Another account's load or sign-in
+// (views_of_another_go, Codex on #976)
 // seals the drafts, says accountGone, takes the main window's views, then
 // opens the new account's drafts. A chat's own window holding the account
 // before's chat closes on accountGone, its box letting go of the chat first:
@@ -67,6 +69,7 @@ Item {
         }
 
         function test_a_chat_window_of_the_account_before_keeps_nothing() {
+            top.kept = []
             // As Main.qml opens one (openChatWindow) and lets it go.
             const w = chatWindow.createObject(null, { chatId: top.chat, chatName: "Popped" })
             verify(w, "the chat's window")
@@ -86,6 +89,33 @@ Item {
             top.sealed = false
             wait(700)
             compare(top.kept, [], "nothing of A's box kept, then or after the drafts opened")
+        }
+
+        // A refused sign-in (a_refused_accounts_windows_go): draftsDue, the
+        // views go, sealed, accountGone. What was typed in a chat's own
+        // window just before (its 400 ms save still on its way) is the same
+        // account's: kept, once, for A signing in again.
+        function test_a_refusal_keeps_what_was_typed_in_a_chat_window() {
+            top.kept = []
+            const w = chatWindow.createObject(null, { chatId: top.chat, chatName: "Popped" })
+            verify(w, "the chat's window")
+            let closed = false
+            w.closing.connect(() => { closed = true; w.destroy() })
+            w.show()
+            const box = find(w.contentItem, i => typeof i.setDraftState === "function" && typeof i.mediaInUse === "function")
+            verify(box, "its compose box")
+            box.setDraftState({ text: "A's words" })
+            compare(top.kept, [], "not saved yet: its 400 ms save is on its way")
+
+            chatBackend.draftsDue()
+            top.sealed = true
+            chatBackend.accountGone()
+            verify(closed, "the window closed before the sign-in page")
+            compare(top.kept, [[top.chat, "A's words"]], "saved before the seal")
+            // A signs in again: the drafts open, nothing more comes.
+            top.sealed = false
+            wait(700)
+            compare(top.kept, [[top.chat, "A's words"]])
         }
     }
 }
