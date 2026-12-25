@@ -57,6 +57,9 @@ Column {
     /// In a meeting, Apply and turn on video: the background is shown now,
     /// so your video goes on (the pane turns the camera on).
     signal turnOnVideo()
+    /// A save whose view closed (or whose meeting ended) came back: the
+    /// background is kept among yours, but neither chosen nor turned on.
+    signal listed(string id)
     width: 341.3
     spacing: 0
 
@@ -82,6 +85,9 @@ Column {
     property string saving: ""
     /// The picture that request saves.
     property string savingKey: ""
+    /// Saves given up (the view closed or the meeting changed while they
+    /// ran), by their tags: their late answers only list the background.
+    property var givenUp: []
     /// In a meeting, the picture saved last ("" none) and the background
     /// it became: Apply again after a failed load uses it, not a copy.
     property string savedKey: ""
@@ -142,6 +148,7 @@ Column {
     /// In a meeting: choose the saved background `id`, and turn your video
     /// on once it's shown (activeWait).
     function activate(id) {
+        if (!visible) return
         error = ""
         saved(id)
         activating = id
@@ -182,12 +189,28 @@ Column {
             : e === "camera" ? qsTr("There was a problem generating options. Let's try again.", "calling:kcjdyduva")
             : qsTr("There was a problem generating options. Try again in a few minutes.", "calling:kaqwe2s2w")
     }
-    // Closed while a background loads: your video stays off.
-    onVisibleChanged: if (visible) refresh(); else { activeWait.stop(); activating = ""; abandon(); if (results.length) clearAll(); phase = inCall ? "confirm" : "choose"; error = "" }
+    /// The view closes, or its meeting changes, while Apply runs: its save
+    /// is given up (a late answer chooses nothing and turns nothing on) and
+    /// a background loading isn't waited for; your video stays off.
+    function giveUp() {
+        if (saving !== "") givenUp = givenUp.concat([saving])
+        saving = ""
+        activeWait.stop()
+        activating = ""
+    }
+    onVisibleChanged: if (visible) refresh(); else { giveUp(); abandon(); if (results.length) clearAll(); phase = inCall ? "confirm" : "choose"; error = "" }
+    onInCallChanged: giveUp()
     Component.onDestruction: { abandon(); if (results.length) Backends.call.styleMyRoomClear(JSON.stringify(results.map(r => r.key))) }
     Connections {
         target: Backends.core
         function onEventsReply(id, json) {
+            if (view.givenUp.indexOf(id) >= 0) {
+                view.givenUp = view.givenUp.filter(t => t !== id)
+                let g = {}
+                try { g = JSON.parse(json) } catch (e) { g = {} }
+                if (g.id) view.listed(g.id)
+                return
+            }
             if (id === view.saving) {
                 view.saving = ""
                 let s = {}
