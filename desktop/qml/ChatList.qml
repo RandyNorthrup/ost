@@ -81,10 +81,18 @@ Rectangle {
         function onQuickViewsVersionChanged() { root.loadQuickCounts() }
     }
     onQuickOpenChanged: { loadQuickCounts(); if (quickOpen) communityOpen = "" }
-    // Once the teams are known (a followed thread counts only where its
-    // channel is), and again a little later if the service didn't answer.
-    property bool quickCountsTeams: false
-    onTeamsChanged: if (!quickCountsTeams && teams.length > 0) { quickCountsTeams = true; loadQuickCounts() }
+    // The followed threads as last read: counted again when the teams are
+    // known (a followed thread counts only where its channel is), without
+    // reading the stream again (TASK-0909: the start read it twice), and a
+    // little later if the service didn't answer.
+    property var followedItems: []
+    function countFollowed() {
+        const known = id => root.teams.some(t => (t.channels || []).some(c => c.id === id))
+        const items = root.followedItems.filter(i => !i.channel || !root.teams.length || known(i.thread_id))
+        root.followedCount = items.length
+        root.followedUnread = items.filter(i => i.unread).length
+    }
+    onTeamsChanged: countFollowed()
     Timer { id: quickRetry; interval: 15000; onTriggered: root.loadQuickCounts() }
     property int quickRetries: 0
     signal openQuick(string kind)
@@ -876,10 +884,8 @@ Rectangle {
             } else if (r.op === "quick-followed" && r.ok) {
                 // (Teams drops a thread whose conversation it doesn't know,
                 // as Quick views ▸ Followed threads lists them.)
-                const known = id => root.teams.some(t => (t.channels || []).some(c => c.id === id))
-                const items = (r.data || []).filter(i => !i.channel || !root.teams.length || known(i.thread_id))
-                root.followedCount = items.length
-                root.followedUnread = items.filter(i => i.unread).length
+                root.followedItems = r.data || []
+                root.countFollowed()
             } else if ((r.op === "quick-followed" || r.op === "quick-saved") && !r.ok) {
                 if (root.quickRetries++ < 3) quickRetry.restart()
             } else if (r.op === "quick-saved" && r.ok) {

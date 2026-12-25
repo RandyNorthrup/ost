@@ -58,6 +58,10 @@ pub mod qobject {
         #[qproperty(QString, activity_json)]
         /// Unread Activity items, for the rail badge.
         #[qproperty(i32, activity_unread)]
+        /// The feed and its badge are the ones kept from the last run, not
+        /// read yet (TASK-0909): shown, never announced (the missed count
+        /// leaves them out).
+        #[qproperty(bool, activity_kept)]
         /// Older Activity is there to load (within Teams' 30 days).
         #[qproperty(bool, activity_more)]
         #[qproperty(QString, chats_json)]
@@ -1781,6 +1785,9 @@ pub struct ChatRust {
     reminders_saving: HashMap<String, bool>,
     activity_json: QString,
     activity_unread: i32,
+    /// The feed and badge shown are the last run's, kept until this
+    /// session's first read (TASK-0909).
+    activity_kept: bool,
     activity_more: bool,
     /// The older feed page's token (the chat service's syncState), and
     /// whether it is being read.
@@ -1790,9 +1797,9 @@ pub struct ChatRust {
     pub(super) activity_paged: bool,
     /// Activity items already seen (no banner for them again), once the
     /// first read set them: api::activity::banner_key, so a second reply
-    /// or reaction folded into an item banners as Teams' does.
-    activity_bannered: HashSet<String>,
-    activity_read_once: bool,
+    /// or reaction folded into an item banners as Teams' does. Reads only:
+    /// the kept feed shown at start isn't in it (TASK-0909).
+    activity_seen: super::kept_start::FeedSeen,
     reminders_set_at: HashMap<String, i64>,
     chats_json: QString,
     messages_json: QString,
@@ -4671,6 +4678,9 @@ impl qobject::ChatBackend {
         if !ACTIVITY_READ.start() {
             return;
         }
+        // (The sign-in this read is for: its page is kept for that one
+        // only, TASK-0909.)
+        let session = super::kept_start::session();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -4694,12 +4704,16 @@ impl qobject::ChatBackend {
                 // item's own bold state is separate.
                 // (a personal account's feed is a thread of its own,
                 // known once the feed is read)
+                // (None: the position couldn't be read, TASK-0909.)
                 let seen = match api::activity::feed_conversation(&client) {
-                    Some(feed) => api::messages::my_read_horizon(&client, &feed)
-                        .await
-                        .unwrap_or(None)
-                        .unwrap_or(0),
-                    None => 0,
+                    Some(feed) => match api::messages::my_read_horizon(&client, &feed).await {
+                        Ok(h) => Some(h.unwrap_or(0)),
+                        Err(e) => {
+                            tracing::warn!("activity read position: {}", short_error(&e));
+                            None
+                        }
+                    },
+                    None => Some(0),
                 };
                 anyhow::Ok((items, seen, older))
             }
@@ -4707,11 +4721,18 @@ impl qobject::ChatBackend {
             let again = ACTIVITY_READ.finish();
             match result {
                 Ok((items, seen, older)) => {
-                    let unread = items
-                        .iter()
-                        .filter(|i| i.id.parse::<u64>().is_ok_and(|id| id > seen))
-                        .count() as i32;
+                    let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
                     let _ = qt.queue(move |mut this| {
+                        // (A read begun before Activity was opened counts
+                        // from where it was opened to, TASK-0909.)
+                        let seen = super::kept_start::seen_for(session, seen);
+                        // (An unknown read position leaves the badge as it
+                        // was, not every item counted as new.)
+                        let unread = super::kept_start::badge_after_read(
+                            &ids,
+                            seen,
+                            this.rust().activity_unread,
+                        );
                         // Older pages already read stay under the newest
                         // (Teams' feed only grows at the top), with their
                         // token.
@@ -4745,9 +4766,15 @@ impl qobject::ChatBackend {
                                 this.as_mut().rust_mut().activity_paged = false;
                             }
                         }
+                        // (The page as read is kept for the next start,
+                        // with a known read position only.)
+                        let page = serde_json::to_string(&list[..items.len().min(list.len())])
+                            .unwrap_or_else(|_| "[]".into());
+                        super::kept_start::keep_feed(session, &page, seen);
                         let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
                         // Count first, so anything reacting to the feed sees it.
                         this.as_mut().set_activity_unread(unread);
+                        this.as_mut().set_activity_kept(false);
                         this.as_mut().show_activity(&json);
                         this.as_mut().set_activity_more(older.is_some());
                         this.as_mut().rust_mut().activity_older = older;
@@ -4773,23 +4800,21 @@ impl qobject::ChatBackend {
         mut self: Pin<&mut Self>,
         items: &[api::activity::ActivityItem],
     ) {
-        let first = !self.rust().activity_read_once;
+        // (Only what reads bring: the kept feed shown at start isn't read,
+        // so it announces nothing, and changes nothing after; TASK-0909.)
+        let keys: Vec<String> = items.iter().map(api::activity::banner_key).collect();
+        let announce: HashSet<String> = self
+            .as_mut()
+            .rust_mut()
+            .activity_seen
+            .read(&keys)
+            .into_iter()
+            .collect();
         let fresh: Vec<&api::activity::ActivityItem> = items
             .iter()
-            .filter(|i| {
-                !self
-                    .rust()
-                    .activity_bannered
-                    .contains(&api::activity::banner_key(i))
-            })
+            .filter(|i| announce.contains(&api::activity::banner_key(i)))
             .collect();
-        {
-            let mut r = self.as_mut().rust_mut();
-            r.activity_read_once = true;
-            r.activity_bannered
-                .extend(items.iter().map(api::activity::banner_key));
-        }
-        if first || fresh.is_empty() {
+        if fresh.is_empty() {
             return;
         }
         let all: serde_json::Value =
@@ -5312,6 +5337,11 @@ impl qobject::ChatBackend {
             .filter_map(|i| i["id"].as_str().map(str::to_string))
             .max_by_key(|id| id.parse::<u64>().unwrap_or(0));
         let Some(newest) = newest else { return };
+        // (Kept so: closing now doesn't bring the badge back at the next
+        // start, TASK-0909.)
+        if let Ok(seen) = newest.parse::<u64>() {
+            super::kept_start::set_seen(seen);
+        }
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -5340,6 +5370,7 @@ impl qobject::ChatBackend {
             return;
         }
         item["unread"] = json!(false);
+        super::kept_start::set_item_unread(&id, false);
         // A mention: its Mentions record is read too (Teams' read coherence).
         let mention = (item["kind"].as_str() == Some("mention")
             && !core_get(|b| *b.personal_account()))
@@ -5440,6 +5471,7 @@ impl qobject::ChatBackend {
             return;
         };
         item["unread"] = json!(true);
+        super::kept_start::set_item_unread(&id, true);
         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
         self.as_mut().show_activity(&text);
         runtime().spawn(async move {
@@ -5465,6 +5497,7 @@ impl qobject::ChatBackend {
         if items.len() == before {
             return;
         }
+        super::kept_start::remove_item(&id);
         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
         self.as_mut().show_activity(&text);
         let qt = self.qt_thread();
@@ -5522,28 +5555,9 @@ impl qobject::ChatBackend {
         }
         let text = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
         self.as_mut().show_chats(&text);
-        // (Kept for the next start: at most every 30 s.)
-        static KEPT_AT: AtomicU64 = AtomicU64::new(0);
-        let now_s = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or_default();
-        if core_signed_in()
-            && !list.is_empty()
-            && now_s.saturating_sub(KEPT_AT.load(Ordering::Relaxed)) >= 30
-            && let Some(me) = my_mri()
-            && let Some(path) = kept_chat_list_path()
-        {
-            KEPT_AT.store(now_s, Ordering::Relaxed);
-            // (Written only if this account is still signed in by then: a
-            // sign-out removes the file, and nothing begun before it may
-            // write it back.)
-            let session = teams_cli::auth::session();
-            runtime().spawn_blocking(move || {
-                teams_cli::auth::save_in_session(session, || {
-                    write_kept_chat_list(&path, &me, &text)
-                })
-            });
+        // (Kept for the next start: written at most every 30 s.)
+        if core_signed_in() && !list.is_empty() {
+            super::kept_start::keep_chats(&text);
         }
         // Draft names come from the chat list.
         self.as_mut().publish_drafts();
@@ -7399,6 +7413,41 @@ impl qobject::ChatBackend {
     pub(super) fn show_chats(self: Pin<&mut Self>, json: &str) {
         let shown = identity_mask::scrub_by_chat(json, "id", Some("sender"));
         self.set_chats_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+    }
+
+    /// Activity as an account signing out leaves it: no feed, no badge,
+    /// nothing announced yet (the next account's first read announces
+    /// nothing, as a start's).
+    pub(super) fn forget_activity(mut self: Pin<&mut Self>) {
+        self.as_mut().set_activity_unread(0);
+        self.as_mut().set_activity_kept(false);
+        self.as_mut().set_activity_more(false);
+        {
+            let mut r = self.as_mut().rust_mut();
+            r.activity_older = None;
+            r.activity_paged = false;
+            r.activity_seen = super::kept_start::FeedSeen::default();
+        }
+        self.as_mut().show_activity("[]");
+    }
+
+    /// The Activity feed kept from the last run (`items`, read up to
+    /// `seen`) shown at start with its badge, until a read or a push moves
+    /// it on (TASK-0909). Shown only: no banner, sound, meeting wake or
+    /// missed count comes from it (those come from reads).
+    pub(super) fn show_kept_activity(mut self: Pin<&mut Self>, items: &str, seen: u64) {
+        if !self.rust().activity_raw.is_empty() || self.rust().activity_seen.has_read() {
+            return;
+        }
+        let ids: Vec<String> = serde_json::from_str::<Vec<serde_json::Value>>(items)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|i| i["id"].as_str().map(str::to_string))
+            .collect();
+        self.as_mut().set_activity_kept(true);
+        self.as_mut()
+            .set_activity_unread(super::kept_start::unread_of(&ids, seen));
+        self.as_mut().show_activity(items);
     }
 
     /// The activity feed (`json`) shown, each item about a meeting's chat
