@@ -298,6 +298,9 @@ jobs:
           rm -rf squashfs-root
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
+      # Artifacts: a tag run's keep 7 days (if publishing or the page check fails,
+      # the files are still there); a dry run's 3, read only by that day's checks.
+      # The release's own assets are the lasting copy.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ubuntu
@@ -306,7 +309,7 @@ jobs:
             out/*.AppImage
             out/*.tar.gz
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
 
   bundled-sources:
     # The complete corresponding source of every library the AppImage (and
@@ -349,7 +352,7 @@ jobs:
           name: bundled-sources
           path: out/ost-*-bundled-libraries-source.tar*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
           # Already compressed.
           compression-level: 0
 
@@ -469,7 +472,7 @@ jobs:
             out/*.cdx.json
             out/*.openvex.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
 
   deb:
     # .deb for Debian testing and Ubuntu 26.10, each in its own container
@@ -521,7 +524,7 @@ jobs:
           name: ${{ matrix.name }}
           path: out/*.deb
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
 
   rpm:
     needs: version
@@ -579,7 +582,7 @@ jobs:
           name: ${{ matrix.name }}
           path: out/*.rpm
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
 
   flatpak:
     needs: version
@@ -722,7 +725,7 @@ jobs:
           name: flatpak
           path: OST-${{ env.V }}-x86_64.flatpak
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
 
   release:
     needs: [version, ci, fuzz, ubuntu, bundled-sources, sbom, deb, rpm, flatpak]
@@ -905,7 +908,7 @@ jobs:
           name: release-files
           path: dist/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
           compression-level: 0
       - id: web
         name: The Chromium security level of each package's QtWebEngine (for the release notes)
@@ -1212,7 +1215,7 @@ jobs:
             out/ost-*-bundled-libraries-source.tar*
             out/BUNDLED-LIBRARIES.md
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
           compression-level: 0
 
   backfill-attach:
