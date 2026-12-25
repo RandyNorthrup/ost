@@ -5,9 +5,9 @@ title: >-
   machines
 status: In Progress
 assignee:
-  - '@claude'
+  - '@shell-agent'
 created_date: '2026-12-13T17:05:00Z'
-updated_date: '2026-12-17T04:49:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - sign-in
   - security

@@ -3,9 +3,9 @@ id: TASK-0289
 title: 'Work accounts: chats with personal-account people'
 status: To Do
 assignee:
-  - '@tperH'
+  - '@compose-agent'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-12-25T19:42:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - personal-accounts
 dependencies:

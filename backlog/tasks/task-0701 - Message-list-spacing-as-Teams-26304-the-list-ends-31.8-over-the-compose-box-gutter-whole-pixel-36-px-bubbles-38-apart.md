@@ -5,9 +5,9 @@ title: >-
   (gutter), whole-pixel 36 px bubbles 38 apart
 status: In Progress
 assignee:
-  - '@claude'
+  - '@compose-agent'
 created_date: '2026-12-12T00:06:00Z'
-updated_date: '2026-12-24T06:06:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - parity
   - desktop

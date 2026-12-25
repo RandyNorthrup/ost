@@ -5,9 +5,9 @@ title: >-
   queue hops, timeouts, filter gaps)
 status: In Progress
 assignee:
-  - '@claude'
+  - '@ci-agent'
 created_date: '2026-12-11T16:59:00Z'
-updated_date: '2026-12-25T20:03:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - ci
 dependencies: []
