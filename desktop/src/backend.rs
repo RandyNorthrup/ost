@@ -248,7 +248,7 @@ const BANNER_WINDOW_TITLE: &core::ffi::CStr = c"OST notifications";
 /// Teams' banner window sits 90 px from the top or bottom of the work area.
 const BANNER_EDGE_MARGIN: i32 = 90;
 use teams_cli::calling::call_request::{Applied, Op, OpQueue, Request};
-use teams_cli::calling::incoming::{ActiveCall, CallAuth, IncomingCall};
+use teams_cli::calling::incoming::{ActiveCall, CallAuth, IncomingCall, tag_owns};
 use teams_cli::calling::outgoing::{self, OutgoingCall};
 use teams_cli::calling::webrtc_audio::Reoffer;
 
@@ -3948,17 +3948,6 @@ fn mute_answered(active: &ActiveCall, muted: bool) -> Request<()> {
     active.tell_mute(muted)
 }
 
-/// Whether an event (its callback tag, `event`) is the answered call's
-/// (tagged `call`): its own tag, or none; another call's is that call's.
-fn answered_owns(call: Option<&str>, event: Option<&str>) -> bool {
-    match (call, event) {
-        (Some(call), Some(event)) => call == event,
-        // (An untagged answered call's own events carry no tag.)
-        (None, Some(_)) => false,
-        (_, None) => true,
-    }
-}
-
 /// own_server_mute's part for an answered call (TASK-1149), under the
 /// slot's lock. With no placed call in the slot: an update of the
 /// answered call (its tag, or none) is read on it, `Some(its mute)` or
@@ -3975,7 +3964,7 @@ fn answered_roster(
         return None;
     }
     let call = slot.active.as_ref()?;
-    if answered_owns(call.call_tag(), event_call_tag(json).as_deref()) {
+    if tag_owns(call.call_tag(), event_call_tag(json).as_deref()) {
         return Some(answered_server_mute(call, json));
     }
     slot.keep_early_roster(now, json);
@@ -4014,7 +4003,7 @@ fn answered_click(ask: bool, placed: bool, can_ask: bool) -> AnsweredClick {
 /// endpoint.
 fn answered_server_mute(active: &ActiveCall, json: &str) -> Option<(bool, bool)> {
     // Another call's update (its callback tag) isn't this call's.
-    if !answered_owns(active.call_tag(), event_call_tag(json).as_deref()) {
+    if !tag_owns(active.call_tag(), event_call_tag(json).as_deref()) {
         return None;
     }
     let now = active
@@ -4094,6 +4083,45 @@ struct MuteRoute {
 /// or with none the answered call's (TASK-1149).
 fn shown_server_muted(outgoing: Option<bool>, answered: Option<bool>) -> Option<bool> {
     outgoing.or(answered)
+}
+
+/// The Mic button is shut ("Unable to unmute yourself."): the call shown
+/// (the placed one, or with none the answered one) is muted by the meeting
+/// and can't ask it to unmute us. No call, nothing shut (TASK-1149).
+fn shown_cannot_unmute_self(slot: &CallSlot) -> bool {
+    match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+        (Some(call), _) => call.cannot_unmute_self(),
+        (None, Some(call)) => call.cannot_unmute_self(),
+        (None, None) => false,
+    }
+}
+
+/// The window's Mic button follows [`shown_cannot_unmute_self`]: read
+/// again whenever the meeting's mute or its unmute link changes, or a call
+/// is let in.
+async fn refresh_cannot_unmute_self(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
+    let (shut, generation) = {
+        let slot = call_slot().lock().await;
+        (shown_cannot_unmute_self(&slot), call_generation())
+    };
+    let _ = qt.queue(move |_| {
+        if let Some(shut) = shut_lands(
+            generation,
+            call_generation(),
+            shut,
+            calling::call_cannot_unmute_self(),
+        ) {
+            calling::set_call_cannot_unmute_self(shut);
+        }
+    });
+}
+
+/// What a queued read of the Mic button sets, if anything: nothing once
+/// another call is shown (the call it read ended, or call waiting swapped
+/// calls, since: its `true` would shut the next call's button, which a
+/// 1:1 call's roster never corrects), nor when it's shown already.
+fn shut_lands(generation: u64, now: u64, shut: bool, shown: bool) -> Option<bool> {
+    (generation == now && shut != shown).then_some(shut)
 }
 
 fn mute_route(
@@ -4464,7 +4492,7 @@ mod join_audio_tests {
             ((None, Some("b")), false),
         ];
         for ((call, event), owns) in rows {
-            assert_eq!(answered_owns(call, event), owns, "{call:?} {event:?}");
+            assert_eq!(tag_owns(call, event), owns, "{call:?} {event:?}");
         }
         // A join out of the answered call: its first roster (its own tag,
         // the meeting muting us) is kept for it, the answered call
@@ -4556,6 +4584,202 @@ mod join_audio_tests {
             Some((true, false))
         );
         assert!(call.is_server_muted());
+    }
+
+    // The Mic button is shut only while the call shown is muted by the
+    // meeting and can't ask it: no call, or the next call after one that
+    // was shut, starts open; every call start and end clears the window's
+    // flag, a held call keeps its own, and each change that can open or
+    // shut it reads it again (TASK-1149).
+    #[test]
+    fn cannot_unmute_self_follows_the_call_shown() {
+        let mut slot = CallSlot::default();
+        assert!(!shown_cannot_unmute_self(&slot));
+        slot.active = Some(ActiveCall::answered_for_tests(json!({})));
+        assert!(
+            !shown_cannot_unmute_self(&slot),
+            "no link, not muted by the meeting"
+        );
+        slot.active.as_ref().unwrap().set_server_muted(true);
+        assert!(
+            shown_cannot_unmute_self(&slot),
+            "muted by the meeting, no link"
+        );
+        slot.active = None;
+        assert!(!shown_cannot_unmute_self(&slot), "the next call");
+        let calling = include_str!("backend_calling.rs");
+        let waiting = include_str!("call_waiting.rs");
+        let body = |src: &'static str, start: &str| {
+            let f = &src[src.find(start).expect(start)..];
+            &f[..f.find("\n    }\n").unwrap()]
+        };
+        for f in [
+            "fn answer_rung(",
+            "fn start_group_call_as(",
+            "fn reset_meeting_view(",
+            "fn end_call_ui(",
+        ] {
+            assert!(
+                body(calling, f)
+                    .contains(concat!("calling::set_call_cannot_", "unmute_self(false);")),
+                "{f} keeps the last call's shut Mic"
+            );
+        }
+        assert!(
+            body(waiting, "pub fn accept_waiting_call(")
+                .contains(concat!("calling::set_call_cannot_", "unmute_self(false);"))
+        );
+        assert!(body(waiting, "fn restore_held_call(").contains(concat!(
+            "calling::set_call_cannot_",
+            "unmute_self(ui.cannot_unmute_self);"
+        )));
+        let own = &calling[calling
+            .find("pub(crate) async fn own_server_mute(")
+            .unwrap()..];
+        let own = &own[..own.find("\n}\n").unwrap()];
+        assert_eq!(
+            own.matches(concat!("refresh_cannot_", "unmute_self(qt).await;"))
+                .count(),
+            2
+        );
+        let me = include_str!("backend.rs");
+        let event = &me[me.find(concat!("\nasync fn on_call_", "event(")).unwrap()..];
+        let event = &event[..event.find("\n}\n").unwrap()];
+        let links = event
+            .find(concat!(
+                "if unmute.is_some() || answered.is_some() {\n",
+                "                refresh_cannot_"
+            ))
+            .expect("a link change reads it again");
+        assert!(
+            links
+                > event
+                    .rfind(concat!(
+                        ".and_then(|call| call.apply_unmute_",
+                        "link(&v).then(|| call.can_ask_unmute()));"
+                    ))
+                    .unwrap(),
+            "read again before the answered call's link is"
+        );
+        assert!(
+            event.contains(concat!(
+                "if admitted.is_some() {\n",
+                "            refresh_cannot_unmute_self(qt).await;"
+            )),
+            "the admission reads it again"
+        );
+        let qml = include_str!("../qml/CallWindow.qml");
+        assert!(qml.contains(concat!("cannotUnmuteSelf: calls.callCannot", "UnmuteSelf,")));
+        assert!(qml.contains(concat!(
+            "CannotUnmuteSelf: qsTr(\"Unable to unmute ",
+            "yourself.\"),"
+        )));
+        assert!(qml.contains(concat!(
+            "Accessible.description: !bb.usable ? bb.disabled",
+            "Tip : \"\""
+        )));
+    }
+
+    // A queued read of the Mic button lands only on the call it read: not
+    // once another call is shown (a 1:1 call's roster would never open
+    // it again), and the meeting's mute read from a roster the same way
+    // (TASK-1149).
+    #[test]
+    fn cannot_unmute_self_lands_only_on_its_call() {
+        assert_eq!(shut_lands(4, 4, true, false), Some(true));
+        assert_eq!(shut_lands(4, 4, false, true), Some(false));
+        assert_eq!(shut_lands(4, 4, true, true), None);
+        assert_eq!(shut_lands(4, 5, true, false), None, "the next call");
+        let me = include_str!("backend.rs");
+        let refresh = &me[me
+            .find(concat!("\nasync fn refresh_cannot_", "unmute_self("))
+            .expect("refresh_cannot_unmute_self is in backend.rs")..];
+        let refresh = &refresh[..refresh.find("\n}\n").unwrap()];
+        assert!(refresh.contains("(shown_cannot_unmute_self(&slot), call_generation())"));
+        assert!(refresh.contains(concat!("if let Some(shut) = shut_", "lands(")));
+    }
+
+    #[test]
+    fn cannot_unmute_self_and_the_meetings_mute_land_only_on_their_call() {
+        let calling = include_str!("backend_calling.rs");
+        let show = &calling[calling.find("fn show_meeting_mute(").unwrap()..];
+        let show = &show[..show.find("\n}\n").unwrap()];
+        let guard = show
+            .find(concat!(
+                "if call_generation() != generation {\n",
+                "            return;\n        }"
+            ))
+            .expect("show_meeting_mute checks the call");
+        assert!(
+            guard
+                < show
+                    .find("calling::set_call_muted_by_meeting(server_muted);")
+                    .unwrap()
+        );
+        let own = &calling[calling
+            .find("pub(crate) async fn own_server_mute(")
+            .unwrap()..];
+        let own = &own[..own.find("\n}\n").unwrap()];
+        let taken = own
+            .find(concat!("let generation = call_", "generation();"))
+            .expect("own_server_mute takes the call's generation");
+        assert!(
+            own.find("let mut slot = call_slot().lock().await;")
+                .unwrap()
+                < taken
+        );
+    }
+
+    // A held call's unmute link coming or going while it's held is kept
+    // with it; on Resume its Mic button is read from the call itself, not
+    // from what the window showed as it was held (TASK-1149).
+    #[test]
+    fn cannot_unmute_self_follows_a_held_calls_link() {
+        let mut call = ActiveCall::answered_for_tests(
+            json!({ "updateEndpointState": "https://cc-uswe-01.cc.skype.com/cc/v1/conv/state" }),
+        );
+        call.set_server_muted(true);
+        let update = |links: serde_json::Value| {
+            json!({ "callAgentPath": "conversation/conversationUpdate/", "callTag": "a1b2c3d4e5f6",
+                "body": { "sequenceNumber": 12, "links": links } })
+        };
+        let mut slot = CallSlot::default();
+        assert!(!call_waiting::held_unmute_link(
+            None,
+            Some(&mut call),
+            &update(json!({}))
+        ));
+        assert!(call.cannot_unmute_self(), "held with the mute");
+        let link = "https://cc-uswe-01.cc.skype.com/cc/v1/conv/unmute";
+        assert!(
+            call_waiting::held_unmute_link(
+                None,
+                Some(&mut call),
+                &update(json!({ "unmute": link }))
+            ),
+            "the link came while held"
+        );
+        slot.active = Some(call);
+        assert!(!shown_cannot_unmute_self(&slot), "back with the link: open");
+        let waiting = include_str!("call_waiting.rs");
+        let held = &waiting[waiting.find("pub(super) async fn held_event(").unwrap()..];
+        let held = &held[..held.find("\n}\n").unwrap()];
+        assert!(
+            held.contains(concat!(
+                "if held_unmute_link(held.outgoing.as_mut(), held.active.as_mut(), ",
+                "&v) {"
+            )),
+            "held_event keeps the link"
+        );
+        let back = &waiting[waiting.find("\nfn bring_back(").unwrap()..];
+        let back = &back[..back.find("\n}\n").unwrap()];
+        assert!(
+            back.contains(concat!(
+                "ui.cannot_unmute_self = shown_cannot_",
+                "unmute_self(slot);"
+            )),
+            "Resume reads the call"
+        );
     }
 
     // An unmute click on an answered call the meeting muted is asked (the
@@ -14016,6 +14240,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             }
             _ => None,
         };
+        // Let in: the conversation's links are the meeting's now (its
+        // unmute link too).
+        if admitted.is_some() {
+            refresh_cannot_unmute_self(qt).await;
+        }
         if let Some((cap, can_video, can_share, event, thread, tell)) = admitted {
             if let Some(tell) = tell {
                 runtime().spawn(async move {
@@ -14253,6 +14482,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 .and_then(|call| call.apply_unmute_link(&v).then(|| call.can_ask_unmute()));
             if let Some(can_ask) = answered {
                 tracing::info!(can_ask, "the meeting's unmute link changed (answered call)");
+            }
+            if unmute.is_some() || answered.is_some() {
+                refresh_cannot_unmute_self(qt).await;
             }
             // Interpreter turned on or off, or its language groups changed.
             let interp = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
@@ -15733,8 +15965,11 @@ mod meeting_mute_turn_tests {
             "an answered call's roster reads its own key"
         );
         assert_eq!(
-            own.matches(concat!("show_meeting_mute(qt, server_muted, ", "key);"))
-                .count(),
+            own.matches(concat!(
+                "show_meeting_mute(qt, server_muted, generation, ",
+                "key);"
+            ))
+            .count(),
             2,
             "a roster's mute shows without its call's key"
         );

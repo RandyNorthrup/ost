@@ -1609,6 +1609,14 @@ impl ActiveCall {
         self.unmute_ask().is_some()
     }
 
+    /// The meeting has muted us and can't be asked to unmute us: Teams
+    /// then disables the Mic button ("Unable to unmute yourself."). Our
+    /// own mute, or no link without the meeting's mute (a 1:1 call, links
+    /// not come yet), never shuts it (TASK-1149).
+    pub fn cannot_unmute_self(&self) -> bool {
+        self.is_server_muted() && !self.can_ask_unmute()
+    }
+
     /// What asking the meeting to unmute us takes: its unmute link, our
     /// participant, the call's conversation (its client and token). The
     /// one test for [`Self::can_ask_unmute`] and [`Self::ask_unmute`].
@@ -1621,13 +1629,12 @@ impl ActiveCall {
     }
 
     /// The unmute link from a conversationUpdate of this call (one of
-    /// another call, by its callback tag, changes nothing), the same way
+    /// another call, by its callback tag ([`tag_owns`]), changes nothing),
+    /// the same way
     /// a placed call takes it (`outgoing::updated_unmute_link`). Whether
     /// it changed.
     pub fn apply_unmute_link(&mut self, event: &serde_json::Value) -> bool {
-        if let Some(tag) = event["callTag"].as_str()
-            && self.call_tag().is_some_and(|t| t != tag)
-        {
+        if !tag_owns(self.call_tag(), event["callTag"].as_str()) {
             return false;
         }
         let Some(link) = super::outgoing::updated_unmute_link(event) else {
@@ -4104,6 +4111,19 @@ impl CallAuth {
 
     pub async fn hang_up(&self, call: ActiveCall) -> Result<()> {
         call.hang_up(&self.http, &self.skype_token).await
+    }
+}
+
+/// Whether an event (its callback tag, `event`) is the answered call's
+/// (tagged `call`): its own tag, or none; another call's is that call's.
+/// The one rule for an answered call's roster and conversation updates
+/// (TASK-1149).
+pub fn tag_owns(call: Option<&str>, event: Option<&str>) -> bool {
+    match (call, event) {
+        (Some(call), Some(event)) => call == event,
+        // (An untagged answered call's own events carry no tag.)
+        (None, Some(_)) => false,
+        (_, None) => true,
     }
 }
 

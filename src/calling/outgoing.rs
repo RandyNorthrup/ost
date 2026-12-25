@@ -379,6 +379,14 @@ impl OutgoingCall {
         self.unmute_link.is_some()
     }
 
+    /// The meeting has muted us and can't be asked to unmute us: Teams
+    /// then disables the Mic button ("Unable to unmute yourself."). Our
+    /// own mute, or no link without the meeting's mute (a 1:1 call, links
+    /// not come yet), never shuts it (TASK-1149).
+    pub fn cannot_unmute_self(&self) -> bool {
+        self.is_server_muted() && !self.can_ask_unmute()
+    }
+
     /// The unmute link from a conversationUpdate ([`updated_unmute_link`]).
     /// Only this link (TASK-1152). Whether it changed.
     pub fn apply_unmute_link(&mut self, event: &serde_json::Value) -> bool {

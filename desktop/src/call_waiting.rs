@@ -600,6 +600,9 @@ pub(super) struct Ui {
     ),
     /// The held meeting has us muted (Teams' "muted by the meeting").
     muted_by_meeting: bool,
+    /// And can't be asked to unmute us (the Mic button shut): read from
+    /// the call as it comes back, under the slot's lock (TASK-1149).
+    cannot_unmute_self: bool,
     /// Its invitation link (Copy meeting link).
     invite_url: QString,
     /// The held meeting's Interpreter state (our language group, its
@@ -802,6 +805,18 @@ impl Held {
     }
 }
 
+/// A held call's unmute link from its conversationUpdate, read as the
+/// call shown's is (placed or answered): whether it changed (TASK-1149).
+pub(super) fn held_unmute_link(
+    outgoing: Option<&mut OutgoingCall>,
+    active: Option<&mut ActiveCall>,
+    v: &serde_json::Value,
+) -> bool {
+    let placed = outgoing.is_some_and(|c| c.apply_unmute_link(v));
+    let answered = active.is_some_and(|c| c.apply_unmute_link(v));
+    placed || answered
+}
+
 /// Call waiting: a signaling event of the held call goes to the held call
 /// and its saved window state, never to the call shown. Checked once, at
 /// the top of the call event handler, before any handler for the call
@@ -953,6 +968,12 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         && c.apply_capability(&v)
     {
         tracing::info!("call waiting: the held meeting's capability changed");
+        kept = true;
+    }
+    // Its unmute link, coming or going while it's held (TASK-1149): back
+    // in the window, its Mic button and a click follow it.
+    if held_unmute_link(held.outgoing.as_mut(), held.active.as_mut(), &v) {
+        tracing::info!("call waiting: the held meeting's unmute link changed");
         kept = true;
     }
     // Its compliance recorders' newest states, kept with it (TASK-0642).
@@ -1151,6 +1172,8 @@ fn bring_back(
         .map(|c| c.recording_consent())
         .unwrap_or_default();
     ui.capability = slot.outgoing.as_ref().map(|c| c.capability());
+    // Its Mic button as the call has it now (its link kept while held).
+    ui.cannot_unmute_self = shown_cannot_unmute_self(slot);
     // A meeting's window comes back as a joined one's is made: from the
     // meeting itself (its invitation link, capability, timers, recorder,
     // recording consent, phone audio, town hall...), not from what the
@@ -1233,6 +1256,8 @@ fn shown_ui(r: &calling::CallRust) -> Ui {
         remote_frame: calling::call_remote_frame().clone(),
         recording_consent: Default::default(),
         muted_by_meeting: calling::call_muted_by_meeting(),
+        // (Read from the call itself as it comes back.)
+        cannot_unmute_self: false,
         invite_url: calling::call_invite_url().clone(),
         interp: None,
         stream_json: calling::call_stream_json().clone(),
@@ -1523,6 +1548,7 @@ impl calling::qobject::CallBackend {
                 // The held meeting's sharing rules aren't the second call's.
                 calling::set_call_share_meeting(QString::default());
                 calling::set_call_sharing_server_muted(false);
+                calling::set_call_cannot_unmute_self(false);
                 // A town hall's stream player stops (it plays on its own,
                 // apart from the call's media).
                 calling::set_call_stream_json(QString::default());
@@ -1754,6 +1780,7 @@ impl calling::qobject::CallBackend {
         // The held call's own microphone (the second call's mute was its).
         calling::set_call_muted_shown(ui.muted);
         calling::set_call_muted_by_meeting(ui.muted_by_meeting);
+        calling::set_call_cannot_unmute_self(ui.cannot_unmute_self);
         calling::set_call_invite_url(ui.invite_url);
         calling::set_call_can_video(ui.can_video);
         calling::set_call_can_dtmf(ui.can_dtmf);

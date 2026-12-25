@@ -1035,6 +1035,12 @@ pub struct Facts {
     /// No microphone to use (none connected, or the chosen one gone:
     /// Teams' "no device selected").
     pub no_mic: bool,
+    /// The meeting has muted us and gives no way to ask it to unmute us
+    /// (Teams' `isServerMuted` with `canUnmuteSelf` false: no unmute
+    /// link). Only the meeting's mute counts: muted by ourselves, or no
+    /// link yet (a 1:1 call, a call whose links haven't come), the mic
+    /// stays usable (TASK-1149).
+    pub cannot_unmute_self: bool,
     /// No audio device at all, microphone or speaker (Teams'
     /// areDevicesAvailable false).
     pub no_audio_devices: bool,
@@ -1068,6 +1074,10 @@ pub enum MicReason {
     /// "No Device Selected": no microphone to use (measured on testpc1,
     /// Teams 26304 with speakers and no microphone, 2026-12-09).
     NoDeviceSelected,
+    /// The meeting has muted us and we can't ask it to unmute us ("Unable
+    /// to unmute yourself.": Teams'
+    /// calling_microphone_disabled_cannot_unmute_self).
+    CannotUnmuteSelf,
     /// IP audio off by policy outside a 1:1 call ("Microphone disabled due
     /// to policy.").
     Policy,
@@ -1166,6 +1176,8 @@ impl Facts {
             Some(MicReason::NoDevices)
         } else if self.no_mic {
             Some(MicReason::NoDeviceSelected)
+        } else if self.cannot_unmute_self {
+            Some(MicReason::CannotUnmuteSelf)
         } else if self.av_over_ip_blocked && !self.p2p {
             Some(MicReason::Policy)
         } else {
@@ -3228,6 +3240,30 @@ mod tests {
             ..m.clone()
         };
         assert_eq!(nd.mic_reason(), Some(MicReason::NoDevices));
+        // Muted by the meeting with no way to ask: after the devices,
+        // before the policy (TASK-1149).
+        let shut = Facts {
+            cannot_unmute_self: true,
+            av_over_ip_blocked: true,
+            ..m.clone()
+        };
+        assert_eq!(shut.mic_reason(), Some(MicReason::CannotUnmuteSelf));
+        assert_eq!(
+            Facts {
+                no_mic: true,
+                ..shut.clone()
+            }
+            .mic_reason(),
+            Some(MicReason::NoDeviceSelected)
+        );
+        assert_eq!(
+            Facts {
+                mic_restricted: true,
+                ..shut.clone()
+            }
+            .mic_reason(),
+            Some(MicReason::Restricted)
+        );
         let pol = Facts {
             av_over_ip_blocked: true,
             ..m.clone()

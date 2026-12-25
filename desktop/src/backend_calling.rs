@@ -61,6 +61,9 @@ pub mod qobject {
         #[qproperty(QString, call_signing_json)]
         /// The meeting has muted us.
         #[qproperty(bool, call_muted_by_meeting)]
+        /// The meeting has muted us and can't be asked to unmute us: the Mic
+        /// button is disabled, "Unable to unmute yourself." (TASK-1149).
+        #[qproperty(bool, call_cannot_unmute_self)]
         /// You're talking with the mic off (Teams' DeviceSpeakWhileMuted:
         /// two of the last three seconds loud while muted).
         #[qproperty(bool, call_speaking_while_muted)]
@@ -1881,6 +1884,13 @@ pub(crate) fn call_muted_by_meeting() -> bool {
 pub(crate) fn set_call_muted_by_meeting(v: bool) {
     CALL.with(|o| o.set_call_muted_by_meeting(v));
 }
+pub(crate) fn call_cannot_unmute_self() -> bool {
+    CALL.with(|o| *o.call_cannot_unmute_self())
+        .unwrap_or_default()
+}
+pub(crate) fn set_call_cannot_unmute_self(v: bool) {
+    CALL.with(|o| o.set_call_cannot_unmute_self(v));
+}
 pub(crate) fn set_call_speaking_while_muted(v: bool) {
     CALL.with(|o| o.set_call_speaking_while_muted(v));
 }
@@ -2553,6 +2563,7 @@ pub struct CallRust {
     call_speaking_json: QString,
     call_signing_json: QString,
     call_muted_by_meeting: bool,
+    call_cannot_unmute_self: bool,
     chat_live_roster_json: QString,
     call_muted_remotely: i32,
     call_meeting_locked: bool,
@@ -3997,6 +4008,7 @@ impl qobject::CallBackend {
         // Nor does it carry an earlier meeting's sharing rules.
         calling::set_call_share_meeting(QString::default());
         calling::set_call_sharing_server_muted(false);
+        calling::set_call_cannot_unmute_self(false);
         // A group chat's call (Teams' Audio call rings everyone in the
         // chat): join its conversation as a group call, as Teams' call
         // window shows it (the chat's roster, meeting controls), instead
@@ -4942,6 +4954,7 @@ impl qobject::CallBackend {
         calling::set_call_test_report(QString::default());
         calling::set_call_share_meeting(QString::default());
         calling::set_call_sharing_server_muted(false);
+        calling::set_call_cannot_unmute_self(false);
         if test {
             teams_cli::calling::device_health::reset();
         }
@@ -6327,6 +6340,7 @@ impl qobject::CallBackend {
         calling::set_call_attendee_restrictions(0);
         calling::set_call_share_meeting(QString::default());
         calling::set_call_sharing_server_muted(false);
+        calling::set_call_cannot_unmute_self(false);
         calling::set_call_participant_renaming(false);
         calling::set_call_speaking_while_muted(false);
         calling::set_call_timer_json(QString::default());
@@ -9919,6 +9933,7 @@ impl qobject::CallBackend {
         calling::set_call_sharing(false);
         calling::set_call_share_meeting(QString::default());
         calling::set_call_sharing_server_muted(false);
+        calling::set_call_cannot_unmute_self(false);
     }
 
     /// The call quality survey's opt-in (Settings ▸ Privacy: Surveys on,
@@ -12483,6 +12498,8 @@ pub(crate) async fn own_server_mute(
     json: &str,
 ) {
     let mut slot = call_slot().lock().await;
+    // The call this update is read on: what it shows lands only on it.
+    let generation = call_generation();
     // A call we answered follows the meeting's mute as a joined one does
     // (TASK-1149).
     if let Some(read) = answered_roster(&mut slot, json, std::time::Instant::now()) {
@@ -12498,7 +12515,8 @@ pub(crate) async fn own_server_mute(
                 .and_then(|c| answered_key(c.call_tag(), c.call_id()))
                 .unwrap_or_default();
             drop(slot);
-            show_meeting_mute(qt, server_muted, key);
+            show_meeting_mute(qt, server_muted, generation, key);
+            refresh_cannot_unmute_self(qt).await;
         }
         return;
     }
@@ -12534,7 +12552,8 @@ pub(crate) async fn own_server_mute(
     // The call this roster is: only an unmute asked on it opens its mic.
     let key = pending_key(call.call_tag(), call.call_id());
     drop(slot);
-    show_meeting_mute(qt, server_muted, key);
+    show_meeting_mute(qt, server_muted, generation, key);
+    refresh_cannot_unmute_self(qt).await;
 }
 
 /// The window and the call shown follow the meeting's mute: muted when it
@@ -12545,9 +12564,16 @@ pub(crate) async fn own_server_mute(
 fn show_meeting_mute(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     server_muted: bool,
+    generation: u64,
     key: String,
 ) {
     let _ = qt.queue(move |mut this| {
+        // Read on a call that's no longer shown (it ended, or call waiting
+        // swapped calls, since): nothing of it lands on the next call's
+        // window, mic or calls.
+        if call_generation() != generation {
+            return;
+        }
         if calling::call_muted_by_meeting() != server_muted {
             calling::set_call_muted_by_meeting(server_muted);
         }

@@ -2619,6 +2619,48 @@ async fn answered_meeting_mute_link_follows_the_conversations_updates() {
     );
 }
 
+// The Mic button is shut only by the meeting: without a link but not muted
+// by the meeting (a 1:1 call, a group call before its links come), it
+// stays usable; muted by the meeting without the link it's shut, and
+// opens at once when the link comes or the meeting lifts its mute. Our
+// own mute isn't read at all: these calls have no media to mute, so the
+// source says it (TASK-1149).
+#[tokio::test]
+async fn answered_cannot_unmute_self_only_when_the_meeting_muted_us() {
+    let server = state_server(200, std::time::Duration::ZERO);
+    let one_to_one = ActiveCall::answered_for_tests(json!({}));
+    assert!(!one_to_one.cannot_unmute_self(), "a 1:1 call without links");
+    let mut call = meeting_muted_call(&server, false);
+    assert!(
+        !call.cannot_unmute_self(),
+        "no unmute link yet, not muted by the meeting"
+    );
+    call.set_server_muted(true);
+    assert!(call.cannot_unmute_self());
+    let update = |links: serde_json::Value| {
+        json!({ "callAgentPath": "conversation/conversationUpdate/", "callTag": "a1b2c3d4e5f6",
+            "body": { "sequenceNumber": 12, "links": links } })
+    };
+    assert!(call.apply_unmute_link(&update(json!({ "unmute": cc("conv/unmute") }))));
+    assert!(!call.cannot_unmute_self(), "the link came");
+    assert!(call.apply_unmute_link(&update(json!({ "mute": cc("conv/mute") }))));
+    assert!(call.cannot_unmute_self());
+    call.set_server_muted(false);
+    assert!(!call.cannot_unmute_self(), "the meeting lifted its mute");
+    assert!(server.requests_to(CC).is_empty());
+    for (file, src) in [
+        ("incoming.rs", include_str!("incoming.rs")),
+        ("outgoing.rs", include_str!("outgoing.rs")),
+    ] {
+        let f = &src[src.find("pub fn cannot_unmute_self(").expect(file)..];
+        let body = &f[..f.find("\n    }\n").expect(file)];
+        assert!(
+            !body.contains("is_muted()"),
+            "{file}: our own mute never shuts the button"
+        );
+    }
+}
+
 // The meeting can be asked only when the ask can be sent: the unmute link
 // without the call's conversation (no updateEndpointState: no client or
 // token) can't, so a click leaves nothing pending.
