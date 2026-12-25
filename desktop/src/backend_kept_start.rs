@@ -1,0 +1,694 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+//! What a start shows before anything is read: the chat list (TASK-0491)
+//! and the Activity feed with its badge (TASK-0909), as last shown, kept in
+//! one owner-only file (`chat-list.json` in the profile's config folder)
+//! that names its account. Another account's file isn't shown, and a
+//! sign-out removes it (`clear_stored_sign_in`).
+//!
+//! Kept items are shown, never announced: banners, sounds, the meeting
+//! chat's wake-up and the missed count come only from items a read or a
+//! push brings in ([`FeedSeen`]).
+
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+use serde_json::{Value, json};
+
+/// A feed item's fields no view shows (the banner's own texts, the raw
+/// template and context): not kept. What is kept is what Activity and
+/// Mentions draw, and what opening an item needs.
+pub(super) const FEED_NOT_KEPT: [&str; 6] = [
+    "thread_type",
+    "display_banner",
+    "display_banner_v2",
+    "template_params",
+    "location",
+    "activity_context",
+];
+
+/// The feed page as kept: its items (as fetched, without
+/// [`FEED_NOT_KEPT`]) and the feed's read position.
+pub(super) fn feed_for_keeping(items_json: &str, seen: u64) -> Option<Value> {
+    let mut items: Vec<Value> = serde_json::from_str(items_json).ok()?;
+    for i in items.iter_mut().filter_map(Value::as_object_mut) {
+        for k in FEED_NOT_KEPT {
+            i.remove(k);
+        }
+    }
+    Some(json!({ "items": items, "seen": seen }))
+}
+
+/// The Activity badge: the items newer than the feed's read position (as
+/// Teams counts what arrived since Activity was last opened). The same
+/// count for a read page and a kept one.
+pub(super) fn unread_of(ids: impl IntoIterator<Item = impl AsRef<str>>, seen: u64) -> i32 {
+    ids.into_iter()
+        .filter(|id| id.as_ref().parse::<u64>().is_ok_and(|id| id > seen))
+        .count() as i32
+}
+
+/// The file's body for `me`.
+pub(super) fn body(me: &str, chats: &Value, feed: Option<&Value>) -> Value {
+    let mut b = json!({ "me": me.to_ascii_lowercase(), "chats": chats });
+    if let Some(f) = feed {
+        b["feed"] = f.clone();
+    }
+    b
+}
+
+/// The kept body at `path`, when it is `me`'s.
+pub(super) fn read(path: &std::path::Path, me: &str) -> Option<Value> {
+    let v: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let owner = v["me"].as_str()?;
+    (!owner.is_empty() && owner.eq_ignore_ascii_case(me)).then_some(v)
+}
+
+/// The kept chat list (the published JSON), when there is one.
+pub(super) fn chats_of(body: &Value) -> Option<String> {
+    let chats = body["chats"].as_array()?;
+    (!chats.is_empty()).then(|| serde_json::to_string(chats).ok())?
+}
+
+/// The kept feed: its items (JSON) and read position.
+pub(super) fn feed_of(body: &Value) -> Option<(String, u64)> {
+    let items = body.pointer("/feed/items")?.as_array()?;
+    let seen = body.pointer("/feed/seen")?.as_u64()?;
+    Some((serde_json::to_string(items).ok()?, seen))
+}
+
+/// Write `body` at `path`, owner-only.
+pub(super) fn write(path: &std::path::Path, body: &Value) {
+    if let Err(e) = teams_cli::private_fs::write_private(path, body.to_string().as_bytes()) {
+        tracing::debug!("start state not kept: {e}");
+    }
+}
+
+/// What has been announced of the feed. The first read of a run announces
+/// nothing (it's what was there), the later ones what they bring that no
+/// read brought before. Kept items don't count as read: a start shows them
+/// and announces nothing, and its first read announces exactly what a
+/// start without them would (nothing).
+#[derive(Default)]
+pub(super) struct FeedSeen {
+    read_once: bool,
+    announced: HashSet<String>,
+}
+
+impl FeedSeen {
+    /// The keys of a read's (or a push's read's) items to announce now.
+    pub(super) fn read(&mut self, keys: &[String]) -> Vec<String> {
+        let first = !self.read_once;
+        self.read_once = true;
+        let fresh: Vec<String> = keys
+            .iter()
+            .filter(|k| !self.announced.contains(*k))
+            .cloned()
+            .collect();
+        self.announced.extend(keys.iter().cloned());
+        if first { Vec::new() } else { fresh }
+    }
+
+    /// Whether a read has come in this run (the feed shown isn't only the
+    /// kept one).
+    pub(super) fn has_read(&self) -> bool {
+        self.read_once
+    }
+}
+
+/// The badge after a read: the items newer than its read position, or the
+/// badge as it was when the position couldn't be read (not every item
+/// counted as new).
+pub(super) fn badge_after_read(ids: &[String], horizon: Option<u64>, before: i32) -> i32 {
+    horizon.map_or(before, |seen| unread_of(ids, seen))
+}
+
+/// What the next write keeps, each piece with the sign-in session it was
+/// read in (`teams_cli::auth::session`): a write keeps only the pieces of
+/// the session it writes for, which `save_in_session` checks again, so
+/// one account's feed never goes into another's file.
+#[derive(Default)]
+pub(super) struct Kept {
+    chats: Option<(u64, Value)>,
+    feed: Option<(u64, Value)>,
+    /// When the last write was taken (seconds).
+    at: Option<u64>,
+    /// The session a write is waiting for.
+    queued: Option<u64>,
+}
+
+/// Seconds between writes.
+pub(super) const EVERY_S: u64 = 30;
+
+impl Kept {
+    pub(super) const fn new() -> Self {
+        Self {
+            chats: None,
+            feed: None,
+            at: None,
+            queued: None,
+        }
+    }
+
+    /// A write for `session`, unless one is waiting for it: after how many
+    /// seconds (at most one write every [`EVERY_S`]).
+    fn schedule(&mut self, session: u64, now: u64) -> Option<u64> {
+        if self.queued == Some(session) {
+            return None;
+        }
+        self.queued = Some(session);
+        Some(self.at.map_or(0, |at| (at + EVERY_S).saturating_sub(now)))
+    }
+
+    /// The published chat list.
+    pub(super) fn keep_chats(&mut self, session: u64, chats: Value, now: u64) -> Option<u64> {
+        self.chats = Some((session, chats));
+        self.schedule(session, now)
+    }
+
+    /// A read's position for `session`: its `horizon`, or the one kept
+    /// when that is further (a read begun before Activity was opened comes
+    /// back with the position from before); none when it couldn't be read.
+    pub(super) fn seen_for(&self, session: u64, horizon: Option<u64>) -> Option<u64> {
+        let h = horizon?;
+        let kept = self
+            .feed
+            .as_ref()
+            .filter(|(s, _)| *s == session)
+            .and_then(|(_, f)| f["seen"].as_u64());
+        Some(kept.map_or(h, |k| k.max(h)))
+    }
+
+    /// The feed's first page as read (`items_json`) and its read position;
+    /// none without a known position (the one kept before stays).
+    pub(super) fn keep_feed(
+        &mut self,
+        session: u64,
+        items_json: &str,
+        horizon: Option<u64>,
+        now: u64,
+    ) -> Option<u64> {
+        let feed = feed_for_keeping(items_json, self.seen_for(session, horizon)?)?;
+        self.feed = Some((session, feed));
+        self.schedule(session, now)
+    }
+
+    /// The kept feed of `session`, to change in place.
+    fn feed_mut(&mut self, session: u64) -> Option<&mut Value> {
+        self.feed
+            .as_mut()
+            .filter(|(s, _)| *s == session)
+            .map(|(_, f)| f)
+    }
+
+    /// Activity opened: read up to `seen` (the badge goes).
+    pub(super) fn set_seen(&mut self, session: u64, seen: u64, now: u64) -> Option<u64> {
+        let feed = self.feed_mut(session)?;
+        if feed["seen"].as_u64().is_some_and(|s| s >= seen) {
+            return None;
+        }
+        feed["seen"] = json!(seen);
+        self.schedule(session, now)
+    }
+
+    /// An item marked read or unread.
+    pub(super) fn set_item_unread(
+        &mut self,
+        session: u64,
+        id: &str,
+        unread: bool,
+        now: u64,
+    ) -> Option<u64> {
+        let item = self
+            .feed_mut(session)?
+            .get_mut("items")?
+            .as_array_mut()?
+            .iter_mut()
+            .find(|i| i["id"].as_str() == Some(id))?;
+        item["unread"] = json!(unread);
+        self.schedule(session, now)
+    }
+
+    /// An item removed.
+    pub(super) fn remove_item(&mut self, session: u64, id: &str, now: u64) -> Option<u64> {
+        let items = self.feed_mut(session)?.get_mut("items")?.as_array_mut()?;
+        let before = items.len();
+        items.retain(|i| i["id"].as_str() != Some(id));
+        if items.len() == before {
+            return None;
+        }
+        self.schedule(session, now)
+    }
+
+    /// A start from the kept file `body`: the list and the feed to show
+    /// (items JSON, read position), the feed kept again for `session` (the
+    /// list usually comes in before the feed is read: its write keeps the
+    /// feed shown, not none).
+    pub(super) fn start_from(
+        &mut self,
+        session: u64,
+        body: &Value,
+    ) -> Option<(String, Option<(String, u64)>)> {
+        let chats = chats_of(body)?;
+        let feed = feed_of(body);
+        // (Not over a feed this session read already; over one a late read
+        // of the account before left behind.)
+        if self.feed.as_ref().is_none_or(|(s, _)| *s != session)
+            && let Some(f) = body.get("feed")
+        {
+            self.feed = Some((session, f.clone()));
+        }
+        Some((chats, feed))
+    }
+
+    /// What the write waiting for `session` keeps: its list, with its feed
+    /// (pieces of another session are left out); none without a list.
+    pub(super) fn take(&mut self, session: u64, now: u64) -> Option<(Value, Option<Value>)> {
+        if self.queued == Some(session) {
+            self.queued = None;
+        }
+        let chats = self
+            .chats
+            .as_ref()
+            .filter(|(s, c)| *s == session && c.as_array().is_some_and(|a| !a.is_empty()))?
+            .1
+            .clone();
+        let feed = self
+            .feed
+            .as_ref()
+            .filter(|(s, _)| *s == session)
+            .map(|(_, f)| f.clone());
+        self.at = Some(now);
+        Some((chats, feed))
+    }
+
+    /// A sign-out: nothing this run would keep is written after it.
+    pub(super) fn forget(&mut self) {
+        self.chats = None;
+        self.feed = None;
+        self.queued = None;
+    }
+}
+
+static KEPT: Mutex<Kept> = Mutex::new(Kept::new());
+
+fn kept() -> std::sync::MutexGuard<'static, Kept> {
+    KEPT.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn now_s() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or_default()
+}
+
+/// The session now.
+pub(super) fn session() -> u64 {
+    teams_cli::auth::session()
+}
+
+/// The published chat list, kept for the next start.
+pub(super) fn keep_chats(chats_json: &str) {
+    let Ok(chats) = serde_json::from_str::<Value>(chats_json) else {
+        return;
+    };
+    let s = session();
+    let wait = kept().keep_chats(s, chats, now_s());
+    write_after(s, wait);
+}
+
+/// A read's position for `session` (see [`Kept::seen_for`]).
+pub(super) fn seen_for(session: u64, horizon: Option<u64>) -> Option<u64> {
+    kept().seen_for(session, horizon)
+}
+
+/// The feed page read in `session` (begun then) with its read position.
+pub(super) fn keep_feed(session: u64, items_json: &str, horizon: Option<u64>) {
+    let wait = kept().keep_feed(session, items_json, horizon, now_s());
+    write_after(session, wait);
+}
+
+/// Activity opened: read up to `seen`.
+pub(super) fn set_seen(seen: u64) {
+    let s = session();
+    let wait = kept().set_seen(s, seen, now_s());
+    write_after(s, wait);
+}
+
+/// An item marked read or unread.
+pub(super) fn set_item_unread(id: &str, unread: bool) {
+    let s = session();
+    let wait = kept().set_item_unread(s, id, unread, now_s());
+    write_after(s, wait);
+}
+
+/// An item removed.
+pub(super) fn remove_item(id: &str) {
+    let s = session();
+    let wait = kept().remove_item(s, id, now_s());
+    write_after(s, wait);
+}
+
+/// The start: the kept list and feed to show (see [`Kept::start_from`]).
+pub(super) fn start_from(body: &Value) -> Option<(String, Option<(String, u64)>)> {
+    kept().start_from(session(), body)
+}
+
+/// A sign-out (see [`Kept::forget`]).
+pub(super) fn forget() {
+    kept().forget();
+}
+
+/// Write for `session` after `wait` seconds, when one is due.
+fn write_after(session: u64, wait: Option<u64>) {
+    let Some(wait) = wait else { return };
+    super::runtime().spawn(async move {
+        if wait > 0 {
+            tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
+        }
+        let Some((chats, feed)) = kept().take(session, now_s()) else {
+            return;
+        };
+        if !super::core_signed_in() {
+            return;
+        }
+        let (Some(me), Some(path)) = (super::my_mri(), teams_cli::config::kept_chat_list_path())
+        else {
+            return;
+        };
+        let b = body(&me, &chats, feed.as_ref());
+        // (Written only if this session is still the signed-in one: a
+        // sign-out removes the file, and nothing begun before it may write
+        // it back.)
+        let _ = tokio::task::spawn_blocking(move || {
+            teams_cli::auth::save_in_session(session, || write(&path, &b))
+        })
+        .await;
+    });
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod tests {
+    use super::*;
+
+    fn temp_path() -> (std::path::PathBuf, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "ost-kept-start-{}-{}",
+            std::process::id(),
+            uuid::Uuid::new_v4().simple()
+        ));
+        (dir.join("chat-list.json"), dir)
+    }
+
+    /// A kept feed item keeps what the views draw and opening it needs, and
+    /// leaves out what no view shows.
+    #[test]
+    fn a_kept_feed_item_keeps_only_what_the_views_show() {
+        let items = json!([{ "id": "1795000000001", "kind": "mention", "title": "Ann", "preview": "hi",
+            "thread_id": "19:a@thread.v2", "message_id": "1795", "activity_type": "mention",
+            "display_banner": "Ann mentioned you", "display_banner_v2": "x", "template_params": { "a": 1 },
+            "location": { "x": 1 }, "activity_context": { "y": 2 }, "thread_type": "chat" }]);
+        let kept = feed_for_keeping(&items.to_string(), 7).unwrap();
+        let i = &kept["items"][0];
+        for k in FEED_NOT_KEPT {
+            assert!(i.get(k).is_none(), "{k} kept");
+        }
+        for k in [
+            "id",
+            "kind",
+            "title",
+            "preview",
+            "thread_id",
+            "message_id",
+            "activity_type",
+        ] {
+            assert_eq!(i[k], items[0][k], "{k}");
+        }
+        assert_eq!(kept["seen"], 7);
+    }
+
+    /// The feed comes back with the list for the same account only, the
+    /// file owner-only; a file from before (no feed) gives the list alone.
+    #[test]
+    fn the_feed_is_kept_with_the_list_for_its_account_only() {
+        let (path, dir) = temp_path();
+        let me = "8:orgid:33333333-3333-3333-3333-00000000000f";
+        let chats = json!([{ "id": "19:a@thread.v2", "name": "A" }]);
+        let feed = feed_for_keeping(
+            r#"[{"id":"1795000000002","kind":"reaction"}]"#,
+            1795000000001,
+        )
+        .unwrap();
+        write(&path, &body(&me.to_ascii_uppercase(), &chats, Some(&feed)));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode, 0o600);
+        }
+        let b = read(&path, me).expect("kept");
+        assert_eq!(
+            serde_json::from_str::<Value>(&chats_of(&b).unwrap()).unwrap(),
+            chats
+        );
+        let (items, seen) = feed_of(&b).expect("feed");
+        assert_eq!(seen, 1795000000001);
+        assert_eq!(
+            serde_json::from_str::<Value>(&items).unwrap()[0]["id"],
+            "1795000000002"
+        );
+        assert!(read(&path, "8:orgid:someone-else").is_none());
+        write(&path, &body(me, &chats, None));
+        let b = read(&path, me).unwrap();
+        assert!(chats_of(&b).is_some() && feed_of(&b).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The badge counts the items newer than the read position, a kept page
+    /// as a read one.
+    #[test]
+    fn the_badge_counts_what_came_after_the_read_position() {
+        let ids = ["1795000000003", "1795000000002", "1795000000001", "x"];
+        assert_eq!(unread_of(ids, 1795000000001), 2);
+        assert_eq!(unread_of(ids, 0), 3);
+        assert_eq!(unread_of(ids, 1795000000003), 0);
+    }
+
+    const A: u64 = 1;
+    const B: u64 = 2;
+
+    fn page(items: &[(&str, bool)]) -> String {
+        let v: Vec<Value> = items
+            .iter()
+            .map(|(id, u)| json!({ "id": id, "kind": "reaction", "unread": u }))
+            .collect();
+        serde_json::to_string(&v).unwrap()
+    }
+
+    /// One account's feed never goes into another's file: a read begun as
+    /// A that ends after A signed out (and B in) isn't written with B's
+    /// list, and a write waiting for A doesn't swallow B's.
+    #[test]
+    fn a_write_keeps_only_its_own_sessions_pieces() {
+        let mut k = Kept::new();
+        assert_eq!(k.keep_chats(A, json!([{ "id": "a" }]), 100), Some(0));
+        k.forget();
+        // (A's feed read ends after the sign-out.)
+        assert!(
+            k.keep_feed(A, &page(&[("9", true)]), Some(1), 101)
+                .is_some()
+        );
+        // B's list: a write of its own, though one waits for A.
+        assert!(k.keep_chats(B, json!([{ "id": "b" }]), 102).is_some());
+        assert_eq!(k.take(A, 103), None, "A has no list to keep");
+        let (chats, feed) = k.take(B, 103).expect("B's write");
+        assert_eq!(chats, json!([{ "id": "b" }]));
+        assert_eq!(feed, None, "A's feed isn't kept with B's list");
+        // Without a sign-out in between (a sign-in that ended on its own):
+        // a write waiting for A doesn't swallow B's first list.
+        let mut k = Kept::new();
+        assert!(k.keep_chats(A, json!([{ "id": "a" }]), 100).is_some());
+        assert!(k.keep_chats(B, json!([{ "id": "b" }]), 101).is_some());
+        assert_eq!(
+            k.keep_chats(B, json!([{ "id": "b2" }]), 101),
+            None,
+            "one write waits for B"
+        );
+    }
+
+    /// The kept feed shown at start goes with the start's first write: the
+    /// list usually comes in before the feed is read (or the read is held).
+    #[test]
+    fn the_kept_feed_survives_a_list_written_before_the_feed_read() {
+        let mut k = Kept::new();
+        let feed = feed_for_keeping(&page(&[("7", true), ("5", false)]), 5).unwrap();
+        let file = body("8:orgid:me", &json!([{ "id": "a" }]), Some(&feed));
+        let (chats, shown) = k.start_from(A, &file).expect("kept start");
+        assert_eq!(
+            serde_json::from_str::<Value>(&chats).unwrap(),
+            json!([{ "id": "a" }])
+        );
+        assert_eq!(shown.map(|(_, seen)| seen), Some(5));
+        assert!(
+            k.keep_chats(A, json!([{ "id": "a" }, { "id": "b" }]), 100)
+                .is_some()
+        );
+        let (_, kept_feed) = k.take(A, 100).unwrap();
+        assert_eq!(kept_feed, Some(feed.clone()));
+        // A late read of another account left its feed behind: B's start
+        // keeps B's own.
+        let mut k = Kept::new();
+        k.keep_feed(B, &page(&[("3", true)]), Some(1), 100);
+        k.forget();
+        k.keep_feed(B, &page(&[("3", true)]), Some(1), 101);
+        k.start_from(A, &file).expect("kept start");
+        k.keep_chats(A, json!([{ "id": "a" }]), 102);
+        let (_, kept_feed) = k.take(A, 102).unwrap();
+        assert_eq!(kept_feed, Some(feed.clone()));
+        // A feed this session read already stays over the file's older one.
+        let mut k = Kept::new();
+        k.keep_feed(A, &page(&[("9", true)]), Some(9), 100);
+        k.keep_chats(A, json!([{ "id": "a" }]), 100);
+        let read = k.take(A, 100).unwrap().1;
+        assert!(read.is_some());
+        assert_ne!(read, Some(feed.clone()));
+        k.start_from(A, &file).expect("kept start");
+        k.keep_chats(A, json!([{ "id": "a" }]), 103);
+        assert_eq!(k.take(A, 103).unwrap().1, read);
+    }
+
+    /// A read whose read position couldn't be read keeps nothing (the feed
+    /// kept before stays) and leaves the badge as it was.
+    #[test]
+    fn an_unknown_read_position_keeps_the_feed_and_badge_before() {
+        let mut k = Kept::new();
+        assert!(
+            k.keep_feed(A, &page(&[("7", true)]), Some(5), 100)
+                .is_some()
+        );
+        assert_eq!(
+            k.keep_feed(A, &page(&[("8", true), ("7", true)]), None, 101),
+            None
+        );
+        k.keep_chats(A, json!([{ "id": "a" }]), 102);
+        let (_, feed) = k.take(A, 102).unwrap();
+        let feed = feed.unwrap();
+        assert_eq!(feed["seen"], 5);
+        assert_eq!(feed["items"].as_array().unwrap().len(), 1);
+        let ids = ["8".to_string(), "7".to_string(), "4".to_string()];
+        assert_eq!(badge_after_read(&ids, None, 1), 1);
+        assert_eq!(badge_after_read(&ids, Some(5), 1), 2);
+    }
+
+    /// Opening Activity moves the kept read position (closing right after
+    /// doesn't bring the badge back), and an item read, unread or removed is
+    /// kept so; another session's feed isn't touched.
+    #[test]
+    fn opening_activity_and_item_changes_are_kept() {
+        let mut k = Kept::new();
+        k.keep_feed(
+            A,
+            &page(&[("9", true), ("7", true), ("6", true)]),
+            Some(5),
+            100,
+        );
+        k.keep_chats(A, json!([{ "id": "a" }]), 100);
+        k.take(A, 100).unwrap();
+        assert_eq!(k.set_seen(B, 9, 101), None);
+        assert_eq!(k.set_seen(A, 9, 101), Some(29));
+        assert_eq!(
+            k.set_item_unread(A, "7", false, 102),
+            None,
+            "the write waits already"
+        );
+        k.remove_item(A, "6", 102);
+        let (_, feed) = k.take(A, 130).unwrap();
+        let feed = feed.unwrap();
+        assert_eq!(feed["seen"], 9);
+        let items = feed["items"].as_array().unwrap();
+        assert_eq!(
+            items
+                .iter()
+                .map(|i| i["id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["9", "7"]
+        );
+        assert_eq!(items[1]["unread"], false);
+        let ids: Vec<String> = items
+            .iter()
+            .map(|i| i["id"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(unread_of(&ids, feed["seen"].as_u64().unwrap()), 0);
+        // A read begun before Activity was opened comes back with the old
+        // position: the kept one stays, and the badge counts from it.
+        assert_eq!(k.seen_for(A, Some(5)), Some(9));
+        k.keep_feed(A, &page(&[("9", true), ("7", false)]), Some(5), 140);
+        k.keep_chats(A, json!([{ "id": "a" }]), 140);
+        let (_, feed) = k.take(A, 170).unwrap();
+        assert_eq!(feed.unwrap()["seen"], 9);
+        assert_eq!(k.seen_for(B, Some(5)), Some(5));
+        assert_eq!(k.seen_for(A, Some(12)), Some(12));
+    }
+
+    /// The 30 s count only from a write: a feed kept before any list (no
+    /// write) doesn't hold the first list's write back.
+    #[test]
+    fn the_wait_counts_from_a_write_only() {
+        let mut k = Kept::new();
+        assert_eq!(k.keep_feed(A, &page(&[("7", true)]), Some(5), 100), Some(0));
+        assert_eq!(k.take(A, 100), None);
+        assert_eq!(k.keep_chats(A, json!([{ "id": "a" }]), 101), Some(0));
+        assert!(k.take(A, 101).is_some());
+        assert_eq!(k.keep_chats(A, json!([{ "id": "b" }]), 111), Some(20));
+    }
+
+    /// What arrived while OST was closed is announced exactly as without
+    /// kept items: a run's first read announces nothing, a later read what
+    /// it brings that no read brought before (also an item that was kept).
+    #[test]
+    fn reads_announce_what_they_bring_new_after_the_first() {
+        let k = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut s = FeedSeen::default();
+        assert!(!s.has_read());
+        assert_eq!(s.read(&k(&["c", "a", "b"])), k(&[]));
+        assert!(s.has_read());
+        assert_eq!(s.read(&k(&["d", "c", "a", "b"])), k(&["d"]));
+        assert_eq!(s.read(&k(&["d", "c", "a", "b"])), k(&[]));
+    }
+
+    /// Kept items are shown, never announced: the kept feed's show path
+    /// reaches no banner (nor its sound), no meeting wake-up and doesn't
+    /// count as a read, and the missed count leaves the kept badge out.
+    /// Banners and meeting wake-ups come from a read's items only.
+    #[test]
+    fn kept_items_never_announce() {
+        let src = include_str!("backend_chat.rs");
+        let start = src
+            .find("pub(super) fn show_kept_activity(")
+            .expect("show_kept_activity");
+        let body = &src[start..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        for never in [
+            "banner_new_activity",
+            "meeting_wake",
+            "activity_seen.read",
+            "keep_feed",
+            "notify",
+        ] {
+            assert!(!body.contains(never), "the kept feed reaches {never}");
+        }
+        assert!(body.contains("set_activity_kept(true)"));
+        // (The one banner call is a read's, after its items are shown.)
+        assert_eq!(src.matches(".banner_new_activity(").count(), 1);
+        let read = &src[src.find("pub fn load_activity(").unwrap()..];
+        let read = &read[..read.find("\n    }\n").unwrap()];
+        assert!(read.contains(".banner_new_activity(&items)"));
+        assert!(read.contains("set_activity_kept(false)"));
+        assert_eq!(src.matches("meeting_wake::mentioned(").count(), 1);
+        assert!(read.contains("meeting_wake::mentioned("));
+        let main = include_str!("../qml/Main.qml");
+        assert!(main.contains("(chatBackend.activityKept ? 0 : chatBackend.activityUnread)"));
+    }
+}

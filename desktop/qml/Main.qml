@@ -3300,7 +3300,8 @@ Window {
                 meeting: !!c.meeting, group: !!c.isGroup, avatarName: c.name,
                 photoId: (c.peerMri || "").startsWith("8:orgid:") && !c.isGroup ? c.peerMri.slice(8) : "" }))
             const items = acts.concat(chats).sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 40)
-            const missed = chatList.chats.filter(c => c.unread && !c.muted).length + chatBackend.activityUnread
+            // (Not the kept feed's: what's missed comes from a read, TASK-0909.)
+            const missed = chatList.chats.filter(c => c.unread && !c.muted).length + (chatBackend.activityKept ? 0 : chatBackend.activityUnread)
             // (written only when it changed; "updated" is when it last did)
             const body = JSON.stringify({ missed: missed, items: items })
             if (body !== hubPublisher.last) { hubPublisher.last = body; backend.publishHub(JSON.stringify({ missed: missed, items: items, updated: new Date().toISOString() })) }
