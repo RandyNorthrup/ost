@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-11-29T18:12:00Z'
+updated_date: '2026-12-25T19:43:00Z'
 labels:
   - personal-accounts
 dependencies:
@@ -42,5 +42,11 @@ With several accounts, Teams shows a badge and an 'Activity in your account and 
 
 Built so far: the background accounts' badge and "Activity in other accounts and orgs" hub with items opening in that account's own window (TASK-0244, MtmaHub.qml) and Pin this org / Unpin this org with pinned org tiles (TASK-0245), both re-checked live 2026-11-27 (PR #69); Teams 26304 caps pinned orgs at two, as OST does. Left: AC3 has nothing to build while Teams 26304 shows no per-account notification toggle in Settings > Accounts and orgs; a personal account's window still shows the work hub instead of Teams for personal use's simpler one (TASK-0297).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. Several accounts as Teams 26304: other accounts' unread activity in the hub tile and its flyout, an item opening in that account's own window (TASK-0244), and Pin this org / Unpin this org with pinned org tiles, at most two as Teams (TASK-0245); checked live on linuxlt with two work profiles (PR #69, f978c4007). Settings > Accounts and orgs matches Teams, which has no per-account notification toggle, so none was built. Left as a gap for the personal shell's own task: a personal account's window shows the work hub, not Teams' personal flyout.
+<!-- SECTION:FINAL_SUMMARY:END -->
 
 - 2026-11-29 Criteria updated to match current Teams, with Randy's approval: pinning is capped at two as in Teams 26304, and Settings > Accounts and orgs has no per-account notification toggle in Teams 26304 (checked on winpc 2026-11-22 and testpc2 2026-11-27), so AC3 now asks OST to match that page. A personal account's window now has Teams for personal use's simpler other-accounts flyout (TASK-0297, PR #88). If Teams ships a per-account notification toggle, open a new task for it.

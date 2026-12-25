@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-12T08:48:00Z'
-updated_date: '2026-12-15T08:10:00Z'
+updated_date: '2026-12-25T19:41:00Z'
 labels:
   - parity
   - desktop
@@ -42,3 +42,9 @@ Built so far: the unread dot is BrandBackground (#5B5FC7 Light, #4F52B2 Dark, wh
 
 - Version note (2026-12-15 08:10 UTC): Teams' dot colours were measured on 26334. Teams' updater has since rolled testpc2 back to 26304, now the reference build, and 26304's dot wasn't measured on its own. Both builds use the same Fluent brand tokens (BrandBackground), so no change is expected; a 26304 look is still due at the next window.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. The chat row's unread dot is BrandBackground (#5B5FC7 Light, #4F52B2 Dark, white High contrast) with its right edge 15 from the row's, as Teams 26334 (9370ef1cc, 3d3605d60); real pixels in all three themes on 2026-12-15. A look at 26304, now the reference, is noted as due; it uses the same Fluent token.
+<!-- SECTION:FINAL_SUMMARY:END -->
