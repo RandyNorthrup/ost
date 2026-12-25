@@ -4,7 +4,7 @@ title: Changing how often a series repeats keeps its rule and its count (0.6.5)
 status: Done
 assignee: []
 created_date: '2026-12-24T05:30:00Z'
-updated_date: '2026-12-24T12:11:00Z'
+updated_date: '2026-12-25T04:13:00Z'
 labels:
   - calendar
 dependencies: []
@@ -62,3 +62,19 @@ Open: #6 (no CHANGELOG line for it on this branch yet) and #7 (O1 live on the 0.
 - b. leg a's series, Start -> Fri 2026-12-18: Graph relativeMonthly, interval 2, daysOfWeek [friday], index third, numbered 12 from 2026-12-18. The form: reopened "Occurs every other month on Fourth Thursday @ 2:00 PM", in the dialog and after its Save "Occurs every other month on Third Friday @ 2:00 PM".
 - Flags before each Save: a. read, intervalSet; b. read, startSet. Deleted (204), test3's events read back 0.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Changing only how often a series repeats, or its start, keeps the series' own rule and its count, as Teams does.
+
+Changes:
+- The meeting form marks a series read from the server (read, intervalSet, rangeSet, startSet; desktop/qml/series_kept.mjs); CalendarView forwards the marks and src/api/calendar.rs sends the series' own pattern (relativeMonthly, relativeYearly, weekly days) and range kind (numbered, end date, no end) with only what changed.
+- An end set or removed, a new unit or new weekdays still send the form's rule.
+- All three ways out do it: Outlook's UpdateCalendarEvent, the personal account's update and a channel meeting's changes.
+- A relative series whose start moves takes the new start's weekday and place (days 22-28 the Fourth, 29-31 the Last, as Teams sends them); the form's words describe the rule that will be saved.
+
+Evidence:
+- src/api/calendar_kept_rule_tests.rs against the bodies Teams sent (a fourth Thursday x12 and a weekly x10, interval 2), desktop/tests/series_kept.test.mjs, tst_meeting_form_kept_words.qml and tst_calendar_kept_words.qml; red drills without the marks, without the range kind and without the form's forwarding lines.
+- Live on testpc1 (OST Test 3): a fourth Thursday x12 with Repeat every 1 -> 2 kept relativeMonthly fourth Thursday, numbered 12, interval 2; a moved start took the new weekday and place.
+<!-- SECTION:FINAL_SUMMARY:END -->
