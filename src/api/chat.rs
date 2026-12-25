@@ -2438,6 +2438,10 @@ fn cfet_thread(thread: &str) -> bool {
         .is_some_and(|(s, _)| s.contains(thread))
 }
 
+/// Set `thread`'s roster as last read, for tests (the chat's own reads
+/// keep theirs through [`remember_members_unchanged`]).
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn remember_members(thread: &str, ids: Vec<String>) {
     KNOWN_MEMBERS
         .lock()
