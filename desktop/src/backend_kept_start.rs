@@ -1297,6 +1297,8 @@ mod tests {
             ".chats.clear();",
             ".unread.clear();",
             "c.as_mut().forget_activity();",
+            ".thread_windows.clear();",
+            "c.as_mut().refresh_thread_windows();",
         ] {
             assert!(f.contains(piece), "forget_shown_account: {piece}");
         }
@@ -1447,5 +1449,75 @@ mod tests {
             let body = &body[..body.find("\n    }\n").unwrap()];
             assert!(body.contains(guard), "{f}");
         }
+    }
+
+    /// Every window of its own in the QML shows nothing of the account
+    /// before once another signs in or a sign-in is refused (Codex security
+    /// review on #976): a file whose root is a Window, or that makes one,
+    /// closes it at accountGone, or stands here with why not. A new window
+    /// with neither fails here.
+    #[test]
+    fn every_window_lets_the_account_before_go() {
+        const CALL: &str = "a call or meeting: it goes on as it is";
+        const HARNESS: &str = "the test harness's own, no account";
+        let not: &[(&str, &str)] = &[
+            ("AnnotationOverlay.qml", CALL),
+            ("CallMonitorSuggestion.qml", CALL),
+            ("CallWindow.qml", CALL),
+            ("CaptionsPopout.qml", CALL),
+            ("CompactCallWindow.qml", CALL),
+            ("PreJoin.qml", CALL),
+            ("ShareBorder.qml", CALL),
+            ("SharedDisplayWindow.qml", CALL),
+            ("SharingControlBar.qml", CALL),
+            (
+                "HelpWindow.qml",
+                "Teams' help pages, nothing of the account",
+            ),
+            (
+                "NewChatWindow.qml",
+                "Main.qml closes it at accountGone (newChatWin)",
+            ),
+            ("VideoItemTest.qml", HARNESS),
+            ("HarnessMode_agenda_strip_test.qml", HARNESS),
+            ("HarnessMode_web_window.qml", HARNESS),
+            ("HarnessMode_webauthn_key_test.qml", HARNESS),
+            ("HarnessMode_webauthn_live_test.qml", HARNESS),
+            ("HarnessMode_webauthn_page_test.qml", HARNESS),
+        ];
+        let window = regex::Regex::new(r"(?m)(^|:)\s*(Window|ApplicationWindow)\s*\{").unwrap();
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
+        let mut windows = Vec::new();
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let path = e.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            if !name.ends_with(".qml") {
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            if !window.is_match(&text) {
+                continue;
+            }
+            windows.push(name.clone());
+            let listed = not.iter().any(|(n, _)| *n == name);
+            let handles = text.contains("function onAccountGone()");
+            assert!(
+                handles || listed,
+                "{name}: a window of its own with neither onAccountGone nor a reason here"
+            );
+            assert!(
+                !(handles && listed),
+                "{name}: closes at accountGone, not one to list"
+            );
+        }
+        // (A file listed here is still one with a window: the list says
+        // only what is true.)
+        for (n, why) in not {
+            assert!(
+                windows.iter().any(|w| w == n),
+                "{n} ({why}): no window of its own any more"
+            );
+        }
+        assert!(windows.len() >= 30, "the windows found: {windows:?}");
     }
 }

@@ -6386,6 +6386,10 @@ fn forget_shown_account() {
         // Activity too: the next account sees none of it, and its
         // first read announces nothing old (TASK-0909).
         c.as_mut().forget_activity();
+        // The windows' chats and threads (threadWindowsJson), published
+        // again empty: nothing that still lives shows them (Codex on #976).
+        c.as_mut().rust_mut().thread_windows.clear();
+        c.as_mut().refresh_thread_windows();
     });
 }
 
