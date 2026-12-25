@@ -4,9 +4,10 @@ title: >-
   Meeting apps: a meeting app tab Teams added is missing in OST, and picking a
   recent app opens its tab setup instead of the side panel
 status: In Progress
-assignee: []
+assignee:
+  - '@claude-meetx'
 created_date: '2026-12-24T10:45:00Z'
-updated_date: '2026-12-24T18:40:00Z'
+updated_date: '2026-12-25T04:23:00Z'
 labels:
   - parity
   - desktop

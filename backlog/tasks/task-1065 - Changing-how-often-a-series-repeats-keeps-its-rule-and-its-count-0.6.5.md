@@ -2,9 +2,10 @@
 id: TASK-1065
 title: Changing how often a series repeats keeps its rule and its count (0.6.5)
 status: Done
-assignee: []
+assignee:
+  - '@claude-ci'
 created_date: '2026-12-24T05:30:00Z'
-updated_date: '2026-12-25T04:13:00Z'
+updated_date: '2026-12-25T04:23:00Z'
 labels:
   - calendar
 dependencies: []

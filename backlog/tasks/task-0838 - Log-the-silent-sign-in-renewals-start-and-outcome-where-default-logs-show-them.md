@@ -4,9 +4,10 @@ title: >-
   Log the silent sign-in renewal's start and outcome where default logs show
   them
 status: In Progress
-assignee: []
+assignee:
+  - '@claude-shell'
 created_date: '2026-12-15T16:04:00Z'
-updated_date: '2026-12-25T02:04:00Z'
+updated_date: '2026-12-25T04:23:00Z'
 labels:
   - desktop
   - auth
