@@ -106,6 +106,62 @@ pub(crate) fn names_unnamed_peer(peer: &str, peer_id: &str, looked_up: &str) -> 
     peer.trim().is_empty() && !looked_up.is_empty() && peer_id.eq_ignore_ascii_case(looked_up)
 }
 
+/// The meeting a join link names, as the lobby's switch and the call in
+/// the lobby are compared: its thread and message when the link has them,
+/// else the link itself (a meeting ID's link, its thread not known yet).
+pub(crate) fn lobby_key(join_url: &str) -> String {
+    match teams_cli::calling::outgoing::MeetingLink::parse_join(join_url) {
+        Some(l) if !l.thread_id.is_empty() => format!("{}/{}", l.thread_id, l.message_id),
+        _ => join_url.trim().to_string(),
+    }
+}
+
+/// What the lobby's mic switch does to the call.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LobbyMic {
+    /// No call is in this meeting's lobby (another pre-join's switch, a
+    /// call already let in, none at all): nothing; the switch is the next
+    /// join's.
+    NotThisCall,
+    /// The call in the lobby already has that mute.
+    AsIs,
+    /// The call in the lobby mutes (true) or unmutes (false) now, as a
+    /// click in the window does, with its checks.
+    Set(bool),
+}
+
+/// Whether the switch's meeting `switch` is the call's: one of its keys
+/// (as it was joined, as its link reads now).
+pub(crate) fn same_lobby_meeting(switch: &str, call: &[&str]) -> bool {
+    !switch.is_empty() && call.contains(&switch)
+}
+
+/// What the admission tells the meeting of our mute: muted, told again
+/// (TASK-1131); after the lobby's switch changed it, as it is either way
+/// (Codex on #979); else nothing (the join told it).
+pub(crate) fn admission_tell(muted: bool, lobby_switched: bool) -> Option<bool> {
+    (muted || lobby_switched).then_some(muted)
+}
+
+/// [`LobbyMic`] for the lobby's switch of the meeting `switch` set to
+/// `muted`, with the call (`call_state`, its meeting's keys `call`, the
+/// mute it has or is about to have: `current`).
+pub(crate) fn lobby_mic_step(
+    call_state: &str,
+    switch: &str,
+    call: &[&str],
+    current: bool,
+    muted: bool,
+) -> LobbyMic {
+    if call_state != "lobby" || !same_lobby_meeting(switch, call) {
+        LobbyMic::NotThisCall
+    } else if current == muted {
+        LobbyMic::AsIs
+    } else {
+        LobbyMic::Set(muted)
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -234,5 +290,186 @@ mod tests {
         assert_eq!(transferred_peer("  ", Some("Bob")), "Bob");
         assert_eq!(transferred_peer("", None), "");
         assert_eq!((TRANSFER_CONNECTED, TRANSFER_FAILED), (0, 500));
+    }
+
+    /// Codex on #979 (0.6.6): the lobby's mic switch is the call's at once,
+    /// only for the call in that meeting's lobby; it went nowhere before
+    /// (the call started with the join's mic and the admission no longer
+    /// looked). `current` follows what the switch last asked, as
+    /// lobby_mic_asked does.
+    #[test]
+    fn the_lobby_mic_switch_is_the_lobby_calls_at_once_and_only_its() {
+        use LobbyMic::{AsIs, NotThisCall, Set};
+        let a = lobby_key(
+            "https://teams.microsoft.com/l/meetup-join/19%3ameeting_YTZlMzU2NjQtMjA2Yy00OGI3LTllYzMtMmM3OWM4NjNlMzkz%40thread.v2/0",
+        );
+        let b = lobby_key(
+            "https://teams.microsoft.com/l/meetup-join/19%3ameeting_ZmFrZW1lZXRpbmdiYmJiYmJiYmJiYmJiYmJiYmJiYmJi%40thread.v2/0",
+        );
+        assert_ne!(a, b);
+        // A meeting ID's link (its thread not known yet): the link itself.
+        let code = lobby_key("https://teams.microsoft.com/meet/27717937843796?p=Ab3dEf");
+        assert_eq!(
+            code,
+            "https://teams.microsoft.com/meet/27717937843796?p=Ab3dEf"
+        );
+        assert_eq!(
+            lobby_mic_step("lobby", &code, &[&code], true, false),
+            Set(false)
+        );
+
+        // Off at the join, on in the lobby: unmuted now, before admission.
+        assert_eq!(lobby_mic_step("lobby", &a, &[&a], true, false), Set(false));
+        // On at the join, off in the lobby: muted now, before admission.
+        assert_eq!(lobby_mic_step("lobby", &a, &[&a], false, true), Set(true));
+        // On, off, on again: each change is set, from what was asked last.
+        let mut current = false;
+        for (want, step) in [(true, Set(true)), (false, Set(false)), (false, AsIs)] {
+            assert_eq!(
+                lobby_mic_step("lobby", &a, &[&a], current, want),
+                step,
+                "{want}"
+            );
+            if let Set(m) = step {
+                current = m;
+            }
+        }
+        assert!(!current);
+        // Another pre-join's switch while A waits in its lobby: A is left
+        // alone (the switch is B's join's).
+        assert_eq!(lobby_mic_step("lobby", &b, &[&a], false, true), NotThisCall);
+        // Once let in, or with no call, or still connecting: not the
+        // lobby's switch any more (the window's mute is the call's).
+        for state in ["connected", "connecting", "", "ended", "ringing"] {
+            assert_eq!(
+                lobby_mic_step(state, &a, &[&a], false, true),
+                NotThisCall,
+                "{state}"
+            );
+        }
+        assert_eq!(lobby_mic_step("lobby", "", &[""], false, true), NotThisCall);
+        // Joined by a meeting ID: the call's link may read as its chat's
+        // once that is known, while the lobby's screen keeps the ID's link.
+        // The join's own key still counts (and the new one too: a screen
+        // made after the rewrite takes the call's link as it reads then).
+        assert_eq!(
+            lobby_mic_step("lobby", &code, &[&code, &a], false, true),
+            Set(true)
+        );
+        assert_eq!(
+            lobby_mic_step("lobby", &a, &[&code, &a], false, true),
+            Set(true)
+        );
+        assert_eq!(
+            lobby_mic_step("lobby", &b, &[&code, &a], false, true),
+            NotThisCall
+        );
+        assert!(!same_lobby_meeting("", &["", &a]));
+        // An unmute the meeting must allow first is asked, as a click in the
+        // window is (the switch takes the click's own path, mute_to): it
+        // opens nothing a click wouldn't.
+        let route = super::super::mute_route(false, Some(true), None);
+        assert!(route.ask && !route.outgoing);
+    }
+
+    // TASK-1131 told a muted join again at its admission; after the lobby's
+    // switch changed the mute, it is told as it is, unmuted too, else the
+    // others could keep the join's "muted" (Codex on #979).
+    #[test]
+    fn the_admission_tells_the_mute_the_lobby_switch_left() {
+        assert_eq!(admission_tell(true, false), Some(true));
+        assert_eq!(admission_tell(false, false), None);
+        assert_eq!(admission_tell(false, true), Some(false));
+        assert_eq!(admission_tell(true, true), Some(true));
+    }
+
+    // The lobby's switch takes a click's own work (recording consent, the
+    // meeting's say, "Don't use audio" kept shut are mute_to's) and sets no
+    // call's mic by itself; it is kept as the join's mic (a Rejoin starts
+    // with it), which the admission doesn't toggle a second time; a
+    // pre-join's join still stores its mic for the join only.
+    #[test]
+    fn the_lobby_mic_switch_goes_the_way_a_click_does_and_only_once() {
+        let calling = include_str!("backend_calling.rs");
+        let start = calling.find("    pub fn lobby_mic(").unwrap();
+        let body = &calling[start..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        assert!(body.contains("self.mute_to(m)"), "{body}");
+        assert!(
+            !body.contains("set_muted(") && !body.contains("JOIN_MUTED"),
+            "{body}"
+        );
+        let toggle = &calling[calling.find("    pub fn toggle_mute(").unwrap()..];
+        assert!(toggle[..toggle.find("\n    }\n").unwrap()].contains("self.mute_to(muted)"));
+        let set_join = &calling[calling.find("    pub fn set_join_muted(").unwrap()..];
+        let set_join = &set_join[..set_join.find("\n    }\n").unwrap()];
+        assert!(!set_join.contains("mute_to") && !set_join.contains("toggle_mute"));
+
+        // A mute click's task sets nothing once a newer click is numbered,
+        // checked with the slot held (the runtime may hand the slot to an
+        // older task after a newer one: on, off, on landing as off).
+        let mute_to = &calling[calling.find("    fn mute_to(").unwrap()..];
+        let mute_to = &mute_to[..mute_to.find("\n    }\n").unwrap()];
+        let lock = mute_to
+            .find("let slot = call_slot().lock().await;")
+            .unwrap();
+        let stands = mute_to
+            .find("if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {")
+            .expect("mute_to checks its turn");
+        let first_set = mute_to.find("call.set_muted(muted)").unwrap();
+        assert!(lock < stands && stands < first_set);
+        assert!(mute_to.contains("let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;"));
+
+        let main = include_str!("../qml/Main.qml");
+        // The lobby's screen is the waiting call's even for a join that
+        // never went through it (a room's Join, a cast): on entering the
+        // lobby it takes the call's join and its mute, which no switch
+        // counts as a click.
+        for handler in [
+            "onLobbyChanged: if (lobby) {",
+            "Component.onCompleted: if (lobby) {",
+        ] {
+            let line = main.lines().find(|l| l.contains(handler)).unwrap();
+            assert!(line.contains("window.lobbyEntered(preJoinSelf)"), "{line}");
+        }
+        let entered = &main[main.find("function lobbyEntered(p)").unwrap()..];
+        let entered = &entered[..entered.find("\n    }\n").unwrap()];
+        assert!(entered.contains("lobbyScreenTakesCall(p)"), "{entered}");
+        let take = &main[main.find("function lobbyScreenTakesCall(p)").unwrap()..];
+        let take = &take[..take.find("\n    }\n").unwrap()];
+        assert!(
+            take.contains("window.calls.isLobbyJoin(p.joinUrl)"),
+            "{take}"
+        );
+        assert!(take.contains("p.joinUrl = j.url"), "{take}");
+        assert!(take.contains("p.micOn = !window.calls.callMuted"), "{take}");
+        let line = main
+            .lines()
+            .find(|l| l.contains("onMicOnChanged: if (lobby"))
+            .unwrap();
+        // The switch is kept as the join's mic too: a Rejoin (nobody let
+        // us in) starts with it, and an off isn't lost there.
+        assert!(
+            line.contains("window.lobbyMicSwitched(preJoinSelf)"),
+            "{line}"
+        );
+        let switched = &main[main.find("function lobbyMicSwitched(p)").unwrap()..];
+        let switched = &switched[..switched.find("\n    }\n").unwrap()];
+        assert!(
+            switched.contains(
+                "if (!lobbyMicTaking && window.calls.lobbyMic(p.joinUrl, !p.micOn)) window.muteOnJoin = !p.micOn"
+            ),
+            "{switched}"
+        );
+        // The admission mutes only a call not muted already, so a switch
+        // the call has taken isn't toggled a second time.
+        let admitted = &main[main
+            .find(r#"if (callBackend.callState === "connected" && window.muteOnJoin) {"#)
+            .unwrap()..];
+        let admitted = &admitted[..admitted.find("\n            }\n").unwrap()];
+        assert!(
+            admitted.contains("if (!callBackend.callMuted) callBackend.toggleMute()"),
+            "{admitted}"
+        );
     }
 }

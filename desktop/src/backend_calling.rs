@@ -1378,6 +1378,19 @@ pub mod qobject {
         /// move starts with the mic so (TASK-1131).
         #[qinvokable]
         fn set_join_muted(self: Pin<&mut CallBackend>, muted: bool);
+        /// The lobby's own mic switch, for the meeting `join_url` names:
+        /// the call waiting in that meeting's lobby takes it now, as a
+        /// click in the window would. True when that call is the one in
+        /// the lobby: the window then keeps the switch as the join's mic
+        /// too (a Rejoin starts with it; the admission mutes only a call
+        /// not muted already, so nothing is toggled twice).
+        #[qinvokable]
+        fn lobby_mic(self: Pin<&mut CallBackend>, join_url: &QString, muted: bool) -> bool;
+        /// Whether `join_url` names the meeting of the call joined last
+        /// (as it was joined, or as its link reads once its chat is
+        /// known): the lobby's screen is that call's.
+        #[qinvokable]
+        fn is_lobby_join(self: &CallBackend, join_url: &QString) -> bool;
         /// Teams' audio escalation ("Turn audio on"): the computer's mic
         /// and speaker come back in a call without audio, unmuted.
         #[qinvokable]
@@ -5764,6 +5777,10 @@ impl qobject::CallBackend {
             title.clone()
         };
         self.as_mut().rust_mut().last_join = (join_url.clone(), title.clone());
+        // The lobby's switch is this join's from now: its meeting as it was
+        // joined (the link may read otherwise once its chat is known), and
+        // nothing asked of it yet.
+        set_lobby_join(calling_logic::lobby_key(&join_url.to_string()));
         calling::set_call_end_reason(QString::default());
         calling::set_call_peer(title);
         calling::set_call_peer_id(QString::default());
@@ -7826,17 +7843,32 @@ impl qobject::CallBackend {
         }
     }
 
-    pub fn toggle_mute(mut self: Pin<&mut Self>) {
+    pub fn toggle_mute(self: Pin<&mut Self>) {
         let muted = !calling::call_muted();
+        self.mute_to(muted);
+    }
+
+    /// A mute click's work (the window's, or the lobby's switch): the
+    /// call mutes or unmutes with every check a click in the window has
+    /// (recording consent, the meeting's say, "Don't use audio" keeping
+    /// the mic shut).
+    fn mute_to(mut self: Pin<&mut Self>, muted: bool) {
         if !muted && calling::call_recording_consent_required() {
             self.as_mut().recording_consent_asked(QString::from("mic"));
             return;
         }
         let qt = self.qt_thread();
         self.as_mut().rust_mut().unmute_pending = false;
-        MUTE_TURNS.fetch_add(1, Ordering::SeqCst);
+        let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         runtime().spawn(async move {
             let slot = call_slot().lock().await;
+            // Each click's task waits for the slot, and the runtime may hand
+            // it to an older one after a newer: a newer click (or the
+            // lobby's switch, quick on, off, on) sets what it asks itself,
+            // so an older one that comes late does nothing (Codex on #979).
+            if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {
+                return;
+            }
             if let Some(call) = slot.active.as_ref() {
                 call.set_muted(muted);
             }
@@ -10002,6 +10034,44 @@ impl qobject::CallBackend {
         JOIN_MUTED.store(muted, Ordering::SeqCst);
     }
 
+    pub fn lobby_mic(self: Pin<&mut Self>, join_url: &QString, muted: bool) -> bool {
+        // The call started with the join's mic (TASK-1131): a change of the
+        // lobby's switch is the call's own now, not something to wait for
+        // its admission, which no longer looked (Codex on #979; 0.6.5 set it
+        // once admitted). Only the call in the lobby of the switch's own
+        // meeting: another pre-join's switch leaves it alone.
+        let switch = calling_logic::lobby_key(&join_url.to_string());
+        let (started_as, asked) = lobby_join();
+        let now = calling_logic::lobby_key(&self.rust().last_join.0.to_string());
+        let current = asked.unwrap_or_else(calling::call_muted);
+        let step = calling_logic::lobby_mic_step(
+            &calling::call_state().to_string(),
+            &switch,
+            &[&started_as, &now],
+            current,
+            muted,
+        );
+        tracing::info!(?step, "lobby mic");
+        match step {
+            calling_logic::LobbyMic::NotThisCall => false,
+            calling_logic::LobbyMic::AsIs => true,
+            calling_logic::LobbyMic::Set(m) => {
+                set_lobby_mic_asked(m);
+                self.mute_to(m);
+                true
+            }
+        }
+    }
+
+    pub fn is_lobby_join(&self, join_url: &QString) -> bool {
+        let (started_as, _) = lobby_join();
+        let now = calling_logic::lobby_key(&self.rust().last_join.0.to_string());
+        calling_logic::same_lobby_meeting(
+            &calling_logic::lobby_key(&join_url.to_string()),
+            &[&started_as, &now],
+        )
+    }
+
     pub fn use_no_audio(self: Pin<&mut Self>) {
         calling::set_call_has_audio(false);
         // Media only: nothing sent or played, the call stays as it is. Its
@@ -12150,4 +12220,34 @@ fn set_audio_choice(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>, audi
         });
         drop(slot);
     });
+}
+
+/// The join the lobby's switch is for: its meeting as it was joined
+/// (lobby_key of the join's link, kept while the link is rewritten once its
+/// chat is known), and what the switch last asked of its call: the mute
+/// the call is going to have before the click it made has set it (a
+/// click's work ends on the runtime). A join starts without an ask.
+static LOBBY_JOIN: std::sync::Mutex<(String, Option<bool>)> =
+    std::sync::Mutex::new((String::new(), None));
+
+fn lobby_join() -> (String, Option<bool>) {
+    LOBBY_JOIN.lock().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+fn set_lobby_join(meeting: String) {
+    *LOBBY_JOIN.lock().unwrap_or_else(|e| e.into_inner()) = (meeting, None);
+}
+
+fn set_lobby_mic_asked(muted: bool) {
+    LOBBY_JOIN.lock().unwrap_or_else(|e| e.into_inner()).1 = Some(muted);
+}
+
+/// Whether the lobby's switch changed the mute of the call joined last
+/// (its admission then tells the meeting the mute as it is, either way).
+pub(crate) fn lobby_mic_changed() -> bool {
+    LOBBY_JOIN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .1
+        .is_some()
 }
