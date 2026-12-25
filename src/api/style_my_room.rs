@@ -303,6 +303,7 @@ pub async fn score(
 mod net_tests;
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
 

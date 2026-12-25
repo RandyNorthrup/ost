@@ -619,6 +619,7 @@ pub const HARNESS_RESULTS: [&str; 2] = ["style-my-room-harness-1", "style-my-roo
 /// Publish [`HARNESS_RESULTS`]: two plain gradients the service's size,
 /// with no names, faces or logos (test-harness builds only).
 #[cfg(feature = "test-harness")]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub fn publish_harness_results() {
     let (w, h) = (ANSWER_SIZE.0 as u32, ANSWER_SIZE.1 as u32);
     for (i, key) in HARNESS_RESULTS.iter().enumerate() {
@@ -645,6 +646,7 @@ pub fn clear(keys: &[String]) {
 }
 
 #[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     /// A JPEG's size (its SOF) and the IJG quality its luminance table
     /// was made with.
