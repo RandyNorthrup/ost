@@ -371,10 +371,6 @@ fn the_peers_remb_is_the_estimate() {
         )
         .unwrap();
     assert_eq!(est, MAX_BPS);
-    assert!(
-        s.estimate(t0 + Duration::from_secs(3))
-            .is_some_and(|(_, settled)| !settled)
-    );
     // The last one still bounds it a minute on: a congested link must not
     // go back to full rate because the REMBs stopped.
     assert_eq!(s.estimate_bps(), MAX_BPS);
@@ -458,7 +454,6 @@ fn loss_in_receiver_reports_caps_the_estimate() {
     let mut s = SendSide::with(None, Some(1), true);
     let t0 = Instant::now();
     assert_eq!(s.on_rtcp(&report(0), t0), Some(START_BPS));
-    assert!(s.estimate(t0 + SETTLE).is_some(), "a report is feedback");
     // 30 % lost, nothing else known: from the start rate.
     let est = s.on_rtcp(&report(77), t0 + Duration::from_secs(1)).unwrap();
     assert!(
@@ -578,4 +573,48 @@ fn receiver_reports_do_not_cut_a_call_with_transport_wide_feedback() {
     let t0 = Instant::now();
     assert_eq!(s.on_rtcp(&report(200), t0), None);
     assert_eq!(s.estimate_bps(), START_BPS);
+}
+
+/// A REMB or a receiver report on one of our streams is the call's first
+/// feedback, as transport-wide feedback is: past SETTLE from the first
+/// packet the call still has an estimate, settled SETTLE after it.
+#[test]
+fn a_remb_or_a_report_is_feedback_for_the_estimate() {
+    let remb = crate::calling::remb::build(5, 800_000, &[9]);
+    let rr = report_of(&[(10, 0)]);
+    for feedback in [&remb, &rr] {
+        let mut s = SendSide::with(None, Some(1), true);
+        s.set_ssrcs(&[10]);
+        let t0 = Instant::now();
+        let mut p = rtp();
+        s.stamp(&mut p, t0);
+        let heard = t0 + Duration::from_secs(1);
+        assert!(s.on_rtcp(feedback, heard).is_some());
+        assert!(matches!(s.estimate(t0 + SETTLE), Some((_, false))));
+        assert!(matches!(s.estimate(heard + SETTLE), Some((_, true))));
+    }
+    // Without either, none past SETTLE.
+    let mut s = SendSide::with(None, Some(1), true);
+    let t0 = Instant::now();
+    let mut p = rtp();
+    s.stamp(&mut p, t0);
+    assert_eq!(s.estimate(t0 + SETTLE), None);
+}
+
+/// A loss cap grown back to the ceiling on a clean link keeps bounding the
+/// estimate there: it never falls back to the start rate.
+#[test]
+fn a_loss_cap_grown_back_stays_at_the_ceiling() {
+    let mut s = SendSide::with(None, Some(1), true);
+    let t0 = Instant::now();
+    let cut = s.on_rtcp(&report(77), t0).unwrap();
+    assert!(cut < START_BPS);
+    let mut last = cut;
+    for i in 1..=60u64 {
+        s.on_rtcp(&report(0), t0 + Duration::from_secs(i));
+        let now = s.estimate_bps();
+        assert!(now >= last, "report {i}: {now} after {last}");
+        last = now;
+    }
+    assert_eq!(last, MAX_BPS);
 }

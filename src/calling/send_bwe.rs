@@ -133,6 +133,8 @@ pub fn shared(id: u8) -> Shared {
 /// With no transport-wide feedback the start rate holds until REMB or a
 /// report arrives.
 pub fn shared_with(twcc: Option<u8>, abs: Option<u8>, remb: bool) -> Shared {
+    // (Call health shows no estimate until feedback comes from such a
+    // peer, though the senders go by the start rate until then.)
     CURRENT.store(
         if twcc.is_some() { START_BPS as u64 } else { 0 },
         Ordering::Relaxed,
@@ -229,9 +231,11 @@ pub struct SendSide {
     remb: bool,
     latest_remb: Option<f64>,
     /// A cap from the loss in the peer's receiver reports, used without
-    /// transport-wide feedback (which counts loss itself): MAX_BPS for
-    /// none.
-    report_loss_cap: f64,
+    /// transport-wide feedback (which counts loss itself): None until a
+    /// report first cuts it, and kept from then on (grown back to MAX_BPS
+    /// it still bounds the estimate, rather than the start rate taking
+    /// over again).
+    report_loss_cap: Option<f64>,
     last_report_loss: Option<Instant>,
     /// The worst loss reported since the cap last took one.
     report_loss_worst: f64,
@@ -268,7 +272,7 @@ impl SendSide {
             epoch: Instant::now(),
             remb,
             latest_remb: None,
-            report_loss_cap: MAX_BPS,
+            report_loss_cap: None,
             last_report_loss: None,
             report_loss_worst: 0.0,
             own_ssrcs: Vec::new(),
@@ -408,8 +412,8 @@ impl SendSide {
             if let Some(r) = self.latest_remb {
                 est = Some(est.map_or(r, |e| e.min(r)));
             }
-            if self.report_loss_cap < MAX_BPS {
-                est = Some(est.map_or(self.report_loss_cap, |e| e.min(self.report_loss_cap)));
+            if let Some(cap) = self.report_loss_cap {
+                est = Some(est.map_or(cap, |e| e.min(cap)));
             }
         }
         est.unwrap_or(START_BPS).clamp(MIN_BPS, MAX_BPS)
@@ -432,9 +436,11 @@ impl SendSide {
         self.last_report_loss = Some(now);
         let loss = std::mem::take(&mut self.report_loss_worst);
         if loss > 0.10 {
-            self.report_loss_cap = (self.estimate_bps() * (1.0 - 0.5 * loss)).max(MIN_BPS);
-        } else if loss < 0.02 {
-            self.report_loss_cap = (self.report_loss_cap * 1.05).min(MAX_BPS);
+            self.report_loss_cap = Some((self.estimate_bps() * (1.0 - 0.5 * loss)).max(MIN_BPS));
+        } else if loss < 0.02
+            && let Some(cap) = self.report_loss_cap.as_mut()
+        {
+            *cap = (*cap * 1.05).min(MAX_BPS);
         }
     }
 

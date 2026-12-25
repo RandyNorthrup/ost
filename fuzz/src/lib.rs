@@ -347,7 +347,7 @@ pub fn remb(data: &[u8]) {
         let at = start + Duration::from_millis(200 + i as u64 * 300);
         let _ = side.on_rtcp(p, at);
         let bps = side.bps();
-        assert!(bps == 0 || (1..=4_000_000).contains(&bps), "{bps}");
+        assert!((80_000..=4_000_000).contains(&bps), "{bps}");
     }
 }
 
