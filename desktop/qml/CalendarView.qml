@@ -9,6 +9,7 @@ import "calendar_layout.js" as CalLayout
 import "meet_now.js" as MeetNow
 import "local_date.mjs" as LocalDate
 import "html_text.mjs" as HtmlText
+import "new_meeting_options.mjs" as PaneOptions
 
 // The Calendar app, laid out as Teams' calendar (its Outlook-hosted
 // calendar, measured in Teams on the web as ost-test1, 2026-11-17, at 1x;
@@ -836,6 +837,9 @@ Item {
             // window meanwhile keeps its draft.)
             if (op === "schedule" && form && form.poppedOut && formPopout) formPopout.close()
             loadExtraEvents()
+            // (A new meeting whose picked options weren't all set: said
+            // until it's closed.)
+            if (op === "schedule") noteOptionsNotSet(r)
         }
         // A change made elsewhere (Teams' push): the other calendars shown
         // are read again with yours.
@@ -1474,7 +1478,7 @@ Item {
     // 2026-11-23) is Teams' "contrast" palette for the frame: days and
     // past days #000000, lines #5C5C5C, dashes #141414; the mini month
     // keeps dark's range #383966 and a #4F52B2 today.
-    readonly property color calDay: theme.pick("#FFFFFF", "#292929", "#000000")
+    readonly property color calDay: root.th.pick("#FFFFFF", "#292929", "#000000")
     readonly property color calOff: theme.pick("#FAFAFA", "#242424", "#000000")
     readonly property color calLine: theme.pick("#D1D1D1", "#5C5C5C", "#5C5C5C")
     readonly property color calDash: theme.pick("#EBEBEB", "#141414", "#5C5C5C")
@@ -5984,6 +5988,47 @@ Item {
         }
     }
 
+    // A new meeting's options that weren't confirmed as set (TASK-1091):
+    // the meeting exists; one line per meeting, each naming its options,
+    // kept until Close (a later answer only adds). The meeting's subject
+    // comes with its answer, so answers in any order name their own.
+    property var optionsNotSet: []
+    /// A schedule answer's options not set, noted (also for a Calendar
+    /// window closed before its answer came: Main.qml, calendar_place.mjs).
+    function noteOptionsNotSet(r) {
+        const names = PaneOptions.notSet(r, { lobby: qsTr("Who can bypass the lobby?"), record: qsTr("Record and transcribe automatically") })
+        if (names) optionsNotSet = optionsNotSet.concat([{ subject: (r.meetingOptions && r.meetingOptions.subject) || "", options: names }])
+    }
+    Rectangle {
+        id: optionsNotice
+        objectName: "optionsNotSetNotice"
+        visible: root.optionsNotSet.length > 0
+        // (Under an open form, over the calendar once it's closed.)
+        z: 9
+        anchors { top: parent.top; left: parent.left; right: parent.right; topMargin: 8; leftMargin: 8; rightMargin: root.copilotWidth + 8 }
+        height: visible ? Math.max(40, optionsNoticeLines.implicitHeight + 16) : 0
+        radius: 4; color: root.th.surface; border.width: 1; border.color: root.th.danger
+        FluentIcon { x: 10; y: 10; name: "warning-20"; size: 20; color: root.th.danger }
+        Column {
+            id: optionsNoticeLines
+            x: 40; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40 - 48
+            spacing: 4
+            Repeater {
+                model: root.optionsNotSet
+                Text {
+                    required property var modelData
+                    width: parent.width
+                    wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: qsTr("\u201c%1\u201d was created, but these options weren't confirmed as set: %2. Check them in the meeting's Meeting options.")
+                        .arg(modelData.subject || qsTr("(No title)")).arg(modelData.options)
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                    Accessible.role: Accessible.AlertMessage; Accessible.name: text
+                }
+            }
+        }
+        NavButton { anchors.right: parent.right; anchors.rightMargin: 6; y: 4; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.optionsNotSet = [] }
+    }
+
     // ── the scheduling form and event page (Teams' own, MeetingForm) ────
     Rectangle {
         id: formLayer
@@ -6075,7 +6120,8 @@ Item {
                         // its iCalUId and start, as Teams' form sends a team event's.)
                         if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
                                                                                           icalUid: out.channel ? form.event.ical_uid || "" : "", startUtc: form.event.start_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
-                        else root.calendarAction("schedule", JSON.stringify({ form: out }))
+                        // (The Options pane's picks, set once it's made: TASK-1091.)
+                        else root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {} }))
                     }
                     onCancelMeeting: (note, scope) => {
                         const e = root.withTeam(form.event)

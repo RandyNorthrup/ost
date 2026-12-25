@@ -1734,6 +1734,9 @@ Window {
     property var tenantRoomOnJoin: null
     // Joining with the mic off (pre-join switch): mute once connected.
     property bool muteOnJoin: false
+    // A join that isn't a move starts with the mic so, from its first frame
+    // (TASK-1131).
+    onMuteOnJoinChanged: callBackend.setJoinMuted(muteOnJoin)
     // A Meet now's title edited in its pre-join: the meeting's chat is
     // named with it once we're in; one that isn't saved is said, with the
     // title (TASK-1012).
@@ -2175,8 +2178,8 @@ Window {
         window.breakoutUndo = { main: null }
         window.breakoutMain = JSON.parse(callBackend.currentMeeting())
         console.warn("BREAKOUT moving to", room.name)
-        // Teams carries your mic state into the room (and back).
-        window.muteOnJoin = callBackend.callMuted
+        // Teams carries your mic state into the room (and back): the move
+        // keeps the window's (TASK-1131).
         callBackend.moveMeeting(room.join_url, room.name)
     }
     // Back to the main meeting held for a room: its time carries on.
@@ -2198,7 +2201,6 @@ Window {
         window.breakoutMain = null
         const url = window.breakoutRoomState && window.breakoutRoomState.main_join_url || main.url
         console.warn("BREAKOUT back to", main.title)
-        window.muteOnJoin = callBackend.callMuted
         callBackend.moveMeeting(url, main.title)
     }
     // Teams' rule for a change of your room (breakoutRoomParticipant-
@@ -2271,7 +2273,6 @@ Window {
         // Teams holds the organizer's main meeting while they're in a room.
         function onJoinRoomAsOrganizer(room) {
             needCallWindow().heldElapsedBase = needCallWindow().seconds
-            window.muteOnJoin = callBackend.callMuted
             callBackend.joinRoomHoldingMain(room.join_url, room.name)
         }
         function onLeaveRoom(resume) { breakoutReturn.stop(); if (resume) window.resumeHeldMeeting(); else callBackend.leaveRoom(false) }
@@ -3588,7 +3589,9 @@ Window {
             }
             const to = CalPlace.route(from, cw ? cw.calendarKey : "")
             if (to === "window") { cw.calendarActionDone(op, result, error); return }
-            if (to === "none") return
+            // (A closed Calendar window's new meeting whose options weren't
+            // set: said in the main window's calendar, TASK-1091.)
+            if (to === "none") { if (CalPlace.outlivesWindow(op, result) && window.calendarView) window.calendarView.noteOptionsNotSet(JSON.parse(result)); return }
             // (Not made yet: nothing of it waits for an answer.)
             if (window.calendarView) window.calendarView.actionDone(op, result, error)
         }

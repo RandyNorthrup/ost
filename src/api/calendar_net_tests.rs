@@ -3419,3 +3419,147 @@ fn outlooks_online_meeting_default_is_read_as_outlook_reads_it() {
         None
     );
 }
+
+// TASK-1091: the scheduling form's Options pane. The meeting is made once,
+// then the options picked are set on its link; what wasn't set is in the
+// answer, and nothing makes the meeting again.
+#[tokio::test]
+async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let thread = "19_meeting_NEW@thread.v2";
+    let join = format!(
+        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_NEW%40thread.v2/0?context=%7b%22Tid%22%3a%22{}%22%2c%22Oid%22%3a%22{}%22%7d",
+        ts::TENANT,
+        ts::ME_OID
+    );
+    let options = format!(
+        "{MT}/beta/meetings/v1/options/{}/{}/{thread}/0/0",
+        ts::TENANT,
+        ts::ME_OID
+    );
+    server.json(
+        "POST",
+        &format!("{MT}/beta/me/calendarEvents/privateMeeting/schedulingService/create"),
+        200,
+        json!({"value": {"links": {"join": join.clone()}, "id": "SSE"}}),
+    );
+    let made = json!({"value": {"objectId": "OBJ", "skypeTeamsMeetingUrl": join.clone()}});
+    server.json(
+        "POST",
+        &format!("{MT}/v2.0/me/calendars/default/events"),
+        200,
+        made,
+    );
+    server.json(
+        "GET",
+        &options,
+        200,
+        json!({"options": [
+            {"name": "AutoAdmittedUsers", "type": "List", "currentValue": "EveryoneInCompanyExcludingGuests"},
+            {"name": "AutoRecordAndTranscribeMode", "type": "List", "currentValue": "Off"},
+        ]}),
+    );
+    server.json(
+        "POST",
+        &options,
+        200,
+        json!({"success": true, "options": [
+            {"name": "AutoAdmittedUsers", "currentValue": "OrganizerOnly", "success": true},
+            {"name": "AutoRecordAndTranscribeMode", "currentValue": "AutoRecordingAndTranscription", "success": true},
+        ]}),
+    );
+    let mut f = form("2026-12-01T10:00:00-08:00", "2026-12-01T10:30:00-08:00");
+    f.online = true;
+    let picked = [
+        ("AutoAdmittedUsers", json!("OrganizerOnly")),
+        (
+            "AutoRecordAndTranscribeMode",
+            json!("AutoRecordingAndTranscription"),
+        ),
+    ];
+    let v = schedule_with_options(&client, &f, &me(), &picked)
+        .await
+        .unwrap();
+    assert_eq!(v["objectId"], "OBJ");
+    assert_eq!(
+        v["meetingOptions"],
+        json!({"set": ["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"], "failed": [], "error": "", "subject": "Plan"})
+    );
+    // Made, then set: the options' save comes after the event's create.
+    let order: Vec<String> = server
+        .requests()
+        .into_iter()
+        .filter(|r| {
+            r.method == "POST"
+                && (r.url.contains("/calendars/default/events")
+                    || r.url.contains("/meetings/v1/options/"))
+        })
+        .map(|r| {
+            if r.url.contains("/options/") {
+                "options".to_string()
+            } else {
+                "event".to_string()
+            }
+        })
+        .collect();
+    assert_eq!(order, ["event", "options"]);
+    let set = one(&server, "POST", &options).json();
+    let sent = |n: &str| {
+        set["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["name"] == n)
+            .unwrap()["currentValue"]
+            .clone()
+    };
+    assert_eq!(sent("AutoAdmittedUsers"), "OrganizerOnly");
+    assert_eq!(
+        sent("AutoRecordAndTranscribeMode"),
+        "AutoRecordingAndTranscription"
+    );
+
+    // A refused save: the meeting stands, made once; the options are named.
+    server.on("POST", &options, |_| Reply::text(500, "down"));
+    let v = schedule_with_options(&client, &f, &me(), &picked[..1])
+        .await
+        .unwrap();
+    assert_eq!(v["objectId"], "OBJ");
+    assert_eq!(v["meetingOptions"]["failed"], json!(["AutoAdmittedUsers"]));
+    assert!(
+        v["meetingOptions"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("500")
+    );
+    assert_eq!(
+        server
+            .requests_to(&format!("{MT}/v2.0/me/calendars/default/events"))
+            .len(),
+        2,
+        "one create per save"
+    );
+
+    // Nothing picked: no options asked, no meetingOptions.
+    let n = server.requests_to(&options).len();
+    let v = schedule_with_options(&client, &f, &me(), &[])
+        .await
+        .unwrap();
+    assert!(v.get("meetingOptions").is_none());
+    assert_eq!(server.requests_to(&options).len(), n);
+
+    // A made event without a Teams link: named, nothing asked.
+    server.json(
+        "POST",
+        &format!("{MT}/v2.0/me/calendars/default/events"),
+        200,
+        json!({"value": {"objectId": "OBJ2"}}),
+    );
+    let v = schedule_with_options(&client, &f, &me(), &picked[..1])
+        .await
+        .unwrap();
+    assert_eq!(v["meetingOptions"]["failed"], json!(["AutoAdmittedUsers"]));
+    assert_eq!(server.requests_to(&options).len(), n);
+}

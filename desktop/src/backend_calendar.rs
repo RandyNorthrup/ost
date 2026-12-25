@@ -1039,7 +1039,10 @@ impl qobject::CalendarBackend {
                     }
                     "schedule" => {
                         let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;
-                        let mut made = api::calendar::schedule(&client, &form, &me).await?;
+                        // (The Options pane's picks, set once it's made: TASK-1091.)
+                        let picked: Vec<(String, serde_json::Value)> = args["options"].as_object().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+                        let picked: Vec<(&str, serde_json::Value)> = picked.iter().map(|(n, v)| (n.as_str(), v.clone())).collect();
+                        let mut made = api::calendar::schedule_with_options(&client, &form, &me, &picked).await?;
                         // (A work account's reads name events by Graph's
                         // immutable id: the copy shown at once takes it too,
                         // so opening or cancelling it works before a read.

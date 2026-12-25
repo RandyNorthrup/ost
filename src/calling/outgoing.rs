@@ -403,6 +403,11 @@ impl OutgoingCall {
         self.media.as_ref().is_some_and(|m| m.is_muted())
     }
 
+    /// The call's own mute flag (its media's), if it has media.
+    pub fn mute_flag(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+        self.media.as_ref().map(|m| m.mute_flag())
+    }
+
     /// A call that takes over another (a transfer's new call): the
     /// microphone as the old call had it, set at once, and, when muted,
     /// the conversation told (Teams keeps your mute across a transfer, and
@@ -456,6 +461,33 @@ impl OutgoingCall {
         if !self.preheated {
             return Ok(());
         }
+        // Muted first (still held: nothing goes out).
+        self.set_muted(muted);
+        self.join_preheated_told(muted, with_audio, answers).await
+    }
+
+    /// [`Self::join_preheated_with`] with the mute as the call has it now
+    /// (set by the caller before: a click while the join is on its way
+    /// counts, TASK-1131), never set here.
+    pub async fn join_preheated_as_set(
+        &mut self,
+        with_audio: bool,
+        answers: Option<&super::join_checks::JoinAnswers>,
+    ) -> Result<()> {
+        let muted = self.is_muted();
+        self.join_preheated_told(muted, with_audio, answers).await
+    }
+
+    /// The preheated join, telling the meeting `muted`.
+    async fn join_preheated_told(
+        &mut self,
+        muted: bool,
+        with_audio: bool,
+        answers: Option<&super::join_checks::JoinAnswers>,
+    ) -> Result<()> {
+        if !self.preheated {
+            return Ok(());
+        }
         let (link, seq) = self
             .endpoint_state
             .as_ref()
@@ -497,9 +529,11 @@ impl OutgoingCall {
                 }
             });
         }
+        // Muted (before the join), then without audio (or not), and only
+        // then out of the preheat's hold: not a frame of the mic in between.
         if let Some(m) = &self.media {
-            m.set_muted(muted);
-            m.set_held(!with_audio);
+            m.set_no_audio(!with_audio);
+            m.set_held(false);
         }
         tracing::info!(muted, with_audio, "joined the preheated call");
         Ok(())
@@ -3287,6 +3321,46 @@ impl OutgoingCall {
     /// Whether our media is held (nothing sent or played).
     pub fn is_held(&self) -> bool {
         self.media.as_ref().is_some_and(|m| m.is_held())
+    }
+
+    /// Take the call's audio away, or bring it back (our media only): see
+    /// [`WebRtcAudioSession::set_no_audio`]. Holds and
+    /// resumes leave it as it is.
+    pub fn set_no_audio(&self, no_audio: bool) {
+        if let Some(m) = &self.media {
+            m.set_no_audio(no_audio);
+        }
+    }
+
+    /// Whether the call is without audio (nothing of the mic sent, nothing
+    /// played, held or not).
+    pub fn is_no_audio(&self) -> bool {
+        self.media.as_ref().is_some_and(|m| m.is_no_audio())
+    }
+
+    /// Whether the call's audio is on, as the call window shows it: it
+    /// has audio media and isn't without audio.
+    pub fn audio_on(&self) -> bool {
+        self.has_audio() && !self.is_no_audio()
+    }
+
+    /// The call is the one shown again (back from a breakout room, from a
+    /// move that failed, from a held call's place): its mute and its audio
+    /// as the window shows them (the choices made last; None, not known:
+    /// left as they are), set in that order before it's resumed (`resume`)
+    /// so not one frame goes out or is played the other way. (Unmuting
+    /// here is the caller's to allow: a mute by the meeting, the recording
+    /// consent.)
+    pub fn shown_again(&self, muted: Option<bool>, audio_on: Option<bool>, resume: bool) {
+        if let Some(m) = muted {
+            self.set_muted(m);
+        }
+        if let Some(on) = audio_on {
+            self.set_no_audio(!on);
+        }
+        if resume {
+            self.set_held(false);
+        }
     }
 
     /// Another session takes over the call's echo canceller (this call is
@@ -6191,6 +6265,13 @@ enum Target<'a> {
     Echo(tokio::task::JoinHandle<()>),
 }
 
+/// A join's media as it starts (before its first frame): held (preheated),
+/// without audio. (Its mute is the caller's flag: `with_call_mute`.)
+fn media_start(local: &mut super::webrtc_audio::LocalAudio, held: bool, no_audio: bool) {
+    local.start_held = held;
+    local.start_no_audio = no_audio;
+}
+
 async fn start(
     thread_id: &str,
     target: Target<'_>,
@@ -7150,9 +7231,10 @@ async fn start_tagged(
     // What we keep of our offer for re-answers: without the transport-wide
     // extension when the answer dropped it.
     let kept_offer = super::webrtc_audio::offer_to_keep(&offer, local.twcc);
-    // Preheated or joined without audio: held from the first frame (as
-    // set_held below).
-    local.start_held = preheat || without_audio;
+    // Preheated: held from the first frame (as set_held below). Joined
+    // without audio: without it from the first frame (it isn't a hold: a
+    // resume mustn't bring it back).
+    media_start(&mut local, preheat, without_audio);
     // Ok(None): a stream's watcher, which has no media of its own. An
     // error: the call's media didn't connect, and the call is ended below.
     let media = async {
@@ -7168,8 +7250,11 @@ async fn start_tagged(
                     }
                     // Preheated: Teams' call is muted with its speaker off
                     // until Join now. Joined without audio: so from the start.
-                    if preheat || without_audio {
+                    if preheat {
                         m.set_held(true);
+                    }
+                    if without_audio {
+                        m.set_no_audio(true);
                     }
                     // We asked for E2EE and the callee's answer said yes.
                     m.set_e2ee(
