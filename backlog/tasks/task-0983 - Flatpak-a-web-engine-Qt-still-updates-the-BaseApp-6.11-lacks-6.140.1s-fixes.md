@@ -3,11 +3,11 @@ id: TASK-0983
 title: >-
   Flatpak: a web engine Qt still updates (the BaseApp 6.11 lacks 6.140.1's
   fixes)
-status: To Do
+status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-22T11:21:00Z'
-updated_date: '2026-12-25T19:59:00Z'
+updated_date: '2026-12-26T01:20:00Z'
 labels:
   - security
   - flatpak
@@ -38,4 +38,6 @@ For each: the effort, the build time (on Flathub's or our builders), who maintai
 
 <!-- SECTION:NOTES:BEGIN -->
 Collection 2026-12-25: this file was only on branch ci-main-followups (parked) and comes to main as it was there. Owner: ci.
+
+On main (this PR, ci, 2026-12-26), a step toward the comparison, no criterion met yet: release.yml's flatpak job writes the BaseApp build it used (flatpak info's Commit, Subject and Date) into the run's summary, with a warning instead of a failure when flatpak info gives no Commit; tools/ci/upstream-releases.sh fails when the BaseApp branch has a commit less than 12 h before OST's latest release or after it, so a BaseApp update (option (a)) is seen at the next release. Drills: a real run passed; jqlang/jq and octocat/Hello-World failed as they should; a stand-in curl with a commit 13 h before the release passed, 11 h before and 1 h after failed. #1 and #2 stay open.
 <!-- SECTION:NOTES:END -->
