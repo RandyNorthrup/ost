@@ -1396,3 +1396,7 @@ async fn a_sign_out_while_connecting_keeps_no_connection_parameters() {
     assert_eq!(v4c::attempts().ccid, "");
     v4c::test_wire::set_v4c(false);
 }
+
+#[cfg(test)]
+#[path = "mod_session_tests.rs"]
+mod session_tests;

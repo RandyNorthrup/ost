@@ -429,6 +429,11 @@ fn last_success() -> &'static std::sync::Mutex<Option<std::time::Instant>> {
     T.get_or_init(Default::default)
 }
 
+/// Held by the tests that change this process's endpoint state (locked,
+/// in a call), or run a Trouter session that reads it.
+#[cfg(test)]
+pub(crate) static TEST_STATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Forget the endpoint published (its id, when): the Trouter session tests
 /// all run under the one kept chat endpoint id
 /// (`registrar::messaging_endpoint_id`), so the second to connect would
