@@ -396,6 +396,7 @@ pub const STYLE_MY_ROOM_PREVIEW_FLAG: &str = "--style-my-room-preview";
 
 /// Take the harness's [`STYLE_MY_ROOM_PREVIEW_FLAG`] (harness builds only).
 #[cfg(feature = "test-harness")]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub fn set_style_my_room_preview(on: bool) {
     STYLE_MY_ROOM_PREVIEW.store(on, Ordering::SeqCst);
 }
