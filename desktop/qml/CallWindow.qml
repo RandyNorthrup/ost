@@ -484,7 +484,8 @@ Window {
     // so (TASK-1151).
     property bool annotationGaveUp: false
     property bool annotationFailedNotice: false
-    onAnnotatingChanged: if (!annotating) annotationGaveUp = false
+    // A new Annotate (or a new call, onStateChanged) drops the last one's notice.
+    onAnnotatingChanged: if (annotating) annotationFailedNotice = false; else annotationGaveUp = false
     function annotationBoardFailed() {
         annotationGaveUp = true
         annotationFailedNotice = true
@@ -1897,7 +1898,7 @@ Window {
         if (state === "calling") lobbyToast.resetForCall()
         if (state === "calling" || state === "connecting") { transcriptRan = false; openTranscriptWhenStarted = false; hoistedControls = [] }
         // (A new call's notices: TASK-0642.)
-        if (state === "calling" || state === "connecting") { maskAlertShown = false; overflowAlertShown = false; complianceAlert = null; complianceShownFor = "" }
+        if (state === "calling" || state === "connecting") { maskAlertShown = false; overflowAlertShown = false; complianceAlert = null; complianceShownFor = ""; annotationFailedNotice = false }
         // The speaker's mute is the call's (Teams' toggleMuteSpeaker): a
         // call that ends muted gives the volume back. The volume itself
         // (as last set, loaded at start; Teams' starts at 50) carries into

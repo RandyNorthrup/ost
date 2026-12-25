@@ -147,7 +147,18 @@ Item {
         function test_a_failure_the_host_finds_gives_up() {
             const o = shown()
             o.board.hostEvents = ["failure"]
-            compare(o.failed, ["failure"])
+            tryCompare(o, "failed", ["failure"], 2000)
+        }
+
+        // WebApp's order for an event (hostBridge.event): its name into
+        // hostEvents first, then the signal. The event's failure, with its
+        // reason, is the one that gives up.
+        function test_a_failure_events_reason_is_kept_in_webapps_order() {
+            const o = shown()
+            o.board.hostEvents = o.board.hostEvents.concat(["failure"])
+            o.board.hostEvent("failure", JSON.stringify({ reason: "ssrToken" }))
+            wait(50)
+            compare(o.failed, ["failure ssrToken"])
         }
 
         function test_a_board_not_there_within_the_time_limit_gives_up() {
@@ -194,10 +205,13 @@ Item {
             verify(loader.item === null)
             verify(all().indexOf("Can’t display content") >= 0, JSON.stringify(all().filter(t => t.length < 60)))
             verify(all().indexOf("There was a problem displaying the content.") >= 0)
-            // The board was there, then broke: the same.
-            w.annotationFailedNotice = false
+            // The board was there, then broke: the same. (A new Annotate
+            // drops the last one's notice first.)
             callBackend.callContentJson = "{}"
+            verify(w.annotationFailedNotice, "kept after Annotate ends")
             callBackend.callContentJson = JSON.stringify({ mine: { content: { type: "annotation" } }, board: { url: "https://example.invalid/board" } })
+            verify(!w.annotationFailedNotice, "a new Annotate drops the last notice")
+            verify(all().indexOf("Can’t display content") < 0)
             tryVerify(() => loader.active && loader.item !== null, 3000, "made again for the next Annotate")
             const board2 = boardOf(loader.item)
             board2.hostEvent("loading", JSON.stringify({ success: true, error: "" }))
@@ -212,6 +226,17 @@ Item {
             verify(!w.annotating)
             callBackend.callContentJson = JSON.stringify({ mine: { content: { type: "annotation" } }, board: { url: "https://example.invalid/board" } })
             tryVerify(() => loader.active && loader.item !== null, 3000, "made again for the next Annotate")
+            // Its board fails; the call ends with the notice up (the
+            // window stays on its end screen); a new call drops it.
+            boardOf(loader.item).hostEvent("failure", JSON.stringify({ reason: "AuthFailed" }))
+            verify(w.annotationFailedNotice)
+            callBackend.callContentJson = "{}"
+            w.state = "connected"
+            w.state = "ended"
+            verify(w.annotationFailedNotice, "still up on the end screen")
+            w.state = "calling"
+            verify(!w.annotationFailedNotice, "a new call drops the last call's notice")
+            verify(all().indexOf("Can’t display content") < 0)
         }
     }
 }
