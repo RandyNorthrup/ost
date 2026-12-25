@@ -621,3 +621,18 @@ async fn files_that_play_badly_are_shown_or_fail_never_left_loading() {
         (true, "ok".into())
     );
 }
+
+/// An animation's frame stays its time: until the planned time, at once
+/// past it when late; after a rest (no camera), its own time from when it
+/// is shown, not giving way at once to the next.
+#[test]
+fn an_animation_frame_stays_its_time_also_after_a_rest() {
+    let t0 = std::time::Instant::now();
+    let every = Duration::from_millis(500);
+    assert_eq!(frame_until(t0, t0 + every, every, false), t0 + every);
+    let late = t0 + every * 3;
+    assert_eq!(frame_until(late, t0 + every, every, false), late);
+    // The rest began a while before: the time planned then has passed.
+    let back = t0 + Duration::from_secs(5);
+    assert_eq!(frame_until(back, t0 + every, every, true), back + every);
+}
