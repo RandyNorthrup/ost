@@ -6322,7 +6322,13 @@ Item {
         // (A month's or year's day choices under the repeat row, TASK-1098.)
         property real choicesHeight: 0
         readonly property real choicesExtra: repeatShown ? Math.max(0, choicesHeight - 32) : 0
-        readonly property real fieldsBottom: repeatShown ? repeatY + 35 + choicesExtra : 93.67 + 32
+        // (The repeat row on two lines in a panel too narrow for one, as
+        // Teams 26334 lays it out with the options pane open: T1, testpc2,
+        // 2026-12-25, its second line 74 down; TASK-1154. One line needs
+        // 715.71: Remove end date at 672.04, 27 wide, and the panel's 16.67
+        // margin, 672.04 + 27 + 16.67.)
+        readonly property bool repeatWrapped: width < 715.71
+        readonly property real fieldsBottom: repeatShown ? repeatY + Math.max(repeatWrapped ? 74 : 35, 35 + choicesExtra) : 93.67 + 32
         // Time suggestions (winpc 2026-11-24): the heading 12 under All
         // day (15 under a repeat), its rows 44 under the heading.
         readonly property bool suggestionsShown: root.required.length + root.optional.length > 0 && !root.allDay
@@ -6413,8 +6419,37 @@ Item {
         Item {
             id: repeatRow
             visible: !!root.recurrence && !(root.seriesScoped && root.scope === "occurrence")
-            y: otp.repeatY; width: parent.width; height: 35
+            y: otp.repeatY; width: parent.width; height: otp.repeatWrapped ? 74 : 35
             readonly property var r: root.recurrence
+            // Teams 26334 in a panel too narrow for one line (the options
+            // pane open; T1, testpc2, 2026-12-25): Repeat every, the number
+            // and the unit on the first; the weekday circles 42 down from 18.67,
+            // 43 apart, then Until and its date (the date at 352.67, 38.67
+            // down) and Remove end date right after it, on the second.
+            // (Without circles the second line starts with Until: not
+            // measured.) Wide, all of it on one line as measured before.
+            readonly property bool wrapped: otp.repeatWrapped
+            readonly property real circlesX: wrapped ? 18.67 : 239.11
+            readonly property real circlesY: wrapped ? 42 : 0
+            readonly property real untilX: !wrapped ? 542.11 : r && r.unit === "week" ? 321.75 : 18.67
+            readonly property real lineY: wrapped ? 42.67 : 0
+            // (One weekday on or off, as its circle does.)
+            // (Every change of the row's rule goes through setRule.)
+            function setRule(unit, interval, days, start, end) { root.recurrence = root.repeatTo(unit, interval, days, start, end); root.markDirty() }
+            function toggleDay(d) {
+                const r = repeatRow.r, days = r.days.slice(), k = days.indexOf(d)
+                if (k >= 0) { if (days.length > 1) days.splice(k, 1) } else days.push(d)
+                repeatRow.setRule(r.unit, r.interval, days, r.start, r.end)
+            }
+            // (The control that had the focus is hidden by the change: the
+            // focus goes on to the one that takes its place, "Choose an end
+            // date" for Remove end date and Until's field for a date picked
+            // from "Choose an end date". A click gives neither the focus.)
+            function removeEnd() {
+                const had = removeEndButton.activeFocus, r = repeatRow.r
+                repeatRow.setRule(r.unit, r.interval, r.days, r.start, null)
+                if (had) chooseEnd.forceActiveFocus(Qt.TabFocusReason)
+            }
             readonly property Theme th: root.th
             // (Fluent's keyboard outline, strokeFocus2.)
             readonly property color ring: repeatRow.th.pick("#000000", "#FFFFFF", "#FFFFFF")
@@ -6431,6 +6466,16 @@ Item {
                 Text { x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? parent.parent.r.interval : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { x: 25.56; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 TapHandler { onTapped: everyMenu.open() }
+                // (A Tab stop, Enter and Space open it, Fluent's 2 px outline;
+                // Teams names it Interval.)
+                activeFocusOnTab: true
+                Keys.onSpacePressed: everyMenu.open()
+                Keys.onReturnPressed: everyMenu.open()
+                Keys.onEnterPressed: everyMenu.open()
+                Rectangle { visible: everyBox.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
+                Accessible.role: Accessible.ComboBox
+                Accessible.name: qsTr("Interval")
+                Accessible.onPressAction: everyMenu.open()
                 MenuPopup {
                     id: everyMenu
                     y: everyBox.height + 2
@@ -6444,6 +6489,14 @@ Item {
                 Text { x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? ({ day: qsTr("day"), week: qsTr("week"), month: qsTr("month"), year: qsTr("year") })[parent.parent.r.unit] : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { x: 49.71; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 TapHandler { onTapped: unitMenu2.open() }
+                activeFocusOnTab: true
+                Keys.onSpacePressed: unitMenu2.open()
+                Keys.onReturnPressed: unitMenu2.open()
+                Keys.onEnterPressed: unitMenu2.open()
+                Rectangle { visible: unitBox2.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
+                Accessible.role: Accessible.ComboBox
+                Accessible.name: qsTr("Unit of time")
+                Accessible.onPressAction: unitMenu2.open()
                 MenuPopup {
                     id: unitMenu2
                     y: unitBox2.height + 2
@@ -6459,16 +6512,19 @@ Item {
                     required property int modelData
                     required property int index
                     readonly property bool on: !!root.recurrence && root.recurrence.days.indexOf(modelData) >= 0
-                    x: 239.11 + index * 43; y: 0; width: 32; height: 32; radius: 16
+                    // (The row once: inside the delegate, its id is another scope's.)
+                    readonly property var row: repeatRow
+                    x: row.circlesX + index * 43; y: row.circlesY; width: 32; height: 32; radius: 16
                     color: on ? theme.checkedFill : theme.pick("#EDEBE9", "#3D3D3D", "#000000")
                     Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: Qt.locale().dayName(wd.modelData, Locale.NarrowFormat); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(wd, wd.on ? "white" : theme.pick("#201F1E", "#FFFFFF", "#FFFFFF")) }
-                    TapHandler {
-                        onTapped: {
-                            const r = root.recurrence, d = r.days.slice(), k = d.indexOf(wd.modelData)
-                            if (k >= 0) { if (d.length > 1) d.splice(k, 1) } else d.push(wd.modelData)
-                            root.recurrence = root.repeatTo(r.unit, r.interval, d, r.start, r.end); root.markDirty()
-                        }
-                    }
+                    TapHandler { onTapped: wd.row.toggleDay(wd.modelData) }
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: wd.row.toggleDay(wd.modelData)
+                    Keys.onReturnPressed: wd.row.toggleDay(wd.modelData)
+                    Keys.onEnterPressed: wd.row.toggleDay(wd.modelData)
+                    Rectangle { visible: wd.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 18; color: "transparent"; border.width: 2; border.color: wd.row.ring }
+                    Accessible.onToggleAction: wd.row.toggleDay(wd.modelData)
+                    Accessible.onPressAction: wd.row.toggleDay(wd.modelData)
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: root.dayLabels[wd.modelData]
                     Accessible.checked: wd.on
@@ -6477,11 +6533,11 @@ Item {
             // Until and its date; with no end Outlook's "Choose an end date"
             // link in their place (T1, testpc2, 2026-12-25: 110 x 20, the
             // brand's link colour, named for the repeat; TASK-1147).
-            Text { visible: !!parent.r && !!parent.r.end; x: 542.11; y: 4; height: 27.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Until"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            Text { visible: !!parent.r && !!parent.r.end; x: repeatRow.untilX; y: repeatRow.lineY + 4; height: 27.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Until"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
             Item {
                 id: chooseEnd
                 visible: !!parent.r && !parent.r.end
-                x: 542.11; y: 3.67; width: 110; height: 20
+                x: repeatRow.untilX; y: repeatRow.lineY + 3.67; width: 110; height: 20
                 Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Choose an end date"); font.family: theme.font; font.pixelSize: 12; color: theme.brandLink }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: untilPicker.openPicker() }
@@ -6498,7 +6554,7 @@ Item {
             Rectangle {
                 id: untilBox
                 visible: !!parent.r && !!parent.r.end
-                x: 573.03; y: -4; width: 99.01; height: 35.33; radius: 4; color: theme.inputFilled
+                x: repeatRow.untilX + 30.92; y: repeatRow.lineY - 4; width: 99.01; height: 35.33; radius: 4; color: theme.inputFilled
                 Text { x: 6.67; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.endText; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                 FluentIcon { x: 77.35; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 10; color: theme.textSecondary }
                 TapHandler { onTapped: untilPicker.openPicker() }
@@ -6518,15 +6574,26 @@ Item {
                 bare: true; width: untilBox.width; height: untilBox.height
                 date: root.recurrence && root.recurrence.end ? root.recurrence.end : root.startAt
                 minDate: root.startAt
-                onPicked: d => { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, r.interval, r.days, r.start, d); root.markDirty() }
+                onPicked: d => {
+                    const had = chooseEnd.activeFocus, r = repeatRow.r
+                    repeatRow.setRule(r.unit, r.interval, r.days, r.start, d)
+                    if (had) untilBox.forceActiveFocus(Qt.TabFocusReason)
+                }
             }
             Item {
+                id: removeEndButton
                 visible: !!parent.r && !!parent.r.end
-                x: 672.04; y: -4; width: 27; height: 34
+                x: repeatRow.untilX + 129.93; y: repeatRow.lineY - 4; width: 27; height: 34
                 FluentIcon { x: 6; y: 11; name: "delete-16"; size: 16; color: theme.brandLink }
-                TapHandler { onTapped: { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, r.interval, r.days, r.start, null); root.markDirty() } }
+                TapHandler { onTapped: repeatRow.removeEnd() }
+                activeFocusOnTab: true
+                Keys.onSpacePressed: repeatRow.removeEnd()
+                Keys.onReturnPressed: repeatRow.removeEnd()
+                Keys.onEnterPressed: repeatRow.removeEnd()
+                Rectangle { visible: removeEndButton.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Remove end date")
+                Accessible.onPressAction: repeatRow.removeEnd()
             }
         }
         // Time suggestions: the calendar glyph (20) at 16.67, "Time

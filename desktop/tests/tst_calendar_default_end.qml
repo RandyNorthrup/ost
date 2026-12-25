@@ -134,9 +134,6 @@ Item {
             form.openEvent({ id: "AAMkOneOff=", subject: "Plan", event_type: "singleInstance", is_organizer: true,
                              start_utc: "2026-12-25T12:00:00Z", end_utc: "2026-12-25T12:30:00Z" }, true)
             verify(form.outlookEdit, "Outlook's form")
-            // (The options pane closed: open, it leaves the time panel 659
-            // wide, and Remove end date, at 672, outside it.)
-            form.paneOpen = false
             const series = find(form, it => it.label === "Series" && it.radio === true && it.visible)
             verify(series, "the Series button")
             click(series)
@@ -158,7 +155,6 @@ Item {
             const form = view.needForm()
             form.openEvent({ id: "AAMkOneOff=", subject: "Plan", event_type: "singleInstance", is_organizer: true,
                              start_utc: "2026-12-25T12:00:00Z", end_utc: "2026-12-25T12:30:00Z" }, true)
-            form.paneOpen = false
             click(find(form, it => it.label === "Series" && it.radio === true && it.visible))
             let until = null
             tryVerify(() => (until = named(form, "Occurs every Friday until Jun 18, 2027")) !== null, 2000, "the Until field")
