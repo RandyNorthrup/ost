@@ -228,6 +228,67 @@ fn add_generated(n: u64) {
     }
 }
 
+/// Generations under way: their calls, reserved against today's limit
+/// before any is sent (two views can generate at once: the pre-join's and
+/// the meeting's). The count file is read and written only under this
+/// lock, so the check and the count are one step.
+static RESERVED: Mutex<u64> = Mutex::new(0);
+
+/// Reserves `n` calls under `reserved`'s lock: refused when `made` (today's
+/// count, read under the lock) and the calls already reserved leave no room
+/// for them under `limit`.
+fn reserve_in(
+    reserved: &Mutex<u64>,
+    made: impl FnOnce() -> u64,
+    n: u64,
+    limit: u64,
+) -> Result<(), Failure> {
+    let mut r = reserved.lock().unwrap_or_else(|e| e.into_inner());
+    if made() + *r + n > limit {
+        return Err(Failure::Limit);
+    }
+    *r += n;
+    Ok(())
+}
+
+/// Gives `n` reserved calls back under `reserved`'s lock, after `count`
+/// (adding the pictures they made to today's count) ran under it too.
+fn give_back_in(reserved: &Mutex<u64>, n: u64, count: impl FnOnce()) {
+    let mut r = reserved.lock().unwrap_or_else(|e| e.into_inner());
+    count();
+    *r = r.saturating_sub(n);
+}
+
+/// A generation's reserved calls (`n`): given back when it ends, with only
+/// the pictures it made counted (none if it ends before
+/// [`Reservation::settle`], e.g. no camera or no themes list).
+struct Reservation {
+    n: u64,
+    made: u64,
+}
+
+impl Reservation {
+    fn new(n: u64) -> Result<Self, Failure> {
+        reserve_in(&RESERVED, generated_today, n, generation_limit())?;
+        Ok(Reservation { n, made: 0 })
+    }
+    /// `made` pictures came back: they count, the rest is given back.
+    fn settle(mut self, made: u64) {
+        self.made = made;
+    }
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        let made = self.made;
+        give_back_in(&RESERVED, self.n, || {
+            if made > 0 {
+                add_generated(made);
+            }
+        });
+    }
+}
+
 /// What the view reads: the limits, today's count and the asks so far.
 pub fn info() -> serde_json::Value {
     serde_json::json!({
@@ -390,9 +451,8 @@ pub async fn generate(key: &str) -> Result<Vec<String>, Failure> {
     }
     let mood = mood_id(key).ok_or(Failure::Service)?;
     let n = parallel();
-    if generated_today() + n > generation_limit() {
-        return Err(Failure::Limit);
-    }
+    // (Reserved before anything is sent; given back when this ends.)
+    let reservation = Reservation::new(n)?;
     let client = teams_cli::api::client::TeamsClient::new()
         .await
         .map_err(|_| Failure::Service)?;
@@ -452,7 +512,7 @@ pub async fn generate(key: &str) -> Result<Vec<String>, Failure> {
         tracing::warn!("{line}");
     }
     let keys = kept?;
-    add_generated(keys.len() as u64);
+    reservation.settle(keys.len() as u64);
     Ok(keys)
 }
 
@@ -1075,5 +1135,53 @@ mod tests {
         let c = new_tag();
         cancel(&c);
         assert_eq!(settle(&c, Err(Failure::Service)), None);
+    }
+
+    /// Two generations started together at 98 of 100 (two calls each):
+    /// only one gets its calls; when it ends, the calls that made pictures
+    /// count and the rest are given back.
+    #[test]
+    fn two_generations_at_98_of_100_send_only_one_and_failed_calls_are_given_back() {
+        use std::sync::atomic::AtomicU64;
+        use std::sync::{Arc, Barrier};
+        let reserved = Arc::new(Mutex::new(0u64));
+        let made = Arc::new(AtomicU64::new(98));
+        let start = Arc::new(Barrier::new(2));
+        let runs: Vec<_> = (0..2)
+            .map(|_| {
+                let (reserved, made, start) = (reserved.clone(), made.clone(), start.clone());
+                std::thread::spawn(move || {
+                    start.wait();
+                    reserve_in(&reserved, || made.load(Ordering::SeqCst), 2, 100)
+                })
+            })
+            .collect();
+        let got: Vec<_> = runs.into_iter().map(|t| t.join().unwrap()).collect();
+        assert_eq!(got.iter().filter(|r| r.is_ok()).count(), 1, "{got:?}");
+        assert_eq!(
+            got.iter().filter(|r| **r == Err(Failure::Limit)).count(),
+            1,
+            "{got:?}"
+        );
+        assert_eq!(*reserved.lock().unwrap(), 2);
+        // The one sent: one call made a picture, one failed.
+        give_back_in(&reserved, 2, || {
+            made.fetch_add(1, Ordering::SeqCst);
+        });
+        assert_eq!(*reserved.lock().unwrap(), 0);
+        assert_eq!(made.load(Ordering::SeqCst), 99);
+        // At 99 two more calls don't fit; one does.
+        assert_eq!(
+            reserve_in(&reserved, || made.load(Ordering::SeqCst), 2, 100),
+            Err(Failure::Limit)
+        );
+        assert_eq!(
+            reserve_in(&reserved, || made.load(Ordering::SeqCst), 1, 100),
+            Ok(())
+        );
+        // It ends with no picture (no camera): nothing counted, all given back.
+        give_back_in(&reserved, 1, || {});
+        assert_eq!(*reserved.lock().unwrap(), 0);
+        assert_eq!(made.load(Ordering::SeqCst), 99);
     }
 }
