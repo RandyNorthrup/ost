@@ -6076,6 +6076,8 @@ impl qobject::Backend {
                     "The trial didn't become active"
                 );
                 let _ = api::ecs::refresh_license().await;
+                // (Style my room's licence check reads it again.)
+                crate::video_effects::licence_refreshed();
                 anyhow::Ok(premium_view(&http).await)
             }
             .await;
@@ -6112,6 +6114,7 @@ impl qobject::Backend {
             let result = match api::premium::cancel(&http).await {
                 Ok(()) => {
                     let _ = api::ecs::refresh_license().await;
+                    crate::video_effects::licence_refreshed();
                     Ok(premium_view(&http).await)
                 }
                 Err(e) => Err(e),

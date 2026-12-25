@@ -401,11 +401,69 @@ pub fn set_style_my_room_preview(on: bool) {
     STYLE_MY_ROOM_PREVIEW.store(on, Ordering::SeqCst);
 }
 
-/// Your licence has Teams Premium's isTPManagement, once read (Style my
-/// room's licence check).
-static TP_MANAGEMENT: AtomicBool = AtomicBool::new(false);
-/// The licence has been asked for the Style my room gate.
-static TP_MANAGEMENT_ASKED: AtomicBool = AtomicBool::new(false);
+/// Style my room's licence check: whether your licence has Teams
+/// Premium's isTPManagement, as last read. One lock for the answer, whether
+/// it has been asked, and which asking is current, so a read from before a
+/// sign-in or a licence change can't overwrite a newer one.
+struct Seat {
+    /// isTPManagement, as last read.
+    on: bool,
+    /// The licence has been asked (an answer is kept or on its way).
+    asked: bool,
+    /// The current asking: a sign-in or a licence change starts a new one.
+    ask: u64,
+}
+
+static SEAT: Mutex<Seat> = Mutex::new(Seat {
+    on: false,
+    asked: false,
+    ask: 0,
+});
+
+fn seat_of(seat: &Mutex<Seat>) -> std::sync::MutexGuard<'_, Seat> {
+    seat.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The asking to read the licence under, unless it has been asked already.
+fn seat_ask_due(seat: &Mutex<Seat>) -> Option<u64> {
+    let mut s = seat_of(seat);
+    if s.asked {
+        return None;
+    }
+    s.asked = true;
+    Some(s.ask)
+}
+
+/// The licence's answer for the asking `ask`: kept (true) unless a newer
+/// asking started meanwhile; none (no licence details yet) lets the next
+/// look ask again.
+fn seat_answer(seat: &Mutex<Seat>, ask: u64, on: Option<bool>) -> bool {
+    let mut s = seat_of(seat);
+    if s.ask != ask {
+        return false;
+    }
+    match on {
+        Some(on) => {
+            s.on = on;
+            true
+        }
+        None => {
+            s.asked = false;
+            false
+        }
+    }
+}
+
+/// A new asking: the licence is read again at the next look. `forget`
+/// (another account's licence) drops the answer kept until then.
+fn seat_reread(seat: &Mutex<Seat>, forget: bool) {
+    let mut s = seat_of(seat);
+    s.ask += 1;
+    s.asked = false;
+    if forget {
+        s.on = false;
+    }
+}
 
 /// Teams 26334's Style my room gate (module 824728, read 2026-12-22): ECS
 /// Calling enableStyleMyRoom, and, while ECS Host
@@ -444,32 +502,37 @@ pub fn style_my_room_offered() -> bool {
         built,
         ecs_flag("enableStyleMyRoom", false),
         check,
-        TP_MANAGEMENT.load(Ordering::SeqCst),
+        seat_of(&SEAT).on,
     )
 }
 
-/// Read the licence's isTPManagement once, then have the views read the
-/// policy again.
+/// Read the licence's isTPManagement once (until the licence changes),
+/// then have the views read the policy again.
 fn ask_tp_management() {
-    if TP_MANAGEMENT_ASKED.swap(true, Ordering::SeqCst) {
+    let Some(ask) = seat_ask_due(&SEAT) else {
         return;
-    }
-    crate::backend::runtime().spawn(async {
-        let seat = async {
-            let client = teams_cli::api::client::TeamsClient::new().await.ok()?;
-            teams_cli::api::ecs::license(&client).await
-        }
-        .await
-        .and_then(|l| l.get("isTPManagement").and_then(serde_json::Value::as_bool));
-        match seat {
-            Some(on) => {
-                TP_MANAGEMENT.store(on, Ordering::SeqCst);
-                notify_picker();
-            }
-            // (No licence details yet: ask again next time.)
-            None => TP_MANAGEMENT_ASKED.store(false, Ordering::SeqCst),
+    };
+    crate::backend::runtime().spawn(async move {
+        if seat_answer(&SEAT, ask, read_tp_management().await) {
+            notify_picker();
         }
     });
+}
+
+/// The licence's isTPManagement, as this account's licence details say.
+async fn read_tp_management() -> Option<bool> {
+    let client = teams_cli::api::client::TeamsClient::new().await.ok()?;
+    teams_cli::api::ecs::license(&client)
+        .await
+        .and_then(|l| l.get("isTPManagement").and_then(serde_json::Value::as_bool))
+}
+
+/// The licence was fetched again (Teams Premium's trial started, or a
+/// licence refresh): Style my room's gate reads it again, and an open
+/// picker reads the policy again, so Decorate appears without a restart.
+pub fn licence_refreshed() {
+    seat_reread(&SEAT, false);
+    notify_picker();
 }
 
 /// The meeting branding policy's requireBackgroundEffect, once the settings
@@ -840,8 +903,7 @@ pub fn ecs_loaded() {
     reapply_if_enforcement_changed();
     // (After a sign-in the licence may be another account's: Style my
     // room's gate reads it again.)
-    TP_MANAGEMENT.store(false, Ordering::SeqCst);
-    TP_MANAGEMENT_ASKED.store(false, Ordering::SeqCst);
+    seat_reread(&SEAT, true);
     // (A list read before ECS loaded used Teams' defaults for its gates,
     // enableTenantMeetingBackgroundImages and the licence check: read it
     // again with ECS' settings.)

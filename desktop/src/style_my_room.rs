@@ -631,27 +631,49 @@ pub fn save(key: &str, mood: &str) -> Result<String, SaveError> {
         return Err(SaveError::Gone);
     }
     let frame = frames::latest(key).ok_or(SaveError::Gone)?;
-    let saved = crate::video_effects::uploads()
-        .iter()
-        .filter(|u| u.mood.is_some())
-        .count() as u64;
-    if saved >= storage_limit() {
+    let saved = || {
+        crate::video_effects::uploads()
+            .iter()
+            .filter(|u| u.mood.is_some())
+            .count() as u64
+    };
+    save_counted(&SAVING, saved, storage_limit(), || {
+        let (w, h) = (frame.width as i32, frame.height as i32);
+        if w <= 0 || h <= 0 {
+            return Err(SaveError::Failed);
+        }
+        let full = jpeg_of(&frame, w, h).ok_or(SaveError::Failed)?;
+        let th = (i64::from(THUMB_WIDTH) * i64::from(h) / i64::from(w)).max(1) as i32;
+        let thumb = jpeg_of(&frame, THUMB_WIDTH, th).ok_or(SaveError::Failed)?;
+        save_in(
+            &crate::video_effects::uploads_dir(),
+            mood,
+            &full,
+            &thumb,
+            &|p: &std::path::Path, b: &[u8]| teams_cli::private_fs::write_private(p, b),
+        )
+    })
+}
+
+/// One save at a time (two views can save at once: the pre-join's and the
+/// meeting's), so the saved count and the new background's files are one
+/// step and two saves can't both pass the limit.
+static SAVING: Mutex<()> = Mutex::new(());
+
+/// Under `lock`: refused when `saved` (the generated backgrounds saved,
+/// counted under the lock) has reached `limit`; else `write`, finished
+/// before the lock is let go.
+fn save_counted(
+    lock: &Mutex<()>,
+    saved: impl FnOnce() -> u64,
+    limit: u64,
+    write: impl FnOnce() -> Result<String, SaveError>,
+) -> Result<String, SaveError> {
+    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if saved() >= limit {
         return Err(SaveError::Limit);
     }
-    let (w, h) = (frame.width as i32, frame.height as i32);
-    if w <= 0 || h <= 0 {
-        return Err(SaveError::Failed);
-    }
-    let full = jpeg_of(&frame, w, h).ok_or(SaveError::Failed)?;
-    let th = (i64::from(THUMB_WIDTH) * i64::from(h) / i64::from(w)).max(1) as i32;
-    let thumb = jpeg_of(&frame, THUMB_WIDTH, th).ok_or(SaveError::Failed)?;
-    save_in(
-        &crate::video_effects::uploads_dir(),
-        mood,
-        &full,
-        &thumb,
-        &|p: &std::path::Path, b: &[u8]| teams_cli::private_fs::write_private(p, b),
-    )
+    write()
 }
 
 /// [`save`]'s writing, into the folder `dir` with `write` (a test's can
@@ -1042,6 +1064,46 @@ mod tests {
             .collect();
         assert_eq!(names.len(), 3, "no temporary files left: {names:?}");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Codex on #970: two saves at once at 199 of 200 both passed the
+    /// limit. Counted and written under one lock: one is saved, the other
+    /// is told the limit is reached.
+    #[test]
+    fn two_saves_at_once_at_199_of_200_save_only_one() {
+        let dir = std::env::temp_dir().join(format!("ost-smr-two-{}", uuid::Uuid::new_v4()));
+        let lock = Mutex::new(());
+        let both = std::sync::Barrier::new(2);
+        let saved = |dir: &std::path::Path| {
+            199 + std::fs::read_dir(dir).map_or(0, |d| {
+                d.filter_map(Result::ok)
+                    .filter(|e| e.file_name().to_string_lossy().ends_with(".json"))
+                    .count() as u64
+            })
+        };
+        let write = |p: &std::path::Path, b: &[u8]| std::fs::write(p, b);
+        let outs: Vec<_> = std::thread::scope(|s| {
+            let one = || {
+                both.wait();
+                save_counted(
+                    &lock,
+                    || saved(&dir),
+                    200,
+                    || {
+                        // (Slow enough for the other to count meanwhile.)
+                        std::thread::sleep(std::time::Duration::from_millis(100));
+                        save_in(&dir, "fancy", b"full", b"thumb", &write)
+                    },
+                )
+            };
+            let a = s.spawn(one);
+            let b = s.spawn(one);
+            vec![a.join().unwrap(), b.join().unwrap()]
+        });
+        assert_eq!(outs.iter().filter(|o| o.is_ok()).count(), 1, "{outs:?}");
+        assert!(outs.contains(&Err(SaveError::Limit)), "{outs:?}");
+        assert_eq!(saved(&dir), 200);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A full disk at any of the three writes leaves nothing behind and
