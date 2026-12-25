@@ -9791,6 +9791,8 @@ impl qobject::CallBackend {
         self.as_mut().rust_mut().presenting_viewing = None;
         self.as_mut().rust_mut().presenting_known.clear();
         self.as_mut().rust_mut().presenting.control = Default::default();
+        // Nothing is shared now (TASK-1127).
+        self.as_mut().rust_mut().presenting.kind = None;
         self.as_mut().content_reset();
         if calling::call_test() && calling::call_test_report().is_empty() {
             let watch = echo_watch()
