@@ -1,11 +1,11 @@
 ---
 id: TASK-1010
 title: 'Start: do not ask two endpoints that refuse us before the chat list'
-status: In Progress
+status: Done
 assignee:
   - '@calls-agent'
 created_date: '2026-12-22T21:00:00Z'
-updated_date: '2026-12-23T23:26:00Z'
+updated_date: '2026-12-26T20:41:00Z'
 labels:
   - performance
   - desktop
@@ -48,4 +48,14 @@ Built (344ad0578): list_chats_data asks the chat service only. Tests: the list t
 Measured (linuxlt, quiet, test1, 2026-12-23 06:40-06:50 UTC; GitHub release test-harness builds: main 65bf1f076, branch 4da4b5d00; 12 rounds ABBA plus a prime each, all counted; ~/.cache/ost-agents/calls/t1010/out/ls-20261223T064010Z): chat list read, median ms from start, main 2759 (IQR 2287-3123) vs branch 1870 (1702-2007); list shown 3366 (3178-3786) vs 2716 (2422-3254); push channel listening 3160 vs 3050. Paired per round: the list is read 657 ms sooner (9 of 12 rounds) and shown 591 ms sooner (8 of 12). In main's 4 debug starts the two refusals took 657-981 ms before the chat service was asked. The same list on both: 493 conversations in 12 pages in all 34 starts.
 
 Acceptance criteria (the coordinator, 2026-12-23): the former #2 and #3 dropped. The probe showed no conversations list behind CSA or the aggregator for any credential (401 to the Skype token, 404 to their own AAD token), so no refusing endpoint can work (former #2) and there is nothing to remember (former #3); the chat service, the only one that answers, is asked alone. Former #4 (tests): the list tests serve the chat service's list (11 mocks moved from CSA, the direct-titles and TUI tests too) and give the same chats, order, unread and hidden state as before; case 1 has the chat service failing (502): the read fails as before and neither dropped endpoint is asked instead. Former #5: the 12 ABBA rounds above (list shown 591 ms sooner, median, 8 of 12 rounds; read 657 ms sooner, 9 of 12).
+
+Record for the PR (2026-12-25, rebased onto main 9c03fecf9 unchanged, range-diff "="): #2's test is the_chat_list_as_teams_lists_it (chat_net_tests.rs; case 1: the chat service failing gives its error, and CSA and the aggregator aren't asked even though they would answer; case 2: asked first and alone, pageSize as asked). Its drills (CSA asked before the chat service; pageSize not the one asked) run before the PR; the final summary follows the PR's CI. Changelog: changelog.d/TASK-1010.changed.md.
+
+Rebased onto main 147b9ce3d (2026-12-26): main's newer blocks of the_chat_list_as_teams_lists_it (block 6, blocks 10-14 and hold_list) mocked and counted CSA for the list; they now serve the chat service's list (SVC_LIST) in the chat-list commit. Clippy clean and the full tests green on this head (6068 run, 0 failed); both drills red as written (CSA asked before the chat service: case 1; pageSize not the one asked: case 2).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The start's chat list is read from the chat service alone: CSA and the aggregator, which the probe showed have no conversations list for any credential OST holds (401 to the Skype token, 404 to their own AAD token), are no longer asked first. One request instead of three, the same for personal and work accounts. Tests: the_chat_list_as_teams_lists_it serves the chat service's list; case 1 shows neither CSA nor the aggregator is asked even when they would answer, case 2 that the chat service is asked first and alone with the page size asked; both drills red. Measured on linuxlt (12 ABBA rounds): the list read 2759 -> 1870 ms median from start, shown 3366 -> 2716 ms.
+<!-- SECTION:FINAL_SUMMARY:END -->
