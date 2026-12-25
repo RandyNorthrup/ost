@@ -1138,6 +1138,9 @@ impl qobject::Backend {
             )
             .await
         });
+        // (Nothing this run would keep for the next start is written after
+        // the sign-out removes the file.)
+        kept_start::forget();
         if let Err(e) = teams_cli::auth::sign_out() {
             self.as_mut()
                 .set_status_text(QString::from(short_error(&e).as_str()));
@@ -1214,6 +1217,9 @@ impl qobject::Backend {
         CHAT.with(|mut c| {
             c.as_mut().rust_mut().unread.clear();
             c.as_mut().rust_mut().chats.clear();
+            // Activity too: the next account sees none of it, and its
+            // first read announces nothing old (TASK-0909).
+            c.as_mut().forget_activity();
         });
     }
 
@@ -1888,13 +1894,19 @@ impl qobject::Backend {
         }
         self.as_mut().set_busy(true);
         self.as_mut().set_status_text(QString::from(tr("Loading…")));
-        // The chat list as last shown, until the overview's is in.
+        // The chat list as last shown, until the overview's is in, and the
+        // Activity feed with its badge, until a read or a push moves it on
+        // (TASK-0909): shown, never announced.
         if CHAT.with(|c| c.rust().chats.is_empty()).unwrap_or(true)
             && let Some(path) = kept_chat_list_path()
             && let Some(me) = config_self_mri()
-            && let Some(kept) = read_kept_chat_list(&path, &me)
+            && let Some(kept) = kept_start::read(&path, &me)
+            && let Some((chats, feed)) = kept_start::start_from(&kept)
         {
-            chat::set_chats_json(QString::from(kept.as_str()));
+            chat::set_chats_json(QString::from(chats.as_str()));
+            if let Some((items, seen)) = feed {
+                CHAT.with(|mut c| c.as_mut().show_kept_activity(&items, seen));
+            }
         }
         // The push socket connects while the list is read (TASK-0944).
         if teams_cli::auth::has_credentials() {

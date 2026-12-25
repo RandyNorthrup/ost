@@ -1489,6 +1489,8 @@ use calling_logic::ReofferStep;
 mod chat;
 #[path = "backend_chat_logic.rs"]
 mod chat_logic;
+#[path = "backend_kept_start.rs"]
+mod kept_start;
 use chat::CHAT;
 #[path = "backend_files.rs"]
 mod files;
@@ -11237,32 +11239,21 @@ fn config_self_mri() -> Option<String> {
         .map(|m| m.to_ascii_lowercase())
 }
 
-/// The kept chat list (the published JSON) at `path`, when it is `me`'s.
-fn read_kept_chat_list(path: &std::path::Path, me: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-    let owner = v["me"].as_str()?;
-    if owner.is_empty() || !owner.eq_ignore_ascii_case(me) {
-        return None;
-    }
-    let chats = v["chats"].as_array()?;
-    (!chats.is_empty()).then(|| serde_json::to_string(chats).ok())?
-}
-
-/// Keep `chats_json` (the published list) as `me`'s at `path`.
-fn write_kept_chat_list(path: &std::path::Path, me: &str, chats_json: &str) {
-    let Ok(chats) = serde_json::from_str::<serde_json::Value>(chats_json) else {
-        return;
-    };
-    let body = json!({ "me": me.to_ascii_lowercase(), "chats": chats });
-    if let Err(e) = teams_cli::private_fs::write_private(path, body.to_string().as_bytes()) {
-        tracing::debug!("chat list not kept: {e}");
-    }
-}
-
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod kept_chat_list_tests {
     use super::*;
+
+    /// The kept chat list (the published JSON) at `path`, when it is `me`'s.
+    fn read_kept_chat_list(path: &std::path::Path, me: &str) -> Option<String> {
+        kept_start::chats_of(&kept_start::read(path, me)?)
+    }
+
+    /// Keep `chats_json` (the published list) as `me`'s at `path`.
+    fn write_kept_chat_list(path: &std::path::Path, me: &str, chats_json: &str) {
+        let chats: serde_json::Value = serde_json::from_str(chats_json).unwrap();
+        kept_start::write(path, &kept_start::body(me, &chats, None));
+    }
 
     /// The kept chat list comes back for the same account only, as the
     /// list that was published, and the file is owner-only.
