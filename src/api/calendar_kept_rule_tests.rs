@@ -980,3 +980,84 @@ fn a_kept_rule_for_the_time_line_names_its_last_meeting() {
             .is_none()
     );
 }
+
+/// A kept series moved by the Start date alone, with what MeetingForm sends
+/// for it (TASK-1098): the day choice followed to the new start (its
+/// `relativeMonthly` or `monthly` pattern) and only the start marked. The
+/// update sends the new start's place, as the form's radio shows it and as
+/// Teams sent it (calrel2): the last Thursday for December 31, the fourth
+/// for January 28; a series by date the new start's day. The form's words
+/// say the same rule.
+#[test]
+fn a_series_moved_by_its_start_date_sends_the_day_the_form_shows() {
+    let fourth = json!({
+        "pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth",
+                    "firstDayOfWeek": "sunday", "month": 0, "dayOfMonth": 0},
+        "range": {"type": "numbered", "startDate": "2026-12-24", "endDate": "0001-01-01",
+                  "numberOfOccurrences": 12, "recurrenceTimeZone": "Pacific Standard Time"}
+    });
+    let by_date = json!({
+        "pattern": {"type": "absoluteMonthly", "interval": 1, "dayOfMonth": 24,
+                    "firstDayOfWeek": "sunday", "month": 0, "index": "first"},
+        "range": {"type": "numbered", "startDate": "2026-12-24", "endDate": "0001-01-01",
+                  "numberOfOccurrences": 12, "recurrenceTimeZone": "Pacific Standard Time"}
+    });
+    let moved = |day: &str, pattern: serde_json::Value| MeetingForm {
+        subject: "Plan".into(),
+        start: format!("{day}T10:00:00-08:00"),
+        end: format!("{day}T10:30:00-08:00"),
+        show_as: "Busy".into(),
+        recurrence: Some(
+            json!({"pattern": pattern, "range": {"startDate": format!("{day}T00:00:00-08:00")}}),
+        ),
+        recurrence_changed: true,
+        recurrence_kept: true,
+        recurrence_start_set: true,
+        scope: "series".into(),
+        ..Default::default()
+    };
+    let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+    for (day, place, name) in [("2026-12-31", 4, "Last"), ("2027-01-28", 3, "Fourth")] {
+        let f = moved(
+            day,
+            json!({"patternType": 4, "relativeMonthly": {"interval": 1, "dayOfTheWeek": 4, "dayOfTheWeekIndex": place}}),
+        );
+        let r = sent_recurrence(
+            &update_event_request("M/1=", &master(fourth.clone()), &f, "Pacific Standard Time")
+                .unwrap(),
+        );
+        assert_eq!(
+            r["RecurrencePattern"],
+            json!({"__type": "RelativeMonthlyRecurrence:#Exchange", "__typename": "RelativeMonthlyRecurrence",
+                   "DaysOfWeek": "Thursday", "DayOfWeekIndex": name, "Interval": 1}),
+            "{day}"
+        );
+        assert_eq!(r["RecurrenceRange"]["StartDate"], day, "{day}");
+        assert_eq!(r["RecurrenceRange"]["NumberOfOccurrences"], 12, "{day}");
+        let start: jiff::Timestamp = format!("{day}T18:00:00Z").parse().unwrap();
+        let said = kept_repeat_text(
+            &fourth,
+            f.recurrence.as_ref().unwrap(),
+            [false, false, true],
+            start,
+            &pst,
+        );
+        let want = crate::calling::meeting_info::recurrence_text(
+            &json!({"pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": name.to_ascii_lowercase()},
+                    "range": {"type": "numbered", "numberOfOccurrences": 12}}),
+            start,
+            &pst,
+        );
+        assert_eq!(said, want, "{day}");
+    }
+    let f = moved(
+        "2026-12-26",
+        json!({"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 26}}),
+    );
+    let r = sent_recurrence(
+        &update_event_request("M/1=", &master(by_date), &f, "Pacific Standard Time").unwrap(),
+    );
+    assert_eq!(r["RecurrencePattern"]["DayOfMonth"], 26);
+    assert_eq!(r["RecurrenceRange"]["StartDate"], "2026-12-26");
+    assert_eq!(r["RecurrenceRange"]["NumberOfOccurrences"], 12);
+}

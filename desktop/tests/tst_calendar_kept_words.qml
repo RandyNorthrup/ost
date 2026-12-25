@@ -96,14 +96,15 @@ Item {
         // flags Rust keeps the rule by. (PR 2's CalendarView once forwarded
         // recurrenceChanged without them, and the rule went out as the
         // form's "day 24".)
-        function sentUpdate(change) {
+        function sentUpdate(change, series, startUtc) {
+            const g = series || fourthThursday, s = startUtc || "2026-12-24T18:00:00Z"
             const form = view.needForm()
             form.openEvent({
                 id: "AAMkSeriesMaster=", subject: "Plan", event_type: "seriesMaster", is_organizer: true,
-                start_utc: "2026-12-24T18:00:00Z", end_utc: "2026-12-24T18:30:00Z", recurrence: fourthThursday
+                start_utc: s, end_utc: s.replace(":00:00Z", ":30:00Z"), recurrence: g
             }, true, "series")
             compare(form.recurrence.read, true, "the rule as read")
-            compare(JSON.stringify(form.recurrence.graph), JSON.stringify(fourthThursday), "the rule kept as read")
+            compare(JSON.stringify(form.recurrence.graph), JSON.stringify(g), "the rule kept as read")
             const r = form.recurrence
             change(form, r)
             form.markDirty()
@@ -140,8 +141,9 @@ Item {
 
         // A count changed in the series' rule, then its Start date moved
         // (main's TASK-1015 moves the range with it): the rule is still the
-        // one read, with its changed count and its Graph rule; the move adds
-        // no new start of its own (merge of 0.6.5 into main).
+        // one read, with its changed count and its Graph rule. A month's day
+        // follows the new start, as the form shows it and Teams sends it
+        // (calrel2: Last for Dec 31), so the move is a new start (TASK-1098).
         function test_a_changed_count_stays_when_the_start_date_then_moves() {
             let graphAfter = null
             const f = sentUpdate((form, r) => {
@@ -157,7 +159,7 @@ Item {
             // to Dec 31 it follows to the last Thursday.)
             compare(f.recurrence.pattern.relativeMonthly.interval, 2, "the count sent")
             compare(f.recurrence.pattern.relativeMonthly.dayOfTheWeekIndex, 4, "the last Thursday, followed")
-            compare(f.recurrenceStartSet, false, "recurrenceStartSet: the move is no new start")
+            compare(f.recurrenceStartSet, true, "recurrenceStartSet: Rust sends the new start's place, as the radio shows it")
             compare(f.recurrenceRangeSet, false, "recurrenceRangeSet")
         }
 
@@ -241,6 +243,33 @@ Item {
                 compare(form.timeLine(), form.summary(form.recurrence))
                 verify(!/^Occurs (on day 28 of every month|every January 28)/.test(form.timeLine()), form.timeLine())
             }
+        }
+
+        // A series by date ("day 24", as Graph reads it) moved to Dec 26:
+        // the radio says "On day 26" and the save sends the new start's day.
+        readonly property var day24: ({
+            pattern: { type: "absoluteMonthly", interval: 1, dayOfMonth: 24 },
+            range: { type: "numbered", startDate: "2026-12-24", numberOfOccurrences: 12 }
+        })
+        function test_a_series_by_date_moved_by_the_start_date_sends_the_new_day() {
+            const f = sentUpdate((form, r) => form.startAt = new Date(2026, 11, 26, 10, 0), day24)
+            compare(f.recurrenceKept, true, "recurrenceKept")
+            compare(f.recurrenceStartSet, true, "recurrenceStartSet")
+            compare(f.recurrence.pattern.monthly.dayOfMonth, 26, "the form's day, as its radio shows it")
+            compare(f.recurrenceIntervalSet, false)
+            compare(f.recurrenceRangeSet, false)
+        }
+
+        // "The first weekday of every month", a rule the form can't show,
+        // moved: its rule as read goes with the new start, none guessed.
+        readonly property var firstWeekday: ({
+            pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: ["monday", "tuesday", "wednesday", "thursday", "friday"], index: "first" },
+            range: { type: "numbered", startDate: "2027-02-01", numberOfOccurrences: 6 }
+        })
+        function test_an_unshowable_rule_moved_by_the_start_date_stays_as_read() {
+            const f = sentUpdate((form, r) => form.startAt = new Date(2027, 2, 1, 10, 0), firstWeekday, "2027-02-01T18:00:00Z")
+            compare(f.recurrenceKept, true, "recurrenceKept")
+            compare(f.recurrenceStartSet, false, "recurrenceStartSet: the rule as read, from the new start")
         }
 
         function test_without_a_source_there_are_no_words() {

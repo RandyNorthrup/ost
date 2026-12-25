@@ -50,6 +50,19 @@ export function marked(was, made) {
     return made;
 }
 
+/// `made`, a series as read moved with the Start date (SeriesStart's
+/// afterMove): a month's or year's whose day the form shows (a choice) takes
+/// the new start's day, as the form then shows it and as Teams sends it
+/// (calrel2 2026-12-24: a "fourth Thursday" series moved went as Third for
+/// Dec 18, Last for Dec 31, Fourth for Jan 28), so the move marks a new start
+/// (TASK-1098). A day's or week's keeps its rule and only its range moves
+/// (TASK-1015), and so does a rule the form can't show (no choice): its
+/// rule as read goes, not one the form would guess.
+export function startMoved(made) {
+    if (made && made.read && made.choice && (made.unit === "month" || made.unit === "year")) made.startSet = true;
+    return made;
+}
+
 /// The form's flags for Rust (MeetingForm's recurrenceKept,
 /// recurrenceRangeSet, recurrenceIntervalSet): only for a changed repeat.
 export function flags(r, edited) {
