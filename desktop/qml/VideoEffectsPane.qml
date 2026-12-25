@@ -209,6 +209,9 @@ Rectangle {
             // In a meeting, Apply and turn on video, once the background is
             // shown: the pane's preview stops and your camera goes on.
             onTurnOnVideo: { root.setPreview(false); root.turnOnVideo() }
+            // A save given up (the view closed while it ran): listed among
+            // yours, not chosen.
+            onListed: root.fx.uploads = JSON.parse(Backends.call.videoUploads())
         }
         // Video effects.
         Column {

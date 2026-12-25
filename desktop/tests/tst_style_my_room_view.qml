@@ -40,6 +40,8 @@ Item {
     property bool cameraOn: true
     property int cameraOns: 0
     property var savedIds: []
+    /// Saves given up that came back: listed only.
+    property var listedIds: []
     property int backs: 0
     /// What the view asked of the pane, in order: "saved:<id>", "on".
     property var order: []
@@ -55,6 +57,7 @@ Item {
         onWantCamera: if (root.cameraOn) root.cameraOns++
         onSaved: id => { root.savedIds = root.savedIds.concat([id]); root.order = root.order.concat(["saved:" + id]) }
         onTurnOnVideo: { root.cameraOn = true; root.order = root.order.concat(["on"]) }
+        onListed: id => root.listedIds = root.listedIds.concat([id])
         onBack: root.backs++
     }
 
@@ -106,6 +109,8 @@ Item {
             root.cameraOn = true
             root.cameraOns = 0
             root.savedIds = []
+            root.listedIds = []
+            view.givenUp = []
             root.backs = 0
             root.order = []
             root.bgState = "loading"
@@ -192,7 +197,9 @@ Item {
             mouseClick(find("styleMyRoomStart"))
             waitForRendering(view)
             mouseClick(find("styleMyRoomGenerate"))
-            core.eventsReply("styleMyRoom:1", JSON.stringify({ frames: ["style-my-room-1", "style-my-room-2"] }))
+            // (The request just sent: the first, or a later one after the
+            // view was opened again.)
+            core.eventsReply(view.pending, JSON.stringify({ frames: ["style-my-room-1", "style-my-room-2"] }))
             view.selected = "style-my-room-2"
             waitForRendering(view)
             verify(!root.cameraOn)
@@ -263,6 +270,66 @@ Item {
             wait(300)
             verify(!root.cameraOn)
             compare(root.order, ["saved:" + savedId])
+        }
+
+        // Codex on #970: the view closed while Apply's save ran must not
+        // choose the background or turn the video on when the save's answer
+        // comes after; the background stays among yours (listed). Left
+        // open, the same answer turns the video on.
+        function test_closing_the_view_while_the_save_runs_turns_nothing_on() {
+            meetingResults()
+            root.bgState = "ready"
+            mouseClick(shown("styleMyRoomApply"))
+            compare(calls("styleMyRoomSave").length, 1)
+            view.visible = false
+            core.eventsReply("styleMyRoomSave:1", JSON.stringify({ id: savedId }))
+            wait(400)
+            verify(!root.cameraOn, "no video after the view closed")
+            compare(root.order, [])
+            compare(root.listedIds, [savedId])
+            compare(view.activating, "")
+            // The counter-case: left open, the answer turns the video on.
+            meetingResults()
+            mouseClick(shown("styleMyRoomApply"))
+            core.eventsReply("styleMyRoomSave:2", JSON.stringify({ id: savedId }))
+            tryVerify(() => root.cameraOn)
+            compare(root.order, ["saved:" + savedId, "on"])
+        }
+
+        // Reopened before the old answer comes, and a second save started:
+        // only the second one is chosen and turns the video on (correlated by
+        // the save's tag).
+        function test_a_reopened_views_second_save_is_the_only_one_applied() {
+            meetingResults()
+            root.bgState = "ready"
+            mouseClick(shown("styleMyRoomApply"))
+            view.visible = false
+            meetingResults()
+            mouseClick(shown("styleMyRoomApply"))
+            compare(calls("styleMyRoomSave").length, 2)
+            core.eventsReply("styleMyRoomSave:1", JSON.stringify({ id: "old-id" }))
+            wait(300)
+            verify(!root.cameraOn, "the old answer turns nothing on")
+            compare(root.order, [])
+            compare(root.listedIds, ["old-id"])
+            compare(view.saving, "styleMyRoomSave:2")
+            core.eventsReply("styleMyRoomSave:2", JSON.stringify({ id: savedId }))
+            tryVerify(() => root.cameraOn)
+            compare(root.order, ["saved:" + savedId, "on"])
+        }
+
+        // The meeting ends (the view's inCall changes) while the save runs:
+        // nothing is chosen for the pre-join either.
+        function test_leaving_the_meeting_while_the_save_runs_chooses_nothing() {
+            meetingResults()
+            root.bgState = "ready"
+            mouseClick(shown("styleMyRoomApply"))
+            view.inCall = false
+            core.eventsReply("styleMyRoomSave:1", JSON.stringify({ id: savedId }))
+            wait(300)
+            verify(!root.cameraOn)
+            compare(root.order, [])
+            compare(root.listedIds, [savedId])
         }
 
         function test_a_failed_save_says_why_and_keeps_the_pictures() {
