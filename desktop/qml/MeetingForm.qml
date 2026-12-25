@@ -977,7 +977,7 @@ Item {
         // null for a rule the form can't show as it is, "the first weekday",
         // which then stays as read; TASK-1098.)
         const choice = unit === "month" || unit === "year" ? RepeatChoices.readChoice(p, s) : undefined
-        const read = makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null, choice)
+        const read = makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null, choice, dayStart(s))
         // (As read: the form shows "the fourth Thursday" as a day of the
         // month and "12 times" as no end; while its unit and weekdays stay,
         // an update sends the series' own rule, TASK-1065.)
@@ -992,12 +992,15 @@ Item {
     /// A month's or year's day choice stays while the unit does, following a
     /// moved start (TASK-1098); a new unit starts by date, and a new yearly
     /// repeat is every year (Teams' form has no number with year, TASK-1096).
+    /// The series' day stays while its range's start does; a new start is
+    /// the new day.
     function repeatTo(unit, interval, days, start, end, choice) {
         const was = recurrence, sameUnit = !!was && was.unit === unit
+        const day = was && +was.start === +start ? was.day || start : start
         if (choice === undefined && sameUnit)
-            choice = was.choice && +was.start !== +start ? Object.assign(RepeatChoices.follow(was.choice, start), { followed: true }) : was.choice
+            choice = was.choice && +was.start !== +start ? Object.assign(RepeatChoices.follow(was.choice, day), { followed: true }) : was.choice
         if (unit === "year" && !sameUnit) interval = 1
-        return SeriesKept.marked(recurrence, makeRecurrence(unit, interval, days, start, end, choice))
+        return SeriesKept.marked(recurrence, makeRecurrence(unit, interval, days, start, end, choice, day))
     }
     /// TASK-1098: a NEW event's relative day choices stay off until a
     /// measurement shows how the middle tier, through which OST creates
@@ -1025,9 +1028,9 @@ Item {
     /// whether picked, which list ("panel" or "dialog"), and what they need
     /// from the form (its theme, the pick), as a delegate reads none of its ids.
     function choiceRows(r, where) {
-        return RepeatChoices.choices(r.start).map(c => {
+        return RepeatChoices.choices(r.day).map(c => {
             // (A `var`: a `const` in a nested function cuts qmllint short.)
-            var row = { c: c, text: choiceLabel(c, r.unit, r.start), where: where, th: root.th,
+            var row = { c: c, text: choiceLabel(c, r.unit, r.day), where: where, th: root.th,
                           on: SeriesKept.choiceKey(r.choice) === SeriesKept.choiceKey(c) }
             row.pick = () => choicePicked(row)
             return row
@@ -1036,17 +1039,26 @@ Item {
     function choicePicked(row) {
         if (row.where === "panel") { pickChoice(row.c); return }
         // (Set recurrence: "last" on a fourth-week day that isn't the
-        // month's last starts the series a week later.)
-        recDialog.start = RepeatChoices.firstDay(row.c, recDialog.start)
+        // month's last starts the series a week later, and an end before
+        // that day moves as a moved Start date moves it (SeriesStart's
+        // afterMove), or the repeat would end before it starts. What Teams
+        // does with an Until before the new day isn't measured.)
+        const first = RepeatChoices.firstDay(row.c, recDialog.day)
+        if (+first !== +recDialog.day) {
+            const moved = SeriesStart.afterMove({ start: recDialog.start, end: recDialog.end, from: recDialog.day, to: first })
+            recDialog.start = first
+            recDialog.day = first
+            if (moved) recDialog.end = moved.end
+        }
         recDialog.choice = row.c
     }
     /// Set recurrence's Save: its repeat, and the Start date where the
     /// series' first day moved ("last" on a fourth-week day; TASK-1098).
     function saveDialogRepeat() {
         recurrence = recDialog.kept()
-        if (recDialog.start && +recDialog.start !== +dayStart(startAt) && RepeatChoices.firstDay(recurrence.choice, dayStart(startAt)).getTime() === recDialog.start.getTime()) {
+        if (recDialog.day && +recDialog.day !== +dayStart(startAt) && RepeatChoices.firstDay(recurrence.choice, dayStart(startAt)).getTime() === recDialog.day.getTime()) {
             const n = new Date(startAt)
-            n.setFullYear(recDialog.start.getFullYear(), recDialog.start.getMonth(), recDialog.start.getDate())
+            n.setFullYear(recDialog.day.getFullYear(), recDialog.day.getMonth(), recDialog.day.getDate())
             setStart(n)
         }
         markDirty()
@@ -1058,9 +1070,9 @@ Item {
     function pickChoice(c) {
         const r = recurrence
         if (!r) return
-        const first = RepeatChoices.firstDay(c, r.start)
+        const first = RepeatChoices.firstDay(c, r.day)
         recurrence = repeatTo(r.unit, r.interval, r.days, r.start, r.end, c)
-        if (+first !== +r.start) {
+        if (+first !== +r.day) {
             const n = new Date(startAt)
             n.setFullYear(first.getFullYear(), first.getMonth(), first.getDate())
             setStart(n)
@@ -1075,17 +1087,23 @@ Item {
     /// `choice` (a month or year): {by: "date"} (the default), {by:
     /// "relative", place} (TASK-1098), or null for a series' rule the form
     /// can't show, sent as read.
-    function makeRecurrence(unit, interval, days, start, end, choice) {
-        const r = { unit: unit, interval: Math.max(1, interval), days: days.slice().sort(), start: start, end: end }
+    /// `day`: the series' own day, whose date, weekday and place a month's or
+    /// year's rule and its choices name: the event's date as read, which a
+    /// range can start before (a range from Wed Dec 23 whose first meeting is
+    /// Thu Dec 24 is "the fourth Thursday"); `start` stays the range's own.
+    /// Without one, the range's start.
+    function makeRecurrence(unit, interval, days, start, end, choice, day) {
+        const d = day || start
+        const r = { unit: unit, interval: Math.max(1, interval), days: days.slice().sort(), start: start, end: end, day: d }
         if (unit === "day") { r.patternType = 1; r.daily = { interval: r.interval } }
         else if (unit === "week") { r.patternType = 2; r.weekly = { interval: r.interval, daysOfTheWeek: r.days } }
-        else if (unit === "month") { r.patternType = 3; r.monthly = { interval: r.interval, dayOfMonth: start.getDate() } }
-        else { r.patternType = 5; r.yearly = { interval: r.interval, month: start.getMonth() + 1, dayOfMonth: start.getDate() } }
+        else if (unit === "month") { r.patternType = 3; r.monthly = { interval: r.interval, dayOfMonth: d.getDate() } }
+        else { r.patternType = 5; r.yearly = { interval: r.interval, month: d.getMonth() + 1, dayOfMonth: d.getDate() } }
         if (unit === "month" || unit === "year") {
             r.choice = choice === undefined ? { by: "date" } : choice
             if (r.choice && r.choice.by === "relative") {
                 delete r.monthly; delete r.yearly
-                Object.assign(r, RepeatChoices.relativePattern(unit, r.interval, r.choice.place, start))
+                Object.assign(r, RepeatChoices.relativePattern(unit, r.interval, r.choice.place, d))
             }
         }
         r.range = { startDate: start, endDate: end }
@@ -1119,18 +1137,19 @@ Item {
         if (r.unit === "week")
             return e ? qsTr("Occurs every %n weeks on %1 starting %2 until %3", "calendar:k6ebbtba8_mf", n).arg(daysText(d)).arg(s).arg(e)
                      : qsTr("Occurs every %n weeks on %1 starting %2", "calendar:k5i6xu768_mf", n).arg(daysText(d)).arg(s)
-        const rel = r.choice && r.choice.by === "relative" ? r.choice : null
+        // (The rule's day: the series' own, which its range can start before.)
+        const day = r.day || r.start, rel = r.choice && r.choice.by === "relative" ? r.choice : null
         if (r.unit === "month" && rel)
-            return e ? qsTr("Occurs every %n months on the %1 %2 starting %3 until %4", "calendar:kfwe4jw_mf", n).arg(placeLabels[rel.place]).arg(dayLabels[r.start.getDay()]).arg(s).arg(e)
-                     : qsTr("Occurs every %n months on %1 %2 starting %3", "calendar:kf3xr5x8_mf", n).arg(placeLabels[rel.place]).arg(dayLabels[r.start.getDay()]).arg(s)
+            return e ? qsTr("Occurs every %n months on the %1 %2 starting %3 until %4", "calendar:kfwe4jw_mf", n).arg(placeLabels[rel.place]).arg(dayLabels[day.getDay()]).arg(s).arg(e)
+                     : qsTr("Occurs every %n months on %1 %2 starting %3", "calendar:kf3xr5x8_mf", n).arg(placeLabels[rel.place]).arg(dayLabels[day.getDay()]).arg(s)
         if (r.unit === "year" && rel)
-            return e ? qsTr("Occurs every year on the %1 %2 of %3 until %4", "calendar:k6kos6gqf").arg(placeLabels[rel.place]).arg(dayLabels[r.start.getDay()]).arg(monthLabels[r.start.getMonth()]).arg(e)
-                     : qsTr("Occurs every year on the %1 %2 of %3", "calendar:k6ev9xdo7").arg(placeLabels[rel.place]).arg(dayLabels[r.start.getDay()]).arg(monthLabels[r.start.getMonth()])
+            return e ? qsTr("Occurs every year on the %1 %2 of %3 until %4", "calendar:k6kos6gqf").arg(placeLabels[rel.place]).arg(dayLabels[day.getDay()]).arg(monthLabels[day.getMonth()]).arg(e)
+                     : qsTr("Occurs every year on the %1 %2 of %3", "calendar:k6ev9xdo7").arg(placeLabels[rel.place]).arg(dayLabels[day.getDay()]).arg(monthLabels[day.getMonth()])
         if (r.unit === "month")
-            return e ? qsTr("Occurs every %n months on day %1 starting %2 until %3", "calendar:kcfcx7stk_mf", n).arg(r.start.getDate()).arg(s).arg(e)
-                     : qsTr("Occurs every %n months on day %1 starting %2", "calendar:kdvq913fc_mf", n).arg(r.start.getDate()).arg(s)
-        return e ? qsTr("Occurs every year on day %1 of %2 until %3").arg(r.start.getDate()).arg(monthLabels[r.start.getMonth()]).arg(e)
-                 : qsTr("Occurs every year on day %1 of %2").arg(r.start.getDate()).arg(monthLabels[r.start.getMonth()])
+            return e ? qsTr("Occurs every %n months on day %1 starting %2 until %3", "calendar:kcfcx7stk_mf", n).arg(day.getDate()).arg(s).arg(e)
+                     : qsTr("Occurs every %n months on day %1 starting %2", "calendar:kdvq913fc_mf", n).arg(day.getDate()).arg(s)
+        return e ? qsTr("Occurs every year on day %1 of %2 until %3").arg(day.getDate()).arg(monthLabels[day.getMonth()]).arg(e)
+                 : qsTr("Occurs every year on day %1 of %2").arg(day.getDate()).arg(monthLabels[day.getMonth()])
     }
 
     // ── the form, as submit() sends it ──────────────────────────────
@@ -4364,7 +4383,7 @@ Item {
     function pickRepeat(i) {
         if (i === 0) { if (!seriesScoped) { recurrence = null; markDirty() } return }
         const p = SeriesStart.preset(i, startAt, recurrence)
-        if (p) recDialog.openWith(p.unit, p.interval, p.days, p.start, p.end, recurrence && recurrence.unit === p.unit ? recurrence.choice : undefined)
+        if (p) recDialog.openWith(p.unit, p.interval, p.days, p.start, p.end, recurrence && recurrence.unit === p.unit ? recurrence.choice : undefined, p.day)
     }
 
     // ── popups ──────────────────────────────────────────────────────
@@ -4570,13 +4589,16 @@ Item {
         property int interval: 1
         property var days: []
         property date start: new Date()
+        /// The series' own day (the form's makeRecurrence `day`): its range
+        /// can start before it.
+        property date day: new Date()
         property var end: null
         /// A month's or year's day choice (TASK-1098; undefined: by date).
         property var choice: undefined
-        function openWith(u, n, d, s, e, c) { unit = u; interval = n; days = d.slice(); start = s; end = e; choice = c; open() }
-        readonly property var draft: root.makeRecurrence(unit, interval, days.length ? days : [start.getDay()], start, end, choice)
+        function openWith(u, n, d, s, e, c, sd) { unit = u; interval = n; days = d.slice(); start = s; day = sd || s; end = e; choice = c; open() }
+        readonly property var draft: root.makeRecurrence(unit, interval, days.length ? days : [day.getDay()], start, end, choice, day)
         /// The draft as saved: a series' rule as read stays (TASK-1065).
-        function kept() { return root.repeatTo(unit, interval, days.length ? days : [start.getDay()], start, end, choice) }
+        function kept() { return root.repeatTo(unit, interval, days.length ? days : [day.getDay()], start, end, choice) }
         contentItem: Column {
             spacing: 18
             Text { text: qsTr("Set recurrence"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; color: theme.text }
@@ -5689,8 +5711,8 @@ Item {
             const zone = sign + p(Math.floor(ao / 60)) + ":" + p(ao % 60)
             const pattern = { type: ({ day: "daily", week: "weekly", month: "absoluteMonthly", year: "absoluteYearly" })[r.unit], interval: r.interval, firstDayofWeek: "Sunday" }
             if (r.unit === "week") pattern.daysOfWeek = r.days.slice()
-            if (r.unit === "month" || r.unit === "year") pattern.dayOfMonth = r.start.getDate()
-            if (r.unit === "year") pattern.month = r.start.getMonth() + 1
+            if (r.unit === "month" || r.unit === "year") pattern.dayOfMonth = (r.day || r.start).getDate()
+            if (r.unit === "year") pattern.month = (r.day || r.start).getMonth() + 1
             args.recurrence = { pattern: pattern, range: r.end ? { type: "endDate", startDate: isoDay(r.start) + "T00:00:00" + zone, endDate: isoDay(r.end) + "T00:00:00" + zone }
                                                          : { type: "noEnd", startDate: isoDay(r.start) + "T00:00:00" + zone } }
         } else {
@@ -5709,7 +5731,7 @@ Item {
     onStartAtChanged: {
         const was = startSeen, r = recurrence
         startSeen = new Date(startAt)
-        const moved = r && SeriesStart.afterMove({ loading: loading, occurrence: isSeries && scope === "occurrence", start: r.start, end: r.end, from: was, to: startAt })
+        const moved = r && SeriesStart.afterMove({ loading: loading, occurrence: isSeries && scope === "occurrence", start: r.day || r.start, end: r.end, from: was, to: startAt })
         if (moved) {
             // (A series as read stays so: its reading and what was already
             // changed of it go with it, TASK-1065. A day's or week's keeps
@@ -5923,8 +5945,8 @@ Item {
         const head = keptHead ? keptHead
             : r.unit === "day" ? (r.interval === 1 ? qsTr("Occurs every day") : qsTr("Occurs every %1 days").arg(r.interval))
             : r.unit === "week" ? (r.interval === 1 ? qsTr("Occurs every %1").arg(daysText(r.days)) : qsTr("Occurs every %1 weeks on %2").arg(r.interval).arg(daysText(r.days)))
-            : r.unit === "month" ? qsTr("Occurs on day %1 of every month").arg(r.start.getDate())
-            : qsTr("Occurs every %1 %2").arg(monthLabels[r.start.getMonth()]).arg(r.start.getDate())
+            : r.unit === "month" ? qsTr("Occurs on day %1 of every month").arg((r.day || r.start).getDate())
+            : qsTr("Occurs every %1 %2").arg(monthLabels[(r.day || r.start).getMonth()]).arg((r.day || r.start).getDate())
         const range = keptHead && rule.range ? rule.range : null
         const start = range && graphDay(range.startDate) || r.start
         const end = !range ? r.end : range.type === "numbered" ? graphDay(rule.last) : range.type === "endDate" ? graphDay(range.endDate) : null
