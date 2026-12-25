@@ -1023,6 +1023,8 @@ Rectangle {
         openTabPicker(chatId, isMeetingChat ? "meeting" : "chat", "")
     }
     function addTabMenuForTest() { addTabMenu.open(); return addTabMenu }
+    // The strip's menus (a tab's, "+N"'s, Add a tab's), for the keyboard's tests.
+    function tabStripMenusForTest() { return [tabMenu, tabOverflowMenu, addTabMenu] }
     // A channel's Add a tab choice (Teams' extraAddTabActions): New list
     // and Existing list add a Lists tab at once, which its page then sets
     // up; Existing page asks for the page's link; Apps opens the picker.
@@ -2551,8 +2553,17 @@ Rectangle {
           }
           readonly property var hidden: root.tabNames.map((n, i) => i).filter(i => shown.indexOf(i) < 0)
         }
-        Row {
+        // By keyboard a tab list, as Teams' (teamsorder on testpc1,
+        // 2026-12-25, a chat's header; TASK-1150): one Tab stop, Left / Right
+        // and Home / End move the focus along the tabs, "+N" and Add a tab
+        // (End is Add a tab) and select nothing; Enter or Space opens the
+        // focused one as a click does. Tab back in lands on the tab the
+        // focus left, or the selected one once the selection changed.
+        RovingRow {
             id: tabs
+            objectName: "conversationTabs"
+            items: [tabRepeater, tabOverflow, addTabButton]
+            Accessible.role: Accessible.PageTabList
             // (A chat with someone on Teams free has no tabs in Teams.)
             visible: !root.narrowTitle && (!root.popout || root.windowTabs) && !root.externalOneOnOne && !(root.personal && root.chatRequest)
             x: (renameButton.visible ? renameButton.x + renameButton.width : externalBadge.visible ? externalBadge.x + externalBadge.width : recurringIcon.visible ? recurringIcon.x + recurringIcon.width + 3 : title.x + title.width) + 2
@@ -2562,6 +2573,7 @@ Rectangle {
                 model: root.tabNames
                 delegate: Item {
                     id: tabItem
+                    objectName: "conversationTab_" + modelData
                     required property string modelData
                     required property int index
                     // Dragging: the picked-up tab's slot is empty; the
@@ -2637,14 +2649,21 @@ Rectangle {
                         // qmllint disable unqualified
                         onPressedChanged: if (pressed && tabItem.channelTab) root.warmWeb()
                         // qmllint enable unqualified
-                        onTapped: {
-                            const t = tabItem.channelTab
-                            // Teams opens website tabs in the browser; they never become the selected tab.
-                            if (t && t.opens_in_browser) { if (t.website_url) Backends.core.openExternal(t.website_url); return }
-                            if (tabItem.menuable) { tabMenu.show(t, t.menu, tabItem, 0, tabItem.height); return }
-                            root.manageApps = false; root.tab = tabItem.index === 0 ? "" : tabItem.modelData
-                        }
+                        onTapped: tabItem.open(false)
                     }
+                    // A click, or Enter or Space on the focused tab (byKeys:
+                    // its menu opens with the keyboard's outline).
+                    function open(byKeys: bool) {
+                        const t = tabItem.channelTab
+                        // Teams opens website tabs in the browser; they never become the selected tab.
+                        if (t && t.opens_in_browser) { if (t.website_url) Backends.core.openExternal(t.website_url); return }
+                        if (tabItem.menuable) { tabMenu.show(t, t.menu, tabItem, 0, tabItem.height); if (byKeys) tabMenu.focusRing = true; return }
+                        root.manageApps = false; root.tab = tabItem.index === 0 ? "" : tabItem.modelData
+                    }
+                    // Selected, it's where Tab lands in the strip.
+                    onSelChanged: if (sel) tabs.current = tabItem
+                    Component.onCompleted: if (sel) tabs.current = tabItem
+                    FocusOutline {}
                     // A website tab's tooltip: its address and the open-in-new-window icon.
                     HoverHandler { id: tabHover }
                     ToolTip {
@@ -2667,6 +2686,7 @@ Rectangle {
                     Accessible.role: Accessible.PageTab
                     Accessible.name: tabText.text
                     Accessible.selected: sel
+                    Accessible.onPressAction: tabItem.open(true)
                 }
             }
             // The dragged tab's card (above).
@@ -2697,13 +2717,17 @@ Rectangle {
             // 0 2, 60.3 tall; its menu lists the tabs that didn't fit.
             Item {
                 id: tabOverflow
+                objectName: "conversationTabOverflow"
                 visible: tabsFit.hidden.length > 0
                 y: -2; width: plusText.implicitWidth + 4; height: 60.3
                 Text { id: plusText; x: 2; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: "+" + tabsFit.hidden.length; font.family: root.th.font; font.pixelSize: root.th.base; color: plusHover.hovered ? root.hdrText : root.hdrSoft }
                 HoverHandler { id: plusHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: tabOverflowMenu.open() }
+                FocusOutline {}
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("%1 more tabs.").arg(tabsFit.hidden.length)
+                // By keyboard the menu opens with its outline, as Teams'.
+                Accessible.onPressAction: { tabOverflowMenu.open(); tabOverflowMenu.focusRing = true }
                 // A tab with a menu has it beside its row (Teams'
                 // tab-item-with-submenu: the name, then a chevron).
                 function ownTab(i) { return root.channelTabs.find(t => t.name === root.tabNames[i]) || null }
@@ -2726,6 +2750,7 @@ Rectangle {
             // Add a tab picker; a channel a menu first.
             Item {
                 id: addTabButton
+                objectName: "conversationAddTab"
                 visible: root.canAddTab
                 y: -2; width: 32; height: 60.3
                 readonly property bool lit: addTabHover.hovered || addTabMenu.opened
@@ -2736,11 +2761,13 @@ Rectangle {
                 }
                 HoverHandler { id: addTabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.addTab() }
+                FocusOutline {}
                 ToolTip.visible: addTabHover.hovered && !addTabMenu.opened
                 ToolTip.delay: 500
                 ToolTip.text: qsTr("Add a tab")
                 Accessible.role: Accessible.PageTab
                 Accessible.name: qsTr("Add a tab")
+                Accessible.onPressAction: { root.addTab(); if (root.isChannel) addTabMenu.focusRing = true }
                 // A channel's Add a tab menu (add-tab-menu-item-*): New page,
                 // Existing page, New list, Existing list, Apps; 1 below the
                 // button, 128.7 wide.
@@ -5979,6 +6006,15 @@ Rectangle {
     // smartAction styles): 24 tall, radius 4, a 1 px BrandForeground1 edge,
     // 12/600 brand text, padding 0 14, 4 either side; a 20 px icon 4 before
     // the text on the file, meeting and workflow chips.
+    // The keyboard's focus outline on an item of a RovingRow (the header's
+    // tabs): Fluent's strokeFocus2, 2 px, radius 4, as ToolButton32's.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2
+        border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     component SuggestionChip: Item {
         id: chipItem
         property string label
