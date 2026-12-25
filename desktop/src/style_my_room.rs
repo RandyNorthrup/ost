@@ -446,7 +446,24 @@ pub async fn generate(key: &str) -> Result<Vec<String>, Failure> {
             })
             .collect();
     }
+    let (kept, lines) = keep_answers(answers);
+    for line in &lines {
+        tracing::warn!("{line}");
+    }
+    let keys = kept?;
+    add_generated(keys.len() as u64);
+    Ok(keys)
+}
+
+/// The calls' answers, in order: each picture published as a frame (its
+/// key kept), and for each call that gave none its log line. One call that
+/// fails doesn't take the other's picture away; only when none gave one is
+/// it the service error the view shows.
+fn keep_answers(
+    answers: Vec<Result<Vec<u8>, api::ScoreError>>,
+) -> (Result<Vec<String>, Failure>, Vec<String>) {
     let mut keys = Vec::new();
+    let mut lines = Vec::new();
     for a in answers {
         match read_answer(a) {
             Ok((w, h, px)) => {
@@ -454,14 +471,15 @@ pub async fn generate(key: &str) -> Result<Vec<String>, Failure> {
                 frames::publish(&k, w, h, px);
                 keys.push(k);
             }
-            Err(line) => tracing::warn!("{line}"),
+            Err(line) => lines.push(line),
         }
     }
-    if keys.is_empty() {
-        return Err(Failure::Service);
-    }
-    add_generated(keys.len() as u64);
-    Ok(keys)
+    let kept = if keys.is_empty() {
+        Err(Failure::Service)
+    } else {
+        Ok(keys)
+    };
+    (kept, lines)
 }
 
 /// Whether `key` is one of the chips' keys ([`THEMES`]).
@@ -798,6 +816,45 @@ mod tests {
         assert_eq!(
             line,
             "Style my room: a call gave no picture: the call failed: no middle-tier token: expired"
+        );
+    }
+
+    #[test]
+    fn one_call_that_fails_leaves_the_other_ones_picture() {
+        let good = png_of(
+            png::ColorType::Rgb,
+            png::BitDepth::Eight,
+            &[1, 2, 3, 4, 5, 6],
+            None,
+        );
+        let (kept, lines) = keep_answers(vec![Err(api::ScoreError::Http(424)), Ok(good)]);
+        let keys = kept.expect("one picture");
+        assert_eq!(keys.len(), 1);
+        assert!(keys[0].starts_with("style-my-room-"), "{keys:?}");
+        assert!(
+            frames::latest(&keys[0]).is_some(),
+            "the picture is published"
+        );
+        assert_eq!(
+            lines,
+            vec!["Style my room: a call gave no picture: HTTP 424".to_string()]
+        );
+        clear(&keys);
+    }
+
+    #[test]
+    fn when_both_calls_fail_it_is_the_service_error() {
+        let (kept, lines) = keep_answers(vec![
+            Err(api::ScoreError::Http(424)),
+            Err(api::ScoreError::Call("timed out".into())),
+        ]);
+        assert_eq!(kept, Err(Failure::Service));
+        assert_eq!(
+            lines,
+            vec![
+                "Style my room: a call gave no picture: HTTP 424".to_string(),
+                "Style my room: a call gave no picture: the call failed: timed out".to_string(),
+            ]
         );
     }
 
