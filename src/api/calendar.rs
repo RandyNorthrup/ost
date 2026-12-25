@@ -10313,6 +10313,39 @@ mod older_tests {
             }
             assert_eq!(sent.start, start);
         }
+        // A zone whose chosen key has its offsets at the start but not over
+        // the whole span: summer time a week after Pacific's (a POSIX rule,
+        // no IANA name; keeps_same_time_from falls back to a key with its
+        // January and July offsets). No other key is tried: a weekly series
+        // through March is refused; a single meeting in the week the two
+        // differ goes at its moment in the mailbox's zone; one in December
+        // keeps the chosen key.
+        let late = jiff::tz::TimeZone::posix("XST8XDT,M3.3.0,M11.1.0").unwrap();
+        let mut w = form(
+            "2027-01-08T10:00:00-08:00",
+            "2027-01-08T10:30:00-08:00",
+            key("America/New_York"),
+        );
+        w.recurrence = Some(weekly.clone());
+        let refused = super::in_event_zone(&w, &late).unwrap_err().to_string();
+        assert!(refused.contains("Nothing was sent"), "{refused}");
+        let march = form(
+            "2027-03-16T10:00:00-08:00",
+            "2027-03-16T10:30:00-08:00",
+            key("America/New_York"),
+        );
+        let one = super::in_event_zone(&march, &late).unwrap();
+        assert_eq!(one.time_zone, key("America/New_York"));
+        assert_eq!(one.start, "2027-03-16T14:00:00-04:00");
+        let december = form(
+            "2026-12-29T10:00:00-08:00",
+            "2026-12-29T10:30:00-08:00",
+            key("America/New_York"),
+        );
+        let one = super::in_event_zone(&december, &late).unwrap();
+        let chosen = crate::api::events_tz::zone_for_key(&one.time_zone).unwrap();
+        assert_eq!(chosen.to_offset(at(2026, 12, 29)), jiff::tz::offset(-8));
+        assert_eq!(one.start, "2026-12-29T10:00:00-08:00");
     }
 
     /// The form's offset is Qt's when it was filled in; the system's zone
