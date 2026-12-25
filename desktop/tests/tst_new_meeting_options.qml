@@ -183,6 +183,20 @@ Item {
             compare(scheduled(form).options, { AutoAdmittedUsers: "OrganizerOnly" }, "saved again: with the picks")
         }
 
+        // The lobby pick among those not set: until it is, the
+        // organization's lobby setting applies, and the line says so.
+        function test_a_lobby_pick_not_set_says_what_applies_until_then() {
+            view.optionsNotSet = []
+            view.actionDone("newMeetingOptions", answer("Plan", ["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"]), "")
+            const line = findChild(view, "optionsNotSetLine")
+            verify(line, "the line")
+            verify(line.text.endsWith(" Until then, your organization's lobby setting applies."), line.text)
+            view.optionsNotSet = []
+            view.actionDone("newMeetingOptions", answer("Plan", ["AutoRecordAndTranscribeMode"]), "")
+            tryCompare(findChild(view, "optionsNotSetLine"), "text", "\u201cPlan\u201d was created, but these options weren't set: \u201cRecord and transcribe automatically\u201d.")
+            view.optionsNotSet = []
+        }
+
         function test_options_not_set_are_said_until_closed() {
             const notice = findChild(view, "optionsNotSetNotice")
             verify(notice, "the notice")

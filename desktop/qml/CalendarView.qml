@@ -6046,6 +6046,7 @@ Item {
                     height: Math.max(lineText.implicitHeight, canRetry ? 28 : 0)
                     Text {
                         id: lineText
+                        objectName: "optionsNotSetLine"
                         width: parent.width - (optionsLine.canRetry ? tryAgain.width + 12 : 0)
                         anchors.verticalCenter: parent.verticalCenter
                         wrapMode: Text.Wrap; textFormat: Text.PlainText
@@ -6058,6 +6059,7 @@ Item {
                               : optionsLine.modelData.state === "changed"
                               ? qsTr("The options of \u201c%1\u201d were changed since, so nothing was set. Check them in the meeting's Meeting options.").arg(optionsLine.subject)
                               : qsTr("\u201c%1\u201d was created, but these options weren't set: %2.").arg(optionsLine.subject).arg(optionsLine.modelData.options)
+                                + (optionsLine.modelData.lobby ? " " + qsTr("Until then, your organization's lobby setting applies.") : "")
                         font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                         Accessible.role: Accessible.AlertMessage; Accessible.name: text
                     }
