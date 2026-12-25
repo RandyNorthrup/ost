@@ -1264,7 +1264,10 @@ impl calling::qobject::CallBackend {
     /// call with the service's hold, so the other side hears it; a meeting
     /// locally, as the service's hold is for 1:1 calls) and the window
     /// turns to the second call.
-    pub fn accept_waiting_call(self: Pin<&mut Self>, with_video: bool) {
+    pub fn accept_waiting_call(mut self: Pin<&mut Self>, with_video: bool) {
+        // An unmute asked of the call now held is dropped: on Resume its
+        // mic stays shut until clicked again (no mic opening long after).
+        self.as_mut().rust_mut().unmute_pending = None;
         let ui = shown_ui(self.rust());
         // (the call shown's Transferring state stays with it: no switch)
         let transferring = calling::call_transfer() == "transferring";
