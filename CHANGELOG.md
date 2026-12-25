@@ -7,6 +7,58 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+## [0.6.8] - 2026-12-25
+
+A bug-fix release. Editing a scheduled message no longer takes off its
+files, link previews, cards or a channel post's subject, and an edit
+Teams refused, throttled or that was made offline comes back to you
+instead of being lost. Files with a scheduled time keep their time when
+you switch chats. When another account signs in in the same window,
+notifications for the one before no longer appear there. Everyone on
+0.6.7 or earlier should upgrade.
+
+Known limit: if the connection's address changes in the same moment you
+enter or leave a breakout room, the notice 'OST isn't getting updates
+about this meeting' can stay on although updates arrive; the fix comes
+with the next feature release.
+
+Known limit: when an organization refuses an account, or its sign-in
+runs out, chats you opened in their own windows can stay on screen, with
+what they showed, until you close them or OST restarts. Close them
+before someone else uses the computer. The next feature release closes
+them for you.
+
+Known issue: the AppImage and tarball carry Ubuntu 26.04's OpenSSL 3.5.5
+for systems without OpenSSL 3 of their own. It's affected by
+CVE-2026-95690 (low severity); Ubuntu has no fixed package yet. On systems
+with their own OpenSSL 3, OST uses that one.
+
+- **Files (or a poll) with a scheduled time and no text keep their time
+  when you switch to another chat and back**, so Send still refuses
+  files with a schedule instead of sending them at once; a quote or
+  delivery option set there comes back too (TASK-0978).
+- **An edit of a scheduled message that Teams refused, that was
+  throttled, or that was made offline is no longer lost**: Edit on the
+  message brings back the words, pictures, quote and time, and if the
+  message goes out or is deleted elsewhere first, the edit goes back
+  into the chat's message box as a draft and you are told (TASK-1001).
+- **Editing a scheduled message no longer takes off what it carries.** In
+  0.6.0 to 0.6.7, saving an edit of a scheduled message removed its files,
+  its link previews, its cards (a poll, an app's card, an announcement's
+  banner) and a channel post's subject and title, and nothing said so; the
+  edit box also offered to attach files that then didn't go. An edit now
+  keeps all of these, and the box no longer offers to attach files. If the
+  message has gone out in the meantime, the edit isn't written onto it: it
+  comes back into the message box (TASK-1165).
+- **Notifications for the account before no longer appear after another one
+  signs in.** In 0.6.7 and earlier, when an account's sign-in was refused by
+  its organization or ran out, and someone then signed in with another
+  account in the same window, notifications for the first account could
+  still appear there for up to an hour, with sender and preview. OST now
+  restarts itself when another account signs in; a call still running is
+  ended first. Without a keyring it asks for the sign-in once more and says
+  why (TASK-1153).
+
 ## [0.6.7] - 2026-12-25
 
 A bug-fix release. Editing a message no longer silently loses its
