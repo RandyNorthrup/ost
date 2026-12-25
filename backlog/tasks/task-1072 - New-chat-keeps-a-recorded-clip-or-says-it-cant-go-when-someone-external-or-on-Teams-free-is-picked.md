@@ -3,10 +3,11 @@ id: TASK-1072
 title: >-
   New chat keeps a recorded clip, or says it can't go, when someone external or
   on Teams free is picked
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-24T06:25:00Z'
-updated_date: '2026-12-25T11:09:00Z'
+updated_date: '2026-12-25T19:37:00Z'
 labels:
   - compose
   - new-chat
@@ -39,4 +40,6 @@ Plan agreed with the coordinator (2026-12-24, on 0.6.5's send paths): #1 is in 0
 
 - #2, QML test in the backend's order (2026-12-25, tst_new_chat_personal_first_files.qml): the first message goes with its files at Answered (no row yet). A kept later one, after the Reload, went without its files when the row didn't say isCreator: that is the chat service's own thread property, which a new chat's row may not carry. Red there; fixed: the chats New chat made in the session count as yours, and a message whose files or clip can't go stays in the box with Teams' sentence for the chat, nothing sent (at Send either). Four drills red.
 - #2 live stays open: it needs a second personal test account (personal to someone on Teams free), which we don't create ourselves. A run to a work user isn't the case #2 names, wouldn't tick it, and would leave a chat behind. #2 stays unticked.
+
+Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): In Progress, not To Do: the first part is on main (2eaae90bd). The follow-up (e7a654a2d, branch task-1072-personal-first) has no PR yet; no criterion is ticked until its tests and drills run on the PR.
 <!-- SECTION:NOTES:END -->
