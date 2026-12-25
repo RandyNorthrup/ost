@@ -9361,6 +9361,29 @@ mod older_tests {
             super::in_event_zone(&u, &utc).unwrap(),
             std::borrow::Cow::Borrowed(_)
         ));
+        // A form in UTC ("Z", as a harness's toISOString) for a Pacific
+        // mailbox on a Pacific system: its moment, in the system's key. (The
+        // middle tier read "03:12:52" as Pacific's: an invited person's copy
+        // 8 hours late, 2026-12-25.)
+        let z = super::MeetingForm {
+            start: "2026-12-25T03:12:52.000Z".into(),
+            end: "2026-12-25T03:42:52.000Z".into(),
+            time_zone: key.into(),
+            ..Default::default()
+        };
+        let sent = super::in_event_zone(&z, &pacific).unwrap();
+        assert_eq!(
+            (
+                sent.time_zone.as_str(),
+                sent.start.as_str(),
+                sent.end.as_str()
+            ),
+            (
+                key,
+                "2026-12-24T19:12:52-08:00",
+                "2026-12-24T19:42:52-08:00"
+            )
+        );
     }
 
     /// A personal account's all-day events are their own dates (floating
