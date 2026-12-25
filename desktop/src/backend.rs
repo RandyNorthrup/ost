@@ -14779,10 +14779,34 @@ fn alerts_muted_remotely(server_muted: bool, muted: bool, has_audio: bool) -> bo
     server_muted && !muted && has_audio
 }
 
+/// The key of the call an unmute is asked on: its callback tag and call
+/// id, both new for each call (the endpoint id isn't: it's the same from
+/// call to call).
+fn pending_key(tag: &str, call_id: &str) -> String {
+    format!("{tag}/{call_id}")
+}
+
+/// The pending unmute a click on the placed call (its tag and call id)
+/// leaves: that call's key.
+fn asked_on(call: Option<(&str, &str)>) -> Option<String> {
+    call.map(|(tag, id)| pending_key(tag, id))
+}
+
+/// Whether the unmute pending is the one asked on the call a roster is
+/// read on (`key`): only then does the meeting's lift open the mic. One
+/// asked on another call (a meeting left before its lift came, the room
+/// moved from, a call now held) never does.
+fn pending_is(pending: Option<&str>, key: &str) -> bool {
+    pending == Some(key)
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod meeting_mute_turn_tests {
-    use super::{MeetingMuteTurn, alerts_muted_remotely, meeting_mute_turn};
+    use super::{
+        MeetingMuteTurn, alerts_muted_remotely, asked_on, meeting_mute_turn, pending_is,
+        pending_key,
+    };
 
     #[test]
     fn only_a_meeting_mute_of_an_unmuted_call_with_audio_alerts() {
@@ -14791,6 +14815,95 @@ mod meeting_mute_turn_tests {
         assert!(!alerts_muted_remotely(true, true, true));
         assert!(!alerts_muted_remotely(true, false, false));
         assert!(!alerts_muted_remotely(false, false, true));
+    }
+
+    /// An unmute asked on one call opens only that call's mic: the next
+    /// meeting's first roster (we left before the lift came), a breakout
+    /// room's, a waiting call's leave the mic shut, and so does a late
+    /// roster of the call left once another asked its own; the call asked
+    /// on opens it when its meeting lifts the mute.
+    #[test]
+    fn an_unmute_asked_in_one_call_never_opens_another() {
+        let a = pending_key("1f2e3d4c5b6a", "call-a");
+        let pending = asked_on(Some(("1f2e3d4c5b6a", "call-a")));
+        let lift = |pending: Option<&str>, call: &str, consent| {
+            meeting_mute_turn(false, true, pending_is(pending, call), consent)
+        };
+        assert_eq!(
+            lift(pending.as_deref(), &a, false),
+            MeetingMuteTurn::Unmute,
+            "the call asked on"
+        );
+        for (other, what) in [
+            (pending_key("2a3b4c5d6e7f", "call-b"), "the next meeting"),
+            (
+                pending_key("3b4c5d6e7f8a", "call-room"),
+                "the breakout room",
+            ),
+            (
+                pending_key("4c5d6e7f8a9b", "call-waiting"),
+                "the waiting call",
+            ),
+            (
+                pending_key("1f2e3d4c5b6a", "call-a2"),
+                "the same tag, another call",
+            ),
+        ] {
+            assert_eq!(
+                lift(pending.as_deref(), &other, false),
+                MeetingMuteTurn::Nothing,
+                "{what}"
+            );
+        }
+        assert_eq!(
+            lift(pending.as_deref(), &a, true),
+            MeetingMuteTurn::DropPending,
+            "consent"
+        );
+        let b = pending_key("2a3b4c5d6e7f", "call-b");
+        let asked_b = asked_on(Some(("2a3b4c5d6e7f", "call-b")));
+        assert_eq!(
+            lift(asked_b.as_deref(), &a, false),
+            MeetingMuteTurn::Nothing,
+            "a late roster of the call left"
+        );
+        assert_eq!(lift(asked_b.as_deref(), &b, false), MeetingMuteTurn::Unmute);
+        assert_eq!(lift(None, &a, false), MeetingMuteTurn::Nothing);
+        assert_eq!(asked_on(None), None);
+        // A call that ends or is held drops it; a roster reads its own key.
+        let calling = include_str!("backend_calling.rs");
+        let end = &calling[calling.find("pub(super) fn end_call_ui(").unwrap()..];
+        assert!(
+            end[..end.find("\n    }\n").unwrap()].contains(concat!("unmute_pending = ", "None;")),
+            "the call's end drops it"
+        );
+        let waiting = include_str!("call_waiting.rs");
+        let accept = &waiting[waiting.find("pub fn accept_waiting_call(").unwrap()..];
+        assert!(
+            accept[..accept.find("\n    }\n").unwrap()]
+                .contains(concat!("unmute_pending = ", "None;")),
+            "accepting a waiting call drops it"
+        );
+        let own = &calling[calling
+            .find("pub(crate) async fn own_server_mute(")
+            .unwrap()..];
+        let own = &own[..own.find("\n}\n").unwrap()];
+        assert!(own.contains(concat!(
+            "let key = pending_key(call.call_tag(), ",
+            "call.call_id());"
+        )));
+        assert!(own.contains(concat!(
+            "pending_is(this.rust().unmute_pending.as_deref(), ",
+            "&key),"
+        )));
+        let spawn = &own[own.find("MeetingMuteTurn::Unmute {").unwrap()..];
+        let check = spawn
+            .find(concat!(
+                "if pending_key(call.call_tag(), call.call_id()) != ",
+                "key"
+            ))
+            .expect("the meeting's unmute acts only on the call it was read on");
+        assert!(check < spawn.find("call.set_muted(false);").unwrap());
     }
 
     /// The meeting lifting its mute opens the mic only for an unmute we
