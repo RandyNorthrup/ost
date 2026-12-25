@@ -21,6 +21,35 @@ fn deliver(slot: &mut CallSlot, seen: &mut delivered::Delivered, json: &str) -> 
     incoming_action(slot, &call, key.as_deref(), seen, std::time::Instant::now())
 }
 
+/// As [`deliver`], with call waiting's check given: a stand-in for a slot
+/// state a unit test can't build (a live call, a consult, a breakout room,
+/// the lobby, held calls).
+fn deliver_when(
+    slot: &mut CallSlot,
+    seen: &mut delivered::Delivered,
+    json: &str,
+    can_wait: fn(&CallSlot) -> bool,
+) -> Incoming {
+    let call = IncomingCall::parse(json).expect("an invitation");
+    let key = delivered::call_key(ME, call.call_id().as_deref(), json);
+    incoming_action_when(
+        slot,
+        &call,
+        key.as_deref(),
+        seen,
+        std::time::Instant::now(),
+        can_wait,
+    )
+}
+
+fn waits(_: &CallSlot) -> bool {
+    true
+}
+
+fn cant_wait(_: &CallSlot) -> bool {
+    false
+}
+
 /// AC #1: the invitation delivered again after its call has ended (the
 /// slot free again: declined, missed, answered elsewhere, hung up) doesn't
 /// ring.
@@ -63,18 +92,69 @@ fn a_new_call_or_a_changed_invitation_rings() {
     );
 }
 
-/// Call waiting: a second call rings over the first once; delivered again
-/// while busy it's the same call (as before), and after both have ended it
-/// doesn't ring again.
+/// Call waiting: a second call rings over the first once (call waiting
+/// can ring it); delivered again while busy it's the same call (as
+/// before), and once the call it rang over has ended it doesn't ring again.
 #[test]
 fn a_waiting_calls_invitation_delivered_again_rings_once() {
     let (mut slot, mut seen) = (CallSlot::default(), delivered::Delivered::default());
+    // (busy: the call we're in; stand-in, as a live call can't be built here)
     slot.ringing = IncomingCall::parse(&invitation("first", "8:orgid:bob"));
     let inv = invitation("c5", "8:orgid:ann");
-    assert_eq!(deliver(&mut slot, &mut seen, &inv), Incoming::Waits);
-    assert_eq!(deliver(&mut slot, &mut seen, &inv), Incoming::Again);
+    assert_eq!(
+        deliver_when(&mut slot, &mut seen, &inv, waits),
+        Incoming::Waits
+    );
+    assert_eq!(
+        deliver_when(&mut slot, &mut seen, &inv, waits),
+        Incoming::Again
+    );
     let mut free = CallSlot::default();
     assert_eq!(deliver(&mut free, &mut seen, &inv), Incoming::Repeated);
+}
+
+/// Busy where call waiting can't ring a second call: it isn't announced, so
+/// it isn't marked; the same invitation delivered again once the slot is
+/// free rings (as before TASK-1135), and once more it doesn't. Two rows:
+/// another call ringing, with the real check; and call waiting refusing, by
+/// the stand-in, which is what a consult, a breakout room, a meeting's lobby
+/// or three held calls come to here (those need a live call to build; they
+/// are can_wait's own reasons).
+#[test]
+fn a_call_call_waiting_couldnt_ring_rings_when_delivered_again_on_a_free_slot() {
+    let rows: [(&str, fn(&CallSlot) -> bool); 2] = [
+        ("another call rings", call_waiting::can_ring_over),
+        ("call waiting refuses", cant_wait),
+    ];
+    for (i, (why, can_wait)) in rows.into_iter().enumerate() {
+        let mut seen = delivered::Delivered::default();
+        let mut busy = CallSlot {
+            ringing: IncomingCall::parse(&invitation("on", "8:orgid:bob")),
+            ..Default::default()
+        };
+        let id = format!("b{i}");
+        let inv = invitation(&id, "8:orgid:ann");
+        assert_eq!(
+            deliver_when(&mut busy, &mut seen, &inv, can_wait),
+            Incoming::Busy,
+            "{why}"
+        );
+        assert!(
+            busy.unanswered_while_busy.iter().any(|u| *u == id),
+            "{why}: noted as today"
+        );
+        let mut free = CallSlot::default();
+        assert_eq!(
+            deliver(&mut free, &mut seen, &inv),
+            Incoming::Rings,
+            "{why}: rings when free"
+        );
+        assert_eq!(
+            deliver(&mut free, &mut seen, &inv),
+            Incoming::Repeated,
+            "{why}: once"
+        );
+    }
 }
 
 /// No account loaded yet: never remembered, so a delivery that came too
