@@ -450,6 +450,53 @@ pub(super) fn start_from(body: &Value) -> Option<(String, Option<(String, u64)>)
     kept().start_from(session(), body)
 }
 
+/// Whose views the window holds (the chat list, the open chat, the
+/// Activity feed and its badge): the account the last load was begun for,
+/// with its sign-in session. Not one before the first load.
+#[derive(Default)]
+pub(super) struct ShownFor(Option<(u64, Option<String>)>);
+
+impl ShownFor {
+    pub(super) const fn new() -> Self {
+        Self(None)
+    }
+
+    /// A load begun in sign-in `session` for `me` (none: the account isn't
+    /// in the config yet): whether what the window holds goes first.
+    /// Another known account's goes. When either can't be told, it goes
+    /// only with a new sign-in (a session changes at every sign-in and
+    /// refusal, and only then can the account change): a first load before
+    /// the account was known, and the next that knows it, are the same
+    /// sign-in's and keep the chat just opened. The same account's stays,
+    /// in a new sign-in too (its session ended and it signed in again).
+    pub(super) fn load_for(&mut self, session: u64, me: Option<&str>) -> bool {
+        let goes = match (&self.0, me) {
+            (None, _) => false,
+            (Some((_, Some(was))), Some(me)) => was != me,
+            (Some((was, _)), _) => *was != session,
+        };
+        self.0 = Some((session, me.map(str::to_string)));
+        goes
+    }
+}
+
+static SHOWN_FOR: Mutex<ShownFor> = Mutex::new(ShownFor::new());
+
+/// A load begun for `me` in this sign-in (see [`ShownFor::load_for`]).
+pub(super) fn views_go(me: Option<&str>) -> bool {
+    SHOWN_FOR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .load_for(session(), me)
+}
+
+/// Whether the feed in memory (`raw`, as fetched) shows anything: a push
+/// or a read did, and the kept feed doesn't go over it. An empty one (none
+/// yet, or forgotten with its account) doesn't.
+pub(super) fn feed_shows(raw: &str) -> bool {
+    serde_json::from_str::<Vec<Value>>(raw).is_ok_and(|v| !v.is_empty())
+}
+
 /// Whether a feed read begun in `begun` may still show what it brought:
 /// not once its sign-in has ended. Its feed, badge and banners would land
 /// on the next account's screen, and its read would count as that
@@ -949,5 +996,203 @@ mod tests {
         assert!(read.contains("meeting_wake::mentioned("));
         let main = include_str!("../qml/Main.qml");
         assert!(main.contains("(chatBackend.activityKept ? 0 : chatBackend.activityUnread)"));
+    }
+
+    /// A's token refused, B signs in in the same profile and B's Activity
+    /// read fails: nothing of A is left. Its views (list, open chat, feed,
+    /// badge) go before B's load shows anything, and B's file holds B's
+    /// list without A's feed. A signing in again keeps its own: the views
+    /// stay, and its kept feed shows again and is kept again (Codex
+    /// security review on #976).
+    #[test]
+    fn another_account_after_a_refusal_finds_nothing_of_the_one_before() {
+        let (a, b) = ("8:orgid:a", "8:orgid:b");
+        let mut shown = ShownFor::new();
+        assert!(
+            !shown.load_for(A, Some(a)),
+            "a start's first load has nothing to clear"
+        );
+        assert!(
+            !shown.load_for(A, Some(a)),
+            "the same account keeps its views"
+        );
+        assert!(
+            !shown.load_for(B, Some(a)),
+            "and in a new sign-in (signed in again after a refusal)"
+        );
+        assert!(
+            shown.load_for(B, Some(b)),
+            "another account's load clears A's first"
+        );
+        assert!(
+            shown.load_for(3, None),
+            "an account that can't be told, in a new sign-in, clears too"
+        );
+        assert!(
+            !shown.load_for(3, Some(b)),
+            "known later in the same sign-in: the chat just opened stays"
+        );
+        let mut first = ShownFor::new();
+        assert!(!first.load_for(A, None));
+        assert!(
+            !first.load_for(A, Some(a)),
+            "a first load before the account was in the config, then the next"
+        );
+        // The kept file: A's start (session A), the refusal moves the session
+        // on, B's list comes and its feed read fails (nothing kept for it).
+        let mut k = Kept::new();
+        let feed = feed_for_keeping(&page(&[("7", true)]), 5).unwrap();
+        let file = body(a, &json!([{ "id": "a" }]), Some(&feed));
+        assert!(k.start_from(A, &file).is_some());
+        assert!(k.keep_chats(B, json!([{ "id": "b" }]), 100).is_some());
+        let (chats, kept_feed) = k.take(B, 100).expect("B's write");
+        assert_eq!(chats, json!([{ "id": "b" }]));
+        assert_eq!(kept_feed, None, "A's feed isn't written into B's file");
+        // A forgotten feed (forget_activity shows "[]") lets a start show a
+        // kept one again; a feed a push or read showed doesn't.
+        assert!(!feed_shows("[]") && !feed_shows(""));
+        assert!(feed_shows(&page(&[("9", true)])));
+        // A again (a new session): its kept feed is kept again with its list.
+        let mut k = Kept::new();
+        assert!(k.start_from(A, &file).is_some());
+        assert!(
+            k.start_from(B, &file).is_some(),
+            "A's start after the refusal"
+        );
+        assert!(k.keep_chats(B, json!([{ "id": "a" }]), 100).is_some());
+        assert_eq!(k.take(B, 100).and_then(|(_, f)| f), Some(feed));
+    }
+
+    /// One function takes what the window holds of an account, list and
+    /// feed and badge together: at a sign-out, at a refused sign-in, and
+    /// before a load for another account than the last, ahead of anything
+    /// that load shows and of the push socket (Codex security review on
+    /// #976).
+    #[test]
+    fn a_refusal_and_another_account_take_the_list_and_the_feed_together() {
+        let src = include_str!("backend_qobject.rs");
+        let f = &src[src
+            .find("fn forget_shown_account() {")
+            .expect("the function")..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        for piece in [
+            "chat::set_chats_json(QString::from(\"[]\"));",
+            "chat::set_messages_json(QString::from(\"[]\"));",
+            "identity_mask::forget();",
+            "chat::set_current_chat_id(QString::default());",
+            ".chats.clear();",
+            ".unread.clear();",
+            "c.as_mut().forget_activity();",
+        ] {
+            assert!(f.contains(piece), "forget_shown_account: {piece}");
+        }
+        let refused = &src[src
+            .find("the account's session ended: signing in again")
+            .unwrap()..];
+        let refused = &refused[..refused.find("begin_sign_in();").unwrap()];
+        assert!(refused.contains("forget_shown_account();"), "the refusal");
+        // (Not sealed: the same account may sign in again, and the open box
+        // leaving its chat keeps its draft, tst_refusal_keeps_the_box.qml.)
+        assert!(!refused.contains("seal") && !f.contains("seal"));
+        assert!(!refused.contains("set_chats_json"), "not the list alone");
+        let out = &src[src.find("pub fn sign_out(").unwrap()..];
+        let out = &out[..out.find("\n    }\n").unwrap()];
+        assert!(
+            out.contains("while_leaving(forget_shown_account);"),
+            "the sign-out"
+        );
+        let r = &src[src.find("pub fn refresh(").unwrap()..];
+        let r = &r[..r.find("\n    }\n").unwrap()];
+        let check = r
+            .find("views_of_another_go();")
+            .expect("refresh checks the account");
+        for later in [
+            "chat::set_chats_json(",
+            "show_kept_activity(",
+            "start_push_early()",
+            "load_overview()",
+        ] {
+            assert!(
+                check < r.find(later).unwrap(),
+                "the check comes before {later}"
+            );
+        }
+        // Another account's, in one block: its drafts sealed while its
+        // views go (the box leaving its chat keeps, writes and roams
+        // nothing), then this account's opened at once (what is typed
+        // before the overview is kept), after the state kept for the other
+        // went with its drafts file.
+        let f = &src[src.find("fn views_of_another_go() {").expect("the check")..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        assert!(f.contains("if !kept_start::views_go(config_self_mri().as_deref()) {"));
+        let seal = f.find("chat::seal_signed_out_drafts();").expect("sealed");
+        let windows = f
+            .find("CHAT.with(|c| c.account_gone());")
+            .expect("its windows close");
+        let gone = f.find("forget_shown_account();").expect("the views go");
+        let leaving = f.find("while_leaving(|| {").expect("quietly, as leaving");
+        assert!(seal < leaving && leaving < windows && windows < gone);
+        let open = f
+            .find("open_this_accounts_drafts();")
+            .expect("opened again");
+        assert!(seal < gone && gone < open);
+        let o = &src[src
+            .find("fn open_this_accounts_drafts() {")
+            .expect("the opening")..];
+        let o = &o[..o.find("\n}\n").unwrap()];
+        assert!(
+            o.contains("if !drafts_sealed() || config_self_mri().is_none() {\n        return;"),
+            "an unknown account's stay sealed"
+        );
+        let other = o
+            .find("forget_another_accounts_state();")
+            .expect("the other's state goes");
+        assert!(
+            other
+                < o.find("chat::unseal_drafts_signed_in();")
+                    .expect("unsealed")
+        );
+        // The overview opens them only so too (sealed at a sign-out, or for
+        // an account that wasn't known then).
+        assert_eq!(src.matches("chat::unseal_drafts_signed_in();").count(), 1);
+        assert_eq!(src.matches("open_this_accounts_drafts();").count(), 2);
+        // At a sign-in, before that account's kept drafts go: a box saved
+        // after them would write the account before's text back into the
+        // profile (both sign-ins, the device code's and the browser's).
+        assert_eq!(
+            src.matches(
+                "views_of_another_go();\n                        forget_another_accounts_state();"
+            )
+            .count(),
+            2
+        );
+        assert_eq!(
+            src.matches("forget_another_accounts_state();").count(),
+            4,
+            "and the start's, before any view, and the opening's"
+        );
+        let chat = include_str!("backend_chat.rs");
+        let show = &chat[chat.find("pub(super) fn show_kept_activity(").unwrap()..];
+        assert!(show.contains("if super::kept_start::feed_shows(&self.rust().activity_raw)"));
+        // Sealed, the box's leaving writes, keeps and roams nothing.
+        for (f, guard) in [
+            (
+                "    pub(super) fn store_draft(",
+                "if id.is_empty() || drafts_sealed() {",
+            ),
+            (
+                "    pub fn keep_draft_options(",
+                "if drafts_sealed() {\n            return sealed_options_kept();",
+            ),
+            (
+                "    pub fn set_draft_options(",
+                "if drafts_sealed() {\n            return;",
+            ),
+            ("    pub(super) fn roam_draft(", "|| drafts_sealed() {"),
+        ] {
+            let body = &chat[chat.find(f).unwrap()..];
+            let body = &body[..body.find("\n    }\n").unwrap()];
+            assert!(body.contains(guard), "{f}");
+        }
     }
 }

@@ -357,6 +357,9 @@ Window {
 
     // A post's file card opens Teams' viewer over this window.
     Connections { target: posts; function onOpenFileRequested(f) { fileViewer.show(f) } }
+    // Another account signed in here (Codex on #976): the channel is the
+    // account before's; the window closes, its post box with it.
+    Connections { target: Backends.chat; function onAccountGone() { win.close() } }
     FileViewer {
         id: fileViewer
         z: 50

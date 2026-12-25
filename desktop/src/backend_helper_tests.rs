@@ -1897,8 +1897,13 @@ fn sign_out_removes_only_this_profiles_state_files() {
 /// neither may find the signed-out account's drafts, nor write drafts.json
 /// again, which the next account to sign in here would be shown. Once
 /// someone signs in, drafts are written again.
+/// The drafts' seal is the process's (DRAFTS_SEALED): the tests that seal
+/// it take turns.
+static SEALED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn signing_out_with_a_draft_open_doesnt_write_drafts_again() {
+    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
     let dir = std::env::temp_dir().join(format!("ost-drafts-sealed-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("drafts.json");
@@ -1941,6 +1946,90 @@ fn signing_out_with_a_draft_open_doesnt_write_drafts_again() {
     .unwrap();
     assert!(path.exists());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Codex on #976: another account's load (views_of_another_go) seals the
+/// drafts while A's box leaves its chat, then A's kept state goes and B's
+/// own drafts are opened at once: what B types before its overview is in
+/// is kept, in B's file, and nothing of A's is left there.
+#[test]
+fn another_accounts_load_keeps_what_is_typed_before_its_overview() {
+    use teams_cli::identity::AccountIdentity;
+    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("ost-drafts-another-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("drafts.json");
+    let a = AccountIdentity::work(
+        "0a0a0a0a-0000-4000-8000-00000000000a",
+        Some("t".into()),
+        None,
+        None,
+    );
+    let b = AccountIdentity::work(
+        "0b0b0b0b-0000-4000-8000-00000000000b",
+        Some("t".into()),
+        None,
+        None,
+    );
+    let draft = |text: &str| Draft {
+        text: text.into(),
+        time: 7,
+        ..Default::default()
+    };
+    // A's drafts, kept here for A.
+    assert!(!forget_another_accounts_files_in(&dir, None, &a, &[]));
+    let mut drafts = Some(HashMap::from([(
+        "19:a@thread.v2".to_string(),
+        draft("A's text"),
+    )]));
+    save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap();
+    // B's load: sealed, and A's box leaving its chat keeps and writes nothing.
+    seal_drafts(&mut drafts);
+    assert!(drafts_sealed());
+    save_drafts_at(
+        &path,
+        &HashMap::from([("19:a@thread.v2".to_string(), draft("A's box"))]),
+    )
+    .unwrap();
+    assert!(
+        std::fs::read_to_string(&path).unwrap().contains("A's text"),
+        "nothing written while sealed"
+    );
+    // A's kept state goes, then B's own drafts are opened (no overview yet).
+    assert!(forget_another_accounts_files_in(&dir, None, &b, &[]));
+    assert!(!path.exists(), "A's drafts file went");
+    assert!(unseal_drafts(&mut drafts));
+    assert!(
+        !drafts_sealed() && drafts.is_none(),
+        "read again from B's own file"
+    );
+    // B types in a chat of its kept list before the overview is in: kept.
+    let mut b_drafts = HashMap::new();
+    b_drafts.insert("19:b@thread.v2".to_string(), draft("B's text"));
+    save_drafts_at(&path, &b_drafts).unwrap();
+    let file = std::fs::read_to_string(&path).unwrap();
+    assert!(file.contains("B's text"), "B's draft is in B's file");
+    assert!(!file.contains("A's"), "nothing of A's is left there");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Codex on #976: the overview can come in for an account not known yet
+/// (a work token without a GUID `oid`: identity.rs's work identity is
+/// None, so config's self_mri is too, and load_overview doesn't need it),
+/// leaving the drafts sealed for the session. A chat opened then is told
+/// its box's options weren't kept; only the account before's boxes,
+/// leaving their chats under the seal, are let go quietly.
+#[test]
+fn a_chat_opened_while_sealed_is_told_nothing_is_kept() {
+    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    let mut drafts = Some(HashMap::new());
+    seal_drafts(&mut drafts);
+    assert!(drafts_sealed());
+    assert!(!sealed_options_kept(), "an open chat's box is told");
+    while_leaving(|| assert!(sealed_options_kept(), "a box leaving, quietly"));
+    assert!(!sealed_options_kept(), "told again once they have left");
+    assert!(unseal_drafts(&mut drafts));
 }
 
 /// 0.6.1: a sign-in as another account than the one this profile kept

@@ -1307,6 +1307,11 @@ pub mod qobject {
         /// drafts): its compose box loads it again if untouched.
         #[qsignal]
         fn draft_arrived(self: Pin<&mut ChatBackend>, chat_id: QString);
+        /// Another account's load or sign-in (Codex on #976): every window
+        /// holding a conversation of the account before closes, its box
+        /// with it, while the drafts are sealed.
+        #[qsignal]
+        fn account_gone(self: Pin<&mut ChatBackend>);
         /// A chat's suggested replies arrived (JSON SuggestionSet or "null").
         #[qsignal]
         fn smart_replies_ready(self: Pin<&mut ChatBackend>, chat_id: QString, json: QString);
@@ -1600,9 +1605,14 @@ pub(crate) fn seal_signed_out_drafts() {
         o.as_mut().rust_mut().returned_files.clear();
     });
 }
-/// Signed in: drafts written again (`unseal_drafts`).
+/// Signed in: drafts written again (`unseal_drafts`), and this account's
+/// shown.
 pub(crate) fn unseal_drafts_signed_in() {
-    CHAT.with(|mut o| unseal_drafts(&mut o.as_mut().rust_mut().drafts));
+    CHAT.with(|mut o| {
+        if unseal_drafts(&mut o.as_mut().rust_mut().drafts) {
+            o.as_mut().publish_drafts();
+        }
+    });
 }
 pub(crate) fn current_chat_name() -> QString {
     CHAT.with(|o| o.current_chat_name().clone())
@@ -7601,7 +7611,9 @@ impl qobject::ChatBackend {
     /// it on (TASK-0909). Shown only: no banner, sound, meeting wake or
     /// missed count comes from it (those come from reads).
     pub(super) fn show_kept_activity(mut self: Pin<&mut Self>, items: &str, seen: u64) {
-        if !self.rust().activity_raw.is_empty() || self.rust().activity_seen.has_read() {
+        if super::kept_start::feed_shows(&self.rust().activity_raw)
+            || self.rust().activity_seen.has_read()
+        {
             return;
         }
         let ids: Vec<String> = serde_json::from_str::<Vec<serde_json::Value>>(items)
@@ -12730,6 +12742,11 @@ impl qobject::ChatBackend {
         chat_id: &QString,
         options_json: &QString,
     ) -> bool {
+        // (Sealed: nothing kept, see store_draft; said, unless the box is
+        // the account before's leaving its chat.)
+        if drafts_sealed() {
+            return sealed_options_kept();
+        }
         let options: serde_json::Value =
             serde_json::from_str(&options_json.to_string()).unwrap_or_default();
         let id = chat_id.to_string();
@@ -12742,6 +12759,9 @@ impl qobject::ChatBackend {
     }
 
     pub fn set_draft_options(mut self: Pin<&mut Self>, chat_id: &QString, options_json: &QString) {
+        if drafts_sealed() {
+            return;
+        }
         let box_options: serde_json::Value =
             serde_json::from_str(&options_json.to_string()).unwrap_or_default();
         let id = chat_id.to_string();
@@ -12774,7 +12794,8 @@ impl qobject::ChatBackend {
         html: String,
         media: Vec<serde_json::Value>,
     ) {
-        if id.is_empty() {
+        // (Sealed: the box is the account's before, leaving its chat.)
+        if id.is_empty() || drafts_sealed() {
             return;
         }
         let drafts = self.as_mut().drafts_mut();
@@ -12810,7 +12831,8 @@ impl qobject::ChatBackend {
     /// has no id there yet, PUT when it has, DELETE once it is sent or
     /// cleared. Only where enableRoamMessageDraft is on, as in Teams.
     pub(super) fn roam_draft(mut self: Pin<&mut Self>, chat: String) {
-        if !api::drafts::roaming_enabled() || chat.starts_with("48:") {
+        // (Sealed: never with the next account's tokens.)
+        if !api::drafts::roaming_enabled() || chat.starts_with("48:") || drafts_sealed() {
             return;
         }
         let now = teams_cli::clock::now_ms();
