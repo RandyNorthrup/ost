@@ -46,7 +46,7 @@ fn located(list: &[&str]) -> MockServer {
 }
 
 fn wifi(ssid: &str) -> Network {
-    Network::Wifi(ssid.into(), "f4:92:bf:78:c4:67".into())
+    Network::Wifi(ssid.into(), "00:00:5e:00:53:01".into())
 }
 
 #[tokio::test]
@@ -81,7 +81,7 @@ async fn an_office_wifi_checks_you_in() {
     assert_eq!(put.len(), 1);
     assert!(put[0].url.ends_with("/location/network"), "{}", put[0].url);
     let body = put[0].json();
-    assert_eq!(body["bssid"], "f4:92:bf:78:c4:67");
+    assert_eq!(body["bssid"], "00:00:5e:00:53:01");
     assert_eq!(body["ssid"], "Office");
     assert_eq!(body["shouldUpdate"], true);
     assert_eq!(put[0].header("x-ms-client-os"), Some("linux"));
@@ -130,7 +130,7 @@ async fn before_you_choose_the_network_is_only_looked_up() {
     assert_eq!(asked[0].method, "GET");
     assert_eq!(
         asked[0].query("bssid").as_deref(),
-        Some("f4:92:bf:78:c4:67")
+        Some("00:00:5e:00:53:01")
     );
     assert_eq!(asked[0].query("ssid").as_deref(), Some("Office"));
 }
