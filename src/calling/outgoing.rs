@@ -372,16 +372,53 @@ impl OutgoingCall {
         self.server_muted.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Whether the meeting can be asked to unmute us: it gives an unmute
+    /// link (a conversation update takes it away when attendees' mics are
+    /// turned off, and gives it back when they're on again).
+    pub fn can_ask_unmute(&self) -> bool {
+        self.unmute_link.is_some()
+    }
+
+    /// The unmute link from a conversationUpdate, as Teams takes it
+    /// (processConversationServiceUpdate: `links.unmute`, or none): an
+    /// update that carries its links gives it or takes it away; one
+    /// without links leaves it; a link that isn't the service's counts as
+    /// none. Only this link (TASK-1152). Whether it changed.
+    pub fn apply_unmute_link(&mut self, event: &serde_json::Value) -> bool {
+        if !event["callAgentPath"]
+            .as_str()
+            .is_some_and(|p| p.starts_with("conversation/conversationUpdate"))
+        {
+            return false;
+        }
+        let Some(links) = event.pointer("/body/links").and_then(|l| l.as_object()) else {
+            return false;
+        };
+        // (As conversation_link: our token goes there, so only the
+        // service's own link counts.)
+        let link = links
+            .get("unmute")
+            .and_then(|l| l.as_str())
+            .filter(|l| super::incoming::is_service_link(l))
+            .map(str::to_string);
+        let changed = link != self.unmute_link;
+        self.unmute_link = link;
+        changed
+    }
+
     /// Tell the conversation we muted or unmuted, as Teams does: muting,
     /// and unmuting ourselves, go in our endpoint state
     /// (updateEndpointState); unmuting after the meeting muted us asks the
     /// meeting (its unmute link, `mediaTypes: ["audio"]`).
     pub fn publish_mute_request(&self, muted: bool) -> Request<()> {
         let net = self.net();
-        if !muted
-            && self.is_server_muted()
-            && let Some(link) = self.unmute_link.clone()
-        {
+        if !muted && self.is_server_muted() {
+            // No unmute link (the meeting turned attendees' mics off):
+            // nothing to ask, and nothing told either, which would show
+            // the others an unmuted mic that stays shut.
+            let Some(link) = self.unmute_link.clone() else {
+                return Box::pin(std::future::ready(Ok(())));
+            };
             let body = serde_json::json!({ "from": self.me.0, "mediaTypes": ["audio"] });
             return Box::pin(async move {
                 net.post(&link, &body, "Unmute").await?;

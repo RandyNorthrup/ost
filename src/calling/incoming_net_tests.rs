@@ -2141,6 +2141,81 @@ async fn a_meetings_invitation_is_answered_as_a_meeting_and_hung_up_without_medi
     assert_eq!(leg[0].method, "DELETE");
 }
 
+/// TASK-1131: an answer with the mute handed in by whoever answers (the
+/// window, the toast, a headset): a mute click while it connects (our
+/// answer posted, the caller's media not yet up) leaves the answered call
+/// muted, on that same flag; and an answer muted by the setting ("mute
+/// when answering") starts muted and stays so.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn an_answer_keeps_a_mute_clicked_while_it_connects() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    let server = MockServer::start();
+    server.sign_in();
+    let _ep = Endpoint::set();
+    accept_with_leg(&server);
+    // (microphone on, the flag's start, a click while it connects)
+    let cases = [(true, false, Some(true)), (false, false, None)];
+    for (n, (microphone_on, start, click)) in cases.into_iter().enumerate() {
+        let answer_url = cc(&format!("answer-{n}"));
+        server.json("POST", &answer_url, 200, json!({}));
+        let caller = webrtc_audio::LocalAudio::prepare().await.unwrap();
+        let offer = caller.offer_sdp();
+        let mut invitation = legacy(Some(&offer));
+        invitation["callInvitation"]["links"]["mediaAnswer"] = json!(answer_url);
+        let call = IncomingCall::parse(&invitation.to_string()).unwrap();
+        let mute = Arc::new(AtomicBool::new(start));
+        let handed = mute.clone();
+        let answering = tokio::spawn(async move {
+            webrtc_audio::with_call_mute(handed, auth().answer(call, false, microphone_on)).await
+        });
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            loop {
+                if let Some(r) = server.requests_to(&answer_url).first() {
+                    break r.json();
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("our answer is posted");
+        // Connecting: our answer out, the caller's media not yet up.
+        if let Some(c) = click {
+            mute.store(c, SeqCst);
+        }
+        let sdp = answer["mediaAnswer"]["mediaContent"]["blob"]
+            .as_str()
+            .expect("an SDP answer")
+            .to_string();
+        let ours = webrtc_audio::WebRtcOffer::parse(&sdp).expect("a DTLS-SRTP answer");
+        let theirs = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            webrtc_audio::WebRtcAudioSession::start_as_offerer(caller, ours),
+        )
+        .await
+        .expect("the caller connects in time")
+        .expect("the caller's media connects");
+        let active = tokio::time::timeout(std::time::Duration::from_secs(30), answering)
+            .await
+            .expect("answered in time")
+            .unwrap()
+            .expect("the call is answered");
+        let what = if click.is_some() {
+            "a mute clicked while the answer connected was set back"
+        } else {
+            "an answer muted by the setting isn't muted"
+        };
+        assert!(active.webrtc.as_ref().unwrap().is_muted(), "{what}");
+        assert!(mute.load(SeqCst), "{what} (the flag handed in)");
+        assert!(
+            active.mute_flag().is_some_and(|f| Arc::ptr_eq(&f, &mute)),
+            "the answered call's mute isn't the flag handed in"
+        );
+        drop(theirs);
+    }
+}
+
 /// An answered call whose audio is SDES media (an offer without DTLS),
 /// its mic as the answer left it (`muted`). A peer answers its checks.
 async fn sdes_call(muted: bool) -> ActiveCall {

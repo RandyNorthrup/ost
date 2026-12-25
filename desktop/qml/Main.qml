@@ -5677,6 +5677,8 @@ Window {
     }
     Conversation {
         id: conversation
+        // (New chat's chats: you made them; TASK-1072.)
+        chatsMadeHere: newChatMessages.made
         // Esc on a message: the chat list's open row (Teams).
         onLeaveToList: chatList.focusCurrentRow()
         // (Squeezed to nothing while a thread with Copilot takes its place.)

@@ -2737,8 +2737,10 @@ pub struct CallRust {
     /// for a breakout room: the room's roster replaces it meanwhile.
     pub(super) held_self: Vec<teams_cli::calling::roster::Participant>,
     /// We asked the meeting to lift its mute; the mic opens once the
-    /// roster says it did (as Teams does).
-    pub(super) unmute_pending: bool,
+    /// roster says it did (as Teams does). The call asked on
+    /// ([`pending_key`]): only its own roster opens it, never another
+    /// call's (the next meeting, a breakout room, a waiting call).
+    pub(super) unmute_pending: Option<String>,
     /// The post whose thread the next channel Meet now goes in (a reply's
     /// Meet Now), or empty.
     pub(super) meet_now_root: String,
@@ -6649,7 +6651,7 @@ impl qobject::CallBackend {
         if required {
             // An unmute asked while the meeting muted us waits for the
             // meeting to let it; consent now comes first, so it goes.
-            self.as_mut().rust_mut().unmute_pending = false;
+            self.as_mut().rust_mut().unmute_pending = None;
         }
         if required && !was {
             if calling::call_camera_on() {
@@ -8389,7 +8391,7 @@ impl qobject::CallBackend {
             return;
         }
         let qt = self.qt_thread();
-        self.as_mut().rust_mut().unmute_pending = false;
+        self.as_mut().rust_mut().unmute_pending = None;
         let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         runtime().spawn(async move {
             let slot = call_slot().lock().await;
@@ -8412,6 +8414,11 @@ impl qobject::CallBackend {
                 slot.moved_from.as_ref().map(|c| c.is_server_muted()),
             );
             let ask = route.ask;
+            // Asked only with the meeting's unmute link (without it nothing
+            // is sent and nothing pends).
+            let can_ask = ask && slot.outgoing.as_ref().is_some_and(|c| c.can_ask_unmute());
+            // The call the ask is for, read under the same lock.
+            let asked = asked_on(slot.outgoing.as_ref().map(|c| (c.call_tag(), c.call_id())));
             if route.moved_from
                 && let Some(call) = slot.moved_from.as_ref()
             {
@@ -8456,8 +8463,8 @@ impl qobject::CallBackend {
             let _ = qt.queue(move |mut this| {
                 if ask {
                     // Not if consent became required meanwhile.
-                    if !calling::call_recording_consent_required() {
-                        this.as_mut().rust_mut().unmute_pending = true;
+                    if unmute_pends(can_ask, calling::call_recording_consent_required()) {
+                        this.as_mut().rust_mut().unmute_pending = asked;
                     }
                 } else {
                     // (Mirrored above, under the lock.)
@@ -8469,6 +8476,14 @@ impl qobject::CallBackend {
                 && let Err(e) = publish.await
             {
                 tracing::warn!("mute state: {}", short_error(&e));
+                // An ask the meeting refused leaves nothing pending.
+                if ask {
+                    let _ = qt.queue(move |mut this| {
+                        if failed_ask_clears(true, turn, MUTE_TURNS.load(Ordering::SeqCst)) {
+                            this.as_mut().rust_mut().unmute_pending = None;
+                        }
+                    });
+                }
             }
         });
     }
@@ -9730,6 +9745,8 @@ impl qobject::CallBackend {
 
     /// Show the call as over; the UI fades it out from "ended".
     pub(super) fn end_call_ui(mut self: Pin<&mut Self>) {
+        // An unmute still asked of the call that ended is over with it.
+        self.as_mut().rust_mut().unmute_pending = None;
         teams_cli::calling::meeting_media::clear_control_role();
         // The call's meeting capability and compliance recorders end with
         // it (a compliance bot still recording when we left included).
@@ -12118,7 +12135,7 @@ pub(crate) async fn take_transfer(
             // after, TASK-1131.)
             let muted = {
                 let slot = call_slot().lock().await;
-                let muted = slot.shown_mute();
+                let muted = transfer_mute(slot.shown_mute(), mute.load(Ordering::SeqCst));
                 call.set_muted(muted);
                 muted
             };
@@ -12130,7 +12147,7 @@ pub(crate) async fn take_transfer(
             // The hand-over: the mute (the old call's, which the window
             // controlled until now), the conversation told when muted; the
             // calls we leave end on their own, their events not ours.
-            let muted = slot.transfer_hand_over();
+            let muted = slot.transfer_hand_over(&mute);
             let tell = call.take_over_mute(muted);
             // Nothing of a share in it carries over to the new call.
             shared_call_gone(&qt);
@@ -12404,6 +12421,8 @@ pub(crate) async fn own_server_mute(
     if server_muted != was {
         tracing::info!(server_muted, "the meeting changed our mute");
     }
+    // The call this roster is: only an unmute asked on it opens its mic.
+    let key = pending_key(call.call_tag(), call.call_id());
     drop(slot);
     let _ = qt.queue(move |mut this| {
         if calling::call_muted_by_meeting() != server_muted {
@@ -12420,7 +12439,7 @@ pub(crate) async fn own_server_mute(
         let turn = meeting_mute_turn(
             server_muted,
             calling::call_muted(),
-            this.rust().unmute_pending,
+            pending_is(this.rust().unmute_pending.as_deref(), &key),
             calling::call_recording_consent_required(),
         );
         if turn == MeetingMuteTurn::Mute {
@@ -12431,13 +12450,28 @@ pub(crate) async fn own_server_mute(
                 }
             });
         } else if turn == MeetingMuteTurn::DropPending {
-            this.as_mut().rust_mut().unmute_pending = false;
+            this.as_mut().rust_mut().unmute_pending = None;
         } else if turn == MeetingMuteTurn::Unmute {
-            this.as_mut().rust_mut().unmute_pending = false;
+            this.as_mut().rust_mut().unmute_pending = None;
             calling::set_call_muted(false);
-            // Then our own endpoint state says unmuted too.
-            runtime().spawn(async {
-                let published = outgoing_request(|call| {
+            // Then our own endpoint state says unmuted too: unless, by the
+            // time the slot is ours, the meeting muted us again (its own
+            // update mutes the window) or a newer click came (it sets the
+            // mic and the window itself).
+            let decided = MUTE_TURNS.load(Ordering::SeqCst);
+            runtime().spawn(async move {
+                let published = outgoing_request(|call| -> Request<()> {
+                    // (Only on the call the roster was: by the time the
+                    // slot is ours we may be in another.)
+                    if pending_key(call.call_tag(), call.call_id()) != key
+                        || !meeting_unmute_stands(
+                            call.is_server_muted(),
+                            decided,
+                            MUTE_TURNS.load(Ordering::SeqCst),
+                        )
+                    {
+                        return Box::pin(std::future::ready(Ok(())));
+                    }
                     call.set_muted(false);
                     call.publish_mute_request(false)
                 })

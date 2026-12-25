@@ -26,6 +26,10 @@ QtObject {
     // No chat for `people` (and `topic`): `refused` by Teams, or it failed.
     signal givenBack(var people, string topic, string message, bool refused)
 
+    // The chats made here (ids): you made them, whatever the chat list's
+    // row says (Conversation.chatsMadeHere, TASK-1072).
+    property var made: []
+
     // Requests for people a waiting one is already for: [{..., start}].
     property var held: []
 
@@ -76,6 +80,7 @@ QtObject {
             const w = root.waiting.find(x => x.asked === asked)
             if (!w) return
             root.waiting = root.waiting.filter(x => x !== w)
+            if (outcome === "made" && id && root.made.indexOf(id) < 0) root.made = root.made.concat([id])
             if (outcome === "made" && id && root.chats.currentChatId === id) { if (w.message) root.send(w.message) }
             else root.givenBack(w.people, w.topic, w.message, outcome === "refused")
             root.next(asked)

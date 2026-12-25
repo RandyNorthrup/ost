@@ -620,10 +620,15 @@ mod tests {
             own.contains("self.merging.is_none() && self.consult.is_none()"),
             "a hold for our own merge or consult counted: {own}"
         );
-        // The transfer's new call takes it from its first frame.
+        // The transfer's new call takes it from its first frame and again at
+        // the hand-over.
         let calling = include_str!("backend_calling.rs");
         let take = &calling[calling.find("pub(crate) async fn take_transfer(").unwrap()..];
         assert!(take.contains("begin_mute(slot.shown_mute())"));
+        assert!(take.contains("transfer_mute(slot.shown_mute(), mute.load(Ordering::SeqCst))"));
+        assert!(backend.contains(
+            "let muted = transfer_mute(self.shown_mute(), starting.load(Ordering::SeqCst));"
+        ));
         // A replacement answered by joining its group chat's call.
         let group = &calling[calling
             .find("    pub(super) fn start_group_call_as(")
