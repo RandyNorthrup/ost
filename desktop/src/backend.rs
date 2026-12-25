@@ -14234,12 +14234,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         runtime().spawn(async move {
             tokio::time::sleep(RING_TIMEOUT).await;
             let mut slot = call_slot().lock().await;
-            if slot.ringing.as_ref().map(|c| c.call_id()) == Some(call_id.clone()) {
+            if slot.ringing.as_ref().map(|c| c.call_id()) == Some(call_id) {
                 slot.ringing = None;
                 drop(slot);
-                // Given up here, not ended by the service: its invitation
-                // delivered again rings again (TASK-1135).
-                delivered::seen().forget_call(call_id.as_deref().unwrap_or_default());
+                // (Fully announced and missed: its invitation delivered
+                // again stays remembered, TASK-1135.)
                 tracing::info!("call missed");
                 teams_cli::calling::hid_telephony::push_notification(
                     teams_cli::calling::hid_telephony::AspEvent::MissedCall,

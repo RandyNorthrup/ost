@@ -63,9 +63,10 @@ impl Delivered {
     }
 
     /// Forgets every invitation of the call `call_id` (whatever account
-    /// or body): the slot let it go without the call having ended at the
-    /// service (an answer that failed, a ring given up here), so its
-    /// invitation delivered again rings again.
+    /// or body): the slot let it go on an error without the call having
+    /// ended at the service (an answer that failed), so its invitation
+    /// delivered again rings again. (Not a ring that ran out: that call was
+    /// announced in full and missed.)
     pub(crate) fn forget_call(&mut self, call_id: &str) {
         if call_id.is_empty() {
             return;
