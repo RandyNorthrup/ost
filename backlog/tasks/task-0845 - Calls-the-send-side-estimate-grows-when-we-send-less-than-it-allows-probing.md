@@ -1,10 +1,10 @@
 ---
 id: TASK-0845
 title: 'Calls: the send-side estimate grows when we send less than it allows (probing)'
-status: To Do
+status: In Progress
 assignee: []
 created_date: '2026-12-17T00:24:00Z'
-updated_date: '2026-12-23T20:42:00Z'
+updated_date: '2026-12-24T09:56:00Z'
 labels:
   - calls
 dependencies: []
@@ -19,9 +19,9 @@ Live, a 1:1 call from OST to Teams on the web with transport-wide feedback (#640
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 When what we send stays under the estimate, the estimate still finds the uplink (probing at the start and while application-limited), as WebRTC does
+- [x] #1 When what we send stays under the estimate, the estimate still finds the uplink (probing at the start and while application-limited), as WebRTC does
 - [ ] #2 Live: in a 1:1 call with transport-wide feedback on a fast link, the estimate passes 2.5 Mbit/s within 10 s, and a camera fed simple content is not held below its configured size by the estimate
-- [ ] #3 Tests: an application-limited sender's estimate rises with probe feedback; probing stops at the configured maximum and on overuse
+- [x] #3 Tests: an application-limited sender's estimate rises with probe feedback; probing stops at the configured maximum and on overuse
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -40,4 +40,6 @@ Live check 2 (2026-12-23 18:30-19:02 UTC; testpc1 ost-c OST test4 -> Teams web t
 - Capped good link, 1000 kbit/s on testpc1's WSL egress for 120 s, ball pattern (application-limited): estimate samples under 300 kbit/s, branch 0/120 and 0/120 (lowest 1050, 960 kbit/s), main 0/120 and 1/120 (lowest 1110, 170).
 - Narrowing link, snow pattern at full rate, then 300 kbit/s for 60 s: the estimate under 300 kbit/s 1.2 and 1.9 s after the cap on the branch, 2.8 and 2.0 s on main (the unit test: 0.840 s both). While throttled the branch climbs back to about the link (0.20-0.33 Mbit/s) while main sits at the 80 kbit/s floor; once the cap lifts the branch is at 1.2 Mbit/s within ~3 s and 3.6 within ~25 s, main still at 0.12-0.27 Mbit/s 30 s on. The video target under 300 within 0.07-0.56 s in all four legs.
 - Unit test (seconds_to_follow_a_narrowing_link): 2 Mbit/s -> 500 kbit/s under a full-rate sender, under 500 kbit/s 0.840 s after the drop on the branch and on main.
+
+Built so far: probing on main from #640/#652 (a cluster at the start, a higher one after each good answer, another every few seconds while application-limited; the result raises the estimate); #923 adds no probe while overusing (a probe answered while overusing doesn't count), the overuse cut from the link's measured limit while application-limited, each sequence counted once (a report repeated or a lost packet reported again adds nothing), and a bound on what one compound packet's feedback reports cost. AC #1 by code and tests: the_first_probe_goes_once_something_has_been_sent, sending_under_the_estimate_probes_every_few_seconds, an_answered_probe_raises_the_estimate_and_probes_higher (and live check 1: probe results at 3.0-3.7 Mbit/s 3.3-3.5 s after media connects). AC #3: an_answered_probe_raises_the_estimate_and_probes_higher, no_probe_at_the_maximum, no_probe_while_overusing, a_probe_answered_while_overusing_does_not_count. Open: AC #2's 720p part (the camera's first frame is 640x360 in these builds, so a 1280x720 send under the estimate isn't exercised yet).
 <!-- SECTION:NOTES:END -->

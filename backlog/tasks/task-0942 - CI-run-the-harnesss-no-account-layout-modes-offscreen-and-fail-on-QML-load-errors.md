@@ -3,11 +3,11 @@ id: TASK-0942
 title: >-
   CI: run the harness's no-account layout modes offscreen and fail on QML load
   errors
-status: In Progress
+status: Done
 assignee:
   - '@test-infra'
 created_date: '2026-12-21T11:25:00Z'
-updated_date: '2026-12-24T16:35:00Z'
+updated_date: '2026-12-24T19:51:00Z'
 labels:
   - ci
   - tests
@@ -49,3 +49,9 @@ Red drills (the same step; drill-verdict reads cargo tests, so these are the ste
 
 Review (Codex, #941, no-account-modes.sh:64): `timeout` sent only TERM, so an app whose GUI thread hangs would never handle it and the job would hang until GitHub's own limit. Now `timeout -k 10` (KILL 10 s after the limit). New test: a stand-in that ignores TERM (`trap '' TERM; exec sleep 60`) ends as FAIL with exit 137 within 20 s, under an outer `timeout 25`. Drill (laptop, the -k removed): "FAIL: a mode that ignores TERM gave 124 after 25s, expected 1 with exit 137 within 20s".
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+CI's Build and test now runs every harness mode marked harness-no-account offscreen against the build it made (tools/ci/no-account-modes.sh): in a never-signed-in home of its own, with a time limit (TERM, then KILL 10 s later). It fails on an "is not a type" or "Cannot " line, a missing pass line, a non-zero exit or the time limit, and no marked mode at all is exit 2. The modes are found from their marker lines, so a new one is covered without a CI change. Red-drilled with a QML file dropped from build.rs and a broken type in a covered component; the script has its own tests in Lint.
+<!-- SECTION:FINAL_SUMMARY:END -->

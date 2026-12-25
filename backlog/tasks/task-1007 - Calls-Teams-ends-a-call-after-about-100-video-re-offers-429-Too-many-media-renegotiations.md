@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-22T18:08:00Z'
-updated_date: '2026-12-24T01:51:00Z'
+updated_date: '2026-12-24T15:29:00Z'
 labels:
   - calls
   - video
@@ -170,4 +170,14 @@ The separating experiment is in slot cbr11 (2026-12-24 05:50–06:50 UTC). Build
 - With #860's REMB-only estimate, and TASK-0845's probing to lift an app-limited sender past EstimateCap's 600 floor, the camera follows up to SEND_KBPS_ESTIMATED 2500, held per size by camera_kbps/size_kbps.
 - This goes first when th3noname answers (merge notes: callbar/p860/merge-notes.md).
 - cbr11 tests it: if F has an effect, leg F2 runs 960x540 at 1125 kbit/s, the form we'd ship.
+
+**cbr11 (2026-12-24 05:50–06:23 UTC, ran by itself under systemd; log callbar/s860/slotr11/run.log):** no verdict counts.
+- CTL (rd4, 960x540 at 600): first 3600 after 43.8 s, 4 dips by 180 s (at 3.2, 15.4, 31.7, 64.3 s), 12 re-offers. That is not the control seen before, so the runner marked F and R as not counting.
+- F (960x540 at 2.5 Mbit/s): sent 2530 kbit/s steady. The first 3600 came at once (0.0 s). 1 dip at 0.5 s, 3 re-offers. Runner verdict "slows", not counted.
+- R (1280x720 at 600): first 3600 after 46.3 s, 0 dips, 3 re-offers, 605 kbit/s. Runner verdict "stops", not counted.
+- P (Teams desktop calls OST rd5): INVALID. OST's log showed no incoming call and it wasn't connected within 60 s, so the VSR question for #818 is still open.
+- F2 (960x540 at 1125): sent 1139 kbit/s steady. First 3600 at 0.0 s, 1 dip at 0.8 s, 3 re-offers. Runner verdict "slows", not counted.
+- Every leg: video check VALID (longest gap 0.1 s), no 429s, no renegotiation lines in Teams' log. Reports with fraction lost > 0: CTL 3/64, F 3/102, R 6/107, F2 6/102. Teams desktop's call-health readout was empty on every leg.
+- Both legs at a higher rate (F, F2) got Teams' first 3600 at once and then only 1 dip. That fits the rate being what matters, but it only counts once a control repeats the earlier control.
+- Clean-up: linuxlt is clean (no OST, test camera or camguard units left) and testpc2's Teams hung up, with CDP off. Both are muted. ostcast.sh wasn't on linuxlt (not found), so there was nothing to disable.
 <!-- SECTION:NOTES:END -->

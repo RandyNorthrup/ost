@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-23T05:56:00Z'
+updated_date: '2026-12-25T00:31:00Z'
 labels:
   - parity
   - desktop
@@ -30,7 +30,7 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 <!-- AC:BEGIN -->
 - [ ] #1 Every activity type Teams words has Teams' headline, place line and glyph in OST, checked against Teams desktop for the same feed
 - [x] #2 Hovering an item shows Teams' ··· with its actions, and each works as in Teams
-- [ ] #3 Scrolling to the end loads older items back to Teams' 30-day limit
+- [x] #3 Scrolling to the end loads older items back to Teams' 30-day limit
 - [ ] #4 Opening an app activity (meeting recap, Planner task, other apps) goes where Teams goes
 - [x] #5 Activity shortcuts and the filter set match Teams desktop 26304, checked side by side
 - [x] #6 Unit tests cover the new types' parsing and wording
@@ -107,4 +107,8 @@ Types without a processor: Teams drops an item whose activityType has no process
 "OST call" (and "OST meeting") for Teams' product name: introduced in 65c8ba492 (TASK-0142, i18n), on purpose with the rest of OST's product-name rename; left as is.
 
 Still (b), second PR: the +N reply headlines, ChatP place for group chats (kalgef5ub, k7dq4zo7i, k9ybdnm3y, k2gijpv1u, kav8nwl3t), the channel reminder place, shared-channel owner, unshare, join requests, thirdParty headline, convertChat, missedMeetingNudge.
+
+- 2026-12-25 00:18 UTC, slot A+B on testpc2 (main be65f3dcb, OST Test 2, Teams 26334.1708 side by side). #3: both lists end at 2026-11-25 (Teams' oldest item 11/25, OST's oldest 2026-11-25T16:37Z, no more to load), within Teams' 30 days; Teams' list held 81 rows at its end, OST's 141 items (Teams' count is the rows it had rendered, not compared). #1: two types read differently: a meeting update (msGraph privateMeetingUpdated) shows its raw DateTimeRange text in OST, where Teams shows 'OST Test 1 updated <meeting> <time range>'; missedMeetingNudge shows 'OST Test 3: missedMeetingNudge' in OST, where Teams shows 'OST Test 3 asked you to join a meeting' with the meeting's name. Neither ticked.
+
+- #3 checked (read 00:30 UTC from slot A+B's captures): scrolled to the end, OST loaded back to 2026-11-25T16:37Z and stopped (more: false; the 3rd to 5th scrolls added nothing); Teams desktop 26334's list, scrolled the same way until nothing new came, ends at 11/25 too (its last rows: OST Test 1's updates of Design review and Weekly team sync, and a reaction, all dated 11/25). 2026-12-25 less 30 days is 2026-11-25. The counts (OST 141 items, Teams 81) aren't comparable: the Teams reader kept one row per distinct label, and the feed repeats labels (voicemails, missed calls, nudges).
 <!-- SECTION:NOTES:END -->

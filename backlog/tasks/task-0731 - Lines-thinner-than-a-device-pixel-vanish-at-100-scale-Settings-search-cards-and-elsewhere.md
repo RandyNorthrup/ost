@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-12T04:40:00Z'
-updated_date: '2026-12-24T05:46:00Z'
+updated_date: '2026-12-25T02:31:00Z'
 labels:
   - parity
   - desktop
@@ -45,4 +45,11 @@ Real pixels under WSLg, 2026-12-23 20:42–20:43 UTC (testpc2, slot s0945a; a qm
   - tst_hairlines.qml (9 passed): the value at 100/125/150/200 % and mixed screens, and fifteen lines at Settings' fractional rows drawn one pixel thick. Red drills: the first screen only (mixed screens fail); a plain 0.67 (5 fail). The software renderer used by qmltestrunner rounds a 0.67 line to a row, so the skipping itself is only seen on a GPU (the WSLg scene above).
   - Lint tests 10 pass; red without the choice form (2 fail). Full QML suite on the chain: 91 files pass. qmllint on every changed file: none above the baseline.
 - AC #2 needs OST's own Settings, search results and chat list at 100 % and 150 % on a box (a harness build; no account).
+- Built so far (#938, 2026-12-24): every 0.67 line drawn as a filled Rectangle now takes Theme's tableBorder (one device pixel on the lowest-scale screen), and tools/lint/qml_hairlines.py refuses new ones; 7 places are left in its baseline (PostThread 6, MeetingForm 1), which their files' qmllint rounds move, so AC #1 stays open until the baseline is empty. Open: AC #2, OST's own Settings, search results and chat list live at 100 % and 150 % (the shell agent's slot 12-25 02:00 UTC).
+
+- AC #2, Settings part, read from slot C's pictures (2026-12-25 02:01-02:08 UTC, testpc2, main be65f3dcb's release harness build, which has #938; 27 Settings pictures at 100 % (1600x852) and 27 at 150 % (1599x900, the window 1066x600 logical); no account change, Light). Every line in the content pane drawn in a divider colour (#D1D1D1, #E0E0E0, #F0F0F0) at least 150 device pixels long, by pixel rows:
+  - 100 %: 169 lines; 167 one row tall, 2 three rows (Calls and Devices > Cameras, a control's shadow, not a hairline).
+  - 150 %: 121 lines; 92 one row tall, 27 two rows (the page title's divider, at the same place on all 27 pages: a 1-logical-pixel line, 1.5 device pixels, not a 0.67 one), 1 two rows and 1 three rows (shadows). No hairline-coloured line was found thinner than one device row at either scale.
+  - Matched one by one where the same line is in both pictures of a page: Accounts' card divider (SettingsView.qml:2632, tableBorder) is 1 row at 100 % (y 193) and 1 row at 150 % (y 290 = 193 x 1.5).
+  - What this doesn't prove: that no line is missing. The 150 % window shows less of each page, so the two sets of pictures don't cover the same lines, and a skipped line leaves no row to find; tst_hairlines.qml's fifteen lines at y = 23.7 + 42.7 k are the test's own scene, not rows of a Settings page, so they can't be read from these pictures one by one. Search results and the chat list: no pictures (--search-box-test saves only to a picture path, and with one the harness's 15 s shot timer would cut it; a fix in its own PR).
 <!-- SECTION:NOTES:END -->
