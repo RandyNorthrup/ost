@@ -154,3 +154,18 @@ test("Tab or Shift+Tab out from an item makes it current, however it got the foc
     keyPressed(g, key("Key_Tab", Q.ControlModifier), g.items[0], false, false, pressAction);
     assert.equal(g.current, g.items[1], "not Ctrl+Tab");
 });
+
+test("a tab list's selected item: Tab out makes it current, not the item left; hidden, the item left", () => {
+    const g = group(["chat", "shared", "notes", "add"]);
+    g.selected = g.items[0];
+    keyPressed(g, key("Key_Tab"), g.items[2], false, false, pressAction);
+    assert.equal(g.current, g.items[0], "back in on the selected tab (Teams' header tabs)");
+    assert.equal(g.lastIndex, 0);
+    keyPressed(g, key("Key_Backtab", Q.ShiftModifier), g.items[3], false, false, pressAction);
+    assert.equal(g.current, g.items[0]);
+    g.items[0].visible = false;
+    keyPressed(g, key("Key_Tab"), g.items[2], false, false, pressAction);
+    assert.equal(g.current, g.items[2], "a selected item that isn't a stop: the item left");
+    keyPressed(g, key("Key_Tab"), item("send", g), false, false, pressAction);
+    assert.equal(g.current, g.items[2], "not from beside the group");
+});
