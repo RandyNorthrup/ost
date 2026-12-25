@@ -218,17 +218,35 @@ pub(crate) fn options_meeting(link: &teams_cli::calling::outgoing::MeetingLink) 
     format!("{}/{}", link.thread_id, link.message_id)
 }
 
-/// What a Meeting options answer for the meeting `asked` (a read or an
-/// Apply, its options or its error) sets on the call: the answer while the
-/// call is still in that meeting (`call_now`), else nothing, so the dialog
-/// keeps what it shows of the meeting the call is in now and an Apply from
-/// there starts from that meeting's values (TASK-1134).
-pub(crate) fn options_answer_for_call(
-    asked: &str,
-    call_now: Option<&str>,
-    answer: String,
-) -> Option<String> {
-    (call_now == Some(asked)).then_some(answer)
+/// Whether the call is still in the meeting `asked` a Meeting options answer
+/// is for (`call_now`: the meeting the call is in now, if any).
+pub(crate) fn still_that_meeting(asked: &str, call_now: Option<&str>) -> bool {
+    call_now == Some(asked)
+}
+
+/// What a call's Meeting options answer does (TASK-1134).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum OptionsAnswer {
+    /// Set on the call: the dialog shows it.
+    Show,
+    /// Not set, only logged: the dialog keeps what it shows of the meeting
+    /// the call is in now, and an Apply from there starts from its values.
+    Drop,
+    /// Not set, and the call window says the save failed: an Apply the
+    /// organizer made in a meeting they have since left, who would otherwise
+    /// never learn it wasn't saved.
+    DropAndTell,
+}
+
+/// [`OptionsAnswer`] for an answer: whether the call is `still` in its
+/// meeting, whether it answers an `apply` (else a read) and whether it
+/// `failed`. A dropped read or a dropped success says nothing.
+pub(crate) fn options_answer(still: bool, apply: bool, failed: bool) -> OptionsAnswer {
+    match (still, apply && failed) {
+        (true, _) => OptionsAnswer::Show,
+        (false, true) => OptionsAnswer::DropAndTell,
+        (false, false) => OptionsAnswer::Drop,
+    }
 }
 
 #[cfg(test)]
@@ -684,8 +702,9 @@ mod tests {
         );
         // What the call shows: an answer sets it only when it's for the call's meeting.
         fn arrives(shown: &mut String, asked: &str, now: Option<&str>, answer: &str) {
-            if let Some(json) = options_answer_for_call(asked, now, answer.to_string()) {
-                *shown = json;
+            let failed = answer.contains("\"error\"");
+            if options_answer(still_that_meeting(asked, now), true, failed) == OptionsAnswer::Show {
+                *shown = answer.to_string();
             }
         }
         let shown_b =
@@ -703,5 +722,31 @@ mod tests {
             r#"{"options":[{"name":"AutoAdmittedUsers","currentValue":"EveryoneInCompany"}]}"#;
         arrives(&mut shown, &b, Some(&b), own);
         assert_eq!(shown, own);
+    }
+
+    /// TASK-1134: a dropped answer tells only of an Apply that failed; a read
+    /// or a save that worked, dropped, says nothing; in its own meeting every
+    /// answer is shown.
+    #[test]
+    fn a_failed_apply_for_a_meeting_left_is_told_and_nothing_else_is() {
+        use OptionsAnswer::{Drop, DropAndTell, Show};
+        // (still in that meeting, an Apply, failed) -> what it does
+        let cases = [
+            ((true, false, false), Show),
+            ((true, false, true), Show),
+            ((true, true, false), Show),
+            ((true, true, true), Show),
+            ((false, true, true), DropAndTell),
+            ((false, true, false), Drop),
+            ((false, false, true), Drop),
+            ((false, false, false), Drop),
+        ];
+        for ((still, apply, failed), want) in cases {
+            assert_eq!(
+                options_answer(still, apply, failed),
+                want,
+                "still {still}, apply {apply}, failed {failed}"
+            );
+        }
     }
 }

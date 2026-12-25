@@ -1892,6 +1892,7 @@ Window {
         target: callBackend
         function onMeetingReaction(mri, name, tone) { needCallWindow().showReaction(mri, name, tone) }
         function onMeetingActionFailed(action) { needCallWindow().meetingActionFailed(action) }
+        function onMeetingOptionsNotSaved(title) { window.needCallWindow().meetingOptionsNotSaved(title) }
     }
     // Settings ▸ Calls ▸ Viewing incoming calls (Teams 26304's callViewMode,
     // its calling service's shouldEnableMinimizedViewForCalls): a 1:1 or
