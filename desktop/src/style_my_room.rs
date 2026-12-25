@@ -50,7 +50,8 @@ pub const STORAGE_LIMIT: u64 = 200;
 /// ECS `styleMyRoomGenerationInParallel`'s default.
 pub const PARALLEL: u64 = 2;
 /// The size Teams' service answers with (its returned pictures were
-/// 896 x 512).
+/// 896 x 512): the harness's drawn results are made at it.
+#[cfg(feature = "test-harness")]
 pub const ANSWER_SIZE: (i32, i32) = (896, 512);
 /// The still's size, the camera picture scaled to cover it: Teams sent
 /// 1280 x 720 (2026-12-24, testpc2; 61,736 bytes, its JPEG quality not
