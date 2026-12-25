@@ -2269,3 +2269,79 @@ async fn a_try_again_that_fails_is_answered_again() {
     assert!(being_set(&file, &join_link(), NOW).is_none());
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
+
+// A kept entry that still has its first attempt's snapshot, and OST ends in
+// a Try again before its read: the next start compares with that snapshot.
+// The options unchanged since: the picks are set (the person clicked Try
+// again); changed since (someone set them in Teams): not written over.
+#[tokio::test]
+async fn a_try_again_that_died_before_its_read_is_compared_with_the_first_snapshot() {
+    use std::sync::{Arc, Mutex};
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("retry-first-snapshot");
+    let dir = file.parent().unwrap().to_path_buf();
+    let mut p = pending(&join_link(), "8:orgid:me");
+    p.seen = json!({"AutoAdmittedUsers": "Everyone"})
+        .as_object()
+        .unwrap()
+        .clone();
+    p.answered = true;
+    drop(held(pending_add(&file, &p).unwrap()));
+    let state = Arc::new(Mutex::new(json!({
+        "AutoAdmittedUsers": "Everyone",
+        "AllowMeetingChat": "Enabled",
+    })));
+    let (f, d) = (file.clone(), dir.clone());
+    let copied = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let c = copied.clone();
+    options_seen_by(
+        &server,
+        state.clone(),
+        Arc::new(move |what: &str| {
+            if what == "GET" && !c.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                std::fs::copy(&f, d.join("died-at-GET-1.json")).unwrap();
+                std::fs::copy(&f, d.join("died-at-GET-2.json")).unwrap();
+            }
+        }),
+    );
+    try_again(&client, &file, &join_link(), "8:orgid:me", NOW)
+        .await
+        .unwrap();
+    let died = |n: u8| dir.join(format!("died-at-GET-{n}.json"));
+    let kept = pending_for(&died(1), &join_link(), NOW).expect("kept");
+    assert!(!kept.answered, "being set again at its read: {kept:?}");
+    assert_eq!(kept.seen, p.seen, "the first attempt's snapshot");
+
+    // Unchanged since that snapshot: set.
+    state.lock().unwrap()["AutoAdmittedUsers"] = json!("Everyone");
+    let posted = posts(&server).len();
+    let answers = next_start(&client, &died(1)).await;
+    assert_eq!(answers.len(), 1);
+    assert_eq!(
+        answers[0]["set"],
+        json!(["AutoAdmittedUsers"]),
+        "{}",
+        answers[0]
+    );
+    assert_eq!(posts(&server).len(), posted + 1);
+    assert_eq!(state.lock().unwrap()["AutoAdmittedUsers"], "OrganizerOnly");
+
+    // Changed since (set in Teams meanwhile): not written over.
+    state.lock().unwrap()["AutoAdmittedUsers"] = json!("EveryoneInCompany");
+    let posted = posts(&server).len();
+    let answers = next_start(&client, &died(2)).await;
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0]["changed"], true, "{}", answers[0]);
+    assert_eq!(
+        posts(&server).len(),
+        posted,
+        "posted over a change made since"
+    );
+    assert_eq!(
+        state.lock().unwrap()["AutoAdmittedUsers"],
+        "EveryoneInCompany"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
