@@ -1791,6 +1791,13 @@ mod call_end_logic;
 mod call_waiting;
 #[path = "content_share.rs"]
 mod content_share;
+/// Pushes delivered again, announced once (TASK-1135).
+#[path = "delivered.rs"]
+mod delivered;
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "delivered_call_tests.rs"]
+mod delivered_call_tests;
 /// A call's callbacks registered again at a new push address (TASK-0914).
 #[path = "links_update.rs"]
 mod links_update;
@@ -1923,6 +1930,55 @@ struct CallSlot {
 
 /// How many calls that rang while busy are remembered.
 const UNANSWERED_WHILE_BUSY: usize = 16;
+
+/// What an incoming call's invitation does (on_call_event).
+#[derive(Debug, PartialEq, Eq)]
+enum Incoming {
+    /// It rings (the slot is free).
+    Rings,
+    /// It rings over the call we're in (call waiting, TASK-0502).
+    Waits,
+    /// The invitation of the call ringing or answered now, delivered
+    /// again: the same call, as before.
+    Again,
+    /// An invitation already announced, delivered again after its call
+    /// (TASK-1135): not announced twice.
+    Repeated,
+}
+
+/// What `call` (its invitation's `key`: [`delivered::call_key`]) does
+/// with the slot as it is. The key is asked and marked only where it rings
+/// (or call waiting rings), so a delivery stopped before that lets its
+/// redelivery through.
+fn incoming_action(
+    slot: &mut CallSlot,
+    call: &IncomingCall,
+    key: Option<&str>,
+    seen: &mut delivered::Delivered,
+    now: std::time::Instant,
+) -> Incoming {
+    if slot.busy() {
+        let id = call.call_id();
+        // The ringing (or answered) call's invitation delivered again
+        // is not another call.
+        let again = id
+            .as_ref()
+            .is_some_and(|i| slot.unanswered_while_busy.contains(i) || slot.is_current_call(i));
+        slot.note_unanswered(id);
+        return if again {
+            Incoming::Again
+        } else if seen.first_of(key, now) {
+            Incoming::Waits
+        } else {
+            Incoming::Repeated
+        };
+    }
+    if seen.first_of(key, now) {
+        Incoming::Rings
+    } else {
+        Incoming::Repeated
+    }
+}
 
 impl CallSlot {
     /// In a call or meeting, placing or joining one, or one is ringing:
@@ -13982,25 +14038,33 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     if let Some(call) = IncomingCall::parse(json) {
         tracing::debug!(payload = %json.chars().take(6000).collect::<String>(), "incoming call payload");
         let mut slot = call_slot().lock().await;
+        let key = delivered::call_key(&user_mri_any_thread(), call.call_id().as_deref(), json);
         // Already ringing, in a call or in a meeting (a placed call or a
         // join): the call we're in keeps its window; the one ringing now
         // rings with Teams' call waiting toast over it (TASK-0502), and
         // Teams' activity feed reports it missed if nobody answers it
-        // (TASK-0481).
-        if slot.busy() {
-            let id = call.call_id();
-            // The ringing (or answered) call's invitation delivered again
-            // is not another call.
-            let again = id
-                .as_ref()
-                .is_some_and(|i| slot.unanswered_while_busy.contains(i) || slot.is_current_call(i));
-            slot.note_unanswered(id);
-            // Teams rings it over the call (call waiting, TASK-0502).
-            if !again {
+        // (TASK-0481). An invitation announced before, delivered again
+        // after its call, rings nothing (TASK-1135).
+        let action = incoming_action(
+            &mut slot,
+            &call,
+            key.as_deref(),
+            &mut delivered::seen(),
+            std::time::Instant::now(),
+        );
+        match action {
+            Incoming::Rings => {}
+            Incoming::Waits => {
+                // Teams rings it over the call (call waiting, TASK-0502).
                 tracing::info!("second incoming call while busy");
                 call_waiting::ring(qt, &mut slot, call);
+                return;
             }
-            return;
+            Incoming::Again => return,
+            Incoming::Repeated => {
+                delivered::note_again("call");
+                return;
+            }
         }
         let peer = call.caller_name();
         let peer_id = call.caller_id().unwrap_or_default();

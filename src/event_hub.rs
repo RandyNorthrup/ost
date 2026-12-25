@@ -863,6 +863,9 @@ pub struct PushedMessage {
     pub message_id: String,
     /// A channel reply: the post it replies to (its thread).
     pub root_id: Option<String>,
+    /// The message's `version` as pushed (empty when it has none): the
+    /// same message delivered again has the same one (TASK-1135).
+    pub version: String,
 }
 
 /// The MRIs a message mentions, from `properties.mentions` (a JSON array,
@@ -942,6 +945,11 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                 .pointer("/properties/importance")
                 .and_then(|i| i.as_str())
                 .is_some_and(|i| i.eq_ignore_ascii_case("urgent"));
+            let version = match r.get("version") {
+                Some(Value::String(v)) => v.clone(),
+                Some(Value::Number(n)) => n.to_string(),
+                _ => String::new(),
+            };
             Some(PushedMessage {
                 conversation_id,
                 sender_name,
@@ -951,6 +959,7 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                 urgent,
                 message_id,
                 root_id,
+                version,
             })
         })
         .collect()
