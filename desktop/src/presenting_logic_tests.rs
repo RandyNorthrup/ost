@@ -51,6 +51,41 @@ fn a_one_to_one_peer_is_named_by_its_data_line() {
     assert_eq!(s.source_of("8:orgid:someone"), None);
 }
 
+/// A 1:1 call right after a meeting gives control to the other side's own
+/// data source: the meeting's roster isn't the new call's (TASK-1125; the
+/// 2026-12-24 dry run's give went to Bob's source in the meeting).
+#[test]
+fn the_next_one_to_one_gives_control_to_its_own_source() {
+    // The window's roster as the meeting left it: Bob with 21 and 22.
+    let mut window = roster();
+    // The 1:1 call with Bob is placed: it starts with an empty roster.
+    assert_eq!(
+        crate::backend::calling_logic::fresh_call_roster(&mut window),
+        "[]"
+    );
+    assert!(window.is_empty());
+    let named = control_roster(&window, &[], false);
+    let s = Sources {
+        roster: &named,
+        peer: control_peer(false, Some(60967), "8:orgid:bob"),
+    };
+    let mut c = Control::default();
+    assert_eq!(
+        control_action(&mut c, "give", "8:orgid:bob", &s),
+        ControlStep::Send {
+            command: ControlCommand::Give(60967),
+            inject: true,
+            ungrant: false
+        },
+        "the 1:1 call's data line, not the meeting's 22"
+    );
+    // Ann, only in the meeting, isn't anyone to give control to here.
+    assert_eq!(
+        control_action(&mut c, "give", "8:orgid:ann", &s),
+        ControlStep::Nothing
+    );
+}
+
 /// In a meeting, people are found by any of their data sources, and
 /// given control by their share's (else their first).
 #[test]
