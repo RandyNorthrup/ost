@@ -53,6 +53,7 @@ Item {
 
     readonly property string chat: "19:popped@thread.v2"
     Component { id: chatWindow; Ost.ChatWindow {} }
+    Component { id: coreWindow; Ost.CoreAppWindow {} }
 
     TestCase {
         name: "AccountGoneClosesWindows"
@@ -83,6 +84,32 @@ Item {
             compare(box.plainText(), "A's words")
 
             // views_of_another_go: sealed, accountGone, ..., opened again.
+            top.sealed = true
+            chatBackend.accountGone()
+            verify(closed, "the window closed at once")
+            top.sealed = false
+            wait(700)
+            compare(top.kept, [], "nothing of A's box kept, then or after the drafts opened")
+        }
+
+        // Chat in a window of its own (CoreAppWindow, the app bar's "Open in
+        // new window"; Codex security review on #976): its chat list and the
+        // chat picked there are the account before's. At accountGone its box
+        // lets go of the chat and the window closes: nothing typed is kept.
+        function test_the_chat_apps_window_closes_with_its_chat() {
+            top.kept = []
+            const w = coreWindow.createObject(null, { app: "chat", appName: "Chat" })
+            verify(w, "Chat's own window")
+            let closed = false
+            w.closing.connect(() => { closed = true; w.destroy() })
+            w.show()
+            w.showChat(top.chat, "Popped")
+            compare(w.chatId, top.chat)
+            const box = find(w.contentItem, i => typeof i.setDraftState === "function" && typeof i.mediaInUse === "function")
+            verify(box, "its compose box")
+            box.setDraftState({ text: "A's words" })
+            compare(box.plainText(), "A's words")
+
             top.sealed = true
             chatBackend.accountGone()
             verify(closed, "the window closed at once")

@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtCore
 import QtQuick.Window
 import QtWebEngine
@@ -178,6 +179,8 @@ Component {
     Window {
         id: pw
         readonly property alias view: pv
+        // Another account (accountGone): the app's page is the account before's.
+        Connections { target: Backends.chat; function onAccountGone() { pw.destroy() } }
         width: 520; height: 680
         visible: true
         title: pv.title || web.app.appName
