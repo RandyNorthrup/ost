@@ -51,9 +51,12 @@ export function optionLabel(name, tr) {
 /// "newMeetingOptions" set or a "retryMeetingOptions" Try again;
 /// `error` the answer's error): one line per meeting, by its join link,
 /// in place. Every option set: the meeting's line goes. Some not set: a
-/// "failed" line naming them, with the picks a Try again sends again
-/// (only those) and the values the meeting had then. The meeting gone, or
-/// its options changed since: a "gone" or "changed" line, no Try again.
+/// "failed" line naming them, with Try again; the line holds no picks: a
+/// Try again names the meeting, and the backend sets what is still kept
+/// for it then. Nothing kept any more: a "nothingLeft" line (OST can't
+/// tell whether they were set since, or never kept: it says only that,
+/// and stays until closed). The meeting gone, or its options changed since: a
+/// "gone" or "changed" line, no Try again.
 /// An answer that names no meeting (a Try again refused outright): the
 /// lines being tried again are back to "failed". One with picks not set
 /// and no meeting link (the event was made without a Teams meeting): a
@@ -66,17 +69,17 @@ export function noticeAfter(lines, answer, error, tr) {
         if (!error) return lines;
         return lines.map(l => l.state === "retrying" ? Object.assign({}, l, { state: "failed" }) : l);
     }
-    if (!key) return lines.concat([{ state: "noTeams", joinUrl: "", subject: a.subject || "", options: "", picks: {}, seen: {} }]);
+    if (!key) return lines.concat([{ state: "noTeams", joinUrl: "", subject: a.subject || "", options: "" }]);
     let line = null;
     if (a.gone) line = { state: "gone" };
     else if (a.changed) line = { state: "changed" };
+    else if (a.nothingLeft) line = { state: "nothingLeft" };
     else if (failed.length || error) {
         const names = notSetNames(a, error);
-        const picks = {};
-        for (const n of names) if (a.picks && n in a.picks) picks[n] = a.picks[n];
-        line = { state: "failed", options: names.map(n => "\u201c" + optionLabel(n, tr) + "\u201d").join(", "), picks: picks, seen: a.seen || {} };
+        line = { state: "failed", options: names.map(n => "\u201c" + optionLabel(n, tr) + "\u201d").join(", ") };
     }
-    if (line) line = Object.assign({ joinUrl: key, subject: a.subject || "", options: "", picks: {}, seen: {} }, line);
+    const was = lines.find(l => l.joinUrl === key);
+    if (line) line = Object.assign({ joinUrl: key, subject: a.subject || (was && was.subject) || "", options: "" }, line);
     const at = key ? lines.findIndex(l => l.joinUrl === key) : -1;
     if (at < 0) return line ? lines.concat([line]) : lines;
     const out = lines.slice();
@@ -95,9 +98,10 @@ export function notSetNames(answer, error) {
     return (a.gone || a.changed || error) ? Object.keys(a.picks || {}) : [];
 }
 
-/// A line's Try again (its meeting's picks once more): the args of the
-/// calendar's "retryMeetingOptions"; null when the line has none to send.
+/// A line's Try again: the args of the calendar's "retryMeetingOptions",
+/// its meeting only (the backend sets what is still kept for it); null
+/// when the line has nothing to try.
 export function retryArgs(line) {
-    if (!line || line.state !== "failed" || !line.joinUrl || !Object.keys(line.picks || {}).length) return null;
-    return { joinUrl: line.joinUrl, subject: line.subject, picks: line.picks, seen: line.seen || {} };
+    if (!line || line.state !== "failed" || !line.joinUrl) return null;
+    return { joinUrl: line.joinUrl, subject: line.subject };
 }

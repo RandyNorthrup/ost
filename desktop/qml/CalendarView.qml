@@ -6006,7 +6006,8 @@ Item {
         optionsNotSet = PaneOptions.noticeAfter(optionsNotSet, r, error || "", { lobby: qsTr("Who can bypass the lobby?"), record: qsTr("Record and transcribe automatically") })
         if (optionsNotSet.some(l => l.state === "gone" || l.state === "changed" || l.state === "noTeams")) optionsNoticeExpiry.restart()
     }
-    /// A line's Try again: its picks sent once more to its meeting.
+    /// A line's Try again: its meeting named once more (the backend sets
+    /// the picks still kept for it).
     function retryMeetingOptions(line) {
         const args = PaneOptions.retryArgs(line)
         if (!args) return
@@ -6052,6 +6053,8 @@ Item {
                               ? qsTr("\u201c%1\u201d was created without a Teams meeting, so its options weren't set.").arg(optionsLine.subject)
                               : optionsLine.modelData.state === "gone"
                               ? qsTr("\u201c%1\u201d no longer exists or no longer has a Teams meeting, so its options can't be set.").arg(optionsLine.subject)
+                              : optionsLine.modelData.state === "nothingLeft"
+                              ? qsTr("OST has nothing left to set for \u201c%1\u201d. Check its options in the meeting's Meeting options.").arg(optionsLine.subject)
                               : optionsLine.modelData.state === "changed"
                               ? qsTr("The options of \u201c%1\u201d were changed since, so nothing was set. Check them in the meeting's Meeting options.").arg(optionsLine.subject)
                               : qsTr("\u201c%1\u201d was created, but these options weren't set: %2.").arg(optionsLine.subject).arg(optionsLine.modelData.options)

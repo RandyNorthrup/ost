@@ -581,6 +581,27 @@ pub async fn set_for_new_meeting_since(
     set_for_new_meeting_keeping(client, join_url, changes, seen, |_| {}).await
 }
 
+/// A new meeting's options read by its join link (a personal meeting's id,
+/// else the work meeting's ids).
+async fn read_new_meeting(client: &TeamsClient, join_url: &str) -> Result<MeetingOptions> {
+    let work = crate::calling::outgoing::MeetingLink::parse(join_url)
+        .filter(|l| l.tenant_id.is_some() && l.organizer_id.is_some() && !l.thread_id.is_empty());
+    match (personal_meeting_id(join_url), work) {
+        (Some(id), _) => personal_get(client, &id).await,
+        (None, Some(l)) => {
+            get(
+                client,
+                l.tenant_id.as_deref().unwrap_or_default(),
+                l.organizer_id.as_deref().unwrap_or_default(),
+                &l.thread_id,
+                &l.message_id,
+            )
+            .await
+        }
+        (None, None) => bail!("The new meeting has no Teams meeting link"),
+    }
+}
+
 /// [`set_for_new_meeting_since`], handing the values it read (and posts
 /// over) to `keep` before it posts: [`settle`] keeps them with the picks,
 /// so a start after a run that ended mid-post checks them as a Try again
@@ -600,20 +621,7 @@ pub async fn set_for_new_meeting_keeping(
     let personal = personal_meeting_id(join_url);
     let work = crate::calling::outgoing::MeetingLink::parse(join_url)
         .filter(|l| l.tenant_id.is_some() && l.organizer_id.is_some() && !l.thread_id.is_empty());
-    let read = async || match (&personal, &work) {
-        (Some(id), _) => personal_get(client, id).await,
-        (None, Some(l)) => {
-            get(
-                client,
-                l.tenant_id.as_deref().unwrap_or_default(),
-                l.organizer_id.as_deref().unwrap_or_default(),
-                &l.thread_id,
-                &l.message_id,
-            )
-            .await
-        }
-        (None, None) => bail!("The new meeting has no Teams meeting link"),
-    };
+    let read = async || read_new_meeting(client, join_url).await;
     let never_read = seen.is_none();
     let mut before = read().await;
     if never_read && before.as_ref().err().and_then(status_of) == Some(404) {
@@ -753,7 +761,9 @@ pub struct PendingOptions {
     pub picks: serde_json::Map<String, Value>,
     /// The organizer's account (its MRI): another account's are left alone.
     pub account: String,
-    /// A Try again's: the values the first try read.
+    /// The values last read for the picks (before a post, or at an
+    /// answer): what a later set compares the meeting with. Empty: never
+    /// checked.
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub seen: serde_json::Map<String, Value>,
     /// When they stop being set at a later start (ms since the epoch): the
@@ -761,9 +771,18 @@ pub struct PendingOptions {
     /// days later sets nothing; 0 (unknown) is past.
     #[serde(default)]
     pub expires: i64,
+    /// Answered (the calendar's notice said what wasn't set, with Try
+    /// again): no run is setting them now, so they're not laid over the
+    /// dialog's values as being set, and a later start says them again
+    /// without posting ([`settle_resumed`]). False: a run is setting them,
+    /// or died doing so.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub answered: bool,
 }
 
 /// How long a new meeting's picks are kept for a later start at most.
+/// Closing the notice leaves them kept: a start within that time says
+/// them again.
 pub const KEEP_PICKS_MS: i64 = 24 * 3600 * 1000;
 
 impl PendingOptions {
@@ -1028,6 +1047,76 @@ pub async fn applying(
     .await
 }
 
+/// `p`'s entry after its set answered `got` (see [`settle`]), looked up
+/// by its meeting's link under the meeting's hold (an Apply holds it too,
+/// so none is under way). Answered in every case: no run sets it now.
+fn pending_answered(
+    file: &std::path::Path,
+    p: &PendingOptions,
+    got: &NewMeetingOptions,
+) -> Result<()> {
+    let key = link_key(&p.join_url);
+    pending_change(file, |all| {
+        let Some(i) = all.iter().position(|o| link_key(&o.join_url) == key) else {
+            return;
+        };
+        if got.not_found_yet {
+            all[i].answered = true;
+            return;
+        }
+        if got.gone || got.changed || got.failed.is_empty() {
+            all.remove(i);
+            return;
+        }
+        let e = &mut all[i];
+        e.picks.retain(|n, _| got.failed.contains(n));
+        if e.picks.is_empty() {
+            all.remove(i);
+            return;
+        }
+        let e = &mut all[i];
+        e.seen = got
+            .seen
+            .iter()
+            .filter(|(n, _)| e.picks.contains_key(*n))
+            .map(|(n, v)| (n.clone(), v.clone()))
+            .collect();
+        e.answered = true;
+    })
+}
+
+/// The notice's Try again for the meeting at `join_url` (TASK-1091): the
+/// picks still kept for it in `file` at this moment, for `account`, set
+/// under the meeting's hold, as [`settle`] answers; nothing kept (an Apply
+/// or another try set them since, they expired, they were never written
+/// (the file couldn't be), or they're another account's): `{joinUrl,
+/// nothingLeft}`, which says only that: OST can't tell which. Picks never
+/// checked (no snapshot) are posted without a comparison: the click is
+/// the person's confirmation.
+/// The notice holds no picks of its own, so a start, a Try again and an
+/// Apply all read the same ones. Refused while another save holds it.
+pub async fn try_again(
+    client: &TeamsClient,
+    file: &std::path::Path,
+    join_url: &str,
+    account: &str,
+    now: i64,
+) -> Result<Value> {
+    let _claim = match claim_meeting(file, join_url) {
+        Claimed::Busy => bail!(
+            "These options are being saved elsewhere (another OST window, or an Apply): nothing was sent. Try again in a moment."
+        ),
+        Claimed::Mine(c) => c,
+    };
+    let kept = pending_for(file, join_url, now).filter(|p| p.account == account);
+    let mut v = match kept {
+        Some(p) => settle(client, &p, Some(file)).await,
+        None => json!({ "joinUrl": join_url, "nothingLeft": true, "failed": [] }),
+    };
+    v["retry"] = true.into();
+    Ok(v)
+}
+
 /// The meeting's picks are answered for: not kept any more.
 pub fn pending_remove(file: &std::path::Path, join_url: &str) -> Result<()> {
     let key = link_key(join_url);
@@ -1057,7 +1146,7 @@ fn pending_listed(file: &std::path::Path, account: &str, now: i64) -> Vec<Pendin
         all.retain(|p| p.expires > now);
         left = all
             .iter()
-            .filter(|p| p.account == account)
+            .filter(|p| due_at_start(p, account))
             .cloned()
             .collect();
     });
@@ -1077,7 +1166,9 @@ fn claim_listed(file: &std::path::Path, listed: Vec<PendingOptions>, now: i64) -
     for p in listed {
         match claim_meeting(file, &p.join_url) {
             Claimed::Mine(c) => {
-                if let Some(now_kept) = pending_for(file, &p.join_url, now) {
+                if let Some(now_kept) =
+                    pending_for(file, &p.join_url, now).filter(|k| due_at_start(k, &p.account))
+                {
                     got.to_set.push((now_kept, c));
                 }
             }
@@ -1085,6 +1176,13 @@ fn claim_listed(file: &std::path::Path, listed: Vec<PendingOptions>, now: i64) -
         }
     }
     got
+}
+
+/// The picks a run is setting on the meeting at `join_url` now (not
+/// answered yet), laid over its dialog's values as being set; answered
+/// ones aren't, the meeting's own values are shown.
+pub fn being_set(file: &std::path::Path, join_url: &str, now: i64) -> Option<PendingOptions> {
+    pending_for(file, join_url, now).filter(|p| !p.answered)
 }
 
 /// The picks still waiting for the meeting at `join_url` (not past their
@@ -1137,9 +1235,9 @@ pub fn with_picks(options: &[Value], p: &PendingOptions) -> (Vec<Value>, Vec<Str
 
 /// Set `p`'s picks on its meeting and say what came of it, as the
 /// calendar's `newMeetingOptions` answer: `{joinUrl, subject, picks,
-/// set, failed, error, seen, gone, changed}`. Once answered they're no
-/// longer kept in `file` (the answer says what wasn't set; a Try again
-/// keeps them again). Never fails.
+/// set, failed, error, seen, gone, changed}`. Once answered, only the
+/// picks not set stay kept in `file`, answered (for Try again, and said
+/// again at a later start); set, gone or changed, none. Never fails.
 pub async fn settle(
     client: &TeamsClient,
     p: &PendingOptions,
@@ -1156,11 +1254,19 @@ pub async fn settle(
         }
     };
     let got = set_for_new_meeting_keeping(client, &p.join_url, &p.changes(), seen, keep).await;
-    // (A 404 for a meeting never read: kept too, for a later start, until
-    // its time.)
+    answered(p, file, got)
+}
+
+/// What `p`'s set came to (`got`): kept or not in `file`, and said as the
+/// calendar's `newMeetingOptions` answer.
+fn answered(p: &PendingOptions, file: Option<&std::path::Path>, got: NewMeetingOptions) -> Value {
+    // (What's kept after the answer is the one truth a later start, a Try
+    // again and an Apply read: a 404 for a meeting never read is kept for a
+    // later start, until its time; options not set are kept for the
+    // notice's Try again only, with what was read; all set, gone or changed
+    // since: nothing is kept.)
     if let Some(file) = file
-        && !got.not_found_yet
-        && let Err(e) = pending_remove(file, &p.join_url)
+        && let Err(e) = pending_answered(file, p, &got)
     {
         tracing::warn!("pending meeting options: {e:#}");
     }
@@ -1169,6 +1275,85 @@ pub async fn settle(
     v["subject"] = p.subject.clone().into();
     v["picks"] = Value::Object(p.picks.clone());
     v
+}
+
+/// Whether a start takes `p` (TASK-1091): every entry of `account` still
+/// kept (past ones are dropped before), so that whatever wasn't set is
+/// said again at each start until it's set, gone, changed or past.
+pub fn due_at_start(p: &PendingOptions, account: &str) -> bool {
+    p.account == account
+}
+
+/// What a start does with the picks still kept for a meeting (TASK-1091).
+/// Only a run's own first set, or a Try again, posts. A run that died
+/// setting them (not answered, a snapshot taken before its post): set as
+/// [`settle`] sets them, never over a change made since. Every other entry
+/// is said again, nothing posted: the meeting is read; picks it already
+/// has count as set; a pick whose value differs from both the pick and
+/// its snapshot was changed since (said as changed, as [`settle`] says
+/// it, and let go: the person hears of it before any click could post
+/// over it); the others are said as not set, with Try again, and kept
+/// with the values read now. Never checked (no snapshot: 404, or OST
+/// closed before its first read), the values read now are the baseline,
+/// as nothing can tell a change made in Teams meanwhile from the meeting's
+/// default; a read that fails keeps the entry as it was, to say again at
+/// the next start.
+pub async fn settle_resumed(
+    client: &TeamsClient,
+    p: &PendingOptions,
+    file: Option<&std::path::Path>,
+) -> Value {
+    if !p.answered && !p.seen.is_empty() {
+        return settle(client, p, file).await;
+    }
+    let got = match read_new_meeting(client, &p.join_url).await {
+        // (Kept as it was: its snapshot too. Read before, a 404 now means
+        // gone, as in settle.)
+        Err(e) => {
+            let never_read = p.seen.is_empty();
+            let mut got = NewMeetingOptions::none_set(&p.changes(), format!("{e:#}"));
+            got.gone = is_gone(&e, never_read);
+            got.not_found_yet = never_read && status_of(&e) == Some(404);
+            got.seen = p.seen.clone();
+            got
+        }
+        Ok(now) => {
+            let value_of = |name: &str| {
+                now.options
+                    .iter()
+                    .find(|o| o["name"].as_str() == Some(name))
+                    .map(|o| o["currentValue"].clone())
+                    .unwrap_or(Value::Null)
+            };
+            let (mut set, mut failed, mut changed) = (Vec::new(), Vec::new(), false);
+            for (n, want) in &p.picks {
+                let has = value_of(n);
+                if has == *want {
+                    set.push(n.clone());
+                } else if p.seen.get(n).is_some_and(|s| *s != has) {
+                    changed = true;
+                    failed.push(n.clone());
+                } else {
+                    failed.push(n.clone());
+                }
+            }
+            NewMeetingOptions {
+                error: if changed {
+                    "These options were changed since: OST left them as they are".to_string()
+                } else if failed.is_empty() {
+                    String::new()
+                } else {
+                    "These options aren't set yet: Try again sets them now".to_string()
+                },
+                set,
+                failed,
+                changed,
+                seen: p.picks.keys().map(|n| (n.clone(), value_of(n))).collect(),
+                ..NewMeetingOptions::default()
+            }
+        }
+    };
+    answered(p, file, got)
 }
 
 /// (Tests: the list read and the claims made apart, to put another run's
