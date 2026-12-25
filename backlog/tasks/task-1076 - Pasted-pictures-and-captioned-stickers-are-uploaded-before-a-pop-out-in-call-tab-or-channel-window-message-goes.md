@@ -3,10 +3,11 @@ id: TASK-1076
 title: >-
   Pasted pictures and captioned stickers are uploaded before a pop-out, in-call
   tab or channel window message goes
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-24T06:32:00Z'
-updated_date: '2026-12-24T06:49:00Z'
+updated_date: '2026-12-25T19:43:00Z'
 labels:
   - compose
   - pictures
@@ -32,4 +33,6 @@ Found in the send-path audit (2026-12-24, at 14861816f; a code trace, not yet re
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far (compose, branch local-065-send on b3663b65a, not pushed; after the coordinator's review; tests written, QML drills red, Rust drills and GitHub runs pending, 2026-12-24): 6f541227f.
+
+2026-12-25 check: 7f69f4579 (a chat window's message uploads its pasted pictures first, a failure goes back to its box) is on main, Released in v0.6.5 (#939, merged into main by #960). Not ticked: the in-call private and Lobby tabs and the channel window paths, and the tests and drill verdicts for each, are not recorded here.
 <!-- SECTION:NOTES:END -->

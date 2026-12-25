@@ -1,10 +1,11 @@
 ---
 id: TASK-0909
 title: 'Start-up: the 48: streams read when they are shown, not at start'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-19T10:08:00Z'
+updated_date: '2026-12-25T19:43:00Z'
 labels:
   - performance
   - 0.6.1
@@ -40,4 +41,6 @@ Teams 26334.1703.5459.7547's bundle (precompiled-shared-worker-a4bc541cdf3e6f62.
 - 48:saved: ReplyChainManager.syncSaveStateByClumpIdIfNotSynced and hydrateSavedStateForChatMessages read saved state per reply chain when messages are shown, behind CdlWorker.enabledSavedStateSync.
 - At start, Teams' 120 s (TASK-0849's AC run, 2026-12-19 09:25 UTC) were 4 CSA requests (discover, discover/events, two updates: CSA's startupdelta "teams/users/me/updates") plus 3 conversations and 1 read horizon, with no 48: stream.
 So for OST: keep the feed's newest version and the counts with the kept chat list, take the badge from them at start, and read 48:notifications only when the sync or a push shows it moved on.
+
+2026-12-25: part 1 (the kept Activity feed and badge at start, read when shown) is PR #976, under review; its live run k0909d is booked 21:00-21:15 UTC today. #2-#4 stay open until it lands and part 2 is built.
 <!-- SECTION:NOTES:END -->
