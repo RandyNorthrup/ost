@@ -19,6 +19,27 @@ pub(crate) fn take_from(args: &mut Value) -> String {
         .unwrap_or_default()
 }
 
+/// A failed action's answer: the meeting it was for, as its success names
+/// it, so the page that asked tells its own failure from another
+/// meeting's (TASK-1091): a meeting's options by its join link, a personal
+/// meeting's by the form's draft and the meeting. Other actions: "".
+pub(crate) fn failed_answer(op: &str, args: &Value) -> String {
+    match op {
+        "eventOptions" | "setEventOptions" | "eventFacilitator" => {
+            json!({ "joinUrl": args["joinUrl"].as_str().unwrap_or_default() }).to_string()
+        }
+        "personalMeetingOptions" | "setPersonalMeetingOptions" => {
+            let meeting = args
+                .get("meeting")
+                .filter(|m| m.is_object())
+                .cloned()
+                .unwrap_or(Value::Null);
+            json!({ "draft": args["draft"], "meeting": meeting }).to_string()
+        }
+        _ => String::new(),
+    }
+}
+
 /// The status line's text while a calendar action runs; "" for an action
 /// that shows none.
 pub(crate) fn busy_text(op: &str) -> String {
@@ -355,6 +376,35 @@ pub(crate) fn options_account(client: Option<String>, mine: &str) -> Option<Stri
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    // TASK-1091 (third review of #954): a failed options read or Apply
+    // names its meeting, as its success does, so a late failure for one
+    // meeting isn't taken as another's.
+    #[test]
+    fn a_failed_options_answer_names_its_meeting() {
+        let link = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_A%40thread.v2/0";
+        for op in ["eventOptions", "setEventOptions", "eventFacilitator"] {
+            let v: Value =
+                serde_json::from_str(&failed_answer(op, &json!({ "joinUrl": link, "on": true })))
+                    .unwrap();
+            assert_eq!(v, json!({ "joinUrl": link }), "{op}");
+        }
+        let meeting = json!({ "links": { "join": "https://teams.live.com/meet/1" } });
+        let v: Value = serde_json::from_str(&failed_answer(
+            "setPersonalMeetingOptions",
+            &json!({ "meeting": meeting, "draft": 3, "changes": {} }),
+        ))
+        .unwrap();
+        assert_eq!(v, json!({ "draft": 3, "meeting": meeting }));
+        // (A new personal meeting not made yet: its draft alone.)
+        let v: Value = serde_json::from_str(&failed_answer(
+            "personalMeetingOptions",
+            &json!({ "draft": 4 }),
+        ))
+        .unwrap();
+        assert_eq!(v, json!({ "draft": 4, "meeting": null }));
+        assert_eq!(failed_answer("schedule", &json!({ "joinUrl": link })), "");
+    }
 
     // TASK-1065: the form's words for a kept repeat come back through the
     // invokable's JSON; none without a start.
