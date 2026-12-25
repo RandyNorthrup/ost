@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@claude-shell'
 created_date: '2026-12-14T03:39:00Z'
-updated_date: '2026-12-25T04:23:00Z'
+updated_date: '2026-12-25T12:18:00Z'
 labels:
   - desktop
   - notifications
@@ -44,4 +44,9 @@ Live in the headless sway and Hyprland sandboxes on linuxlt 2026-12-14 (#456 c9a
 - Correction to the 00:05 reading above, from OST's full trace of both banner legs (read 00:20 UTC): Escape dismisses the banner, as it should (NotificationBanners.qml: Keys.onEscapePressed dismisses the toast), so OST destroys its layer surface (zwlr_layer_surface_v1#61.destroy) and sway moves the pointer to the main window below. The manual check shows another banner 2 s after one is gone; q's click came about 1 s before that banner's new layer surface (#72), with no banner on screen, so q measured nothing about a banner. r's click came after the new banner had mapped under the resting pointer: sway sent the press to the main window and moved the pointer onto the banner only after the release (leave main, enter banner); OST then asks for on-demand. With 1 px of motion first: enter on the banner, on-demand, the click reaches it, r on the banner. No interactivity switch re-creates the surface (every 2 and 0 goes to the same surface), and the banner never loses the pointer at Escape, it is gone. So OST's part is none; what is left is sway's: a banner that appears under a pointer that isn't moving gets the pointer only at its next event, so a click without moving first goes to the window below; a 1 px move first is enough.
 
 - The limit #945 goes in with (spec in docs/desktop.md, changelog, Help; #945 head fca26c49c): a banner that appears under a pointer that isn't moving gets the pointer only with the pointer's next event, so a click without moving first goes to the window below; a small move first (1 px is enough) and the click reaches the banner and gives it the keyboard. Measured on sway 1.11 (wlroots 0.19.2, Ubuntu 26.04's packages on linuxlt, nested) on 2026-12-25 UTC; not measured on Hyprland and KWin.
+
+- s1152 (2026-12-25 11:53-11:58 UTC, build m1225 = main ef4901c70 with #945, linuxlt sandboxes, no account), read from each leg's Wayland trace:
+  - #1 on Hyprland: Ctrl+Alt+T (exclusive) moves the keyboard to the banner, also with the pointer resting on the reply field (xy: 2 on the banner); Escape dismisses it and the keyboard goes back to main (zz: 2 on main). Sway ran on #945's build 4a85182d7, so #1 waits for sway on this build or a newer one.
+  - #2 on Hyprland: not met. The clicks reach the banner (after a warp, and after 1 px of motion), but no keyboard enter follows and hello goes to main. OST sets on-demand at the pointer's enter; Hyprland seems to settle keyboard focus at pointer motion, and no motion came after that. The menu legs, with a stepped path and a 1 s rest, do take the keyboard. A banner leg with the same stepped path decides: if it's the compositor's rule, it's a documented limit, with no workaround that sets on-demand before the pointer is there.
+  - #3 on nested KWin: Ctrl+Alt+T and Escape as before (xy on the banner, zz on main). The click wasn't judged: KWin sent no configure for the banner's 176 px height, so the leg placed the banner from the 12 px one and aimed below the screen (a fault of the leg, not of OST).
 <!-- SECTION:NOTES:END -->

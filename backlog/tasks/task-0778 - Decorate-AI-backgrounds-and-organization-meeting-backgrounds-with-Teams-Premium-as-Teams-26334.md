@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T19:04:00Z'
-updated_date: '2026-12-25T02:07:00Z'
+updated_date: '2026-12-25T11:37:00Z'
 labels:
   - calls
   - video-effects
@@ -26,6 +26,7 @@ Follow-up to TASK-0641, whose live checks ran on a tenant without Teams Premium:
 - [ ] #1 Decorate is offered in OST where Teams 26334 offers it to a Premium-licensed user, in Teams' place, with Teams' flow, strings and geometry, checked side by side
 - [ ] #2 Decorate's generated backgrounds apply to the outgoing video as in Teams (or the generation service OST can't reach is documented with Teams' own request)
 - [ ] #3 With a tenant branding policy (through the coordinator), organization backgrounds show in Teams' order with Teams' banners, checked side by side
+- [ ] #4 Before joining and in a meeting, the camera preview shows as soon as Decorate opens, as in Teams 26334 (OST shows it from Generate on); the view says the camera is on while it shows, and the preview ends with every way out of Decorate
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -151,4 +152,15 @@ Follow-up to TASK-0641, whose live checks ran on a tenant without Teams Premium:
   - Next: a live Generate with the fixed request (a 20-minute slot, before the Premium trial ends 2027-01-12). If it still answers 424, try the picture Teams got a 200 with.
 
 s0205 (2026-12-25 02:05 UTC, linuxlt, harness build of task-0778-save d81ee823b, sha256 2613d842…, ost-test1, drawn room as the only camera, one Generate): with one theme id per call from the mood's themes in themes.json (Fancy: Boutique 2408a2c3-f6cb-4f5f-b16f-4824cfeaf21c and Opulence 896c257c-8d51-4fa6-962e-70b17bd2df2a) both calls answered HTTP 200 image/png (457,268 and 440,756 bytes), where s2050 with the mood's own id got 424 twice. The still went out at 1280x720, 61,255 bytes (read from the JPEG). The pane showed both results; Apply and save added one upload, chosen as the background, and the pre-join preview showed it in use (shot-live-in-use-1/2); removing it left the uploads as before (0) and the background None. The harness's closing 'done' line didn't print because the run's screenshot timer quit OST first (exit 0); the steps before it all logged. Not ticked: #2 asks for the background on the outgoing video as in Teams, which needs a side-by-side check in a call. Evidence (local): ~/.cache/ost-agents/meetx/s0205/run.log, smrl.txt, shot-live-*.png.
+
+Built so far (#970, head 97ea661e6 on main 57192d559): Decorate (Style my room) in Video effects under Teams' gate. The request is as Teams sends it (one theme of the mood per call from Teams' themes list, the still at 1280x720, only the headers whose values can be derived). Results, Apply and save on this device, Remove, and in a meeting Apply and turn on video. One failed call keeps the other's picture; only when both fail does the view show the service error (tests with red drills K and L). PRIVACY.md, spec and changelog are included. Checks: unfiltered harness-tests 5472 ran, 0 failed, 0 filtered out (6e0238719's tree); clippy green at 7a2aa9a4b; quick-check; node 763/0; qml-tests on GitHub's Qt in the PR's CI. Live: s0205 got 200/200 with the themes' ids (s2050: 424/424 with the mood's id; three things changed, the theme id the likeliest cause, not isolated). Still open for #2: the side-by-side in a call, booked as s1100 (2026-12-25 11:00 UTC): which way round the background is at the result tile, own preview, own picture in the meeting and the receiver, in OST and in Teams, after a control without a background. #1 and #3 are untouched by #970.
+
+#970's head moved to 100df77b4 (Codex): a save whose view closed (or whose meeting changed) chooses nothing and turns no video on, only lists the background (QML tests with a red drill); the daily limit is reserved before the calls under one lock and failed calls are given back (Rust test of two generations at 98 of 100 with a red drill). s1100 runs the MacBook harness build of 100df77b4 (sha256 fbc14c6e…).
+
+s1100 (2026-12-25 11:00-11:36 UTC, #2 live, which way round): OST = harness build of #970 at 100df77b4 (sha256 fbc14c6e…) on linuxlt as test1; main (83c5ac166, #970 merged at 5c94bf744) differs from it only in the save limit's lock, the licence refresh, one clang-format line in vfxpicture.cpp and the Decorate QML gating/preview end, nothing that turns or draws the picture. Teams desktop on testpc2 as test2. Both cameras the drawn room (OST pwcam meetx-s1100cam, Teams OBS Virtual Camera), each read by name before its one Generate (Fancy). Mirror on in both apps. Readings in ~/.cache/ost-agents/meetx/mir/observed.txt, shots in mir/shots/:
+- O1 OST result tiles unmirrored (o1-styleMyRoomResults.png); O3 OST own picture with the background mirrored (o3-call.png); O4 Teams receives OST's background unmirrored (o4-teams.png). All as expected.
+- T1 Teams result tiles unmirrored; T3 Teams own picture with the background mirrored (t1-teams.png, t3-teams.png).
+- Difference: Teams' Decorate preview of the selected result (top of its pane) is MIRRORED (t1-teams.png); OST's Decorate video box shows the selected result UNMIRRORED (o1-styleMyRoomVideo.png). To fix: OST's Decorate preview follows Mirror my video like Teams'.
+- Not taken (need their own short slot): C2/C4 (no background, each direction) and T4 (Teams -> OST): no video reached the other side in time; testpc2 lost the laptop's Wi-Fi path at 11:22 (an access point key renewal).
+- Teams' start background pointed at an earlier Style my room file its list no longer offers; left at None after removing this slot's.
 <!-- SECTION:NOTES:END -->

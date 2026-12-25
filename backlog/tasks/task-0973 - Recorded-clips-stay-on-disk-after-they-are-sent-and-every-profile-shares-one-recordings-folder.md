@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T06:41:00Z'
-updated_date: '2026-12-24T06:10:00Z'
+updated_date: '2026-12-25T11:22:00Z'
 labels:
   - compose
   - clips
@@ -34,4 +34,6 @@ Found while tabulating TASK-0953 (a compose box clip: state x event) for 0.6.2. 
 
 <!-- SECTION:NOTES:BEGIN -->
 Closing sweep 2026-12-24: #1 on main (beb312363, 9913019aa): src/private_fs.rs::each_profile_has_its_own_folder, ::its_folders_are_made_owner_only_and_old_open_ones_closed. Not proven: #2, no test that a sent clip's files go into its outbox entry's local_files (backend_chat.rs:4847, :9166); #3, the start sweep (117887baa) takes the profile's own unnamed recordings from 1 h old (account_files.rs OWN_MIN_AGE), not a day, and the old shared folder's only from 7 days; #4, no recorded red drill; #5, no record of a kept recording's chat and account and nothing restores it, so the start sweep deletes it (reported to the coordinator 2026-12-24).
+
+- #5 (2026-12-25): such a clip's recording is kept at quit but named in no state file (clean_up_at_start reads only outbox and drafts), so a start more than an hour later deletes it, never offered again. the held file planned for New chat's kept messages covers it: the box whose Send was pressed and a first message with send become held items (main only).
 <!-- SECTION:NOTES:END -->

@@ -3,9 +3,11 @@ id: TASK-1128
 title: >-
   Activity: a meeting update and a missed-meeting nudge worded as Teams; an
   unknown type never shows raw text
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-25T00:27:00Z'
+updated_date: '2026-12-25T10:55:00Z'
 labels:
   - parity
   - desktop
@@ -23,7 +25,26 @@ Found in slot A+B (2026-12-25 00:18 UTC, testpc2, OST main be65f3dcb's release h
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 A meeting update (msGraph privateMeetingUpdated) reads as Teams: '<person> updated <meeting>' with the meeting's date and time range, never the raw DateTimeRange text
-- [ ] #2 A missed-meeting nudge (call/missedMeetingNudge) reads as Teams: '<person> asked you to join a meeting', with the meeting's name as its place line
+- [ ] #2 A missed-meeting nudge (call/missedMeetingNudge) reads as Teams: '<person> asked you to join a meeting', with 'Meeting with <person>' as its place line
 - [ ] #3 An activity type OST doesn't know never shows XML or its internal type name: a neutral sentence with the person and the chat instead
 - [ ] #4 Unit tests with the two captured items (names replaced) as fixtures, and one for an unknown type
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Nudge: its place is Teams' "Meeting with <who asked>" (activity:k2g2uhdzq), not the chat's topic.
+2. Meeting update: the Activity row already words the range (Theme.activityPlace); the banner and the desktop notification show the place as it came: word it there too.
+3. Fixtures from slot C3's capture (out/a1128.json, names replaced in OST), a QML test of the banner's place, red drills.
+4. The Activity check harness logs the place as the row shows it, and the preview.
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Built so far (#971): points 3-5 (the missed-meeting nudge in Teams' words, an unknown type neutral, Teams' date markup taken out for those only). Points 1 and 2 need the raw feed item from a live slot; they come as their own PR.
+
+- #2 corrected (2026-12-25): it said the meeting's name is the place line. Teams 26334's call processor gives the nudge the location MissedNudgeName, "Meeting with {{displayName}}", filled with the sender's sourceUserImDisplayName; slot A+B's Teams rows read "OST Test 3 asked you to join a meeting … Meeting with OST Test 3". The criterion now names that line.
+- #1: the raw DateTimeRange seen in slot A+B was the check harness's log line, which printed the item's place as it came. The Activity row words it (Theme.activityPlace since TASK-0245). The headline is the Calendar app's "{actor} updated", and the meeting's name is the row's preview (Teams: "OST Test 1 updated" / "Design review" / "Dec 1, 11:00 AM - 12:00 PM"). The banner and the desktop notification did show the markup: fixed in this PR.
+- Slot C3's capture holds OST's items, not the service's raw ones, and no preview: the fixture's preview is the meeting name Teams showed for such an item.
+<!-- SECTION:NOTES:END -->
