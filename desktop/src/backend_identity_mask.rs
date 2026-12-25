@@ -1630,39 +1630,102 @@ fn save_kept(path: &std::path::Path, owner: &str, kept: &HashMap<String, Mask>) 
 /// One owner's kept masks for the file at a path, to be written.
 type KeptWrite = (std::path::PathBuf, String, HashMap<String, Mask>);
 
-/// [`save_kept`], off every lock (TASK-0901): the write is synced, too
-/// slow for the call slot, where a call's post becomes known. One thread
-/// writes them in the order they were asked for; of several waiting for
-/// the same file and owner only the last is written. (No thread: written
-/// here.)
-fn save_kept_later(path: std::path::PathBuf, owner: String, kept: HashMap<String, Mask>) {
-    static WRITER: std::sync::OnceLock<Option<std::sync::mpsc::Sender<KeptWrite>>> =
+/// What the kept masks' writer is asked: a write, or word back once every
+/// write asked before it is done ([`flush_kept`]).
+enum KeptJob {
+    Write(KeptWrite),
+    Flush(std::sync::mpsc::Sender<()>),
+}
+
+/// The kept masks' writer (None: its thread couldn't start; written where
+/// asked).
+fn kept_writer() -> &'static Option<std::sync::mpsc::Sender<KeptJob>> {
+    static WRITER: std::sync::OnceLock<Option<std::sync::mpsc::Sender<KeptJob>>> =
         std::sync::OnceLock::new();
-    let writer = WRITER.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<KeptWrite>();
+    WRITER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<KeptJob>();
         std::thread::Builder::new()
             .name("meeting-masks".into())
             .spawn(move || {
                 while let Ok(first) = rx.recv() {
-                    for (path, owner, kept) in
-                        latest_writes(std::iter::once(first).chain(rx.try_iter()))
-                    {
-                        save_kept(&path, &owner, &kept);
+                    let mut waiting = Vec::new();
+                    for job in std::iter::once(first).chain(rx.try_iter()) {
+                        match job {
+                            KeptJob::Write(w) => waiting.push(w),
+                            KeptJob::Flush(done) => {
+                                write_kept(std::mem::take(&mut waiting));
+                                let _ = done.send(());
+                            }
+                        }
                     }
+                    write_kept(waiting);
                 }
             })
             .ok()
             .map(|_| tx)
-    });
+    })
+}
+
+/// The writer's work: of the `writes` waiting, the last per file and owner.
+fn write_kept(writes: Vec<KeptWrite>) {
+    if writes.is_empty() {
+        return;
+    }
+    #[cfg(test)]
+    let _held = WRITER_HELD.lock().unwrap_or_else(|e| e.into_inner());
+    for (path, owner, kept) in latest_writes(writes.into_iter()) {
+        save_kept(&path, &owner, &kept);
+    }
+}
+
+/// Held by a test to keep the writer from writing (a slow disk).
+#[cfg(test)]
+static WRITER_HELD: Mutex<()> = Mutex::new(());
+
+/// [`save_kept`], off every lock (TASK-0901): the write is synced, too
+/// slow for the call slot, where a call's post becomes known. One thread
+/// writes them in the order they were asked for; of several waiting for
+/// the same file and owner only the last is written. (No thread: written
+/// here.) What reads the file, or ends the process, waits for them first
+/// ([`flush_kept`]).
+fn save_kept_later(path: std::path::PathBuf, owner: String, kept: HashMap<String, Mask>) {
     let job = (path, owner, kept);
-    let job = match writer {
-        Some(tx) => match tx.send(job) {
+    let job = match kept_writer() {
+        Some(tx) => match tx.send(KeptJob::Write(job)) {
             Ok(()) => return,
-            Err(std::sync::mpsc::SendError(job)) => job,
+            Err(std::sync::mpsc::SendError(KeptJob::Write(job))) => job,
+            Err(_) => return,
         },
         None => job,
     };
     save_kept(&job.0, &job.1, &job.2);
+}
+
+/// Wait until every kept mask asked to be written so far is written, at
+/// most `limit` (None: as long as it takes). True when they are. (Before
+/// the file is read: a load must not overtake a write, or the next save
+/// would write the older set over it for good. And at quit, and before a
+/// restart: what is still queued would be lost; Codex, TASK-0901.)
+pub(crate) fn flush_kept(limit: Option<std::time::Duration>) -> bool {
+    let Some(tx) = kept_writer() else {
+        return true;
+    };
+    let (done, wait) = std::sync::mpsc::channel();
+    if tx.send(KeptJob::Flush(done)).is_err() {
+        return true;
+    }
+    match limit {
+        Some(limit) => wait.recv_timeout(limit).is_ok(),
+        None => wait.recv().is_ok(),
+    }
+}
+
+/// `owner`'s kept masks in the file at `path`, once every write asked
+/// before is in it ([`flush_kept`]: the writer never takes the state's
+/// lock, held here; once per account).
+fn load_kept_now(path: &std::path::Path, owner: &str) -> HashMap<String, Mask> {
+    flush_kept(None);
+    load_kept(path, owner)
 }
 
 /// Of the `writes` asked for, in order, the last one for each file and
@@ -1686,7 +1749,7 @@ fn state() -> std::sync::MutexGuard<'static, State> {
         let me = canon(&crate::backend::core_user_mri());
         if !me.is_empty() {
             if let Some(path) = kept_path() {
-                for (thread, mask) in load_kept(&path, &me) {
+                for (thread, mask) in load_kept_now(&path, &me) {
                     s.kept.entry(thread).or_insert(mask);
                 }
             }

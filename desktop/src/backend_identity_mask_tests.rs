@@ -637,6 +637,61 @@ fn kept_masks_are_each_accounts_and_outlast_a_restart() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A load can't overtake a write (Codex, TASK-0901): a mask asked to be
+/// written while the writer is held back (a slow disk), then the same
+/// account's masks read again (signed out and back in: state() reads them
+/// through load_kept_now). The read waits for the write and finds the
+/// mask; it doesn't read the older file, which the next save would write
+/// over the mask for good.
+#[test]
+fn a_load_waits_for_the_writes_asked_before_it() {
+    let dir = std::env::temp_dir().join(format!("ost-mask-flush-load-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    let kept = HashMap::from([(THREAD.to_ascii_lowercase(), mask(true, "attendee"))]);
+    let held = WRITER_HELD.lock().unwrap_or_else(|e| e.into_inner());
+    save_kept_later(path.clone(), "a".into(), kept.clone());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let at = path.clone();
+    let load = std::thread::spawn(move || tx.send(load_kept_now(&at, "a")).unwrap());
+    assert!(
+        rx.recv_timeout(std::time::Duration::from_millis(300))
+            .is_err(),
+        "the load waits for the write"
+    );
+    drop(held);
+    let read = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    assert_eq!(read, kept);
+    load.join().unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// At quit (and before a restart) what is still queued is written: the
+/// flush returns once it is on disk; held up past its limit, it returns
+/// false rather than keep the process from ending (Codex, TASK-0901).
+/// (The second write is asked while the writer is held on the first, so
+/// it waits beside the flush: written before the flush answers.)
+#[test]
+fn the_quit_flush_writes_what_is_queued() {
+    let dir = std::env::temp_dir().join(format!("ost-mask-flush-quit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    let first = HashMap::from([("19:first@thread.v2".to_string(), mask(true, "attendee"))]);
+    let last = HashMap::from([(THREAD.to_ascii_lowercase(), mask(true, "attendee"))]);
+    let held = WRITER_HELD.lock().unwrap_or_else(|e| e.into_inner());
+    save_kept_later(path.clone(), "a".into(), first);
+    assert!(
+        !flush_kept(Some(std::time::Duration::from_millis(100))),
+        "held up: not in time, and the wait ends"
+    );
+    save_kept_later(path.clone(), "a".into(), last.clone());
+    drop(held);
+    assert!(flush_kept(Some(std::time::Duration::from_secs(10))));
+    // (Read at once: the flush answered after the write, not before.)
+    assert_eq!(load_kept(&path, "a"), last);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn of_the_writes_waiting_the_last_per_file_and_owner_goes_in_first_order() {
     let at = |p: &str| std::path::PathBuf::from(p);
