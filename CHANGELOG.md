@@ -7,6 +7,15 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
 
 ## [Unreleased]
 
+- **Editing a message no longer drops a picture without a word.** In 0.6.6
+  and 0.6.5, and probably in earlier versions, saving an edit of your own
+  message without touching its picture could save it without the picture,
+  when the picture came from somewhere other than Teams (for example a
+  message posted through Microsoft Graph) or had no picture id. The edit
+  box now shows such a picture as a placeholder, and the edit can't be
+  saved while the placeholder is there; delete it to save the edit without
+  the picture. This also covers editing a scheduled message.
+
 ## [0.6.6] - 2026-12-25
 
 A security and bug-fix release. The other side of a call can no longer
