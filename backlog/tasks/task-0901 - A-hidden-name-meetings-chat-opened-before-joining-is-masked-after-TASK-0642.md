@@ -5,8 +5,12 @@ status: To Do
 assignee:
   - '@claude'
 created_date: '2026-12-19T05:54:00Z'
-updated_date: '2026-12-19T05:57:00Z'
-labels: []
+updated_date: '2026-12-25T19:40:00Z'
+labels:
+  - meetings
+  - chat
+  - privacy
+  - security
 dependencies: []
 priority: high
 ---

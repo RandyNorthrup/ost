@@ -3,10 +3,11 @@ id: TASK-0949
 title: >-
   Calls: Teams P2P video subscription on the 1:1 data channel, both ways, so
   each side sends the size the other tile shows
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calls'
 created_date: '2026-12-22T00:32:00Z'
-updated_date: '2026-12-22T05:18:00Z'
+updated_date: '2026-12-25T19:40:00Z'
 labels:
   - calls
   - video
@@ -34,3 +35,9 @@ Live evidence (cb652, 2026-12-22): both sides exchanged the capability and the a
 - [ ] #3 Input checked: a capped message length, missing, zero or absurd values rejected, stale or repeated sequence numbers ignored, unknown types ignored; tests for each, red drill
 - [ ] #4 Live, OST with Teams desktop and with Teams web on one link, window and test pattern: size, fps and bitrate each way against Teams desktop to Teams desktop, and no re-offer fallback in OST's log
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-25: code on branch task-0949-p2p-video-sub (c3c9a2f8f, c78519dbf, 8b7ea30e4), not on main; it still needs its live check against Teams. Its PR comes after the answered-call mute stack and the VA-API gap fix (branch task-vaapi-gap).
+<!-- SECTION:NOTES:END -->

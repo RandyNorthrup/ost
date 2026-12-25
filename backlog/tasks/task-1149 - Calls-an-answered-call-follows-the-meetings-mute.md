@@ -1,11 +1,11 @@
 ---
 id: TASK-1149
 title: 'Calls: an answered call follows the meeting''s mute'
-status: To Do
+status: In Progress
 assignee:
   - '@calls'
 created_date: '2026-12-25T12:34:00Z'
-updated_date: '2026-12-25T14:00:00Z'
+updated_date: '2026-12-25T19:40:00Z'
 labels:
   - calls
   - parity
@@ -31,4 +31,6 @@ When the meeting mutes you (an organizer's Mute, or Mute all) in a call you answ
 
 <!-- SECTION:NOTES:BEGIN -->
 A deliberate difference from Teams: when the meeting lifts its mute without our asking, Teams reopens the microphone by itself (its mute state 1); OST keeps it shut and tells the others it is muted, so they see what the microphone does.
+
+- 2026-12-25: not a duplicate of TASK-1143 (our own mute told to the others): this is the meeting muting us in an answered call. Code: 399fef8f5 and 035e49341 on branch calls-1149-on-mb067, after TASK-1143's; the answered call's unmute ask is keyed by its callback tag and call id, as a placed call's. PR after #996 and TASK-1125's.
 <!-- SECTION:NOTES:END -->
