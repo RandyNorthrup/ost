@@ -752,6 +752,7 @@ impl qobject::SettingsBackend {
                             api::ecs::refresh_license()
                                 .await
                                 .context("licence not refreshed")?;
+                            crate::video_effects::licence_refreshed();
                         }
                         _ => anyhow::bail!("Not a setting: {name}"),
                     }
