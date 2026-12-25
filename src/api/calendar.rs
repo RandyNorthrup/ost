@@ -7172,9 +7172,22 @@ fn relative_place(day: &str) -> Option<(&'static str, &'static str, i8)> {
 /// as the form has it: the kept paths read its day and count from it and
 /// send the series' own (mt_kept_pattern). Any other pattern as the form
 /// sends it (a monthly one is `{dayOfMonth, interval}` in Teams' bundle too).
+/// A relative yearly one goes without a count, as Teams' has none.
 fn mt_new_pattern(p: Option<&serde_json::Value>, kept: bool) -> Result<serde_json::Value> {
-    let p = p.cloned().unwrap_or_default();
-    if kept || p.get("patternType").and_then(|t| t.as_u64()) != Some(5) {
+    let mut p = p.cloned().unwrap_or_default();
+    let kind = p.get("patternType").and_then(|t| t.as_u64());
+    if kept || !matches!(kind, Some(5 | 6)) {
+        return Ok(p);
+    }
+    // (A relative yearly one, `{month, dayOfTheWeek, dayOfTheWeekIndex}` in
+    // Teams' bundle: as the form sends it, without a count of its own.)
+    if kind == Some(6) {
+        let Some(y) = p.get_mut("relativeYearly").and_then(|y| y.as_object_mut()) else {
+            return Ok(p);
+        };
+        if y.remove("interval").and_then(|n| n.as_u64()).unwrap_or(1) > 1 {
+            bail!(YEARLY_COUNT_REFUSED);
+        }
         return Ok(p);
     }
     let y = &p["yearly"];
@@ -9515,6 +9528,16 @@ mod tests {
             let e = super::mt_event(&with(p.clone(), false, false, false), &me, None).unwrap();
             assert_eq!(e["eventRecurrencePattern"], p);
         }
+        // A relative yearly one with a count of 1 from the form: no count
+        // sent; every 2 years refused.
+        let rel = |n: u64| serde_json::json!({"patternType": 6, "relativeYearly": {"month": 12, "dayOfTheWeek": 4, "dayOfTheWeekIndex": 3, "interval": n}});
+        let e = super::mt_event(&with(rel(1), false, false, false), &me, None).unwrap();
+        assert_eq!(
+            e["eventRecurrencePattern"],
+            serde_json::json!({"patternType": 6, "relativeYearly": {"month": 12, "dayOfTheWeek": 4, "dayOfTheWeekIndex": 3}})
+        );
+        let err = super::mt_event(&with(rel(2), false, false, false), &me, None).unwrap_err();
+        assert_eq!(err.to_string(), super::YEARLY_COUNT_REFUSED);
         // Every 2 years: refused, nothing made.
         let every2 = serde_json::json!({"patternType": 5, "yearly": {"interval": 2, "month": 12, "dayOfMonth": 24}});
         let err =
