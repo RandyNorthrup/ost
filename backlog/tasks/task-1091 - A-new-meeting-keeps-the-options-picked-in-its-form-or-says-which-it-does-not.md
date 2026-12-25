@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@callbar'
 created_date: '2026-12-24T10:41:00Z'
-updated_date: '2026-12-24T17:36:00Z'
+updated_date: '2026-12-25T03:23:00Z'
 labels:
   - calendar
 dependencies: []
@@ -15,7 +15,7 @@ priority: high
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-The scheduling form's Options pane (Who can bypass the lobby, Record and transcribe automatically) was submitted but never sent: a new meeting got the defaults, silently. 0.6.6.
+The scheduling form's Options pane (Who can bypass the lobby, Record and transcribe automatically) was submitted but never sent: a new meeting got the defaults, silently.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
