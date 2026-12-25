@@ -2,9 +2,10 @@
 id: TASK-0756
 title: 'Week grid: the working day''s start and end lines in #949494, as Teams 26334'
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-12T08:17:00Z'
-updated_date: '2026-12-25T19:41:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - week-view

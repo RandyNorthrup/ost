@@ -4,9 +4,10 @@ title: >-
   All-day row as Teams 26334: none without all-day events, 21 px per row with
   one
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-12T07:11:00Z'
-updated_date: '2026-12-25T19:41:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - week-view

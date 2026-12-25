@@ -5,13 +5,13 @@ status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T19:24:00Z'
-updated_date: '2026-12-25T19:39:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - accessibility
   - tests
 dependencies: []
-priority: low
+priority: medium
 ---
 
 ## Description

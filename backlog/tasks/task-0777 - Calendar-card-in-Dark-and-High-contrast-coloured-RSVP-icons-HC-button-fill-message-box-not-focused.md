@@ -4,9 +4,10 @@ title: >-
   Calendar card in Dark and High contrast: coloured RSVP icons, HC button fill,
   message box not focused
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-13T18:03:00Z'
-updated_date: '2026-12-25T19:41:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - card

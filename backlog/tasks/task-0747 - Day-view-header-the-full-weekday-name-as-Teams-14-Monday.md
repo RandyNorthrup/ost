@@ -2,9 +2,10 @@
 id: TASK-0747
 title: 'Day view header: the full weekday name as Teams (14 / Monday)'
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-12T07:12:00Z'
-updated_date: '2026-12-25T19:41:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - day-view
