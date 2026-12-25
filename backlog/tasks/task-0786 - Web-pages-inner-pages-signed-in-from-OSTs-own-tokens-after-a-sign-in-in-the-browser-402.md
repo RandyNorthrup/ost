@@ -7,10 +7,11 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-13T21:37:00Z'
-updated_date: '2026-12-25T19:59:00Z'
+updated_date: '2026-12-25T20:08:00Z'
 labels:
   - sign-in
 dependencies: []
+priority: medium
 ---
 
 ## Description
@@ -42,4 +43,6 @@ After the browser (device-code) sign-in that a passkey kept in a password manage
   - Pictures dev-inner-0..7.png (scratch shots/winpc-0114). The table is in the PR.
 
 Collection 2026-12-25: this file was only on branch issue-402-inner-pages (its newest version is at d7de1d20e; the pushed origin/issue-402-inner-pages has the one before it) and comes to main as it was there. The code is on that branch, not merged, and no PR was opened. Owner: shell.
+
+Built so far: branch origin/issue-402-inner-pages (2026-12-13, 12 commits). Its broker sign-in commits (455cff795, 5febb9eec and those under them) are superseded by TASK-0773's web_sso.rs, websso_plugin.cpp and src/auth/broker.rs on main; they are dropped at the rebase. What goes on: SharePoint signed in from OST's own token after a browser sign-in (desktop/src/sp_session.rs with sp_session_tests.rs, and the SharePoint cookie set in webengine.cpp, 06696766b), Qt6Network linked for QNetworkCookie (147804d3a), the harness's --inner-pages-test opening pages on the shared web profile and logging sign-ins (29a61567e), and the OneDrive Copilot pane's OneDrive host signed in natively with no page script (1480bbb92). Missing: a rebase onto today's main, the live measurement 0c2c6f31b began, and every criterion's check. (From the shell agent, 2026-12-25.)
 <!-- SECTION:NOTES:END -->
