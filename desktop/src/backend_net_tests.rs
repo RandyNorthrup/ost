@@ -1360,15 +1360,18 @@ async fn an_old_seen_doesnt_outlive_read_receipts_switched_off() {
     );
 }
 
-/// TASK-0916: a pushed AddMember (or DeleteMember) doesn't hold its push's
-/// messages back for the chat's roster: while the roster read hangs (until
-/// the test lets it answer) the batch is ready, with no roster read of its
-/// own; once the roster answers (a fourth member, with no read horizon
-/// yet) the Seen rule follows it. (The 30 s bound only ends a deadlock, as
-/// the roster read first would make; it measures nothing.)
+/// TASK-0916: a pushed AddMember (or DeleteMember), as the push brings
+/// it (ChatPush::parse, chat_events: Codex on #980, the earlier test fed
+/// prepare_push a list the push path never makes), makes the open chat's
+/// Seen follow its new roster: the classifier says so, the page is read
+/// again for the event without waiting for the roster (a read of its own,
+/// which hangs here until the test lets it answer), and once the roster
+/// answers (a fourth member, with no read horizon yet) the Seen rule
+/// follows it. (The 30 s bound only ends a deadlock; it measures nothing.)
 #[tokio::test]
-async fn a_pushed_roster_change_doesnt_hold_its_messages_back() {
+async fn a_pushed_roster_change_moves_seen_without_holding_the_chat_back() {
     use teams_cli::api::messages::SeenRule;
+    use teams_cli::event_hub::ChatPush;
     let server = MockServer::start();
     server.mint_tokens();
     let _client = server.sign_in();
@@ -1390,6 +1393,39 @@ async fn a_pushed_roster_change_doesnt_hold_its_messages_back() {
         visible_from: 20,
     };
     assert_eq!(api::messages::kept_seen_rule(chat), Some(Some(rule)));
+    // The push: someone added, then a message.
+    let link = format!("https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/{chat}");
+    let at = "2026-12-24T04:34:17.720Z";
+    let event = |kind: &str, resource: serde_json::Value| json!({ "resourceType": kind, "resource": resource });
+    let push = json!({ "eventMessages": [
+        event("NewMessage", json!({ "id": "1797309257720", "messagetype": "ThreadActivity/AddMember",
+            "content": "<addmember><initiator>8:orgid:someone</initiator><target>8:orgid:c</target></addmember>",
+            "conversationLink": link, "originalarrivaltime": at, "composetime": at })),
+        event("NewMessage", json!({ "id": "1797309257721", "messagetype": "RichText/Html",
+            "content": "<p>hello</p>", "imdisplayname": "Pat", "conversationLink": link,
+            "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:pat",
+            "originalarrivaltime": at, "composetime": at })),
+    ]});
+    let events = ChatPush::parse(&push.to_string()).chat_events();
+    let e = events
+        .iter()
+        .find(|e| e.conversation_id == chat)
+        .expect("the chat's events");
+    assert!(
+        e.roster_changed,
+        "the classifier didn't see the roster change: {e:?}"
+    );
+    // The page is read again (the AddMember is an event it shows), and the
+    // Seen rule follows the roster, apart.
+    assert_eq!(
+        chat::open_push(e),
+        chat::OpenPush {
+            full: false,
+            applied: false,
+            page_again: true,
+            roster: true,
+        }
+    );
     // The roster read hangs until `release` says; `entered` says it's asked.
     let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
     let (release, released) = std::sync::mpsc::channel::<()>();
@@ -1402,39 +1438,30 @@ async fn a_pushed_roster_change_doesnt_hold_its_messages_back() {
         let _ = released.lock().unwrap().recv();
         Reply::json(200, json!({ "members": four.clone(), "properties": {} }))
     });
-    let at = "2026-12-24T04:34:17.720Z";
-    let added = json!({ "id": "1797309257720", "messagetype": "ThreadActivity/AddMember",
-        "content": "<addmember><initiator>8:orgid:someone</initiator></addmember>",
-        "from": format!("x/contacts/{chat}"), "originalarrivaltime": at, "composetime": at });
-    let hello = json!({ "id": "1797309257721", "messagetype": "RichText/Html",
-        "content": "<p>hello</p>", "imdisplayname": "Pat",
-        "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:pat",
-        "originalarrivaltime": at, "composetime": at });
     let bound = std::time::Duration::from_secs(30);
-    let batch = async {
-        // (The roster read is on its way and hangs.)
+    let waiting = async {
         while entered.try_recv().is_err() {
             tokio::task::yield_now().await;
         }
-        let batch = tokio::time::timeout(bound, chat::prepare_push(chat, vec![added, hello], &[]))
-            .await
-            .expect("the push's messages wait for nothing");
-        // Ready while the roster still hangs; it asked for no roster itself.
-        assert_eq!(server.requests_to(&format!("{thread}?")).len(), 1);
+        // While the roster hangs, Seen is as it was.
         assert_eq!(api::messages::kept_seen_rule(chat), Some(Some(rule)));
         release.send(()).unwrap();
-        batch
     };
-    let (batch, ruled) = tokio::join!(
-        batch,
+    let ((), ruled) = tokio::join!(
+        waiting,
         tokio::time::timeout(bound, chat::roster_after_push(chat))
     );
-    let views = batch.views.expect("the push's messages, ready");
-    assert!(views.iter().any(|v| v.id == "1797309257721"), "{views:?}");
-    assert!(batch.roster_changed && batch.new_messages);
     // The roster answered: a fourth member with no horizon, no Seen.
     assert!(ruled.unwrap());
     assert_eq!(api::messages::kept_seen_rule(chat), Some(None));
+    // A push with no one added or removed reads no roster for it.
+    let plain = json!({ "eventMessages": [event("NewMessage", json!({ "id": "1797309257722",
+        "messagetype": "RichText/Html", "content": "<p>again</p>", "imdisplayname": "Pat",
+        "conversationLink": link,
+        "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:pat",
+        "originalarrivaltime": at, "composetime": at }))] });
+    let events = ChatPush::parse(&plain.to_string()).chat_events();
+    assert!(!chat::open_push(&events[0]).roster);
 }
 
 /// A chat's open reads its thread once (TASK-0881, TASK-0849 AC #3): the

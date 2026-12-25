@@ -62,9 +62,11 @@ struct Kept {
 struct Slot {
     writes: AtomicU64,
     kept: tokio::sync::Mutex<Option<Kept>>,
-    /// The properties saved here this session, by name: what they are until
-    /// the next read.
-    saved: Mutex<HashMap<String, String>>,
+    /// Each property as last read or saved here this session, by name
+    /// (string values; one missing is unset or not known yet). Apart from
+    /// the kept answer: a write of any property doesn't forget the others
+    /// (TASK-0916, Codex on #980).
+    known: Mutex<HashMap<String, String>>,
 }
 
 static SLOTS: Mutex<Option<HashMap<String, Arc<Slot>>>> = Mutex::new(None);
@@ -118,38 +120,40 @@ pub(crate) fn keep_in_this_test() {
     KEEP_IN_TEST.with(|k| k.set(true));
 }
 
-/// The properties as last read, however long ago, with no request (None
-/// before the first read, after a write here, or while a read is on its way).
-pub fn last_known(client: &TeamsClient) -> Option<Arc<serde_json::Value>> {
-    let slot = slot(client);
-    let kept = slot.kept.try_lock().ok()?;
-    match kept.as_ref()? {
-        Kept {
-            writes,
-            answer: Answer::Props(v),
-            ..
-        } if *writes == slot.writes.load(Ordering::SeqCst) && keeping() => Some(v.clone()),
-        _ => None,
-    }
-}
-
-/// A property saved here (`value` as sent).
+/// A property saved here (`value` as sent): what it is until the next read.
 pub fn note_saved(client: &TeamsClient, name: &str, value: &str) {
     slot(client)
-        .saved
+        .known
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .insert(name.to_string(), value.to_string());
 }
 
-/// A property as last saved here this session, if it was.
-pub fn saved_here(client: &TeamsClient, name: &str) -> Option<String> {
+/// A property as last read or saved here, however long ago, with no request
+/// (None when it's unset, or before the first read or save). A write of
+/// another property since leaves it as it was.
+pub fn known(client: &TeamsClient, name: &str) -> Option<String> {
     slot(client)
-        .saved
+        .known
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(name)
         .cloned()
+}
+
+/// A read's properties as the ones known (`known`), unless a write began
+/// since it was asked (`writes`): its answer may be from before it.
+fn note_read(slot: &Slot, writes: u64, props: &serde_json::Value) {
+    if slot.writes.load(Ordering::SeqCst) != writes {
+        return;
+    }
+    let Some(props) = props.as_object() else {
+        return;
+    };
+    *slot.known.lock().unwrap_or_else(|e| e.into_inner()) = props
+        .iter()
+        .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())))
+        .collect();
 }
 
 /// Whether `url` names the user's properties (any of them).
@@ -197,6 +201,9 @@ pub async fn user_properties(client: &TeamsClient) -> Result<Arc<serde_json::Val
         Ok(Arc::new(v))
     }
     .await;
+    if let Ok(v) = &read {
+        note_read(&slot, writes, v);
+    }
     let answer = match &read {
         Ok(v) => Some(Answer::Props(v.clone())),
         Err(e) => e
