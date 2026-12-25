@@ -17000,11 +17000,39 @@ fn seal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
 }
 
 /// Signed in after a sign-out: drafts are written again, and read again
-/// from this account's file.
-fn unseal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
+/// from this account's file. Whether they were sealed.
+fn unseal_drafts(drafts: &mut Option<HashMap<String, Draft>>) -> bool {
     if DRAFTS_SEALED.swap(false, Ordering::SeqCst) {
         *drafts = None;
+        return true;
     }
+    false
+}
+
+/// Whether the drafts are sealed (`seal_drafts`): a box leaving its chat
+/// then keeps, writes and roams nothing, as it belongs to the account
+/// before (Codex on #976: another account's load seals them too).
+fn drafts_sealed() -> bool {
+    DRAFTS_SEALED.load(Ordering::SeqCst)
+}
+
+/// Set while an account's boxes leave their chats under the seal (another
+/// account's load, a sign-out): their options find nothing kept, quietly.
+static LEAVING: AtomicBool = AtomicBool::new(false);
+
+/// `f` with the account's boxes leaving their chats (see [`LEAVING`]).
+fn while_leaving(f: impl FnOnce()) {
+    LEAVING.store(true, Ordering::SeqCst);
+    f();
+    LEAVING.store(false, Ordering::SeqCst);
+}
+
+/// What keep_draft_options answers while sealed: "kept" only for a box
+/// leaving its account's chat. A chat open while still sealed (an account
+/// whose overview came in before it was known: load_overview doesn't need
+/// it) is told its options weren't kept, never left to lose them unsaid.
+fn sealed_options_kept() -> bool {
+    LEAVING.load(Ordering::SeqCst)
 }
 
 /// App settings (theme and the like): $XDG_CONFIG_HOME/ost/desktop.json,

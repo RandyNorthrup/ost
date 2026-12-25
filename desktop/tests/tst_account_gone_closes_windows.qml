@@ -1,0 +1,91 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+import QtQuick
+import QtTest
+import com.ost.desktop
+import "../qml" as Ost
+
+// Another account's load or sign-in (views_of_another_go, Codex on #976)
+// seals the drafts, says accountGone, takes the main window's views, then
+// opens the new account's drafts. A chat's own window holding the account
+// before's chat closes on accountGone, its box letting go of the chat first:
+// nothing of what was typed there is kept, then or once the drafts are
+// opened again (its 400 ms save never comes after). The chat backend's
+// drafts are a small store here that keeps nothing while sealed, as
+// ChatBackend's. Offscreen (tools/ci/qml-tests.sh).
+Item {
+    id: top
+    width: 400
+    height: 300
+
+    Ost.Theme { id: theme }
+    Backend { id: backend; mockReturns: ({ regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy", shortDateNoYear: "M/d", longDate: "dddd, MMMM d, yyyy", longDateNoYear: "dddd, MMMM d" }) }) }
+    ChatBackend {
+        id: chatBackend
+        mockReturns: ({
+            saveDraft: (chat, text, html, media) => top.keep(chat, { text: text }),
+            setDraftOptions: (chat, options) => top.keep(chat, JSON.parse(options)),
+            keepDraftOptions: (chat, options) => { top.keep(chat, JSON.parse(options)); return true },
+            draftJson: chat => ""
+        })
+    }
+    CallBackend { id: callBackend }
+    SettingsBackend { id: settingsBackend }
+    FilesBackend { id: filesBackend }
+    AppHostBackend { id: appHostBackend }
+    // (What it still reads from Main.qml's context.)
+    QtObject { id: chatStore; property var list: []; property var byId: ({}) }
+    QtObject { id: window; property bool slackShortcuts: false }
+    Component.onCompleted: {
+        Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend
+        Backends.settings = settingsBackend; Backends.files = filesBackend; Backends.appHost = appHostBackend
+    }
+
+    property bool sealed: false
+    property var kept: []
+    function keep(chat, d) {
+        if (sealed) return
+        if (d.text !== undefined && String(d.text).trim()) kept = kept.concat([[chat, String(d.text)]])
+    }
+
+    readonly property string chat: "19:popped@thread.v2"
+    Component { id: chatWindow; Ost.ChatWindow {} }
+
+    TestCase {
+        name: "AccountGoneClosesWindows"
+        when: windowShown
+
+        function find(item, test) {
+            if (!item) return null
+            if (test(item)) return item
+            for (let i = 0; i < item.children.length; ++i) {
+                const f = find(item.children[i], test)
+                if (f) return f
+            }
+            return null
+        }
+
+        function test_a_chat_window_of_the_account_before_keeps_nothing() {
+            // As Main.qml opens one (openChatWindow) and lets it go.
+            const w = chatWindow.createObject(null, { chatId: top.chat, chatName: "Popped" })
+            verify(w, "the chat's window")
+            let closed = false
+            w.closing.connect(() => { closed = true; w.destroy() })
+            w.show()
+            const box = find(w.contentItem, i => typeof i.setDraftState === "function" && typeof i.mediaInUse === "function")
+            verify(box, "its compose box")
+            // Typed in the account before's chat: its 400 ms save is on its way.
+            box.setDraftState({ text: "A's words" })
+            compare(box.plainText(), "A's words")
+
+            // views_of_another_go: sealed, accountGone, ..., opened again.
+            top.sealed = true
+            chatBackend.accountGone()
+            verify(closed, "the window closed at once")
+            top.sealed = false
+            wait(700)
+            compare(top.kept, [], "nothing of A's box kept, then or after the drafts opened")
+        }
+    }
+}
