@@ -4,7 +4,7 @@ title: 'Month view: Nov 29 on the grid''s first day and clipped item text, as Te
 status: Done
 assignee: []
 created_date: '2026-12-12T07:14:00Z'
-updated_date: '2026-12-15T04:18:00Z'
+updated_date: '2026-12-25T19:41:00Z'
 labels:
   - calendar
   - month-view
@@ -32,3 +32,9 @@ Built (a3110d30e): month items draw the time 12/400 and the title 12/600 and cli
 
 Also found in the High contrast comparison: the month's '+N' item is #5C5C5C under white text in Teams (OST: black); fixed in the commit before this note, to be seen in the next High contrast capture.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. Month view as Teams 26334: the grid's first cell names its month ('Nov 29'), and items draw time 12/400 and title 12/600 clipped at the item's end instead of elided (4d935431b, 2e4019cd9); High contrast's '+N' item colour fixed on the way. Compared live in Light, Dark and High contrast.
+<!-- SECTION:FINAL_SUMMARY:END -->

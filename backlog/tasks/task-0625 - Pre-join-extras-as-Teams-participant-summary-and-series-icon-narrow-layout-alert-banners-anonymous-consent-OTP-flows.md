@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-14T04:11:00Z'
+updated_date: '2026-12-25T19:41:00Z'
 labels:
   - parity
   - desktop
@@ -79,3 +79,9 @@ AC #4: consent and CAPTCHA are built as Teams builds them (join checks, dialogs,
   - The option was set back to off afterwards.
   - The flow applies only to unverified (anonymous) joiners. OST always joins signed in, so it can't reach this flow as a joiner. As organizer, OST offers and saves the option as Teams does. No OST gap.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. Pre-join extras: the participant summary with its popover and the series icon, Teams' narrow layout below 720 px with More audio options, and the watermark, audio-only, screen-capture-protection and view-only banners (5c2fa7889). The rare flows were tried live: the email code and the consent/CAPTCHA flows apply only to unverified joiners, which OST never is, so they are recorded as not reachable (6615e6bc0, fc08cb678, 87751368e).
+<!-- SECTION:FINAL_SUMMARY:END -->

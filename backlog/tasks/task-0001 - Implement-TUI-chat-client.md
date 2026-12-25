@@ -4,8 +4,8 @@ title: Implement TUI chat client
 status: Done
 assignee:
   - '@claude'
-created_date: '2026-02-04 20:27'
-updated_date: '2026-02-04 22:28'
+created_date: 2026-02-04 20:27
+updated_date: '2026-12-25T19:41:00Z'
 labels:
   - tui
   - frontend
@@ -31,3 +31,9 @@ Build a terminal UI chat client (Microsoft Teams style) based on the ASCII mocku
 - [x] #6 Status bar shows connection state, current channel, and active pane
 - [x] #7 Global search via Ctrl+K
 <!-- AC:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. The first TUI chat client: a left pane with the Teams hierarchy and the Chats list with unread badges, threaded messages with reactions and reply counts, a compose box with a formatting toolbar, arrow-key focus between widgets, a ? help popup listing the shortcuts, a status bar (connection, channel, active pane) and Ctrl+K search. The task's commit on main is only its backlog entry (95f3ae713); the code predates the task workflow's commit naming.
+<!-- SECTION:FINAL_SUMMARY:END -->
