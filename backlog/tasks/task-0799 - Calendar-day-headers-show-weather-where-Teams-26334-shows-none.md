@@ -3,9 +3,9 @@ id: TASK-0799
 title: Calendar day headers show weather where Teams 26334 shows none
 status: In Progress
 assignee:
-  - '@claude'
+  - '@calendar-agent'
 created_date: '2026-12-14T03:25:00Z'
-updated_date: '2026-12-23T19:49:00Z'
+updated_date: '2026-12-25T20:04:00Z'
 labels:
   - calendar
   - weather

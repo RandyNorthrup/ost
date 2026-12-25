@@ -1,17 +1,17 @@
 ---
 id: TASK-1117
 title: 'Calendar toolbar: every button has a name a screen reader reads (QML test)'
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T19:24:00Z'
-updated_date: '2026-12-24T19:28:00Z'
+updated_date: '2026-12-25T19:39:00Z'
 labels:
-  - desktop
   - calendar
   - accessibility
-  - parity
+  - tests
 dependencies: []
+priority: low
 ---
 
 ## Description
@@ -32,4 +32,12 @@ cal62b's live probe of OST's calendar toolbar names read nothing (an attached Ac
 - desktop/tests/tst_calendar_toolbar_names.qml: CalendarView made offscreen with the backends' stand-ins; the toolbar band (top 61 px) walked for Button, ComboBox, ButtonMenu and CheckBox roles. Every control is named today: at 1600 px, Hide navigation pane, Go to today, Go to previous week, Go to next week, the range ("December 21–25, 2026, Jump to a specific date or date range."), Work week, Apply or remove calendar event filters., More options, Start an instant Teams meeting., More meet now options, Create a new event., More new options (12); at 560 px, 9 (the range, view and Filter in More options).
 - Drills (local qml-tests.sh): NavButton's Accessible.name emptied fails both widths at the nameless check; BarButton2's fails the wide one.
 - Needs a08faf69f ("a new event list clears moved events only when there are some", 0.6.5's merge-back): without it, making CalendarView logs "Binding loop detected for property movedEvents", which qml-tests.sh fails on. Verified with that change applied; the branch goes out after it is on main.
+
+Task check 2026-12-25 (calendar): the test is on main through PR #968 (8089ba31b, tst_calendar_toolbar_names.qml); the binding loop it waited for is fixed on main by 1854a1423 (CalendarView: no binding loop on movedEvents while the view is made). Both criteria ticked with the drills above.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+tst_calendar_toolbar_names.qml walks the calendar toolbar at 1600 px and 560 px offscreen and fails on any visible button, combo box, menu button or check box without an Accessible.name, naming it; a minimum count at each width keeps it from passing by finding nothing. Red drills: NavButton's and BarButton2's names emptied. On main through PR #968 (8089ba31b).
+<!-- SECTION:FINAL_SUMMARY:END -->

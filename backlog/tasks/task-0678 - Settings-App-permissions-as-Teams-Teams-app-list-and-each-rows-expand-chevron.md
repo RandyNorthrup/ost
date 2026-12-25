@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-11T23:56:00Z'
+updated_date: '2026-12-25T19:55:00Z'
 labels:
   - parity
   - desktop
@@ -29,3 +30,9 @@ OST lists Avatars, Bookable desks, Bulletins, Copilot, Employee ideas, Engage, E
 - [ ] #2 Each row expands and collapses its permissions with the chevron as Teams (keyboard and screen-reader names too)
 - [ ] #3 Checked side by side with Teams desktop
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (2026-12-25 clean-up): branch parked/task-0678-app-permissions in ~/coding/ost (12-11, 121 lines, wip commits): the App permissions list built as Teams' resolver chooses it (src/api/app_details.rs, every team entitlement with its definition, as the probes above read), the rows as Teams' buttons with dividers at 1x (SettingsView.qml), net tests updated. Missing: a rebase on main (SettingsView.qml has 42 commits since, TASK-0669's narrow-width review fixes among them), Teams' order checked against the testpc2 reading (#1), the chevron's expand and collapse from the keyboard and its names (#2, Qt 6.11 has no Accessible.expanded), and the side-by-side check (#3). Start from the branch.
+<!-- SECTION:NOTES:END -->

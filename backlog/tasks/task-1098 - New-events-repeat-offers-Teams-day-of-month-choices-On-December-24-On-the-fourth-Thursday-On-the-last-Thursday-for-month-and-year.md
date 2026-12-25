@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T12:16:00Z'
-updated_date: '2026-12-25T07:54:00Z'
+updated_date: '2026-12-25T20:46:00Z'
 labels:
   - desktop
   - calendar
@@ -51,4 +51,6 @@ Also from cal62c's picture of the panel after the move (cal62b_r_wk_panel1.png):
 - A series moved by the Start date: a month's or year's whose day the form shows takes the new start's day (startSet), as Teams sends it (calrel2). A rule the form can't show ("the first weekday", no choice) keeps its rule as read and only its range moves. Teams SHOWS such a rule re-derived after a move (cal62c: "On the second Monday" for Feb 8); what it SENDS for it wasn't captured. OST sends it as read until that is measured.
 - Not in this change: askSuggestions still asks findTimes with absoluteMonthly/absoluteYearly for a relative rule, so the suggestions look at other days (as before; the shape Teams sends there isn't measured).
 - Not in this change: after "last" is picked on Dec 24 the Start is Dec 31 and "fourth" is no longer offered; rel1's step T notes what Teams' panel offers then.
+
+Open, not measured (2026-12-25, #994 review): in Set recurrence, On the last Thursday on a monthly series from Thu Dec 24 whose Until is before Dec 31 moves its first day to Dec 31; what Teams does with that Until (moves it with the start, or refuses the save) isn't measured. OST moves it as a moved Start date moves it (SeriesStart.afterMove; with the end-keeping change of the task-1147-1154 branch under it, keeping its distance in days), so the repeat never ends before it starts (cd522c688, tst_calendar_repeat_choices test_last_in_set_recurrence_moves_an_end_before_it). For the next slot with Teams' form open: such a series, last picked, what the form shows and what Save sends.
 <!-- SECTION:NOTES:END -->

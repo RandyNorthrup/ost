@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-23T02:03:00Z'
-updated_date: '2026-12-25T15:47:00Z'
+updated_date: '2026-12-25T20:46:00Z'
 labels:
   - calendar
 dependencies: []
@@ -72,4 +72,6 @@ T1 (calendar agent, 2026-12-25 11:53-12:16 UTC, testpc2, Teams desktop 26334, OS
 - #2 weekly, Wednesday on and Friday off, Start date picked Fri Jan 1 2027, 17:00-17:30. Teams (B): master 2027-01-06 Wed 17:00, weekly Wednesday, range endDate 2027-06-18 ("until Jun 18, 2027"). OST (OB): master 2027-01-06 Wed, range noEnd. The first meeting lands on Wed Jan 6 in both (#7: a Start date on a day that isn't a chosen weekday starts the series on the next chosen day, as Teams).
 - #3, Teams' side (C): a weekly Thursday series made through Graph (noEnd from Thu Dec 24 17:00), Edit series, Start date moved to Dec 31, saved (UpdateCalendarEvent): master 2026-12-31, still weekly Thursday, still noEnd; the form showed "Occurs every Thursday. Choose an end date." OST's side of #3 was coverage's cov1015 O2 (2026-12-24 05:00); its result goes here before #3 is ticked.
 - The one difference: Teams gives a new series an end date by default and OST sends none. No criterion here says it; it has its own task (a new series gets Teams' default end date). The measured points so far: daily Dec 23 -> Mar 23 (cal54) and Dec 31 -> Mar 31 (A); weekly Dec 22 -> Jun 15 (cal53), Jan 1 -> Jun 18 (B, counted from the picked Start, not the first Wednesday), and one weekly with no end (cal54). They don't make one rule by themselves; that task reads it from Teams' code.
+
+Built so far (2026-12-25 clean-up): branch parked/task-1015-repeat-panel in ~/coding/ost holds PR 2, the repeat as Teams' panel's block: 60281c228 (a later-starting series renamed only keeps its dates), f27a693a6 (the repeat is the panel's block in both forms, no Set recurrence), 59a4bf99c, b53869c1e (Dark and High contrast, two rows when narrow), 56a2ed826 (a series' own rule stays for a new count or Until), 9cee9e1ea (a moved Start marks the new start; following's range pinned), with the notes commits 30c9ff73d, 6215cb623, ad61eda08, 209e8a900. The Trial: and scratch: commits under them are another line of work's and don't come along. Missing: a rebase onto #994, which changed the same repeat code (the series' day, the day choices, Set recurrence), then its tests and drills again. It goes after #994.
 <!-- SECTION:NOTES:END -->
