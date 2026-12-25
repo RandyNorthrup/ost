@@ -7,6 +7,7 @@ status: To Do
 assignee:
   - '@claude'
 created_date: '2026-12-15T21:19:00Z'
+updated_date: '2026-12-25T17:28:00Z'
 labels:
   - video-effects
   - calls
@@ -27,3 +28,9 @@ With MediaPipe Selfie Segmentation (#650), a hand or forearm sweeping fast and m
 - [ ] #3 A unit test on a synthetic moving hand covers both (kept for one dropped frame; gone after it moves away)
 - [ ] #4 camera_replay on the CC0 clip shows the 8.5 s and 11.5 s hands kept, with the per-frame time still within budget
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): not built: vfx/src/lib.rs:1105-1111 eases the whole mask; no edge-only one-frame hold, no synthetic-hand test, no camera_replay run on the CC0 clip. No commit names TASK-0843.
+<!-- SECTION:NOTES:END -->
