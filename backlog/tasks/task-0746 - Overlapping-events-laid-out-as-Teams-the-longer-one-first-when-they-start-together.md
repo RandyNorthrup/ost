@@ -4,9 +4,10 @@ title: >-
   Overlapping events laid out as Teams: the longer one first when they start
   together
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-12T07:11:00Z'
-updated_date: '2026-12-25T19:41:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - week-view

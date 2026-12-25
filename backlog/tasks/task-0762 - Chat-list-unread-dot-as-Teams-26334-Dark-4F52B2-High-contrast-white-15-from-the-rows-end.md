@@ -4,9 +4,10 @@ title: >-
   Chat list unread dot as Teams 26334: Dark #4F52B2, High contrast white, 15
   from the row's end
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-12T08:48:00Z'
-updated_date: '2026-12-25T19:41:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - parity
   - desktop

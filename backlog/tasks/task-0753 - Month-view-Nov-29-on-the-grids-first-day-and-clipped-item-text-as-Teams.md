@@ -2,9 +2,10 @@
 id: TASK-0753
 title: 'Month view: Nov 29 on the grid''s first day and clipped item text, as Teams'
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-12T07:14:00Z'
-updated_date: '2026-12-25T19:41:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - month-view

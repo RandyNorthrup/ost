@@ -4,9 +4,10 @@ title: >-
   Several accounts: activity in other accounts, new windows, pinning and
   notifications
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-12-25T19:43:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - personal-accounts
 dependencies:

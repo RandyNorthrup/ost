@@ -2,9 +2,10 @@
 id: TASK-0926
 title: Run the harness flows on pull requests, not only on main
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-20T19:03:00Z'
-updated_date: '2026-12-25T19:42:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - ci
   - testing

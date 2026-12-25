@@ -2,9 +2,10 @@
 id: TASK-0761
 title: Chat list pane colour in Dark as Teams 26334 (#121212)
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-12T08:47:00Z'
-updated_date: '2026-12-25T19:41:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - parity
   - desktop

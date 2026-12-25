@@ -4,9 +4,10 @@ title: >-
   Event page in Dark and High contrast: a body's own dark text (Teams' meeting
   template) can't be read
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-15T12:24:00Z'
-updated_date: '2026-12-25T19:42:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - theme

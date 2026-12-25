@@ -4,9 +4,10 @@ title: >-
   New meeting form: the time row and formatting buttons run past the form on an
   800 px window
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-14T04:30:00Z'
-updated_date: '2026-12-25T19:42:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - layout
