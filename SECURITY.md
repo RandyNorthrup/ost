@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | --- | --- |
-| 0.6.5 (the newest release) | Yes |
-| 0.6.4 and older | No |
+| 0.6.6 (the newest release) | Yes |
+| 0.6.5 and older | No |
 
 Security fixes go into the newest release only; older releases aren't
 patched. Update to the newest
@@ -145,15 +145,15 @@ runners from the tagged commit, and that it hasn't changed since. Check one
 with the [GitHub CLI](https://cli.github.com/) (2.49 or newer):
 
 ```sh
-gh attestation verify OST-0.6.5-x86_64.AppImage -R RandyNorthrup/ost
+gh attestation verify OST-0.6.6-x86_64.AppImage -R RandyNorthrup/ost
 ```
 
 To also pin the workflow, the tag and the kind of attestation:
 
 ```sh
-gh attestation verify OST-0.6.5-x86_64.AppImage -R RandyNorthrup/ost \
+gh attestation verify OST-0.6.6-x86_64.AppImage -R RandyNorthrup/ost \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.5 --deny-self-hosted-runners \
+  --source-ref refs/tags/v0.6.6 --deny-self-hosted-runners \
   --predicate-type https://slsa.dev/provenance/v1
 ```
 
@@ -164,7 +164,7 @@ damaged, so verify `SHA256SUMS` itself with `gh attestation verify` first:
 ```sh
 gh attestation verify SHA256SUMS -R RandyNorthrup/ost \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.5 --deny-self-hosted-runners
+  --source-ref refs/tags/v0.6.6 --deny-self-hosted-runners
 sha256sum -c SHA256SUMS --ignore-missing
 ```
 
@@ -181,10 +181,10 @@ provenance and the three SBOM attestations), so a machine without network
 access to GitHub's attestation API can verify against it:
 
 ```sh
-gh attestation verify OST-0.6.5-x86_64.AppImage -R RandyNorthrup/ost \
-  --bundle ost-0.6.5.intoto.jsonl \
+gh attestation verify OST-0.6.6-x86_64.AppImage -R RandyNorthrup/ost \
+  --bundle ost-0.6.6.intoto.jsonl \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.5
+  --source-ref refs/tags/v0.6.6
 ```
 
 For an older release, download the attestations once with
@@ -225,7 +225,7 @@ started the run; `runDetails` names the run (its log is public on the
 Actions tab). To read one:
 
 ```sh
-gh attestation verify OST-0.6.5-x86_64.AppImage -R RandyNorthrup/ost --format json \
+gh attestation verify OST-0.6.6-x86_64.AppImage -R RandyNorthrup/ost --format json \
   | jq '.[0].verificationResult.statement.predicate'
 ```
 
@@ -280,14 +280,14 @@ Each package also has SBOM attestations (`predicateType`
 so a scanner can trust which SBOM describes which file:
 
 ```sh
-gh attestation verify OST-0.6.5-x86_64.AppImage -R RandyNorthrup/ost \
+gh attestation verify OST-0.6.6-x86_64.AppImage -R RandyNorthrup/ost \
   --predicate-type https://cyclonedx.org/bom \
   --signer-workflow RandyNorthrup/ost/.github/workflows/release.yml \
-  --source-ref refs/tags/v0.6.5
+  --source-ref refs/tags/v0.6.6
 ```
 
-Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.6.5.cdx.json`
-or `osv-scanner --sbom ost-desktop-0.6.5.cdx.json` to check a release you
+Feed the SBOMs to a scanner such as `grype sbom:ost-desktop-0.6.6.cdx.json`
+or `osv-scanner --sbom ost-desktop-0.6.6.cdx.json` to check a release you
 run against today's advisories.
 
 ## Vulnerability exploitability (VEX)
@@ -299,8 +299,8 @@ bundles (and in the Flatpak's QtWebEngine), whether it affects OST:
 `affected` with what we're doing about it, `not_affected` with the reason
 (for example, the code isn't built or OST never runs it), `fixed` or
 `under_investigation`. Scanners that read OpenVEX can use it to filter
-their findings, e.g. `grype sbom:ost-0.6.5-bundled-libraries.cdx.json
---vex ost-0.6.5.openvex.json`. How it is made and kept current:
+their findings, e.g. `grype sbom:ost-0.6.6-bundled-libraries.cdx.json
+--vex ost-0.6.6.openvex.json`. How it is made and kept current:
 [docs/security/vex](docs/security/vex/README.md).
 
 ## Embedded web content
