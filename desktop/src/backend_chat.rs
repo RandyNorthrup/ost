@@ -6690,11 +6690,7 @@ impl qobject::ChatBackend {
         } else {
             m.sender_name.clone()
         };
-        let preview: String = if prefs.previews {
-            m.text.chars().take(NOTIFICATION_BODY_CHARS).collect()
-        } else {
-            tr("Message preview hidden")
-        };
+        let preview = banner_preview(prefs.previews, m.label, &m.text);
         let mention = mentioned && prefs.personal_mention_banners;
         let (title, subtitle, text) = if mention {
             let title = if m.root_id.is_some() {

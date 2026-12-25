@@ -1,0 +1,126 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! TASK-1140: a pushed message without text carries Teams' toast words
+//! (api::no_text) to the banner and the call's chat bubble; deleted and
+//! edited messages never do, and the chat still turns unread.
+
+use super::*;
+
+fn push(resource: serde_json::Value) -> String {
+    let mut r = serde_json::json!({
+        "id": "1798190000000",
+        "conversationLink": "https://x/v1/users/ME/conversations/19:a_b@unq.gbl.spaces",
+        "from": "https://x/v1/users/ME/contacts/8:orgid:them",
+        "imdisplayname": "Them",
+    });
+    for (k, v) in resource.as_object().unwrap() {
+        r[k] = v.clone();
+    }
+    serde_json::json!({ "eventMessages": [{ "resourceType": "NewMessage", "resource": r }] })
+        .to_string()
+}
+
+fn one(resource: serde_json::Value) -> PushedMessage {
+    let got = message_events(&push(resource));
+    assert_eq!(got.len(), 1, "one message event");
+    got.into_iter().next().unwrap()
+}
+
+const PICTURE_IN_P: &str = r#"<p><img itemtype="http://schema.skype.com/AMSImage" src="https://eu-api.asm.skype.com/v1/objects/0-weu-d1-abc/views/imgo" itemid="0-weu-d1-abc" width="10" height="20"></p>"#;
+
+#[test]
+fn a_picture_without_text_carries_teams_words() {
+    let m = one(serde_json::json!({ "messagetype": "RichText/Html", "content": PICTURE_IN_P }));
+    assert_eq!((m.text.as_str(), m.label), ("Sent an image", true));
+    // With text, the text as before (Teams' label-first order isn't
+    // followed until measured live).
+    let with = PICTURE_IN_P.replace("<p><img", "<p>look <img");
+    let m = one(serde_json::json!({ "messagetype": "RichText/Html", "content": with }));
+    assert_eq!((m.text.as_str(), m.label), ("look", false));
+}
+
+#[test]
+fn an_empty_message_has_no_preview() {
+    let m = one(serde_json::json!({ "messagetype": "RichText/Html", "content": "<p>&nbsp;</p>" }));
+    assert_eq!(
+        (m.text.as_str(), m.label),
+        ("Message has no preview", false)
+    );
+}
+
+#[test]
+fn a_file_only_message_without_content_is_still_a_message() {
+    // (ASSUMED shape: no content, or null, and the file in properties.files.)
+    let files = "[{\"itemid\":\"1\",\"fileName\":\"Report.docx\"}]";
+    for content in [
+        None,
+        Some(serde_json::Value::Null),
+        Some(serde_json::json!("")),
+    ] {
+        let mut r =
+            serde_json::json!({ "messagetype": "RichText/Html", "properties": { "files": files } });
+        if let Some(c) = content {
+            r["content"] = c;
+        }
+        let m = one(r);
+        assert_eq!((m.text.as_str(), m.label), ("Sent a file", true));
+    }
+}
+
+#[test]
+fn a_deleted_message_never_gets_words() {
+    // deletetime at the top level, and under properties.
+    let top = push(
+        serde_json::json!({ "messagetype": "RichText/Html", "content": "", "deletetime": "1798190000500" }),
+    );
+    assert!(message_events(&top).is_empty());
+    let props = push(
+        serde_json::json!({ "messagetype": "RichText/Html", "content": "", "properties": { "deletetime": "1798190000500" } }),
+    );
+    assert!(message_events(&props).is_empty());
+    let pic = push(
+        serde_json::json!({ "messagetype": "RichText/Html", "content": PICTURE_IN_P, "properties": { "deletetime": 1798190000500_i64 } }),
+    );
+    assert!(message_events(&pic).is_empty());
+}
+
+#[test]
+fn an_edit_stays_silent_even_when_it_takes_the_text_away() {
+    // Skype's edit form: no event at all, as before.
+    let skype = push(
+        serde_json::json!({ "messagetype": "RichText/Html", "content": "", "skypeeditedid": "1798180000000" }),
+    );
+    assert!(message_events(&skype).is_empty());
+    // An edit naming its time: no words; its empty text keeps it silent.
+    let m = one(
+        serde_json::json!({ "messagetype": "RichText/Html", "content": "<p>&nbsp;</p>", "properties": { "edittime": "1798190000500" } }),
+    );
+    assert_eq!((m.text.as_str(), m.label), ("", false));
+}
+
+#[test]
+fn types_teams_doesnt_toast_stay_as_they_were() {
+    // A non-Skype voice message: no words, silent when empty, as before.
+    let audio = r#"<URIObject type="Audio.1/Message.1" uri="https://x/v1/objects/0-a" duration_ms="12345"/>"#;
+    let m = one(serde_json::json!({ "messagetype": "RichText/Media_AudioMsg", "content": audio }));
+    assert_eq!(m.text, "");
+    // Another RichText type with text keeps its text (and its banner).
+    let m = one(
+        serde_json::json!({ "messagetype": "RichText/Media_GenericFile", "content": "<p>see this</p>" }),
+    );
+    assert_eq!(m.text, "see this");
+}
+
+#[test]
+fn a_push_without_text_makes_the_chat_unread() {
+    // (0.6.5's unread_conversation_ids_in: the sender decides, not the text.)
+    for content in ["", "<p>&nbsp;</p>", PICTURE_IN_P] {
+        let json = push(serde_json::json!({ "messagetype": "RichText/Html", "content": content }));
+        assert_eq!(
+            unread_conversation_ids(&json, "8:orgid:me"),
+            vec!["19:a_b@unq.gbl.spaces".to_string()],
+            "{content:?}"
+        );
+    }
+}

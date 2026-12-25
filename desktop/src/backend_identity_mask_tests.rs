@@ -378,6 +378,26 @@ fn one_person_with_their_text() {
     assert_eq!((mri.as_str(), name.as_str()), (ANN, "Ann Lee"));
 }
 
+/// A message without text carries Teams' words for it to the banner and
+/// the bubble (TASK-1140): the masked-name path passes them unchanged.
+#[test]
+fn teams_words_for_a_message_without_text_pass_the_mask_unchanged() {
+    let m = mask(true, "attendee");
+    for words in [
+        "Sent an image",
+        "Sent a file",
+        "🎙 Audio message",
+        "📍 Location",
+        "🎥 Video",
+        "📷 GIF",
+        "Sent a card",
+        "Message has no preview",
+    ] {
+        let (_, name, text) = person_with(&m, ANN, "Ann Lee", words);
+        assert_eq!((name.as_str(), text.as_str()), ("Attendee", words));
+    }
+}
+
 #[test]
 fn the_prejoin_people_are_masked_when_the_service_masks_any() {
     let info = format!(
