@@ -6759,12 +6759,16 @@ Rectangle {
     readonly property var hostedTab: channelTabs.find(t => t.name === tab && (t.kind === "Extension" || t.kind === "OneNote") && !!t.content_template) || null
     function reloadTabs() { if (isChannel) Backends.appHost.channelTabsLoad(teamId, chatId, chatName); else Backends.appHost.chatTabsLoad(chatId) }
     function hostedTabForTest() { return hostedTabLoader.item }
+    function hostedTabLoadsForTest() { return hostedTabLoader.loads }
     function messageHostForTest() { return msgHost }
     Loader {
         id: hostedTabLoader
         // One host per tab: a new one when the channel or the tab changes.
         readonly property string key: root.hostedTab ? root.chatId + "|" + root.hostedTab.id + "|" + root.tabRevision : ""
         property var shown: null
+        /// Pages made so far (a test reads that a tab read again keeps its page).
+        property int loads: 0
+        onLoaded: loads++
         onKeyChanged: { active = false; shown = root.hostedTab; active = !!key }
         active: false
         visible: active
