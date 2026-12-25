@@ -5,28 +5,32 @@ status: To Do
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T22:04:00Z'
+updated_date: '2026-12-25T23:27:00Z'
 labels:
   - calls
   - bug
   - security
   - desktop
-dependencies: []
+dependencies:
+  - TASK-1153
 priority: high
 ---
 
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-When another account signs in while a call rings or runs, OST's requests about that call can go with the new sign-in's token. Accepting or declining a call that rang for the first account loads the call auth from the stored sign-in (`CallAuth::load` in src/calling/incoming.rs, used by accept_call and decline_call in desktop/src/backend_calling.rs and by call_waiting.rs). A running call's keep-alives and in-call requests take the stored token while it is valid too (`current_skype_token` and `live_skype_token` in src/calling/incoming.rs, the placed call's and the kept conversation's `skype_token` in src/calling/outgoing.rs). It is main's: a build that restarts when another account signs in isn't affected.
+TASK-1153 has OST restart when a sign-in completes for another account, ending a call in progress first (its #2). Every request about a call takes the stored sign-in's token: the call auth for accept, decline, hang-up and the answered call's requests (`CallAuth::load` in src/calling/incoming.rs), a running call's keep-alives and in-call requests (`current_skype_token` and `live_skype_token` there; the placed call's and the kept conversation's `skype_token` in src/calling/outgoing.rs) and a placed call's IC3 bearer (`cc_bearer`). So the requests that end the call before that restart, and any request about it until then, can go with the other account's token.
+
+The fix: one place hands out every token a call's request goes with, and refuses the store's when it holds another account.
 
 MUST BE IN before the next feature release from main.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Every request about an existing call (accept, decline, the waiting call, hang-up, hold and resume, mute, add people, transfer, keep-alive, roster), placed or answered, is listed with what it sends and whose token it goes with when another account has signed in while the call rings or runs
-- [ ] #2 A call notes its account when its invitation arrives or it is placed, and its requests go only with that account's sign-in
-- [ ] #3 When that sign-in is gone, a ringing call can't be accepted and a running call ends locally; nothing about it goes out with another account's token, and hang-up always cleans up locally
-- [ ] #4 What the user sees then uses Teams' own wording, or OST's existing call-failed text when Teams has none that fits
-- [ ] #5 Tests with two accounts on the stand-in server show that no request about the first account's call carries the second account's token (accept, decline, mute, hang-up), red-drilled
+- [ ] #1 A call notes its account (object id and tenant) and its own Skype token when its invitation arrives, when it is placed or joined and when a meeting's conversation is kept; one place hands out every token its requests go with: the stored one only while the store holds the call's account, account and token from one read of the store; else the call's own while it is valid; else none, and nothing is sent. A signed-out store counts as another account
+- [ ] #2 The leave before the restart for another account goes with the call's own token, or not at all when that isn't valid any more; local clean-up doesn't wait for it
+- [ ] #3 A renewal begun for the call's account that ends after another account signed in neither saves over that sign-in nor hands its token to the call
+- [ ] #4 The same account signing in again keeps its call, which goes on with the new tokens
+- [ ] #5 Tests with two accounts on the stand-in: no request about the first account's call carries the second's token (accept, decline, keep-alive, hang-up, a conversation request); the store swapped between reading the account and the token; the renewal; the same account again; and a source check that call paths read the stored tokens only through that one place. Each red-drilled
 <!-- AC:END -->
