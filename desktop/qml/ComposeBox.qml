@@ -472,6 +472,11 @@ Item {
     /// Files can be attached (Teams turns files off in chats with someone
     /// on Teams free: no Attach).
     property bool filesAllowed: true
+    /// The edit of a scheduled message (TASK-1165): no files or clip of its
+    /// own (its edit can't send them: 0.6.0 to 0.6.7 offered Attach files
+    /// and the file silently didn't go), and the message's files stay as
+    /// they are (no remove: the edit carries them over unchanged).
+    property bool scheduledEdit: false
     /// Pictures can be pasted in (in a chat a Teams free user started, work
     /// users can't send photos either; in one they started, they can).
     property bool picturesAllowed: true
@@ -2727,6 +2732,8 @@ Item {
                                 }
                                 Rectangle {
                                     id: hcFill7
+                                    // (Not on a scheduled message's own files.)
+                                    visible: !(root.scheduledEdit && root.editFiles.some(f => f.key === cc.modelData.key))
                                     x: root.personal ? parent.width - 40 : 274.7 - 0.67; y: root.personal ? 8.3 : 13 - 0.67; width: 32; height: 30; radius: 4
                                     color: ccRemove.hovered ? root.th.menuHover : "transparent"
                                     FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill7, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
@@ -3068,7 +3075,7 @@ Item {
         { id: "expand-compose", icon: "format-20", label: (root.formatting ? qsTr("Hide Formatting options") : qsTr("Show Formatting options")) + " (Ctrl+Shift+X)", pressed: root.formatting, hidden: root.personal && !root.textOnly },
         { id: "UnifiedFunPicker", icon: "emoji-20", label: qsTr("Emoji, GIFs and Stickers"), hidden: root.textOnly, pressed: root.funOpen },
         // (Off with no network: Teams' attach menu, 916609.)
-        { id: "FilePicker", icon: "attach-20", label: root.personal ? qsTr("Attach files") : qsTr("Attach files") + " (Alt+Shift+O)", hidden: root.textOnly || !root.filesAllowed, disabled: root.app.networkOffline },
+        { id: "FilePicker", icon: "attach-20", label: root.personal ? qsTr("Attach files") : qsTr("Attach files") + " (Alt+Shift+O)", hidden: root.textOnly || !root.filesAllowed || root.scheduledEdit, disabled: root.app.networkOffline },
         { id: "AttachMedia", icon: "image-20", label: qsTr("Attach media") + " (Alt+Shift+O)", hidden: !root.personal || root.textOnly || root.editing || !root.picturesAllowed },
         // (Also while editing a sent message: Teams' edit box keeps Write
         // with Copilot, its popover over the edit box, measured 2026-11-23.)
@@ -3464,11 +3471,11 @@ Item {
             keptFiles: kept.length,
             // (Files the box doesn't allow aren't sent: a chat with someone
             // on Teams free.)
-            files: root.filesAllowed ? root.editLocalFiles.concat(root.editAttach ? root.editAttach.lines() : []).join("\n") : ""
+            files: root.filesAllowed && !root.scheduledEdit ? root.editLocalFiles.concat(root.editAttach ? root.editAttach.lines() : []).join("\n") : ""
         }
         const l = root.loopForSend()
         if (l) x.loop = JSON.parse(l)
-        if (root.videoClip && root.videoClip.id && root.filesAllowed) x.clip = { id: root.videoClip.id, url: root.videoClip.url, duration: root.videoClip.duration, width: root.videoClip.width, height: root.videoClip.height }
+        if (root.videoClip && root.videoClip.id && root.filesAllowed && !root.scheduledEdit) x.clip = { id: root.videoClip.id, url: root.videoClip.url, duration: root.videoClip.duration, width: root.videoClip.width, height: root.videoClip.height }
         // (The clip as the box holds it, for an edit that isn't saved to
         // bring back whole, TASK-1012; the backend reads only `clip`.)
         if (x.clip) x.clipBox = root.videoClip

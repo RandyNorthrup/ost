@@ -87,12 +87,37 @@ pub async fn schedule(client: &TeamsClient, o: &Outgoing, send_at_ms: i64) -> Re
         .unwrap_or_default())
 }
 
+/// A scheduled draft's files (`properties.files`), for its edit to carry
+/// over as they are: in whatever form the draft holds them (Teams' JSON
+/// string, an array, anything else), never parsed and rebuilt. None when
+/// it has none. A scheduled message Teams made can hold files (its
+/// pre-send checks don't refuse files with a time), and the edit's body is
+/// a whole new one: without this an edit in OST took them off without a
+/// word (TASK-1165).
+pub fn kept_files(draft: &serde_json::Value) -> Option<serde_json::Value> {
+    draft
+        .get("properties")
+        .and_then(|p| p.get("files"))
+        .filter(|f| !f.is_null())
+        .cloned()
+}
+
 /// Teams' PUT body for an edited scheduled message (measured, "OST TEST
 /// 93"): the same envelope, the message carrying the draft's id (as its id
-/// and draftId), the edit time and a new version.
-pub fn edit_body(id: &str, o: &Outgoing, send_at_ms: i64, now_ms: i64) -> serde_json::Value {
+/// and draftId), the edit time and a new version; its files (`files`,
+/// kept_files) as the draft had them.
+pub fn edit_body(
+    id: &str,
+    o: &Outgoing,
+    send_at_ms: i64,
+    now_ms: i64,
+    files: Option<&serde_json::Value>,
+) -> serde_json::Value {
     let mut b = schedule_body(o, send_at_ms);
     let m = &mut b["message"];
+    if let Some(f) = files {
+        m["properties"]["files"] = f.clone();
+    }
     m["id"] = id.into();
     m["properties"]["draftId"] = id.into();
     m["properties"]["edittime"] = now_ms.into();
@@ -100,15 +125,22 @@ pub fn edit_body(id: &str, o: &Outgoing, send_at_ms: i64, now_ms: i64) -> serde_
     b
 }
 
-/// Change a scheduled message (its text or its time).
-pub async fn edit(client: &TeamsClient, id: &str, o: &Outgoing, send_at_ms: i64) -> Result<()> {
+/// Change a scheduled message (its text or its time), its files (`files`,
+/// kept_files of the draft as read) carried over unchanged.
+pub async fn edit(
+    client: &TeamsClient,
+    id: &str,
+    o: &Outgoing,
+    send_at_ms: i64,
+    files: Option<&serde_json::Value>,
+) -> Result<()> {
     anyhow::ensure!(
         !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
         "Not a draft: {id}"
     );
     ensure_one_channel(o)?;
     let url = format!("{}/v1/users/ME/drafts/{id}", client.chat_service_url());
-    let body = edit_body(id, o, send_at_ms, crate::clock::now_ms());
+    let body = edit_body(id, o, send_at_ms, crate::clock::now_ms(), files);
     client
         .chat_request(reqwest::Method::PUT, &url, &body)
         .await?;
@@ -263,6 +295,7 @@ pub async fn list(client: &TeamsClient, me: &str, own_name: &str) -> Result<Vec<
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn outgoing() -> Outgoing {
         Outgoing {
@@ -369,6 +402,36 @@ mod tests {
         assert!(clips.is_empty() && refs.is_empty() && lp.is_none());
     }
 
+    /// A draft's files, as it holds them (TASK-1165): a JSON string, an
+    /// array, or a form OST doesn't know, carried over unchanged; none
+    /// when it has none.
+    #[test]
+    fn a_drafts_files_go_over_unchanged() {
+        let o = outgoing();
+        let forms = [
+            json!(r#"[{"title":"plan.txt","objectUrl":"https://x/plan.txt"}]"#),
+            json!([{"title": "plan.txt", "objectUrl": "https://x/plan.txt", "extra": {"k": 1}}]),
+            json!({"unknown": ["form", 1, null]}),
+        ];
+        for f in forms {
+            let draft = json!({"id": "1", "content": "<p>x</p>", "properties": {"files": f}});
+            let kept = kept_files(&draft);
+            assert_eq!(kept.as_ref(), Some(&f));
+            let b = edit_body("1", &o, 1_794_326_400_000, 1, kept.as_ref());
+            assert_eq!(b["message"]["properties"]["files"], f);
+        }
+        // An edit without files: the body's own ("[]"), as before.
+        for draft in [
+            json!({"id": "1", "properties": {}}),
+            json!({"id": "1"}),
+            json!({"id": "1", "properties": {"files": null}}),
+        ] {
+            assert_eq!(kept_files(&draft), None);
+            let b = edit_body("1", &o, 1_794_326_400_000, 1, None);
+            assert_eq!(b["message"]["properties"]["files"], "[]");
+        }
+    }
+
     #[test]
     fn an_edit_is_teams_put() {
         let b = edit_body(
@@ -376,6 +439,7 @@ mod tests {
             &outgoing(),
             1_794_326_400_000,
             1_794_323_778_362,
+            None,
         );
         assert_eq!(b["draftType"], "ScheduledDraft");
         assert_eq!(b["message"]["id"], "1794323757462");
