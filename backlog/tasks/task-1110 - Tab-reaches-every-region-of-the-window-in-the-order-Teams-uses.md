@@ -3,9 +3,9 @@ id: TASK-1110
 title: Tab reaches every region of the window, in the order Teams uses
 status: In Progress
 assignee:
-  - '@claude-callbar'
+  - '@callbar-agent'
 created_date: '2026-12-24T16:09:00Z'
-updated_date: '2026-12-25T23:38:00Z'
+updated_date: '2026-12-25T23:40:00Z'
 labels:
   - a11y
 dependencies: []
@@ -31,7 +31,7 @@ Found by the TASK-1097 keyboard walk (2026-12-24). In OST, Tab never leaves the 
 <!-- SECTION:NOTES:BEGIN -->
 Task check 2026-12-25: status was To Do, but work is under way. Branch task-1110-tab-regions (3e2efafbd, 4 commits on main 3e65df624, not pushed yet): Tab from a message never drops the keyboard; a QML test of Tab in the compose box; the harness's --compose-tab-test. So In Progress. Nothing ticked. The PR comes after test-infra's Teams readings of 2026-12-25 (calorder2 19:55 UTC for #3, compose2 20:36 UTC for #1), which give Teams' order to test against.
 
-Built so far (task-1110-tab-regions, rebased on main 4b74dab83): Tab from a message never drops the keyboard: it moves on to the message box or, where a chat has none, past the messages. In the message box Ctrl+Tab and Ctrl+Shift+Tab do nothing, as in Teams, and Tab in a list item leaves the box. Tests: tst_compose_tab.qml (ComposeTab), tst_conversation_tab.qml (ConversationTab), and the harness's --compose-tab-test (a real Tab in the real message box). Nothing ticked: #1, #2 and #4 (the whole-window walk from start, and its test) aren't built yet; #3 has no Tab test of OST's calendar yet.
+Built so far (#1005, on task-1110-tab-regions, rebased on main 4b74dab83): Tab from a message never drops the keyboard: it moves on to the message box or, where a chat has none, past the messages. In the message box Ctrl+Tab and Ctrl+Shift+Tab do nothing, as in Teams, and Tab in a list item leaves the box. Tests: tst_compose_tab.qml (ComposeTab), tst_conversation_tab.qml (ConversationTab), and the harness's --compose-tab-test (a real Tab in the real message box). Nothing ticked: #1, #2 and #4 (the whole-window walk from start, and its test) aren't built yet; #3 has no Tab test of OST's calendar yet.
 
 Proof at ce36719b0 (the same commits before the rebase, range-diff all "="): qml-tests run 51851485101 BASE OK (642 ran, 0 failed); qmllint run 51851993987 green. Drills, each RED at its own assert:
 - g1 (no fallback past the messages + Ctrl+Tab as Tab), run 51857616968: ConversationTab::test_tab_from_a_message_with_no_box_goes_past_it and ComposeTab::test_ctrl_tab_does_nothing ("Ctrl+Tab: still in the message", tst_compose_tab.qml:97).
