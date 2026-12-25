@@ -91,7 +91,7 @@
  "desktop/qml/ContextlessDialog.qml": 7,
  "desktop/qml/ControlAlert.qml": 2,
  "desktop/qml/ControlCapture.qml": 1,
- "desktop/qml/Conversation.qml": 43,
+ "desktop/qml/Conversation.qml": 40,
  "desktop/qml/CopilotHistoryPane.qml": 2,
  "desktop/qml/CopilotPane.qml": 1,
  "desktop/qml/CopilotPopover.qml": 6,
