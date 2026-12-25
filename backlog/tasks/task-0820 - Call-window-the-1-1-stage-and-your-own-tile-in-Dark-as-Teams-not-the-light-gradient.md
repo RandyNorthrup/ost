@@ -7,6 +7,7 @@ status: To Do
 assignee:
   - '@claude'
 created_date: '2026-12-15T05:39:00Z'
+updated_date: '2026-12-25T17:28:00Z'
 labels:
   - calls
   - theme
@@ -26,3 +27,9 @@ In OST's 1:1 call window in Dark (new meeting controls; the TASK-0622 hold run o
 - [ ] #2 OST's 1:1 stage and self tile (CallWindow and CompactCallWindow) match them in Dark; Light and High contrast are unchanged
 - [ ] #3 The held call's "On hold" and the stage's other text read on the Dark stage, checked live in all three themes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): #1 open (live): the spec has no 1:1 Dark stage or self-tile colours; testpc2 (Teams 26334, Dark), a 1:1 between OST Test 1 and OST Test 2, colours read over CDP, about 30 min. #2 not built: CallWindow.qml:4047-4048 and 5206-5207 and CompactCallWindow.qml:288-289 still use theme.hc(light, "#000000"), with no Dark value. #3 open (live, after #2): a held 1:1 in all three themes, same accounts, about 20 min.
+<!-- SECTION:NOTES:END -->

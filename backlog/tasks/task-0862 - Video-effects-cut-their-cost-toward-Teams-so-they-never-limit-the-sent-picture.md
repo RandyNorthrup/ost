@@ -3,11 +3,11 @@ id: TASK-0862
 title: >-
   Video effects: cut their cost toward Teams' so they never limit the sent
   picture
-status: To Do
+status: In Progress
 assignee:
-  - '@claude'
+  - '@claude-callbar'
 created_date: '2026-12-17T04:48:00Z'
-updated_date: '2026-12-17T11:02:00Z'
+updated_date: '2026-12-25T19:37:00Z'
 labels:
   - video-effects
   - calls
@@ -50,4 +50,8 @@ Likely cause of the 60 ms (coordinator, 2026-12-17): the #652 run's build was ma
 - AC #3 holds with #650: effects take 8.8–9.9 ms of a 33 ms frame, and the camera holds 720p30 at busy 0.5. It depends on #650 merging.
 - With effects off, OST is still at 180 % of a core against Teams desktop's 29 %. The effects add only ~19 % of a core, so the gap lies outside the effects (not this task).
 - Left: AC #2 (camera_replay and camera_bench --live before and after on testpc1, and a two-core setting), AC #4 (#650's quality checks, once it lands) and AC #5. The live runs never left overuse level 0, so the fixed-plus-scaled projection still needs a weaker box to show it matters.
+
+Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): #1 already ticked. #2 open (live): the tools are there (vfx/examples/camera_replay.rs, examples/camera_bench.rs), but no before/after run with them on the #652 machine and a two-core setting is recorded (the r845 legs were live calls); testpc1's WSL, no accounts, about 45 min. #3 open (live): r845 E5 measured 8.8-9.9 ms of a 33 ms frame at overuse 0, 720p30, but on the pre-merge tree (5b279157e + #650), not main; to be rerun from main (testpc1 WSL, OST test3 to Teams web test1, about 20 min), and no test or bench guards the third-of-a-frame budget. #4 open (live): mask quality against Teams on the CC0 clip through pwcam, a Windows test PC, 1 Teams + 1 OST account, about 45 min. #5 not built: Overuse::note_at (webrtc_video.rs:2727-2743) scales all of the busy time by pixels; no fixed part, and no follow-up task linked.
+
+Task check 2026-12-25: status was To Do with #1 ticked. Its two commits on main are backlog notes only (8599ace55, c8a8c5aba), and #650's code is on main. Work is under way (#1 met, r845 measured), so In Progress. #2 to #5 stay open, as the closing pass above says.
 <!-- SECTION:NOTES:END -->
