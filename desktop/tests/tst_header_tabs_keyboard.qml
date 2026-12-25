@@ -17,7 +17,7 @@ import "../qml" as Ost
 // (tools/ci/qml-tests.sh).
 Item {
     id: root
-    width: 1000
+    width: 1400
     height: 700
 
     Ost.Theme { id: theme }
@@ -85,6 +85,8 @@ Item {
         }
 
         function init() {
+            // (A menu a failed row left open would take the next row's keys.)
+            pane.tabStripMenusForTest().forEach(m => m.close())
             pane.width = root.width
             pane.popout = false
             pane.isChannel = false
@@ -130,7 +132,10 @@ Item {
             keyClick(Qt.Key_End)
             compare(focused(), "Add a tab", "End: Add a tab, the strip's last")
             keyClick(Qt.Key_Left)
-            compare(focused(), pane.tabLabel(last))
+            // Before it "+N" if a tab didn't fit (fonts differ), else the
+            // last tab.
+            const more = find("conversationTabOverflow")
+            compare(focused(), more.visible ? more.Accessible.name : pane.tabLabel(last))
             keyClick(Qt.Key_Home)
             compare(focused(), first)
             compare(pane.tab, "", "nothing selected by the arrows")
@@ -145,6 +150,7 @@ Item {
             enter()
             keyClick(Qt.Key_Home)
             for (let i = 0; i < pane.tabNames.length && focused() !== "Polls"; i++) keyClick(Qt.Key_Right)
+            verify(tabItem("Polls").visible && tabItem("Site").visible, "both fit at " + pane.width)
             compare(focused(), "Polls")
             keyClick(Qt.Key_Return)
             compare(pane.tab, "Polls", "Enter opens it")
@@ -170,25 +176,38 @@ Item {
         }
 
         // A tab that doesn't fit: "+N" in the order, Enter opens its menu,
-        // and the menu's keys open the tab.
-        function test_a_tab_under_plus_n_is_reached() {
+        // and the menu's keys open the tab. Which tabs fit depends on the
+        // width and the fonts (CI's put Teams' own Storyline under "+N" at
+        // 640 too), so the hidden ones are read from the whole strip, at
+        // three widths.
+        function test_a_tab_under_plus_n_is_reached_data() {
+            return [{ tag: "640", width: 640 }, { tag: "720", width: 720 }, { tag: "800", width: 800 }]
+        }
+        function test_a_tab_under_plus_n_is_reached(d) {
             const names = ["Alpha tab", "Bravo tab", "Charlie tab", "Delta tab", "Echo tab", "Foxtrot tab", "Golf tab", "Hotel tab"]
-            pane.width = 640
+            pane.width = d.width
             tabsOf(names)
             const more = find("conversationTabOverflow")
             tryVerify(() => more.visible, 2000, "some tabs are under +N")
-            const hidden = names.filter(n => !tabItem(n).visible)
-            verify(hidden.length > 0)
+            // The tabs that don't fit, in the strip's order: Teams' own and
+            // the chat's.
+            const hidden = pane.tabNames.filter(n => !tabItem(n).visible)
+            verify(hidden.length > 1, "two or more under +N: " + hidden)
             enter()
             keyClick(Qt.Key_End)
             keyClick(Qt.Key_Left)
             compare(focused(), more.Accessible.name, "+N comes before Add a tab")
             keyClick(Qt.Key_Return)
             tryVerify(() => pane.tab === "" && root.Window.activeFocusItem && focused() === "", 1000, "the menu has the keys")
+            const menu = pane.tabStripMenusForTest()[1]
+            compare(menu.items.map(e => e.label), hidden.map(n => pane.tabLabelOf(n)),
+                    "+N lists the tabs that don't fit, in the strip's order")
+            compare(menu.current, 0, "opened by keyboard, its first entry has the outline")
+            // Down to the second, Enter opens it.
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
-            tryCompare(pane, "tab", hidden[0])
-            verify(tabItem(hidden[0]).visible, "the opened tab shows in the strip")
+            tryCompare(pane, "tab", hidden[1])
+            verify(tabItem(hidden[1]).visible, "the opened tab shows in the strip")
         }
 
         /// The open menu that has the keys (a MenuPopup's row has the focus),
