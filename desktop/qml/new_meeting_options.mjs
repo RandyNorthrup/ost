@@ -76,7 +76,9 @@ export function noticeAfter(lines, answer, error, tr) {
     else if (a.nothingLeft) line = { state: "nothingLeft" };
     else if (failed.length || error) {
         const names = notSetNames(a, error);
-        line = { state: "failed", options: names.map(n => "\u201c" + optionLabel(n, tr) + "\u201d").join(", ") };
+        // (lobby: the lobby pick is among them; until it's set, the
+        // organization's lobby setting applies, and the line says so.)
+        line = { state: "failed", options: names.map(n => "\u201c" + optionLabel(n, tr) + "\u201d").join(", "), lobby: names.indexOf("AutoAdmittedUsers") >= 0 };
     }
     const was = lines.find(l => l.joinUrl === key);
     if (line) line = Object.assign({ joinUrl: key, subject: a.subject || (was && was.subject) || "", options: "" }, line);

@@ -37,11 +37,18 @@ test("the options not set, by the pane's names, with only their picks", () => {
     const one = O.noticeAfter([], answer(["AutoAdmittedUsers"]), "", tr)[0];
     // (The line holds no picks: a Try again names its meeting only, the
     // backend sets what is still kept for it.)
-    assert.deepEqual(one, { joinUrl: J, subject: "Plan", state: "failed", options: "\u201cWho can bypass the lobby?\u201d" });
+    assert.deepEqual(one, { joinUrl: J, subject: "Plan", state: "failed", options: "\u201cWho can bypass the lobby?\u201d", lobby: true });
     assert.deepEqual(O.retryArgs(one), { joinUrl: J, subject: "Plan" });
     // All set: nothing said.
     assert.deepEqual(O.noticeAfter([], answer([]), "", tr), []);
     assert.deepEqual(O.noticeAfter([], null, "", tr), []);
+});
+
+test("a line says whether the lobby pick is among those not set", () => {
+    assert.equal(O.noticeAfter([], answer(["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"]), "", tr)[0].lobby, true);
+    assert.equal(O.noticeAfter([], answer(["AutoRecordAndTranscribeMode"]), "", tr)[0].lobby, false);
+    // (An error with no failed list: every pick, the lobby's too.)
+    assert.equal(O.noticeAfter([], answer([], { error: "" }), "boom", tr)[0].lobby, true);
 });
 
 test("one line per meeting, in place; set at last, it goes", () => {
