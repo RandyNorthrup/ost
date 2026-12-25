@@ -6196,11 +6196,11 @@ fn a_hidden_name_meetings_chat_is_masked_before_joining() {
     assert!(keep.contains("mask.post = post.to_string();"));
     assert!(keep.contains("if identity_mask::keep_prejoin(mask) {"));
     assert!(keep.contains("crate::backend::republish_people_views();"));
-    let apply = body(calling, "pub(crate) fn apply(&self, qt:");
+    let apply = body(calling, "pub(crate) fn apply(&mut self, qt:");
     assert!(apply.contains("keep_prejoin_mask(&t, &p, roster)"));
     assert!(apply.contains("forget_prejoin_mask(&t, &p)"));
     let backend = include_str!("backend.rs");
-    assert!(backend.contains("let m = calling::PrejoinMasking::of(&call);"));
+    assert!(backend.contains("let mut m = calling::PrejoinMasking::of(&call);"));
     assert!(backend.contains("m.apply(&qt);"));
     // Each later update of the preheated meeting is looked at again (Codex).
     assert!(backend.contains("&& m.note(&v, &ev.json)"));
@@ -6638,16 +6638,12 @@ fn a_post_that_hides_more_publishes_the_views_again() {
     forget();
     assert!(keep_prejoin(channel_mask(POST_A)));
     assert!(set(channel_call_without_ann()));
-    let roster = json!([
-        { "id": ME, "name": "Me Self", "role": "attendee" },
-        { "id": ANN, "name": "Ann Lee", "role": "attendee" },
-    ])
-    .to_string();
-    assert!(scrub_roster(&roster).contains("Ann Lee"), "before the post");
+    // (Not in the call's roster: the call's masking doesn't know her yet.)
+    assert_eq!(current().hide(ANN), None, "before the post");
     let asked = republish_asked();
     note_call_post(Some((CHANNEL, POST_A)));
     assert_eq!(republish_asked(), asked + 1, "the views go out again");
-    assert!(!scrub_roster(&roster).contains("Ann Lee"), "after the post");
+    assert_eq!(current().hide(ANN), Some(hidden()), "after the post");
     note_call_post(Some((CHANNEL, POST_A)));
     assert_eq!(
         republish_asked(),
