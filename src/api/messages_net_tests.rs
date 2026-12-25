@@ -824,6 +824,281 @@ async fn read_horizons_are_read_only_where_teams_reads_them() {
     );
 }
 
+/// TASK-0916 (Codex on #980): the table of every rule Teams reads no read
+/// horizons by, with the roster known or not and read receipts on, off or
+/// not known yet (Teams takes that as on). A rule that needs no members
+/// sends nothing at all, not even the roster read, so the open waits for
+/// nothing; a members' rule sends nothing once the roster is known, and
+/// with it unknown asks the roster and the horizons together (an open's
+/// one round) and drops the horizons. No row keeps a Seen.
+#[tokio::test]
+async fn no_read_horizons_are_asked_where_teams_reads_none() {
+    #[derive(Clone, Copy, Debug)]
+    enum Receipts {
+        On,
+        Off,
+        NotKnown,
+    }
+    // (chat, members, rule decided without the members, Teams reads them)
+    struct Row {
+        chat: String,
+        members: Vec<String>,
+        whatever_the_members: bool,
+        read: bool,
+    }
+    let other = |i: usize| format!("8:orgid:m{i}");
+    let group = |n: usize| {
+        let mut m = vec![me()];
+        m.extend((1..n).map(other));
+        m
+    };
+    let rows = |tag: &str| {
+        let one_on_one = format!(
+            "19:{}_99999999-0000-0000-0000-0000000009{tag}@unq.gbl.spaces",
+            crate::test_support::ME_OID
+        );
+        vec![
+            ("your notes", "48:notes".to_string(), group(1), true, false),
+            (
+                "a chat being made",
+                "newchat".to_string(),
+                group(2),
+                true,
+                false,
+            ),
+            (
+                "a preview thread",
+                format!("19:tflfed:preview-t{tag}@thread.v2"),
+                group(3),
+                true,
+                false,
+            ),
+            (
+                "a channel",
+                format!("19:ch-t{tag}@thread.tacv2"),
+                group(3),
+                true,
+                false,
+            ),
+            (
+                "a chat of one",
+                format!("19:one-t{tag}@thread.v2"),
+                group(1),
+                false,
+                false,
+            ),
+            (
+                "a 1:1 with a bot",
+                format!("19:bot-t{tag}@thread.v2"),
+                vec![me(), "28:bot-0916".to_string()],
+                false,
+                false,
+            ),
+            (
+                "over 20",
+                format!("19:big-t{tag}@thread.v2"),
+                group(21),
+                false,
+                false,
+            ),
+            (
+                "a group of 20",
+                format!("19:twenty-t{tag}@thread.v2"),
+                group(20),
+                false,
+                true,
+            ),
+            (
+                "a meeting's chat",
+                format!("19:meeting_t{tag}@thread.v2"),
+                group(3),
+                false,
+                true,
+            ),
+            ("a 1:1", one_on_one, Vec::new(), false, true),
+        ]
+        .into_iter()
+        .map(|(name, chat, members, whatever_the_members, read)| {
+            (
+                name,
+                Row {
+                    chat,
+                    members,
+                    whatever_the_members,
+                    read,
+                },
+            )
+        })
+        .collect::<Vec<_>>()
+    };
+    for (i, receipts) in [Receipts::On, Receipts::Off, Receipts::NotKnown]
+        .into_iter()
+        .enumerate()
+    {
+        for (j, roster_known) in [true, false].into_iter().enumerate() {
+            // (Each its own server, so the preference as known is its own.)
+            let server = MockServer::start();
+            let client = server.sign_in();
+            match receipts {
+                Receipts::On => {
+                    crate::api::user_props::note_saved(&client, "readReceiptsEnabled", "true")
+                }
+                Receipts::Off => {
+                    crate::api::user_props::note_saved(&client, "readReceiptsEnabled", "false")
+                }
+                Receipts::NotKnown => {}
+            }
+            let tag = format!("{i}{j}");
+            for (name, row) in rows(&tag) {
+                let thread = format!("{CHAT}/v1/threads/{}", crate::api::path_segment(&row.chat));
+                let horizons = format!("{thread}/consumptionhorizons");
+                let roster = format!("{thread}?view");
+                server.json(
+                    "GET",
+                    &roster,
+                    200,
+                    json!({ "members": row.members.iter().map(|m| json!({ "id": m })).collect::<Vec<_>>() }),
+                );
+                server.json("GET", &horizons, 200, json!({ "consumptionhorizons": [] }));
+                // (The shared ids' rosters aren't kept: other tests use them.)
+                let shared = row.chat == "48:notes" || row.chat == "newchat";
+                if roster_known && !shared {
+                    chat_member_ids(&client, &row.chat).await.unwrap();
+                }
+                let known = row.chat.ends_with("@unq.gbl.spaces") || (roster_known && !shared);
+                let rosters_before = server.requests_to(&roster).len();
+                keep_horizons_for_tests(
+                    &row.chat,
+                    json!({ "consumptionhorizons": [] }),
+                    &me(),
+                    Vec::new(),
+                );
+                let case = format!("{name}, receipts {receipts:?}, roster known {known}");
+
+                assert_eq!(
+                    peer_read_horizon(&client, &row.chat).await.unwrap(),
+                    None,
+                    "{case}"
+                );
+
+                let receipts_on = !matches!(receipts, Receipts::Off);
+                let asked = server.requests_to(&horizons).len();
+                let rosters = server.requests_to(&roster).len() - rosters_before;
+                if row.whatever_the_members {
+                    assert_eq!(asked, 0, "no consumptionhorizons request: {case}");
+                    assert_eq!(rosters, 0, "no roster request: {case}");
+                } else if !receipts_on {
+                    // (A roster not known is read alone in the background,
+                    // for the typing limit: the open doesn't wait for it.)
+                    assert_eq!(asked, 0, "no consumptionhorizons request: {case}");
+                } else if row.read {
+                    assert_eq!(asked, 1, "{case}");
+                } else if known {
+                    assert_eq!(asked, 0, "no consumptionhorizons request: {case}");
+                    assert_eq!(rosters, 0, "{case}");
+                } else {
+                    // (The members decide: asked together, the horizons dropped.)
+                    assert_eq!((asked, rosters), (1, 1), "{case}");
+                }
+                if !(receipts_on && row.read) {
+                    assert_eq!(kept_seen_rule(&row.chat), None, "a Seen kept: {case}");
+                }
+            }
+        }
+    }
+
+    // Refused once ("You don't have access to this"): not asked again.
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let refused = "19:refused-t0916@thread.v2";
+    let thread = format!("{CHAT}/v1/threads/{}", crate::api::path_segment(refused));
+    server.json(
+        "GET",
+        &format!("{thread}?view"),
+        200,
+        json!({ "members": group(3).iter().map(|m| json!({ "id": m })).collect::<Vec<_>>() }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        403,
+        json!({}),
+    );
+    assert_eq!(peer_read_horizon(&client, refused).await.unwrap(), None);
+    let before = server.requests().len();
+    assert_eq!(peer_read_horizon(&client, refused).await.unwrap(), None);
+    assert_eq!(
+        server.requests().len(),
+        before,
+        "no consumptionhorizons request: refused before"
+    );
+}
+
+/// TASK-0916 (coordinator on #980): with read receipts off and the roster
+/// not known, the open reads the roster alone, in the background, for the
+/// typing limit: the open is answered while that read is held back, and
+/// the chat's count is known once it answers. No horizons are asked.
+#[tokio::test]
+async fn receipts_off_reads_the_roster_alone_without_the_open_waiting() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    crate::api::user_props::note_saved(&client, "readReceiptsEnabled", "false");
+    let conv = "19:typing-limit-0916@thread.v2";
+    let thread = format!("{CHAT}/v1/threads/{}", crate::api::path_segment(conv));
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new((entered_tx, released));
+    let members: Vec<serde_json::Value> = std::iter::once(me())
+        .chain((1..21).map(|i| format!("8:orgid:m{i}")))
+        .map(|m| json!({ "id": m }))
+        .collect();
+    server.on("GET", &format!("{thread}?view"), move |_| {
+        let held = held.lock().unwrap();
+        let _ = held.0.send(());
+        let _ = held.1.recv_timeout(std::time::Duration::from_secs(30));
+        Reply::json(200, json!({ "members": members }))
+    });
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "consumptionhorizons": [] }),
+    );
+
+    let open = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        peer_read_horizon(&client, conv),
+    )
+    .await
+    .expect("the open waited for the roster");
+    assert_eq!(open.unwrap(), None);
+    assert_eq!(
+        roster_size(conv),
+        None,
+        "counted before the roster answered"
+    );
+
+    let bound = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while entered.try_recv().is_err() {
+        assert!(std::time::Instant::now() < bound, "the roster wasn't read");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    release.send(()).unwrap();
+    while roster_size(conv).is_none() {
+        assert!(
+            std::time::Instant::now() < bound,
+            "the roster's count wasn't noted"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(roster_size(conv), Some(21));
+    assert!(
+        server
+            .requests_to(&format!("{thread}/consumptionhorizons"))
+            .is_empty()
+    );
+}
+
 /// TASK-0916: a chat's members changing while it is open moves its Seen as
 /// Teams' (299105 `w`, over the current members): a newcomer with no read
 /// horizon yet, or a 21st member, makes it go; the roster as it was brings
@@ -875,7 +1150,12 @@ fn teams_reads_no_read_horizons_for_notes_a_new_chat_or_a_preview() {
     let two = ["8:orgid:a".to_string(), "8:orgid:b".to_string()];
     assert!(reads_horizons("19:x@thread.v2", &two, true));
     assert!(!reads_horizons("19:x@thread.v2", &two, false));
-    for id in ["48:notes", "newchat", "19:tflfed:preview-x@thread.v2"] {
+    for id in [
+        "48:notes",
+        "newchat",
+        "19:tflfed:preview-x@thread.v2",
+        "19:c@thread.tacv2",
+    ] {
         assert!(!reads_horizons(id, &two, true), "{id}");
     }
 }
