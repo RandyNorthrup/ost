@@ -10,6 +10,162 @@ until a release assembles them here
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-24
+
+A bug-fix release with a privacy fix: with a background or blur chosen,
+the camera could send the real room until the effect was ready, and now
+sends a covered picture until then. A draft taken from another device
+keeps its quote, schedule, Important or Urgent mark and a channel post's
+subject. Pictures pasted in a chat's own window or beside a recorded clip
+arrive instead of going as empty pictures, and a message with files keeps
+its pictures, emoji and quote. An app's card stays with the chat it was
+picked in and goes only with its own message, and a channel reply that
+can't go comes back to its box whole instead of being lost. Changing how
+often a repeating meeting repeats keeps the rest of its rule. "OST isn't
+getting updates about this meeting" no longer comes on when Teams' first
+update arrives right after a reconnect. Everyone on 0.6.4 or earlier
+should upgrade, especially if you use a background or blur, or send
+pictures, clips or app cards.
+
+Known issue (since 0.2.0): if your computer's time zone differs from the
+time zone set in your Outlook calendar, a new meeting you create in OST
+is booked at the wrong time, off by the difference between the two (for
+example three hours late with the computer on New York time and the
+calendar on Pacific). This includes British Columbia and Alberta, whose
+clocks stay on summer time all year since 2026: if your calendar is
+still set to Pacific or Mountain time, new meetings that take place
+between early November and mid-March are off by one hour. Until this is
+fixed, set both to the same time zone before you create a meeting. A
+meeting that doesn't repeat can also be put right by opening it in OST
+and setting its time again. Existing meetings are shown at the right
+time.
+
+Known issue (since 0.5.0): if you join a meeting with "Don't use audio"
+or with phone audio, OST shows you no one else's video and no shared
+screen. Until this is fixed, join with computer audio, then mute your
+microphone and turn the speaker off in the call. Fixed in the next
+release.
+
+Known limit: if the connection's address changes in the same moment you
+enter or leave a breakout room, the notice 'OST isn't getting updates
+about this meeting' can stay on although updates arrive. Fixed in the
+next release.
+
+Known issue: the AppImage and tarball carry Ubuntu 26.04's OpenSSL 3.5.5
+for systems without OpenSSL 3 of their own. It's affected by
+CVE-2026-95690 (low severity); Ubuntu has no fixed package yet. On
+systems with their own OpenSSL 3, OST uses that one.
+
+- **With a background or blur chosen, the camera no longer sends the room
+  before the effect is ready.**
+  The effects sent the camera's picture as it was until they had a mask
+  of you: the first frames after the camera started, and the whole call
+  if the model never loaded or stopped. An old mask could also be used
+  after blur was turned off and on, so the room showed where you used to
+  sit. Now, until a fresh mask is ready, the whole picture is covered:
+  your background picture alone, or blur over all of it, and Standout
+  and Reporter send only their background. A background picture still
+  loading is blurred, and a camera still sending while the avatar takes
+  over is covered too (TASK-1084).
+
+- **A draft changed on another device keeps your quote, schedule,
+  Important or Urgent, and a channel post's subject.** Where drafts roam
+  (Teams' roamed drafts), taking the other device's version of a chat's
+  draft, by itself or with "Use this version", kept only its text: a
+  scheduled message then went at once when you sent it, and a channel post
+  without its subject and headline. A schedule whose time has passed
+  meanwhile stays too, and Send says so, as for any draft (TASK-1034).
+
+- **An app's card stays with the chat you picked it in.** A poll or
+  another app's card put into the box stayed there when you opened
+  another chat, and went out with your next message there. It now waits
+  in its chat's box until you come back, as the box's files do, and an
+  app's answer that arrives after you switched chats goes to the chat it
+  was picked in (TASK-0956).
+
+- **A picture pasted in a chat's own window arrives.** A pasted picture or
+  captioned sticker sent from a chat popped out into its own window, or
+  from a private chat in a call window, went as an empty picture: it was
+  never uploaded. It now uploads first, as in the main window, and a
+  message that can't go comes back to its window's box (TASK-1076).
+- **A picture pasted beside a recorded clip arrives.** A pasted picture or
+  captioned sticker sent with a video clip went as an empty picture. It
+  now uploads first; if it can't, the message comes back to its box with
+  its clip and a Loop component as its link, and a draft you write in
+  that chat while it uploads is kept (TASK-1078). A card picked from an
+  app can't come back with such a message; a notice now says to add it
+  again.
+- **A message with files keeps its pictures, emoji and quote.** Pictures,
+  emoji, GIFs and stickers in a box with files were dropped from the
+  message, and so was a quote with plain text. From a chat in its own
+  window, files went with plain text only: formatting, @mentions,
+  pictures and the quote were lost. They now go with the files, pasted
+  pictures uploaded first; if a picture can't upload, the message comes
+  back to its box with its files, a thread reply's too (TASK-1077).
+- **An app's card sent on its own arrives.** A poll or another app's card
+  sent with no text was never posted, and the box cleared. It now goes, as
+  it already did in a reply (TASK-1073).
+- **A link preview or app card goes only with its own message.** Beside
+  files, the box showed a link's preview or card that the files message
+  didn't carry, and a later message could take it, a quick reply even in
+  another chat. The box no longer shows a link's preview or card beside
+  files, an app's own card with files gets "An app's card can't go with
+  files yet" at Send instead of being dropped, a reply's recorded clip
+  takes an app's card with it, and whatever a message didn't take is
+  cleared after it (TASK-1073).
+- **A channel reply that can't go comes back to its box.** A reply with a
+  pasted picture whose upload failed was lost, text, quote and clip with
+  it, and one refused after its pictures uploaded (too large, its time
+  passed) was gone with only a status line. It now comes back to its
+  thread's box whole. A reply sent just before signing in to another
+  account no longer goes out under that account (TASK-1080).
+- **Changing how often a series repeats keeps the rest of its rule.** A
+  repeating meeting made elsewhere that the form can't show exactly (the
+  fourth Thursday of the month, or 12 times) was rewritten when you
+  changed only its Repeat every, start or end: it became "every 2 months
+  on day 24, no end". Now the series keeps its own rule and count and
+  takes only what you changed; one OST can't send that way is refused,
+  and nothing is sent. A new start's fourth weekday that is
+  also the month's last goes as the Fourth, as Teams sends it (TASK-1065).
+- **A series by date whose start moves takes the new start's day.**
+  "Every month on day 24" with its start moved to the 26th repeats on
+  day 26, as the form shows, and keeps its number of meetings (TASK-1065).
+- **A scheduled channel post goes to all its channels.** A new post with
+  "Post in other channels" could be scheduled, and at its time went to
+  this channel alone. As in Teams, Schedule message is now hidden once
+  other channels are picked (TASK-1079).
+- **A reply with files for the channel too, or files with a Threads
+  subject, are refused instead of cut short.** "Send to: thread and
+  channel" with files sent them to the thread only, and a Threads
+  channel's new message with a subject and files went without its
+  subject. Send now says why and nothing goes; the box keeps it all
+  (TASK-1079).
+- **New chat keeps a recorded clip when someone external is picked.**
+  Teams turns clips off in such chats; picking someone external or on
+  Teams free dropped the clip at Send without a word. The box now says
+  why, with Teams' own sentence, and keeps the clip to remove (TASK-1072).
+- **A picture the box shows no longer goes missing without a word.** A
+  message could go without a picture its box showed, without a word: if
+  the picture's file was gone, or a picture had turned into plain text.
+  Such a message now comes back to its box with why. A GIF placed by
+  its web address, or a file whose path has "&", now goes with the
+  message. A shared contact and pasted text with an invisible U+FFFC
+  still send.
+- **teams-cli keeps a multi-line message's line breaks.** A message sent
+  from the terminal app (Ctrl+Enter's new lines included) showed in
+  Teams as one run-on line; it now keeps its lines. So do the desktop's
+  first messages in a new chat or group chat (TASK-1074).
+- **Share this file goes to one chat or channel, as in Teams.** The
+  dialog let you pick several chats, channels and people, but only the
+  first chat got the file while the dialog closed as if all had it. Now
+  a chat or channel is a pick of its own, people go together to their
+  chat, and a mix is refused with a word (TASK-1070).
+- **"OST isn't getting updates about this meeting" no longer comes on
+  when Teams' first update arrives right after a reconnect.** If Teams'
+  first update arrived right after a meeting's connection came back, OST
+  could miss that it was a new one and show the notice for minutes
+  although everything worked (TASK-0914).
+
 ## [0.6.4] - 2026-12-24
 
 A bug-fix release. A message or channel post that can't be sent now comes

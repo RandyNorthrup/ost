@@ -14,6 +14,7 @@ import "timeline_nav.mjs" as TimelineNav
 import "message_group.mjs" as MessageGroup
 import "audio_dropin.mjs" as AudioDropIn
 import "returned_files.mjs" as ReturnedFiles
+import "box_card.mjs" as BoxCard
 import "chat_session.mjs" as ChatSession
 
 // The open chat: header with tabs and actions, message list, compose box.
@@ -6129,7 +6130,7 @@ Rectangle {
         id: appPanel
         conversation: root.chatId
         onCommandPicked: c => root.runComposeCommand(appPanel.app, c, appPanel.anchorItem)
-        onResultPicked: a => root.insertAppAttachment(appPanel.app, a)
+        onResultPicked: a => root.insertAppAttachment(appPanel.app, a, root.appPickedIn)
     }
     property var appTask: null
     /// The app task request this conversation waits on: its own id per
@@ -6144,9 +6145,10 @@ Rectangle {
     property var appBox: null
     function runComposeCommand(app, cmd, anchor, box) {
         root.appBox = box !== undefined ? box : (root.appBox || compose)
+        root.appPickedIn = root.draftChat
         console.info("COMPOSEAPP command", app.name, cmd ? cmd.id + " " + cmd.type : "(list)")
         if (!cmd || cmd.type === "query") { appPanel.openFor(app, cmd, anchor); return }
-        root.appTask = { app: app, cmd: cmd, chat: root.chatId }
+        root.appTask = { app: app, cmd: cmd, chat: root.chatId, pickedIn: root.draftChat }
         if (cmd.fetchTask) Backends.appHost.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "fetchTask", command: cmd.id, args: {}, conversation: root.chatId }))
         else if (cmd.taskInfo && cmd.taskInfo.url) root.openAppTask(app, cmd, cmd.taskInfo)
     }
@@ -6156,25 +6158,46 @@ Rectangle {
     /// (TASK-0645).
     function runMessageAction(app, cmd, m) {
         root.appBox = compose
+        root.appPickedIn = root.draftChat
         console.info("COMPOSEAPP message action", app.name, cmd.id)
         const msg = { id: m.id, time: m.time, sender: m.sender || "", sender_mri: m.sender_mri || "", html: m.html || "", root_id: m.root_id || "", importance: m.importance || "" }
-        root.appTask = { app: app, cmd: cmd, chat: root.chatId, message: msg }
+        root.appTask = { app: app, cmd: cmd, chat: root.chatId, message: msg, pickedIn: root.draftChat }
         if (cmd.fetchTask) Backends.appHost.composeAppRequest("invoke", root.nextAppReq(), JSON.stringify({ bot: app.botId, appId: app.id, kind: "fetchTask", command: cmd.id, args: { message: msg }, conversation: root.chatId }))
         else if (cmd.taskInfo && cmd.taskInfo.url) root.openAppTask(app, cmd, cmd.taskInfo)
     }
-    function insertAppAttachment(app, a) {
+    /// The box's chat an app's command was picked in (its draft's key).
+    property string appPickedIn: ""
+    /// An app's card into the box it was picked in (TASK-0956): while the
+    /// box still shows that chat; else into that chat's kept box (the
+    /// compose box's: back there when you return), or dropped (a post's
+    /// reply box, which keeps nothing). Never into another chat's box.
+    function insertAppAttachment(app, a, pickedIn) {
         // (Its box went, a reply sent or closed meanwhile: dropped.)
         const box = root.appBox
         if (!a || !a.contentType || !box) return
-        box.appCard = { url: "", app_id: String(app.id), app_name: String(app.name || ""), app_icon: String(app.icon || ""), content_type: a.contentType, content: a.content || {}, anonymous: false, fromApp: true }
-        box.focusEditor()
+        const card = { url: "", app_id: String(app.id), app_name: String(app.name || ""), app_icon: String(app.icon || ""), content_type: a.contentType, content: a.content || {}, anonymous: false, fromApp: true }
+        const where = BoxCard.place(pickedIn, root.draftChat)
+        if (where === "box") { box.appCard = card; box.focusEditor(); return }
+        if (where === "kept" && box === compose) {
+            const k = keptBoxes.take(pickedIn) || { files: [], conflicts: ({}), reshared: ({}), keptCopies: ({}), uploaded: ({}) }
+            k.card = card
+            keptBoxes.keep(pickedIn, k)
+        }
+        console.info("COMPOSEAPP card for another chat:", where === "kept" && box === compose ? "kept with it" : "dropped")
     }
     function appAnswer(json) {
         let r = {}
         try { r = JSON.parse(json) } catch (e) {}
         const t = root.appTask
-        // (The chat changed meanwhile: dropped.)
-        if (!t || t.chat !== root.chatId) return
+        if (!t) return
+        // (The chat changed meanwhile: a card goes to the chat it was
+        // picked for, kept there; anything else is dropped.)
+        if (t.chat !== root.chatId) {
+            const ce = r.composeExtension
+            if (!r.error && !r.errorCode && ce && (ce.type === "result" || ce.type === "botMessagePreview"))
+                root.insertAppAttachment(t.app, ce.type === "botMessagePreview" ? ((ce.activityPreview || {}).attachments || [])[0] : (ce.attachments || [])[0], t.pickedIn)
+            return
+        }
         console.info("COMPOSEAPP answer", JSON.stringify(Object.keys(r)), r.task ? r.task.type : "", r.composeExtension ? r.composeExtension.type : "")
         if (r.error || r.errorCode) { root.toastRequested({ text: qsTr("Unable to reach app. Please try again.") }); return }
         if (r.task && r.task.type === "continue" && r.task.value) { root.openAppTask(t.app, t.cmd, r.task.value); return }
@@ -6183,7 +6206,7 @@ Rectangle {
         if (ce && ce.type === "message" && ce.text) { root.toastRequested({ text: String(ce.text) }); return }
         if (ce && (ce.type === "result" || ce.type === "botMessagePreview")) {
             const a = ce.type === "botMessagePreview" ? ((ce.activityPreview || {}).attachments || [])[0] : (ce.attachments || [])[0]
-            root.insertAppAttachment(t.app, a)
+            root.insertAppAttachment(t.app, a, t.pickedIn)
         }
     }
     Connections {
@@ -7355,17 +7378,23 @@ Rectangle {
         // so the box it leaves next is empty and the chat keeps nothing.)
         onRemoved: chat => { if (root.draftChat && keptBoxes.belongs(String(root.draftChat), chat)) root.dropBox() }
     }
-    /// What the box holds besides its draft, gone: its files.
+    /// What the box holds besides its draft, gone: its files and an app's
+    /// card (TASK-0956).
     function dropBox() {
         // (Their uploads stop too, as the box's Discard does, TASK-0618.)
         for (const p of root.pendingFiles) root.chats.cancelAttachUpload(root.filesChat || root.chatId, p)
         root.clearAttachments()
+        BoxCard.leave(compose)
     }
+    // An app's card in the box (a poll picked here) is its chat's too, kept
+    // with its files (TASK-0956): 0.6.4 left it in the box, and the next
+    // chat's Send sent it there.
     function leaveBox(chat) {
         // (Their uploads go on, for the chat they were attached in:
         // TASK-0618.)
         const k = { chat: root.filesChat, files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies, uploaded: root.uploaded }
-        if (cloudAttach.leave(chat) || k.files.length) keptBoxes.keep(chat, k)
+        k.card = BoxCard.leave(compose)
+        if (cloudAttach.leave(chat) || k.files.length || k.card) keptBoxes.keep(chat, k)
         else keptBoxes.take(chat)
         root.pendingFiles = []
     }
@@ -7374,6 +7403,7 @@ Rectangle {
         // (The box's files upload for the chat now open, TASK-0618.)
         root.filesChat = root.chatId
         const k = keptBoxes.take(chat)
+        if (k) BoxCard.arrive(compose, k.card)
         if (!k || !k.files.length) { root.fileConflicts = ({}); root.reshared = ({}); root.keptCopies = ({}); root.uploaded = ({}); root.nextConflict() }
         else {
             root.fileConflicts = k.conflicts; root.reshared = k.reshared; root.keptCopies = k.keptCopies
@@ -7724,9 +7754,13 @@ Rectangle {
             popout: root.popout, chatId: root.chatId,
             hasFiles: root.hasFiles, fileLines: root.hasFiles ? root.fileLines() : "",
             text: root.plainText(), formatted: compose.formattedText(),
-            media: compose.mediaInUse(), loop: !!compose.loop, loopJson: compose.loopForSend(),
+            media: compose.mediaInUse(), picturesLost: compose.picturesLost(), loop: !!compose.loop, loopJson: compose.loopForSend(),
             appCardFromApp: !!(compose.appCard && compose.appCard.fromApp),
-            preview: compose.previewForSend(), appCard: compose.appCardForSend(),
+            // (A files message carries no link preview or link card, and
+            // the box shows none beside files; an app's own card is
+            // refused at Send with files.)
+            preview: root.hasFiles ? "" : compose.previewForSend(),
+            appCard: root.hasFiles && !(compose.appCard && compose.appCard.fromApp) ? "" : compose.appCardForSend(),
             clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" } : null,
             quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, postKept: root.postKept(),
             post: compose.post && !root.hasFiles ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : ""

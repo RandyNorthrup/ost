@@ -84,6 +84,11 @@ pub mod qobject {
         /// A calendar window closed: its range and events go.
         #[qinvokable]
         fn close_calendar_window(self: Pin<&mut CalendarBackend>, key: &QString);
+        /// The event form's words for a series' kept repeat (TASK-1065):
+        /// {read, recurrence, marks: [interval set, range set, start set],
+        /// start} to Teams' sentence for the rule a save sends ("" for none).
+        #[qinvokable]
+        fn kept_repeat_text(self: &CalendarBackend, args_json: &QString) -> QString;
         /// The calendar's actions, as Teams' calendar does them (src/api/calendar.rs):
         /// "detail" {id}, "respond" {id, response, send, note}, "schedule"
         /// {form}, "update" {id, form}, "cancel" {event, teamId, note, scope},
@@ -555,6 +560,13 @@ impl qobject::CalendarBackend {
                 }
             }
         });
+    }
+
+    pub fn kept_repeat_text(&self, args_json: &QString) -> QString {
+        QString::from(calendar_logic::kept_repeat_text(
+            &args_json.to_string(),
+            &teams_cli::clock::local_zone(),
+        ))
     }
 
     pub fn close_calendar_window(mut self: Pin<&mut Self>, key: &QString) {

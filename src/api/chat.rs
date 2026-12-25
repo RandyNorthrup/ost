@@ -3825,9 +3825,10 @@ pub async fn send_message_with_client(
         super::path_segment(chat_id)
     );
 
-    let escaped = html_escape(message);
+    // (Its lines as the desktop sends them: one paragraph, a <br> for
+    // each line break.)
     let mut body = serde_json::json!({
-        "content": format!("<p>{}</p>", escaped),
+        "content": super::outbox::plain_html(message),
         "messagetype": "RichText/Html",
         "contenttype": "text"
     });

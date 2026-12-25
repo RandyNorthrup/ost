@@ -6,8 +6,9 @@ import QtQuick
 
 // What a compose box holds besides its draft, kept for each chat while
 // another is open, back when you return to it (TASK-0978): its files from
-// this device with their name-taken answers, and whether it has cloud files
-// (CloudAttach.kept holds those). Only while OST runs, and only for the
+// this device with their name-taken answers, whether it has cloud files
+// (CloudAttach.kept holds those), and an app's card picked there (`card`,
+// TASK-0956: box_card.mjs). Only while OST runs, and only for the
 // account signed in as they were left: signing out (sign_out clears your
 // name), another account signed in here, and a chat you leave or delete
 // take theirs with them (`forgotten`, "" for all), so nothing of one

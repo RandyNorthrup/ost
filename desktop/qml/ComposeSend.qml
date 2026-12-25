@@ -22,8 +22,11 @@ QtObject {
     signal sendText(string text)
 
     /// Formatting in the box's HTML: it goes as Teams HTML (sendRich);
-    /// plain text as before (sendText).
-    readonly property var formattedHtml: /<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table)[ >]|margin-left/
+    /// plain text as before (sendText). A picture counts: one the box's
+    /// list of them doesn't name goes to the check as HTML, which refuses
+    /// it, never as plain text with U+FFFC in its place (0.6.5's live
+    /// check).
+    readonly property var formattedHtml: /<(b|i|u|s|ul|ol|h[123]|hr|blockquote|pre|code|span|a|table|img)[ >]|margin-left/
 
     /// The box (`box`: Conversation.composeState) as it goes: down which
     /// way (`path`), and what the backend's check measures (`kind`, `body`,
@@ -37,7 +40,9 @@ QtObject {
         // those at once, without a word).
         const scheduleAt = box.scheduleAt > 0 ? box.scheduleAt : 0
         if (box.popout)
-            return { path: "window", kind: "window", body: text || media.length > 0 ? box.formatted : "", media: media, quote: null, scheduleAt: scheduleAt }
+            // (Its quote goes with it, measured and checked as the main
+            // window's: one that can't be read is refused, never dropped.)
+            return { path: "window", kind: "window", body: text || media.length > 0 ? box.formatted : "", media: media, quote: box.quoting || null, scheduleAt: scheduleAt }
         const p = (path, kind, body, m) => ({ path: path, kind: kind, body: body, media: m, quote: box.quoting || null, scheduleAt: scheduleAt, clip: null })
         // (Its card counts: the clip's message is its card, then the text.)
         // With a clip or pictures, the text goes in RichText's export as
@@ -46,7 +51,7 @@ QtObject {
         // plain lines and a white span (TASK-1020). The export writes the
         // pictures in their places, at their sizes.
         if (box.clip) return Object.assign(p("clip", "html", box.formatted, media), { clip: box.clip })
-        if (box.hasFiles) return p(text && root.formattedHtml.test(box.formatted) ? "filesHtml" : "files", "html", box.formatted, media)
+        if (box.hasFiles) return p(root.filesAsHtml(box, text) ? "filesHtml" : "files", "html", box.formatted, media)
         // Picked emoticons, GIFs and stickers go in Teams' own form.
         if (media.length > 0) return p("rich", "rich", box.formatted, media)
         // A Loop component goes as Teams' HTML (the text, then the
@@ -54,6 +59,14 @@ QtObject {
         if (box.loop || box.appCardFromApp) return p("rich", "rich", text ? box.formatted : "", [])
         if (!text) return p("", "html", "", [])
         return root.formattedHtml.test(box.formatted) ? p("rich", "rich", box.formatted, []) : p("message", "message", box.text, [])
+    }
+
+    /// Whether a box's files go with its HTML (`text`: it has text): its
+    /// formatting or mentions, pictures (emoticons, GIFs, stickers, pasted
+    /// pictures: uploaded first) or a quote, which the plain-text files
+    /// send can't carry (0.6.4 dropped them).
+    function filesAsHtml(box, text) {
+        return !!box.quoting || (box.media || []).length > 0 || (text && root.formattedHtml.test(box.formatted))
     }
 
     /// Whether a new channel post's fields (`p`: Conversation.postKept)
@@ -76,7 +89,23 @@ QtObject {
     /// Send, before anything goes; the box keeps it all (0.6.4: sent at
     /// once, without a word).
     readonly property string filesWithSchedule: qsTr("Files can't go with a scheduled message yet. Remove the files or the schedule, then send.")
+    /// An app's own card (a poll) can't go with files yet: the files
+    /// message can't carry it (0.6.4 showed it and dropped it).
+    readonly property string filesWithAppCard: qsTr("An app's card can't go with files yet. Remove the files or the card, then send.")
+    /// A Threads channel's new message with a subject (`post`: the box's
+    /// {threads, subject}) and files: the files message can't carry the
+    /// subject (TASK-1079; a clip's message does), so Send says so before
+    /// anything goes and the box keeps it all.
+    readonly property string filesWithSubject: qsTr("Files can't go with a subject yet. Remove the files or the subject, then send.")
+    function threadsSubject(post) { try { const o = JSON.parse(post || "{}"); return !!o.threads && String(o.subject || "").trim().length > 0 } catch (e) { return false } }
+    readonly property string pictureLost: qsTr("A picture in this message can't be sent. Remove it and add it again.")
     readonly property string windowSchedule: qsTr("A chat in its own window can't schedule messages yet. Send it from the main window, or clear the schedule.")
+    /// A post for other channels too can't be scheduled, as in Teams 26334
+    /// (no schedule once other channels are picked; a scheduled post would
+    /// reach this channel alone): said at Send, the box keeps it all, a
+    /// kept draft from 0.6.4 that has both included (TASK-1079).
+    readonly property string channelsSchedule: qsTr("A post for other channels can't be scheduled. Post it now, or remove the other channels.")
+    function otherChannels(p) { return !!p && (p.crossPost || []).length > 0 }
 
     /// Why the backend would refuse `p` (Teams' words), or "".
     function refusal(p) {
@@ -115,9 +144,15 @@ QtObject {
     /// Send the box's message (`box`: its state) unless the backend
     /// refuses it: "" when it went, else why (nothing sent or staged).
     function go(box) {
+        // A picture the box shows that lost its picture (Conversation's
+        // composeState, ComposeBox.picturesLost): nothing goes.
+        if (box.picturesLost) return root.pictureLost
         if (box.hasFiles && root.postFieldsSet(box.postKept)) return root.filesWithPost
         if (box.popout && box.scheduleAt > 0) return root.windowSchedule
         if (box.hasFiles && !box.clip && box.scheduleAt > 0) return root.filesWithSchedule
+        if (box.hasFiles && !box.clip && box.appCardFromApp && box.appCard) return root.filesWithAppCard
+        if (box.hasFiles && !box.clip && root.threadsSubject(box.post)) return root.filesWithSubject
+        if (box.scheduleAt > 0 && root.otherChannels(box.postKept)) return root.channelsSchedule
         const p = root.plan(box)
         const why = root.refusal(p)
         if (why) return why
@@ -132,18 +167,19 @@ QtObject {
             // (taken by the window's send).
             c.setNextImportance(box.importance || "")
             if (box.hasFiles) {
-                c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
+                // (Its formatting, mentions, pictures and quote go too.)
+                if (root.filesAsHtml(box, String(box.text || "").trim().length > 0))
+                    c.sendChatWindowFilesHtml(box.chatId, box.fileLines, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
+                else c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
                 // (The file message can't carry it: a Loop component in
                 // the box goes after the files, on its own.)
                 if (box.loopJson) c.sendChatWindowMessage(box.chatId, "", "[]", "")
-            } else if (p.body || box.loop) {
-                // (A Loop component goes even with no text, as Teams'.)
+            } else if (p.body || box.loop || box.appCardFromApp) {
+                // (A Loop component or an app's card goes even with no
+                // text, as Teams'; 0.6.4 sent nothing for a card alone.)
                 c.sendChatWindowMessage(box.chatId, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
             }
-            // (The component and the delivery option go with this message
-            // only.)
-            c.setNextLoop("")
-            c.setNextImportance("")
+            root.clearNext()
             return ""
         }
         c.setReplyQuoteFromBox(box.quoting ? JSON.stringify(box.quoting) : "")
@@ -156,12 +192,14 @@ QtObject {
         if (p.path === "clip") {
             // (Refused at its send after all, its time passed since the
             // check: nothing went, and the box keeps it.)
-            if (!c.sendWithClip(JSON.stringify(box.clip), p.body, JSON.stringify(p.media)))
+            if (!c.sendWithClip(JSON.stringify(box.clip), p.body, JSON.stringify(p.media))) {
+                root.clearNext()
                 return root.refusal(p) || qsTr("This message was scheduled for a time in the past.")
+            }
         } else if (p.path === "filesHtml" || p.path === "files") {
             // Formatted text (or a mention) goes with the files as Teams
             // HTML, as without files.
-            if (p.path === "filesHtml") c.sendFilesHtml(box.fileLines, p.body)
+            if (p.path === "filesHtml") c.sendFilesHtml(box.fileLines, p.body, JSON.stringify(p.media))
             else c.sendFiles(box.fileLines, box.text)
             // (The file message can't carry it: a Loop component in the
             // box goes after the files, on its own.)
@@ -172,6 +210,22 @@ QtObject {
         } else if (p.path === "message") {
             root.sendText(p.body)
         }
+        root.clearNext()
         return ""
+    }
+    /// What go() set for its message and the send didn't take (a files
+    /// message takes no link preview, app card, Loop component, schedule
+    /// or post fields, a Threads subject among them; a send refused at
+    /// its send takes nothing): cleared, so no later send takes it, in
+    /// this chat or another (0.6.4: a smart reply took a pop-out's).
+    function clearNext() {
+        const c = root.chats
+        c.setNextUrlPreview("")
+        c.setNextAppCard("")
+        c.setNextLoop("")
+        c.setReplyQuoteFromBox("")
+        c.setNextImportance("")
+        c.setNextSchedule("")
+        c.setNextPost("")
     }
 }

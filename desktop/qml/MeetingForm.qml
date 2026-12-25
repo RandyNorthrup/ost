@@ -15,6 +15,7 @@ import "series_start.mjs" as SeriesStart
 import "body_colors.mjs" as BodyColors
 import "meeting_join.mjs" as MeetingJoin
 import "activity_meeting.mjs" as ActivityMeeting
+import "series_kept.mjs" as SeriesKept
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -201,6 +202,11 @@ Item {
     property date endAt: new Date()
     property bool allDay: false
     property var recurrence: null      // {unit, interval, days, start, end, patternType, …}
+    /// What says a series' kept repeat as its save would send it
+    /// (CalendarView, through the calendar backend; TASK-1065): an object
+    /// whose keptRepeatText(kept, recurrence as the form sends it, start)
+    /// gives the words, "" for none.
+    property var keptRepeatSource: null
     property string location: ""
     /// Teams' location chips (a channel meeting's page lists each place,
     /// its own "Microsoft Teams Meeting" too): [{name, address, room}],
@@ -529,10 +535,11 @@ Item {
     /// this event's date.
     function scopedRecurrence(r) {
         if (!r || scope !== "following") return r
-        // (This and following: the series' own rule from this event's day;
-        // still the one read, so a moved Start date keeps it; TASK-1015.)
-        var f = makeRecurrence(r.unit, r.interval, r.days, dayStart(startAt), r.end)
-        if (r.read) f.read = true
+        // (This and following: the series' own rule from this event's day,
+        // still the one read, so a moved Start date keeps it; TASK-1015,
+        // TASK-1065.)
+        const f = makeRecurrence(r.unit, r.interval, r.days, dayStart(startAt), r.end)
+        SeriesKept.keepRead(r, f, false)
         return f
     }
     /// It was sent as a meeting (attendees or a Teams meeting), not saved as
@@ -936,10 +943,23 @@ Item {
         const days = (p.daysOfWeek || []).map(d => dayNames.map(n => n.toLowerCase()).indexOf(String(d).toLowerCase())).filter(i => i >= 0)
         const parse = t => { if (!t || t.startsWith("0001")) return null; var a = String(t).slice(0, 10).split("-"); return new Date(+a[0], +a[1] - 1, +a[2]) }
         const read = makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null)
-        // (As read: while only its Start date moves, its own pattern and range
-        // kind are what an update sends, not this reading of them; TASK-1015.)
+        // (As read: the form shows "the fourth Thursday" as a day of the
+        // month and "12 times" as no end; while its unit and weekdays stay,
+        // an update sends the series' own rule, TASK-1065.)
         read.read = true
+        read.graph = r
         return read
+    }
+    /// The repeat changed to these values (the Set recurrence dialog, the
+    /// time panel's pickers): a series' rule as read stays while its unit and
+    /// weekdays do, marked with what changed (TASK-1065); a new unit or
+    /// weekday is a new rule, the form's.
+    function repeatTo(unit, interval, days, start, end) {
+        return SeriesKept.marked(recurrence, makeRecurrence(unit, interval, days, start, end))
+    }
+    /// A repeat as the form sends it.
+    function sentRecurrence(r) {
+        return r ? { patternType: r.patternType, daily: r.daily, weekly: r.weekly, monthly: r.monthly, yearly: r.yearly, range: { startDate: r.start, endDate: r.end } } : null
     }
     function makeRecurrence(unit, interval, days, start, end) {
         const r = { unit: unit, interval: Math.max(1, interval), days: days.slice().sort(), start: start, end: end }
@@ -963,6 +983,11 @@ Item {
     // one names no start.
     function summary(r) {
         if (!r) return qsTr("Does not repeat")
+        // (A series' rule as read: Teams' words for the rule a save sends,
+        // not the form's lossy reading of it; TASK-1065.)
+        const kept = keptRepeatSource ? SeriesKept.keptArgs(r) : null
+        const said = kept ? keptRepeatSource.keptRepeatText(kept, sentRecurrence(r), startAt) : ""
+        if (said) return said
         const n = r.interval, s = fmtDate(r.start), e = r.end ? fmtDate(r.end) : ""
         const d = r.days.slice().sort()
         if (r.unit === "day" || r.unit === "week" && n === 1 && d.length === 7)
@@ -1028,12 +1053,15 @@ Item {
             bodyHtml: bodyHtml(),
             bodyChanged: bodyHtml() !== bodyAtLoad,
             recurrenceChanged: recurrenceEdited,
-            recurrenceKept: recurrenceEdited && !!(recurrence && recurrence.read),
+            recurrenceKept: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceKept,
+            recurrenceRangeSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceRangeSet,
+            recurrenceIntervalSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceIntervalSet,
+            recurrenceStartSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceStartSet,
             targetAudience: audience || 0,
             scope: seriesScoped ? scope : "",
             online: channel || root.personalAccount ? true : online,
             channel: channel,
-            recurrence: recurrence ? { patternType: recurrence.patternType, daily: recurrence.daily, weekly: recurrence.weekly, monthly: recurrence.monthly, yearly: recurrence.yearly, range: { startDate: recurrence.start, endDate: recurrence.end } } : null,
+            recurrence: sentRecurrence(recurrence),
             showAs: showAs,
             send: send,
             editingId: editingId,
@@ -4401,6 +4429,8 @@ Item {
         property var end: null
         function openWith(u, n, d, s, e) { unit = u; interval = n; days = d.slice(); start = s; end = e; open() }
         readonly property var draft: root.makeRecurrence(unit, interval, days.length ? days : [start.getDay()], start, end)
+        /// The draft as saved: a series' rule as read stays (TASK-1065).
+        function kept() { return root.repeatTo(unit, interval, days.length ? days : [start.getDay()], start, end) }
         contentItem: Column {
             spacing: 18
             Text { text: qsTr("Set recurrence"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; color: theme.text }
@@ -4483,12 +4513,12 @@ Item {
                 }
                 LinkButton { visible: !!recDialog.end; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Remove"); bold: true; onClicked: recDialog.end = null }
             }
-            Text { x: 112; textFormat: Text.PlainText; text: root.summary(recDialog.draft); font.family: theme.font; font.pixelSize: 12; color: theme.text }
+            Text { x: 112; textFormat: Text.PlainText; text: root.summary(recDialog.kept()); font.family: theme.font; font.pixelSize: 12; color: theme.text }
             Row {
                 anchors.right: parent.right
                 spacing: 8
                 FormButton { label: qsTr("Cancel"); onClicked: recDialog.close() }
-                FormButton { primary: true; label: qsTr("Save"); onClicked: { root.recurrence = recDialog.draft; root.markDirty(); recDialog.close() } }
+                FormButton { primary: true; label: qsTr("Save"); onClicked: { root.recurrence = recDialog.kept(); root.markDirty(); recDialog.close() } }
             }
         }
     }
@@ -5250,11 +5280,11 @@ Item {
     property alias meetingOptionsForTest: meetingOptions
     function prefill(subject, body) { titleInput.text = subject || ""; setBody(body || ""); markDirty() }
     function pickRepeatForTest(i) { pickRepeat(i) }
-    function saveRecurrenceForTest(end) { if (end) recDialog.end = new Date(end); root.recurrence = recDialog.draft; markDirty(); recDialog.close() }
+    function saveRecurrenceForTest(end) { if (end) recDialog.end = new Date(end); root.recurrence = recDialog.kept(); markDirty(); recDialog.close() }
     /// A weekly repeat on these weekdays (0 = Sunday), keeping its start and end.
     function setWeeklyDaysForTest(days) {
         const r = recurrence
-        recurrence = makeRecurrence("week", r ? r.interval : 1, days, r ? r.start : dayStart(startAt), r ? r.end : null)
+        recurrence = repeatTo("week", r ? r.interval : 1, days, r ? r.start : dayStart(startAt), r ? r.end : null)
         markDirty()
     }
     function setScopeForTest(s) { setScope(s) }
@@ -5522,10 +5552,11 @@ Item {
         startSeen = new Date(startAt)
         const moved = r && SeriesStart.afterMove({ loading: loading, occurrence: isSeries && scope === "occurrence", start: r.start, end: r.end, from: was, to: startAt })
         if (moved) {
-            // (A series as read stays so: only its range's dates move.)
-            var n = makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end)
-            if (r.read) n.read = true
-            recurrence = n
+            // (A series as read stays so: only its range's dates move, the
+            // pattern stays the one read, TASK-1015. Its reading and what was
+            // already changed of it go with it, TASK-1065; moving the Start
+            // date adds no mark of its own.)
+            recurrence = SeriesKept.keepRead(r, makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end))
         }
         if (timeOpen) suggestTimer.restart()
     }
@@ -6062,7 +6093,7 @@ Item {
                     id: everyMenu
                     y: everyBox.height + 2
                     items: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => ({ label: String(n), checked: !!root.recurrence && root.recurrence.interval === n }))
-                    onPicked: i => { const r = root.recurrence; root.recurrence = root.makeRecurrence(r.unit, i + 1, r.days, r.start, r.end); root.markDirty() }
+                    onPicked: i => { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, i + 1, r.days, r.start, r.end); root.markDirty() }
                 }
             }
             Rectangle {
@@ -6075,7 +6106,7 @@ Item {
                     id: unitMenu2
                     y: unitBox2.height + 2
                     items: [qsTr("day"), qsTr("week"), qsTr("month"), qsTr("year")].map((l, i) => ({ label: l, checked: !!root.recurrence && root.recurrence.unit === ["day", "week", "month", "year"][i] }))
-                    onPicked: i => { const r = root.recurrence; root.recurrence = root.makeRecurrence(["day", "week", "month", "year"][i], r.interval, r.days, r.start, r.end); root.markDirty() }
+                    onPicked: i => { const r = root.recurrence; root.recurrence = root.repeatTo(["day", "week", "month", "year"][i], r.interval, r.days, r.start, r.end); root.markDirty() }
                 }
             }
             Repeater {
@@ -6093,7 +6124,7 @@ Item {
                         onTapped: {
                             const r = root.recurrence, d = r.days.slice(), k = d.indexOf(wd.modelData)
                             if (k >= 0) { if (d.length > 1) d.splice(k, 1) } else d.push(wd.modelData)
-                            root.recurrence = root.makeRecurrence(r.unit, r.interval, d, r.start, r.end); root.markDirty()
+                            root.recurrence = root.repeatTo(r.unit, r.interval, d, r.start, r.end); root.markDirty()
                         }
                     }
                     Accessible.role: Accessible.CheckBox
@@ -6113,7 +6144,7 @@ Item {
                     bare: true; width: untilBox.width; height: untilBox.height
                     date: root.recurrence && root.recurrence.end ? root.recurrence.end : root.startAt
                     minDate: root.startAt
-                    onPicked: d => { const r = root.recurrence; root.recurrence = root.makeRecurrence(r.unit, r.interval, r.days, r.start, d); root.markDirty() }
+                    onPicked: d => { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, r.interval, r.days, r.start, d); root.markDirty() }
                 }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("End date")
@@ -6122,7 +6153,7 @@ Item {
                 visible: !!parent.r && !!parent.r.end
                 x: 672.04; y: -4; width: 27; height: 34
                 FluentIcon { x: 6; y: 11; name: "delete-16"; size: 16; color: theme.brandLink }
-                TapHandler { onTapped: { const r = root.recurrence; root.recurrence = root.makeRecurrence(r.unit, r.interval, r.days, r.start, null); root.markDirty() } }
+                TapHandler { onTapped: { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, r.interval, r.days, r.start, null); root.markDirty() } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Remove end date")
             }
