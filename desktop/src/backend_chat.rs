@@ -3692,15 +3692,20 @@ pub(super) async fn prepare_push(
 /// The chat's roster read again after a pushed AddMember or DeleteMember,
 /// and its kept horizons' members set to it: true when there is a Seen
 /// rule to apply ([`api::messages::kept_seen_rule`]), false when the
-/// horizons aren't kept or the roster couldn't be read (TASK-0916).
+/// horizons aren't kept (TASK-0916). A roster that couldn't be read drops
+/// the kept horizons, true when there were some: no Seen then, never the
+/// old roster's (Codex on #980).
 pub(super) async fn roster_after_push(chat_id: &str) -> bool {
-    let Ok(client) = TeamsClient::new().await else {
-        return false;
+    let members = match TeamsClient::new().await {
+        Ok(client) => retry_throttled(|| api::thread_member_ids(&client, chat_id))
+            .await
+            .ok(),
+        Err(_) => None,
     };
-    let Ok(members) = retry_throttled(|| api::thread_member_ids(&client, chat_id)).await else {
-        return false;
-    };
-    api::messages::seen_after_roster(chat_id, members).is_some()
+    match members {
+        Some(members) => api::messages::seen_after_roster(chat_id, members).is_some(),
+        None => api::messages::forget_seen(chat_id),
+    }
 }
 
 /// What a push does for the open chat (`e`, its events as
@@ -3744,9 +3749,8 @@ async fn seen_from_new_roster(qt: cxx_qt::CxxQtThread<qobject::ChatBackend>, cha
         if this.rust().current_chat_id.to_string() != chat_id {
             return;
         }
-        let Some(rule) = api::messages::kept_seen_rule(&chat_id) else {
-            return;
-        };
+        // (None kept, the roster unread: no Seen.)
+        let rule = api::messages::kept_seen_rule(&chat_id).unwrap_or(None);
         if let Some(x) = open_extras().lock().unwrap().get_mut(&chat_id) {
             x.seen = rule;
         }

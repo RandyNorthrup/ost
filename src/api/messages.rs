@@ -6369,6 +6369,7 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
         return Ok(not_read(chat_id));
     }
     let receipts_on = receipts_on_as_known(client);
+    let changes = super::chat::roster_changes(chat_id);
     // Members known (a 1:1's id, or kept): decided at once. Not yet known:
     // the roster and the horizons are asked together, as before, so an
     // open's round takes no longer for it; the answer is used only where
@@ -6399,6 +6400,14 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
             }
             (members, horizons?)
         }
+    };
+    // (The roster changed while the horizons were on their way: the one
+    // read since then, when there is one, not this older one; a read still
+    // on its way sets it when it answers. Codex on #980.)
+    let members = if super::chat::roster_changes(chat_id) != changes {
+        super::chat::known_member_ids(chat_id).unwrap_or(members)
+    } else {
+        members
     };
     note_roster(chat_id, members.len());
     let Some(text) = horizons else {
@@ -6496,6 +6505,17 @@ pub fn kept_seen_rule(chat_id: &str) -> Option<Option<SeenRule>> {
     let kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
     let (v, me, members) = kept.get(chat_id)?;
     Some(peer_horizon(&v.to_string(), me, members))
+}
+
+/// The chat's kept horizons dropped, so it shows no Seen: its roster
+/// couldn't be read after a change, and the old one's Seen would be wrong
+/// (Codex on #980). True when some were kept.
+pub fn forget_seen(chat_id: &str) -> bool {
+    kept_horizons()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(chat_id)
+        .is_some()
 }
 
 /// The Seen rule after the chat's members changed (an AddMember or a

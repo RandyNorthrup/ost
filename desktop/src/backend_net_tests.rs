@@ -1464,6 +1464,181 @@ async fn a_pushed_roster_change_moves_seen_without_holding_the_chat_back() {
     assert!(!chat::open_push(&events[0]).roster);
 }
 
+/// TASK-0916 (Codex on #980): an open's roster read is on its way when a
+/// pushed AddMember comes. The push's roster read sends a request of its
+/// own, not the open's (which here hangs until after the push's has
+/// answered), and the open's older answer, three members, arriving last,
+/// doesn't become the roster: the open reads it again, and its Seen
+/// follows the four members. (The 30 s bound only ends a deadlock.)
+#[tokio::test]
+async fn a_roster_read_asked_before_a_pushed_roster_change_is_not_taken() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:push-held-roster-net0916@thread.v2";
+    let thread = format!("{CHAT_SVC}/v1/threads/19%3Apush-held-roster-net0916%40thread.v2");
+    let me = format!("8:orgid:{ME_OID}");
+    let three: Vec<_> = [me.as_str(), "8:orgid:a", "8:orgid:b"]
+        .iter()
+        .map(|m| json!({ "id": m }))
+        .collect();
+    let mut four = three.clone();
+    four.push(json!({ "id": "8:orgid:c" }));
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [
+            { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+            { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+        ]}),
+    );
+    // The first roster read (the open's) answers three members, once
+    // `release` says; every later one answers four at once.
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let entered_tx = std::sync::Mutex::new(entered_tx);
+    let released = std::sync::Mutex::new(released);
+    let asked = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = asked.clone();
+    server.on("GET", &format!("{thread}?"), move |_| {
+        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            let _ = entered_tx.lock().unwrap().send(());
+            let _ = released.lock().unwrap().recv();
+            return Reply::json(200, json!({ "members": three.clone(), "properties": {} }));
+        }
+        Reply::json(200, json!({ "members": four.clone(), "properties": {} }))
+    });
+    let bound = std::time::Duration::from_secs(30);
+    let push = async {
+        while entered.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        // The push, while the open's roster read hangs: the roster
+        // forgotten (as on_chat_push does), then read again.
+        teams_cli::api::forget_members(chat);
+        let pushed = tokio::time::timeout(bound, chat::roster_after_push(chat)).await;
+        assert!(
+            pushed.is_ok(),
+            "the push's roster read waited for the open's, asked before the push"
+        );
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        // Only now does the open's older answer come.
+        release.send(()).unwrap();
+    };
+    let ((), open) = tokio::join!(
+        push,
+        tokio::time::timeout(
+            bound,
+            teams_cli::api::messages::peer_read_horizon(&client, chat)
+        )
+    );
+    // Four members, one (c) with no horizon yet: no Seen, as Teams.
+    assert_eq!(open.unwrap().unwrap(), None);
+    assert_eq!(teams_cli::api::messages::kept_seen_rule(chat), Some(None));
+    assert_eq!(
+        teams_cli::api::known_member_ids(chat).map(|m| m.len()),
+        Some(4)
+    );
+    // A roster that can't be read after a change (refused here) drops the
+    // kept horizons: no Seen, never the one the old roster gave.
+    api::messages::keep_horizons_for_tests(
+        chat,
+        json!({ "consumptionhorizons": [
+            { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+            { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+        ]}),
+        &me,
+        vec![me.clone(), "8:orgid:a".to_string(), "8:orgid:b".to_string()],
+    );
+    assert!(matches!(
+        teams_cli::api::messages::kept_seen_rule(chat),
+        Some(Some(_))
+    ));
+    server.on("GET", &format!("{thread}?"), |_| {
+        Reply::json(403, json!({ "message": "refused" }))
+    });
+    teams_cli::api::forget_members(chat);
+    let refused = tokio::time::timeout(bound, chat::roster_after_push(chat)).await;
+    assert!(
+        refused.unwrap(),
+        "the push's refused roster read applied nothing"
+    );
+    assert_eq!(teams_cli::api::messages::kept_seen_rule(chat), None);
+}
+
+/// TASK-0916 (Codex on #980): the open's roster has answered (three
+/// members) and its read horizons are still on their way when a pushed
+/// AddMember comes and the push's roster read answers four. The open's
+/// horizons, answering last, are kept with the four, not the older three.
+#[tokio::test]
+async fn horizons_answered_after_a_pushed_roster_change_keep_the_new_roster() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:push-held-horizons-net0916@thread.v2";
+    let thread = format!("{CHAT_SVC}/v1/threads/19%3Apush-held-horizons-net0916%40thread.v2");
+    let me = format!("8:orgid:{ME_OID}");
+    let three: Vec<_> = [me.as_str(), "8:orgid:a", "8:orgid:b"]
+        .iter()
+        .map(|m| json!({ "id": m }))
+        .collect();
+    let mut four = three.clone();
+    four.push(json!({ "id": "8:orgid:c" }));
+    let asked = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = asked.clone();
+    server.on("GET", &format!("{thread}?"), move |_| {
+        let members = if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            &three
+        } else {
+            &four
+        };
+        Reply::json(200, json!({ "members": members.clone(), "properties": {} }))
+    });
+    // The horizons answer once `release` says.
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let entered_tx = std::sync::Mutex::new(entered_tx);
+    let released = std::sync::Mutex::new(released);
+    server.on("GET", &format!("{thread}/consumptionhorizons"), move |_| {
+        let _ = entered_tx.lock().unwrap().send(());
+        let _ = released.lock().unwrap().recv();
+        Reply::json(
+            200,
+            json!({ "id": chat, "version": "1", "consumptionhorizons": [
+                { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+                { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+            ]}),
+        )
+    });
+    let bound = std::time::Duration::from_secs(30);
+    let push = async {
+        // The open's roster answered (three) and its horizons are asked.
+        while entered.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        while teams_cli::api::known_member_ids(chat).is_none() {
+            tokio::task::yield_now().await;
+        }
+        teams_cli::api::forget_members(chat);
+        let pushed = tokio::time::timeout(bound, chat::roster_after_push(chat)).await;
+        assert!(pushed.is_ok());
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        release.send(()).unwrap();
+    };
+    let ((), open) = tokio::join!(
+        push,
+        tokio::time::timeout(
+            bound,
+            teams_cli::api::messages::peer_read_horizon(&client, chat)
+        )
+    );
+    assert_eq!(open.unwrap().unwrap(), None);
+    assert_eq!(teams_cli::api::messages::kept_seen_rule(chat), Some(None));
+}
+
 /// A chat's open reads its thread once (TASK-0881, TASK-0849 AC #3): the
 /// open round (its pins, and a group chat's members for its read
 /// receipts), the members pane, the layout, the meeting and the chat's tabs
