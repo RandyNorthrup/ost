@@ -7,8 +7,10 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-19T06:07:00Z'
-updated_date: '2026-12-19T12:26:00Z'
-labels: []
+updated_date: '2026-12-25T21:38:00Z'
+labels:
+  - security
+  - desktop
 dependencies: []
 priority: medium
 ---
