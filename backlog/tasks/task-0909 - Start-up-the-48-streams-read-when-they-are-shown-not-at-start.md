@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-25T19:43:00Z'
+updated_date: '2026-12-25T22:13:00Z'
 labels:
   - performance
   - 0.6.1
@@ -66,4 +66,6 @@ Built so far (#976): part 1.
 - Live, k0909 (2026-12-25 14:46-14:53 UTC, linuxlt, ost-test3, the harness build of c2e48fba5): A, B and C VALID. The kept list and feed showed at 3.05 s with no network from the process start and no read came; with the network, the first show at 2.97 s and the first read at 4.28 s.
 - Open: leg D (after a sign-out shown to have gone through, the kept file is gone and the next start shows neither the kept list nor the feed). k0909's D was INVALID: the sign-out restarts OST and the proof read the old process. k0909d, booked 2026-12-25 21:00-21:15 UTC, reads it again.
 - Open: AC #2 to #4 (PLAN item 4: the stale check, 48:saved first).
+
+- A call of the account before, and the calendar, calls list, people and files, aren't handled here; that is a separate change.
 <!-- SECTION:NOTES:END -->
