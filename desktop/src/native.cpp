@@ -1043,12 +1043,23 @@ extern "C" int ost_banner_support() noexcept
 // Known limit: Hyprland and sway also give it the keyboard as the pointer
 // moves over it, so letters typed elsewhere meanwhile go to it.
 //
+// A window over the whole screen that takes every click (Annotate's, while
+// Whiteboard isn't in click-through mode) has the pointer over it all the
+// time, so there the pointer says nothing: on-demand only once the person
+// pressed in it (a tool or one of its fields in use) and while it holds the
+// keyboard, and a press again once the keyboard has gone elsewhere; until
+// then letters typed in another window stay there. (Sway, 2026-12-25: made
+// on-demand under the pointer, it got the keyboard 74 ms later with no
+// click, while the pointer was moved by 0 px before each letter typed.)
+//
 // The rule, as a function of its state (bits) and an event, so a unit test
 // can run it without a compositor (window_tool.rs).
 enum LayerKeysBit : std::uint8_t {
     LayerKeysOver = 1,    // the pointer is over it
     LayerKeysActive = 2,  // it holds the keyboard
     LayerKeysPressed = 4, // a touch or pen press, until it is active or 1 s has passed
+    LayerKeysCovers = 8,  // it covers the screen and takes every click
+    LayerKeysUsed = 16,   // pressed in since it covers the screen
 };
 enum LayerKeysEvent : std::uint8_t {
     LayerKeysEnter = 0,
@@ -1059,9 +1070,12 @@ enum LayerKeysEvent : std::uint8_t {
     LayerKeysTouchOrPen = 5,
     LayerKeysPressOver = 6,
     LayerKeysMousePress = 7, // a press of the person's own mouse in it
+    LayerKeysCoverOn = 8,    // it takes every click from now on (no input region)
+    LayerKeysCoverOff = 9,   // it takes the pointer only in a part (an input region)
 };
 extern "C" unsigned ost_layer_keys_step(unsigned state, int event) noexcept
 {
+    const unsigned covers = state & LayerKeysCovers;
     switch (event) {
     case LayerKeysEnter:
         return state | LayerKeysOver;
@@ -1071,14 +1085,19 @@ extern "C" unsigned ost_layer_keys_step(unsigned state, int event) noexcept
         // Hyprland), where a click there may not (Hyprland with
         // follow_mouse 2 keeps an on-demand layer surface's keyboard
         // through clicks in other windows; 2026-12-24).
-        return 0;
+        return covers;
     case LayerKeysActivated:
         return (state | LayerKeysActive) & ~unsigned(LayerKeysPressed);
     case LayerKeysDeactivated:
-        return state & ~unsigned(LayerKeysActive);
+        // Taking every click, the keyboard gone elsewhere: a press is
+        // needed again, or the next pointer motion over it (Hyprland) would
+        // take the keyboard back from where it went.
+        return state & ~unsigned(LayerKeysActive | (covers ? LayerKeysUsed : 0));
     case LayerKeysHidden:
         return 0;
     case LayerKeysTouchOrPen:
+        if (covers)
+            return state | LayerKeysUsed;
         return state & LayerKeysActive ? state : state | LayerKeysPressed;
     case LayerKeysPressOver:
         return state & ~unsigned(LayerKeysPressed);
@@ -1087,7 +1106,11 @@ extern "C" unsigned ost_layer_keys_step(unsigned state, int event) noexcept
         // let go of the keyboard under a resting pointer (a hold ended, or
         // hidden and shown again there): a click in a banner's reply field
         // isn't left at none until the pointer leaves and comes back.
-        return state | LayerKeysOver;
+        return state | LayerKeysOver | (covers ? unsigned(LayerKeysUsed) : 0u);
+    case LayerKeysCoverOn:
+        return (state | LayerKeysCovers) & ~unsigned(LayerKeysUsed);
+    case LayerKeysCoverOff:
+        return state & ~unsigned(LayerKeysCovers | LayerKeysUsed);
     default:
         return state;
     }
@@ -1102,6 +1125,8 @@ extern "C" int ost_layer_keys_press_event(int source) noexcept
 // Its keyboard interactivity: 2 on-demand, 0 none.
 extern "C" int ost_layer_keys_mode(unsigned state) noexcept
 {
+    if (state & LayerKeysCovers)
+        return state & (LayerKeysUsed | LayerKeysActive) ? 2 : 0;
     return state & (LayerKeysOver | LayerKeysActive | LayerKeysPressed) ? 2 : 0;
 }
 
@@ -1718,6 +1743,9 @@ extern "C" bool ost_overlay_prepare(const char *title) noexcept
         return false;
     ls->setLayer(s, 3); // LayerOverlay
     layer_keys_by_hover(w, s);
+    // Without an input region it takes every click: the pointer is over it
+    // all the time (ost_window_input_region).
+    w->setProperty("_ost_covers_unmasked", true);
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-annotation"));
     ls->setAnchors(s, 1 | 2 | 4 | 8);
@@ -1725,8 +1753,10 @@ extern "C" bool ost_overlay_prepare(const char *title) noexcept
     return true;
 }
 
-// Where the window titled `title` takes the pointer: only (x, y, w, h), or
-// everywhere when w or h is 0 (Whiteboard's click-through mode).
+// Where the window titled `title` takes the pointer: only (x, y, w, h)
+// (Whiteboard's click-through mode: its toolbar), or everywhere when w or h
+// is 0. Annotate's window taking every click has the pointer over it all
+// the time, so its keyboard then follows presses, not the pointer.
 extern "C" void ost_window_input_region(const char *title, int x, int y, int w, int h) noexcept
 {
     if (!onGuiThread())
@@ -1734,7 +1764,11 @@ extern "C" void ost_window_input_region(const char *title, int x, int y, int w, 
     QWindow *win = window_titled(title);
     if (!win)
         return;
-    win->setMask(w > 0 && h > 0 ? QRegion(x, y, w, h) : QRegion());
+    const bool part = w > 0 && h > 0;
+    win->setMask(part ? QRegion(x, y, w, h) : QRegion());
+    if (win->property("_ost_covers_unmasked").toBool())
+        if (LayerKeysWatch *k = layer_keys_of(win))
+            k->step(part ? LayerKeysCoverOff : LayerKeysCoverOn);
 }
 
 // For development: with OST_QML_DIR set (a checkout's desktop/qml), QML

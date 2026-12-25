@@ -252,6 +252,8 @@ mod tests {
     const TOUCH_OR_PEN: i32 = 5;
     const PRESS_OVER: i32 = 6;
     const MOUSE_PRESS: i32 = 7;
+    const COVER_ON: i32 = 8;
+    const COVER_OFF: i32 = 9;
     const ON_DEMAND: i32 = 2;
     const NONE: i32 = 0;
 
@@ -335,6 +337,55 @@ mod tests {
         assert_eq!(
             modes(&[ENTER, HIDDEN, MOUSE_PRESS, LEAVE]),
             [ON_DEMAND, NONE, ON_DEMAND, NONE]
+        );
+    }
+
+    #[test]
+    fn a_window_taking_every_click_ignores_the_pointer_until_pressed_in() {
+        // Annotate's window over the whole screen: the pointer is over it
+        // all the time, so its Enter says nothing (on sway, on-demand under
+        // the pointer, it got the keyboard with no click: 13 of 60 letters
+        // typed in another window went there). A press in it, a tool or one
+        // of its fields in use, lets it take the keyboard, and holding it
+        // keeps it; once the keyboard has gone elsewhere, a press is needed
+        // again (else the next pointer motion over it would take it back).
+        assert_eq!(
+            modes(&[COVER_ON, ENTER, MOUSE_PRESS, ACTIVATED, DEACTIVATED]),
+            [NONE, NONE, ON_DEMAND, ON_DEMAND, NONE]
+        );
+        assert_eq!(
+            modes(&[COVER_ON, MOUSE_PRESS, ACTIVATED, DEACTIVATED, MOUSE_PRESS]),
+            [NONE, ON_DEMAND, ON_DEMAND, NONE, ON_DEMAND]
+        );
+        assert_eq!(
+            modes(&[COVER_ON, ENTER, ACTIVATED, DEACTIVATED]),
+            [NONE, NONE, ON_DEMAND, NONE]
+        );
+        assert_eq!(modes(&[COVER_ON, TOUCH_OR_PEN]), [NONE, ON_DEMAND]);
+        // The pointer leaving the screen, or the window hidden: none.
+        assert_eq!(
+            modes(&[COVER_ON, MOUSE_PRESS, LEAVE, ENTER]),
+            [NONE, ON_DEMAND, NONE, NONE]
+        );
+        assert_eq!(
+            modes(&[COVER_ON, MOUSE_PRESS, HIDDEN]),
+            [NONE, ON_DEMAND, NONE]
+        );
+    }
+
+    #[test]
+    fn in_click_through_mode_its_toolbar_follows_the_pointer() {
+        // Whiteboard's click-through mode: only its toolbar takes the
+        // pointer (an input region), so the pointer over it means the
+        // toolbar, as for the other layer windows; taking every click
+        // again starts with nothing pressed.
+        assert_eq!(
+            modes(&[COVER_ON, COVER_OFF, ENTER, LEAVE]),
+            [NONE, NONE, ON_DEMAND, NONE]
+        );
+        assert_eq!(
+            modes(&[COVER_ON, MOUSE_PRESS, COVER_OFF, LEAVE, COVER_ON, ENTER]),
+            [NONE, ON_DEMAND, ON_DEMAND, NONE, NONE, NONE]
         );
     }
 
