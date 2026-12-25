@@ -150,15 +150,24 @@ mod test_roots {
             data: base.join("data"),
         });
         super::forget_tenant();
+        no_background();
         Guard { _lock: lock }
+    }
+
+    /// No background on the camera: a test doesn't start with the one an
+    /// earlier test left (a stopped animation's frames never move again).
+    fn no_background() {
+        let mut s = ost_vfx::current();
+        s.background = super::Background::None;
+        ost_vfx::set(s);
     }
 
     /// The effects' state for a test that isn't async (its folders the
     /// app's own).
     pub(crate) fn held() -> Guard {
-        Guard {
-            _lock: LOCK.blocking_lock(),
-        }
+        let lock = LOCK.blocking_lock();
+        no_background();
+        Guard { _lock: lock }
     }
 
     pub(crate) struct Guard {

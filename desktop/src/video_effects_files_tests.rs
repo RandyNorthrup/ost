@@ -453,7 +453,10 @@ async fn an_animated_background_plays_while_a_camera_uses_it() {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let _stop = ChooseAnother;
     let camera = async {
-        until("animated", || matches!(shown(), Background::Animated(_))).await;
+        until("animated", || {
+            SHOWN.load(Ordering::SeqCst) == generation && matches!(shown(), Background::Animated(_))
+        })
+        .await;
         let Background::Animated(anim) = shown() else {
             unreachable!()
         };
@@ -495,7 +498,10 @@ async fn another_choice_stops_an_animation() {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let _stop = ChooseAnother;
     let camera = async {
-        until("animated", || matches!(shown(), Background::Animated(_))).await;
+        until("animated", || {
+            SHOWN.load(Ordering::SeqCst) == generation && matches!(shown(), Background::Animated(_))
+        })
+        .await;
         let Background::Animated(anim) = shown() else {
             unreachable!()
         };
@@ -549,8 +555,8 @@ async fn an_organization_picture_is_shown() {
         .await
         .expect("shown once")
         .unwrap();
-    assert!(matches!(shown(), Background::Picture(_)), "not Picture");
     assert_eq!(SHOWN.load(Ordering::SeqCst), generation);
+    assert!(matches!(shown(), Background::Picture(_)), "not Picture");
     // Something else chosen meanwhile: not shown.
     GENERATION.fetch_add(1, Ordering::SeqCst);
     set_background(Background::None, generation);
