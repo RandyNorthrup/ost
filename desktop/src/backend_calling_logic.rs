@@ -183,11 +183,18 @@ pub(crate) enum LobbyMic {
     Held,
 }
 
-/// The lobby switch's `step` when the call's recording consent is
-/// required (`consent_required`): its unmute is held, all else as it was.
-pub(crate) fn lobby_mic_with_consent(step: LobbyMic, consent_required: bool) -> LobbyMic {
+/// The lobby switch's `step` (the switch asked `muted`) when the call's
+/// recording consent is required (`consent_required`): an unmute of this
+/// call is held, also one its last ask says it has already (the switch was
+/// on before the consent came and muted the call), all else as it was.
+pub(crate) fn lobby_mic_with_consent(
+    step: LobbyMic,
+    muted: bool,
+    consent_required: bool,
+) -> LobbyMic {
     match step {
-        LobbyMic::Set(false) if consent_required => LobbyMic::Held,
+        LobbyMic::NotThisCall => LobbyMic::NotThisCall,
+        _ if consent_required && !muted => LobbyMic::Held,
         step => step,
     }
 }
@@ -643,11 +650,19 @@ mod tests {
     #[test]
     fn recording_consent_holds_the_lobby_switchs_unmute() {
         use LobbyMic::{AsIs, Held, NotThisCall, Set};
-        assert_eq!(lobby_mic_with_consent(Set(false), true), Held);
-        assert_eq!(lobby_mic_with_consent(Set(false), false), Set(false));
-        assert_eq!(lobby_mic_with_consent(Set(true), true), Set(true));
-        assert_eq!(lobby_mic_with_consent(AsIs, true), AsIs);
-        assert_eq!(lobby_mic_with_consent(NotThisCall, true), NotThisCall);
+        assert_eq!(lobby_mic_with_consent(Set(false), false, true), Held);
+        assert_eq!(lobby_mic_with_consent(Set(false), false, false), Set(false));
+        assert_eq!(lobby_mic_with_consent(Set(true), true, true), Set(true));
+        assert_eq!(lobby_mic_with_consent(AsIs, true, true), AsIs);
+        assert_eq!(lobby_mic_with_consent(AsIs, false, false), AsIs);
+        assert_eq!(
+            lobby_mic_with_consent(NotThisCall, false, true),
+            NotThisCall
+        );
+        // The other order: the switch was turned on (its ask: unmuted), then
+        // the consent came and muted the call. The switch on again is no
+        // AsIs: it is held too.
+        assert_eq!(lobby_mic_with_consent(AsIs, false, true), Held);
 
         // The backend asks it of every step, with the call's own consent,
         // and a held unmute sets nothing: no mute_to (whose consent prompt
@@ -684,6 +699,22 @@ mod tests {
             back.contains("lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false"),
             "{f}"
         );
+
+        // The other order: the consent comes while the switch is on. The
+        // backend mutes the call (show_recording_consent); the lobby's switch
+        // of this call goes off with it, which isn't a click.
+        let conn =
+            "function onCallRecordingConsentRequiredChanged() { window.lobbyConsentMutes() }";
+        assert!(main.contains(conn), "the window follows the consent");
+        let f = &main[main.find("    function lobbyConsentMutes() {").unwrap()..];
+        let f = &f[..f.find("\n    }\n").unwrap()];
+        for want in [
+            "window.calls.callRecordingConsentRequired",
+            "window.calls.isLobbyJoin(p.joinUrl)",
+            "lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false",
+        ] {
+            assert!(f.contains(want), "{want} in {f}");
+        }
     }
 
     // TASK-1131 told a muted join again at its admission; after the lobby's
