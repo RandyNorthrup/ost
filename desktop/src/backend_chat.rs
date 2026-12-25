@@ -5331,6 +5331,14 @@ impl qobject::ChatBackend {
                 // say, as a chat message's.)
                 let qt = self.qt_thread();
                 let id = it.id.clone();
+                // (An app's place can hold Teams' date markup, which the
+                // banner words as the feed does: here in the short date
+                // and time formats, never as markup.)
+                let subtitle = api::activity::place_words(
+                    &subtitle,
+                    &teams_cli::clock::local_zone(),
+                    &api::regional::current_formats(),
+                );
                 let body = if subtitle.is_empty() {
                     text
                 } else {

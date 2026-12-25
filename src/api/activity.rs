@@ -1259,14 +1259,16 @@ fn item_of(m: &serde_json::Value, me: Option<&str>) -> Option<ActivityItem> {
             String::new(),
         ),
         // A meeting you weren't in, its organizer asking you to join
-        // (Teams' missed-meeting nudge): the meeting's name is the place.
+        // (Teams' missed-meeting nudge): its place is "Meeting with <who
+        // asked>" (Teams' call processor: MissedNudgeName with the
+        // sender's sourceUserImDisplayName), not the chat's topic.
         ("call", "missedMeetingNudge") => (
             "call",
             fill(
                 &tr_id("%1 asked you to join a meeting", "activity:k90mmdqye"),
                 &[&who],
             ),
-            topic.clone(),
+            fill(&tr_id("Meeting with %1", "activity:k2g2uhdzq"), &[&who]),
         ),
         // An urgent message (Teams' priority processor, UrgentTitle).
         ("priority", _) => (
@@ -1747,6 +1749,77 @@ fn without_date_markup(text: &str) -> String {
                 break;
             };
             out.replace_range(i..i + j + close.len(), "");
+        }
+    }
+    if out == text {
+        return out;
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A place with Teams' date markup in words, where no Theme.qml words it
+/// (a desktop notification's): `<DateTimeRange>` as "12/25/2026 3:12 AM -
+/// 3:42 AM" (the end's date only on another day), `<DateRange>`,
+/// `<DateTime>`, `<Date>`, in the short date and time formats `f`, times in
+/// `tz`. Markup whose dates don't read is taken out, never shown.
+pub fn place_words(
+    text: &str,
+    tz: &jiff::tz::TimeZone,
+    f: &crate::api::regional::Formats,
+) -> String {
+    use crate::api::regional::to_strftime;
+    let (date_fmt, time_fmt) = (to_strftime(&f.short_date), to_strftime(&f.short_time));
+    let at =
+        |v: &str| crate::clock::parse_instant(v.trim()).map(|t| t.to_zoned_datetime(tz.clone()));
+    let day = |v: &str| crate::clock::parse_date(v.trim(), "%Y-%m-%d");
+    let inner = |s: &str, tag: &str| -> Option<String> {
+        let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+        let i = s.find(&open)? + open.len();
+        let j = s[i..].find(&close)?;
+        Some(s[i..i + j].to_string())
+    };
+    let date_of = |z: &jiff::ZonedDateTime| crate::clock::format(z, &date_fmt);
+    let time_of = |z: &jiff::ZonedDateTime| crate::clock::format(z, &time_fmt);
+    let words = |tag: &str, body: &str| -> Option<String> {
+        let w = match tag {
+            "DateTimeRange" => {
+                let a = at(&inner(body, "StartDateTime")?)?;
+                let b = at(&inner(body, "EndDateTime")?)?;
+                let end = if a.date() == b.date() {
+                    time_of(&b)
+                } else {
+                    format!("{} {}", date_of(&b), time_of(&b))
+                };
+                Some(format!("{} {} - {end}", date_of(&a), time_of(&a)))
+            }
+            "DateRange" => {
+                let a = day(&inner(body, "StartDate")?)?;
+                let b = day(&inner(body, "EndDate")?)?;
+                let (x, y) = (
+                    crate::clock::format(a, &date_fmt),
+                    crate::clock::format(b, &date_fmt),
+                );
+                Some(if a == b { x } else { format!("{x} - {y}") })
+            }
+            "DateTime" => at(body).map(|z| format!("{} {}", date_of(&z), time_of(&z))),
+            _ => day(body).map(|d| crate::clock::format(d, &date_fmt)),
+        };
+        w.filter(|w| !w.trim().is_empty())
+    };
+    let mut out = text.to_string();
+    for tag in ["DateTimeRange", "DateRange", "DateTime", "Date"] {
+        let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+        let mut from = 0;
+        while let Some(i) = out[from..].find(&open).map(|i| i + from) {
+            let Some(j) = out[i + open.len()..]
+                .find(&close)
+                .map(|j| j + i + open.len())
+            else {
+                break;
+            };
+            let w = words(tag, &out[i + open.len()..j]).unwrap_or_default();
+            out.replace_range(i..j + close.len(), &w);
+            from = i + w.len();
         }
     }
     if out == text {
@@ -2250,7 +2323,10 @@ mod tests {
     }
 
     /// TASK-1128: a missed-meeting nudge in Teams' words (activity
-    /// k90mmdqye), the meeting's name as its place; never its type name.
+    /// k90mmdqye), "Meeting with <who asked>" as its place (k2g2uhdzq, as
+    /// Teams 26334 showed it on testpc2, 2026-12-25: "OST Test 3 asked you
+    /// to join a meeting" … "Meeting with OST Test 3"), whatever the chat's
+    /// topic; never its type name.
     #[test]
     fn a_missed_meeting_nudge_reads_as_teams() {
         let feed = serde_json::json!({ "messages": [
@@ -2262,8 +2338,132 @@ mod tests {
         let items = parse_feed(&feed.to_string());
         assert_eq!(
             (items[0].title.as_str(), items[0].context.as_str()),
-            ("Ann asked you to join a meeting", "Plan review")
+            ("Ann asked you to join a meeting", "Meeting with Ann")
         );
+    }
+
+    /// TASK-1128: the two items as OST kept them in slot C3 (testpc2,
+    /// 2026-12-25, OST Test 2's feed; names, ids and links replaced in OST
+    /// before they left it): a meeting update (msGraph privateMeetingUpdated,
+    /// the Calendar app's) and a missed-meeting nudge. Teams 26334 words
+    /// them "<who> updated" with the meeting's name and its time range, and
+    /// "<who> asked you to join a meeting" … "Meeting with <who>".
+    #[test]
+    fn the_captured_meeting_update_and_nudge_read_as_teams() {
+        let range = "<DateTimeRange><StartDateTime>2026-12-12T07:06:00Z</StartDateTime><EndDateTime>2026-12-12T07:36:00Z</EndDateTime></DateTimeRange>";
+        let feed = serde_json::json!({ "messages": [
+            msg("1", serde_json::json!({"activityType":"msGraph","activitySubtype":"privateMeetingUpdated",
+                "activityTimestamp":"2026-12-12T07:03:46.332Z","sourceUserId":"8:orgid:person-1",
+                "sourceUserImDisplayName":"Person 1","customTapAction":"https://example.invalid/link-1",
+                "messagePreview":"Design review",
+                "activityContext":{"AggregationId":"300027454","ClumpId":"00000000-0000-0000-0000-000000000001",
+                    "ClumpTitle":"Calendar Activity","ClumpType":"App",
+                    "EntitlementSearchLocations":"[\"users/8:orgid:person-1\"]",
+                    "WebhookCorrelationId":"00000000-0000-0000-0000-000000000003","activityProcessingLatency":"2274.0932",
+                    "activityVersion":"1797059028608Ve2p30JB02",
+                    "attributedToActor":"{\"Id\":\"8:orgid:person-2\",\"Type\":\"aadUser\",\"DisplayName\":\"Person 1\"}",
+                    "attributedToActorId":"8:orgid:person-2",
+                    "location": serde_json::json!({"Custom": range}).to_string(),
+                    "teamsAppId":"ef56c0de-36fc-4ef8-b417-3d82ba9d073c","templateParameters":"{}"}}), true),
+            msg("2", serde_json::json!({"activityType":"call","activitySubtype":"missedMeetingNudge",
+                "activityTimestamp":"2026-12-24T23:12:29.033Z","sourceUserId":"8:orgid:person-1",
+                "sourceUserImDisplayName":"Person 1","sourceThreadId":"19:thread-1@thread.v2",
+                "messagePreview":""}), false),
+        ]});
+        let items = parse_feed(&feed.to_string());
+        let update = items.iter().find(|i| i.id == "1").expect("the update kept");
+        assert_eq!(
+            (
+                update.kind.as_str(),
+                update.actor_name.as_str(),
+                update.preview.as_str()
+            ),
+            ("app", "Person 1", "Design review")
+        );
+        // The headline is the Calendar app's template, filled in.
+        let cal = serde_json::json!({"activities": {"activityItems": [{"type": "privateMeetingUpdated", "templateText": "{actor} updated"}]}});
+        let p = update
+            .pending
+            .as_ref()
+            .expect("the app's words still to come");
+        assert_eq!(
+            graph_text(
+                &cal,
+                &update.activity_subtype,
+                &p.params,
+                &update.actor_name
+            )
+            .as_deref(),
+            Some("Person 1 updated")
+        );
+        // Its place: the range in words, as the feed row (Theme.qml) and a
+        // desktop notification (place_words) show it; never the markup.
+        let place = p.location["Custom"].as_str().unwrap();
+        assert_eq!(place, range);
+        let words = place_words(
+            place,
+            &jiff::tz::TimeZone::UTC,
+            &crate::api::regional::default_formats(),
+        );
+        assert_eq!(words, "12/12/2026 7:06 AM - 7:36 AM");
+        let nudge = items.iter().find(|i| i.id == "2").expect("the nudge kept");
+        assert_eq!(
+            (nudge.title.as_str(), nudge.context.as_str()),
+            (
+                "Person 1 asked you to join a meeting",
+                "Meeting with Person 1"
+            )
+        );
+        for text in [&nudge.title, &nudge.context, &words] {
+            assert!(!text.contains("missedMeetingNudge"), "{text}");
+            assert!(!text.contains('<'), "{text}");
+        }
+    }
+
+    /// A desktop notification's place with Teams' date markup: each kind
+    /// in the short formats and the given zone, the end's date only on
+    /// another day; markup that doesn't read is taken out; other text and
+    /// other angle brackets stay.
+    #[test]
+    fn place_words_words_teams_date_markup() {
+        let f = crate::api::regional::default_formats();
+        let utc = jiff::tz::TimeZone::UTC;
+        let la = jiff::tz::TimeZone::get("America/Los_Angeles").unwrap();
+        let w = |s: &str, tz: &jiff::tz::TimeZone| place_words(s, tz, &f);
+        let range = "<DateTimeRange><StartDateTime>2026-12-25T11:12:52Z</StartDateTime><EndDateTime>2026-12-25T11:42:52Z</EndDateTime></DateTimeRange>";
+        assert_eq!(w(range, &utc), "12/25/2026 11:12 AM - 11:42 AM");
+        assert_eq!(w(range, &la), "12/25/2026 3:12 AM - 3:42 AM");
+        // Across midnight where you are: the end's date too.
+        let late = "<DateTimeRange><StartDateTime>2026-12-25T07:30:00Z</StartDateTime><EndDateTime>2026-12-25T08:30:00Z</EndDateTime></DateTimeRange>";
+        assert_eq!(w(late, &la), "12/24/2026 11:30 PM - 12/25/2026 12:30 AM");
+        assert_eq!(
+            w(
+                "<DateRange><StartDate>2026-12-24</StartDate><EndDate>2026-12-26</EndDate></DateRange>",
+                &utc
+            ),
+            "12/24/2026 - 12/26/2026"
+        );
+        assert_eq!(
+            w(
+                "<DateRange><StartDate>2026-12-24</StartDate><EndDate>2026-12-24</EndDate></DateRange>",
+                &la
+            ),
+            "12/24/2026"
+        );
+        assert_eq!(
+            w("Due <DateTime>2026-12-25T17:00:00Z</DateTime>", &la),
+            "Due 12/25/2026 9:00 AM"
+        );
+        // A date is the day it names, in any zone.
+        assert_eq!(w("<Date>2026-12-25</Date>", &la), "12/25/2026");
+        // Unreadable: out, never shown.
+        assert_eq!(
+            w("Plan <DateTime>soon</DateTime> review", &utc),
+            "Plan review"
+        );
+        // Nothing to word: as it came, spaces and all.
+        assert_eq!(w("Plan <v2>  review", &utc), "Plan <v2>  review");
+        assert_eq!(w("", &utc), "");
     }
 
     /// TASK-1128: an activity type OST has no words for reads as a

@@ -204,6 +204,9 @@ Window {
     /// Show a banner (Backend::banner_requested's JSON).
     function add(json) {
         const t = typeof json === "string" ? JSON.parse(json) : json
+        // An activity's place as its feed row words it: an app's can hold
+        // Teams' date markup (a calendar update's time range).
+        if (String(t.id || "").startsWith("activity:") && t.subtitle) t.subtitle = root.th.activityPlace(t.subtitle)
         corner = ["BR", "TR", "BL", "TL"].indexOf(Backends.settings.setting("notificationCorner")) >= 0 ? Backends.settings.setting("notificationCorner") : "BR"
         compact = Backends.settings.setting("notificationSize") === "COMPACT"
         const old = toasts[t.id]

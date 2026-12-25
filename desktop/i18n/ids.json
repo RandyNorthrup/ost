@@ -2826,6 +2826,7 @@
 ["Meeting started", "messaging:k3eqdu5b0", "messaging:k3eqdu5b0", []],
 ["Meeting title", "", "calendar:k8vivhxce", []],
 ["Meeting with %1", "", "calendar:k1ngrnvll", ["organizerName"]],
+["Meeting with %1", "activity:k2g2uhdzq", "activity:k2g2uhdzq", ["displayName"]],
 ["Meetings", "", "virtualEvents:kc7ajtfoi", []],
 ["Meetings Started: %1 +%2", "", "calendar:k7r9z1lfj", ["meetingTitle", "meetingsCount"]],
 ["Meetings are easier than ever with a simplified, organized, and intuitive experience.", "", "teamsLabs:kamm16k0f", []],

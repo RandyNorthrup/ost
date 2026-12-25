@@ -33,7 +33,7 @@ QtObject {
             const log = (...a) => console.warn("ACTCHECK", ...a.map(x => typeof x === "string" ? x : JSON.stringify(x)))
             if (st === 0) { rail.current = "activity"; return }
             if (st === 1) {
-                activityView.shown.slice(0, 15).forEach((it, i) => log(i, it.kind, it.activity_type + "/" + it.activity_subtype, it.title, it.context + (it.channel ? " > " + it.channel : ""), it.unread ? "unread" : "read"))
+                activityView.shown.slice(0, 15).forEach((it, i) => log(i, it.kind, it.activity_type + "/" + it.activity_subtype, it.title, activityView.th.activityPlace(it.context) + (it.channel ? " > " + it.channel : ""), it.preview || "", it.unread ? "unread" : "read"))
                 const first = activityView.shown[0]
                 if (first) log("menu", activityView.menuRows(first).map(r => r.separator ? "|" : r.label))
                 shot("feed")
