@@ -102,7 +102,7 @@ Window {
         // WebApp adds an event's name to hostEvents before it emits the
         // event: checked after it (Qt.callLater), so the event's own
         // failure, with its reason, comes first.
-        onHostEventsChanged: if (!win.appSucceeded && hostEvents.indexOf("failure") >= 0) Qt.callLater(() => { if (!win.appSucceeded) win.giveUp("failure") })
+        onHostEventsChanged: if (!win.appSucceeded && hostEvents.indexOf("failure") >= 0) Qt.callLater(() => { if (win && !win.appSucceeded) win.giveUp("failure") })
         onHostEvent: (name, json) => {
             let r = {}
             try { r = JSON.parse(json) } catch (e) {}

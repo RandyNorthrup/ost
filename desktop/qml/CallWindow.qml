@@ -487,9 +487,11 @@ Window {
     // A new Annotate (or a new call, onStateChanged) drops the last one's notice.
     onAnnotatingChanged: if (annotating) annotationFailedNotice = false; else annotationGaveUp = false
     function annotationBoardFailed() {
+        // Annotate already off (its window on its way out): nothing to say.
+        if (!annotating) return
         annotationGaveUp = true
         annotationFailedNotice = true
-        if (annotating) Backends.call.contentShareStop()
+        Backends.call.contentShareStop()
     }
     Loader {
         active: win.annotationFrameUrl !== "" && win.sharing && !win.annotationGaveUp

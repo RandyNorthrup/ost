@@ -160,6 +160,15 @@ Item {
             wait(50)
             compare(o.failed, ["failure ssrToken"])
         }
+        // The window going (its deletion queued) before the deferred check
+        // runs: nothing to do, and no TypeError from it.
+        function test_a_host_failure_as_the_window_goes_is_quiet() {
+            failOnWarning(/AnnotationOverlay\.qml.*(TypeError|of null|is not a function)/)
+            const o = shown()
+            o.win.destroy()
+            o.board.hostEvents = ["failure"]
+            wait(100)
+        }
 
         function test_a_board_not_there_within_the_time_limit_gives_up() {
             const o = shown({ loadLimit: 100 })
@@ -237,6 +246,12 @@ Item {
             w.state = "calling"
             verify(!w.annotationFailedNotice, "a new call drops the last call's notice")
             verify(all().indexOf("Can’t display content") < 0)
+            // A failure that comes once Annotate is already off (its window
+            // on its way out): no notice, nothing stopped.
+            callBackend.mockCalls = []
+            w.annotationBoardFailed()
+            verify(!w.annotationFailedNotice, "no notice once Annotate is off")
+            compare(callBackend.mockCalls.filter(m => m[0] === "contentShareStop").length, 0)
         }
     }
 }
