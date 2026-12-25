@@ -73,6 +73,7 @@ fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
         call_leg: None,
         keep_alive: None,
         audio: None,
+        sdes_mic: Default::default(),
         webrtc: None,
         video: None,
         started: Instant::now(),
@@ -1870,4 +1871,114 @@ async fn an_answer_keeps_a_mute_clicked_while_it_connects() {
         );
         drop(theirs);
     }
+}
+
+/// An answered call whose audio is SDES media (an offer without DTLS),
+/// its mic as the answer left it (`muted`). A peer answers its checks.
+async fn sdes_call(muted: bool) -> ActiveCall {
+    let creds = |u: &str| ice::IceCredentials {
+        ufrag: u.into(),
+        pwd: uuid::Uuid::new_v4().simple().to_string(),
+    };
+    let keys = |seed: u8| {
+        srtp::SdesKeys::Cm(srtp::SrtpKeyingMaterial {
+            master_key: std::array::from_fn(|i| seed.wrapping_add(i as u8)),
+            master_salt: std::array::from_fn(|i| seed.wrapping_add(2 * i as u8)),
+            tag: 1,
+        })
+    };
+    let (ours, theirs) = (creds("ua"), creds("ub"));
+    let peer = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let peer_addr = peer.local_addr().unwrap();
+    let pwd = theirs.pwd.clone();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 1500];
+        while let Ok((n, from)) = peer.recv_from(&mut buf).await {
+            if ice::is_stun_request(&buf[..n]) {
+                ice::answer_check(&peer, &buf[..n], from, &pwd).await;
+            }
+        }
+    });
+    let candidate = ice::IceCandidate {
+        foundation: "1".into(),
+        component: 1,
+        transport: ice::Transport::Udp,
+        priority: 100,
+        address: peer_addr.ip().to_string(),
+        port: peer_addr.port(),
+        candidate_type: ice::CandidateType::Host,
+        raddr: None,
+        rport: None,
+    };
+    let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let media =
+        MediaSession::start_with_ice_on(socket, &[candidate], &ours, &theirs, &keys(3), &keys(5))
+            .await
+            .unwrap();
+    media.set_muted(muted);
+    let mut call = active(notification(legacy(None)), None);
+    call.audio = Some(media);
+    call.sdes_mic = SdesMic::muted_at_start(muted);
+    call
+}
+
+/// Whether the SDES media sends the mic (its one flag, which the send loop
+/// reads).
+fn sdes_sends(call: &ActiveCall) -> bool {
+    !call.audio.as_ref().unwrap().is_muted()
+}
+
+// Codex on #979 (0.6.6): "Don't use audio" on an SDES call was the media's
+// mute flag only. The call said it had audio again (is_no_audio read the
+// WebRTC media alone), a headset's unmute opened the mic, and so did a
+// resume after it. Each of the three keeps the mic shut until it is lifted
+// itself, in any order.
+#[tokio::test]
+async fn an_sdes_calls_no_audio_keeps_the_mic_shut_whatever_comes_after() {
+    // No audio, then a headset's unmute.
+    let c = sdes_call(false).await;
+    assert!(sdes_sends(&c) && c.audio_on());
+    c.set_no_audio(true);
+    assert!(c.is_no_audio() && !c.audio_on());
+    assert!(!c.is_muted(), "no audio isn't your mute");
+    c.set_muted(false);
+    assert!(!sdes_sends(&c), "a headset's unmute opened the mic");
+    assert!(c.is_no_audio());
+
+    // No audio, then hold and resume.
+    let c = sdes_call(false).await;
+    c.set_no_audio(true);
+    c.set_held(true);
+    assert!(!sdes_sends(&c));
+    c.set_held(false);
+    assert!(!sdes_sends(&c), "a resume opened the mic");
+    assert!(c.is_no_audio());
+
+    // Muted, no audio, then audio on again: still muted.
+    let c = sdes_call(true).await;
+    assert!(!sdes_sends(&c) && c.is_muted());
+    c.set_no_audio(true);
+    c.set_no_audio(false);
+    assert!(c.audio_on() && c.is_muted());
+    assert!(!sdes_sends(&c), "audio on again lifted your mute");
+    c.set_muted(false);
+    assert!(sdes_sends(&c));
+
+    // Held, then muted and unmuted: still held; resumed, it sends.
+    let c = sdes_call(false).await;
+    c.set_held(true);
+    c.set_muted(true);
+    c.set_muted(false);
+    assert!(!sdes_sends(&c), "an unmute lifted the hold");
+    c.set_held(false);
+    assert!(sdes_sends(&c));
+
+    // Shown again with audio off, then unmuted: still shut; shown again
+    // with audio on, it sends.
+    let c = sdes_call(false).await;
+    c.shown_again(None, Some(false));
+    c.shown_again(Some(false), None);
+    assert!(!sdes_sends(&c) && c.is_no_audio());
+    c.shown_again(Some(false), Some(true));
+    assert!(sdes_sends(&c) && c.audio_on());
 }

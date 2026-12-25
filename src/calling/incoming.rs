@@ -1397,6 +1397,8 @@ pub struct ActiveCall {
     call_leg: Option<String>,
     keep_alive: Option<AbortOnDrop<()>>,
     audio: Option<MediaSession>,
+    /// The SDES media's mic: what mutes it, kept apart (see [`SdesMic`]).
+    sdes_mic: SdesMic,
     /// Audio with a WebRTC (DTLS-SRTP) caller.
     webrtc: Option<webrtc_audio::WebRtcAudioSession>,
     video: Option<VideoMediaSession>,
@@ -1430,6 +1432,33 @@ pub struct ActiveCall {
     /// This call's turn for operations that change it (hold and resume,
     /// re-offers): see [`super::call_request`].
     ops: OpQueue,
+}
+
+/// What mutes an SDES call's mic. Its media has one mute flag, so your
+/// mute, a hold and "Don't use audio" are kept here apart and the media's
+/// flag is set to any of them: none lifts another, in any order (as the
+/// WebRTC session's own three flags don't). Before (0.6.6), "Don't use
+/// audio" set the media's flag only: it read as your mute, a headset's
+/// unmute opened the mic, and the call said it had audio (Codex on #979).
+#[derive(Default)]
+struct SdesMic {
+    muted: std::sync::atomic::AtomicBool,
+    held: std::sync::atomic::AtomicBool,
+    no_audio: std::sync::atomic::AtomicBool,
+}
+
+impl SdesMic {
+    fn muted_at_start(muted: bool) -> Self {
+        let m = Self::default();
+        m.muted.store(muted, std::sync::atomic::Ordering::SeqCst);
+        m
+    }
+
+    /// The media's flag: muted when any of the three says so.
+    fn shut(&self) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.muted.load(SeqCst) || self.held.load(SeqCst) || self.no_audio.load(SeqCst)
+    }
 }
 
 impl Drop for ActiveCall {
@@ -1989,16 +2018,24 @@ impl ActiveCall {
     }
 
     pub fn set_muted(&self, muted: bool) {
+        self.sdes_mic
+            .muted
+            .store(muted, std::sync::atomic::Ordering::SeqCst);
         if let Some(a) = &self.audio {
-            a.set_muted(muted);
+            a.set_muted(self.sdes_mic.shut());
         }
         if let Some(w) = &self.webrtc {
             w.set_muted(muted);
         }
     }
 
+    /// Your mute (not a hold's, not "Don't use audio"'s).
     pub fn is_muted(&self) -> bool {
-        self.audio.as_ref().is_some_and(|a| a.is_muted())
+        (self.audio.is_some()
+            && self
+                .sdes_mic
+                .muted
+                .load(std::sync::atomic::Ordering::SeqCst))
             || self.webrtc.as_ref().is_some_and(|w| w.is_muted())
     }
 
@@ -2125,8 +2162,11 @@ impl ActiveCall {
         if let Some(w) = &self.webrtc {
             w.set_held(held);
         }
+        self.sdes_mic
+            .held
+            .store(held, std::sync::atomic::Ordering::SeqCst);
         if let Some(a) = &self.audio {
-            a.set_muted(held || self.is_muted());
+            a.set_muted(self.sdes_mic.shut());
         }
     }
 
@@ -2137,15 +2177,23 @@ impl ActiveCall {
         if let Some(w) = &self.webrtc {
             w.set_no_audio(no_audio);
         }
+        self.sdes_mic
+            .no_audio
+            .store(no_audio, std::sync::atomic::Ordering::SeqCst);
         if let Some(a) = &self.audio {
-            a.set_muted(no_audio || self.is_held() || self.is_muted());
+            a.set_muted(self.sdes_mic.shut());
         }
     }
 
     /// Whether the call is without audio (nothing of the mic sent, nothing
-    /// played, held or not).
+    /// played, held or not): its WebRTC media's, or its SDES media's own.
     pub fn is_no_audio(&self) -> bool {
         self.webrtc.as_ref().is_some_and(|w| w.is_no_audio())
+            || (self.audio.is_some()
+                && self
+                    .sdes_mic
+                    .no_audio
+                    .load(std::sync::atomic::Ordering::SeqCst))
     }
 
     /// Whether the call's audio is on, as the call window shows it: it
@@ -2816,6 +2864,7 @@ pub async fn answer_unless_left(
         call_leg: leg.url,
         keep_alive,
         audio,
+        sdes_mic: SdesMic::muted_at_start(!microphone_on),
         webrtc: None,
         video,
         started: Instant::now(),
@@ -2936,6 +2985,7 @@ async fn answer_webrtc(
         call_leg: leg.url,
         keep_alive,
         audio: None,
+        sdes_mic: Default::default(),
         webrtc,
         video: None,
         started: Instant::now(),
@@ -3069,6 +3119,7 @@ async fn answer_meeting_offer(
         call_leg: leg.url,
         keep_alive,
         audio: None,
+        sdes_mic: Default::default(),
         webrtc,
         video: None,
         started: Instant::now(),
