@@ -6697,8 +6697,19 @@ impl qobject::CallBackend {
             if calling::call_sharing() {
                 self.as_mut().toggle_share();
             }
-            if !calling::call_muted() {
-                self.as_mut().toggle_mute();
+            // Muted also when the window already shows it: an unmute may
+            // still be on its way (its task not yet run, or its window
+            // update not yet shown). This mute is the newest turn, so an
+            // older unmute's task does nothing, and one that already ran
+            // is shut again (TASK-1157).
+            self.as_mut().mute_to(true);
+            // The lobby's switch asks from the mute its last ask left: the
+            // consent's mute is the call's now, so a later "on" is an unmute
+            // with its checks, not the old ask's AsIs (TASK-1157).
+            let (_, asked) = lobby_join();
+            let in_lobby = calling::call_state().to_string() == "lobby";
+            if let Some(ask) = calling_logic::lobby_ask_on_consent(asked, in_lobby) {
+                set_lobby_mic_asked(ask);
             }
         }
         self.as_mut().refresh_recording_notice();
