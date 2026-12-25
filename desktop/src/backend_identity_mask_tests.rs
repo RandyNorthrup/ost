@@ -1146,9 +1146,11 @@ const PEOPLE_SIGNALS: [&str; 10] = [
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 97] = [
+const NO_PEOPLE_SIGNALS: [&str; 98] = [
     // Another account's load: the account before's windows close (#976).
     "account_gone",
+    // A refused sign-in: the boxes save before the seal (#976).
+    "drafts_due",
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",

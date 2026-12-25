@@ -1895,6 +1895,12 @@ Rectangle {
         interval: 400
         onTriggered: if (root.draftChat) root.saveDraft(root.draftChat)
     }
+    // A refused sign-in, before the seal (Codex on #976): what the box
+    // holds is still this account's, so a save on its way is made now.
+    Connections {
+        target: Backends.chat
+        function onDraftsDue() { if (draftSave.running) { draftSave.stop(); if (root.draftChat) root.saveDraft(root.draftChat) } }
+    }
     /// Your own notes chat: Teams drops the call and people buttons and
     /// shows only the Chat, Shared and Storyline tabs.
     property bool isSelf: false
