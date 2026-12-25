@@ -3,9 +3,9 @@ id: TASK-1165
 title: A scheduled message's edit keeps the message's files and adds none
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-25T17:53:00Z'
-updated_date: '2026-12-25T18:11:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - bug
   - compose

@@ -5,9 +5,9 @@ title: >-
   announcements, mic level in the icon, speaker toggle
 status: Done
 assignee:
-  - '@claude-callbar'
+  - '@callbar-agent'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-24T07:20:00Z'
+updated_date: '2026-12-25T22:28:00Z'
 labels:
   - parity
   - desktop

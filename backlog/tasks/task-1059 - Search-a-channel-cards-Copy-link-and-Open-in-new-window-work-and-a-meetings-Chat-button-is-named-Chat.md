@@ -5,9 +5,9 @@ title: >-
   meeting's Chat button is named Chat
 status: Done
 assignee:
-  - '@ci'
+  - '@ci-agent'
 created_date: '2026-12-24T04:02:00Z'
-updated_date: '2026-12-24T04:05:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - desktop
   - search

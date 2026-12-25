@@ -5,9 +5,9 @@ title: >-
   each side sends the size the other tile shows
 status: In Progress
 assignee:
-  - '@calls'
+  - '@calls-agent'
 created_date: '2026-12-22T00:32:00Z'
-updated_date: '2026-12-25T19:40:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - calls
   - video

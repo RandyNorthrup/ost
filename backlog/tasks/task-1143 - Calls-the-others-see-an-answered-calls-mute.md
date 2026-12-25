@@ -3,9 +3,9 @@ id: TASK-1143
 title: 'Calls: the others see an answered call''s mute'
 status: In Progress
 assignee:
-  - '@calls'
+  - '@calls-agent'
 created_date: '2026-12-25T12:06:00Z'
-updated_date: '2026-12-25T19:40:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - calls
   - parity

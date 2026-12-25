@@ -5,9 +5,9 @@ title: >-
   run a settings file of its own
 status: Done
 assignee:
-  - '@test-infra'
+  - '@test-infra-agent'
 created_date: '2026-12-24T02:31:00Z'
-updated_date: '2026-12-24T21:04:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - testing
   - harness

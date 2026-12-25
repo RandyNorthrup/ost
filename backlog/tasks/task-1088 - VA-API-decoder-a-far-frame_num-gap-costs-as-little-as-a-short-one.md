@@ -3,9 +3,9 @@ id: TASK-1088
 title: 'VA-API decoder: a far frame_num gap costs as little as a short one'
 status: In Progress
 assignee:
-  - '@calls'
+  - '@calls-agent'
 created_date: '2026-12-24T09:41:00Z'
-updated_date: '2026-12-25T19:40:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - calls
   - security

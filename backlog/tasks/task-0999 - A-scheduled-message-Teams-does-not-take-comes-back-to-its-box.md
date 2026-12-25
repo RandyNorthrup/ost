@@ -3,9 +3,9 @@ id: TASK-0999
 title: A scheduled message Teams does not take comes back to its box
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-22T16:37:00Z'
-updated_date: '2026-12-25T19:46:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - compose
   - 0.6.3

@@ -5,9 +5,9 @@ title: >-
   Whiteboard loads, and for good when it fails
 status: In Progress
 assignee:
-  - '@shell'
+  - '@shell-agent'
 created_date: '2026-12-25T12:41:00Z'
-updated_date: '2026-12-25T20:14:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - sharing
   - wayland

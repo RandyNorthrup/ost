@@ -3,9 +3,9 @@ id: TASK-1149
 title: 'Calls: an answered call follows the meeting''s mute'
 status: In Progress
 assignee:
-  - '@calls'
+  - '@calls-agent'
 created_date: '2026-12-25T12:34:00Z'
-updated_date: '2026-12-25T19:40:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - calls
   - parity

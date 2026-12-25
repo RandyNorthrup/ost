@@ -3,8 +3,9 @@ id: TASK-1142
 title: 'Calls: a 1:1 call doesn''t wait on the chat''s member list'
 status: To Do
 assignee:
-  - '@calls'
+  - '@calls-agent'
 created_date: '2026-12-25T12:04:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - calls
 dependencies: []

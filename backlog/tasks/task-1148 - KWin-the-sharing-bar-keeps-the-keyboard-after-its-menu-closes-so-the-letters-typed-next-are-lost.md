@@ -5,9 +5,9 @@ title: >-
   typed next are lost
 status: In Progress
 assignee:
-  - '@shell'
+  - '@shell-agent'
 created_date: '2026-12-25T12:28:00Z'
-updated_date: '2026-12-25T14:44:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - wayland
   - sharing

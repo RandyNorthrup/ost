@@ -3,9 +3,9 @@ id: TASK-0658
 title: Notification sounds use the speaker chosen after start-up
 status: In Progress
 assignee:
-  - '@claude-callbar'
+  - '@callbar-agent'
 created_date: '2026-12-10T03:01:00Z'
-updated_date: '2026-12-25T19:37:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - desktop
   - audio

@@ -5,7 +5,7 @@ title: >-
   tab list
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-25T12:38:00Z'
 updated_date: '2026-12-25T21:09:00Z'
 labels:

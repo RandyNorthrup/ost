@@ -5,9 +5,9 @@ title: >-
   into tested call_event_logic.rs functions
 status: In Progress
 assignee:
-  - '@claude-coverage'
+  - '@coverage-agent'
 created_date: '2026-12-21T13:17:00Z'
-updated_date: '2026-12-25T19:42:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - testing
   - openssf

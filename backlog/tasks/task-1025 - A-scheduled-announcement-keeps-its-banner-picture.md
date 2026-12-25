@@ -3,9 +3,9 @@ id: TASK-1025
 title: A scheduled announcement keeps its banner picture
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-23T10:06:00Z'
-updated_date: '2026-12-25T19:45:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - compose
   - channels

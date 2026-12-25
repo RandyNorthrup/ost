@@ -3,9 +3,9 @@ id: TASK-1001
 title: 'Editing a scheduled message: an edit Teams does not take is kept'
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-22T16:42:00Z'
-updated_date: '2026-12-25T19:45:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - compose
 dependencies: []

@@ -5,9 +5,9 @@ title: >-
   compose bar, private-channel apps
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-09T01:05:00Z'
-updated_date: '2026-12-25T22:14:00Z'
+updated_date: '2026-12-25T22:28:00Z'
 labels:
   - parity
   - desktop

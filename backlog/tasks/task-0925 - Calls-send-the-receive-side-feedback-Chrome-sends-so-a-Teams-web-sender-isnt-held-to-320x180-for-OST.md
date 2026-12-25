@@ -5,9 +5,9 @@ title: >-
   isn't held to 320x180 for OST
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-20T18:51:00Z'
-updated_date: '2026-12-25T14:24:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - calls
   - video

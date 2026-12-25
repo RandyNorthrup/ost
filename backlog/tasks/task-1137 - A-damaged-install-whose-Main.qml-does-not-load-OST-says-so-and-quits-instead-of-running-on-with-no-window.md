@@ -5,8 +5,9 @@ title: >-
   of running on with no window
 status: To Do
 assignee:
-  - '@test-infra'
+  - '@test-infra-agent'
 created_date: '2026-12-25T05:22:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - desktop
   - startup

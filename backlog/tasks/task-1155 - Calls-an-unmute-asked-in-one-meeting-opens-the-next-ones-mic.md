@@ -3,9 +3,9 @@ id: TASK-1155
 title: 'Calls: an unmute asked in one meeting opens the next one''s mic'
 status: In Progress
 assignee:
-  - '@calls'
+  - '@calls-agent'
 created_date: '2026-12-25T14:40:00Z'
-updated_date: '2026-12-25T19:40:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - calls
 dependencies: []

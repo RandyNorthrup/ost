@@ -3,8 +3,9 @@ id: TASK-1145
 title: 'Calls: a breakout room''s thread type in the call title has a source or goes'
 status: To Do
 assignee:
-  - '@calls'
+  - '@calls-agent'
 created_date: '2026-12-25T12:10:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - calls
   - cleanup

@@ -5,9 +5,9 @@ title: >-
   that the debugging port is off
 status: Done
 assignee:
-  - '@test-infra'
+  - '@test-infra-agent'
 created_date: '2026-12-24T17:37:00Z'
-updated_date: '2026-12-24T17:40:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - testing
   - perf

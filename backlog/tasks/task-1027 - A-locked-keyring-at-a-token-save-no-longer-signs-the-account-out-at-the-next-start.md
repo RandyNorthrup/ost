@@ -5,9 +5,9 @@ title: >-
   start
 status: Done
 assignee:
-  - '@claude-coverage'
+  - '@coverage-agent'
 created_date: '2026-12-23T13:04:00Z'
-updated_date: '2026-12-25T22:21:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - auth
   - reliability

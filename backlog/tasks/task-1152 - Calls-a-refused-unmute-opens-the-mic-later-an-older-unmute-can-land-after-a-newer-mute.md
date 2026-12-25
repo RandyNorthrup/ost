@@ -5,9 +5,9 @@ title: >-
   newer mute
 status: Done
 assignee:
-  - '@calls'
+  - '@calls-agent'
 created_date: '2026-12-25T13:23:00Z'
-updated_date: '2026-12-25T21:17:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - calls
   - parity
