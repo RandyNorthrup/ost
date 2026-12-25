@@ -2801,6 +2801,7 @@
 ["Message didn't send. Check your connection or try again later.", "messaging:k15klm2m", "messaging:k15klm2m", []],
 ["Message forwarded", "", "messaging:k3ufefkud", []],
 ["Message from %1.", "", "messaging:k6lqq21xq", ["userName"]],
+["Message has no preview", "toastNotifications:kcqeg7ug", "toastNotifications:kcqeg7ug", []],
 ["Message in %1", "", "channels:k4tvsfs3n", ["channelName"]],
 ["Message is too large to send.", "", "commentStream:kcwlhp7mb", []],
 ["Message is too large to send.", "messaging:k9etc63g", "messaging:k9etc63g", []],
@@ -4132,8 +4133,11 @@
 ["Sending...", "messaging:kcoyozfhd", "messaging:kcoyozfhd", []],
 ["Sensitivity", "", "immersiveContent:k5c2n32oa", []],
 ["Sent", "", "messaging:kc9d2iehp", []],
+["Sent a card", "activity:k3rxctdnm", "activity:k3rxctdnm", []],
 ["Sent a card", "messaging:k8dmn31tp", "messaging:k8dmn31tp", []],
+["Sent a file", "toastNotifications:keqwt76h", "toastNotifications:keqwt76h", []],
 ["Sent an image", "messaging:k8l5b8qq8", "messaging:k8l5b8qq8", []],
+["Sent an image", "toastNotifications:kahnxyft0", "toastNotifications:kahnxyft0", []],
 ["Sent bitrate", "", "calling:k4bg7kewa", []],
 ["Sent by", "", "files:k9ld2kbkr", []],
 ["Sent codec", "", "calling:kdqoztcyu", []],
@@ -5715,5 +5719,8 @@
 ["• Email addresses must match what participants use to join the meeting, no distribution lists.", "", "breakoutRooms:klx7udgo", []],
 ["• Participants not listed in the CSV will remain in the main meeting.", "", "breakoutRooms:k58uxruqk", []],
 ["• You can create up to %1 breakout rooms with a maximum of %2 participants.", "", "breakoutRooms:kc8r9ixud", ["maxRooms", "maxParticipants"]],
-["🎥 Video", "messaging:kmpyz4yc", "messaging:kmpyz4yc", []]
+["🎙 Audio message", "toastNotifications:k7g9bobb5", "toastNotifications:k7g9bobb5", []],
+["🎥 Video", "messaging:kmpyz4yc", "messaging:kmpyz4yc", []],
+["🎥 Video", "toastNotifications:kajf40thw", "toastNotifications:kajf40thw", []],
+["📍 Location", "toastNotifications:k81fpiypm", "toastNotifications:k81fpiypm", []]
 ]

@@ -416,8 +416,14 @@ pub struct PushedMessage {
     pub sender_name: String,
     /// Sender MRI, e.g. `8:orgid:<oid>`.
     pub sender_mri: String,
-    /// Plain text of the message.
+    /// Plain text of the message; for a message with no text of its own,
+    /// Teams' toast words for it ("Sent an image", "Message has no
+    /// preview", …: api::no_text, TASK-1140). Only banners and the call's
+    /// chat bubble read it; it is never stored, quoted or sent on.
     pub text: String,
+    /// `text` is a label Teams keeps with message previews off (a file, a
+    /// picture, a voice message, a location, a video).
+    pub label: bool,
     /// Who the message @mentions (MRIs, lowercase).
     pub mentions: Vec<String>,
     /// Sent as Urgent (`properties.importance`): Teams lets it through Do
@@ -461,7 +467,12 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
             if !(kind == "Text" || kind.starts_with("RichText")) {
                 return None;
             }
-            if r.get("skypeeditedid").is_some() || r.get("deletetime").is_some() {
+            // (Deleted either way, top level or in properties: never
+            // words for it, TASK-1140.)
+            if r.get("skypeeditedid").is_some()
+                || r.get("deletetime").is_some()
+                || r.pointer("/properties/deletetime").is_some()
+            {
                 return None;
             }
             let link = r
@@ -487,15 +498,33 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                 .nth(1)
                 .map(|m| m.split('/').next().unwrap_or_default().to_string())
                 .filter(|m| !m.is_empty() && *m != message_id);
-            let text = crate::api::strip_html(r.get("content")?.as_str()?)
-                .trim()
-                .to_string();
+            // (No content, or null: a file-only message may come so; it is
+            // still a message.)
+            let content = r.get("content").and_then(Value::as_str).unwrap_or_default();
+            let text = crate::api::strip_html(content).trim().to_string();
             let sender_mri = r
                 .get("from")
                 .and_then(|f| f.as_str())
                 .and_then(|f| f.rsplit("/contacts/").next())
                 .unwrap_or_default()
                 .to_string();
+            // No text of its own: Teams' toast words for what it is, for
+            // the types Teams toasts; an edit gets none (TASK-1140).
+            let edited = r.pointer("/properties/edittime").is_some();
+            let words = (text.is_empty() && !edited)
+                .then(|| {
+                    crate::api::no_text::toast_words_for(
+                        kind,
+                        content,
+                        r.get("properties"),
+                        &sender_mri,
+                    )
+                })
+                .flatten();
+            let (text, label) = match words {
+                Some(w) => (w.text, w.label),
+                None => (text, false),
+            };
             let sender_name = r
                 .get("imdisplayname")
                 .and_then(|n| n.as_str())
@@ -511,6 +540,7 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                 sender_name,
                 sender_mri,
                 text,
+                label,
                 mentions,
                 urgent,
                 message_id,
@@ -990,3 +1020,8 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "event_hub_no_text_tests.rs"]
+mod no_text_tests;

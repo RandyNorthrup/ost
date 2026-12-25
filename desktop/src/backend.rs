@@ -6873,6 +6873,17 @@ fn should_notify(
     mentioned || !(mentions_needed || mentions_only)
 }
 
+/// A message banner's body: its text, or "Message preview hidden" with
+/// previews off; a label Teams gives a message without text ("Sent an
+/// image", …) stays, as in Teams (TASK-1140).
+fn banner_preview(previews: bool, label: bool, text: &str) -> String {
+    if previews || label {
+        text.chars().take(NOTIFICATION_BODY_CHARS).collect()
+    } else {
+        tr("Message preview hidden")
+    }
+}
+
 /// Settings ▸ Notifications and activity as OST honours them: the synced
 /// ones from userPersonalSettings (toastSettings / soundsSettings, Teams'
 /// defaults where unsaved) and this device's own.
@@ -16417,8 +16428,8 @@ mod toast_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::{
-        channel_keeps_tombstones, chat_muted, is_post_thread, listed_chat_name, photo_target,
-        should_notify,
+        banner_preview, channel_keeps_tombstones, chat_muted, is_post_thread, listed_chat_name,
+        photo_target, should_notify,
     };
     use serde_json::json;
     use teams_cli::api::directory::PhotoOwner;
@@ -16445,6 +16456,21 @@ mod tests {
     }
 
     const OID: &str = "4287e791-1b98-4963-8b94-281c50472683";
+
+    #[test]
+    fn a_label_stays_with_previews_off_and_text_doesnt() {
+        assert_eq!(banner_preview(true, false, "hi"), "hi");
+        assert_eq!(banner_preview(false, false, "hi"), "Message preview hidden");
+        assert_eq!(
+            banner_preview(false, true, "Sent an image"),
+            "Sent an image"
+        );
+        // Teams' no-preview words are content: hidden too.
+        assert_eq!(
+            banner_preview(false, false, "Message has no preview"),
+            "Message preview hidden"
+        );
+    }
 
     #[test]
     fn notifications_follow_teams_defaults() {

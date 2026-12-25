@@ -184,6 +184,36 @@ pub fn text_content(html: &str) -> String {
     tokenize(sink, html).0.into_inner().out
 }
 
+/// As [`text`], with each emoticon picture as Teams' preview text shows it
+/// (its module 754913): an Emoji its alt, a CustomEmoji `:alt:` (TASK-1140).
+pub fn text_with_emoticons(html: &str) -> String {
+    let sink = TextSink(RefCell::new(TextState {
+        emoticons: true,
+        ..TextState::default()
+    }));
+    tokenize(sink, html)
+        .0
+        .into_inner()
+        .out
+        .replace('\u{a0}', " ")
+}
+
+/// An emoticon picture's text, for [`text_with_emoticons`].
+fn emoticon(tag: &Tag) -> Option<String> {
+    let attr = |n: &str| {
+        tag.attrs
+            .iter()
+            .find(|a| *a.name.local == *n)
+            .map(|a| &*a.value)
+    };
+    let alt = attr("alt").filter(|a| !a.is_empty())?;
+    match attr("itemtype")? {
+        "http://schema.skype.com/Emoji" => Some(alt.to_string()),
+        "http://schema.skype.com/CustomEmoji" => Some(format!(":{alt}:")),
+        _ => None,
+    }
+}
+
 /// Whether OST would open `href` from content (web, mail and phone links,
 /// as the desktop's link gate allows).
 pub fn link_ok(href: &str) -> bool {
@@ -271,6 +301,8 @@ fn sink_result(skip: &Option<Skip>, tag: &Tag) -> TokenSinkResult<()> {
 struct TextState {
     out: String,
     skip: Option<Skip>,
+    /// Emoticon pictures as their text (text_with_emoticons).
+    emoticons: bool,
 }
 
 struct TextSink(RefCell<TextState>);
@@ -287,6 +319,13 @@ impl TokenSink for TextSink {
                         st.skip = None;
                     }
                     return TokenSinkResult::Continue;
+                }
+                if st.emoticons
+                    && tag.kind == TagKind::StartTag
+                    && &*tag.name == "img"
+                    && let Some(e) = emoticon(&tag)
+                {
+                    st.out.push_str(&e);
                 }
                 st.skip = skip_for(&tag);
                 return sink_result(&st.skip, &tag);

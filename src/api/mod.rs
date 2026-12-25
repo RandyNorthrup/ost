@@ -74,6 +74,7 @@ pub mod meeting_notes;
 pub mod meeting_options;
 pub mod messages;
 pub mod msgactions;
+pub mod no_text;
 pub mod office_open;
 pub mod outbox;
 pub mod personal_files;
