@@ -2035,6 +2035,7 @@ Rectangle {
     property var loadSource: null
     readonly property string loadError: loadSource ? loadSource.messagesError : ""
     readonly property real loadRetryAt: loadSource ? loadSource.messagesRetryAt : 0
+    readonly property bool loadBusy: loadSource ? !!loadSource.messagesLoading : false
     // A thread pane's replies (its "{N} replies" divider).
     readonly property int threadReplies: root.threadPane ? root.messages.filter(m => m.id !== root.threadRoot && m.kind === "message").length : 0
     readonly property bool perfOn: perfTimed && Backends.core.perfEnabled()
@@ -8326,6 +8327,32 @@ Rectangle {
             onJoinMeeting: (url, title) => root.joinMeetingRequested(url, title)
             onOpenMeetingDetails: (url, start) => root.openMeetingPage(url, start)
         }
+    }
+    // Loading with nothing to show yet (a first visit, or a read waiting
+    // out the chat service's hold): a spinner in the middle of the pane,
+    // not an empty pane (TASK-1029). Only after 300 ms, so a quick load
+    // doesn't flash it; gone at once when the load ends. "Nothing shown"
+    // is what the pane draws: the list's rows in a chat or a Threads-layout
+    // channel (after annotate's filters); in a Posts-layout channel, whose
+    // list is hidden without rows, ChannelPosts draws its posts or, when a
+    // kept message makes none (a member change), its welcome: either one
+    // from the first message on.
+    readonly property bool loadWaiting: root.chatOpen && root.tab === "" && root.loadBusy && (root.postsLayout ? root.messages.length === 0 : list.count === 0) && root.loadError.length === 0
+    property bool loadSpinnerDue: false
+    onLoadWaitingChanged: if (!loadWaiting) loadSpinnerDue = false
+    Timer {
+        interval: 300
+        running: root.loadWaiting && !root.loadSpinnerDue
+        onTriggered: root.loadSpinnerDue = true
+    }
+    BusyIndicator {
+        objectName: "messagesLoading"
+        anchors.centerIn: root.postsLayout ? channelPosts : list
+        width: 32; height: 32
+        running: root.loadWaiting && root.loadSpinnerDue
+        visible: running
+        Accessible.role: Accessible.Indicator
+        Accessible.name: qsTr("Loading messages")
     }
     // Couldn't load: the cause, the automatic retry and Retry, over the
     // message list (a bar over a kept timeline, else in its middle).
