@@ -5,7 +5,7 @@
 // (desktop/qml/box_card.mjs, TASK-0956). `node --test desktop/tests/`.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { leave, arrive, place } from "../qml/box_card.mjs";
+import { leave, arrive, place, leaveOptions } from "../qml/box_card.mjs";
 
 const poll = { app_id: "polls", content_type: "application/vnd.microsoft.card.adaptive", content: { body: [] }, fromApp: true };
 const box = (extra) => Object.assign({ appCard: null, urlPreview: null, previewUrl: "" }, extra || {});
@@ -38,4 +38,13 @@ test("an app's answer goes only to the chat it was picked in", () => {
     assert.equal(place("19:a@thread.v2", "19:b@thread.v2"), "kept");
     assert.equal(place("19:a@thread.v2", ""), "kept");
     assert.equal(place("", "19:b@thread.v2"), "drop");
+});
+
+test("a box's quote, delivery option and time leave with it (TASK-0978)", () => {
+    const q = { message_id: "1797900000001" };
+    assert.deepEqual(leaveOptions(box({ importance: "urgent", scheduleAt: 1797000000000 }), q),
+                     { quote: q, importance: "urgent", scheduleAt: 1797000000000 });
+    assert.deepEqual(leaveOptions(box({ importance: "", scheduleAt: 1797000000000 }), null),
+                     { quote: null, importance: "", scheduleAt: 1797000000000 });
+    assert.equal(leaveOptions(box({ importance: "", scheduleAt: 0 }), null), null, "none set: nothing");
 });
