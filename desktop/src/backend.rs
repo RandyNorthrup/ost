@@ -9298,6 +9298,23 @@ fn apply_pushed_to_open(
     Some((changed, newest_ids(timeline)))
 }
 
+/// The open chat's kept timeline without Seen, when a roster push left no
+/// rule (its roster read refused): applying a rule of None changes nothing
+/// shown, so a Seen from before would stay (Codex on #980). Whether it
+/// showed one.
+pub(super) fn take_back_seen(chat_id: &str) -> bool {
+    let mut timelines = server_timelines().lock().unwrap();
+    let Some(timeline) = timelines.get_mut(chat_id) else {
+        return false;
+    };
+    let mut changed = false;
+    for m in timeline.iter_mut().filter(|m| m.mine && m.seen) {
+        m.seen = false;
+        changed = true;
+    }
+    changed
+}
+
 /// `chat_id`'s timeline from a page asked for at `asked`, with the
 /// messages pushed since ([`merge_pushed`]).
 fn with_pushed(
@@ -12347,11 +12364,6 @@ async fn load_messages(
         }
     }
     let (saved, follow, horizons, reminders) = rc.unwrap_or_default();
-    let horizon = load_seen_rule(&chat_id, horizon, forgets);
-    match horizon {
-        Ok(h) => api::messages::apply_seen(&mut timeline, h),
-        Err(e) => tracing::debug!("read horizons unavailable: {}", short_error(&e)),
-    }
     let pinned = pinned.unwrap_or_default();
     api::messages::apply_following(&mut timeline, &follow);
     api::messages::apply_thread_horizons(&mut timeline, &horizons);
@@ -12447,6 +12459,13 @@ async fn load_messages(
         // the lock apply_pushed_to_open takes, so none is left out.
         let mut timelines = server_timelines().lock().unwrap();
         with_pushed(&chat_id, &mut timeline, asked);
+        // The Seen rule after the load's last wait, as it is kept: a Seen
+        // taken back while its pictures loaded isn't shown again (Codex on
+        // #980).
+        match load_seen_rule(&chat_id, horizon, forgets) {
+            Ok(h) => api::messages::apply_seen(&mut timeline, h),
+            Err(e) => tracing::debug!("read horizons unavailable: {}", short_error(&e)),
+        }
         timelines.insert(chat_id.clone(), timeline.clone());
         kept_pages().lock().unwrap().insert(chat_id.clone(), asked);
     }

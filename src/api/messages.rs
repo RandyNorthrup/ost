@@ -6448,6 +6448,8 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
     }
     let receipts_on = receipts_on_as_known(client);
     let changes = super::chat::roster_changes(chat_id);
+    // (A Seen taken back while this read is on its way isn't kept again.)
+    let forgets = seen_forgets(chat_id);
     // Members known (a 1:1's id, or kept): decided at once. Not yet known:
     // the roster and the horizons are asked together, as before, so an
     // open's round takes no longer for it; the answer is used only where
@@ -6493,11 +6495,16 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
     };
     let me = client.self_mri().unwrap_or_default();
     let rule = peer_horizon(&text, &me, &members);
+    // The Seen was taken back since this read began (a roster read after a
+    // change failed, [`forget_seen`]): this answer is out of date, kept
+    // nowhere and no Seen. Looked at under the kept horizons' lock, which
+    // forget_seen holds while it counts (Codex on #980).
+    let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    if seen_forgets(chat_id) != forgets {
+        return Ok(None);
+    }
     if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-        kept_horizons()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(chat_id.to_string(), (v, me, members));
+        kept.insert(chat_id.to_string(), (v, me, members));
     }
     Ok(rule)
 }
