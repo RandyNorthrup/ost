@@ -586,6 +586,9 @@ Window {
         function onCallStateChanged() { window.syncHeadset() }
         function onCallMutedChanged() { window.syncHeadset() }
         function onCallHeldChanged() { window.syncHeadset() }
+        // Recording consent required in the lobby mutes the call; the
+        // lobby's switch follows (TASK-1157).
+        function onCallRecordingConsentRequiredChanged() { window.lobbyConsentMutes() }
     }
     Connections {
         target: window.preJoin
@@ -1750,6 +1753,17 @@ Window {
         const step = window.calls.lobbyMic(p.joinUrl, !p.micOn)
         if (step === "taken") window.muteOnJoin = !p.micOn
         else if (step === "held") { lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false }
+    }
+    /// Recording consent comes while the call waits in the lobby with the
+    /// switch on: the backend mutes the call (show_recording_consent), and
+    /// the switch of this call's lobby goes off with it, which isn't a
+    /// click; it is the join's mic too (TASK-1157).
+    function lobbyConsentMutes() {
+        const p = preJoin
+        if (!p || !p.visible || !p.lobby || !p.micOn || !window.calls.callRecordingConsentRequired) return
+        if (!window.calls.isLobbyJoin(p.joinUrl)) return
+        lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false
+        window.muteOnJoin = true
     }
     function lobbyScreenTakesCall(p) {
         const j = JSON.parse(window.calls.lastJoinJson() || "{}")

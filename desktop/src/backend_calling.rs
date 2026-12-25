@@ -10605,6 +10605,7 @@ impl qobject::CallBackend {
                 current,
                 muted,
             ),
+            muted,
             calling::call_recording_consent_required(),
         );
         tracing::info!(?step, "lobby mic");
