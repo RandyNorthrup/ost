@@ -95,3 +95,49 @@ export function relativePattern(unit, interval, place, d) {
         return { patternType: 4, relativeMonthly: { interval: interval, dayOfTheWeek: d.getDay(), dayOfTheWeekIndex: place } };
     return { patternType: 6, relativeYearly: { month: d.getMonth() + 1, dayOfTheWeek: d.getDay(), dayOfTheWeekIndex: place } };
 }
+
+/// A repeat's one rule (TASK-1098): from its unit, interval, weekdays, its
+/// own day `d` and its day choice, the pattern the form saves (patternType
+/// 1 daily, 2 weekly, 3 monthly, 4 relativeMonthly, 5 yearly, 6
+/// relativeYearly, with `choice`: a month's or year's, `{by: "date"}` when
+/// undefined, null for a rule the form can't show). The words, the key, the
+/// save and the suggestions all read it (ruleDay, suggestionPattern), so
+/// none of them works out the day for itself.
+export function rule(unit, interval, days, d, choice) {
+    const n = Math.max(1, interval), r = { unit: unit, interval: n, days: days.slice().sort() };
+    if (unit === "day") return Object.assign(r, { patternType: 1, daily: { interval: n } });
+    if (unit === "week") return Object.assign(r, { patternType: 2, weekly: { interval: n, daysOfTheWeek: r.days } });
+    r.choice = choice === undefined ? { by: "date" } : choice;
+    if (r.choice && r.choice.by === "relative") return Object.assign(r, relativePattern(unit, n, r.choice.place, d));
+    if (unit === "month") return Object.assign(r, { patternType: 3, monthly: { interval: n, dayOfMonth: d.getDate() } });
+    return Object.assign(r, { patternType: 5, yearly: { interval: n, month: d.getMonth() + 1, dayOfMonth: d.getDate() } });
+}
+
+/// The day a month's or year's rule names, as its words say it: `{date}` or
+/// `{weekday, place}` (Sunday 0; First 0 … Last 4), with `month` (1-12) for
+/// a year's; null for a day's or week's.
+export function ruleDay(r) {
+    if (r.relativeMonthly) return { weekday: r.relativeMonthly.dayOfTheWeek, place: r.relativeMonthly.dayOfTheWeekIndex };
+    if (r.relativeYearly) return { weekday: r.relativeYearly.dayOfTheWeek, place: r.relativeYearly.dayOfTheWeekIndex, month: r.relativeYearly.month };
+    if (r.monthly) return { date: r.monthly.dayOfMonth };
+    if (r.yearly) return { date: r.yearly.dayOfMonth, month: r.yearly.month };
+    return null;
+}
+
+/// The rule as the time panel's suggestions ask Outlook's scheduling
+/// service for a series (findmeetingtimes' `patternedRecurrence.pattern`,
+/// captured 2026-11-24 for a weekly one: `{type: "weekly", interval,
+/// firstDayofWeek: "Sunday", daysOfWeek: [4]}`, weekdays as numbers). A
+/// relative one names its weekday and place the same way, `daysOfWeek:
+/// [4], index: 3` (Graph's relativeMonthly and relativeYearly with their
+/// weekIndex as a number, as the weekdays are); not captured.
+export function suggestionPattern(r) {
+    const p = { type: ["", "daily", "weekly", "absoluteMonthly", "relativeMonthly", "absoluteYearly", "relativeYearly"][r.patternType],
+                interval: r.interval, firstDayofWeek: "Sunday" };
+    const k = ruleDay(r);
+    if (r.weekly) p.daysOfWeek = r.weekly.daysOfTheWeek.slice();
+    if (k && k.place !== undefined) { p.daysOfWeek = [k.weekday]; p.index = k.place; }
+    if (k && k.date !== undefined) p.dayOfMonth = k.date;
+    if (k && k.month !== undefined) p.month = k.month;
+    return p;
+}
