@@ -1483,6 +1483,12 @@ pub struct ActiveCall {
     /// Where we tell the others our mute (the conversation's
     /// updateEndpointState, TASK-1143); none on a call without one.
     endpoint_state: Option<super::endpoint_state::Teller>,
+    /// The meeting has muted our endpoint (its audio stream serverMuted),
+    /// as the roster last said (TASK-1149).
+    server_muted: std::sync::atomic::AtomicBool,
+    /// The meeting's unmute link: from the attach, then as each
+    /// conversationUpdate gives or takes it (TASK-1149).
+    unmute_link: Option<String>,
 }
 
 /// What mutes an SDES call's mic. Its media has one mute flag, so your
@@ -1552,6 +1558,8 @@ impl ActiveCall {
     /// (updateEndpointState), as a placed call's. An invitation answered
     /// without an attach has none: the others then don't see our mute.
     fn with_endpoint_state(mut self, http: &reqwest::Client, skype_token: &str) -> Self {
+        // (And the meeting's unmute link, which asks it once it muted us.)
+        self.unmute_link = self.conversation_link("unmute");
         let link = self.conversation_link("updateEndpointState");
         let from = self.me.as_ref().map(LocalParticipant::json);
         match (link, from) {
@@ -1576,6 +1584,72 @@ impl ActiveCall {
             Some(teller) => teller.tell(muted),
             None => Box::pin(std::future::ready(Ok(()))),
         }
+    }
+
+    /// Our endpoint's id (the roster lists our endpoint under it), when
+    /// we're in the call's conversation.
+    pub fn endpoint_id(&self) -> Option<&str> {
+        self.me.as_ref().map(|me| me.endpoint_id.as_str())
+    }
+
+    /// The roster says whether the meeting has muted our endpoint.
+    pub fn set_server_muted(&self, muted: bool) {
+        self.server_muted
+            .store(muted, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn is_server_muted(&self) -> bool {
+        self.server_muted.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Whether the meeting can be asked to unmute us: it gives an unmute
+    /// link (none while attendees' mics are turned off, as Teams disables
+    /// its button then).
+    pub fn can_ask_unmute(&self) -> bool {
+        self.unmute_ask().is_some()
+    }
+
+    /// What asking the meeting to unmute us takes: its unmute link, our
+    /// participant, the call's conversation (its client and token). The
+    /// one test for [`Self::can_ask_unmute`] and [`Self::ask_unmute`].
+    fn unmute_ask(&self) -> Option<(String, serde_json::Value, (reqwest::Client, String))> {
+        Some((
+            self.unmute_link.clone()?,
+            self.me.as_ref()?.json(),
+            self.endpoint_state.as_ref()?.auth(),
+        ))
+    }
+
+    /// The unmute link from a conversationUpdate of this call (one of
+    /// another call, by its callback tag, changes nothing), the same way
+    /// a placed call takes it (`outgoing::updated_unmute_link`). Whether
+    /// it changed.
+    pub fn apply_unmute_link(&mut self, event: &serde_json::Value) -> bool {
+        if let Some(tag) = event["callTag"].as_str()
+            && self.call_tag().is_some_and(|t| t != tag)
+        {
+            return false;
+        }
+        let Some(link) = super::outgoing::updated_unmute_link(event) else {
+            return false;
+        };
+        let changed = link != self.unmute_link;
+        self.unmute_link = link;
+        changed
+    }
+
+    /// Ask the meeting to unmute us after it muted us (its unmute link,
+    /// `mediaTypes: ["audio"]`), as a joined call does: only for a click
+    /// (the caller's); the mic opens once the roster says it let us.
+    /// None when it can't be asked (no unmute link, or not in the call's
+    /// conversation).
+    pub fn ask_unmute(&self) -> Option<Request<()>> {
+        let (link, from, (http, token)) = self.unmute_ask()?;
+        let body = serde_json::json!({ "from": from, "mediaTypes": ["audio"] });
+        Some(Box::pin(async move {
+            super::outgoing::cc_post(&http, &token, &link, &body, "Unmute").await?;
+            Ok(())
+        }))
     }
 
     /// An answered call with no media whose attach's conversation answer
@@ -1604,7 +1678,7 @@ impl ActiveCall {
                 endpoint_id: "ep-1".into(),
                 participant_id: "pid-1".into(),
                 trouter_surl: String::new(),
-                call_tag: None,
+                call_tag: Some("a1b2c3d4e5f6".into()),
             }),
             hold_link: None,
             resume_link: None,
@@ -1618,6 +1692,8 @@ impl ActiveCall {
             invited: Vec::new(),
             ops: Default::default(),
             endpoint_state: None,
+            server_muted: Default::default(),
+            unmute_link: None,
         };
         call.notification.conversation = Some(serde_json::json!({ "links": links }));
         call.with_endpoint_state(&crate::auth::token_hosts::http_client(), "test-skype")
@@ -3090,6 +3166,8 @@ pub async fn answer_unless_left(
         invited: Vec::new(),
         ops: OpQueue::default(),
         endpoint_state: None,
+        server_muted: Default::default(),
+        unmute_link: None,
     }
     .with_conversation()
     .with_endpoint_state(http, skype_token);
@@ -3216,6 +3294,8 @@ async fn answer_webrtc(
         invited: Vec::new(),
         ops: OpQueue::default(),
         endpoint_state: None,
+        server_muted: Default::default(),
+        unmute_link: None,
     }
     .with_conversation()
     .with_endpoint_state(http, skype_token);
@@ -3352,6 +3432,8 @@ async fn answer_meeting_offer(
         invited: Vec::new(),
         ops: OpQueue::default(),
         endpoint_state: None,
+        server_muted: Default::default(),
+        unmute_link: None,
     }
     .with_conversation()
     .with_endpoint_state(http, skype_token);

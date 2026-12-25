@@ -90,6 +90,8 @@ fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
         invited: Vec::new(),
         ops: Default::default(),
         endpoint_state: None,
+        server_muted: Default::default(),
+        unmute_link: None,
     }
     .with_conversation()
 }
@@ -2523,4 +2525,117 @@ async fn answered_mute_told_for_hold_and_no_audio_as_a_placed_calls() {
     assert!(told(&server).is_empty(), "no audio told a state");
     call.tell_mute(false).await.unwrap();
     assert_eq!(told(&server), [(false, 1)], "your mute isn't what was told");
+}
+
+// --- TASK-1149: an answered call follows the meeting's mute -------------
+
+/// An answered call whose conversation has the endpoint state link (and
+/// the unmute link, with `unmute`), its server answering both.
+fn meeting_muted_call(server: &MockServer, unmute: bool) -> ActiveCall {
+    server.json("POST", &cc("conv/unmute"), 200, json!({}));
+    let mut links = json!({ "updateEndpointState": cc("conv/state") });
+    if unmute {
+        links["unmute"] = json!(cc("conv/unmute"));
+    }
+    ActiveCall::answered_for_tests(links)
+}
+
+// Muted by the meeting: only ask_unmute (a click's) asks it, with Teams'
+// body and no state told; telling the state (as storing the call or the
+// meeting's own turns do) never asks.
+#[tokio::test]
+async fn answered_meeting_mute_asks_only_for_a_click() {
+    let server = state_server(200, std::time::Duration::ZERO);
+    let call = meeting_muted_call(&server, true);
+    assert_eq!(call.endpoint_id(), Some("ep-1"));
+    call.set_server_muted(true);
+    assert!(call.can_ask_unmute());
+    call.tell_mute(true).await.unwrap();
+    call.tell_mute(false).await.unwrap();
+    assert_eq!(told(&server), [(true, 1), (false, 2)]);
+    assert!(
+        server.requests_to(&cc("conv/unmute")).is_empty(),
+        "a tell asked"
+    );
+    call.ask_unmute().expect("an ask").await.unwrap();
+    let asked = server.requests_to(&cc("conv/unmute"));
+    assert_eq!(asked.len(), 1, "the meeting wasn't asked");
+    assert_eq!(
+        asked[0].json(),
+        json!({ "from": asked[0].json()["from"], "mediaTypes": ["audio"] })
+    );
+    assert_eq!(asked[0].json()["from"]["id"], "8:orgid:me");
+    assert_eq!(
+        told(&server),
+        [(true, 1), (false, 2)],
+        "the ask told a state"
+    );
+}
+
+// The answered call's unmute link follows the conversation's updates the
+// way a placed call's does: given, taken away, kept by an update without
+// links; another call's update (its callback tag) and a link that isn't
+// the service's change nothing / count as none. Without it nothing is
+// asked.
+#[tokio::test]
+async fn answered_meeting_mute_link_follows_the_conversations_updates() {
+    let server = state_server(200, std::time::Duration::ZERO);
+    let mut call = meeting_muted_call(&server, false);
+    call.set_server_muted(true);
+    assert!(!call.can_ask_unmute());
+    assert!(call.ask_unmute().is_none());
+    // A recorded conversationUpdate's shape (trimmed), with the call's tag.
+    let update = |links: serde_json::Value| {
+        json!({ "callAgentPath": "conversation/conversationUpdate/", "callTag": "a1b2c3d4e5f6",
+            "body": { "sequenceNumber": 12, "links": links } })
+    };
+    let allowed = update(json!({ "mute": cc("conv/mute"), "unmute": cc("conv/unmute") }));
+    let mut other = allowed.clone();
+    other["callTag"] = "0f3a9b2c4d5e".into();
+    assert!(!call.apply_unmute_link(&other), "another call's update");
+    assert!(!call.can_ask_unmute());
+    assert!(call.apply_unmute_link(&allowed));
+    call.ask_unmute().expect("an ask").await.unwrap();
+    assert_eq!(server.requests_to(&cc("conv/unmute")).len(), 1);
+    let mut bare = allowed.clone();
+    bare["body"].as_object_mut().unwrap().remove("links");
+    assert!(!call.apply_unmute_link(&bare));
+    assert!(call.can_ask_unmute());
+    for link in ["https://example.com/unmute", ""] {
+        assert!(
+            call.apply_unmute_link(&update(json!({ "unmute": link }))),
+            "{link}"
+        );
+        assert!(call.ask_unmute().is_none(), "{link}");
+        assert!(call.apply_unmute_link(&allowed));
+    }
+    assert!(call.apply_unmute_link(&update(json!({ "mute": cc("conv/mute") }))));
+    assert!(call.ask_unmute().is_none());
+    assert_eq!(
+        server.requests_to(CC).len(),
+        1,
+        "{:?}",
+        server.requests_to(CC)
+    );
+}
+
+// The meeting can be asked only when the ask can be sent: the unmute link
+// without the call's conversation (no updateEndpointState: no client or
+// token) can't, so a click leaves nothing pending.
+#[test]
+fn answered_meeting_mute_can_ask_only_what_it_can_send() {
+    // (links) -> can ask
+    let rows = [
+        (
+            json!({ "unmute": cc("conv/unmute"), "updateEndpointState": cc("conv/state") }),
+            true,
+        ),
+        (json!({ "unmute": cc("conv/unmute") }), false),
+        (json!({ "updateEndpointState": cc("conv/state") }), false),
+    ];
+    for (links, can) in rows {
+        let call = ActiveCall::answered_for_tests(links.clone());
+        assert_eq!(call.can_ask_unmute(), can, "{links}");
+        assert_eq!(call.ask_unmute().is_some(), can, "{links}");
+    }
 }

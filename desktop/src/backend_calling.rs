@@ -4212,6 +4212,11 @@ impl qobject::CallBackend {
                         tracing::info!("the conversation's roster at the attach");
                         on_call_event(&qt, &ev.to_string()).await;
                     }
+                    // Then the meeting's mute in the roster updates that came
+                    // while we answered (kept, as for a join): answering into
+                    // a meeting that mutes attendees shows us muted at once
+                    // (TASK-1149).
+                    replay_early_rosters(qt.clone()).await;
                     // Then what is presented counts as new, now that there is
                     // a call to join it with.
                     let _ = qt.queue(move |mut this| {
@@ -8449,24 +8454,48 @@ impl qobject::CallBackend {
             if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {
                 return;
             }
-            // An answered call: the mic, then the others are told
-            // (TASK-1143; behind the turn's check, so a click overtaken
-            // never notes its older state).
-            let told = slot.active.as_ref().map(|call| mute_answered(call, muted));
             // The meeting muted us: unmuting asks it first; the mic opens
             // when the roster says it let us (on_call_event). During a move
             // the call being left still sends: it's set too (TASK-1131).
             let route = mute_route(
                 muted,
-                slot.outgoing.as_ref().map(|c| c.is_server_muted()),
+                shown_server_muted(
+                    slot.outgoing.as_ref().map(|c| c.is_server_muted()),
+                    slot.active.as_ref().map(|c| c.is_server_muted()),
+                ),
                 slot.moved_from.as_ref().map(|c| c.is_server_muted()),
             );
             let ask = route.ask;
+            // The call the ask is for, read under the same lock: the placed
+            // call, else the answered one (none without its callback tag).
+            let asked = asked_on(slot.outgoing.as_ref().map(|c| (c.call_tag(), c.call_id())))
+                .or_else(|| {
+                    slot.active
+                        .as_ref()
+                        .and_then(|c| answered_key(c.call_tag(), c.call_id()))
+                });
             // Asked only with the meeting's unmute link (without it nothing
-            // is sent and nothing pends).
-            let can_ask = ask && slot.outgoing.as_ref().is_some_and(|c| c.can_ask_unmute());
-            // The call the ask is for, read under the same lock.
-            let asked = asked_on(slot.outgoing.as_ref().map(|c| (c.call_tag(), c.call_id())));
+            // is sent and nothing pends): the placed call's, else the
+            // answered one's, which needs its key too (TASK-1149).
+            let can_ask = ask
+                && match slot.outgoing.as_ref() {
+                    Some(c) => c.can_ask_unmute(),
+                    None => {
+                        asked.is_some() && slot.active.as_ref().is_some_and(|c| c.can_ask_unmute())
+                    }
+                };
+            // An answered call: the mic, then the others are told
+            // (TASK-1143; behind the turn's check, so a click overtaken
+            // never notes its older state); or the meeting is asked
+            // (TASK-1149).
+            let answered_asks = ask && slot.outgoing.is_none();
+            let told = slot.active.as_ref().and_then(|call| {
+                match answered_click(ask, slot.outgoing.is_some(), can_ask) {
+                    AnsweredClick::Set => Some(mute_answered(call, muted)),
+                    AnsweredClick::Ask => call.ask_unmute(),
+                    AnsweredClick::Nothing => None,
+                }
+            });
             if route.moved_from
                 && let Some(call) = slot.moved_from.as_ref()
             {
@@ -8520,23 +8549,26 @@ impl qobject::CallBackend {
                 }
             });
             drop(slot);
+            let mut ask_failed = false;
             if let Some(publish) = publish
                 && let Err(e) = publish.await
             {
                 tracing::warn!("mute state: {}", short_error(&e));
-                // An ask the meeting refused leaves nothing pending.
-                if ask {
-                    let _ = qt.queue(move |mut this| {
-                        if failed_ask_clears(true, turn, MUTE_TURNS.load(Ordering::SeqCst)) {
-                            this.as_mut().rust_mut().unmute_pending = None;
-                        }
-                    });
-                }
+                ask_failed |= ask;
             }
             if let Some(told) = told
                 && let Err(e) = told.await
             {
                 tracing::warn!("mute state: {}", short_error(&e));
+                ask_failed |= answered_asks;
+            }
+            // An ask the meeting refused leaves nothing pending.
+            if ask_failed {
+                let _ = qt.queue(move |mut this| {
+                    if failed_ask_clears(true, turn, MUTE_TURNS.load(Ordering::SeqCst)) {
+                        this.as_mut().rust_mut().unmute_pending = None;
+                    }
+                });
             }
         });
     }
@@ -12451,6 +12483,25 @@ pub(crate) async fn own_server_mute(
     json: &str,
 ) {
     let mut slot = call_slot().lock().await;
+    // A call we answered follows the meeting's mute as a joined one does
+    // (TASK-1149).
+    if let Some(read) = answered_roster(&mut slot, json, std::time::Instant::now()) {
+        if let Some((server_muted, was)) = read {
+            if server_muted != was {
+                tracing::info!(server_muted, "the meeting changed our mute (answered call)");
+            }
+            // The call this roster is (none without its callback tag: no
+            // unmute pends on it then, and the empty key never matches).
+            let key = slot
+                .active
+                .as_ref()
+                .and_then(|c| answered_key(c.call_tag(), c.call_id()))
+                .unwrap_or_default();
+            drop(slot);
+            show_meeting_mute(qt, server_muted, key);
+        }
+        return;
+    }
     let Some(call) = slot.outgoing.as_ref() else {
         slot.keep_early_roster(std::time::Instant::now(), json);
         return;
@@ -12483,6 +12534,19 @@ pub(crate) async fn own_server_mute(
     // The call this roster is: only an unmute asked on it opens its mic.
     let key = pending_key(call.call_tag(), call.call_id());
     drop(slot);
+    show_meeting_mute(qt, server_muted, key);
+}
+
+/// The window and the call shown follow the meeting's mute: muted when it
+/// mutes us, the mic open again when it lets an unmute we asked for
+/// through: only on the call that roster is (`key`), the one the unmute
+/// was asked on. The placed call's, or the answered one's (TASK-1149).
+/// A mute needs no key: the meeting muting us always shows.
+fn show_meeting_mute(
+    qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    server_muted: bool,
+    key: String,
+) {
     let _ = qt.queue(move |mut this| {
         if calling::call_muted_by_meeting() != server_muted {
             calling::set_call_muted_by_meeting(server_muted);
@@ -12503,9 +12567,23 @@ pub(crate) async fn own_server_mute(
         );
         if turn == MeetingMuteTurn::Mute {
             calling::set_call_muted(true);
+            // And the others are told: OST keeps the mic shut after the
+            // meeting lifts its mute (Teams reopens it by itself), so they
+            // see what we do.
             runtime().spawn(async {
-                if let Some(call) = call_slot().lock().await.outgoing.as_ref() {
-                    call.set_muted(true);
+                let told = {
+                    let slot = call_slot().lock().await;
+                    let published = slot.outgoing.as_ref().map(|call| {
+                        call.set_muted(true);
+                        call.publish_mute_request(true)
+                    });
+                    let answered = slot.active.as_ref().map(|call| mute_answered(call, true));
+                    [published, answered]
+                };
+                for told in told.into_iter().flatten() {
+                    if let Err(e) = told.await {
+                        tracing::warn!("mute state: {}", short_error(&e));
+                    }
                 }
             });
         } else if turn == MeetingMuteTurn::DropPending {
@@ -12538,6 +12616,28 @@ pub(crate) async fn own_server_mute(
                 if let Some(Err(e)) = published {
                     tracing::warn!("mute state: {}", short_error(&e));
                 }
+                // An answered call: the mic, then the others are told, with
+                // the same checks (TASK-1149).
+                let told = {
+                    let slot = call_slot().lock().await;
+                    slot.active
+                        .as_ref()
+                        .filter(|call| {
+                            answered_key(call.call_tag(), call.call_id()).as_deref()
+                                == Some(key.as_str())
+                                && meeting_unmute_stands(
+                                    call.is_server_muted(),
+                                    decided,
+                                    MUTE_TURNS.load(Ordering::SeqCst),
+                                )
+                        })
+                        .map(|call| mute_answered(call, false))
+                };
+                if let Some(told) = told
+                    && let Err(e) = told.await
+                {
+                    tracing::warn!("mute state: {}", short_error(&e));
+                }
             });
         }
     });
@@ -12550,7 +12650,15 @@ pub(crate) async fn own_server_mute(
 async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     let (early, tag) = {
         let mut slot = call_slot().lock().await;
-        let tag = slot.outgoing.as_ref().map(|c| c.call_tag().to_string());
+        // (An answered call's by its own tag: TASK-1149.)
+        let tag = match slot.outgoing.as_ref() {
+            Some(c) => Some(c.call_tag().to_string()),
+            None => slot
+                .active
+                .as_ref()
+                .and_then(|c| c.call_tag())
+                .map(str::to_string),
+        };
         (std::mem::take(&mut slot.early_rosters), tag)
     };
     let Some(tag) = tag else {

@@ -84,6 +84,15 @@ impl Teller {
         self
     }
 
+    /// The call's client and current token, for its other conversation
+    /// requests (the meeting's unmute, TASK-1149).
+    pub fn auth(&self) -> (reqwest::Client, String) {
+        (
+            self.inner.http.clone(),
+            super::incoming::current_skype_token(&self.inner.skype_token),
+        )
+    }
+
     /// Tell the conversation we're `muted` (or not). Noted now; the
     /// request sends the latest state noted when its turn comes.
     pub fn tell(&self, muted: bool) -> Request<()> {

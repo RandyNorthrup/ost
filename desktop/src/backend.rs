@@ -3948,6 +3948,83 @@ fn mute_answered(active: &ActiveCall, muted: bool) -> Request<()> {
     active.tell_mute(muted)
 }
 
+/// Whether an event (its callback tag, `event`) is the answered call's
+/// (tagged `call`): its own tag, or none; another call's is that call's.
+fn answered_owns(call: Option<&str>, event: Option<&str>) -> bool {
+    match (call, event) {
+        (Some(call), Some(event)) => call == event,
+        // (An untagged answered call's own events carry no tag.)
+        (None, Some(_)) => false,
+        (_, None) => true,
+    }
+}
+
+/// own_server_mute's part for an answered call (TASK-1149), under the
+/// slot's lock. With no placed call in the slot: an update of the
+/// answered call (its tag, or none) is read on it, `Some(its mute)` or
+/// `Some(None)` when it doesn't list our endpoint; another call's (a join
+/// out of it, not in the slot yet) is kept for that call as before,
+/// `Some(None)`. None when there's no answered call or a placed one: the
+/// placed call's path.
+fn answered_roster(
+    slot: &mut CallSlot,
+    json: &str,
+    now: std::time::Instant,
+) -> Option<Option<(bool, bool)>> {
+    if slot.outgoing.is_some() {
+        return None;
+    }
+    let call = slot.active.as_ref()?;
+    if answered_owns(call.call_tag(), event_call_tag(json).as_deref()) {
+        return Some(answered_server_mute(call, json));
+    }
+    slot.keep_early_roster(now, json);
+    Some(None)
+}
+
+/// What a mute click does to an answered call (TASK-1149).
+#[derive(Debug, PartialEq, Eq)]
+enum AnsweredClick {
+    /// The mic, then the others are told (TASK-1143).
+    Set,
+    /// The meeting muted us: it's asked to unmute us, the mic stays shut
+    /// until it lets us.
+    Ask,
+    /// The meeting muted us and can't be asked (no unmute link): nothing.
+    Nothing,
+}
+
+/// The click's turn for an answered call: `ask` is the route's (an unmute
+/// the meeting must allow), `placed` whether a placed call is in the slot
+/// too (whose own the ask is then), `can_ask` whether the meeting can be
+/// asked.
+fn answered_click(ask: bool, placed: bool, can_ask: bool) -> AnsweredClick {
+    if !ask || placed {
+        AnsweredClick::Set
+    } else if can_ask {
+        AnsweredClick::Ask
+    } else {
+        AnsweredClick::Nothing
+    }
+}
+
+/// The meeting's mute of an answered call from a rosterUpdate (its audio
+/// stream serverMuted, as for a joined call), noted on the call
+/// (TASK-1149): (now, before), or None when the update doesn't list our
+/// endpoint.
+fn answered_server_mute(active: &ActiveCall, json: &str) -> Option<(bool, bool)> {
+    // Another call's update (its callback tag) isn't this call's.
+    if !answered_owns(active.call_tag(), event_call_tag(json).as_deref()) {
+        return None;
+    }
+    let now = active
+        .endpoint_id()
+        .and_then(|id| teams_cli::calling::roster::own_server_muted(json, id))?;
+    let was = active.is_server_muted();
+    active.set_server_muted(now);
+    Some((now, was))
+}
+
 /// What a call shown takes of the window's mute once it's shown
 /// (`unmute_as_shown`), read under the slot's lock.
 #[derive(Debug, PartialEq, Eq)]
@@ -4011,6 +4088,12 @@ struct MuteRoute {
     outgoing: bool,
     moved_from: bool,
     ask: bool,
+}
+
+/// Whether the meeting muted the call a click is for: the placed call's,
+/// or with none the answered call's (TASK-1149).
+fn shown_server_muted(outgoing: Option<bool>, answered: Option<bool>) -> Option<bool> {
+    outgoing.or(answered)
 }
 
 fn mute_route(
@@ -4316,6 +4399,229 @@ mod join_audio_tests {
             .expect("mute_to tells an answered call's mute");
         assert!(stands < told, "the tell comes before the turn's check");
         assert_eq!(mute_to.matches("mute_answered(").count(), 1);
+    }
+
+    // TASK-1149: a rosterUpdate (the shape a joined call reads: our
+    // endpoint's audio stream serverMuted) mutes an answered call too; one
+    // that doesn't list our endpoint changes nothing.
+    #[test]
+    fn answered_meeting_mute_is_read_from_our_endpoint() {
+        let call = ActiveCall::answered_for_tests(json!({}));
+        let update = |ep: &str, muted: bool| {
+            format!(
+                r#"{{"callAgentPath":"conversation/rosterUpdate/","body":{{"participants":{{
+                "8:orgid:me":{{"state":"active","endpoints":{{
+                "{ep}":{{"call":{{"mediaStreams":[{{"label":"main-audio","serverMuted":{muted},"sourceId":1,"type":"audio"}}]}}}},
+                "other-device":{{"call":{{"mediaStreams":[]}}}}}}}}}}}}}}"#
+            )
+        };
+        assert_eq!(
+            answered_server_mute(&call, &update("ep-1", true)),
+            Some((true, false))
+        );
+        assert!(call.is_server_muted());
+        assert_eq!(
+            answered_server_mute(&call, &update("elsewhere", false)),
+            None
+        );
+        assert!(
+            call.is_server_muted(),
+            "another endpoint's stream unmuted us"
+        );
+        assert_eq!(
+            answered_server_mute(&call, &update("ep-1", false)),
+            Some((false, true))
+        );
+        assert!(!call.is_server_muted());
+        // Another call's update (its callback tag) isn't this call's; the
+        // call's own is.
+        let tagged = |tag: &str| {
+            update("ep-1", true).replacen(
+                r#""callAgentPath""#,
+                &format!(r#""callTag":"{tag}","callAgentPath""#),
+                1,
+            )
+        };
+        assert_eq!(answered_server_mute(&call, &tagged("0f3a9b2c4d5e")), None);
+        assert!(!call.is_server_muted(), "another call's roster muted us");
+        assert_eq!(
+            answered_server_mute(&call, &tagged("a1b2c3d4e5f6")),
+            Some((true, false))
+        );
+    }
+
+    // Whose an update is while an answered call is in the slot: its own
+    // tag or none is the answered call's; another tag is another call's
+    // (a join out of it); an untagged answered call's events carry none.
+    #[test]
+    fn answered_meeting_mute_reads_only_the_answered_calls_updates() {
+        // (call's tag, event's tag) -> the answered call's
+        let rows = [
+            ((Some("a"), Some("a")), true),
+            ((Some("a"), None), true),
+            ((Some("a"), Some("b")), false),
+            ((None, None), true),
+            ((None, Some("b")), false),
+        ];
+        for ((call, event), owns) in rows {
+            assert_eq!(answered_owns(call, event), owns, "{call:?} {event:?}");
+        }
+        // A join out of the answered call: its first roster (its own tag,
+        // the meeting muting us) is kept for it, the answered call
+        // unchanged; the answered call's own is read on it.
+        let roster = |tag: &str| {
+            format!(
+                r#"{{"callTag":"{tag}","callAgentPath":"conversation/rosterUpdate/","body":{{"participants":{{
+                "8:orgid:me":{{"state":"active","endpoints":{{
+                "ep-1":{{"call":{{"mediaStreams":[{{"label":"main-audio","serverMuted":true,"sourceId":1,"type":"audio"}}]}}}}}}}}}}}}}}"#
+            )
+        };
+        let mut slot = CallSlot {
+            active: Some(ActiveCall::answered_for_tests(json!({}))),
+            ..Default::default()
+        };
+        let t0 = std::time::Instant::now();
+        assert_eq!(
+            answered_roster(&mut slot, &roster("0f3a9b2c4d5e"), t0),
+            Some(None)
+        );
+        assert_eq!(slot.early_rosters.len(), 1, "the join's roster was dropped");
+        assert_eq!(slot.early_rosters[0].1, "0f3a9b2c4d5e");
+        assert!(!slot.active.as_ref().unwrap().is_server_muted());
+        assert_eq!(
+            answered_roster(&mut slot, &roster("a1b2c3d4e5f6"), t0),
+            Some(Some((true, false)))
+        );
+        assert_eq!(slot.early_rosters.len(), 1);
+        // No answered call: the placed call's path.
+        let mut empty = CallSlot::default();
+        assert_eq!(
+            answered_roster(&mut empty, &roster("0f3a9b2c4d5e"), t0),
+            None
+        );
+    }
+
+    // A click on an answered call: set as ever, asked of the meeting when
+    // it muted us and can be asked, nothing when it can't; a placed call
+    // in the slot owns the ask.
+    #[test]
+    fn answered_meeting_mute_click_turns() {
+        // (ask, placed, can ask) -> turn
+        let rows = [
+            ((false, false, false), AnsweredClick::Set),
+            ((false, false, true), AnsweredClick::Set),
+            ((true, false, true), AnsweredClick::Ask),
+            ((true, false, false), AnsweredClick::Nothing),
+            ((true, true, true), AnsweredClick::Set),
+            ((true, true, false), AnsweredClick::Set),
+        ];
+        for ((ask, placed, can_ask), turn) in rows {
+            assert_eq!(
+                answered_click(ask, placed, can_ask),
+                turn,
+                "{ask} {placed} {can_ask}"
+            );
+        }
+        // Nothing asked: nothing pends, so a later lift leaves the mic shut.
+        assert_eq!(
+            meeting_mute_turn(false, true, unmute_pends(false, false), false),
+            MeetingMuteTurn::Nothing
+        );
+    }
+
+    // Answering into a meeting that mutes attendees: the rosterUpdate that
+    // came before the call was stored (no call in the slot: kept by its
+    // tag) is the answered call's to replay, another call's isn't; replayed,
+    // it mutes the answered call.
+    #[test]
+    fn answered_meeting_mute_from_a_roster_before_the_store() {
+        let roster = |tag: &str| {
+            format!(
+                r#"{{"callTag":"{tag}","callAgentPath":"conversation/rosterUpdate/","body":{{"participants":{{
+                "8:orgid:me":{{"state":"active","endpoints":{{
+                "ep-1":{{"call":{{"mediaStreams":[{{"label":"main-audio","serverMuted":true,"sourceId":1,"type":"audio"}}]}}}}}}}}}}}}}}"#
+            )
+        };
+        let mut slot = CallSlot::default();
+        let t0 = std::time::Instant::now();
+        slot.keep_early_roster(t0, &roster("a1b2c3d4e5f6"));
+        slot.keep_early_roster(t0, &roster("0f3a9b2c4d5e"));
+        let call = ActiveCall::answered_for_tests(json!({}));
+        let tag = call.call_tag().expect("the answered call's tag");
+        let replayed = early_rosters_for(std::mem::take(&mut slot.early_rosters), tag, t0);
+        assert_eq!(replayed, [roster("a1b2c3d4e5f6")]);
+        assert!(!call.is_server_muted());
+        assert_eq!(
+            answered_server_mute(&call, &replayed[0]),
+            Some((true, false))
+        );
+        assert!(call.is_server_muted());
+    }
+
+    // An unmute click on an answered call the meeting muted is asked (the
+    // window waits for the meeting), as on a joined call.
+    #[test]
+    fn answered_meeting_mute_makes_an_unmute_click_ask() {
+        assert!(mute_route(false, shown_server_muted(None, Some(true)), None).ask);
+        assert!(!mute_route(true, shown_server_muted(None, Some(true)), None).ask);
+        assert!(!mute_route(false, shown_server_muted(None, Some(false)), None).ask);
+        // A placed call's own state decides while there is one.
+        assert!(!mute_route(false, shown_server_muted(Some(false), Some(true)), None).ask);
+    }
+
+    // The roster's reader and the window's turns take the answered call
+    // too: own_server_mute reads it when there's no placed call (before
+    // keeping an early roster); the answer replays the early rosters by
+    // the answered call's tag after its attach roster; the meeting's mute
+    // sets and tells it; its unmute checks again first; a click asks only
+    // through answered_click.
+    #[test]
+    fn answered_meeting_mute_reaches_the_answered_call() {
+        let calling = include_str!("backend_calling.rs");
+        let body = |start: &str| {
+            let f = &calling[calling.find(start).unwrap()..];
+            &f[..f.find("\n}\n").unwrap()]
+        };
+        let own = body("pub(crate) async fn own_server_mute(");
+        let answered = own
+            .find("answered_roster(&mut slot, json, std::time::Instant::now())")
+            .expect("own_server_mute reads an answered call");
+        assert!(answered < own.find("slot.keep_early_roster(").unwrap());
+        let replay = body("async fn replay_early_rosters(");
+        assert!(replay.contains(".and_then(|c| c.call_tag())"));
+        // In the answer's own body: its attach roster, then the early
+        // rosters, then what is presented.
+        let answer = &calling[calling.find("\n    pub(super) fn answer_rung(").unwrap()..];
+        let answer = &answer[..answer.find("\n    }\n").unwrap()];
+        let attach = answer
+            .find("on_call_event(&qt, &ev.to_string()).await;")
+            .expect("the answer reads its attach roster");
+        let replayed = answer
+            .find("replay_early_rosters(qt.clone()).await;")
+            .expect("the answer doesn't replay early rosters");
+        let presented = answer
+            .find("// Then what is presented counts as new")
+            .expect("the answer counts what is presented as new");
+        assert!(
+            attach < replayed && replayed < presented,
+            "the answer replays early rosters out of turn"
+        );
+        let show = body("fn show_meeting_mute(");
+        assert!(show.contains(
+            "let answered = slot.active.as_ref().map(|call| mute_answered(call, true));"
+        ));
+        let told = show
+            .find(".map(|call| mute_answered(call, false))")
+            .unwrap();
+        let answered = &show[show[..told].rfind("slot.active").unwrap()..told];
+        assert!(
+            answered.contains("meeting_unmute_stands("),
+            "the meeting's unmute opens the answered mic unchecked"
+        );
+        let mute_to = &calling[calling.find("fn mute_to(").unwrap()..];
+        let mute_to = &mute_to[..mute_to.find("\n    }\n").unwrap()];
+        assert!(mute_to.contains("AnsweredClick::Ask => call.ask_unmute(),"));
+        assert!(mute_to.contains("ask_failed |= answered_asks;"));
     }
 }
 /// The call window's Notes were opened in this call (Teams then keeps
@@ -13938,6 +14244,16 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             if let Some(can_ask) = unmute {
                 tracing::info!(can_ask, "the meeting's unmute link changed");
             }
+            // An answered call's, the same way (TASK-1149).
+            let answered = call_slot()
+                .lock()
+                .await
+                .active
+                .as_mut()
+                .and_then(|call| call.apply_unmute_link(&v).then(|| call.can_ask_unmute()));
+            if let Some(can_ask) = answered {
+                tracing::info!(can_ask, "the meeting's unmute link changed (answered call)");
+            }
             // Interpreter turned on or off, or its language groups changed.
             let interp = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
                 call.apply_interpretation(&v)
@@ -15169,12 +15485,20 @@ fn asked_on(call: Option<(&str, &str)>) -> Option<String> {
     call.map(|(tag, id)| pending_key(tag, id))
 }
 
+/// The key of an answered call (as `pending_key`), or none without its
+/// callback tag: an unmute isn't asked on such a call, so nothing pends
+/// and the meeting's lift never opens its mic (TASK-1149).
+fn answered_key(tag: Option<&str>, call_id: Option<String>) -> Option<String> {
+    tag.map(|tag| pending_key(tag, &call_id.unwrap_or_default()))
+}
+
 /// Whether the unmute pending is the one asked on the call a roster is
 /// read on (`key`): only then does the meeting's lift open the mic. One
 /// asked on another call (a meeting left before its lift came, the room
-/// moved from, a call now held) never does.
+/// moved from, a call now held) never does, nor does the empty key (an
+/// answered call without its callback tag).
 fn pending_is(pending: Option<&str>, key: &str) -> bool {
-    pending == Some(key)
+    !key.is_empty() && pending == Some(key)
 }
 
 /// Whether a failed ask to unmute leaves nothing pending: when click
@@ -15198,8 +15522,9 @@ fn meeting_unmute_stands(server_muted: bool, decided: u64, latest: u64) -> bool 
 #[cfg_attr(ost_coverage, coverage(off))]
 mod meeting_mute_turn_tests {
     use super::{
-        MeetingMuteTurn, alerts_muted_remotely, asked_on, failed_ask_clears, meeting_mute_turn,
-        meeting_unmute_stands, pending_is, pending_key, unmute_pends,
+        AnsweredClick, MeetingMuteTurn, alerts_muted_remotely, answered_click, answered_key,
+        asked_on, failed_ask_clears, meeting_mute_turn, meeting_unmute_stands, pending_is,
+        pending_key, unmute_pends,
     };
 
     // An unmute the meeting can't be asked for leaves nothing pending, so
@@ -15253,12 +15578,12 @@ mod meeting_mute_turn_tests {
     #[test]
     fn meeting_unmute_turns_check_before_they_act() {
         let calling = include_str!("backend_calling.rs");
-        // Each find stays in own_server_mute, from both ends.
-        let own = &calling[calling
-            .find("\npub(crate) async fn own_server_mute(")
+        // Each find stays in show_meeting_mute, from both ends.
+        let show = &calling[calling
+            .find(concat!("\nfn show_meeting_", "mute("))
             .unwrap()..];
-        let own = &own[..own.find("\n}\n").unwrap()];
-        let unmute = &own[own.find("turn == MeetingMuteTurn::Unmute {").unwrap()..];
+        let show = &show[..show.find("\n}\n").unwrap()];
+        let unmute = &show[show.find("turn == MeetingMuteTurn::Unmute {").unwrap()..];
         let check = unmute
             .find("|| !meeting_unmute_stands(")
             .expect("the meeting's unmute checks its turn");
@@ -15396,11 +15721,48 @@ mod meeting_mute_turn_tests {
             "let key = pending_key(call.call_tag(), ",
             "call.call_id());"
         )));
-        assert!(own.contains(concat!(
-            "pending_is(this.rust().unmute_pending.as_deref(), ",
-            "&key),"
-        )));
-        let spawn = &own[own.find("MeetingMuteTurn::Unmute {").unwrap()..];
+        // The answered call's roster passes its own key too (TASK-1149).
+        let answered = &own[..own
+            .find("slot.keep_early_roster(")
+            .expect("own_server_mute keeps an early roster")];
+        assert!(
+            answered.contains(concat!(
+                ".and_then(|c| answered_key(c.call_tag(), ",
+                "c.call_id()))"
+            )),
+            "an answered call's roster reads its own key"
+        );
+        assert_eq!(
+            own.matches(concat!("show_meeting_mute(qt, server_muted, ", "key);"))
+                .count(),
+            2,
+            "a roster's mute shows without its call's key"
+        );
+        let show = &calling[calling
+            .find(concat!("\nfn show_meeting_", "mute("))
+            .unwrap()..];
+        let show = &show[..show.find("\n}\n").unwrap()];
+        assert!(
+            show.contains(concat!(
+                "pending_is(this.rust().unmute_pending.as_deref(), ",
+                "&key),"
+            )),
+            "the meeting's lift reads the pending unmute without the key"
+        );
+        // The meeting's mute shows whatever the key (an empty one too):
+        // only the pending check reads it before the mute is shown.
+        let shown = &show[..show
+            .find(concat!(
+                "} else if turn == MeetingMuteTurn::",
+                "DropPending {"
+            ))
+            .expect("show_meeting_mute drops a pending unmute")];
+        assert_eq!(
+            shown.matches("key").count(),
+            2,
+            "the meeting's mute waits for a key: {shown}"
+        );
+        let spawn = &show[show.find("MeetingMuteTurn::Unmute {").unwrap()..];
         let check = spawn
             .find(concat!(
                 "if pending_key(call.call_tag(), call.call_id()) != ",
@@ -15408,6 +15770,87 @@ mod meeting_mute_turn_tests {
             ))
             .expect("the meeting's unmute acts only on the call it was read on");
         assert!(check < spawn.find("call.set_muted(false);").unwrap());
+        let told = spawn
+            .find(".map(|call| mute_answered(call, false))")
+            .expect("the meeting's unmute opens the answered mic");
+        let answered = &spawn[spawn[..told].rfind("slot.active").unwrap()..told];
+        assert!(
+            answered.contains(concat!(
+                "answered_key(call.call_tag(), call.call_id()).as_deref()\n",
+                "                                == Some(key.as_str())"
+            )),
+            "the meeting's unmute opens an answered call it wasn't asked on"
+        );
+        // A click asks on the answered call only with its key.
+        let mute_to = &calling[calling.find("    fn mute_to(").unwrap()..];
+        let mute_to = &mute_to[..mute_to.find("\n    }\n").unwrap()];
+        assert!(
+            mute_to.contains(".and_then(|c| answered_key(c.call_tag(), c.call_id()))"),
+            "a click on an answered call leaves no key"
+        );
+        assert!(
+            mute_to.contains(concat!(
+                "asked.is_some() && slot.active.as_ref().is_some_and(|c| c.can_",
+                "ask_unmute())"
+            )),
+            "an answered call without its key is asked"
+        );
+    }
+
+    /// TASK-1149 with the key: an unmute asked on an answered call opens
+    /// only that call's mic, whether the next call is placed or answered,
+    /// and the other way round; an answered call without its callback tag
+    /// has no key, so its unmute isn't asked (the window stays muted) and
+    /// nothing opens its mic; the meeting's mute needs no key.
+    #[test]
+    fn an_answered_calls_unmute_opens_only_its_own_mic() {
+        let lift = |pending: Option<&str>, key: &str| {
+            meeting_mute_turn(false, true, pending_is(pending, key), false)
+        };
+        let answered_a = answered_key(Some("5d6e7f8a9b0c"), Some("call-a".into()));
+        let answered_b = answered_key(Some("6e7f8a9b0c1d"), Some("call-b".into())).unwrap();
+        let placed_a = asked_on(Some(("7f8a9b0c1d2e", "call-pa")));
+        let placed_b = pending_key("8a9b0c1d2e3f", "call-pb");
+        let a = answered_a.clone().unwrap();
+        assert_eq!(lift(answered_a.as_deref(), &a), MeetingMuteTurn::Unmute);
+        // (asked on, the next call's first roster, what)
+        let rows = [
+            (&answered_a, &answered_b, "answered, then answered"),
+            (&placed_a, &answered_b, "placed, then answered"),
+            (&answered_a, &placed_b, "answered, then placed"),
+        ];
+        for (asked, next, what) in rows {
+            assert_eq!(
+                lift(asked.as_deref(), next),
+                MeetingMuteTurn::Nothing,
+                "{what}: the next call's mic opened"
+            );
+        }
+        // Without its tag: no key, no ask, nothing pends, nothing opens.
+        let untagged = answered_key(None, Some("call-c".into()));
+        assert_eq!(untagged, None, "an untagged answered call has a key");
+        assert_eq!(
+            answered_click(true, false, untagged.is_some()),
+            AnsweredClick::Nothing,
+            "an untagged answered call is asked"
+        );
+        assert!(!unmute_pends(untagged.is_some(), false));
+        let empty = untagged.clone().unwrap_or_default();
+        for pending in [None, untagged.as_deref(), answered_a.as_deref(), Some("")] {
+            assert_eq!(
+                lift(pending, &empty),
+                MeetingMuteTurn::Nothing,
+                "the empty key matched {pending:?}"
+            );
+        }
+        // The meeting muting us shows with any key, the empty one too.
+        for (pending, key) in [(None, empty.as_str()), (answered_a.as_deref(), a.as_str())] {
+            assert_eq!(
+                meeting_mute_turn(true, false, pending_is(pending, key), false),
+                MeetingMuteTurn::Mute,
+                "the meeting's mute waited for {key:?}"
+            );
+        }
     }
 
     /// The meeting lifting its mute opens the mic only for an unmute we

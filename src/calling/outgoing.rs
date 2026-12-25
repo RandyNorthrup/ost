@@ -379,28 +379,12 @@ impl OutgoingCall {
         self.unmute_link.is_some()
     }
 
-    /// The unmute link from a conversationUpdate, as Teams takes it
-    /// (processConversationServiceUpdate: `links.unmute`, or none): an
-    /// update that carries its links gives it or takes it away; one
-    /// without links leaves it; a link that isn't the service's counts as
-    /// none. Only this link (TASK-1152). Whether it changed.
+    /// The unmute link from a conversationUpdate ([`updated_unmute_link`]).
+    /// Only this link (TASK-1152). Whether it changed.
     pub fn apply_unmute_link(&mut self, event: &serde_json::Value) -> bool {
-        if !event["callAgentPath"]
-            .as_str()
-            .is_some_and(|p| p.starts_with("conversation/conversationUpdate"))
-        {
-            return false;
-        }
-        let Some(links) = event.pointer("/body/links").and_then(|l| l.as_object()) else {
+        let Some(link) = updated_unmute_link(event) else {
             return false;
         };
-        // (As conversation_link: our token goes there, so only the
-        // service's own link counts.)
-        let link = links
-            .get("unmute")
-            .and_then(|l| l.as_str())
-            .filter(|l| super::incoming::is_service_link(l))
-            .map(str::to_string);
         let changed = link != self.unmute_link;
         self.unmute_link = link;
         changed
@@ -5048,6 +5032,31 @@ fn not_bot_body(
 
 /// A conversation link (`leave`, `publishState`, `removeState`…) from the
 /// create response.
+/// A conversationUpdate's unmute link, as Teams takes it
+/// (processConversationServiceUpdate: `links.unmute`, or none): an update
+/// that carries its links gives it (`Some(Some)`) or takes it away
+/// (`Some(None)`); one without links, or another conversation's, leaves it
+/// (`None`); a link that isn't the service's counts as none. For a placed
+/// call and an answered one alike (TASK-1152, TASK-1149).
+pub(crate) fn updated_unmute_link(event: &serde_json::Value) -> Option<Option<String>> {
+    if !event["callAgentPath"]
+        .as_str()
+        .is_some_and(|p| p.starts_with("conversation/conversationUpdate"))
+    {
+        return None;
+    }
+    let links = event.pointer("/body/links")?.as_object()?;
+    // (As conversation_link: our token goes there, so only the service's
+    // own link counts.)
+    Some(
+        links
+            .get("unmute")
+            .and_then(|l| l.as_str())
+            .filter(|l| super::incoming::is_service_link(l))
+            .map(str::to_string),
+    )
+}
+
 fn conversation_link(create_response: &str, name: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(create_response).ok()?;
     v.pointer(&format!("/links/{name}"))
