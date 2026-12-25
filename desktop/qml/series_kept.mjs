@@ -29,11 +29,19 @@ export function keepRead(from, to, start = true) {
 
 const time = d => (d ? d.getTime() : 0);
 
+/// A month's or year's day choice as a key (TASK-1098): "date",
+/// "relative:<place>", or "" (none, or a rule the form can't show).
+export function choiceKey(c) {
+    return c ? (c.by === "relative" ? `relative:${c.place}` : c.by) : "";
+}
+
 /// `made`, the repeat the form made from new values, after `was`: still the
-/// rule as read while its unit and weekdays are, marked with what changed.
+/// rule as read while its unit, weekdays and day choice are (a choice that
+/// only followed a moved start counts as the same), marked with what changed.
 export function marked(was, made) {
     if (was && was.read && made.unit === was.unit
-        && String(made.days.slice().sort()) === String(was.days.slice().sort())) {
+        && String(made.days.slice().sort()) === String(was.days.slice().sort())
+        && (choiceKey(made.choice) === choiceKey(was.choice) || !!(made.choice && made.choice.followed))) {
         keepRead(was, made);
         if (time(made.end) !== time(was.end)) made.rangeSet = true;
         if (made.interval !== was.interval) made.intervalSet = true;

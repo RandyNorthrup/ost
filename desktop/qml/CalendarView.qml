@@ -1234,7 +1234,7 @@ Item {
     }
     function sentRecurrence(r, start) {
         const pattern = { patternType: r.patternType }
-        for (const k of ["daily", "weekly", "monthly", "yearly"]) if (r[k]) pattern[k] = r[k]
+        for (const k of ["daily", "weekly", "monthly", "yearly", "relativeMonthly", "relativeYearly"]) if (r[k]) pattern[k] = r[k]
         const range = { startDate: root.isoLocal(root.midnight(r.range && r.range.startDate ? r.range.startDate : start)) }
         if (r.range && r.range.endDate) range.endDate = root.isoLocal(root.midnight(r.range.endDate))
         return { pattern: pattern, range: range }

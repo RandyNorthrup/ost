@@ -272,6 +272,7 @@ fn main() {
         "qml/ForwardSelectBar.qml",
         "qml/ForwardSelection.qml",
         "qml/SelectCheck.qml",
+        "qml/RepeatChoiceRadio.qml",
         "qml/LeaveSelectionDialog.qml",
         "qml/MessageText.qml",
         "qml/CodeBoxes.qml",

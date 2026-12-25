@@ -6763,6 +6763,30 @@ fn ews_recurrence(r: &serde_json::Value) -> Option<serde_json::Value> {
             let (ty, name) = kind("AbsoluteYearlyRecurrence");
             serde_json::json!({ "__type": ty, "__typename": name, "DayOfMonth": num(y, "dayOfMonth")?, "Month": MONTHS[month - 1] })
         }
+        // A relative one (TASK-1098; the form's `{dayOfTheWeek, dayOfTheWeekIndex}`,
+        // Sunday 0 and First 0 … Last 4): as Teams' event page sends a series
+        // on the fourth or last Thursday (calrel2 2026-12-24:
+        // `RelativeMonthlyRecurrence` with `DayOfWeekIndex` "Fourth" or "Last",
+        // `DaysOfWeek` "Thursday", `Interval`), a year's with its `Month` and
+        // no interval (as the relative yearly a kept series sends).
+        4 | 6 => {
+            const PLACES: [&str; 5] = ["First", "Second", "Third", "Fourth", "Last"];
+            let part = &p[if num(p, "patternType")? == 4 {
+                "relativeMonthly"
+            } else {
+                "relativeYearly"
+            }];
+            let day = DAYS.get(num(part, "dayOfTheWeek")? as usize)?;
+            let place = PLACES.get(num(part, "dayOfTheWeekIndex")? as usize)?;
+            if num(p, "patternType")? == 4 {
+                let (ty, name) = kind("RelativeMonthlyRecurrence");
+                serde_json::json!({ "__type": ty, "__typename": name, "DayOfWeekIndex": place, "DaysOfWeek": day, "Interval": num(part, "interval").unwrap_or(1) })
+            } else {
+                let month = num(part, "month").filter(|m| (1..=12).contains(m))? as usize;
+                let (ty, name) = kind("RelativeYearlyRecurrence");
+                serde_json::json!({ "__type": ty, "__typename": name, "DayOfWeekIndex": place, "DaysOfWeek": day, "Month": MONTHS[month - 1] })
+            }
+        }
         _ => return None,
     };
     let date = |k: &str| {
@@ -7199,7 +7223,7 @@ fn form_pattern_date(p: &serde_json::Value) -> Option<(u64, Option<u64>)> {
 /// The count (Repeat every) of the form's pattern (MeetingForm's
 /// makeRecurrence: `{patternType, daily|weekly|monthly|yearly: {interval}}`).
 fn form_pattern_interval(p: &serde_json::Value) -> Option<u64> {
-    ["daily", "weekly", "monthly", "yearly"]
+    ["daily", "weekly", "monthly", "relativeMonthly", "yearly"]
         .iter()
         .find_map(|k| p.get(*k)?.get("interval")?.as_u64())
         .filter(|n| *n > 0)
@@ -9348,6 +9372,42 @@ mod tests {
             None,
         );
         assert_eq!(y["RecurrencePattern"]["Month"], "November");
+        // A relative one (TASK-1098) as Teams' event page sent the fourth and
+        // the last Thursday (calrel2 2026-12-24, d and b).
+        for (place, name) in [(3, "Fourth"), (4, "Last")] {
+            let r = rec(
+                serde_json::json!({ "patternType": 4, "relativeMonthly": { "interval": 1, "dayOfTheWeek": 4, "dayOfTheWeekIndex": place } }),
+                None,
+            );
+            assert_eq!(
+                r["RecurrencePattern"],
+                serde_json::json!({"__type": "RelativeMonthlyRecurrence:#Exchange", "__typename": "RelativeMonthlyRecurrence",
+                    "DayOfWeekIndex": name, "DaysOfWeek": "Thursday", "Interval": 1})
+            );
+        }
+        let r = rec(
+            serde_json::json!({ "patternType": 6, "relativeYearly": { "month": 12, "dayOfTheWeek": 4, "dayOfTheWeekIndex": 3 } }),
+            None,
+        );
+        assert_eq!(
+            r["RecurrencePattern"],
+            serde_json::json!({"__type": "RelativeYearlyRecurrence:#Exchange", "__typename": "RelativeYearlyRecurrence",
+                "DayOfWeekIndex": "Fourth", "DaysOfWeek": "Thursday", "Month": "December"})
+        );
+        // No weekday, place or month it can name: nothing.
+        for bad in [
+            serde_json::json!({ "patternType": 4, "relativeMonthly": { "interval": 1, "dayOfTheWeek": 7, "dayOfTheWeekIndex": 3 } }),
+            serde_json::json!({ "patternType": 4, "relativeMonthly": { "interval": 1, "dayOfTheWeek": 4, "dayOfTheWeekIndex": 5 } }),
+            serde_json::json!({ "patternType": 6, "relativeYearly": { "dayOfTheWeek": 4, "dayOfTheWeekIndex": 3 } }),
+        ] {
+            assert!(
+                super::ews_recurrence(
+                    &serde_json::json!({ "pattern": bad, "range": { "startDate": "2026-12-24" } })
+                )
+                .is_none(),
+                "{bad}"
+            );
+        }
     }
 
     #[test]

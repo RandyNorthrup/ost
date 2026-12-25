@@ -17,6 +17,7 @@ import "meeting_join.mjs" as MeetingJoin
 import "activity_meeting.mjs" as ActivityMeeting
 import "series_kept.mjs" as SeriesKept
 import "new_meeting_options.mjs" as PaneOptions
+import "repeat_choices.mjs" as RepeatChoices
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -558,7 +559,11 @@ Item {
         // (This and following: the series' own rule from this event's day,
         // still the one read, so a moved Start date keeps it; TASK-1015,
         // TASK-1065.)
-        const f = makeRecurrence(r.unit, r.interval, r.days, dayStart(startAt), r.end)
+        // (Its day choice is the rule's own on this day: "the last
+        // Thursday" from January 28 stays the last, not the fourth.)
+        const day = dayStart(startAt)
+        const choice = r.choice && (r.graph ? RepeatChoices.readChoice(r.graph.pattern, day) : RepeatChoices.follow(r.choice, day))
+        const f = makeRecurrence(r.unit, r.interval, r.days, day, r.end, choice)
         SeriesKept.keepRead(r, f, false)
         return f
     }
@@ -614,7 +619,7 @@ Item {
     /// The repeat as the form opened it (an update sends it to the series
     /// only when it changed, as Outlook's Edit series does).
     property string recurrenceAtLoad: ""
-    function recurrenceKey(r) { return r ? JSON.stringify([r.unit, r.interval, r.days, fmtDate(r.start), r.end ? fmtDate(r.end) : ""]) : "" }
+    function recurrenceKey(r) { return r ? JSON.stringify([r.unit, r.interval, r.days, fmtDate(r.start), r.end ? fmtDate(r.end) : "", SeriesKept.choiceKey(r.choice)]) : "" }
     readonly property bool recurrenceEdited: existing && recurrenceKey(recurrence) !== recurrenceAtLoad
     /// The attendees, title, times and place as the form opened them.
     property string attendeesAtLoad: ""
@@ -968,7 +973,11 @@ Item {
         // after it ("2026-11-27T00:00:00") by its date.
         const days = (p.daysOfWeek || []).map(d => dayNames.map(n => n.toLowerCase()).indexOf(String(d).toLowerCase())).filter(i => i >= 0)
         const parse = t => { if (!t || t.startsWith("0001")) return null; var a = String(t).slice(0, 10).split("-"); return new Date(+a[0], +a[1] - 1, +a[2]) }
-        const read = makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null)
+        // (A month's or year's day as read: by date, the start's place, or
+        // null for a rule the form can't show as it is, "the first weekday",
+        // which then stays as read; TASK-1098.)
+        const choice = unit === "month" || unit === "year" ? RepeatChoices.readChoice(p, s) : undefined
+        const read = makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null, choice)
         // (As read: the form shows "the fourth Thursday" as a day of the
         // month and "12 times" as no end; while its unit and weekdays stay,
         // an update sends the series' own rule, TASK-1065.)
@@ -980,19 +989,105 @@ Item {
     /// time panel's pickers): a series' rule as read stays while its unit and
     /// weekdays do, marked with what changed (TASK-1065); a new unit or
     /// weekday is a new rule, the form's.
-    function repeatTo(unit, interval, days, start, end) {
-        return SeriesKept.marked(recurrence, makeRecurrence(unit, interval, days, start, end))
+    /// A month's or year's day choice stays while the unit does, following a
+    /// moved start (TASK-1098); a new unit starts by date, and a new yearly
+    /// repeat is every year (Teams' form has no number with year, TASK-1096).
+    function repeatTo(unit, interval, days, start, end, choice) {
+        const was = recurrence, sameUnit = !!was && was.unit === unit
+        if (choice === undefined && sameUnit)
+            choice = was.choice && +was.start !== +start ? Object.assign(RepeatChoices.follow(was.choice, start), { followed: true }) : was.choice
+        if (unit === "year" && !sameUnit) interval = 1
+        return SeriesKept.marked(recurrence, makeRecurrence(unit, interval, days, start, end, choice))
+    }
+    /// TASK-1098: a NEW event's relative day choices stay off until a
+    /// measurement shows how the middle tier, through which OST creates
+    /// events, reads Teams' relativeMonthly and relativeYearly (its bundle
+    /// has the shape; numbers or names decides the day a meeting lands on).
+    readonly property bool relativeForNew: false
+    /// Where a month's or year's day choices can be sent: your own event's
+    /// update goes through Outlook, whose RelativeMonthlyRecurrence Teams'
+    /// event page sends (calrel2, 2026-12-24); a channel meeting, a team's
+    /// event and a personal account's aren't measured.
+    readonly property bool relativeOffered: !channel && !personalAccount && !teamCalendarEvent
+        && (existing ? true : relativeForNew && !targetCalendar)
+    // Teams' words for the choices (its calendar strings).
+    readonly property var placeLabels: [qsTr("first", "calendar:k6v5lz7kv"), qsTr("second", "calendar:k4g7eu30f"), qsTr("third", "calendar:k1e0xbtes"),
+        qsTr("fourth", "calendar:kx96l58t"), qsTr("last", "calendar:k2kegx8zl")]
+    function choiceLabel(c, unit, d) {
+        if (c.by === "date")
+            return unit === "year" ? qsTr("On %1 %2", "calendar:k3knob18o").arg(monthLabels[d.getMonth()]).arg(d.getDate())
+                                   : qsTr("On day %1", "calendar:k2n27m287").arg(d.getDate())
+        return unit === "year" ? qsTr("On the %1 %2 of %3", "calendar:k27t3dmmr").arg(placeLabels[c.place]).arg(dayLabels[d.getDay()]).arg(monthLabels[d.getMonth()])
+                               : qsTr("On the %1 %2", "calendar:k7a6wwiaw").arg(placeLabels[c.place]).arg(dayLabels[d.getDay()])
+    }
+    /// The radios for a month's or year's day choices of `r` (TASK-1098), as
+    /// Teams 26334's panel lists them under each other: their choice, words,
+    /// whether picked, which list ("panel" or "dialog"), and what they need
+    /// from the form (its theme, the pick), as a delegate reads none of its ids.
+    function choiceRows(r, where) {
+        return RepeatChoices.choices(r.start).map(c => {
+            // (A `var`: a `const` in a nested function cuts qmllint short.)
+            var row = { c: c, text: choiceLabel(c, r.unit, r.start), where: where, th: root.th,
+                          on: SeriesKept.choiceKey(r.choice) === SeriesKept.choiceKey(c) }
+            row.pick = () => choicePicked(row)
+            return row
+        })
+    }
+    function choicePicked(row) {
+        if (row.where === "panel") { pickChoice(row.c); return }
+        // (Set recurrence: "last" on a fourth-week day that isn't the
+        // month's last starts the series a week later.)
+        recDialog.start = RepeatChoices.firstDay(row.c, recDialog.start)
+        recDialog.choice = row.c
+    }
+    /// Set recurrence's Save: its repeat, and the Start date where the
+    /// series' first day moved ("last" on a fourth-week day; TASK-1098).
+    function saveDialogRepeat() {
+        recurrence = recDialog.kept()
+        if (recDialog.start && +recDialog.start !== +dayStart(startAt) && RepeatChoices.firstDay(recurrence.choice, dayStart(startAt)).getTime() === recDialog.start.getTime()) {
+            const n = new Date(startAt)
+            n.setFullYear(recDialog.start.getFullYear(), recDialog.start.getMonth(), recDialog.start.getDate())
+            setStart(n)
+        }
+        markDirty()
+        recDialog.close()
+    }
+    /// A choice picked in the time panel. "Last" on a fourth-week day that
+    /// isn't the month's last starts a week later: the Start date moves
+    /// there, so the form shows the series' real first day before it's sent.
+    function pickChoice(c) {
+        const r = recurrence
+        if (!r) return
+        const first = RepeatChoices.firstDay(c, r.start)
+        recurrence = repeatTo(r.unit, r.interval, r.days, r.start, r.end, c)
+        if (+first !== +r.start) {
+            const n = new Date(startAt)
+            n.setFullYear(first.getFullYear(), first.getMonth(), first.getDate())
+            setStart(n)
+        }
+        markDirty()
     }
     /// A repeat as the form sends it.
     function sentRecurrence(r) {
-        return r ? { patternType: r.patternType, daily: r.daily, weekly: r.weekly, monthly: r.monthly, yearly: r.yearly, range: { startDate: r.start, endDate: r.end } } : null
+        return r ? { patternType: r.patternType, daily: r.daily, weekly: r.weekly, monthly: r.monthly, yearly: r.yearly, relativeMonthly: r.relativeMonthly,
+                     relativeYearly: r.relativeYearly, range: { startDate: r.start, endDate: r.end } } : null
     }
-    function makeRecurrence(unit, interval, days, start, end) {
+    /// `choice` (a month or year): {by: "date"} (the default), {by:
+    /// "relative", place} (TASK-1098), or null for a series' rule the form
+    /// can't show, sent as read.
+    function makeRecurrence(unit, interval, days, start, end, choice) {
         const r = { unit: unit, interval: Math.max(1, interval), days: days.slice().sort(), start: start, end: end }
         if (unit === "day") { r.patternType = 1; r.daily = { interval: r.interval } }
         else if (unit === "week") { r.patternType = 2; r.weekly = { interval: r.interval, daysOfTheWeek: r.days } }
         else if (unit === "month") { r.patternType = 3; r.monthly = { interval: r.interval, dayOfMonth: start.getDate() } }
         else { r.patternType = 5; r.yearly = { interval: r.interval, month: start.getMonth() + 1, dayOfMonth: start.getDate() } }
+        if (unit === "month" || unit === "year") {
+            r.choice = choice === undefined ? { by: "date" } : choice
+            if (r.choice && r.choice.by === "relative") {
+                delete r.monthly; delete r.yearly
+                Object.assign(r, RepeatChoices.relativePattern(unit, r.interval, r.choice.place, start))
+            }
+        }
         r.range = { startDate: start, endDate: end }
         return r
     }
@@ -1024,6 +1119,13 @@ Item {
         if (r.unit === "week")
             return e ? qsTr("Occurs every %n weeks on %1 starting %2 until %3", "calendar:k6ebbtba8_mf", n).arg(daysText(d)).arg(s).arg(e)
                      : qsTr("Occurs every %n weeks on %1 starting %2", "calendar:k5i6xu768_mf", n).arg(daysText(d)).arg(s)
+        const rel = r.choice && r.choice.by === "relative" ? r.choice : null
+        if (r.unit === "month" && rel)
+            return e ? qsTr("Occurs every %n months on the %1 %2 starting %3 until %4", "calendar:kfwe4jw_mf", n).arg(placeLabels[rel.place]).arg(dayLabels[r.start.getDay()]).arg(s).arg(e)
+                     : qsTr("Occurs every %n months on %1 %2 starting %3", "calendar:kf3xr5x8_mf", n).arg(placeLabels[rel.place]).arg(dayLabels[r.start.getDay()]).arg(s)
+        if (r.unit === "year" && rel)
+            return e ? qsTr("Occurs every year on the %1 %2 of %3 until %4", "calendar:k6kos6gqf").arg(placeLabels[rel.place]).arg(dayLabels[r.start.getDay()]).arg(monthLabels[r.start.getMonth()]).arg(e)
+                     : qsTr("Occurs every year on the %1 %2 of %3", "calendar:k6ev9xdo7").arg(placeLabels[rel.place]).arg(dayLabels[r.start.getDay()]).arg(monthLabels[r.start.getMonth()])
         if (r.unit === "month")
             return e ? qsTr("Occurs every %n months on day %1 starting %2 until %3", "calendar:kcfcx7stk_mf", n).arg(r.start.getDate()).arg(s).arg(e)
                      : qsTr("Occurs every %n months on day %1 starting %2", "calendar:kdvq913fc_mf", n).arg(r.start.getDate()).arg(s)
@@ -3495,6 +3597,25 @@ Item {
                     x: 52; y: formRows.y + oTimeRow.y + 40 + 4
                     width: parent.width - 64
                     z: 5
+                    choicesHeight: panelChoices.offered ? panelChoices.height : 0
+                    // A month's or year's day choices, where the weekdays
+                    // are for a week (TASK-1098).
+                    Column {
+                        id: panelChoices
+                        x: 239.11; y: timePanel.repeatY
+                        // (Its own condition, not `visible`: the radios are
+                        // made while the panel is closed too.)
+                        readonly property bool offered: timePanel.repeatShown && root.recurrence !== null && (root.recurrence.unit === "month" || root.recurrence.unit === "year") && root.relativeOffered
+                        visible: offered
+                        Repeater {
+                            model: panelChoices.offered ? root.choiceRows(root.recurrence, "panel") : []
+                            RepeatChoiceRadio {
+                                required property var modelData
+                                th: modelData.th; text: modelData.text; on: modelData.on
+                                onPicked: modelData.pick()
+                            }
+                        }
+                    }
                 }
             }
 
@@ -4250,7 +4371,7 @@ Item {
     function pickRepeat(i) {
         if (i === 0) { if (!seriesScoped) { recurrence = null; markDirty() } return }
         const p = SeriesStart.preset(i, startAt, recurrence)
-        if (p) recDialog.openWith(p.unit, p.interval, p.days, p.start, p.end)
+        if (p) recDialog.openWith(p.unit, p.interval, p.days, p.start, p.end, recurrence && recurrence.unit === p.unit ? recurrence.choice : undefined)
     }
 
     // ── popups ──────────────────────────────────────────────────────
@@ -4457,10 +4578,12 @@ Item {
         property var days: []
         property date start: new Date()
         property var end: null
-        function openWith(u, n, d, s, e) { unit = u; interval = n; days = d.slice(); start = s; end = e; open() }
-        readonly property var draft: root.makeRecurrence(unit, interval, days.length ? days : [start.getDay()], start, end)
+        /// A month's or year's day choice (TASK-1098; undefined: by date).
+        property var choice: undefined
+        function openWith(u, n, d, s, e, c) { unit = u; interval = n; days = d.slice(); start = s; end = e; choice = c; open() }
+        readonly property var draft: root.makeRecurrence(unit, interval, days.length ? days : [start.getDay()], start, end, choice)
         /// The draft as saved: a series' rule as read stays (TASK-1065).
-        function kept() { return root.repeatTo(unit, interval, days.length ? days : [start.getDay()], start, end) }
+        function kept() { return root.repeatTo(unit, interval, days.length ? days : [start.getDay()], start, end, choice) }
         contentItem: Column {
             spacing: 18
             Text { text: qsTr("Set recurrence"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; color: theme.text }
@@ -4468,6 +4591,8 @@ Item {
                 spacing: 12
                 Text { width: 100; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Repeat every"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                 Rectangle {
+                    // (No number with year, TASK-1096.)
+                    visible: !(recDialog.unit === "year" && recDialog.interval === 1)
                     width: 46; height: 32; radius: 4; color: theme.inputFilled
                     TextInput {
                         anchors.fill: parent; horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter
@@ -4491,7 +4616,11 @@ Item {
                         id: unitMenu
                         y: unitBox.height + 2
                         items: [qsTr("Day"), qsTr("Week"), qsTr("Month"), qsTr("Year")].map(l => ({ label: l }))
-                        onPicked: i => recDialog.unit = ["day", "week", "month", "year"][i]
+                        onPicked: i => {
+                            const u = ["day", "week", "month", "year"][i]
+                            if (u !== recDialog.unit) { recDialog.choice = undefined; if (u === "year") recDialog.interval = 1 }
+                            recDialog.unit = u
+                        }
                     }
                 }
             }
@@ -4522,6 +4651,20 @@ Item {
                     }
                 }
             }
+            Column {
+                id: dialogChoices
+                x: 106
+                readonly property bool offered: (recDialog.unit === "month" || recDialog.unit === "year") && root.relativeOffered
+                visible: offered
+                Repeater {
+                    model: dialogChoices.offered ? root.choiceRows(recDialog.draft, "dialog") : []
+                    RepeatChoiceRadio {
+                        required property var modelData
+                        th: modelData.th; text: modelData.text; on: modelData.on
+                        onPicked: modelData.pick()
+                    }
+                }
+            }
             Row {
                 spacing: 12
                 Text { width: 100; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: qsTr("End"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
@@ -4548,7 +4691,7 @@ Item {
                 anchors.right: parent.right
                 spacing: 8
                 FormButton { label: qsTr("Cancel"); onClicked: recDialog.close() }
-                FormButton { primary: true; label: qsTr("Save"); onClicked: { root.recurrence = recDialog.kept(); root.markDirty(); recDialog.close() } }
+                FormButton { primary: true; label: qsTr("Save"); onClicked: root.saveDialogRepeat() }
             }
         }
     }
@@ -5310,7 +5453,7 @@ Item {
     property alias meetingOptionsForTest: meetingOptions
     function prefill(subject, body) { titleInput.text = subject || ""; setBody(body || ""); markDirty() }
     function pickRepeatForTest(i) { pickRepeat(i) }
-    function saveRecurrenceForTest(end) { if (end) recDialog.end = new Date(end); root.recurrence = recDialog.kept(); markDirty(); recDialog.close() }
+    function saveRecurrenceForTest(end) { if (end) recDialog.end = new Date(end); saveDialogRepeat() }
     /// A weekly repeat on these weekdays (0 = Sunday), keeping its start and end.
     function setWeeklyDaysForTest(days) {
         const r = recurrence
@@ -5586,7 +5729,7 @@ Item {
             // pattern stays the one read, TASK-1015. Its reading and what was
             // already changed of it go with it, TASK-1065; moving the Start
             // date adds no mark of its own.)
-            recurrence = SeriesKept.keepRead(r, makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end))
+            recurrence = SeriesKept.keepRead(r, makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end, r.choice && RepeatChoices.follow(r.choice, moved.start)))
         }
         if (timeOpen) suggestTimer.restart()
     }
@@ -6122,7 +6265,10 @@ Item {
         readonly property real repeatY: seriesForm ? 91.67 : 141
         readonly property bool repeatShown: !!root.recurrence && !(root.seriesScoped && root.scope === "occurrence")
         property alias suggestItem: suggestBox
-        readonly property real fieldsBottom: repeatShown ? repeatY + 35 : 93.67 + 32
+        // (A month's or year's day choices under the repeat row, TASK-1098.)
+        property real choicesHeight: 0
+        readonly property real choicesExtra: repeatShown ? Math.max(0, choicesHeight - 32) : 0
+        readonly property real fieldsBottom: repeatShown ? repeatY + 35 + choicesExtra : 93.67 + 32
         // Time suggestions (winpc 2026-11-24): the heading 12 under All
         // day (15 under a repeat), its rows 44 under the heading.
         readonly property bool suggestionsShown: root.required.length + root.optional.length > 0 && !root.allDay
@@ -6217,6 +6363,9 @@ Item {
             Text { x: 18.67; y: 4; height: 26; verticalAlignment: Text.AlignVCenter; text: qsTr("Repeat every"); font.family: theme.font; font.pixelSize: 12; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
             Rectangle {
                 id: everyBox
+                // (Teams' form has no number with year, TASK-1096; a series
+                // read every 2 years shows its own.)
+                visible: !(parent.r && parent.r.unit === "year" && parent.r.interval === 1)
                 x: 90.84; y: 2; width: 49.55; height: 28; radius: 4; color: theme.inputFilled
                 Text { x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? parent.parent.r.interval : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { x: 25.56; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
@@ -6230,7 +6379,7 @@ Item {
             }
             Rectangle {
                 id: unitBox2
-                x: 150.4; y: 2; width: 73.72; height: 28; radius: 4; color: theme.inputFilled
+                x: everyBox.visible ? 150.4 : 90.84; y: 2; width: 73.72; height: 28; radius: 4; color: theme.inputFilled
                 Text { x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? ({ day: qsTr("day"), week: qsTr("week"), month: qsTr("month"), year: qsTr("year") })[parent.parent.r.unit] : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { x: 49.71; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 TapHandler { onTapped: unitMenu2.open() }
