@@ -1752,6 +1752,12 @@ fn main() {
     if _qml_status == LOAD_FAILED_STATUS {
         EXIT_OVERRIDE.store(LOAD_FAILED_STATUS, std::sync::atomic::Ordering::SeqCst);
     }
+    // --harness-modes-check's own status (1: a mode file didn't load) is the
+    // run's exit status too, not only its FAILED line (TASK-1136).
+    #[cfg(feature = "test-harness")]
+    if _qml_status != 0 && args.iter().any(|a| a == "--harness-modes-check") {
+        EXIT_OVERRIDE.store(_qml_status, std::sync::atomic::Ordering::SeqCst);
+    }
     // A harness run that changed the device's config fails (TASK-1047); one
     // restarting keeps its folder, and what it found, for the next process.
     #[cfg(feature = "test-harness")]
