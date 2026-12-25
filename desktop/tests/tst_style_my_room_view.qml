@@ -332,6 +332,69 @@ Item {
             compare(root.listedIds, [savedId])
         }
 
+        // Codex on #970 (06:29): nothing pressed while Apply runs may turn
+        // the camera on later. Each control, while the save runs and while
+        // the background loads; then the save's late answer and the "ready"
+        // tick come. Clear and closing the view are the ways out: no video.
+        // Everything else waits while Apply runs (disabled): it changes
+        // nothing, and Apply goes on with its own picture, video on once.
+        function test_a_control_pressed_while_apply_runs_data() {
+            const rows = []
+            for (const stage of ["saving", "loading"])
+                for (const c of [["clear", 0], ["close", 0], ["another picture", 1], ["generate more", 1], ["a theme", 1], ["apply again", 1]])
+                    rows.push({ tag: c[0] + " while " + stage, control: c[0], stage: stage, ons: c[1] })
+            return rows
+        }
+        function test_a_control_pressed_while_apply_runs(d) {
+            meetingResults()
+            root.bgState = "loading"
+            mouseClick(shown("styleMyRoomApply"))
+            verify(view.applying)
+            if (d.stage === "loading") {
+                core.eventsReply("styleMyRoomSave:1", JSON.stringify({ id: savedId }))
+                compare(view.activating, savedId)
+            }
+            const generates = calls("styleMyRoomGenerate").length
+            if (d.control === "clear") mouseClick(shown("styleMyRoomClear"))
+            else if (d.control === "close") view.visible = false
+            else if (d.control === "another picture") view.pick("style-my-room-1")
+            else if (d.control === "generate more") mouseClick(shown("styleMyRoomGenerateMore"))
+            else if (d.control === "a theme") view.chooseMood("greenhouse")
+            else if (d.control === "apply again") mouseClick(shown("styleMyRoomApply"))
+            if (d.ons === 1) compare(view.selected, "style-my-room-2", "the picture Apply took stays selected")
+            if (d.stage === "saving") core.eventsReply("styleMyRoomSave:1", JSON.stringify({ id: savedId }))
+            root.bgState = "ready"
+            wait(500)
+            compare(root.order.filter(o => o === "on").length, d.ons, "turnOnVideo")
+            compare(root.cameraOn, d.ons === 1)
+            compare(calls("styleMyRoomGenerate").length, generates, "nothing generated meanwhile")
+            compare(calls("styleMyRoomSave").length, 1, "saved once")
+            compare(view.mood, "fancy", "the theme stays")
+            if (d.ons === 1) compare(root.savedIds, [savedId], "Apply's own picture")
+            else compare(view.applying, false)
+        }
+
+        // The gate before your video goes on: a background wait that isn't
+        // this Apply's any more (a path that changed it without giving Apply
+        // up) turns nothing on.
+        function test_the_video_goes_on_only_for_this_applys_background() {
+            meetingResults()
+            root.bgState = "loading"
+            mouseClick(shown("styleMyRoomApply"))
+            core.eventsReply("styleMyRoomSave:1", JSON.stringify({ id: savedId }))
+            view.activating = "someone-elses"
+            root.bgState = "ready"
+            wait(400)
+            verify(!root.cameraOn, "no video for a background this Apply didn't choose")
+            compare(root.order, ["saved:" + savedId])
+            // Given up, not stuck: Apply works again.
+            compare(view.applying, false)
+            verify(shown("styleMyRoomApply").enabledButton)
+            mouseClick(shown("styleMyRoomApply"))
+            tryVerify(() => root.cameraOn)
+            compare(root.order.filter(o => o === "on").length, 1)
+        }
+
         function test_a_failed_save_says_why_and_keeps_the_pictures() {
             twoResults()
             mouseClick(shown("styleMyRoomApply"))
