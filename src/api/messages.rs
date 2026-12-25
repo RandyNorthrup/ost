@@ -3639,6 +3639,9 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         if is_loop_link(tag) {
             return attr(tag, "href").map(FlowRef::Loop);
         }
+        if tag.starts_with("img") && !shown_as_picture(tag) {
+            return Some(FlowRef::Text(picture_as_text(tag)));
+        }
         let src = attr(tag, "src")?;
         if tag.starts_with("video") {
             return videos.iter().position(|v| v.url == src).map(FlowRef::Video);
@@ -4228,6 +4231,8 @@ fn sanitize_core(
                 if mark_pics {
                     out.push_str(&pic_marker(pics.len()));
                     pics.push(tag.to_string());
+                } else if !shown_as_picture(tag) {
+                    out.push_str(&picture_as_text(tag));
                 }
                 continue;
             }
@@ -4754,6 +4759,7 @@ fn split_flow(
                     loop_url: Some(url),
                     ..Default::default()
                 }),
+                Some(FlowRef::Text(html)) => flow.push(text_part(format!("<p>{html}</p>"))),
                 None => {}
             }
             rest = &at[end..];
@@ -4776,6 +4782,8 @@ enum FlowRef {
     Video(usize),
     /// A Loop link unfurled in place (its URL).
     Loop(String),
+    /// A picture the client can't show, as its text ([`picture_as_text`]).
+    Text(String),
 }
 
 /// A marked tag that is a FluidAutoEmbedLink (`sanitize_core`).
@@ -5350,29 +5358,48 @@ fn inline_images(html: &str) -> Vec<InlineImage> {
         let end = rest[i..].find('>').map(|e| i + e).unwrap_or(rest.len());
         let tag = &rest[i..end];
         rest = &rest[end..];
-        if !tag.contains("AMSImage") {
-            continue;
-        }
-        let Some(url) = attr(tag, "src") else {
-            continue;
-        };
-        if !is_ams_url(&url) {
-            continue;
-        }
-        let id = attr(tag, "itemid").unwrap_or_default();
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            continue;
-        }
-        let num = |k: &str| attr(tag, k).and_then(|v| v.parse().ok()).unwrap_or(0);
-        out.push(InlineImage {
-            id,
-            url,
-            width: num("width"),
-            height: num("height"),
-            local_path: String::new(),
-        });
+        out.extend(inline_image(tag));
     }
     out
+}
+
+/// One `<img>` tag as an inline picture: an AMS picture with a usable id
+/// at an AMS address; None for any other tag.
+fn inline_image(tag: &str) -> Option<InlineImage> {
+    if !tag.contains("AMSImage") {
+        return None;
+    }
+    let url = attr(tag, "src").filter(|u| is_ams_url(u))?;
+    let id = attr(tag, "itemid").unwrap_or_default();
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let num = |k: &str| attr(tag, k).and_then(|v| v.parse().ok()).unwrap_or(0);
+    Some(InlineImage {
+        id,
+        url,
+        width: num("width"),
+        height: num("height"),
+        local_path: String::new(),
+    })
+}
+
+/// Whether the client shows this exact `<img>` tag from a message's
+/// `images` ([`inline_images`]) or `media` ([`message_media`]). One that
+/// looks like a picture but isn't (an AMS picture without a usable id or
+/// address) is shown as [`picture_as_text`] instead, never dropped
+/// (TASK-1139: a message of only that was hidden).
+fn shown_as_picture(tag: &str) -> bool {
+    media_kind(tag).is_some() || inline_image(tag).is_some()
+}
+
+/// A picture the client can't show, as text: its description, or "Image"
+/// without one; escaped, and nothing of its address or id (never fetched
+/// or linked).
+fn picture_as_text(tag: &str) -> String {
+    let alt = attr(tag, "alt").unwrap_or_default();
+    let alt = alt.split_whitespace().collect::<Vec<_>>().join(" ");
+    html_escape(if alt.is_empty() { "Image" } else { &alt })
 }
 
 /// Teams video clips: `<video itemtype="…/AMSVideo" src="https://*.asm.skype.com/v1/objects/{id}/views/video" data-duration="PT16.3S">`.
@@ -11101,6 +11128,10 @@ mod review_m9_tests {
         assert_eq!(crate::api::path_segment("1/2?x#y"), "1%2F2%3Fx%23y");
     }
 }
+
+#[cfg(test)]
+#[path = "messages_unshown_pic_tests.rs"]
+mod unshown_pic_tests;
 
 #[cfg(test)]
 #[path = "messages_net_tests.rs"]

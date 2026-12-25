@@ -15,6 +15,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   box now shows such a picture as a placeholder, and the edit can't be
   saved while the placeholder is there; delete it to save the edit without
   the picture. This also covers editing a scheduled message.
+- **A message that is only a picture OST can't show is no longer hidden.**
+  A message whose only content is a Teams picture without a usable id now
+  shows the picture's description, or "Image", as text: in a chat, its
+  threads, a pushed update, a search result, a scheduled message and a
+  draft from another device. Nothing is fetched or linked for it
+  (TASK-1139).
 
 ## [0.6.6] - 2026-12-25
 
