@@ -95,6 +95,11 @@ Column {
     /// In a meeting, the saved background ("" none) waited for until it's
     /// shown, before your video goes on.
     property string activating: ""
+    /// Apply runs (its save, or in a meeting the background loading before
+    /// your video goes on): every other control that could change what it
+    /// applies (another picture, Generate, a theme, Start) waits. Clear and
+    /// Back are the ways out; both give Apply up.
+    readonly property bool applying: saving !== "" || activating !== ""
     /// The backgrounds folder a failed save names.
     property string saveFolder: ""
     readonly property int contentX: 3
@@ -112,7 +117,7 @@ Column {
     /// "Generate backgrounds" / "Generate more": the only way anything is
     /// taken or sent.
     function generate() {
-        if (phase === "generating" || atLimit) return
+        if (phase === "generating" || atLimit || applying) return
         error = ""
         wantCamera()
         phase = "generating"
@@ -125,7 +130,10 @@ Column {
         if (pending !== "") Backends.call.styleMyRoomCancel(pending)
         pending = ""
     }
+    /// Clear: the pictures go, and a running Apply is given up first (once
+    /// Apply is through, saving and activating are empty already).
     function clearAll() {
+        giveUp()
         Backends.call.styleMyRoomClear(JSON.stringify(results.map(r => r.key)))
         results = []
         selected = ""
@@ -152,9 +160,13 @@ Column {
         error = ""
         saved(id)
         activating = id
+        activeWait.forId = id
         activeWait.ticks = 0
         activeWait.restart()
     }
+    /// Another picture, a theme: not while Apply runs.
+    function pick(key) { if (!applying) selected = key }
+    function chooseMood(k) { if (phase === "choose" && !applying) mood = k }
     /// Apply's label: in a meeting it turns your video on too.
     readonly property string applyText: inCall ? qsTr("Apply and turn on video", "calling:kdxdj0u9e")
         : qsTr("Apply and save background", "calling:k9todnuuq")
@@ -164,7 +176,13 @@ Column {
         id: activeWait
         interval: 100; repeat: true
         property int ticks: 0
+        /// The background this Apply chose ("" once given up).
+        property string forId: ""
         onTriggered: {
+            // The one gate before your video goes on: the view is shown,
+            // and the background waited for is still this Apply's; if not,
+            // Apply is given up (so the other controls work again).
+            if (!view.visible || forId === "" || view.activating !== forId) { view.giveUp(); return }
             const state = Backends.call.videoBackgroundState(view.activating)
             if (state === "ready") {
                 stop()
@@ -196,6 +214,7 @@ Column {
         if (saving !== "") givenUp = givenUp.concat([saving])
         saving = ""
         activeWait.stop()
+        activeWait.forId = ""
         activating = ""
     }
     onVisibleChanged: if (visible) refresh(); else { giveUp(); abandon(); if (results.length) clearAll(); phase = inCall ? "confirm" : "choose"; error = "" }
@@ -358,6 +377,7 @@ Column {
             objectName: "styleMyRoomStart"
             width: parent.width; primary: true
             label: qsTr("Start", "calling:k1wyjimzt")
+            enabledButton: !view.applying
             onClicked: { view.videoOff(); view.phase = "choose" }
         }
     }
@@ -418,17 +438,17 @@ Column {
                     }
                     HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
                     // Choosing a theme sends nothing.
-                    TapHandler { enabled: view.phase === "choose"; onTapped: view.mood = chip.modelData }
+                    TapHandler { enabled: view.phase === "choose" && !view.applying; onTapped: view.chooseMood(chip.modelData) }
                     activeFocusOnTab: true
-                    Keys.onReturnPressed: if (view.phase === "choose") view.mood = chip.modelData
-                    Keys.onEnterPressed: if (view.phase === "choose") view.mood = chip.modelData
-                    Keys.onSpacePressed: if (view.phase === "choose") view.mood = chip.modelData
+                    Keys.onReturnPressed: view.chooseMood(chip.modelData)
+                    Keys.onEnterPressed: view.chooseMood(chip.modelData)
+                    Keys.onSpacePressed: view.chooseMood(chip.modelData)
                     Rectangle { visible: chip.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: chip.radius + 2; color: "transparent"; border.width: 2; border.color: view.th.text }
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: chipText.text
                     Accessible.checkable: true
                     Accessible.checked: chip.on
-                    Accessible.onPressAction: if (view.phase === "choose") view.mood = chip.modelData
+                    Accessible.onPressAction: view.chooseMood(chip.modelData)
                 }
             }
         }
@@ -459,7 +479,7 @@ Column {
             th: view.th
             objectName: "styleMyRoomGenerate"
             width: parent.width; primary: true
-            enabledButton: view.phase === "choose" && !view.atLimit
+            enabledButton: view.phase === "choose" && !view.atLimit && !view.applying
             label: view.phase === "generating" ? qsTr("Generating backgrounds", "calling:k2ntez59g")
                 : qsTr("Generate backgrounds", "calling:kywe3sqt")
             onClicked: view.generate()
@@ -546,17 +566,17 @@ Column {
                         x: parent.width - 18; y: 6
                         name: "checkmark-12"; size: 12; color: view.th.checkedFill
                     }
-                    TapHandler { onTapped: view.selected = pic.modelData.key }
+                    TapHandler { enabled: !view.applying; onTapped: view.pick(pic.modelData.key) }
                     activeFocusOnTab: true
-                    Keys.onReturnPressed: view.selected = pic.modelData.key
-                    Keys.onEnterPressed: view.selected = pic.modelData.key
-                    Keys.onSpacePressed: view.selected = pic.modelData.key
+                    Keys.onReturnPressed: view.pick(pic.modelData.key)
+                    Keys.onEnterPressed: view.pick(pic.modelData.key)
+                    Keys.onSpacePressed: view.pick(pic.modelData.key)
                     Rectangle { visible: pic.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: pic.radius + 2; color: "transparent"; border.width: 2; border.color: view.th.text }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: view.themeName(pic.modelData.mood) + "-" + (pic.index + 1)
                     Accessible.checkable: true
                     Accessible.checked: pic.on
-                    Accessible.onPressAction: view.selected = pic.modelData.key
+                    Accessible.onPressAction: view.pick(pic.modelData.key)
                 }
             }
         }
@@ -577,7 +597,7 @@ Column {
                 objectName: "styleMyRoomGenerateMore"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 112
-                enabledButton: !view.atLimit
+                enabledButton: !view.atLimit && !view.applying
                 label: qsTr("Generate more", "calling:kc3qazs1b")
                 // Teams' Dark fill for it.
                 rest: view.th.dark && !view.th.highContrast ? "#292929" : "transparent"
@@ -590,7 +610,7 @@ Column {
                 Layout.preferredWidth: applyLabel.advanceWidth + 24
                 primary: true
                 TextMetrics { id: applyLabel; font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; text: view.applyText }
-                enabledButton: view.selected !== "" && view.saving === "" && view.activating === ""
+                enabledButton: view.selected !== "" && !view.applying
                 label: view.applyText
                 onClicked: view.save()
             }
