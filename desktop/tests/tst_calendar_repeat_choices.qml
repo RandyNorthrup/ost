@@ -276,6 +276,48 @@ Item {
             compare(save(panel).recurrenceChanged, true)
         }
 
+        // A series read from the server whose repeat the form rebuilds
+        // without a change (a new time and title; the Start date moved a
+        // week and back; Set recurrence saved untouched) still sends no new
+        // rule: the key (the rule as sent) is built the same way each time.
+        function test_a_series_rebuilt_unchanged_sends_no_new_rule_data() {
+            const range = { type: "noEnd", startDate: "2026-12-24" }
+            return [
+                { tag: "weekly on two days", start: "2026-12-24T18:00:00Z",
+                  rule: { pattern: { type: "weekly", interval: 1, daysOfWeek: ["monday", "thursday"], firstDayOfWeek: "sunday" }, range: range } },
+                { tag: "monthly by date", start: "2026-12-24T18:00:00Z",
+                  rule: { pattern: { type: "absoluteMonthly", interval: 1, dayOfMonth: 24 }, range: range } },
+                { tag: "relative monthly", start: "2026-12-24T18:00:00Z", rule: fourthThursday },
+                { tag: "yearly", start: "2026-12-24T18:00:00Z",
+                  rule: { pattern: { type: "absoluteYearly", interval: 1, dayOfMonth: 24, month: 12 }, range: range } },
+                { tag: "a rule the form can't show", start: "2027-02-01T18:00:00Z", rule: firstWeekday },
+            ]
+        }
+        function test_a_series_rebuilt_unchanged_sends_no_new_rule(data) {
+            // A new time and title.
+            const timed = open(data.rule, data.start)
+            const later = new Date(timed.startAt)
+            later.setHours(later.getHours() + 1)
+            timed.setStart(later)
+            timed.setSubject("Plan, moved")
+            compare(timed.recurrenceKey(timed.recurrence), timed.recurrenceAtLoad, "a new time")
+            compare(save(timed).recurrenceChanged, false, "a new time: no new rule")
+            // The Start date a week on and back.
+            const moved = open(data.rule, data.start)
+            const was = new Date(moved.startAt), on = new Date(moved.startAt)
+            on.setDate(on.getDate() + 7)
+            moved.setStart(on)
+            moved.setStart(was)
+            compare(moved.recurrenceKey(moved.recurrence), moved.recurrenceAtLoad, "moved and back")
+            compare(save(moved).recurrenceChanged, false, "moved and back: no new rule")
+            // Set recurrence opened on it and saved untouched.
+            const custom = open(data.rule, data.start)
+            custom.pickRepeat(6)
+            custom.saveDialogRepeat()
+            compare(custom.recurrenceKey(custom.recurrence), custom.recurrenceAtLoad, "Set recurrence saved")
+            compare(save(custom).recurrenceChanged, false, "Set recurrence saved: no new rule")
+        }
+
         function test_a_yearly_series_has_no_count_and_stays_untouched() {
             const form = open(fourthThursdayOfDecember, "2026-12-24T18:00:00Z")
             compare(json(form.recurrence.choice), json({ by: "relative", place: 3 }))
