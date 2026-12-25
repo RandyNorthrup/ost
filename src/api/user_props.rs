@@ -141,19 +141,26 @@ pub fn known(client: &TeamsClient, name: &str) -> Option<String> {
         .cloned()
 }
 
-/// A read's properties as the ones known (`known`), unless a write began
-/// since it was asked (`writes`): its answer may be from before it.
+/// A read's properties as the ones known (`known`). If a write began since
+/// it was asked (`writes`), its answer may be from before that write: it
+/// only fills in the names not known yet (a value saved meanwhile stays),
+/// so a first read under a write still gives receipts that are off (Codex
+/// on #980).
 fn note_read(slot: &Slot, writes: u64, props: &serde_json::Value) {
-    if slot.writes.load(Ordering::SeqCst) != writes {
-        return;
-    }
     let Some(props) = props.as_object() else {
         return;
     };
-    *slot.known.lock().unwrap_or_else(|e| e.into_inner()) = props
+    let values = props
         .iter()
-        .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())))
-        .collect();
+        .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())));
+    let mut known = slot.known.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.writes.load(Ordering::SeqCst) == writes {
+        *known = values.collect();
+    } else {
+        for (k, v) in values {
+            known.entry(k).or_insert(v);
+        }
+    }
 }
 
 /// Whether `url` names the user's properties (any of them).
@@ -332,6 +339,52 @@ mod tests {
         let failed = crate::api::preferences::all_properties(&client).await;
         assert!(failed.is_err());
         assert_eq!(reads(&server), 3);
+    }
+
+    /// Codex on #980: a read answered after a write began fills in only the
+    /// names not known yet: receipts read as off stay off, and a value saved
+    /// meanwhile stays.
+    #[tokio::test]
+    async fn a_first_read_under_a_write_still_gives_the_properties_not_known() {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let entered_tx = Mutex::new(entered_tx);
+        let released = Mutex::new(released);
+        server.on("GET", PROPS, move |_| {
+            let _ = entered_tx.lock().unwrap().send(());
+            let _ = released.lock().unwrap().recv();
+            Reply::json(
+                200,
+                json!({ "readReceiptsEnabled": "false", "messageDensity": "comfy" }),
+            )
+        });
+        let write = async {
+            while entered.try_recv().is_err() {
+                tokio::task::yield_now().await;
+            }
+            // Another property written while the first read is on its way.
+            wrote(
+                &client,
+                &reqwest::Method::PUT,
+                &format!("{PROPS}?name=messageDensity"),
+            );
+            note_saved(&client, "messageDensity", "compact");
+            release.send(()).unwrap();
+        };
+        let ((), read) = tokio::join!(write, user_properties(&client));
+        read.unwrap();
+        assert_eq!(
+            known(&client, "readReceiptsEnabled").as_deref(),
+            Some("false"),
+            "receipts off weren't taken from a read answered under a write"
+        );
+        assert_eq!(
+            known(&client, "messageDensity").as_deref(),
+            Some("compact"),
+            "the value saved meanwhile was overwritten by the older read"
+        );
     }
 
     #[tokio::test]
