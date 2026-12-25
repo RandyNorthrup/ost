@@ -5,6 +5,7 @@ import QtQuick
 import QtQuick.Window
 import com.ost.desktop
 import "web_auth.mjs" as WebAuth
+import "rc_eval.mjs" as RcEval
 
 // The desktop test harness's timers (the --*-test launch flags and the
 // harness runs docs/desktop.md describes), moved out of Main.qml: built in
@@ -17,6 +18,8 @@ import "web_auth.mjs" as WebAuth
 // qmllint disable unqualified
 QtObject {
     id: harness
+    /// The window's theme, typed: read it as harness.th.<token> (TASK-0666).
+    readonly property Theme th: theme
 
     // The harness's modes (TASK-0866): each mode's timers, connections and
     // loaders are in a file of their own, HarnessMode_<flag>.qml
@@ -29,7 +32,8 @@ QtObject {
     // were in this file. This file keeps the shared state and helpers and
     // the blocks the modes share (tools/harness/harness_modes.py check).
     // --harness-modes-check makes every mode file and quits: 0 when all of
-    // them loaded, 1 (with each one's error) when one didn't.
+    // them loaded, 1 (with each one's error) when one didn't. Any other
+    // run whose own mode file doesn't load quits at once with status 7.
     property HarnessModes modeList: HarnessModes {}
     property list<QtObject> modeObjects
     function loadModes() {
@@ -56,6 +60,11 @@ QtObject {
         if (all) {
             console.warn("HARNESS-MODES", failed.length ? "FAILED" : "ok", made + "/" + modes.length, failed.join(" "))
             Qt.exit(failed.length ? 1 : 0)
+        } else if (failed.length) {
+            // This run's own mode didn't load: it ends now, not at its time
+            // limit (TASK-1136); 7 is main.rs's LOAD_FAILED_STATUS.
+            console.warn("HARNESS-MODES FAILED", failed.join(" "), "(the error above); quitting")
+            Qt.exit(7)
         }
     }
 
@@ -220,7 +229,7 @@ QtObject {
     }
     property string rcLastState: ""
     function rcRun(cmd, arg) {
-        if (cmd === "call") { rail.current = "chat"; window.callAfterOpen = true; chatBackend.openChatWith(arg, "") }
+        if (cmd === "call") { rail.current = "chat"; window.callInOneOnOne(arg, "") }
         else if (cmd === "accept") callBackend.acceptCall(false)
         else if (cmd === "acceptwaiting") window.acceptWaitingCall(arg === "video")
         else if (cmd === "declinewaiting") callBackend.declineWaitingCall()
@@ -247,7 +256,12 @@ QtObject {
         else if (cmd === "control") { callWindow.runControl(arg); console.warn("RC control", arg, callWindow.side); var ap = callWindow.appsPaneForTest(); if (ap) Qt.callLater(() => console.warn("RC apps", ap.stateForTest())) }
         // A Meet now of your own (nobody invited): "meetnow" makes it,
         // "joinmeetnow" joins it, camera, mic and audio off.
-        else if (cmd === "meetnow") { needCalendar().meetNowForTest.linkOnly = true; needCalendar().meetNowForTest.link = ""; calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: arg || "OST TEST meet now" })) }
+        else if (cmd === "meetnow") { const d = needCalendar().meetNowForTest; d.link = ""; d.sentIn = d.panel; calendarBackend.calendarAction("meetNow", JSON.stringify({ subject: arg || "OST TEST meet now", start: false })) }
+        // Calendar > Meet now's own panel (TASK-0976): "meetnowpanel" opens it
+        // and presses Get a link to share; "meetnowstart" presses Start
+        // meeting (with a link: that meeting). RC meetnow-panel lines.
+        else if (cmd === "meetnowpanel") { const d = needCalendar().meetNowForTest; d.openFresh(); if (arg && d.meetNameRef) d.meetNameRef.text = arg; console.warn("RC meetnow-panel get-link", d.pressGetLink()) }
+        else if (cmd === "meetnowstart") { const d = needCalendar().meetNowForTest; console.warn("RC meetnow-panel start", d.link ? "with link" : "no link", d.pressStart()) }
         else if (cmd === "joinmeetnow") {
             var link = needCalendar().meetNowForTest.link
             console.warn("RC joinmeetnow", link ? "link" : "no link")
@@ -290,14 +304,14 @@ QtObject {
             try {
                 // The expression run once, when a throwaway object in the
                 // harness's context (its ids and context properties in
-                // scope) is made. (Not a binding: one re-ran whenever what it
-                // read changed, and an expression that opens a chat opened it
-                // again while it loaded; TASK-0916.)
-                const o = Qt.createQmlObject("import QtQuick; QtObject { Component.onCompleted: { try { objectName = 'ok:' + JSON.stringify(" + arg + ") } catch (e) { objectName = 'error:' + e } } }", harness, "rc-js")
-                const r = o.objectName
+                // scope) is made: rc_eval.mjs's source. (Not a binding: one
+                // re-ran whenever what it read changed, and an expression that
+                // opens a chat opened it again while it loaded; TASK-0916.)
+                const o = Qt.createQmlObject(RcEval.source(arg), harness, "rc-js")
+                const r = RcEval.result(o.objectName)
                 o.destroy()
-                if (r.startsWith("error:")) console.warn("RC js error", r.slice(6))
-                else console.warn("RC js", r.slice(3))
+                if (r.error) console.warn("RC js error", r.text)
+                else console.warn("RC js", r.text)
             } catch (e) { console.warn("RC js error", e) }
         }
         // zoom in|out|reset|up|down|left|right (TASK-0626): the viewed
@@ -337,7 +351,7 @@ QtObject {
         || (Qt.application.arguments.find(a => a.startsWith("--shots=")) || "").slice(8))
     function overlapScan(name, options) {
         if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
-        var o = Object.assign({ theme: theme.mode }, options || {})
+        var o = Object.assign({ theme: harness.th.mode }, options || {})
         return overlapScanner ? overlapScanner.scan(window, name, overlapDir, o) : null
     }
     function overlapCommand(cmd, arg) {
@@ -372,7 +386,7 @@ QtObject {
             // (OverlapScan.qml scanScrolled: to, dy, by, v, after)
             if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
             var sp2 = arg.indexOf(" ")
-            var o2 = Object.assign({ theme: theme.mode }, sp2 < 0 ? {} : JSON.parse(arg.slice(sp2 + 1)))
+            var o2 = Object.assign({ theme: harness.th.mode }, sp2 < 0 ? {} : JSON.parse(arg.slice(sp2 + 1)))
             var st = overlapScanner ? overlapScanner.scanScrolled(window, sp2 < 0 ? arg : arg.slice(0, sp2), overlapDir, o2) : null
             console.warn("RC overlap-scroll", arg.split(" ")[0], st ? JSON.stringify(st) : "skipped")
         } else if (cmd === "overlap-transition") {
@@ -381,7 +395,7 @@ QtObject {
             // closes: <name>-open40 ... <name>-close450)
             if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
             var tw = arg.split(" ")
-            if (overlapScanner) overlapScanner.transition(window, tw[1] || tw[0], overlapDir, { theme: theme.mode },
+            if (overlapScanner) overlapScanner.transition(window, tw[1] || tw[0], overlapDir, { theme: harness.th.mode },
                 () => harness.overlapCommand("overlap-open", tw[0]), () => harness.overlapCommand("overlap-open", "close"))
         } else if (cmd === "overlap-lists") {
             // overlap-lists: log the lists on show (OVERLAP-LISTS <json>) for a sweep to scroll
@@ -396,7 +410,7 @@ QtObject {
             // overlap-hovercard fixture | close: the people hover card with a made-up person
             // (name, email, presence; no account or network needed), under the window's top left
             // quarter, as the pointer resting on a name opens it (TASK-0877); close closes it
-            var hc = theme.hoverCard
+            var hc = harness.th.hoverCard
             if (hc && arg === "fixture") {
                 var anchor = Qt.createQmlObject("import QtQuick; Item { x: 400; y: 70; width: 10; height: 10 }", window.contentItem, "overlap-hc-anchor")
                 hc.showCardForTest({ id: "00000000-0000-4000-8000-000000000877", displayName: "Fixture Person", mail: "fixture.person@example.com",
@@ -411,7 +425,7 @@ QtObject {
             if (!overlapScanner) overlapScanner = createHarness("OverlapScan.qml")
             var hp = null
             if (arg === "email") {
-                var er = theme.hoverCard && theme.hoverCard.visible ? theme.hoverCard.emailRowForTest : null
+                var er = harness.th.hoverCard && harness.th.hoverCard.visible ? harness.th.hoverCard.emailRowForTest : null
                 if (er && er.visible) hp = er.mapToItem(window.contentItem, er.width / 2, er.height / 2)
             } else {
                 var hxy = arg.split(" ").map(Number)
@@ -486,7 +500,7 @@ QtObject {
         onTriggered: {
             if (step < 0) { step++; return }
             var per = wait + 1, k = Math.floor(step / per), phase = step % per
-            if (step === 0) console.warn("OVERLAP-START", JSON.stringify({ views: views, sizes: sizes, theme: theme.mode }))
+            if (step === 0) console.warn("OVERLAP-START", JSON.stringify({ views: views, sizes: sizes, theme: harness.th.mode }))
             if (k >= views.length * sizes.length) {
                 console.warn("OVERLAP-DONE", total, "in", scans, "scans of", views.length * sizes.length)
                 stop()
@@ -496,7 +510,7 @@ QtObject {
             var view = views[Math.floor(k / sizes.length)], size = sizes[k % sizes.length]
             if (phase === 0) { harness.overlapCommand("view", view); harness.overlapCommand("size", size) }
             else if (phase === wait) {
-                var name = (view + "-" + size + "-" + theme.mode).replace(/[^A-Za-z0-9_.-]+/g, "_")
+                var name = (view + "-" + size + "-" + harness.th.mode).replace(/[^A-Za-z0-9_.-]+/g, "_")
                 var r = harness.overlapScan(name, {})
                 if (r) { total += r.findings.length; scans++ } else console.warn("OVERLAP-SKIP", name, "the scan did not run (OverlapScan.qml failed to load?)")
             }
@@ -732,8 +746,7 @@ QtObject {
         onTriggered: {
             harness.outStarted = true
             rail.current = "chat"
-            window.callAfterOpen = true
-            chatBackend.openChatWith(harness.callPersonOid, "")
+            window.callInOneOnOne(harness.callPersonOid, "")
         }
     },
 

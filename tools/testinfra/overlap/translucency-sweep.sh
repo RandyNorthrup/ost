@@ -222,7 +222,7 @@ run() { # theme
   # WAYLAND_SOCKET would win over the sandbox's WAYLAND_DISPLAY, as sandbox.sh's load() says)
   local unsets=()
   [ -n "$sandbox" ] && unsets=(-u WAYLAND_SOCKET -u DISPLAY -u XAUTHORITY -u HYPRLAND_INSTANCE_SIGNATURE -u SWAYSOCK -u I3SOCK)
-  env ${unsets[@]+"${unsets[@]}"} ${profile:+OST_PROFILE=$profile} ${qml:+OST_QML_DIR=$qml} QML_XHR_ALLOW_FILE_READ=1 QML_DISABLE_DISK_CACHE=1 BROWSER=/bin/true \
+  env ${unsets[@]+"${unsets[@]}"} ${profile:+OST_PROFILE=$profile} ${qml:+OST_QML_DIR=$qml} QML_XHR_ALLOW_FILE_READ=1 QML_DISK_CACHE_PATH="$qcache" BROWSER=/bin/true \
       OST_CAMERA_DEVICE="${OST_CAMERA_DEVICE:-/dev/video99}" ${envs[@]+"${envs[@]}"} \
       nice -n 10 "$bin" "--theme=$theme" "--rc-commands=$rc" "--overlap-out=$dir" >"$log" 2>&1 &
   pid=$!
@@ -416,7 +416,10 @@ sys.exit(1 if bad else 0)
 PY
 }
 [ -f "$out/runs.tsv" ] || printf 'theme\tscale\tscans\tskipped\n' > "$out/runs.tsv"
-trap 'stripes_down; [ -n "$pid" ] && kill "$pid" 2>/dev/null' EXIT
+# QML's disk cache on, as the app runs, in a new folder of this sweep's (removed at the end): a
+# cache from another build or another --qml folder is never read (TASK-1136).
+qcache=$(mktemp -d "${TMPDIR:-/tmp}/ost-sweep-qmlcache.XXXXXX")
+trap 'stripes_down; [ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -rf "$qcache"' EXIT
 for theme in ${themes//,/ }; do
   if late; then echo "translucency-sweep: stopped at --until before $theme" >&2; status=1; break; fi
   run "$theme"

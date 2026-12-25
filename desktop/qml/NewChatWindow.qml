@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // Starting a chat in a window of its own (Settings ▸ General ▸ Starting
@@ -11,6 +12,8 @@ import QtQuick.Window
 // the chat opens in its own chat window.
 Window {
     id: win
+    /// The window's theme, typed: read it as win.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property bool pinned: false
     property var people: []
     signal search(string query)
@@ -21,7 +24,7 @@ Window {
     signal scheduleMeetingWith(string attendees)
     title: qsTr("New Message")
     width: 588; height: 493
-    color: theme.surface
+    color: win.th.surface
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     ChildWindowTitleBar {
@@ -34,10 +37,10 @@ Window {
         id: form
         anchors { top: titleRow.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         people: win.people
-        suggested: chatBackend.newChatPeopleJson ? JSON.parse(chatBackend.newChatPeopleJson) : ({ query: "", items: [] })
+        suggested: Backends.chat.newChatPeopleJson ? JSON.parse(Backends.chat.newChatPeopleJson) : ({ query: "", items: [] })
         chats: chatStore.list
-        myMri: backend.userMri
-        myName: backend.userName
+        myMri: Backends.core.userMri
+        myName: Backends.core.userName
         // No conversation behind it: the window keeps its note and compose.
         allowHistory: false
         onSearch: q => win.search(q)

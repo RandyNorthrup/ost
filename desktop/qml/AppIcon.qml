@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // An app icon in Teams' squircle, on a #FAFAFA ground while it loads
@@ -9,14 +10,16 @@ import QtQuick.Window
 // and corner-shape superellipse(2), i.e. the curve |x|^4 + |y|^4 = 1).
 Rectangle {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property url source
     radius: width / 2.6
-    color: pic.visible ? "transparent" : theme.pick("#FAFAFA", "#1F1F1F", "#000000")
+    color: pic.visible ? "transparent" : root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
 
     Image {
         id: src
         visible: false
-        source: { backend.emoticonsVersion; return backend.appPicture(String(root.source)) }
+        source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(String(root.source)) }
         asynchronous: true
         sourceSize.width: Math.ceil(root.width * 2 * Math.max(1, Screen.devicePixelRatio))
         sourceSize.height: Math.ceil(root.height * 2 * Math.max(1, Screen.devicePixelRatio))

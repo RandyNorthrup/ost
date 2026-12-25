@@ -24,6 +24,18 @@ Item {
         onClicked: presses++
     }
 
+    // (A place chip's remove x: 20 px, its own glyph colour and name.)
+    Ost.PopupCloseButton {
+        id: chipRemove
+        th: theme
+        x: 150; y: 30; width: 20; height: 20
+        hoverFill: false
+        glyph: "#424242"
+        label: "Remove OST Test Room, availability Available"
+        property int presses: 0
+        onClicked: presses++
+    }
+
     TestCase {
         name: "PopupCloseButton"
         when: windowShown
@@ -53,6 +65,22 @@ Item {
             const was = close.presses
             keyClick(data.key)
             compare(close.presses, was + 1)
+        }
+
+        function test_a_chips_remove_by_keyboard() {
+            compare(chipRemove.Accessible.role, Accessible.Button)
+            compare(chipRemove.Accessible.name, "Remove OST Test Room, availability Available")
+            close.forceActiveFocus(Qt.TabFocusReason)
+            keyClick(Qt.Key_Tab)
+            verify(chipRemove.activeFocus, "Tab goes on to the chip's remove")
+            verify(ring(chipRemove).visible)
+            const was = chipRemove.presses
+            keyClick(Qt.Key_Space)
+            keyClick(Qt.Key_Return)
+            compare(chipRemove.presses, was + 2)
+            mouseMove(chipRemove, 10, 10)
+            compare(chipRemove.background.color, Qt.rgba(0, 0, 0, 0))
+            before.forceActiveFocus()
         }
 
         function test_a_click_presses_it_without_a_ring() {

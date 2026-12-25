@@ -37,7 +37,8 @@ fn the_edit_box_keeps_links_stickers_emoji_and_contact_icons() {
         )),
         "{html}"
     );
-    // A picture whose id isn't one, and a marker with no picture: dropped.
+    // A picture whose id isn't one: a stand-in (the edit is refused while
+    // it's there); a marker with no picture: dropped.
     assert!(
         !html.contains("imgo") && !html.contains("ost-pic:"),
         "{html}"

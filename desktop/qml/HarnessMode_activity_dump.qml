@@ -15,6 +15,9 @@ import QtQuick
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --activity-dump [--shots=<dir>]: the Activity feed's items as shown
@@ -29,7 +32,7 @@ QtObject {
             case 0: rail.current = "activity"; break
             case 1:
                 JSON.parse(chatBackend.activityJson).forEach((a, i) => console.warn("ACTIVITY", i, JSON.stringify({ kind: a.kind, title: a.title,
-                    place: theme.activityPlace(a.context) + (a.channel ? " > " + a.channel : ""), preview: (a.preview || "").slice(0, 60), time: a.time, unread: a.unread, icon: !!a.icon })))
+                    place: root.th.activityPlace(a.context) + (a.channel ? " > " + a.channel : ""), preview: (a.preview || "").slice(0, 60), time: a.time, unread: a.unread, icon: !!a.icon })))
                 window.contentItem.grabToImage(r => r.saveToFile(dir + "activity.png"))
                 break
             case 2: Qt.quit(); break

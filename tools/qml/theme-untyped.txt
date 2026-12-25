@@ -1,0 +1,8 @@
+# Files that still read the theme untyped (a bare `theme.`), TASK-0666.
+# tools/qml/type_theme.py --check (lint.sh qml) fails on any other file that
+# does, and on a listed file that no longer does. The list only shrinks: type
+# a file with tools/qml/type_theme.py <file> and take it off.
+desktop/qml/CalendarView.qml
+desktop/qml/MeetingForm.qml
+desktop/qml/PostBody.qml
+desktop/qml/QuickViewsTest.qml

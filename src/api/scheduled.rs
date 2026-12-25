@@ -7,7 +7,7 @@
 //! time), waits in your `48:drafts` stream until then, and is cancelled
 //! with `DELETE v1/users/ME/drafts/{id}`.
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 
 use super::client::TeamsClient;
 use super::messages::MessageView;
@@ -46,8 +46,23 @@ pub fn schedule_body(o: &Outgoing, send_at_ms: i64) -> serde_json::Value {
     })
 }
 
+/// A post for other channels too is never scheduled: Teams 26334 offers no
+/// schedule once other channels are picked (its schedule hook, module
+/// 520280, wants `!crossPostChannels?.length`), and a scheduled draft
+/// carries no cross-posting (`post_body` sends `crossPostChannels: []`;
+/// only an immediate send posts to the others), so it would go to this
+/// channel alone (TASK-1079). Refused before any request.
+fn ensure_one_channel(o: &Outgoing) -> Result<()> {
+    anyhow::ensure!(
+        o.cross_post_channels.is_empty(),
+        "A post for other channels too can't be scheduled"
+    );
+    Ok(())
+}
+
 /// Schedule `o` to go at `send_at_ms`; the draft's id.
 pub async fn schedule(client: &TeamsClient, o: &Outgoing, send_at_ms: i64) -> Result<String> {
+    ensure_one_channel(o)?;
     let url = format!("{}/v1/users/ME/drafts", client.chat_service_url());
     let resp = client
         .chat_post(&url, &schedule_body(o, send_at_ms))
@@ -91,6 +106,7 @@ pub async fn edit(client: &TeamsClient, id: &str, o: &Outgoing, send_at_ms: i64)
         !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
         "Not a draft: {id}"
     );
+    ensure_one_channel(o)?;
     let url = format!("{}/v1/users/ME/drafts/{id}", client.chat_service_url());
     let body = edit_body(id, o, send_at_ms, crate::clock::now_ms());
     client
@@ -237,17 +253,9 @@ pub fn scheduled_from(page: &serde_json::Value, me: &str, own_name: &str) -> Vec
 /// Your scheduled messages (all chats): `GET v1/users/ME/drafts`.
 pub async fn list(client: &TeamsClient, me: &str, own_name: &str) -> Result<Vec<Scheduled>> {
     // (The 48:drafts stream can't be read as a conversation; the drafts
-    // list is its own resource.)
-    let url = format!(
-        "{}/v1/users/ME/drafts?pageSize=200",
-        client.chat_service_url()
-    );
-    let resp = match client.chat_get(&url).await {
-        Ok(r) => r,
-        Err(e) if e.to_string().contains("HTTP 404") => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
-    let page: serde_json::Value = resp.json().await.context("Drafts reply")?;
+    // list is its own resource, read as the open chat reads it: a 404 kept,
+    // TASK-0916.)
+    let page = super::drafts::page(client).await?;
     Ok(scheduled_from(&page, me, own_name))
 }
 
@@ -290,6 +298,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            local_files: Vec::new(),
         }
     }
 

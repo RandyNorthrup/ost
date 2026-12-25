@@ -15,6 +15,9 @@ import QtQuick
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --regional-test: Settings ▸ General's Language and regional formats:
@@ -41,7 +44,7 @@ QtObject {
             const card = () => needSettings().regionalForTest()
             if (!restarted) {
                 switch (step) {
-                case 0: log("in effect", theme.regional); rail.current = "settings"; needSettings().pageForTest("general"); break
+                case 0: log("in effect", root.th.regional); rail.current = "settings"; needSettings().pageForTest("general"); break
                 case 2: needSettings().scrollToRegionalForTest(); break
                 case 3: cap("follow"); break
                 case 4: card().followOs = false; break
@@ -62,7 +65,7 @@ QtObject {
                     return
                 }
                 switch (step) {
-                case 0: log("after restart", theme.regional, "now", theme.dateTime(new Date()), theme.dateMaybeYear(new Date(2025, 2, 4)), theme.time(new Date(2026, 0, 31, 16, 9))); log("chat list", chatList.chats.slice(0, 12).map(c => c.name + " | " + (c.preview || ""))); break
+                case 0: log("after restart", root.th.regional, "now", root.th.dateTime(new Date()), root.th.dateMaybeYear(new Date(2025, 2, 4)), root.th.time(new Date(2026, 0, 31, 16, 9))); log("chat list", chatList.chats.slice(0, 12).map(c => c.name + " | " + (c.preview || ""))); break
                 case 1: { const c = chatList.chats.find(c => /^OST TEST/.test(c.name)) || chatList.chats.find(c => c.name === "OST Test 2"); chatBackend.selectChat(c.id, c.name); break }
                 case 3: cap("after-chat"); break
                 case 4: rail.current = "settings"; needSettings().pageForTest("general"); break

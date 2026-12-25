@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 //! What the desktop keeps of an account for its next start (the chat list,
-//! `chat-list.json`, and group chats' names, `chat-names.json`) when the
+//! `chat-list.json`, its older slices as the service gave them,
+//! `chat-older.json`, TASK-0908, and group chats' names, `chat-names.json`) when the
 //! sign-in ends because its refresh token was refused (TASK-0886).
 //!
 //! An explicit sign-out deletes them at once. An involuntary end moves them
@@ -20,7 +21,7 @@ use std::path::{Path, PathBuf};
 pub const ASIDE_FOR: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// The kept files, by name, in the profile's config folder.
-const FILES: [&str; 2] = ["chat-names.json", "chat-list.json"];
+const FILES: [&str; 3] = ["chat-names.json", "chat-list.json", "chat-older.json"];
 /// The tag saying whose they are and since when.
 const TAG: &str = "kept-aside.json";
 
@@ -231,7 +232,7 @@ mod tests {
         set_aside_in(&d, Some("8:orgid:AAAA"), T);
         assert!(kept(&d).is_empty(), "moved, not left");
         signed_in_in(&d, Some(ME), T + ASIDE_FOR.as_secs() - 1);
-        assert_eq!(kept(&d).len(), 2);
+        assert_eq!(kept(&d).len(), FILES.len());
         assert!(kept(&d)[0].ends_with(ME));
         assert!(nothing_aside(&d));
         let _ = std::fs::remove_dir_all(&d);

@@ -222,6 +222,13 @@ pub fn roamed_from(page: &serde_json::Value) -> Vec<Roamed> {
 /// The drafts list (scheduled messages and roamed drafts):
 /// `GET v1/users/ME/drafts`.
 pub async fn page(client: &TeamsClient) -> Result<serde_json::Value> {
+    use super::missing::{What, asked, found_missing, known_missing};
+    // (An account with no drafts has no list: its 404 is kept until a
+    // draft is written or a push names 48:drafts; TASK-0916.)
+    if known_missing(client, What::Drafts) {
+        return Ok(serde_json::json!({ "drafts": [] }));
+    }
+    let at = asked(What::Drafts);
     let url = format!(
         "{}/v1/users/ME/drafts?pageSize=200",
         client.chat_service_url()
@@ -229,6 +236,7 @@ pub async fn page(client: &TeamsClient) -> Result<serde_json::Value> {
     let resp = match client.chat_get(&url).await {
         Ok(r) => r,
         Err(e) if e.to_string().contains("HTTP 404") => {
+            found_missing(client, What::Drafts, at);
             return Ok(serde_json::json!({ "drafts": [] }));
         }
         Err(e) => return Err(e),

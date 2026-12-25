@@ -12,7 +12,9 @@
 # Actions check suite on the head commit of every recently merged pull
 # request, and deleting the run deletes its check suite (TASK-0516). An open pull
 # request's earlier passing runs are kept for 48 hours (the merge gate may need
-# the last full CI run when the newest commit skipped the build jobs).
+# the last full CI run when the newest commit skipped the build jobs). A passing
+# Coverage run is kept for 48 hours whatever started it (a pull request, a push
+# or a run started by hand on a branch): the merge gate reads its number.
 name: Prune workflow runs
 
 on:
@@ -104,6 +106,8 @@ jobs:
               c = ctx(r)
               if rid in merged_keep:
                   continue                         # a merged PR's passing run at its head (Scorecard CI-Tests)
+              if path.split("@", 1)[0].endswith("/coverage.yml") and concl == "success" and r[5] > keep_open_pr:
+                  continue                         # a passing Coverage run, 48 h whatever started it (merge gate)
               if concl == "cancelled":
                   out.append(rid)
               elif newest[(wf, c)] != rid:

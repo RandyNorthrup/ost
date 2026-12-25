@@ -791,8 +791,8 @@ Rectangle {
                                    text: chipPop.mode === "task" ? root.taskLine(clip.modelData) : root.mentionLine(clip.modelData) }
                             HoverHandler { id: cph; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: { const md = chipPop.mode, mt = chipPop.m; chipPop.close(); root.openRecapOf(mt, md === "mention" ? "mentions" : "") } }
-                            Accessible.role: Accessible.Button; Accessible.name: clipText.text.replace(/<[^>]*>/g, "") }
-                        Rectangle { width: 312; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+                            Accessible.role: Accessible.Button; Accessible.name: root.th.plain(clipText.text) }
+                        Rectangle { width: 312; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
                     }
                 }
             }
@@ -989,7 +989,7 @@ Rectangle {
                         Text { visible: prow.st === "done" && root.recapLength(prow.modelData) > 0; x: 16; y: prow.on ? 45 : 34; font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
                                textFormat: Text.PlainText
                                text: prow.on && root.playPos > 0 && recapAudio.duration > 0 ? qsTr("%1 left").arg(root.fmtLength(root.recapLength(prow.modelData) - root.playPos)) : root.fmtLength(root.recapLength(prow.modelData)) }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 16; y: prow.on ? 26 : 14; textFormat: Text.PlainText; text: Qt.formatDate(new Date(prow.modelData.createdDateTime || Date.now()), "M/d"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 16; y: prow.on ? 26 : 14; textFormat: Text.PlainText; text: root.th.fmtDate(new Date(prow.modelData.createdDateTime || Date.now()), "M/d"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                         HoverHandler { id: prh }
                         TapHandler { onTapped: { root.autoPlayId = ""; root.chosenPodcast = prow.modelData.id } }
                         Accessible.role: Accessible.ListItem; Accessible.name: prow.modelData.title || qsTr("No title available")
@@ -1769,7 +1769,7 @@ Rectangle {
                                 TapHandler { enabled: !mrow.blocked; onTapped: { const p = genDialog.picked.filter(t => t !== mrow.modelData.threadId); if (!mrow.on) p.push(mrow.modelData.threadId); genDialog.picked = p } }
                                 Component.onCompleted: root.wantThumb(modelData.recording)
                                 Accessible.role: Accessible.CheckBox; Accessible.name: modelData.subject; Accessible.checked: on
-                                Rectangle { visible: mrow.index < grp.modelData.items.length - 1; width: parent.width; height: 0.67; anchors.bottom: parent.bottom; color: root.th.dividerSoft }
+                                Rectangle { visible: mrow.index < grp.modelData.items.length - 1; width: parent.width; height: root.th.tableBorder; anchors.bottom: parent.bottom; color: root.th.dividerSoft }
                             }
                         }
                     }
