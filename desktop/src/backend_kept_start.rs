@@ -1225,6 +1225,52 @@ mod tests {
         assert_eq!(k.take(B, 100).and_then(|(_, f)| f), Some(feed));
     }
 
+    /// A refused sign-in that needs the sign-in page (only after the silent
+    /// renewal failed too): the account's views go (its main box keeping its
+    /// draft), then its drafts are sealed and its windows close, all before
+    /// the sign-in page shows; its returned files stay (Codex on #976).
+    #[test]
+    fn a_refusal_closes_the_accounts_windows_before_the_sign_in_page() {
+        let src = include_str!("backend_qobject.rs");
+        let f = &src[src
+            .find("fn a_refused_accounts_windows_go() {")
+            .expect("the function")..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        let views = f.find("forget_shown_account();").expect("the views go");
+        let seal = f
+            .find("chat::seal_drafts_for_sign_in();")
+            .expect("the drafts sealed");
+        let leaving = f.find("while_leaving(|| {").expect("its boxes leaving");
+        let windows = leaving
+            + f[leaving..]
+                .find("CHAT.with(|c| c.account_gone());")
+                .expect("its windows close, its boxes leaving");
+        assert!(views < seal && seal < leaving && leaving < windows);
+        let r = fn_body(src, "pub fn refresh(");
+        let at = r
+            .find("the account's session ended: signing in again")
+            .expect("the refusal, in refresh");
+        let renewal = r[..at]
+            .rfind("this.as_mut().renew_sign_in();")
+            .expect("the silent renewal first");
+        assert!(
+            r[renewal..at].contains("return;"),
+            "a renewal under way returns before the refusal"
+        );
+        let refused = &r[at..];
+        let close = refused
+            .find("a_refused_accounts_windows_go();")
+            .expect("the refusal closes its windows");
+        let page = refused.find("begin_sign_in();").expect("the sign-in page");
+        assert!(close < page, "the windows close before the sign-in page");
+        let chat = include_str!("backend_chat.rs");
+        let s = &chat[chat
+            .find("pub(crate) fn seal_drafts_for_sign_in() {")
+            .expect("the seal")..];
+        let s = &s[..s.find("\n}\n").unwrap()];
+        assert!(s.contains("seal_drafts(") && !s.contains("returned_files"));
+    }
+
     /// One function takes what the window holds of an account, list and
     /// feed and badge together: at a sign-out, at a refused sign-in, and
     /// before a load for another account than the last, ahead of anything
@@ -1257,10 +1303,13 @@ mod tests {
         let refused = &refused[..refused
             .find("begin_sign_in();")
             .expect("the refusal signs in again")];
-        assert!(refused.contains("forget_shown_account();"), "the refusal");
-        // (Not sealed: the same account may sign in again, and the open box
-        // leaving its chat keeps its draft, tst_refusal_keeps_the_box.qml.)
-        assert!(!refused.contains("seal") && !f.contains("seal"));
+        assert!(
+            refused.contains("a_refused_accounts_windows_go();"),
+            "the refusal"
+        );
+        // (The views go unsealed: the open box leaving its chat keeps its
+        // draft for the same account, tst_refusal_keeps_the_box.qml.)
+        assert!(!f.contains("seal"));
         assert!(!refused.contains("set_chats_json"), "not the list alone");
         let out = &src[src.find("pub fn sign_out(").unwrap()..];
         let out = &out[..out.find("\n    }\n").unwrap()];
