@@ -52,6 +52,12 @@ Item {
     }
 
     readonly property string chat: "19:popped@thread.v2"
+    // What the backend shows in the chat's window (threadWindowsJson).
+    function shownJson() {
+        const m = { id: "1", sender: "OST Test", senderMri: "8:orgid:t", content: "Hello", time: new Date().toISOString(), mine: false }
+        const all = {}; all["win:" + top.chat] = [m]
+        return JSON.stringify(all)
+    }
     Component { id: chatWindow; Ost.ChatWindow {} }
     Component { id: coreWindow; Ost.CoreAppWindow {} }
 
@@ -98,6 +104,7 @@ Item {
         // lets go of the chat and the window closes: nothing typed is kept.
         function test_the_chat_apps_window_closes_with_its_chat() {
             top.kept = []
+            chatBackend.threadWindowsJson = top.shownJson()
             const w = coreWindow.createObject(null, { app: "chat", appName: "Chat" })
             verify(w, "Chat's own window")
             let closed = false
@@ -118,12 +125,39 @@ Item {
             compare(top.kept, [], "nothing of A's box kept, then or after the drafts opened")
         }
 
+        // The same refusal with Chat in a window of its own (CoreAppWindow).
+        function test_a_refusal_keeps_what_was_typed_in_the_chat_apps_window() {
+            top.kept = []
+            chatBackend.threadWindowsJson = top.shownJson()
+            const w = coreWindow.createObject(null, { app: "chat", appName: "Chat" })
+            verify(w, "Chat's own window")
+            let closed = false
+            w.closing.connect(() => { closed = true; w.destroy() })
+            w.show()
+            w.showChat(top.chat, "Popped")
+            const box = find(w.contentItem, i => typeof i.setDraftState === "function" && typeof i.mediaInUse === "function")
+            verify(box, "its compose box")
+            box.setDraftState({ text: "A's words" })
+            compare(top.kept, [], "not saved yet: its 400 ms save is on its way")
+
+            chatBackend.draftsDue()
+            chatBackend.threadWindowsJson = "{}"
+            top.sealed = true
+            chatBackend.accountGone()
+            verify(closed, "the window closed before the sign-in page")
+            compare(top.kept, [[top.chat, "A's words"]], "saved before the seal, once")
+            top.sealed = false
+            wait(700)
+            compare(top.kept, [[top.chat, "A's words"]])
+        }
+
         // A refused sign-in (a_refused_accounts_windows_go): draftsDue, the
         // views go, sealed, accountGone. What was typed in a chat's own
         // window just before (its 400 ms save still on its way) is the same
         // account's: kept, once, for A signing in again.
         function test_a_refusal_keeps_what_was_typed_in_a_chat_window() {
             top.kept = []
+            chatBackend.threadWindowsJson = top.shownJson()
             const w = chatWindow.createObject(null, { chatId: top.chat, chatName: "Popped" })
             verify(w, "the chat's window")
             let closed = false
@@ -135,6 +169,9 @@ Item {
             compare(top.kept, [], "not saved yet: its 400 ms save is on its way")
 
             chatBackend.draftsDue()
+            // (forget_shown_account: what the windows showed, published
+            // again empty, before the seal and accountGone.)
+            chatBackend.threadWindowsJson = "{}"
             top.sealed = true
             chatBackend.accountGone()
             verify(closed, "the window closed before the sign-in page")

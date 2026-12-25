@@ -6314,6 +6314,8 @@ fn views_of_another_go() {
         CHAT.with(|c| c.account_gone());
         forget_shown_account();
     });
+    // The desktop's notifications of the account before, but a call's.
+    crate::notify_bus::close_all_but_calls();
     open_this_accounts_drafts();
     // (Its drafts' list: this account's, or none while sealed.)
     CHAT.with(|c| c.publish_drafts());
@@ -6337,6 +6339,8 @@ fn a_refused_accounts_windows_go() {
     while_leaving(|| {
         CHAT.with(|c| c.account_gone());
     });
+    // The desktop's notifications of the account before, but a call's.
+    crate::notify_bus::close_all_but_calls();
 }
 
 /// Sealed drafts opened for the signed-in account once it is known:

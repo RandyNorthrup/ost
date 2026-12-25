@@ -32,6 +32,10 @@ struct Log {
     next_id: u32,
     shown: Vec<Shown>,
     asked_caps: usize,
+    /// The ids CloseNotification was asked for, in order.
+    closed: Vec<u32>,
+    /// Set: a Notify's answer waits until this is notified (once each).
+    hold: Option<Arc<tokio::sync::Notify>>,
 }
 
 /// The body of a Notify call.
@@ -105,7 +109,16 @@ async fn serve(conn: zbus::Connection, log: Arc<Mutex<Log>>) {
                     });
                     log.next_id
                 };
+                let hold = log.lock().unwrap().hold.clone();
+                if let Some(hold) = hold {
+                    hold.notified().await;
+                }
                 conn.reply(&header, &id).await.unwrap();
+            }
+            Some("CloseNotification") => {
+                let (id,): (u32,) = msg.body().deserialize().unwrap();
+                log.lock().unwrap().closed.push(id);
+                conn.reply(&header, &()).await.unwrap();
             }
             _ => {}
         }
@@ -329,6 +342,99 @@ async fn a_click_runs_its_notifications_handler_once() {
     );
 }
 
+/// Another account, or a refused sign-in (Codex on #976): every
+/// notification but a call's is closed on the server, and a click or a
+/// reply that comes for one of them later does nothing; a call's still
+/// answers.
+#[tokio::test]
+async fn another_account_closes_every_notification_but_a_calls() {
+    let s = setup(Some(&["actions"]));
+    let hits: Hits = Arc::new(Mutex::new(Vec::new()));
+    let chat = s
+        .notifier
+        .show(
+            Toast::new("Ana", "Hi").action("reply", "Reply"),
+            on(&hits, "chat"),
+        )
+        .await
+        .unwrap();
+    let mut ring = Toast::new("Bo", "Calling");
+    ring.category = Some("call");
+    let call = s.notifier.show(ring, on(&hits, "call")).await.unwrap();
+    let quiet = s
+        .notifier
+        .show(Toast::new("OST", "Saved"), None)
+        .await
+        .unwrap();
+    // One the server closed itself before: not asked again.
+    let seen = s
+        .notifier
+        .show(Toast::new("Cy", "Seen"), on(&hits, "seen"))
+        .await
+        .unwrap();
+    signal!(s, 0, "NotificationClosed", &(seen, 1u32));
+    until("the server's own close", || {
+        !s.notifier
+            .shown
+            .lock()
+            .unwrap()
+            .list
+            .iter()
+            .any(|(i, _)| *i == seen)
+    })
+    .await;
+
+    let gone = s.notifier.forget_all_but_calls();
+    assert_eq!(gone, [chat, quiet]);
+    s.notifier.close(gone).await;
+    assert_eq!(s.log.lock().unwrap().closed, [chat, quiet]);
+
+    // Clicked or replied to later: nothing; the call's answers.
+    signal!(s, 0, "ActionInvoked", &(chat, "reply"));
+    signal!(s, 0, "ActionInvoked", &(chat, "default"));
+    signal!(s, 0, "ActionInvoked", &(call, "default"));
+    until("the call's handler", || !hits.lock().unwrap().is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(*hits.lock().unwrap(), [("call", "default".to_string())]);
+    // Nothing left to close but the call's.
+    assert_eq!(s.notifier.forget_all_but_calls(), Vec::<u32>::new());
+}
+
+/// OST quitting (close_all_at_quit): every notification still shown goes, a
+/// call's too, and a click that comes after finds nothing to run.
+#[tokio::test]
+async fn quitting_closes_every_notification_a_calls_too() {
+    let s = setup(Some(&["actions"]));
+    let hits: Hits = Arc::new(Mutex::new(Vec::new()));
+    let chat = s
+        .notifier
+        .show(Toast::new("Ana", "Hi"), on(&hits, "chat"))
+        .await
+        .unwrap();
+    let mut ring = Toast::new("Bo", "Calling");
+    ring.category = Some("call");
+    let call = s.notifier.show(ring, on(&hits, "call")).await.unwrap();
+    let mut ring2 = Toast::new("Cy", "Calling too");
+    ring2.category = Some("call");
+    let call2 = s.notifier.show(ring2, on(&hits, "call2")).await.unwrap();
+
+    let gone = s.notifier.forget_all();
+    assert_eq!(gone, [chat, call, call2]);
+    s.notifier.close(gone).await;
+    assert_eq!(s.log.lock().unwrap().closed, [chat, call, call2]);
+    signal!(s, 0, "ActionInvoked", &(call, "default"));
+    signal!(s, 0, "ActionInvoked", &(call2, "default"));
+    // (A last notification's click shows the signals before it are done.)
+    let last = s
+        .notifier
+        .show(Toast::new("Di", "Last"), on(&hits, "last"))
+        .await
+        .unwrap();
+    signal!(s, 0, "ActionInvoked", &(last, "default"));
+    until("the last handler", || !hits.lock().unwrap().is_empty()).await;
+    assert_eq!(*hits.lock().unwrap(), [("last", "default".to_string())]);
+}
+
 /// The listener ends with its connection; the next notification makes a
 /// new one (and listens on it). No connection to be had: the
 /// notification fails.
@@ -368,4 +474,57 @@ async fn a_lost_connection_is_made_again_for_the_next_notification() {
         .unwrap_err();
     assert!(e.to_string().contains("no session bus"), "{e}");
     assert!(none.notifier.slot.lock().await.is_none());
+}
+
+/// The app closes them when it quits: after its event loop ends.
+#[test]
+fn the_app_closes_its_notifications_when_it_quits() {
+    let main = include_str!("main.rs");
+    let exec = main.find("app.exec()").expect("the event loop");
+    let quit = main
+        .find("notify_bus::close_all_at_quit();")
+        .expect("closed at quit");
+    assert!(exec < quit);
+}
+
+/// A notification asked for before another account came, whose id comes in
+/// only after (Codex on #976): it gets no handler and is closed at once, so
+/// A's message isn't left on the desktop of B's OST with a working click; a
+/// call's, in the same place, stays and answers.
+#[tokio::test]
+async fn a_notification_answered_after_another_account_is_closed_at_once() {
+    let s = setup(Some(&["actions"]));
+    let hits: Hits = Arc::new(Mutex::new(Vec::new()));
+    let hold = Arc::new(tokio::sync::Notify::new());
+    s.log.lock().unwrap().hold = Some(hold.clone());
+
+    let chat = tokio::spawn(s.notifier.show(
+        Toast::new("Ana", "Hi").action("reply", "Reply"),
+        on(&hits, "chat"),
+    ));
+    until("the chat's Notify at the server", || s.shown().len() == 1).await;
+    assert_eq!(s.notifier.forget_all_but_calls(), Vec::<u32>::new());
+    hold.notify_one();
+    let chat = chat.await.unwrap().unwrap();
+    until("the chat's closed", || {
+        s.log.lock().unwrap().closed == [chat]
+    })
+    .await;
+    assert!(s.notifier.shown.lock().unwrap().list.is_empty());
+
+    let mut ring = Toast::new("Bo", "Calling");
+    ring.category = Some("call");
+    let call = tokio::spawn(s.notifier.show(ring, on(&hits, "call")));
+    until("the call's Notify at the server", || s.shown().len() == 2).await;
+    assert_eq!(s.notifier.forget_all_but_calls(), Vec::<u32>::new());
+    hold.notify_one();
+    let call = call.await.unwrap().unwrap();
+
+    signal!(s, 0, "ActionInvoked", &(chat, "reply"));
+    signal!(s, 0, "ActionInvoked", &(call, "default"));
+    until("the call's handler", || !hits.lock().unwrap().is_empty()).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(*hits.lock().unwrap(), [("call", "default".to_string())]);
+    assert_eq!(s.log.lock().unwrap().closed, [chat]);
+    assert_eq!(s.notifier.shown.lock().unwrap().list, [(call, true)]);
 }
