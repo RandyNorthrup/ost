@@ -113,9 +113,9 @@ fn an_ended_calls_invitation_during_another_call_is_no_missed_call() {
     assert!(!slot.unanswered_while_busy.iter().any(|i| i == "a"));
 }
 
-/// The slot let the call go without the call having ended at the service
-/// (an answer that failed, a ring given up here): its invitation delivered
-/// again rings again; other calls stay remembered.
+/// The slot let the call go on an error without the call having ended at
+/// the service (an answer that failed): its invitation delivered again
+/// rings again; other calls stay remembered.
 #[test]
 fn a_call_let_go_here_rings_again_when_delivered_again() {
     let (mut slot, mut seen) = (CallSlot::default(), delivered::Delivered::default());
@@ -136,21 +136,29 @@ fn a_call_let_go_here_rings_again_when_delivered_again() {
     assert_eq!(deliver(&mut slot, &mut seen, &b), Incoming::Repeated);
 }
 
-/// Where the slot lets a ringing call go without its end at the service,
-/// the call is forgotten: the answer that failed (not withdrawn, not taken
-/// elsewhere) and the ring given up here (RING_TIMEOUT). The others are
-/// ends: the service's end event, a decline, the group call joined from
-/// its chat.
+/// A call that rang until RING_TIMEOUT was announced in full and missed:
+/// delivered again after that (say after a reconnect, the call long over),
+/// it doesn't ring. Only the answer that failed forgets its call.
 #[test]
-fn a_failed_answer_and_a_ring_given_up_forget_the_call() {
+fn a_missed_call_delivered_again_doesnt_ring() {
+    let (mut slot, mut seen) = (CallSlot::default(), delivered::Delivered::default());
+    let inv = invitation("m", "8:orgid:ann");
+    assert_eq!(deliver(&mut slot, &mut seen, &inv), Incoming::Rings);
+    // (rang out: the ring timeout frees the slot, and forgets nothing)
+    slot.ringing = None;
+    assert_eq!(deliver(&mut slot, &mut seen, &inv), Incoming::Repeated);
+    let backend = include_str!("backend.rs");
+    let at = backend
+        .find("tokio::time::sleep(RING_TIMEOUT).await;")
+        .expect("the ring timeout");
+    let end = at + backend[at..].find("return;").expect("its end");
+    assert!(
+        !backend[at..end].contains("forget"),
+        "the ring timeout forgets nothing"
+    );
     let calling = include_str!("backend_calling.rs");
     let at = calling
         .find("tracing::warn!(\"answer failed: {msg}\");")
         .expect("the failure");
     assert!(calling[at..at + 400].contains("forget_call(&answered_id)"));
-    let backend = include_str!("backend.rs");
-    let at = backend
-        .find("tokio::time::sleep(RING_TIMEOUT).await;")
-        .expect("the ring timeout");
-    assert!(backend[at..at + 500].contains("forget_call("));
 }
