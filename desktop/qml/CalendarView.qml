@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtCore
 import "calendar_layout.js" as CalLayout
@@ -5696,6 +5697,8 @@ Item {
         Window {
             id: cw
             property string url: ""
+            // Another account (accountGone): the account before's event page closes.
+            Connections { target: Backends.chat; function onAccountGone() { cw.close() } }
             title: qsTr("New event | Calendar")
             width: root.Window.window ? root.Window.window.width : 1280
             height: root.Window.window ? root.Window.window.height : 680
@@ -6292,6 +6295,9 @@ Item {
                 Qt.callLater(() => fw.destroy())
             }
             Connections { target: form; function onClosed() { if (form.poppedOut) fw.close() } }
+            // Another account (accountGone): the account before's event
+            // form closes with its window, not back into the calendar.
+            Connections { target: Backends.chat; function onAccountGone() { fw.close(); root.closeForm() } }
         }
     }
     // Make sure the form never covers a calendar it didn't start from.

@@ -248,6 +248,17 @@ Window {
     /// Test hook: the sound player, once made.
     function soundForTest() { return soundLoader.item }
     /// Take a banner away (its action ran, it was closed, or it timed out).
+    // Another account, or a refused sign-in (accountGone): the banners are
+    // the account before's, a quick reply being written with them. A call's
+    // stays: calls and meetings go on as they are.
+    Connections {
+        target: Backends.chat
+        function onAccountGone() {
+            for (const id of Object.keys(root.toasts)) if (root.toasts[id].kind !== "call") root.forget(id)
+            root.regenerate("")
+            Qt.callLater(root.keysStillHere)
+        }
+    }
     function dismiss(id) {
         forget(id)
         regenerate("")
