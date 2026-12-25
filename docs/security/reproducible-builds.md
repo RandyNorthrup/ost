@@ -63,7 +63,7 @@ built (the time of its release run, shown on the release page).
 
 ```sh
 V=0.6.6                       # the release
-SNAPSHOT=20261210T120000Z     # the release run's time, UTC
+SNAPSHOT=20261225T100501Z     # the release run's time, UTC
 git clone https://github.com/RandyNorthrup/ost && cd ost && git checkout "v$V"
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 docker run --rm -it -v "$PWD:/src" -w /src -e V -e SOURCE_DATE_EPOCH -e SNAPSHOT \
