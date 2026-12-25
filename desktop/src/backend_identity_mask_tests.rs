@@ -637,6 +637,50 @@ fn kept_masks_are_each_accounts_and_outlast_a_restart() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn of_the_writes_waiting_the_last_per_file_and_owner_goes_in_first_order() {
+    let at = |p: &str| std::path::PathBuf::from(p);
+    let kept = |t: &str| HashMap::from([(t.to_string(), mask(true, "attendee"))]);
+    let writes = vec![
+        (at("x"), "a".to_string(), kept("1")),
+        (at("x"), "b".to_string(), kept("2")),
+        (at("x"), "a".to_string(), kept("3")),
+        (at("y"), "a".to_string(), kept("4")),
+    ];
+    let out = latest_writes(writes.into_iter());
+    let got: Vec<(String, String, Vec<String>)> = out
+        .into_iter()
+        .map(|(p, o, k)| (p.display().to_string(), o, k.into_keys().collect()))
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            ("x".into(), "a".into(), vec!["3".to_string()]),
+            ("x".into(), "b".into(), vec!["2".to_string()]),
+            ("y".into(), "a".into(), vec!["4".to_string()]),
+        ]
+    );
+}
+
+/// The kept masks are written by a thread of their own, never under the
+/// call slot (TASK-0901): asked twice, the file ends with the second.
+#[test]
+fn kept_masks_are_written_off_the_lock_the_last_asked_kept() {
+    let dir = std::env::temp_dir().join(format!("ost-mask-later-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    let first = HashMap::from([("19:first@thread.v2".to_string(), mask(true, "attendee"))]);
+    let last = HashMap::from([(THREAD.to_ascii_lowercase(), mask(true, "attendee"))]);
+    save_kept_later(path.clone(), "a".into(), first);
+    save_kept_later(path.clone(), "a".into(), last.clone());
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while load_kept(&path, "a") != last && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(load_kept(&path, "a"), last);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Restoring a held call drops the other call's meeting capabilities
 /// before its thread and roster come back (a meeting's own are restored
 /// after, by show_capability): otherwise the outgoing meeting's hidden
@@ -6287,18 +6331,18 @@ fn two_meetings_masks_for_one_chat_hide_what_either_hides() {
 fn a_preheat_whose_capability_comes_in_the_second_update_masks_its_chat() {
     use crate::backend::calling::{PrejoinMaskStep, PrejoinMasking};
     let mut m = PrejoinMasking::new(THREAD, "0", None, Vec::new());
-    assert_eq!(m.step(), None);
+    assert_eq!(m.step(ME), None);
     let roster = json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": {
         ME: { "state": "active", "meetingRole": "attendee", "details": { "displayName": "Me Self" } },
         ANN: { "state": "active", "meetingRole": "attendee", "details": { "displayName": "Ann Lee" } }
     } } });
     assert!(m.note(&roster, &roster.to_string()));
-    assert_eq!(m.step(), None, "no word on the masking yet");
+    assert_eq!(m.step(ME), None, "no word on the masking yet");
     let cap = json!({ "callAgentPath": "conversation/conversationUpdate/", "body": { "conversationUpdate": {
         "meetingDetails": { "meetingCapability": { "maskIdentitiesForRole": "Attendee" } } } } });
     assert!(m.note(&cap, &cap.to_string()));
-    let Some(PrejoinMaskStep::Keep(thread, post, people)) = m.step() else {
-        panic!("{:?}", m.step());
+    let Some(PrejoinMaskStep::Keep(thread, post, people)) = m.step(ME) else {
+        panic!("{:?}", m.step(ME));
     };
     assert_eq!((thread.as_str(), post.as_str()), (THREAD, "0"));
     let people = people.as_array().unwrap();
@@ -6315,8 +6359,75 @@ fn a_preheat_whose_capability_comes_in_the_second_update_masks_its_chat() {
         "meetingDetails": { "meetingCapability": { "maskIdentitiesForRole": null } } } } });
     assert!(m.note(&off, &off.to_string()));
     assert_eq!(
-        m.step(),
+        m.step(ME),
         Some(PrejoinMaskStep::Forget(THREAD.into(), "0".into()))
+    );
+}
+
+/// A preheat that hides names, whose roster then names you presenter
+/// (promoted before joining): what was kept for its chat goes, as when the
+/// meeting stops hiding them; named attendee again, it is kept again
+/// (Codex, TASK-0901). A roster without you keeps what was kept.
+#[test]
+fn a_preheat_that_names_you_presenter_lets_go_of_its_chats_mask() {
+    use crate::backend::calling::{PrejoinMaskStep, PrejoinMasking};
+    let role = |r: &str| {
+        let v = json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": {
+            ME: { "state": "active", "meetingRole": r, "details": { "displayName": "Me Self" } },
+            ANN: { "state": "active", "meetingRole": "attendee", "details": { "displayName": "Ann Lee" } }
+        } } });
+        (v.clone(), v.to_string())
+    };
+    let mut m = PrejoinMasking::new(THREAD, "0", Some(true), Vec::new());
+    // You not in it yet: what was kept stays (a role not known).
+    assert!(matches!(m.step(ME), Some(PrejoinMaskStep::Keep(..))));
+    let (v, j) = role("attendee");
+    assert!(m.note(&v, &j));
+    assert!(matches!(m.step(ME), Some(PrejoinMaskStep::Keep(..))));
+    for r in ["presenter", "organizer", "coorganizer"] {
+        let (v, j) = role(r);
+        assert!(m.note(&v, &j));
+        assert_eq!(
+            m.step(ME),
+            Some(PrejoinMaskStep::Forget(THREAD.into(), "0".into())),
+            "{r}"
+        );
+        // (Another's role is theirs: Ann's view is still masked.)
+        assert!(
+            matches!(m.step(ANN), Some(PrejoinMaskStep::Keep(..))),
+            "{r}"
+        );
+    }
+    let (v, j) = role("attendee");
+    assert!(m.note(&v, &j));
+    assert!(matches!(m.step(ME), Some(PrejoinMaskStep::Keep(..))));
+}
+
+/// The pre-join queues a step only when it differs from the last: a
+/// lobby's coming and going that changes nothing queues nothing (Codex,
+/// TASK-0901).
+#[test]
+fn a_preheat_queues_no_step_twice() {
+    use crate::backend::calling::{PrejoinMaskStep, PrejoinMasking};
+    let update = |who: &str, state: &str| {
+        let v = json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": {
+            who: { "state": state, "meetingRole": "attendee", "details": { "displayName": "Someone" } }
+        } } });
+        (v.clone(), v.to_string())
+    };
+    let mut m = PrejoinMasking::new(THREAD, "0", Some(true), Vec::new());
+    let (v, j) = update(ME, "active");
+    m.note(&v, &j);
+    assert!(matches!(m.next(ME), Some(PrejoinMaskStep::Keep(..))));
+    assert_eq!(m.next(ME), None, "the same step again");
+    let (v, j) = update(ME, "active");
+    m.note(&v, &j);
+    assert_eq!(m.next(ME), None, "an update that changes no one");
+    let (v, j) = update(ANN, "active");
+    m.note(&v, &j);
+    assert!(
+        matches!(m.next(ME), Some(PrejoinMaskStep::Keep(..))),
+        "Ann came"
     );
 }
 
@@ -6460,6 +6571,35 @@ fn channel_call_without_ann_at(post: &str) -> Mask {
     let mut m = channel_call_without_ann();
     m.post = post.into();
     m
+}
+
+/// A channel call's post named after its roster: what was kept under the
+/// post (Ann hidden by the pre-join) masks the call's views at once, not
+/// at the next roster update; the views are asked to go out again, once
+/// (Codex, TASK-0901). Naming the same post again asks nothing.
+#[test]
+fn a_post_that_hides_more_publishes_the_views_again() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    assert!(keep_prejoin(channel_mask(POST_A)));
+    assert!(set(channel_call_without_ann()));
+    let roster = json!([
+        { "id": ME, "name": "Me Self", "role": "attendee" },
+        { "id": ANN, "name": "Ann Lee", "role": "attendee" },
+    ])
+    .to_string();
+    assert!(scrub_roster(&roster).contains("Ann Lee"), "before the post");
+    let asked = republish_asked();
+    note_call_post(Some((CHANNEL, POST_A)));
+    assert_eq!(republish_asked(), asked + 1, "the views go out again");
+    assert!(!scrub_roster(&roster).contains("Ann Lee"), "after the post");
+    note_call_post(Some((CHANNEL, POST_A)));
+    assert_eq!(
+        republish_asked(),
+        asked + 1,
+        "nothing changed: nothing asked"
+    );
+    forget();
 }
 
 #[test]

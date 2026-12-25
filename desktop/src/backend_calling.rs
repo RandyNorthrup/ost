@@ -1838,10 +1838,13 @@ pub(crate) struct PrejoinMasking {
     post: String,
     named: Option<bool>,
     roster: Vec<teams_cli::calling::roster::Participant>,
+    /// The step [`Self::apply`] queued last: the same again isn't queued
+    /// (a big lobby's every coming and going changes nothing kept).
+    last: Option<PrejoinMaskStep>,
 }
 
 /// What [`PrejoinMasking`] asks for now.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(crate) enum PrejoinMaskStep {
     /// Mask the chat (`thread`, `post`) by these people
     /// ([`keep_prejoin_mask`]).
@@ -1873,6 +1876,7 @@ impl PrejoinMasking {
             post: post.to_string(),
             named,
             roster,
+            last: None,
         }
     }
 
@@ -1893,14 +1897,24 @@ impl PrejoinMasking {
         changed
     }
 
-    /// What to do now. (Only a word on the masking either way changes what
-    /// was kept: silence keeps it; Codex. No thread: nothing.)
-    pub(crate) fn step(&self) -> Option<PrejoinMaskStep> {
+    /// What to do now for you (`me`). (Only a word on the masking either way
+    /// changes what was kept: silence keeps it; Codex. No thread: nothing.)
+    /// A meeting that hides names but names you as its organizer,
+    /// co-organizer or presenter lets go of what was kept for it a moment
+    /// ago, as a word that it doesn't hide them would: you see the names
+    /// there (Codex). A role not known yet keeps what was kept.
+    pub(crate) fn step(&self, me: &str) -> Option<PrejoinMaskStep> {
         if self.thread.is_empty() {
             return None;
         }
         let (t, p) = (self.thread.clone(), self.post.clone());
         match self.named? {
+            true if teams_cli::calling::roster::privileged(
+                &teams_cli::calling::roster::role_of(&self.roster, me),
+            ) =>
+            {
+                Some(PrejoinMaskStep::Forget(t, p))
+            }
             true => Some(PrejoinMaskStep::Keep(
                 t,
                 p,
@@ -1910,9 +1924,20 @@ impl PrejoinMasking {
         }
     }
 
-    /// [`Self::step`], done on the Qt thread.
-    pub(crate) fn apply(&self, qt: &cxx_qt::CxxQtThread<qobject::CallBackend>) {
-        match self.step() {
+    /// [`Self::step`] for `me`, unless it is the one given last (then
+    /// None).
+    pub(crate) fn next(&mut self, me: &str) -> Option<PrejoinMaskStep> {
+        let step = self.step(me);
+        if step.is_none() || step == self.last {
+            return None;
+        }
+        self.last.clone_from(&step);
+        step
+    }
+
+    /// [`Self::next`] for this account, done on the Qt thread.
+    pub(crate) fn apply(&mut self, qt: &cxx_qt::CxxQtThread<qobject::CallBackend>) {
+        match self.next(&crate::backend::user_mri_any_thread()) {
             Some(PrejoinMaskStep::Keep(t, p, roster)) => {
                 let _ = qt.queue(move |_| keep_prejoin_mask(&t, &p, roster));
             }

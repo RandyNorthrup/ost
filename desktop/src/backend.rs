@@ -3096,6 +3096,15 @@ fn watched_meetings()
     W.get_or_init(Default::default)
 }
 
+/// [`republish_people_views`] asked from any thread, run on the Qt thread
+/// (identity_mask asks it where the call slot learns a call's post:
+/// TASK-0901).
+fn republish_people_views_soon() {
+    if let Some(qt) = QT_THREAD.get() {
+        let _ = qt.queue(|_| republish_people_views());
+    }
+}
+
 /// Every view that can name a meeting's people, published again through
 /// the meeting's masking (TASK-0642): the one list, run whenever the
 /// masking changes (remask_call_views, after identity_mask::set says so).
@@ -4568,7 +4577,7 @@ async fn preheat_for_prejoin(
                         // from here, before joining (TASK-0901), and again as
                         // later updates name the masking or change the
                         // roster (calling::PrejoinMasking).
-                        let m = calling::PrejoinMasking::of(&call);
+                        let mut m = calling::PrejoinMasking::of(&call);
                         m.apply(&qt);
                         masking = Some(m);
                         if let Some(p) = slot.preheat.as_mut() {

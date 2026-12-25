@@ -1429,6 +1429,34 @@ fn bound_thread(kept: &mut HashMap<String, Mask>, thread: &str) -> Vec<Mask> {
     out
 }
 
+/// Publishes every view that names people again, on the Qt thread, when
+/// asked from any thread (crate::backend sets it: [`on_republish`]).
+static REPUBLISH: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// How many times a republish was asked ([`ask_republish`]).
+static REPUBLISH_ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// What publishes every view that names people again from any thread.
+pub(crate) fn on_republish(republish: fn()) {
+    let _ = REPUBLISH.set(republish);
+}
+
+/// Every view that names people, published again soon: the masking
+/// changed where no view is published (TASK-0901).
+fn ask_republish() {
+    REPUBLISH_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    if let Some(republish) = REPUBLISH.get() {
+        republish();
+    }
+}
+
+/// How many times a republish was asked so far.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn republish_asked() -> usize {
+    REPUBLISH_ASKED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The call shown: its chat thread and its post there ("0" for a meeting
 /// with a chat of its own), as the call slot last had it (TASK-0901).
 static CALL_POST: Mutex<Option<(String, String)>> = Mutex::new(None);
@@ -1439,10 +1467,21 @@ static CALL_POST: Mutex<Option<(String, String)>> = Mutex::new(None);
 /// kept under its post from now on, and the channel's own entry is as it
 /// was before (TASK-0901).
 pub(crate) fn note_call_post(call: Option<(&str, &str)>) {
+    let changed = note_post(call);
+    if changed {
+        // (The views were published with the call's masking as it was: they
+        // go out again with what was kept under its post, not at the next
+        // roster update; Codex.)
+        ask_republish();
+    }
+}
+
+/// [`note_call_post`]'s work: true when the call's masking changed.
+fn note_post(call: Option<(&str, &str)>) -> bool {
     let now = call.map(|(t, p)| (t.to_ascii_lowercase(), p.to_string()));
     *CALL_POST.lock().unwrap_or_else(|e| e.into_inner()) = now.clone();
     let Some((thread, post)) = now.filter(|(_, p)| real_post(p)) else {
-        return;
+        return false;
     };
     let mut s = state();
     let ours = s.bare_before.as_ref().is_some_and(|(k, _)| *k == thread)
@@ -1450,17 +1489,17 @@ pub(crate) fn note_call_post(call: Option<(&str, &str)>) {
             m.active && m.thread.eq_ignore_ascii_case(&thread) && !real_post(&m.post)
         });
     if !ours {
-        return;
+        return false;
     }
     let Some((key, before)) = s.bare_before.take() else {
-        return;
+        return false;
     };
     match before {
         Some(b) => s.kept.insert(key, b),
         None => s.kept.remove(&key),
     };
     let Some(mut call) = s.call.clone() else {
-        return;
+        return false;
     };
     call.post = post;
     // What was kept under the post already (this meeting's pre-join, an
@@ -1478,14 +1517,17 @@ pub(crate) fn note_call_post(call: Option<(&str, &str)>) {
     if tightens(Some(&call), &merged) {
         TIGHTENED.store(true, std::sync::atomic::Ordering::SeqCst);
     }
+    // (The post alone changes no view: what was kept under it may.)
+    let changed = merged != call;
     s.call = Some(merged.clone());
     s.kept.insert(post_key, merged.clone());
     s.bound(&merged.thread);
     if !s.owner.is_empty()
         && let Some(path) = kept_path()
     {
-        save_kept(&path, &s.owner, &s.kept);
+        save_kept_later(path, s.owner.clone(), s.kept.clone());
     }
+    changed
 }
 
 /// The post of the call shown in chat `thread`, when the call slot named
@@ -1583,6 +1625,57 @@ fn save_kept(path: &std::path::Path, owner: &str, kept: &HashMap<String, Mask>) 
     {
         tracing::warn!("couldn't keep the meetings' name masking: {e}");
     }
+}
+
+/// One owner's kept masks for the file at a path, to be written.
+type KeptWrite = (std::path::PathBuf, String, HashMap<String, Mask>);
+
+/// [`save_kept`], off every lock (TASK-0901): the write is synced, too
+/// slow for the call slot, where a call's post becomes known. One thread
+/// writes them in the order they were asked for; of several waiting for
+/// the same file and owner only the last is written. (No thread: written
+/// here.)
+fn save_kept_later(path: std::path::PathBuf, owner: String, kept: HashMap<String, Mask>) {
+    static WRITER: std::sync::OnceLock<Option<std::sync::mpsc::Sender<KeptWrite>>> =
+        std::sync::OnceLock::new();
+    let writer = WRITER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<KeptWrite>();
+        std::thread::Builder::new()
+            .name("meeting-masks".into())
+            .spawn(move || {
+                while let Ok(first) = rx.recv() {
+                    for (path, owner, kept) in
+                        latest_writes(std::iter::once(first).chain(rx.try_iter()))
+                    {
+                        save_kept(&path, &owner, &kept);
+                    }
+                }
+            })
+            .ok()
+            .map(|_| tx)
+    });
+    let job = (path, owner, kept);
+    let job = match writer {
+        Some(tx) => match tx.send(job) {
+            Ok(()) => return,
+            Err(std::sync::mpsc::SendError(job)) => job,
+        },
+        None => job,
+    };
+    save_kept(&job.0, &job.1, &job.2);
+}
+
+/// Of the `writes` asked for, in order, the last one for each file and
+/// owner, in the order they were first asked for.
+fn latest_writes(writes: impl Iterator<Item = KeptWrite>) -> Vec<KeptWrite> {
+    let mut latest: Vec<KeptWrite> = Vec::new();
+    for w in writes {
+        match latest.iter_mut().find(|l| l.0 == w.0 && l.1 == w.1) {
+            Some(l) => *l = w,
+            None => latest.push(w),
+        }
+    }
+    latest
 }
 
 fn state() -> std::sync::MutexGuard<'static, State> {
@@ -2187,7 +2280,7 @@ pub(crate) fn set(mut mask: Mask) -> bool {
         if !s.owner.is_empty()
             && let Some(path) = kept_path()
         {
-            save_kept(&path, &s.owner, &s.kept);
+            save_kept_later(path, s.owner.clone(), s.kept.clone());
         }
     }
     s.call = Some(mask);
@@ -2231,7 +2324,7 @@ pub(crate) fn keep_prejoin(mask: Mask) -> bool {
     if !s.owner.is_empty()
         && let Some(path) = kept_path()
     {
-        save_kept(&path, &s.owner, &s.kept);
+        save_kept_later(path, s.owner.clone(), s.kept.clone());
     }
     true
 }
@@ -2257,7 +2350,7 @@ pub(crate) fn unkeep(thread: &str, post: Option<&str>) -> bool {
     if !s.owner.is_empty()
         && let Some(path) = kept_path()
     {
-        save_kept(&path, &s.owner, &s.kept);
+        save_kept_later(path, s.owner.clone(), s.kept.clone());
     }
     true
 }
