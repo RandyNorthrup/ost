@@ -3,10 +3,11 @@ id: TASK-1070
 title: >-
   Share this file sends to every chat, channel and person picked, not only the
   first chat
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx'
 created_date: '2026-12-24T06:21:00Z'
-updated_date: '2026-12-24T21:23:00Z'
+updated_date: '2026-12-25T19:45:00Z'
 labels:
   - files
   - sharing
@@ -23,9 +24,9 @@ Found in the send-path audit (2026-12-24, at 14861816f). The Share dialog's pick
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [x] #1 Every picked chat, channel and person gets the file's message, each in its own conversation (people alone together as Teams does it), or the dialog refuses the mix before anything goes, with a word
+- [ ] #1 Every picked chat, channel and person gets the file's message, each in its own conversation (people alone together as Teams does it), or the dialog refuses the mix before anything goes, with a word
 - [x] #2 When some targets fail, the person is told which ones did not get it; none is sent twice on a retry
-- [x] #3 Tests: two chats; a chat and a person; a channel and a chat (each red without the fix); a failed share stays open and is sent once on Share again
+- [ ] #3 Tests: two chats; a chat and a person; a channel and a chat (each red without the fix); a failed share stays open and is sent once on Share again
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -45,4 +46,8 @@ Confirmed in the code (coordinator, 2026-12-24); not yet reproduced live.
 
 - AC #2 ticked (coordinator, 2026-12-24): a share now has exactly one destination, so "some targets fail" can't happen any more. A failed share keeps the dialog open with its error, and Share again sends once (tst_share_file_dialog.qml).
 - AC #3: text changed by the coordinator (2026-12-24), then ticked. The old "each red without the fix" can't hold for the failing-target case, which was right before the fix. Now: the three mixes, each red without the fix, plus a failed share staying open and sent once on Share again. Status stays To Do until the 0.6.5 merge-back is on main, as the notes say; then Done.
+
+Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): Evidence check: the commit the notes name, e3e135a10, isn't on main; main has e61f90391 (also v0.6.5/v0.6.6). The unit test is backend_files_logic.rs tests::a_chat_is_shared_to_by_itself (not 'share_targets_refused'). Open questions for #1: the dialog prevents a mix by not offering a chat (canPick/single, tested by tst_share_file_dialog test_a_chat_is_offered_only_while_nothing_is_picked and test_nothing_more_once_a_chat_is_picked) but says no word; the backend's 'A chat or channel can only be shared to by itself' is asserted by no test. #3's 'two chats' has no test of its own (a second chat is never offered). Not set Done: the coordinator decides on 'with a word'. Also open: the sh070 run's OneDrive files not yet proven deleted (tidy0845).
+
+coordinator, 2026-12-25: AC #1 and #3 unticked. A silent block is no word, and 'two chats' has no test. Still to do: check whether the sh070 files are gone from OneDrive. Own Test account only, read first, and delete only files the run itself made.
 <!-- SECTION:NOTES:END -->
