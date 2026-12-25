@@ -26,6 +26,7 @@
 "%1 minutes before"		MeetingForm.qml:1003	
 "%1 months"		ManageTeam.qml:157	
 "%1 replied: %2 %3"		DetailsPane.qml:434	
+"%1 sent you an update"		activity.rs:1319	
 "%1 stars"		AppDetailsDialog.qml:105	
 "%1 tab"		ClipEffectPanels.qml:322 ClipEffectPanels.qml:449	
 "%1 was downloaded."		FileActions.qml:288	

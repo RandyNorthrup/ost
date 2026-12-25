@@ -1258,6 +1258,16 @@ fn item_of(m: &serde_json::Value, me: Option<&str>) -> Option<ActivityItem> {
             fill(&tr_id("Voicemail from %1", "activity:k8rphovyq"), &[&who]),
             String::new(),
         ),
+        // A meeting you weren't in, its organizer asking you to join
+        // (Teams' missed-meeting nudge): the meeting's name is the place.
+        ("call", "missedMeetingNudge") => (
+            "call",
+            fill(
+                &tr_id("%1 asked you to join a meeting", "activity:k90mmdqye"),
+                &[&who],
+            ),
+            topic.clone(),
+        ),
         // An urgent message (Teams' priority processor, UrgentTitle).
         ("priority", _) => (
             "priority",
@@ -1299,12 +1309,15 @@ fn item_of(m: &serde_json::Value, me: Option<&str>) -> Option<ActivityItem> {
             // (Teams drops a type it has no processor for, but which
             // types it has one for depends on its service's settings: its
             // enabledGenericActivities adds any. So OST keeps the item, in
-            // plain words, and notes the type once.)
+            // plain words, and notes the type once.) Teams has no words for
+            // such a type, so these are OST's own: the person and the
+            // chat, never the type's internal name; Teams' date markup is
+            // the last thing taken out.
             note_unworded_type(&kind_raw, &sub);
             (
                 k,
-                format!("{who}: {}", if sub.is_empty() { k } else { sub.as_str() }),
-                String::new(),
+                without_date_markup(&fill(&crate::i18n::tr("%1 sent you an update"), &[&who])),
+                without_date_markup(&in_where(&thread_type, &topic)),
             )
         }
     };
@@ -1721,6 +1734,27 @@ pub fn toast_badge(item: &ActivityItem) -> &'static str {
 }
 
 /// "In chat with you" for chats, the channel or team name otherwise.
+/// `text` without Teams' date markup (`<DateTimeRange>…</DateTimeRange>`,
+/// `<DateRange>`, `<DateTime>`, `<Date>`, each with what it holds): the
+/// last net for an item OST has no words for, whose text is shown as it
+/// comes. Any other `<…>` stays: a chat can be called "Plan <v2>".
+fn without_date_markup(text: &str) -> String {
+    let mut out = text.to_string();
+    for tag in ["DateTimeRange", "DateRange", "DateTime", "Date"] {
+        let (open, close) = (format!("<{tag}>"), format!("</{tag}>"));
+        while let Some(i) = out.find(&open) {
+            let Some(j) = out[i..].find(&close) else {
+                break;
+            };
+            out.replace_range(i..i + j + close.len(), "");
+        }
+    }
+    if out == text {
+        return out;
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 fn in_where(thread_type: &str, topic: &str) -> String {
     match thread_type {
         "chat" => crate::i18n::tr_id("In chat with you", "activity:k39mhg4c0"),
@@ -2213,6 +2247,67 @@ mod tests {
         // (No time, or one that won't parse: kept.)
         let (kept, _) = within_retention(vec![item(""), item("soon")], &cutoff);
         assert_eq!(kept.len(), 2);
+    }
+
+    /// TASK-1128: a missed-meeting nudge in Teams' words (activity
+    /// k90mmdqye), the meeting's name as its place; never its type name.
+    #[test]
+    fn a_missed_meeting_nudge_reads_as_teams() {
+        let feed = serde_json::json!({ "messages": [
+            msg("1", serde_json::json!({"activityType":"call","activitySubtype":"missedMeetingNudge",
+                "activityTimestamp":"2026-12-25T00:10:00Z","sourceUserId":"8:orgid:a",
+                "sourceUserImDisplayName":"Ann","sourceThreadType":"meeting",
+                "sourceThreadTopic":"Plan review"}), false),
+        ]});
+        let items = parse_feed(&feed.to_string());
+        assert_eq!(
+            (items[0].title.as_str(), items[0].context.as_str()),
+            ("Ann asked you to join a meeting", "Plan review")
+        );
+    }
+
+    /// TASK-1128: an activity type OST has no words for reads as a
+    /// neutral sentence with the person and the chat: never the type's
+    /// internal name, never Teams' date markup.
+    #[test]
+    fn an_unknown_type_reads_neutrally() {
+        let feed = serde_json::json!({ "messages": [
+            msg("1", serde_json::json!({"activityType":"someNewType","activitySubtype":"someNewSubtype",
+                "activityTimestamp":"2026-12-25T00:10:00Z","sourceUserId":"8:orgid:a",
+                "sourceUserImDisplayName":"Ann","sourceThreadType":"meeting",
+                "sourceThreadTopic":"Plan <DateTimeRange><StartDateTime>2026-12-25T03:12:52Z</StartDateTime><EndDateTime>2026-12-25T03:42:52Z</EndDateTime></DateTimeRange> review"}), false),
+        ]});
+        let items = parse_feed(&feed.to_string());
+        let it = &items[0];
+        assert_eq!(
+            (it.title.as_str(), it.context.as_str()),
+            ("Ann sent you an update", "Plan review")
+        );
+        for text in [&it.title, &it.context] {
+            assert!(!text.contains("someNew"), "{text}");
+            assert!(!text.contains('<'), "{text}");
+        }
+    }
+
+    /// TASK-1128: the last net takes out only Teams' date markup, with what
+    /// it holds; a name with other angle brackets stays as it is.
+    #[test]
+    fn only_teams_date_markup_is_taken_out() {
+        assert_eq!(without_date_markup("Plan <v2>"), "Plan <v2>");
+        assert_eq!(
+            without_date_markup("Plan <v2> <Date>2026-12-25</Date>"),
+            "Plan <v2>"
+        );
+        assert_eq!(
+            without_date_markup(
+                "<DateRange><StartDate>x</StartDate></DateRange>Week <DateTime>y</DateTime>off"
+            ),
+            "Week off"
+        );
+        // An open tag without its end stays (nothing to know where it ends).
+        assert_eq!(without_date_markup("a <Date> b"), "a <Date> b");
+        // Untouched text keeps its own spacing.
+        assert_eq!(without_date_markup("a  b"), "a  b");
     }
 
     #[test]
