@@ -2,12 +2,14 @@
 id: TASK-0282
 title: Arch AUR packages
 status: In Progress
-assignee: []
+assignee:
+  - '@ci-agent'
 created_date: '2026-11-25T01:16:00Z'
-updated_date: '2026-12-22T20:08:00Z'
+updated_date: '2026-12-25T20:03:00Z'
 labels:
   - packaging
 dependencies: []
+priority: low
 ---
 
 ## Description
@@ -41,4 +43,6 @@ Built so far: both PKGBUILDs build, install and start on Arch (AC #1, #3); publi
   - wiki Meeting-links: "AUR" in the package list; README line 54 and the wiki's Installation/FAQ notes say "not published" and need rewording;
   - the changelog's next entry: say ost-bin and ost are available.
   Removed in 0.6.3 by the PR for the AppImage's OpenSSL 3 change (#883) and the wiki commit e847b02.
+
+2026-12-25 (ci, whole-list check): In Progress is still true: #1 and #3 done, #2 waits on AUR registration (still closed). The PKGBUILDs on main follow the releases (pkgver 0.6.6 on main, 0.6.7 with the merge-back #996).
 <!-- SECTION:NOTES:END -->
