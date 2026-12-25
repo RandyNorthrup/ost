@@ -12118,7 +12118,7 @@ pub(crate) async fn take_transfer(
             // after, TASK-1131.)
             let muted = {
                 let slot = call_slot().lock().await;
-                let muted = slot.shown_mute();
+                let muted = transfer_mute(slot.shown_mute(), mute.load(Ordering::SeqCst));
                 call.set_muted(muted);
                 muted
             };
@@ -12130,7 +12130,7 @@ pub(crate) async fn take_transfer(
             // The hand-over: the mute (the old call's, which the window
             // controlled until now), the conversation told when muted; the
             // calls we leave end on their own, their events not ours.
-            let muted = slot.transfer_hand_over();
+            let muted = slot.transfer_hand_over(&mute);
             let tell = call.take_over_mute(muted);
             // Nothing of a share in it carries over to the new call.
             shared_call_gone(&qt);

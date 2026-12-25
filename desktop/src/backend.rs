@@ -1999,9 +1999,10 @@ impl CallSlot {
     /// The call a transfer to us placed takes over (`take_transfer`): the
     /// answered call we leave is superseded (it ends on its own, and its
     /// late events aren't the new call's), the placed one's events are left
-    /// behind; the mute to carry over, as the window showed it.
-    fn transfer_hand_over(&mut self) -> bool {
-        let muted = self.shown_mute();
+    /// behind; the mute to carry over, as the window showed it, or the new
+    /// call's own (`starting`) when that is muted ([`transfer_mute`]).
+    fn transfer_hand_over(&mut self, starting: &AtomicBool) -> bool {
+        let muted = transfer_mute(self.shown_mute(), starting.load(Ordering::SeqCst));
         if let Some(c) = self.active.take() {
             self.supersede_answered(c.call_tag());
         }
@@ -5585,6 +5586,16 @@ async fn room_call_title(
     (call_title(&conv), meeting)
 }
 
+/// The mute a transfer's new call takes (TASK-1131): the call we're
+/// transferred from's (`old`, unmuted when it's gone), or the new call's
+/// own (`new`) when that is muted. A click while the new call is placed
+/// reaches both; if the old call has ended meanwhile, only the new one's
+/// flag has it, and an old call that was unmuted never unmutes a mute the
+/// new call has.
+fn transfer_mute(old: bool, new: bool) -> bool {
+    old || new
+}
+
 /// Whether the call that takes over (a transfer's new call, a
 /// replacement) starts muted: as the call it takes over from was, the
 /// answered one or else the placed one; unmuted when there was none.
@@ -5876,13 +5887,36 @@ mod superseded_call_tests {
     }
 
     /// A transfer's hand-over with nothing shown (the call we were in ended
-    /// meanwhile): unmuted, nothing superseded or left behind.
+    /// meanwhile): the new call's own mute (unmuted unless it is muted),
+    /// nothing superseded or left behind.
     #[test]
     fn a_transfer_with_no_call_left_hands_over_nothing() {
         let mut slot = CallSlot::default();
-        assert!(!slot.transfer_hand_over());
+        assert!(!slot.transfer_hand_over(&AtomicBool::new(false)));
         assert!(!slot.superseded_untagged && slot.left_tags.is_empty());
         assert!(slot.active.is_none() && slot.outgoing.is_none());
+    }
+
+    /// TASK-1131: muted by a click while a transfer's new call was placed,
+    /// the call we were transferred from gone from the slot meanwhile:
+    /// the new call stays muted. An old call that was unmuted never
+    /// unmutes a mute the new call has; a muted one carries its mute.
+    #[test]
+    fn a_transfer_muted_on_the_way_stays_muted_when_the_old_call_is_gone() {
+        let mut slot = CallSlot::default();
+        assert!(
+            slot.transfer_hand_over(&AtomicBool::new(true)),
+            "the click while the new call was placed was undone"
+        );
+    }
+
+    /// The hand-over's rule on its own: either call's mute is kept.
+    #[test]
+    fn a_transfer_keeps_either_calls_mute() {
+        assert!(transfer_mute(false, true), "an unmuted old call unmuted it");
+        assert!(transfer_mute(true, false), "the old call's mute was lost");
+        assert!(transfer_mute(true, true));
+        assert!(!transfer_mute(false, false));
     }
 
     /// A park or transfer that took the call shown hands it back to be
