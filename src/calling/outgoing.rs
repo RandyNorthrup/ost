@@ -5477,6 +5477,30 @@ pub async fn place_call(
     start(thread_id, Target::Person(callee_mri, video), cancel).await
 }
 
+/// The person a 1:1 chat's own id names as its other member
+/// ([`callee_mri_for_chat`]), unless what we already hold says it isn't a
+/// person: a chat the chat list knows as a bot's (the same id shape, the
+/// other end a `28:` app), or members as last read whose other one isn't
+/// that person. No read: None leaves it to the chat's members.
+pub fn person_callee_for_chat(chat_id: &str, my_oid: &str) -> Option<String> {
+    if crate::api::known_bot_chat(chat_id) {
+        return None;
+    }
+    let callee = callee_mri_for_chat(chat_id, my_oid)?;
+    let me = crate::identity::user_mri(my_oid);
+    match crate::api::known_member_ids(chat_id) {
+        Some(members) => {
+            let others: Vec<&String> = members
+                .iter()
+                .filter(|m| !m.eq_ignore_ascii_case(&me))
+                .collect();
+            matches!(others.as_slice(), [one] if one.eq_ignore_ascii_case(&callee))
+                .then_some(callee)
+        }
+        None => Some(callee),
+    }
+}
+
 /// The other person in a one-on-one chat whose id is a thread's. A 1:1
 /// chat's own id (`19:<oid>_<oid>@unq.gbl.spaces`) names them, so it's
 /// read from there and the chat service isn't asked: a throttled member
@@ -5487,7 +5511,7 @@ pub async fn thread_callee(thread_id: &str) -> Result<String> {
         .self_mri()
         .and_then(|m| crate::identity::work_object_id(&m).map(str::to_string))
         .unwrap_or_default();
-    if let Some(callee) = callee_mri_for_chat(thread_id, &my_oid) {
+    if let Some(callee) = person_callee_for_chat(thread_id, &my_oid) {
         return Ok(callee);
     }
     let others = crate::api::files::call_member_mris(&client, thread_id).await?;
@@ -7988,6 +8012,36 @@ mod tests {
         );
         assert!(callee_mri_for_chat(chat, "cccc").is_none());
         assert!(callee_mri_for_chat("19:x@thread.v2", "aaaa-1").is_none());
+    }
+
+    #[test]
+    fn a_bots_chat_or_other_known_members_give_no_callee_from_the_id() {
+        let me = "aaaa0000-0000-4000-8000-000000000001";
+        let other = "bbbb0000-0000-4000-8000-000000000002";
+        let chat = |n: u8| format!("19:{me}_{other}{n}@unq.gbl.spaces");
+        // Nothing held about the chat: the id's person.
+        assert_eq!(
+            person_callee_for_chat(&chat(1), me).as_deref(),
+            Some(format!("8:orgid:{other}1").as_str())
+        );
+        // The chat list knows it as a bot's: none (the members decide).
+        crate::api::note_bot_chat(&chat(2));
+        assert!(person_callee_for_chat(&chat(2), me).is_none());
+        // Members as last read: the bot (28:) is the other one; or that
+        // person is: taken.
+        crate::api::remember_members(
+            &chat(3),
+            vec![format!("8:orgid:{me}"), format!("28:{other}3")],
+        );
+        assert!(person_callee_for_chat(&chat(3), me).is_none());
+        crate::api::remember_members(
+            &chat(4),
+            vec![format!("8:orgid:{me}"), format!("8:orgid:{other}4")],
+        );
+        assert_eq!(
+            person_callee_for_chat(&chat(4), me).as_deref(),
+            Some(format!("8:orgid:{other}4").as_str())
+        );
     }
 
     #[test]
