@@ -1381,8 +1381,8 @@ pub mod qobject {
         #[qsignal]
         fn meeting_action_failed(self: Pin<&mut CallBackend>, action: QString);
         /// A Meeting options Apply failed after the call had moved on to
-        /// another meeting (TASK-1134): `title` is the meeting it was for
-        /// ("" when not known).
+        /// another meeting or ended (TASK-1134): `title` is the meeting it was
+        /// for ("" when not known).
         #[qsignal]
         fn meeting_options_not_saved(self: Pin<&mut CallBackend>, title: QString);
         /// A breakout rooms action finished: `error` is empty when it

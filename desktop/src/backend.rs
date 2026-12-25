@@ -14619,13 +14619,15 @@ async fn load_controls(
     };
     // Shown only while the call is still in the meeting it was asked for
     // (TASK-1134): a late answer of a meeting left doesn't fill the next one's,
-    // and a save that failed there is told where the organizer is now.
+    // and a save that failed there (or after the call ended) is told where
+    // the organizer is now.
     let asked = calling_logic::options_meeting(&link);
     let _ = qt.queue(move |this| {
         let now = this
             .call_meeting_link()
             .map(|l| calling_logic::options_meeting(&l));
-        let still = calling_logic::still_that_meeting(&asked, now.as_deref());
+        let in_call = calling_logic::in_call(&calling::call_state().to_string());
+        let still = calling_logic::still_that_meeting(&asked, now.as_deref(), in_call);
         match calling_logic::options_answer(still, apply, failed) {
             calling_logic::OptionsAnswer::Show => {
                 calling::set_call_controls_json(QString::from(json.as_str()))
