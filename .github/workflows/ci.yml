@@ -386,6 +386,9 @@ jobs:
       - name: The fuzz runner leaves out video-only targets without video (fuzz/run.sh)
         if: ${{ !cancelled() }}
         run: sh tools/ci/test_fuzz_run.sh
+      - name: Agent builds' test count names a test binary that never ran (tools/ci/test-binaries.sh)
+        if: ${{ !cancelled() }}
+        run: sh tools/ci/test_test_binaries.sh
       - name: The release check finds processes left after the Flatpak's quit (tools/ci/flatpak-quit-check.sh)
         run: sh tools/ci/test_flatpak_quit_check.sh
       - name: The no-account harness modes' runner fails on load errors, a missing pass line, a crash or a hang (tools/ci/no-account-modes.sh)
@@ -619,8 +622,12 @@ jobs:
           v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           out=$(target/debug/teams-cli --version)
           [ "$out" = "teams-cli $v" ] || { echo "::error::teams-cli --version printed '$out', expected 'teams-cli $v'"; exit 1; }
+      # --no-fail-fast: every test binary runs and every failure is listed,
+      # also after a binary with a failed test (without it cargo stopped
+      # there, and a later binary's tests never ran). A red run takes at
+      # most the other binaries' time longer, about 3 minutes.
       - name: Engine, desktop and video effects tests
-        run: cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins
+        run: cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins --no-fail-fast
       # The harness flows (tools/coverage/flows; docs/testing/coverage.md,
       # "Integration coverage") on this build, before a change merges: the
       # app offscreen against ost-mock-services only (the flows' fake
