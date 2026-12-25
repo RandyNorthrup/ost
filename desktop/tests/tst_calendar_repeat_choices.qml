@@ -318,6 +318,91 @@ Item {
             compare(save(custom).recurrenceChanged, false, "Set recurrence saved: no new rule")
         }
 
+        // Every unit and day choice on the fourth-Thursday series of Dec 24
+        // (and "last", which moves it to Dec 31): the words shown (the
+        // summary, the picked radio, Outlook's time line in the words tl1
+        // read for Teams' form, TASK-1159), the key, the rule
+        // saved and the suggestions' pattern all name the same day, as all
+        // read the one rule (RepeatChoices.rule).
+        function test_the_words_key_save_and_suggestions_name_one_rule_data() {
+            return [
+                { tag: "daily", unit: "day", saved: { patternType: 1, daily: { interval: 1 } },
+                  asked: { type: "daily", interval: 1, firstDayofWeek: "Sunday" }, said: "", line: "Occurs every day" },
+                { tag: "weekly", unit: "week", saved: { patternType: 2, weekly: { interval: 1, daysOfTheWeek: [4] } },
+                  asked: { type: "weekly", interval: 1, firstDayofWeek: "Sunday", daysOfWeek: [4] }, said: "", line: "Occurs every Thursday" },
+                { tag: "monthly by date", unit: "month", choice: { by: "date" }, radio: "On day 24",
+                  saved: { patternType: 3, monthly: { interval: 1, dayOfMonth: 24 } },
+                  asked: { type: "absoluteMonthly", interval: 1, firstDayofWeek: "Sunday", dayOfMonth: 24 }, said: "on day 24", line: "Occurs on day 24 of every month" },
+                { tag: "the fourth Thursday", unit: "month", choice: { by: "relative", place: 3 }, radio: "On the fourth Thursday", same: true,
+                  saved: { patternType: 4, relativeMonthly: { interval: 1, dayOfTheWeek: 4, dayOfTheWeekIndex: 3 } },
+                  asked: { type: "relativeMonthly", interval: 1, firstDayofWeek: "Sunday", daysOfWeek: [4], index: 3 }, said: "fourth Thursday", line: "Occurs every fourth Thursday" },
+                { tag: "the last Thursday", unit: "month", choice: { by: "relative", place: 4 }, radio: "On the last Thursday", day: 31,
+                  saved: { patternType: 4, relativeMonthly: { interval: 1, dayOfTheWeek: 4, dayOfTheWeekIndex: 4 } },
+                  asked: { type: "relativeMonthly", interval: 1, firstDayofWeek: "Sunday", daysOfWeek: [4], index: 4 }, said: "last Thursday", line: "Occurs every last Thursday" },
+                { tag: "yearly by date", unit: "year", choice: { by: "date" }, radio: "On December 24",
+                  saved: { patternType: 5, yearly: { interval: 1, month: 12, dayOfMonth: 24 } },
+                  asked: { type: "absoluteYearly", interval: 1, firstDayofWeek: "Sunday", dayOfMonth: 24, month: 12 }, said: "on day 24 of December", line: "Occurs every December 24" },
+                { tag: "yearly on the fourth Thursday", unit: "year", choice: { by: "relative", place: 3 }, radio: "On the fourth Thursday of December",
+                  saved: { patternType: 6, relativeYearly: { month: 12, dayOfTheWeek: 4, dayOfTheWeekIndex: 3 } },
+                  asked: { type: "relativeYearly", interval: 1, firstDayofWeek: "Sunday", daysOfWeek: [4], index: 3, month: 12 }, said: "fourth Thursday of December", line: "Occurs every year on the fourth Thursday of December" },
+            ]
+        }
+        function test_the_words_key_save_and_suggestions_name_one_rule(data) {
+            const form = open(fourthThursday, "2026-12-24T18:00:00Z")
+            const atLoad = form.recurrenceAtLoad
+            const r = form.recurrence
+            if (data.unit !== r.unit)
+                form.recurrence = form.repeatTo(data.unit, 1, [4], r.start, r.end)
+            if (data.choice)
+                form.pickChoice(data.choice)
+            const now = form.recurrence
+            compare(now.day.getDate(), data.day || 24, "the series' day")
+            // Shown.
+            if (data.said)
+                verify(form.summary(now).indexOf(data.said) >= 0, form.summary(now))
+            if (data.radio)
+                verify(radio(form, data.radio) && radio(form, data.radio).on, "picked: " + data.radio)
+            verify(form.outlookEdit, "Outlook's page")
+            verify(form.timeLine().indexOf(data.line) === 0, form.timeLine())
+            // The key: unchanged only for the rule as read.
+            compare(form.recurrenceKey(now) === atLoad, !!data.same, "the key")
+            // Asked and saved.
+            compare(json(form.suggestionRecurrence(now).pattern), json(data.asked), "the suggestions' pattern")
+            const f = save(form)
+            compare(f.recurrenceChanged, !data.same)
+            if (!data.same) {
+                const p = f.recurrence.pattern
+                const got = { patternType: p.patternType }
+                for (const k of ["daily", "weekly", "monthly", "yearly", "relativeMonthly", "relativeYearly"]) if (p[k]) got[k] = p[k]
+                compare(json(got), json(data.saved), "the rule saved")
+            }
+        }
+
+        // Set recurrence, Month, then Week, then Month again: the radios show
+        // "On day 24" (a new unit starts by date), and Save saves that, not
+        // the series' old fourth Thursday.
+        function test_set_recurrence_saves_the_choice_its_radios_show() {
+            const form = open(fourthThursday, "2026-12-24T18:00:00Z")
+            form.pickRepeat(6)
+            const dialog = popup(form, it => it.openWith !== undefined && it.draft !== undefined)
+            compare(dialog.unit, "month")
+            const units = popup(dialog.contentItem, it => it.items !== undefined && it.items.length === 4 && it.items[0].label === "Day" && it.picked !== undefined)
+            verify(units, "the unit list")
+            units.picked(1)
+            compare(dialog.unit, "week")
+            units.picked(2)
+            compare(dialog.unit, "month")
+            const rows = form.choiceRows(dialog.draft, "dialog")
+            verify(rows.some(row => row.text === "On day 24" && row.on), "the dialog shows day 24")
+            form.saveDialogRepeat()
+            compare(json(form.recurrence.choice), json({ by: "date" }), "saved by date")
+            compare(json(form.recurrence.monthly), json({ interval: 1, dayOfMonth: 24 }))
+            verify(radio(form, "On day 24") && radio(form, "On day 24").on, "the panel shows it")
+            const f = save(form)
+            compare(f.recurrenceChanged, true)
+            compare(json(f.recurrence.pattern.monthly), json({ interval: 1, dayOfMonth: 24 }), "day 24 sent")
+        }
+
         function test_a_yearly_series_has_no_count_and_stays_untouched() {
             const form = open(fourthThursdayOfDecember, "2026-12-24T18:00:00Z")
             compare(json(form.recurrence.choice), json({ by: "relative", place: 3 }))

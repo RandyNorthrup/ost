@@ -93,3 +93,31 @@ test("the pattern a relative choice sends, as Teams' middle tier names it", () =
     assert.deepEqual(C.relativePattern("month", 2, 3, d), { patternType: 4, relativeMonthly: { interval: 2, dayOfTheWeek: 4, dayOfTheWeekIndex: 3 } });
     assert.deepEqual(C.relativePattern("year", 1, 4, d), { patternType: 6, relativeYearly: { month: 12, dayOfTheWeek: 4, dayOfTheWeekIndex: 4 } });
 });
+
+test("one rule: the saved pattern, its day and the suggestions' pattern name the same day", () => {
+    const thu24 = at(2026, 12, 24), thu31 = at(2026, 12, 31);
+    const table = [
+        // unit, day, choice, saved pattern, its day, the suggestions' pattern
+        ["day", thu24, undefined, { patternType: 1, daily: { interval: 1 } }, null, { type: "daily" }],
+        ["week", thu24, undefined, { patternType: 2, weekly: { interval: 1, daysOfTheWeek: [4] } }, null, { type: "weekly", daysOfWeek: [4] }],
+        ["month", thu24, undefined, { patternType: 3, monthly: { interval: 1, dayOfMonth: 24 } }, { date: 24 }, { type: "absoluteMonthly", dayOfMonth: 24 }],
+        ["month", thu24, { by: "relative", place: 3 }, { patternType: 4, relativeMonthly: { interval: 1, dayOfTheWeek: 4, dayOfTheWeekIndex: 3 } },
+            { weekday: 4, place: 3 }, { type: "relativeMonthly", daysOfWeek: [4], index: 3 }],
+        ["month", thu31, { by: "relative", place: 4 }, { patternType: 4, relativeMonthly: { interval: 1, dayOfTheWeek: 4, dayOfTheWeekIndex: 4 } },
+            { weekday: 4, place: 4 }, { type: "relativeMonthly", daysOfWeek: [4], index: 4 }],
+        ["year", thu24, { by: "date" }, { patternType: 5, yearly: { interval: 1, month: 12, dayOfMonth: 24 } }, { date: 24, month: 12 },
+            { type: "absoluteYearly", dayOfMonth: 24, month: 12 }],
+        ["year", thu24, { by: "relative", place: 3 }, { patternType: 6, relativeYearly: { month: 12, dayOfTheWeek: 4, dayOfTheWeekIndex: 3 } },
+            { weekday: 4, place: 3, month: 12 }, { type: "relativeYearly", daysOfWeek: [4], index: 3, month: 12 }],
+        // A rule the form can't show: its own day by date stands in.
+        ["month", thu24, null, { patternType: 3, monthly: { interval: 1, dayOfMonth: 24 } }, { date: 24 }, { type: "absoluteMonthly", dayOfMonth: 24 }],
+    ];
+    for (const [unit, d, choice, saved, day, asked] of table) {
+        const r = C.rule(unit, 1, [d.getDay()], d, choice), what = `${unit} ${JSON.stringify(choice)}`;
+        const got = { patternType: r.patternType };
+        for (const k of ["daily", "weekly", "monthly", "yearly", "relativeMonthly", "relativeYearly"]) if (r[k]) got[k] = r[k];
+        assert.deepEqual(got, saved, what);
+        assert.deepEqual(C.ruleDay(r), day, what);
+        assert.deepEqual(C.suggestionPattern(r), Object.assign({ type: asked.type, interval: 1, firstDayofWeek: "Sunday" }, asked), what);
+    }
+});

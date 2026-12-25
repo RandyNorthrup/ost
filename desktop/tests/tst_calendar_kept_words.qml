@@ -29,9 +29,12 @@ Item {
         // (Rust's kept_series_rule: here the rule as read, with the `last`
         // a test gives it.)
         property string last: ""
+        // A new count (the first mark) is the form's, as Rust's kept_ews
+        // takes it.
         function keptSeriesRule(argsJson) {
             log.ruleArgs = argsJson
-            const rule = JSON.parse(argsJson).read
+            const a = JSON.parse(argsJson), rule = a.read
+            if (a.marks[0]) for (const k in a.recurrence.pattern) if (a.recurrence.pattern[k] && a.recurrence.pattern[k].interval) rule.pattern.interval = a.recurrence.pattern[k].interval
             if (last) rule.last = last
             return JSON.stringify(rule)
         }
@@ -214,6 +217,26 @@ Item {
             const a = JSON.parse(backend.log.ruleArgs)
             compare(a.read, rule, "asked with the rule as read")
             compare(a.recurrence, view.sentRecurrence(form.sentRecurrence(form.recurrence), form.startAt), "and the rule as a save sends it")
+        }
+
+        // The person's own change to a kept series by the week of the month
+        // (TASK-1098): another place is a new rule, the form's, still in
+        // tl1's words; a new count keeps the rule as read, every 2 months,
+        // whose words aren't measured: Teams' sentence, the repeat box's.
+        function test_a_kept_series_with_a_new_place_or_count() {
+            const fourth = { pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: ["thursday"], index: "fourth" },
+                             range: { type: "noEnd", startDate: "2027-01-28" } }
+            let form = timeLineOf(fourth)
+            form.pickChoice({ by: "relative", place: 4 })
+            verify(!form.recurrence.read, "another place is a new rule")
+            compare(form.timeLine(), "Occurs every last Thursday %1 effective Thu 1/28/2027".arg(when(form)))
+            form = timeLineOf(fourth)
+            const r = form.recurrence
+            form.recurrence = form.repeatTo(r.unit, 2, r.days, r.start, r.end)
+            verify(form.recurrence.read && form.recurrence.intervalSet, "a new count keeps the rule as read")
+            compare(form.timeLine(), form.summary(form.recurrence))
+            compare(form.timeLine(), "Occurs on the second Monday of every month")
+            compare(JSON.parse(backend.log.ruleArgs).marks, [true, false, false])
         }
 
         // A rule the form reads whole keeps the form's own words.

@@ -1002,10 +1002,10 @@ Item {
     /// moved start (TASK-1098); a new unit starts by date, and a new yearly
     /// repeat is every year (Teams' form has no number with year, TASK-1096).
     /// The series' day stays while its range's start does; a new start is
-    /// the new day.
-    function repeatTo(unit, interval, days, start, end, choice) {
+    /// the new day; `ownDay`, where given, is the day.
+    function repeatTo(unit, interval, days, start, end, choice, ownDay) {
         const was = recurrence, sameUnit = !!was && was.unit === unit
-        const day = was && +was.start === +start ? was.day || start : start
+        const day = ownDay || (was && +was.start === +start ? was.day || start : start)
         if (choice === undefined && sameUnit)
             choice = was.choice && +was.start !== +start ? Object.assign(RepeatChoices.follow(was.choice, day), { followed: true }) : was.choice
         if (unit === "year" && !sameUnit) interval = 1
@@ -1025,12 +1025,14 @@ Item {
     // Teams' words for the choices (its calendar strings).
     readonly property var placeLabels: [qsTr("first", "calendar:k6v5lz7kv"), qsTr("second", "calendar:k4g7eu30f"), qsTr("third", "calendar:k1e0xbtes"),
         qsTr("fourth", "calendar:kx96l58t"), qsTr("last", "calendar:k2kegx8zl")]
+    /// A choice's words, from the rule it makes on day `d`.
     function choiceLabel(c, unit, d) {
-        if (c.by === "date")
-            return unit === "year" ? qsTr("On %1 %2", "calendar:k3knob18o").arg(monthLabels[d.getMonth()]).arg(d.getDate())
-                                   : qsTr("On day %1", "calendar:k2n27m287").arg(d.getDate())
-        return unit === "year" ? qsTr("On the %1 %2 of %3", "calendar:k27t3dmmr").arg(placeLabels[c.place]).arg(dayLabels[d.getDay()]).arg(monthLabels[d.getMonth()])
-                               : qsTr("On the %1 %2", "calendar:k7a6wwiaw").arg(placeLabels[c.place]).arg(dayLabels[d.getDay()])
+        const k = RepeatChoices.ruleDay(RepeatChoices.rule(unit, 1, [d.getDay()], d, c))
+        if (k.place === undefined)
+            return unit === "year" ? qsTr("On %1 %2", "calendar:k3knob18o").arg(monthLabels[k.month - 1]).arg(k.date)
+                                   : qsTr("On day %1", "calendar:k2n27m287").arg(k.date)
+        return unit === "year" ? qsTr("On the %1 %2 of %3", "calendar:k27t3dmmr").arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(monthLabels[k.month - 1])
+                               : qsTr("On the %1 %2", "calendar:k7a6wwiaw").arg(placeLabels[k.place]).arg(dayLabels[k.weekday])
     }
     /// The radios for a month's or year's day choices of `r` (TASK-1098), as
     /// Teams 26334's panel lists them under each other: their choice, words,
@@ -1106,19 +1108,10 @@ Item {
     /// Thu Dec 24 is "the fourth Thursday"); `start` stays the range's own.
     /// Without one, the range's start.
     function makeRecurrence(unit, interval, days, start, end, choice, day) {
+        // (The one rule: RepeatChoices.rule, which every reader takes.)
         const d = day || start
-        const r = { unit: unit, interval: Math.max(1, interval), days: days.slice().sort(), start: start, end: end, day: d }
-        if (unit === "day") { r.patternType = 1; r.daily = { interval: r.interval } }
-        else if (unit === "week") { r.patternType = 2; r.weekly = { interval: r.interval, daysOfTheWeek: r.days } }
-        else if (unit === "month") { r.patternType = 3; r.monthly = { interval: r.interval, dayOfMonth: d.getDate() } }
-        else { r.patternType = 5; r.yearly = { interval: r.interval, month: d.getMonth() + 1, dayOfMonth: d.getDate() } }
-        if (unit === "month" || unit === "year") {
-            r.choice = choice === undefined ? { by: "date" } : choice
-            if (r.choice && r.choice.by === "relative") {
-                delete r.monthly; delete r.yearly
-                Object.assign(r, RepeatChoices.relativePattern(unit, r.interval, r.choice.place, d))
-            }
-        }
+        const r = RepeatChoices.rule(unit, interval, days, d, choice)
+        r.start = start; r.end = end; r.day = d
         r.range = { startDate: start, endDate: end }
         return r
     }
@@ -1150,19 +1143,19 @@ Item {
         if (r.unit === "week")
             return e ? qsTr("Occurs every %n weeks on %1 starting %2 until %3", "calendar:k6ebbtba8_mf", n).arg(daysText(d)).arg(s).arg(e)
                      : qsTr("Occurs every %n weeks on %1 starting %2", "calendar:k5i6xu768_mf", n).arg(daysText(d)).arg(s)
-        // (The rule's day: the series' own, which its range can start before.)
-        const day = r.day || r.start, rel = r.choice && r.choice.by === "relative" ? r.choice : null
-        if (r.unit === "month" && rel)
-            return e ? qsTr("Occurs every %n months on the %1 %2 starting %3 until %4", "calendar:kfwe4jw_mf", n).arg(placeLabels[rel.place]).arg(dayLabels[day.getDay()]).arg(s).arg(e)
-                     : qsTr("Occurs every %n months on %1 %2 starting %3", "calendar:kf3xr5x8_mf", n).arg(placeLabels[rel.place]).arg(dayLabels[day.getDay()]).arg(s)
-        if (r.unit === "year" && rel)
-            return e ? qsTr("Occurs every year on the %1 %2 of %3 until %4", "calendar:k6kos6gqf").arg(placeLabels[rel.place]).arg(dayLabels[day.getDay()]).arg(monthLabels[day.getMonth()]).arg(e)
-                     : qsTr("Occurs every year on the %1 %2 of %3", "calendar:k6ev9xdo7").arg(placeLabels[rel.place]).arg(dayLabels[day.getDay()]).arg(monthLabels[day.getMonth()])
+        // (The day the rule names: RepeatChoices.ruleDay, as saved.)
+        const k = RepeatChoices.ruleDay(r)
+        if (r.unit === "month" && k.place !== undefined)
+            return e ? qsTr("Occurs every %n months on the %1 %2 starting %3 until %4", "calendar:kfwe4jw_mf", n).arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(s).arg(e)
+                     : qsTr("Occurs every %n months on %1 %2 starting %3", "calendar:kf3xr5x8_mf", n).arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(s)
+        if (r.unit === "year" && k.place !== undefined)
+            return e ? qsTr("Occurs every year on the %1 %2 of %3 until %4", "calendar:k6kos6gqf").arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(monthLabels[k.month - 1]).arg(e)
+                     : qsTr("Occurs every year on the %1 %2 of %3", "calendar:k6ev9xdo7").arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(monthLabels[k.month - 1])
         if (r.unit === "month")
-            return e ? qsTr("Occurs every %n months on day %1 starting %2 until %3", "calendar:kcfcx7stk_mf", n).arg(day.getDate()).arg(s).arg(e)
-                     : qsTr("Occurs every %n months on day %1 starting %2", "calendar:kdvq913fc_mf", n).arg(day.getDate()).arg(s)
-        return e ? qsTr("Occurs every year on day %1 of %2 until %3").arg(day.getDate()).arg(monthLabels[day.getMonth()]).arg(e)
-                 : qsTr("Occurs every year on day %1 of %2").arg(day.getDate()).arg(monthLabels[day.getMonth()])
+            return e ? qsTr("Occurs every %n months on day %1 starting %2 until %3", "calendar:kcfcx7stk_mf", n).arg(k.date).arg(s).arg(e)
+                     : qsTr("Occurs every %n months on day %1 starting %2", "calendar:kdvq913fc_mf", n).arg(k.date).arg(s)
+        return e ? qsTr("Occurs every year on day %1 of %2 until %3").arg(k.date).arg(monthLabels[k.month - 1]).arg(e)
+                 : qsTr("Occurs every year on day %1 of %2").arg(k.date).arg(monthLabels[k.month - 1])
     }
 
     // ── the form, as submit() sends it ──────────────────────────────
@@ -4613,8 +4606,10 @@ Item {
         property var choice: undefined
         function openWith(u, n, d, s, e, c, sd) { unit = u; interval = n; days = d.slice(); start = s; day = sd || s; dayMoved = false; end = e; choice = c; open() }
         readonly property var draft: root.makeRecurrence(unit, interval, days.length ? days : [day.getDay()], start, end, choice, day)
-        /// The draft as saved: a series' rule as read stays (TASK-1065).
-        function kept() { return root.repeatTo(unit, interval, days.length ? days : [day.getDay()], start, end, choice) }
+        /// The draft as saved, its choice and day as its radios show them (a
+        /// unit changed and back is by date, not the series' old choice): a
+        /// series' rule as read stays (TASK-1065).
+        function kept() { return root.repeatTo(unit, interval, days.length ? days : [day.getDay()], start, end, draft.choice, day) }
         contentItem: Column {
             spacing: 18
             Text { text: qsTr("Set recurrence"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; color: theme.text }
@@ -5712,6 +5707,15 @@ Item {
         const series = !!recurrence && !(isSeries && scope === "occurrence")
         return JSON.stringify([allMails(), startAt.getTime(), endAt.getTime(), series ? recurrenceKey(recurrence) : ""])
     }
+    /// A series as the suggestions ask for it: its rule as saved
+    /// (RepeatChoices.suggestionPattern) and its range, local midnights.
+    function suggestionRecurrence(r) {
+        const p = n => (n < 10 ? "0" : "") + n
+        const off = -r.start.getTimezoneOffset(), sign = off >= 0 ? "+" : "-", ao = Math.abs(off)
+        const zone = sign + p(Math.floor(ao / 60)) + ":" + p(ao % 60)
+        return { pattern: RepeatChoices.suggestionPattern(r), range: r.end ? { type: "endDate", startDate: isoDay(r.start) + "T00:00:00" + zone, endDate: isoDay(r.end) + "T00:00:00" + zone }
+                                                                           : { type: "noEnd", startDate: isoDay(r.start) + "T00:00:00" + zone } }
+    }
     function askSuggestions() {
         if (!outlookEdit || !timeOpen || allDay || required.length + optional.length === 0) { if (required.length + optional.length === 0) timeSuggestions = []; return }
         const key = suggestionsWant()
@@ -5723,14 +5727,7 @@ Item {
                        attendees: required.map(a => ({ address: a.address })).concat(optional.map(a => ({ address: a.address, optional: true }))) }
         const r = recurrence
         if (r && !(isSeries && scope === "occurrence")) {
-            const off = -r.start.getTimezoneOffset(), sign = off >= 0 ? "+" : "-", ao = Math.abs(off)
-            const zone = sign + p(Math.floor(ao / 60)) + ":" + p(ao % 60)
-            const pattern = { type: ({ day: "daily", week: "weekly", month: "absoluteMonthly", year: "absoluteYearly" })[r.unit], interval: r.interval, firstDayofWeek: "Sunday" }
-            if (r.unit === "week") pattern.daysOfWeek = r.days.slice()
-            if (r.unit === "month" || r.unit === "year") pattern.dayOfMonth = (r.day || r.start).getDate()
-            if (r.unit === "year") pattern.month = (r.day || r.start).getMonth() + 1
-            args.recurrence = { pattern: pattern, range: r.end ? { type: "endDate", startDate: isoDay(r.start) + "T00:00:00" + zone, endDate: isoDay(r.end) + "T00:00:00" + zone }
-                                                         : { type: "noEnd", startDate: isoDay(r.start) + "T00:00:00" + zone } }
+            args.recurrence = suggestionRecurrence(r)
         } else {
             // From the event's start: 9 days to look in, the best of 5.
             const to = new Date(startAt); to.setDate(to.getDate() + 9)
@@ -5958,11 +5955,16 @@ Item {
         // (Every 2 or more months or years: Outlook's words aren't measured,
         // so Teams' sentence, the repeat box's; "every month" would be false.)
         if (!keptHead && (r.unit === "month" || r.unit === "year") && r.interval !== 1) return summary(r)
+        // (The day the rule names, as saved; a relative one by the week of
+        // the month in the words tl1 read for Teams' form, as a kept one.)
+        const k = RepeatChoices.ruleDay(r)
         const head = keptHead ? keptHead
             : r.unit === "day" ? (r.interval === 1 ? qsTr("Occurs every day") : qsTr("Occurs every %1 days").arg(r.interval))
             : r.unit === "week" ? (r.interval === 1 ? qsTr("Occurs every %1").arg(daysText(r.days)) : qsTr("Occurs every %1 weeks on %2").arg(r.interval).arg(daysText(r.days)))
-            : r.unit === "month" ? qsTr("Occurs on day %1 of every month").arg((r.day || r.start).getDate())
-            : qsTr("Occurs every %1 %2").arg(monthLabels[(r.day || r.start).getMonth()]).arg((r.day || r.start).getDate())
+            : r.unit === "month" ? (k.place !== undefined ? qsTr("Occurs every %1 %2", "the time line: the week of the month, then the weekday").arg(placeLabels[k.place]).arg(dayLabels[k.weekday])
+                                                          : qsTr("Occurs on day %1 of every month").arg(k.date))
+            : k.place !== undefined ? qsTr("Occurs every year on the %1 %2 of %3").arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(monthLabels[k.month - 1])
+            : qsTr("Occurs every %1 %2").arg(monthLabels[k.month - 1]).arg(k.date)
         const range = keptHead && rule.range ? rule.range : null
         const start = range && graphDay(range.startDate) || r.start
         const end = !range ? r.end : range.type === "numbered" ? graphDay(rule.last) : range.type === "endDate" ? graphDay(range.endDate) : null
