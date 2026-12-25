@@ -402,6 +402,9 @@ Window {
         }
     }
     property var newChatWin: null
+    // Another account signed in here (Codex on #976): the people and chats
+    // the new message's window offers are the account before's; it closes.
+    Connections { target: chatBackend; function onAccountGone() { if (window.newChatWin) window.newChatWin.close() } }
     property string popOutChatName: ""
     /// A new message, in place or (`inWindow`, Teams' "New message in new
     /// window", Ctrl+Shift+N) in a window of its own.
