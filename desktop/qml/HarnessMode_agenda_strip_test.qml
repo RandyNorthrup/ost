@@ -15,6 +15,9 @@ import QtQuick
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --agenda-strip-test=<row width>[,<row width>…] (TASK-0247): no call;
@@ -34,7 +37,7 @@ QtObject {
             property int at: 0
             visible: true
             width: rowWidths[at] + 40; height: 60
-            color: theme.surface
+            color: root.th.surface
             AgendaTimerRow {
                 id: stripRow
                 x: 20; y: 12; width: stripWin.rowWidths[stripWin.at]

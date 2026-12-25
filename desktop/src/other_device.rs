@@ -7,11 +7,15 @@
 //! banner offers (other_device_call_json).
 //!
 //! Teams reads the store at start, when the app becomes active again and
-//! on SlimCore's ActiveCallStart / ActiveCallEnd pushes. OST reads it at
-//! sign-in, when its main window is activated, when a chat push says a
-//! call started or ended (event_hub::call_activity), when its own call
-//! starts or ends, and once a minute while signed in (the main window's
-//! timer), as OST gets no SlimCore pushes.
+//! on SlimCore's ActiveCallStart / ActiveCallEnd pushes. Those reach OST
+//! too, as the store's entry pushed to its NextGenCalling registration
+//! (api::active_calls::is_user_call_push; checked live 2026-12-20,
+//! TASK-0910). OST reads it at sign-in, when its main window is activated,
+//! on that push, when a chat push says a call started or ended
+//! (event_hub::call_activity), when its own call starts or ends, and when
+//! pushes may have been missed (Trouter connected again, its message loss,
+//! the app falling behind its pushes). No timer reads it: idle, OST makes
+//! no store reads, as Teams makes none.
 
 use super::*;
 
@@ -19,14 +23,18 @@ use super::*;
 // it's measured and unit-tested.
 #[path = "other_device_logic.rs"]
 mod logic;
+pub(crate) use logic::ReadGate;
 use logic::*;
 
 impl calling::qobject::CallBackend {
     pub fn refresh_other_device_calls(mut self: Pin<&mut Self>) {
-        if !core_signed_in() || self.rust().other_device_reading {
+        if !core_signed_in() {
             return;
         }
-        self.as_mut().rust_mut().other_device_reading = true;
+        // One read at a time; one asked for meanwhile follows it.
+        if !self.as_mut().rust_mut().other_device_reading.ask() {
+            return;
+        }
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let calls = match async {
@@ -42,7 +50,11 @@ impl calling::qobject::CallBackend {
                 }
             };
             let _ = qt.queue(move |mut this| {
-                this.as_mut().rust_mut().other_device_reading = false;
+                // A push came while this read was out: what it read may be
+                // older than that push, so read again (even if this read failed).
+                if this.as_mut().rust_mut().other_device_reading.done() {
+                    this.as_mut().refresh_other_device_calls();
+                }
                 let Some(calls) = calls else { return };
                 tracing::info!(calls = calls.len(), "calls on this account's devices");
                 this.as_mut().rust_mut().other_device_calls = calls;

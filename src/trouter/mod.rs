@@ -8,6 +8,7 @@
 
 pub mod registrar;
 pub mod session;
+pub mod v4c;
 pub mod websocket;
 
 use anyhow::{Context, Result};
@@ -71,11 +72,34 @@ static ENDPOINT_PUBLISHED: tokio::sync::Notify = tokio::sync::Notify::const_new(
 pub const ENDPOINT_WAIT: Duration = Duration::from_secs(30);
 const _: () = assert!(ENDPOINT_WAIT.as_secs() > websocket::CONNECT_TIMEOUT.as_secs());
 
+/// Each call endpoint published, newest last (TASK-0914): a call joined
+/// before a new session registered still names the old one's address, so
+/// its conversation's callbacks are registered again with the new one.
+fn endpoint_changes_tx() -> &'static tokio::sync::watch::Sender<Option<(String, String)>> {
+    static TX: std::sync::OnceLock<tokio::sync::watch::Sender<Option<(String, String)>>> =
+        std::sync::OnceLock::new();
+    TX.get_or_init(|| tokio::sync::watch::Sender::new(None))
+}
+
+/// The call endpoints published from now on: (`surl`, `epid`) of each
+/// session once it is registered (a withdrawn one isn't sent).
+pub fn endpoint_changes() -> tokio::sync::watch::Receiver<Option<(String, String)>> {
+    endpoint_changes_tx().subscribe()
+}
+
+/// Tests: as if a session registered with `endpoint` ([`endpoint_changes`]).
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[doc(hidden)]
+pub fn announce_endpoint_for_test(endpoint: (String, String)) {
+    endpoint_changes_tx().send_replace(Some(endpoint));
+}
+
 /// The connected Trouter endpoint, if any: (`surl`, `epid`).
 pub fn current_endpoint() -> Option<(String, String)> {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(e) = test_endpoint::get() {
-        return Some(e);
+        return e;
     }
     CURRENT_ENDPOINT
         .lock()
@@ -137,18 +161,29 @@ pub mod test_endpoint {
     use std::time::Duration;
 
     thread_local! {
-        static ENDPOINT: RefCell<Option<(String, String)>> = const { RefCell::new(None) };
+        /// `None`: the real endpoint (a connected socket's, process-wide);
+        /// `Some(e)`: `e` for this thread, `Some(None)` meaning none at all.
+        static ENDPOINT: RefCell<Option<Option<(String, String)>>> = const { RefCell::new(None) };
         static WAIT: Cell<Option<Duration>> = const { Cell::new(None) };
     }
 
-    /// Sets (or with `None` clears) this thread's endpoint. A call waiting
-    /// for one on this thread (a task of the test's runtime) goes on.
+    /// Sets this thread's endpoint; `None` is none at all, whatever another
+    /// test (on another thread) published as the real one meanwhile. A call
+    /// waiting for one on this thread (a task of the test's runtime) goes
+    /// on.
     pub fn set(endpoint: Option<(String, String)>) {
-        ENDPOINT.with(|e| *e.borrow_mut() = endpoint);
+        ENDPOINT.with(|e| *e.borrow_mut() = Some(endpoint));
         super::ENDPOINT_PUBLISHED.notify_waiters();
     }
 
-    pub(super) fn get() -> Option<(String, String)> {
+    /// Back to the real endpoint on this thread (what a test sees before
+    /// any [`set`]).
+    pub fn use_real() {
+        ENDPOINT.with(|e| *e.borrow_mut() = None);
+    }
+
+    /// This thread's endpoint, if a test set one (`Some(None)`: none).
+    pub(super) fn get() -> Option<Option<(String, String)>> {
         ENDPOINT.with(|e| e.borrow().clone())
     }
 
@@ -165,15 +200,88 @@ pub mod test_endpoint {
     }
 }
 
-/// How long a socket may bring in nothing (no frame, no ping) before it is
-/// taken for half-open and reconnected. We heartbeat (`2::`) every 30 s and
-/// the server answers each with `8::` (seen live 2026-12-03), so this is
-/// three missed rounds.
-const READ_IDLE: Duration = Duration::from_secs(90);
+/// How long Trouter's sessions wait for things: [`Timing::TEAMS`] in the
+/// app, shorter in tests.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Timing {
+    /// How long a socket.io socket may bring in nothing (no frame, no
+    /// ping) before it is taken for half-open and reconnected. We heartbeat
+    /// (`2::`) every 30 s and the server answers each with `8::` (seen live
+    /// 2026-12-03), so this is three missed rounds.
+    read_idle: Duration,
+    /// The same for a v4/c socket.
+    v4c_read_idle: Duration,
+    /// socket.io: our `2::` this often.
+    heartbeat: Duration,
+    /// v4/c: Teams' ping this often, which must be acknowledged within
+    /// `pong`.
+    ping: Duration,
+    pong: Duration,
+    /// The activity report is sent twice on connect, the second this much
+    /// later; each must be acknowledged within `ack`.
+    second_report: Duration,
+    ack: Duration,
+    /// An unlock is reported once it has lasted this long (a lock at once).
+    unlock_debounce: Duration,
+    /// Teams' presence heartbeat (reportmyactivity).
+    presence_heartbeat: Duration,
+    /// How long a session runs before it is replaced by a fresh one (new
+    /// session, new registrations, current tokens).
+    session_max_age: Duration,
+    /// How long the hourly session rotation waits while a call is on.
+    rotation_retry: Duration,
+    /// A registration's TTL: a work account's, a personal account's, and
+    /// the least a v4/c socket's own ttl counts as. It is renewed
+    /// `renew_before` it runs out.
+    work_ttl: Duration,
+    personal_ttl: Duration,
+    ttl_floor: Duration,
+    renew_before: Duration,
+    /// Waits before each re-registration attempt: at once, then twice more
+    /// before the registration (renewed 30 s before its TTL) has long
+    /// lapsed. After every attempt failed while a call holds the session,
+    /// tried again after `re_register_retry`.
+    re_register_waits: [Duration; 3],
+    re_register_retry: Duration,
+    /// A session that lasted `stable` is followed by a new one after
+    /// `after_stable`; a shorter one after the backoff, from
+    /// `backoff_first`, doubled up to `backoff_cap`.
+    stable: Duration,
+    after_stable: Duration,
+    backoff_first: Duration,
+    backoff_cap: Duration,
+}
 
-/// How long a session runs before it is replaced by a fresh one (new
-/// session, new registrations, current tokens).
-const SESSION_MAX_AGE: Duration = Duration::from_secs(3600);
+impl Timing {
+    /// Teams' (and the app's).
+    const TEAMS: Timing = Timing {
+        read_idle: Duration::from_secs(90),
+        v4c_read_idle: v4c::READ_IDLE,
+        heartbeat: Duration::from_secs(30),
+        ping: v4c::PING_INTERVAL,
+        pong: v4c::PONG_TIMEOUT,
+        second_report: Duration::from_secs(10),
+        ack: Duration::from_secs(10),
+        unlock_debounce: Duration::from_secs(1),
+        presence_heartbeat: Duration::from_secs(3600),
+        session_max_age: Duration::from_secs(3600),
+        rotation_retry: Duration::from_secs(300),
+        work_ttl: Duration::from_secs(86400),
+        personal_ttl: Duration::from_secs(registrar::PERSONAL_TTL_SECS),
+        ttl_floor: Duration::from_secs(60),
+        renew_before: Duration::from_secs(30),
+        re_register_waits: [
+            Duration::ZERO,
+            Duration::from_secs(10),
+            Duration::from_secs(30),
+        ],
+        re_register_retry: Duration::from_secs(60),
+        stable: Duration::from_secs(60),
+        after_stable: Duration::from_secs(1),
+        backoff_first: Duration::from_secs(1),
+        backoff_cap: Duration::from_secs(64),
+    };
+}
 
 /// This session's endpoints, published for call signalling and Better
 /// Together once the socket is registered, and withdrawn when the session
@@ -192,6 +300,8 @@ impl PublishedEndpoints {
             *CURRENT_ENDPOINT.lock().unwrap_or_else(|e| e.into_inner()) = Some(c.clone());
             // A call waiting for the push channel goes on now.
             ENDPOINT_PUBLISHED.notify_waiters();
+            // Calls joined on an older session move their links here.
+            endpoint_changes_tx().send_replace(Some(c.clone()));
             // Calls can come now: the media relays' token is fetched (if
             // not kept already), so the first call doesn't wait for it.
             crate::calling::relays::prefetch();
@@ -263,25 +373,21 @@ async fn current_skype_token(session_token: &str) -> String {
     }
 }
 
-/// Waits before each re-registration attempt: at once, then twice more
-/// before the registration (renewed 30 s before its TTL) has long lapsed.
-const RE_REGISTER_WAITS: [Duration; 3] = [
-    Duration::ZERO,
-    Duration::from_secs(10),
-    Duration::from_secs(30),
-];
-
 /// Renew a registration before its TTL runs out: `register` with the
-/// current Skype token, tried again after a failure. The last error when
-/// every attempt failed (the caller reconnects, or tries again later while
-/// a call holds the session).
-async fn renew_registration<F, Fut>(session_token: String, register: F) -> Result<()>
+/// current Skype token, tried again after a failure (after `waits`). The
+/// last error when every attempt failed (the caller reconnects, or tries
+/// again later while a call holds the session).
+async fn renew_registration<F, Fut>(
+    waits: [Duration; 3],
+    session_token: String,
+    register: F,
+) -> Result<()>
 where
     F: Fn(String) -> Fut,
     Fut: std::future::Future<Output = Result<()>>,
 {
     let mut last = None;
-    for wait in RE_REGISTER_WAITS {
+    for wait in waits {
         time::sleep(wait).await;
         let token = current_skype_token(&session_token).await;
         match register(token).await {
@@ -298,8 +404,8 @@ where
 /// After every re-registration attempt failed: reconnect (a new session
 /// registers afresh), unless a call holds the session (its events come to
 /// this socket's address), then try again in a minute.
-fn after_failed_re_register() -> Option<Duration> {
-    defer_rotation().then_some(Duration::from_secs(60))
+fn after_failed_re_register(t: &Timing) -> Option<Duration> {
+    defer_rotation().then_some(t.re_register_retry)
 }
 
 /// Register this socket at its registrar so chat pushes and calls reach
@@ -364,6 +470,15 @@ where
     S: Fn() -> F,
     F: std::future::Future<Output = ()>,
 {
+    listen_with(opts, &Timing::TEAMS, shutdown).await
+}
+
+/// [`listen`] with timing `t`.
+async fn listen_with<S, F>(opts: ListenOptions, t: &Timing, shutdown: S) -> Result<()>
+where
+    S: Fn() -> F,
+    F: std::future::Future<Output = ()>,
+{
     // A personal account runs a second socket for its calls, as Teams for
     // personal use does.
     let personal = Config::load()
@@ -371,36 +486,79 @@ where
         .is_some_and(|c| crate::auth::is_personal_flow(c.auth_flow.as_deref()));
     if personal {
         let (chat, calls) = tokio::join!(
-            listen_chat(opts, &shutdown),
-            listen_calling(opts, &shutdown)
+            listen_chat(opts, t, &shutdown),
+            listen_calling(opts, t, &shutdown)
         );
         return chat.and(calls);
     }
-    listen_chat(opts, &shutdown).await
+    listen_chat(opts, t, &shutdown).await
 }
 
-async fn listen_chat<S, F>(opts: ListenOptions, shutdown: &S) -> Result<()>
+/// Wakes a push socket waiting out its reconnect backoff (TASK-0944).
+static RECONNECT_NOW: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// Connect again now, not after the backoff: for a socket that started
+/// before what it needed was ready (the desktop's, alongside the chat
+/// list's load, TASK-0944) and has failed meanwhile. A socket that's
+/// connected or connecting isn't touched (only a backoff wait is woken).
+pub fn reconnect_now() {
+    RECONNECT_NOW.notify_waiters();
+}
+
+/// Wait out a reconnect backoff of `wait`, or less when [`reconnect_now`]
+/// is asked meanwhile. True when `shutdown` came first.
+async fn backoff_wait<S, F>(wait: Duration, shutdown: &S, what: &str) -> bool
 where
     S: Fn() -> F,
     F: std::future::Future<Output = ()>,
 {
-    let mut backoff = 1u64;
+    backoff_wait_on(&RECONNECT_NOW, wait, shutdown, what).await
+}
+
+/// [`backoff_wait`], woken by `now` (the tests' own, not the process's).
+async fn backoff_wait_on<S, F>(
+    now: &tokio::sync::Notify,
+    wait: Duration,
+    shutdown: &S,
+    what: &str,
+) -> bool
+where
+    S: Fn() -> F,
+    F: std::future::Future<Output = ()>,
+{
+    tokio::select! {
+        _ = time::sleep(wait) => false,
+        _ = now.notified() => {
+            tracing::info!("{what}: reconnecting now, not after the backoff");
+            false
+        }
+        _ = shutdown() => true,
+    }
+}
+
+async fn listen_chat<S, F>(opts: ListenOptions, t: &Timing, shutdown: &S) -> Result<()>
+where
+    S: Fn() -> F,
+    F: std::future::Future<Output = ()>,
+{
+    let mut backoff = t.backoff_first;
 
     loop {
-        match connect_and_run_inner(opts, shutdown).await {
+        match connect_and_run_inner(opts, t, shutdown).await {
             Ok(DisconnectReason::Shutdown) => {
                 return Ok(());
             }
             Ok(DisconnectReason::Error(e)) => {
                 // Connection was stable (>60s), reset backoff before reconnecting.
-                backoff = 1;
+                backoff = t.backoff_first;
                 tracing::warn!(
-                    "Trouter disconnected after stable session: {:#}. Reconnecting in 1s...",
+                    "Trouter disconnected after stable session: {:#}. Reconnecting in {:?}...",
                     e,
+                    t.after_stable,
                 );
 
                 tokio::select! {
-                    _ = time::sleep(Duration::from_secs(1)) => {}
+                    _ = time::sleep(t.after_stable) => {}
                     _ = shutdown() => {
                         if opts.console { println!("Shutting down..."); }
                         return Ok(());
@@ -409,20 +567,19 @@ where
             }
             Err(e) => {
                 tracing::warn!(
-                    "Trouter disconnected: {:#}. Reconnecting in {}s...",
+                    "Trouter disconnected: {:#}. Reconnecting in {:?}...",
                     e,
                     backoff
                 );
 
-                tokio::select! {
-                    _ = time::sleep(Duration::from_secs(backoff)) => {}
-                    _ = shutdown() => {
-                        if opts.console { println!("Shutting down..."); }
-                        return Ok(());
+                if backoff_wait(backoff, shutdown, "Trouter").await {
+                    if opts.console {
+                        println!("Shutting down...");
                     }
+                    return Ok(());
                 }
 
-                backoff = (backoff * 2).min(64);
+                backoff = (backoff * 2).min(t.backoff_cap);
             }
         }
     }
@@ -430,31 +587,30 @@ where
 
 /// A personal account's calling socket, reconnecting with backoff like the
 /// chat one.
-async fn listen_calling<S, F>(opts: ListenOptions, shutdown: &S) -> Result<()>
+async fn listen_calling<S, F>(opts: ListenOptions, t: &Timing, shutdown: &S) -> Result<()>
 where
     S: Fn() -> F,
     F: std::future::Future<Output = ()>,
 {
-    let mut backoff = 1u64;
+    let mut backoff = t.backoff_first;
     loop {
         let started = Instant::now();
         // (the session withdraws its call endpoint when it ends)
-        match calling_session(opts, shutdown).await {
+        match calling_session(opts, t, shutdown).await {
             Ok(DisconnectReason::Shutdown) => return Ok(()),
             Ok(DisconnectReason::Error(e)) | Err(e) => {
-                if started.elapsed() >= Duration::from_secs(60) {
-                    backoff = 1;
+                if started.elapsed() >= t.stable {
+                    backoff = t.backoff_first;
                 }
                 tracing::warn!(
-                    "Calling Trouter disconnected: {:#}. Reconnecting in {}s...",
+                    "Calling Trouter disconnected: {:#}. Reconnecting in {:?}...",
                     e,
                     backoff
                 );
-                tokio::select! {
-                    _ = time::sleep(Duration::from_secs(backoff)) => {}
-                    _ = shutdown() => return Ok(()),
+                if backoff_wait(backoff, shutdown, "Calling Trouter").await {
+                    return Ok(());
                 }
-                backoff = (backoff * 2).min(64);
+                backoff = (backoff * 2).min(t.backoff_cap);
             }
         }
     }
@@ -467,7 +623,11 @@ where
 /// `TFLSkypeSpacesWeb_2.0` (transport context `TFL`, ttl 3600) under its
 /// endpoint id. Incoming calls and every call callback come here; it
 /// reports no activity and publishes no presence (the chat socket does).
-async fn calling_session<S, F>(opts: ListenOptions, shutdown: &S) -> Result<DisconnectReason>
+async fn calling_session<S, F>(
+    opts: ListenOptions,
+    t: &Timing,
+    shutdown: &S,
+) -> Result<DisconnectReason>
 where
     S: Fn() -> F,
     F: std::future::Future<Output = ()>,
@@ -485,7 +645,7 @@ where
     let session_id = session::get_session_id(&session, &token, &epid).await?;
     let mut ws = websocket::TrouterSocket::connect(&session, &session_id, &epid).await?;
     let frame = ws
-        .recv_live(READ_IDLE)
+        .recv_live(t.read_idle)
         .await?
         .context("Connection closed before handshake")?;
     if !frame.text.starts_with("1::") {
@@ -497,18 +657,18 @@ where
     let _published = PublishedEndpoints::publish(Some((session.surl.clone(), epid.clone())), None);
     tracing::info!("Calling Trouter connected (personal)");
 
-    let mut heartbeat = time::interval(Duration::from_secs(30));
+    let mut heartbeat = time::interval(t.heartbeat);
     heartbeat.tick().await;
-    let re_register = Duration::from_secs(registrar::PERSONAL_TTL_SECS.saturating_sub(30));
+    let re_register = t.personal_ttl.saturating_sub(t.renew_before);
     let mut re_register_deadline = Box::pin(time::sleep(re_register));
     // A renewal in progress, aborted when the session ends (also when its
     // future is dropped), so a retry can't register a dead socket's
     // address over the next session's.
     let mut re_registering: Option<crate::calling::task_guard::AbortOnDrop<Result<()>>> = None;
-    let mut session_deadline = Box::pin(time::sleep(SESSION_MAX_AGE));
+    let mut session_deadline = Box::pin(time::sleep(t.session_max_age));
     let reason = loop {
         tokio::select! {
-            frame = ws.recv_live(READ_IDLE) => match frame {
+            frame = ws.recv_live(t.read_idle) => match frame {
                 Ok(Some(frame)) => handle_frame(&frame, &http, &token, opts).await,
                 Ok(None) => break DisconnectReason::Error(anyhow::anyhow!("WebSocket closed by server")),
                 Err(e) => break DisconnectReason::Error(e.context("WebSocket recv error")),
@@ -520,7 +680,7 @@ where
             }
             _ = &mut re_register_deadline => {
                 let (h, tok, surl, ep) = (http.clone(), token.clone(), session.surl.clone(), epid.clone());
-                re_registering = Some(crate::calling::task_guard::AbortOnDrop::spawn(renew_registration(tok, move |t| {
+                re_registering = Some(crate::calling::task_guard::AbortOnDrop::spawn(renew_registration(t.re_register_waits, tok, move |t| {
                     let (h, surl, ep) = (h.clone(), surl.clone(), ep.clone());
                     async move { registrar::register_personal_calling(&h, &t, &surl, &ep).await }
                 })));
@@ -529,7 +689,7 @@ where
             done = async { re_registering.as_mut().expect("guarded").await }, if re_registering.is_some() => {
                 re_registering = None;
                 if !matches!(done, Ok(Ok(()))) {
-                    match after_failed_re_register() {
+                    match after_failed_re_register(t) {
                         Some(retry) => re_register_deadline = Box::pin(time::sleep(retry)),
                         None => break DisconnectReason::Error(anyhow::anyhow!("Calling re-registration failed")),
                     }
@@ -537,7 +697,7 @@ where
             }
             _ = &mut session_deadline => {
                 if defer_rotation() {
-                    session_deadline = Box::pin(time::sleep(ROTATION_RETRY));
+                    session_deadline = Box::pin(time::sleep(t.rotation_retry));
                     continue;
                 }
                 break DisconnectReason::Error(anyhow::anyhow!("Session max age reached"));
@@ -548,11 +708,41 @@ where
     Ok(reason)
 }
 
+/// The chat socket on the socket.io path: negotiate as the endpoint
+/// `epid` at `host`, the socket.io session, the socket, and its `1::`.
+async fn open_socketio(
+    http: &reqwest::Client,
+    skype_token: &str,
+    host: &str,
+    epid: &str,
+) -> Result<(session::SessionResponse, websocket::TrouterSocket)> {
+    let (session, epid) = session::negotiate_with(http, skype_token, host, epid).await?;
+    // The socket.io session id (authenticated via X-Skypetoken header).
+    let session_id = session::get_session_id(&session, skype_token, &epid).await?;
+    // The WebSocket (auth is via the session id in its URL).
+    let mut ws = websocket::TrouterSocket::connect(&session, &session_id, &epid).await?;
+    // (The app's read idle: it only bounds the handshake.)
+    let frame = ws
+        .recv_live(Timing::TEAMS.read_idle)
+        .await?
+        .context("Connection closed before handshake")?;
+    if !frame.text.starts_with("1::") {
+        tracing::warn!("Expected 1:: handshake, got: {}", frame.text);
+    } else {
+        tracing::info!("Received handshake frame");
+    }
+    Ok((session, ws))
+}
+
 /// Run one full Trouter session: negotiate, connect, event loop.
 ///
 /// Returns `DisconnectReason::Shutdown` on clean Ctrl+C, or
 /// `DisconnectReason::Error` when the connection should be retried.
-async fn connect_and_run_inner<S, F>(opts: ListenOptions, shutdown: &S) -> Result<DisconnectReason>
+async fn connect_and_run_inner<S, F>(
+    opts: ListenOptions,
+    t: &Timing,
+    shutdown: &S,
+) -> Result<DisconnectReason>
 where
     S: Fn() -> F,
     F: std::future::Future<Output = ()>,
@@ -596,54 +786,65 @@ where
         ..opts
     };
 
-    // 1. Negotiate session (returns session info + epid)
+    // 1. Open the chat socket as the kept endpoint
+    //    (registrar::messaging_endpoint_id), so what Trouter stored while OST
+    //    was away is delivered now: on v4/c as Teams does (TASK-0823), else
+    //    (asked for, or v4/c failing, as Teams' client falls back) on the
+    //    socket.io path.
     let host = if personal {
         session::PERSONAL_HOST
     } else {
         session::WORK_HOST
     };
-    // (As the kept endpoint, so what Trouter stored while OST was away is
-    // delivered now; registrar::messaging_endpoint_id.)
-    let (session, epid) = session::negotiate_with(
-        &http,
-        skype_token_str,
-        host,
-        registrar::messaging_endpoint_id(),
-    )
-    .await?;
-
-    // 2. Get socket.io session ID (authenticated via X-Skypetoken header)
-    let session_id = session::get_session_id(&session, skype_token_str, &epid).await?;
-
-    // 3. Connect WebSocket (auth is via session ID in URL, no headers needed)
-    let mut ws = websocket::TrouterSocket::connect(&session, &session_id, &epid).await?;
-
-    // 4. Wait for handshake frame (1::)
-    let frame = ws
-        .recv_live(READ_IDLE)
-        .await?
-        .context("Connection closed before handshake")?;
-
-    if !frame.text.starts_with("1::") {
-        tracing::warn!("Expected 1:: handshake, got: {}", frame.text);
-    } else {
-        tracing::info!("Received handshake frame");
-    }
+    let epid = registrar::messaging_endpoint_id().to_string();
+    let wire = v4c::attempts().wire();
+    let opened = match wire {
+        v4c::Wire::V4c => match v4c::open(&http, skype_token_str, host, &epid).await {
+            Ok(o) => Some(o),
+            Err(v4c::OpenError::Check {
+                fall_back: true,
+                error,
+            }) => {
+                tracing::warn!("Trouter check failed again; connecting on socket.io: {error:#}");
+                None
+            }
+            Err(e) => return Err(e.into_inner()),
+        },
+        v4c::Wire::SocketIo => None,
+    };
+    let (mut ws, surl, registrar_url, connected_ttl) = match opened {
+        Some(o) => {
+            let mut ws = o.ws;
+            // (Read before trouter.connected: handled once registered.)
+            ws.requeue(o.early);
+            (
+                ws,
+                o.connected.surl,
+                o.connected.registrar_url,
+                Some(o.connected.ttl),
+            )
+        }
+        None => {
+            let (s, ws) = open_socketio(&http, skype_token_str, host, &epid).await?;
+            (ws, s.surl, s.registrar_url, None)
+        }
+    };
+    let v4c_wire = ws.wire() == v4c::Wire::V4c;
 
     // 5. Register with registrar. Nothing is pushed to an unregistered
     //    socket, so a failure ends the session and the caller reconnects
     //    with backoff (instead of reporting a deaf socket as connected).
-    let registrar_ttl_secs: u64 = if personal {
-        registrar::PERSONAL_TTL_SECS
-    } else {
-        86400
-    };
+    let registrar_ttl = if personal { t.personal_ttl } else { t.work_ttl };
+    // (A v4/c socket's own ttl bounds its registrations, as in Teams.)
+    let registrar_ttl = connected_ttl.map_or(registrar_ttl, |s| {
+        registrar_ttl.min(Duration::from_secs(s).max(t.ttl_floor))
+    });
     register_endpoint(
         &http,
         skype_token_str,
         personal,
-        session.registrar_url.as_deref(),
-        &session.surl,
+        registrar_url.as_deref(),
+        &surl,
         &epid,
         opts.better_together,
     )
@@ -653,13 +854,9 @@ where
     // session ends). A personal account's calls come to its calling socket
     // ([`calling_session`]), whose endpoint call signalling names instead.
     let _published = PublishedEndpoints::publish(
-        (!personal).then(|| (session.surl.clone(), epid.clone())),
-        opts.better_together.then(|| {
-            (
-                session.surl.clone(),
-                session.registrar_url.clone().unwrap_or_default(),
-            )
-        }),
+        (!personal).then(|| (surl.clone(), epid.clone())),
+        opts.better_together
+            .then(|| (surl.clone(), registrar_url.clone().unwrap_or_default())),
     );
     // Publish the endpoint to the presence service: users with no active
     // endpoint show as Offline and are never rung.
@@ -673,9 +870,9 @@ where
         .and_then(|c| c.self_mri());
     // (Beside the session: its retries never hold up the socket's own
     // start.)
-    crate::api::presence::pushes_started(&session.surl, &epid);
+    crate::api::presence::pushes_started(&surl, &epid);
     let _pushes = {
-        let (http, surl, epid) = (http.clone(), session.surl.clone(), epid.clone());
+        let (http, surl, epid) = (http.clone(), surl.clone(), epid.clone());
         PresencePushes(tokio::spawn(async move {
             crate::api::presence::subscribe_pushes(&http, &surl, &epid, me.as_deref()).await;
         }))
@@ -694,28 +891,36 @@ where
     awaiting_ack = report_activity(&mut ws, &cv_base, reported_locked, &mut msg_id, &mut cv_n)
         .await
         .or(awaiting_ack);
-    let mut second_report = Box::pin(time::sleep(Duration::from_secs(10)));
+    let mut second_report = Box::pin(time::sleep(t.second_report));
     let mut second_sent = false;
     let mut unlock_debounce: Option<std::pin::Pin<Box<time::Sleep>>> = None;
 
     // 6. Event loop: recv frames, send heartbeat, re-register before TTL,
     //    force reconnect after session max age.
     let connected_at = Instant::now();
-    let mut heartbeat = time::interval(Duration::from_secs(30));
+    // socket.io: our `2::` every 30 s. v4/c: Teams' ping every 40 s, which
+    // must be acknowledged in 5 s.
+    let mut heartbeat = time::interval(if v4c_wire { t.ping } else { t.heartbeat });
+    let read_idle = if v4c_wire {
+        t.v4c_read_idle
+    } else {
+        t.read_idle
+    };
+    let mut ping_awaiting: Option<(u32, Instant)> = None;
     // Teams' presence heartbeat (reportmyactivity) is hourly.
-    let mut presence_heartbeat = time::interval(Duration::from_secs(3600));
+    let mut presence_heartbeat = time::interval(t.presence_heartbeat);
     presence_heartbeat.tick().await; // the first tick is immediate
     heartbeat.tick().await; // skip first immediate tick
 
     // Force full reconnect after 1 hour to refresh the session.
     // The session TTL is typically ~589000s but rotating more frequently
     // keeps tokens and registrations fresh.
-    let mut session_deadline = Box::pin(time::sleep(SESSION_MAX_AGE));
+    let mut session_deadline = Box::pin(time::sleep(t.session_max_age));
 
     // Re-register 30s before TTL expires. Usually the hourly rotation
     // re-registers first, but it waits while a call is on
     // ([`defer_rotation`]), so a session can outlive its registrations.
-    let re_register_interval = Duration::from_secs(registrar_ttl_secs.saturating_sub(30));
+    let re_register_interval = registrar_ttl.saturating_sub(t.renew_before);
     let mut re_register_deadline = Box::pin(time::sleep(re_register_interval));
     // A renewal in progress, aborted when the session ends (also when its
     // future is dropped), so a retry can't register a dead socket's
@@ -724,7 +929,7 @@ where
 
     // Stability threshold: reset backoff after 60s of successful connection.
     // We communicate this via the return value — the caller checks timing.
-    let stability_threshold = Duration::from_secs(60);
+    let stability_threshold = t.stable;
 
     if opts.console {
         println!("Trouter connected. Listening for events... (Ctrl-C to stop)");
@@ -739,7 +944,7 @@ where
     let mut losses_seen = std::collections::HashSet::<String>::new();
     let disconnect_reason = loop {
         tokio::select! {
-            frame = ws.recv_live(READ_IDLE) => {
+            frame = ws.recv_live(read_idle) => {
                 match frame {
                     Ok(Some(frame)) => {
                         // On the first message_loss after connect, re-register
@@ -747,12 +952,12 @@ where
                         // Teams clients do. (eisbaw/ost#88)
                         if !personal && !cdl_reregistered && frame.text.contains("trouter.message_loss") {
                             cdl_reregistered = true;
-                            if let Some(ref reg_url) = session.registrar_url {
+                            if let Some(ref reg_url) = registrar_url {
                                 let (h, tok, reg, surl, ep) = (
                                     http.clone(),
                                     skype_token_str.to_string(),
                                     reg_url.clone(),
-                                    session.surl.clone(),
+                                    surl.clone(),
                                     epid.clone(),
                                 );
                                 tokio::spawn(async move {
@@ -797,6 +1002,27 @@ where
                         {
                             awaiting_ack = None;
                         }
+                        if let Some((id, _)) = ping_awaiting
+                            && is_ack_of(&frame.text, id)
+                        {
+                            ping_awaiting = None;
+                        }
+                        if v4c_wire {
+                            // The server's disconnect, and its ask to connect
+                            // again (elsewhere: the saved parameters go).
+                            if let Some(reason) = v4c::disconnect_reason(&frame.text) {
+                                v4c::attempts().disconnected(&reason);
+                                break DisconnectReason::Error(anyhow::anyhow!("Trouter closed the socket ({reason})"));
+                            }
+                            if let Some((name, arg)) = v4c::event(&frame.text)
+                                && name == "trouter.reconnect"
+                            {
+                                if arg.get("target").and_then(|t| t.as_str()) != Some("self") {
+                                    v4c::attempts().drop_saved();
+                                }
+                                break DisconnectReason::Error(anyhow::anyhow!("Trouter asked for a reconnect"));
+                            }
+                        }
                         handle_frame(&frame, &http, skype_token_str, opts).await
                     }
                     Ok(None) => {
@@ -829,7 +1055,7 @@ where
                         reported_locked = true;
                         awaiting_ack = report_activity(&mut ws, &cv_base, true, &mut msg_id, &mut cv_n).await.or(awaiting_ack);
                     } else {
-                        unlock_debounce = Some(Box::pin(time::sleep(Duration::from_secs(1))));
+                        unlock_debounce = Some(Box::pin(time::sleep(t.unlock_debounce)));
                     }
                 }
             }
@@ -849,26 +1075,40 @@ where
             }
             _ = async {
                 let (_, at) = awaiting_ack.expect("guarded");
-                time::sleep_until((at + Duration::from_secs(10)).into()).await
+                time::sleep_until((at + t.ack).into()).await
             }, if awaiting_ack.is_some() => {
-                break DisconnectReason::Error(anyhow::anyhow!("user.activity not acknowledged in 10 s"));
+                break DisconnectReason::Error(anyhow::anyhow!("user.activity not acknowledged in {:?}", t.ack));
             }
             _ = heartbeat.tick() => {
-                if let Err(e) = ws.send_text("2::").await {
-                    break DisconnectReason::Error(e.context("Heartbeat send failed"));
+                if !v4c_wire {
+                    if let Err(e) = ws.send_text("2::").await {
+                        break DisconnectReason::Error(e.context("Heartbeat send failed"));
+                    }
+                } else if ping_awaiting.is_none() {
+                    msg_id += 1;
+                    if let Err(e) = ws.send_text(&v4c::ping_frame(msg_id)).await {
+                        break DisconnectReason::Error(e.context("Ping send failed"));
+                    }
+                    ping_awaiting = Some((msg_id, Instant::now()));
                 }
+            }
+            _ = async {
+                let (_, at) = ping_awaiting.expect("guarded");
+                time::sleep_until((at + t.pong).into()).await
+            }, if ping_awaiting.is_some() => {
+                break DisconnectReason::Error(anyhow::anyhow!("ping not acknowledged in {:?}", t.pong));
             }
             _ = &mut re_register_deadline => {
                 tracing::info!("Re-registering with registrar (TTL refresh)");
                 let (h, tok, reg, surl, ep, btt) = (
                     http.clone(),
                     skype_token_str.to_string(),
-                    session.registrar_url.clone(),
-                    session.surl.clone(),
+                    registrar_url.clone(),
+                    surl.clone(),
                     epid.clone(),
                     opts.better_together,
                 );
-                re_registering = Some(crate::calling::task_guard::AbortOnDrop::spawn(renew_registration(tok, move |t| {
+                re_registering = Some(crate::calling::task_guard::AbortOnDrop::spawn(renew_registration(t.re_register_waits, tok, move |t| {
                     let (h, reg, surl, ep) = (h.clone(), reg.clone(), surl.clone(), ep.clone());
                     async move {
                         register_endpoint(&h, &t, personal, reg.as_deref(), &surl, &ep, btt).await
@@ -880,7 +1120,7 @@ where
             done = async { re_registering.as_mut().expect("guarded").await }, if re_registering.is_some() => {
                 re_registering = None;
                 if !matches!(done, Ok(Ok(()))) {
-                    match after_failed_re_register() {
+                    match after_failed_re_register(t) {
                         Some(retry) => re_register_deadline = Box::pin(time::sleep(retry)),
                         None => break DisconnectReason::Error(anyhow::anyhow!("Re-registration failed")),
                     }
@@ -888,7 +1128,7 @@ where
             }
             _ = &mut session_deadline => {
                 if defer_rotation() {
-                    session_deadline = Box::pin(time::sleep(ROTATION_RETRY));
+                    session_deadline = Box::pin(time::sleep(t.rotation_retry));
                     continue;
                 }
                 tracing::info!("Session max age reached (1h), forcing reconnect for fresh session");
@@ -1179,6 +1419,10 @@ pub(crate) struct DataFrame {
     pub(crate) body: Option<String>,
     /// `body` parsed, when it is JSON.
     pub(crate) json: Option<serde_json::Value>,
+    /// The headers a `v4/c` reply carries back, as Teams' Trouter client
+    /// writes them: `MS-CV` extended with `.0`, `trouter-request` and
+    /// `trouter-is-broadcast` echoed (TASK-0823).
+    pub(crate) reply_headers: Vec<(String, String)>,
 }
 
 impl DataFrame {
@@ -1207,17 +1451,18 @@ impl DataFrame {
                 _ => None,
             })
             .unwrap_or_default();
-        let gzip_header = obj
+        let headers = obj
             .iter()
             .find(|(k, _)| k.eq_ignore_ascii_case("headers"))
-            .and_then(|(_, h)| h.as_object())
-            .is_some_and(|h| {
-                h.iter().any(|(k, v)| {
-                    k.eq_ignore_ascii_case("X-Microsoft-Skype-Content-Encoding")
-                        && v.as_str()
-                            .is_some_and(|s| s.to_ascii_lowercase().contains("gzip"))
-                })
-            });
+            .and_then(|(_, h)| h.as_object());
+        let reply_headers = headers.map(reply_headers).unwrap_or_default();
+        let gzip_header = headers.is_some_and(|h| {
+            h.iter().any(|(k, v)| {
+                k.eq_ignore_ascii_case("X-Microsoft-Skype-Content-Encoding")
+                    && v.as_str()
+                        .is_some_and(|s| s.to_ascii_lowercase().contains("gzip"))
+            })
+        });
         let (body, json) = match body_val {
             Some(Value::Object(o)) => {
                 let v = Value::Object(o);
@@ -1231,8 +1476,25 @@ impl DataFrame {
             url,
             body,
             json,
+            reply_headers,
         })
     }
+}
+
+/// A request's headers a `v4/c` reply carries back ([`DataFrame::reply_headers`]).
+fn reply_headers(h: &serde_json::Map<String, serde_json::Value>) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (k, v) in h {
+        let Some(v) = v.as_str() else { continue };
+        if k.eq_ignore_ascii_case("MS-CV") {
+            out.push(("MS-CV".to_string(), format!("{v}.0")));
+        } else if k.eq_ignore_ascii_case("trouter-request")
+            || k.eq_ignore_ascii_case("trouter-is-broadcast")
+        {
+            out.push((k.to_ascii_lowercase(), v.to_string()));
+        }
+    }
+    out
 }
 
 /// A data frame's string body as text and JSON: plain JSON as it is,
@@ -1272,9 +1534,6 @@ mod test_counts {
 /// `ost/screenControl/`, `ost/transcript/`…). The desktop dispatches on
 /// these paths, so a push from the network must never carry one.
 const INTERNAL_PATH_PREFIX: &str = "ost/";
-
-/// How long the hourly session rotation waits while a call is on.
-const ROTATION_RETRY: Duration = Duration::from_secs(300);
 
 /// Whether the hourly session rotation waits: a call's events (its roster,
 /// screen sharing, control, the lobby) are pushed to the Trouter address
@@ -2126,6 +2385,8 @@ mod data_frame_tests {
     #[test]
     fn endpoints_are_withdrawn_with_their_session() {
         let _endpoints = super::net_tests::ENDPOINTS.blocking_lock();
+        // (The real endpoint, even where a test before on this thread set none.)
+        crate::trouter::test_endpoint::use_real();
         let ep = |n: &str| Some((format!("https://t.example/v4/f/{n}/"), format!("epid-{n}")));
         let current = || super::current_endpoint();
         let bt = || {
@@ -2164,6 +2425,51 @@ mod data_frame_tests {
             .unwrap_err();
         assert!(format!("{err:#}").contains("registrar"), "{err:#}");
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod timing_tests {
+    use super::{Duration, Timing, registrar, v4c};
+
+    /// The app's timing is today's, value for value: a slip here would
+    /// change how the push socket behaves and nothing else would notice.
+    #[test]
+    fn teams_timing_is_unchanged() {
+        let s = Duration::from_secs;
+        assert_eq!(
+            Timing::TEAMS,
+            Timing {
+                read_idle: s(90),
+                v4c_read_idle: s(72),
+                heartbeat: s(30),
+                ping: s(40),
+                pong: s(5),
+                second_report: s(10),
+                ack: s(10),
+                unlock_debounce: s(1),
+                presence_heartbeat: s(3600),
+                session_max_age: s(3600),
+                rotation_retry: s(300),
+                work_ttl: s(86400),
+                personal_ttl: s(3600),
+                ttl_floor: s(60),
+                renew_before: s(30),
+                re_register_waits: [Duration::ZERO, s(10), s(30)],
+                re_register_retry: s(60),
+                stable: s(60),
+                after_stable: s(1),
+                backoff_first: s(1),
+                backoff_cap: s(64),
+            }
+        );
+        // (The v4/c values and the personal TTL are the ones those modules
+        // use themselves.)
+        assert_eq!(v4c::READ_IDLE, s(72));
+        assert_eq!(v4c::PING_INTERVAL, s(40));
+        assert_eq!(v4c::PONG_TIMEOUT, s(5));
+        assert_eq!(registrar::PERSONAL_TTL_SECS, 3600);
     }
 }
 
@@ -2225,24 +2531,30 @@ mod rotation_tests {
         server.sign_in();
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let s = seen.clone();
-        let r = super::renew_registration("connect-time".into(), move |t| {
-            let s = s.clone();
-            async move {
-                let mut v = s.lock().unwrap();
-                v.push(t);
-                if v.len() < 2 {
-                    anyhow::bail!("503")
+        let r = super::renew_registration(
+            super::Timing::TEAMS.re_register_waits,
+            "connect-time".into(),
+            move |t| {
+                let s = s.clone();
+                async move {
+                    let mut v = s.lock().unwrap();
+                    v.push(t);
+                    if v.len() < 2 {
+                        anyhow::bail!("503")
+                    }
+                    Ok(())
                 }
-                Ok(())
-            }
-        })
+            },
+        )
         .await;
         assert!(r.is_ok());
         assert_eq!(*seen.lock().unwrap(), ["test-skype", "test-skype"]);
         // Every attempt failing ends in the last error.
-        let r = super::renew_registration("connect-time".into(), |_| async {
-            anyhow::bail!("refused")
-        })
+        let r = super::renew_registration(
+            super::Timing::TEAMS.re_register_waits,
+            "connect-time".into(),
+            |_| async { anyhow::bail!("refused") },
+        )
         .await;
         assert_eq!(r.unwrap_err().to_string(), "refused");
     }
@@ -2276,6 +2588,8 @@ mod endpoint_wait_tests {
     #[tokio::test(start_paused = true)]
     async fn the_wait_ends_when_the_socket_publishes_its_endpoint() {
         let _endpoints = super::net_tests::ENDPOINTS.lock().await;
+        // (The real endpoint, even where a test before on this thread set none.)
+        crate::trouter::test_endpoint::use_real();
         assert_eq!(current_endpoint(), None);
         let started = Instant::now();
         let socket = tokio::spawn(async {
@@ -2297,6 +2611,8 @@ mod endpoint_wait_tests {
     #[tokio::test(start_paused = true)]
     async fn without_a_push_channel_the_wait_ends_in_an_error_after_its_time() {
         let _endpoints = super::net_tests::ENDPOINTS.lock().await;
+        // (The real endpoint, even where a test before on this thread set none.)
+        crate::trouter::test_endpoint::use_real();
         let started = Instant::now();
         let e = endpoint_for_call().await.unwrap_err();
         assert_eq!(e.to_string(), "Push channel didn't connect in time");
@@ -2318,6 +2634,8 @@ mod endpoint_wait_tests {
     #[tokio::test(start_paused = true)]
     async fn a_threads_test_endpoint_ends_the_wait_and_tests_may_wait_less() {
         let _endpoints = super::net_tests::ENDPOINTS.lock().await;
+        // (The real endpoint, even where a test before on this thread set none.)
+        crate::trouter::test_endpoint::use_real();
         let started = Instant::now();
         let set = tokio::spawn(async {
             sleep(Duration::from_millis(300)).await;
@@ -2332,6 +2650,70 @@ mod endpoint_wait_tests {
         assert!(endpoint_for_call().await.is_err());
         assert!(took(started, Duration::from_millis(50)));
         test_endpoint::set_wait(None);
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod backoff_wait_tests {
+    //! A socket waiting out its reconnect backoff connects again at once
+    //! when asked (TASK-0944: the desktop's socket, started alongside the
+    //! chat list's load, once the list is in). Paused time.
+    use super::backoff_wait_on;
+    use std::time::Duration;
+    use tokio::sync::Notify;
+    use tokio::time::Instant;
+
+    fn never() -> std::future::Pending<()> {
+        std::future::pending()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_backoff_is_cut_short_when_asked() {
+        let now = std::sync::Arc::new(Notify::new());
+        let started = Instant::now();
+        let wait = tokio::spawn({
+            let now = now.clone();
+            async move { backoff_wait_on(&now, Duration::from_secs(64), &never, "test").await }
+        });
+        // (Asked once the wait is waiting: a notify_waiters before it is lost.)
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        now.notify_waiters();
+        assert!(!wait.await.unwrap(), "not a shutdown");
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unasked_the_backoff_is_waited_out() {
+        let now = Notify::new();
+        let started = Instant::now();
+        assert!(!backoff_wait_on(&now, Duration::from_secs(8), &never, "test").await);
+        assert!(started.elapsed() >= Duration::from_secs(8));
+    }
+
+    // An ask with nothing waiting isn't kept for a later backoff: that one
+    // is waited out (a socket that connected, or is connecting, isn't cut
+    // short later by an old ask).
+    #[tokio::test(start_paused = true)]
+    async fn an_ask_before_the_backoff_is_not_kept() {
+        let now = Notify::new();
+        now.notify_waiters();
+        let started = Instant::now();
+        assert!(!backoff_wait_on(&now, Duration::from_secs(4), &never, "test").await);
+        assert!(started.elapsed() >= Duration::from_secs(4));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_shutdown_ends_the_backoff() {
+        let now = Notify::new();
+        let stop = || tokio::time::sleep(Duration::from_secs(2));
+        let started = Instant::now();
+        assert!(backoff_wait_on(&now, Duration::from_secs(64), &stop, "test").await);
+        assert!(started.elapsed() < Duration::from_secs(3));
     }
 }
 

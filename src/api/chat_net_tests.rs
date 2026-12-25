@@ -7,8 +7,7 @@
 //!
 //! The module's caches (names, members, the chat list's older slices) are
 //! shared by every test in the process: each test uses ids of its own, and
-//! everything that reads the chat list (whose older slices are kept for ten
-//! minutes) is in one test, `the_chat_list_as_teams_lists_it`.
+//! everything that reads the chat list takes a turn with `chat_list_turn`.
 
 use super::*;
 use crate::config::Config;
@@ -168,10 +167,13 @@ fn a_conversation_is_named_by_its_topic_then_sender_then_id() {
     let bare = conv(json!({"id": "19:c@thread.v2", "lastMessage": {"imdisplayname": ""}}));
     assert_eq!(conversation_name(&bare), "19:c@thread.v2");
     assert_eq!(conversation_name(&conv(json!({}))), "[unknown]");
-    // Muted: alerts "false" only.
-    assert!(is_muted(&conv(json!({"properties": {"alerts": "false"}}))));
-    assert!(!is_muted(&conv(json!({"properties": {"alerts": "true"}}))));
-    assert!(!is_muted(&bare));
+    // Muted: alerts "false" (any case, trimmed, as Teams reads it); "true"
+    // is not; anything else says nothing.
+    assert_eq!(alerts_muted(Some("false")), Some(true));
+    assert_eq!(alerts_muted(Some(" False ")), Some(true));
+    assert_eq!(alerts_muted(Some("true")), Some(false));
+    assert_eq!(alerts_muted(Some("")), None);
+    assert_eq!(alerts_muted(None), None);
 }
 
 #[test]
@@ -810,6 +812,29 @@ async fn messages_are_sent_as_teams_sends_them() {
         .await
         .unwrap_err();
     assert!(e.to_string().contains("HTTP 403"), "{e}");
+}
+
+/// A message of several lines goes with its line breaks (TUI Ctrl+Enter,
+/// teams-cli send), escaped once, as the desktop sends it.
+#[tokio::test]
+async fn a_multi_line_message_keeps_its_line_breaks() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:send-lines1074@thread.v2";
+    let url = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+        super::super::path_segment(chat)
+    );
+    server.json("POST", &url, 201, json!({"OriginalArrivalTime": 1}));
+    send_message_with_client(&client, chat, "first line\nsecond <b>& more\nthird")
+        .await
+        .unwrap();
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].json()["content"],
+        "<p>first line<br>second &lt;b&gt;&amp; more<br>third</p>"
+    );
 }
 
 #[tokio::test]
@@ -1735,13 +1760,20 @@ fn find<'a>(chats: &'a [ChatInfo], id: &str) -> &'a ChatInfo {
         .unwrap_or_else(|| panic!("{id} not listed"))
 }
 
-/// Everything that reads the chat list, in order: its older slices are
-/// kept (for ten minutes, for the whole process) once read.
-#[tokio::test]
-async fn the_chat_list_as_teams_lists_it() {
+pub(super) async fn chat_list_turn() -> tokio::sync::MutexGuard<'static, ()> {
     // Listing chats runs the chat sync, whose state is the process's: take
     // the sync tests' turn so neither sees the other's requests or waits.
-    let _sync = crate::api::chat_sync::net_tests::turn().await;
+    let guard = crate::api::chat_sync::net_tests::turn().await;
+    forget_older_in_run();
+    guard
+}
+
+/// The chat list checks, in order: its older slices are
+/// kept (for a day, for the whole process, and on disk for the next start:
+/// TASK-0908) once read.
+#[tokio::test]
+async fn the_chat_list_as_teams_lists_it() {
+    let _sync = chat_list_turn().await;
     let dir = std::env::temp_dir().join(format!(
         "ost-chat-list-{}-{}",
         std::process::id(),
@@ -1890,6 +1922,9 @@ async fn the_chat_list_as_teams_lists_it() {
             Some(("meeting".to_string(), "Weekly".to_string()))
         );
         assert!(meeting.is_creator && meeting.is_group);
+        // Yours by the list's isCreator, no alerts or RSVP: not muted, as
+        // Teams has it (TASK-0911; Codex on #806).
+        assert!(!meeting.muted);
         assert_eq!(meeting.activity_ms, 1900000000000);
         assert_eq!(
             meeting.live_call.as_ref().unwrap().call_id,
@@ -2352,6 +2387,330 @@ async fn the_chat_list_as_teams_lists_it() {
         assert!(server.requests_to(&thread_url(named)).is_empty());
     }
 
+    // 10–13. `teams-cli chats` prints the list once, so it reads the names a
+    // hold left itself (TASK-1031, Codex on #902): after the hold, within
+    // its bound; a longer hold isn't waited for; no hold, one read.
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "7", 12, Some(4), false);
+        let (chats, left) = chats_to_print(&client, 50, std::time::Duration::from_secs(20))
+            .await
+            .unwrap();
+        assert!(!left);
+        for id in &ids {
+            assert_eq!(find(&chats, id).name, "Ann and Ben");
+        }
+        assert_eq!(server.requests_to(CSA).len(), 2, "one more list read");
+        assert!(!chat_names_left());
+    }
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "8", 12, Some(4), false);
+        let started = std::time::Instant::now();
+        let (chats, left) = chats_to_print(&client, 50, std::time::Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(left, "the stderr line");
+        assert_eq!(server.requests_to(CSA).len(), 1);
+        assert_ne!(find(&chats, &ids[4]).name, "Ann and Ben");
+    }
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "9", 4, None, false);
+        let (chats, left) = chats_to_print(&client, 50, std::time::Duration::from_secs(20))
+            .await
+            .unwrap();
+        assert!(!left);
+        assert_eq!(find(&chats, &ids[0]).name, "Ann and Ben");
+        assert_eq!(server.requests_to(CSA).len(), 1);
+        assert!(!chat_names_left());
+    }
+    // 13. The list read again fails: the first list comes back, names
+    // left (the stderr line), no error.
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "10", 12, Some(4), true);
+        let (chats, left) = chats_to_print(&client, 50, std::time::Duration::from_secs(20))
+            .await
+            .expect("the first list");
+        assert!(left, "the stderr line");
+        assert!(server.requests_to(CSA).len() >= 2, "read again");
+        assert_eq!(find(&chats, &ids[0]).name, "Ann and Ben");
+        assert_ne!(find(&chats, &ids[4]).name, "Ann and Ben");
+        // (Cleared, not left to other tests' list reads.)
+        TITLES_LEFT.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+    // 14. The read after the hold keeps its pace past the budget: the
+    // budget bounds the wait for the hold, not the read (16 names left, four
+    // chunks with TITLE_READ_GAP between, after the wait leaves under a
+    // second of it): every name read, none cut off.
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let ids = hold_list(&server, "14", 20, Some(4), false);
+        let budget = std::time::Duration::from_millis(5200);
+        let started = std::time::Instant::now();
+        let (chats, left) = chats_to_print(&client, 50, budget).await.unwrap();
+        assert!(!left);
+        for id in &ids {
+            assert_eq!(find(&chats, id).name, "Ann and Ben");
+        }
+        assert!(started.elapsed() > budget, "{:?}", started.elapsed());
+        assert_eq!(server.requests_to(CSA).len(), 2);
+    }
+
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TASK-0908: the chat list's older slices are kept on disk for the next
+/// start of the same account (chat-older.json), brought up to date from the
+/// first page as in a run: a warm start reads none of them. Another
+/// account's, or ones kept longer than a day, are read again; a sign-out
+/// deletes them.
+#[tokio::test]
+async fn older_slices_are_kept_for_the_next_start_of_the_same_account() {
+    // (The list's process-wide state: the list tests' turn.)
+    let _sync = crate::api::chat_sync::net_tests::turn().await;
+    const OLDER_A: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=net0908a";
+    const OLDER_B: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=net0908b";
+    const NEW: &str = "19:new-net0908@thread.v2";
+    const OLD: &str = "19:old-net0908@thread.v2";
+    let dir = std::env::temp_dir().join(format!(
+        "ost-chat-older-{}-{}",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    ));
+    std::fs::create_dir_all(&dir).unwrap();
+    KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
+    let kept = dir.join("chat-older.json");
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_aad(&server, "test-mt");
+    let first = |old: Option<serde_json::Value>| {
+        let mut list =
+            vec![json!({"id": NEW, "version": 10, "threadProperties": {"topic": "New chat"}})];
+        list.extend(old);
+        json!({"conversations": list, "_metadata": {"backwardLink": OLDER_A}})
+    };
+    server.json("GET", CSA, 200, first(None));
+    server.json(
+        "GET",
+        OLDER_A,
+        200,
+        json!({"conversations": [{"id": OLD, "version": 5, "threadProperties": {"topic": "Old chat"}}],
+               "_metadata": {"backwardLink": OLDER_B}}),
+    );
+    server.json("GET", OLDER_B, 200, json!({"conversations": []}));
+    let named = |chats: &[ChatInfo], id: &str| {
+        chats
+            .iter()
+            .filter(|c| c.id == id)
+            .map(|c| c.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let older_reads = || server.requests_to(OLDER_A).len();
+
+    // A start with nothing kept: the slices are read, and kept.
+    super::forget_older_in_run();
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(named(&chats, OLD), ["Old chat"]);
+    assert_eq!(older_reads(), 1);
+    assert!(kept.exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&kept).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    // The next start: none is read, the old chat still listed.
+    super::forget_older_in_run();
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(named(&chats, OLD), ["Old chat"]);
+    assert_eq!(older_reads(), 1);
+
+    // Renamed while OST was closed: the first page has it, with a new
+    // version (TASK-0908's experiment), and the list shows it once, changed.
+    super::forget_older_in_run();
+    server.json(
+        "GET",
+        CSA,
+        200,
+        first(Some(
+            json!({"id": OLD, "version": 6, "threadProperties": {"topic": "Old chat, renamed"}}),
+        )),
+    );
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(named(&chats, OLD), ["Old chat, renamed"]);
+    assert_eq!(older_reads(), 1);
+    // ... and the kept slices were brought up to date on disk too.
+    super::forget_older_in_run();
+    server.json("GET", CSA, 200, first(None));
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(named(&chats, OLD), ["Old chat, renamed"]);
+    assert_eq!(older_reads(), 1);
+
+    // Another account's kept slices aren't used: read again.
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+    v["mri"] = json!("8:orgid:09080908-0908-0908-0908-090809080908");
+    std::fs::write(&kept, v.to_string()).unwrap();
+    super::forget_older_in_run();
+    list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(older_reads(), 2);
+
+    // Kept longer than a day: read again.
+    let mut v: serde_json::Value = serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+    v["read_at"] = json!(v["read_at"].as_u64().unwrap() - 2 * 24 * 3600);
+    std::fs::write(&kept, v.to_string()).unwrap();
+    super::forget_older_in_run();
+    list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(older_reads(), 3);
+
+    // A sign-out deletes them (with the chat names), and this run's.
+    crate::api::forget_kept_names();
+    assert!(!kept.exists());
+    list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(older_reads(), 4);
+
+    // A sign-in that ended (its refresh token refused, nothing deleted in
+    // this run) and began again after the kept files went: this run's
+    // aren't used, they're read again (Codex on #814).
+    crate::auth::oauth::sign_out_on_this_thread();
+    std::fs::remove_file(&kept).unwrap();
+    let client = server.sign_in();
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(named(&chats, OLD), ["Old chat"]);
+    assert_eq!(older_reads(), 5);
+    assert!(kept.exists());
+
+    // A sign-out while a read is under way: what it reads makes its list,
+    // but nothing is kept, on disk or in this run (Codex on #814).
+    crate::auth::oauth::sign_out_on_this_thread();
+    crate::api::forget_kept_names();
+    let chats = list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(named(&chats, OLD), ["Old chat"]);
+    assert_eq!(older_reads(), 6);
+    assert!(!kept.exists());
+    // (Nor would a list in the new sign-in find them.)
+    let client = server.sign_in();
+    list_chats_data(&client, 30).await.unwrap();
+    assert_eq!(older_reads(), 7);
+    assert!(kept.exists());
+
+    super::forget_older_in_run();
+    KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `n` untitled group chats of the signed-in user with Ann and Ben, the
+/// second four refused first with a `hold` s wait (TASK-1031).
+/// With `list_fails_again`, list reads after the first are answered 500.
+fn hold_list(
+    server: &MockServer,
+    tag: &str,
+    n: usize,
+    hold: Option<u32>,
+    list_fails_again: bool,
+) -> Vec<String> {
+    mock_aad(server, "test-mt");
+    let ids: Vec<String> = (0..n)
+        .map(|i| format!("19:hold-cli1031-{tag}-{i}@thread.v2"))
+        .collect();
+    let list = Reply::json(
+        200,
+        json!({"conversations": ids.iter().map(|id| json!({"id": id,
+            "threadProperties": {"threadType": "chat", "rosterVersion": "1"}})).collect::<Vec<_>>()}),
+    );
+    let mut lists = vec![list];
+    if list_fails_again {
+        lists.push(Reply::status(500));
+    }
+    server.sequence("GET", CSA, lists);
+    let members = json!({"members": [{"id": me_mri()}, {"id": ANN}, {"id": BEN}]});
+    for (i, id) in ids.iter().enumerate() {
+        match hold {
+            Some(secs) if i / 4 == 1 => {
+                server.sequence(
+                    "GET",
+                    &thread_url(id),
+                    vec![
+                        Reply::json(429, json!({})).header("retry-after", &secs.to_string()),
+                        Reply::json(200, members.clone()),
+                    ],
+                );
+            }
+            _ => {
+                server.json("GET", &thread_url(id), 200, members.clone());
+            }
+        }
+    }
+    mock_short_profiles(
+        server,
+        SHORT_PROFILE,
+        vec![
+            json!({"mri": ANN, "displayName": "Ann Alpha", "givenName": "Ann", "surname": "Alpha"}),
+            json!({"mri": BEN, "displayName": "Ben Beta", "givenName": "Ben", "surname": "Beta"}),
+        ],
+    );
+    server.json(
+        "POST",
+        "https://graph.microsoft.com/v1.0/$batch",
+        200,
+        json!({"responses": []}),
+    );
+    ids
+}
+
+// A quick message (ChatBackend::send_quick_message: a profile card's, the
+// title bar's "/chat <person>") that the chat service throttles, or that
+// can't reach it, is an error, never "sent": its answer is ok=false and the
+// message is kept in the person's card (TASK-1012).
+#[tokio::test]
+async fn a_quick_message_throttled_or_without_a_network_is_an_error() {
+    use crate::api::client::chat_gate;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:quick-1012@thread.v2";
+    let url = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+        super::super::path_segment(chat)
+    );
+    server.on("POST", &url, |_| {
+        Reply::json(429, json!({})).header("retry-after", "3")
+    });
+    let e = send_message_with_client(&client, chat, "hello")
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("HTTP 429"), "{e:#}");
+    // While the service holds calls, the next one is refused before it goes.
+    let e = send_message_with_client(&client, chat, "hello")
+        .await
+        .unwrap_err();
+    assert!(format!("{e:#}").contains("throttled"), "{e:#}");
+    assert_eq!(server.requests_to(&url).len(), 1);
+    // (The hold ends here, not in another test given this server's port.)
+    tokio::time::sleep(chat_gate::remaining(&url)).await;
+    chat_gate::note(&url, 200, None);
+    assert_eq!(chat_gate::remaining(&url), std::time::Duration::ZERO);
+
+    // No network: the service can't be reached at all.
+    let server = MockServer::start();
+    let client = server.sign_in();
+    drop(server);
+    let e = send_message_with_client(&client, chat, "hello")
+        .await
+        .unwrap_err();
+    assert!(!format!("{e:#}").contains("HTTP "), "{e:#}");
 }

@@ -31,3 +31,21 @@ test("an answer goes to the calendar that asked, whatever order answers come in"
     assert.equal(P.route(win, ""), "none");
     assert.equal(P.route(P.windowKey(2), win), "none");
 });
+
+// TASK-1091: a closed Calendar window's new meeting whose options weren't
+// set is still said (in the main window's calendar, Main.qml); its other
+// answers go nowhere.
+test("a new meeting's options not set outlive its window", () => {
+    const failed = JSON.stringify({ joinUrl: "J", subject: "Plan", set: [], failed: ["AutoAdmittedUsers"], error: "500", picks: { AutoAdmittedUsers: "OrganizerOnly" } });
+    assert.equal(P.outlivesWindow("newMeetingOptions", failed), true);
+    assert.equal(P.outlivesWindow("retryMeetingOptions", failed), true);
+    assert.equal(P.outlivesWindow("newMeetingOptions", JSON.stringify({ joinUrl: "J", set: ["AutoAdmittedUsers"], failed: [] })), false);
+    // (Gone or changed: said too, so its line doesn't wait for a Try again.)
+    assert.equal(P.outlivesWindow("newMeetingOptions", JSON.stringify({ joinUrl: "J", failed: [], gone: true })), true);
+    assert.equal(P.outlivesWindow("retryMeetingOptions", JSON.stringify({ joinUrl: "J", failed: [], changed: true })), true);
+    // The schedule answer itself no longer carries them: the form closed at once.
+    assert.equal(P.outlivesWindow("schedule", failed), false);
+    assert.equal(P.outlivesWindow("update", failed), false);
+    assert.equal(P.outlivesWindow("newMeetingOptions", "not json"), false);
+    assert.equal(P.outlivesWindow("newMeetingOptions", ""), false);
+});

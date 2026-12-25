@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // A chat in a window of its own: Teams' Open in new window from the chat's
@@ -22,6 +23,8 @@ import QtQuick.Window
 // forward; only the window's close closes it.
 Window {
     id: win
+    /// The window's theme, typed: read it as win.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property string chatId: ""
     property string chatName: ""
     property string photoId: ""
@@ -35,21 +38,21 @@ Window {
     signal reportConcern(string chatId)
     readonly property string key: "win:" + chatId
     readonly property var messages: {
-        const all = chatBackend.threadWindowsJson ? JSON.parse(chatBackend.threadWindowsJson) : {}
+        const all = Backends.chat.threadWindowsJson ? JSON.parse(Backends.chat.threadWindowsJson) : {}
         return all[key] || []
     }
     title: chatName
     width: 588; height: 493
-    color: theme.surface
+    color: win.th.surface
     flags: Qt.Window | (pinned ? Qt.WindowStaysOnTopHint : 0)
 
     Component.onCompleted: {
         // (Sized once: a chat window already open keeps its size when its
         // Attendance is asked for.)
         if (attendance) { width = 1283; height = 730 }
-        chatBackend.openChatWindow(chatId)
+        Backends.chat.openChatWindow(chatId)
     }
-    onClosing: chatBackend.closeChatWindow(chatId)
+    onClosing: Backends.chat.closeChatWindow(chatId)
 
     /// Show the Attendance report (again, when the window is already open).
     function showAttendance() {
@@ -97,7 +100,7 @@ Window {
         isGroup: (win.chatId.endsWith("@thread.v2") || win.chatId.indexOf("meeting_") >= 0) && ((chatStore.byId[win.chatId] || {}).isGroup !== false)
         chatPhotoId: win.photoId
         chatPresence: win.presence
-        myName: backend.userName
+        myName: Backends.core.userName
         messages: win.messages
         // (The report shows once the window knows the chat's meeting.)
         onMeetingChanged: if (win.attendance && meeting && !attendanceTab) openAttendance("")
@@ -105,9 +108,9 @@ Window {
         onVideoCall: win.startVideoCall(win.chatId)
         onShareScreen: win.shareScreen(win.chatId)
         onReportConcern: win.reportConcern(win.chatId)
-        onReact: (id, key, on) => chatBackend.toggleReaction(id, key, on)
-        onEditMessage: (id, text) => chatBackend.editMessage(id, text)
-        onDeleteMessage: id => chatBackend.deleteMessage(id)
+        onReact: (id, key, on) => Backends.chat.toggleReaction(id, key, on)
+        onEditMessage: (id, text) => Backends.chat.editMessage(id, text)
+        onDeleteMessage: id => Backends.chat.deleteMessage(id)
     }
 
     // Test hooks.
@@ -131,7 +134,7 @@ Window {
         target: chat
         function onOpenImageViewer(list, i, m) {
             const d = new Date(m.time)
-            const at = chat.daysAgo(d) === 0 ? qsTr("Today %1").arg(theme.time(d)) : chat.stamp(m.time)
+            const at = chat.daysAgo(d) === 0 ? qsTr("Today %1").arg(win.th.time(d)) : chat.stamp(m.time)
             lightbox.show(list, i, m.sender || "", at, m.id)
         }
     }

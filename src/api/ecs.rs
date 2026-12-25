@@ -172,6 +172,15 @@ pub fn setting(namespace: &str, key: &str) -> Option<serde_json::Value> {
         .and_then(|v| setting_in(v, namespace, key))
 }
 
+/// Whether the settings loaded are a personal account's (Teams free's
+/// TflNorthstar, no TeamsNorthstar).
+pub fn personal() -> bool {
+    SETTINGS.read().ok().is_some_and(|s| {
+        s.as_ref()
+            .is_some_and(|v| v.get("TflNorthstar").is_some() && v.get("TeamsNorthstar").is_none())
+    })
+}
+
 /// Whether any settings have loaded yet (the cached reply or ECS').
 pub fn loaded() -> bool {
     SETTINGS.read().is_ok_and(|s| s.is_some())
@@ -299,6 +308,25 @@ async fn keep_license(started: u64, details: &serde_json::Value) -> bool {
 
 /// Load the settings: the cached reply at once, then ECS (If-None-Match).
 /// `cache_dir` keeps the reply between runs ([`cache_name`]).
+/// The kept reply, installed from disk when no settings have loaded yet (no
+/// request), so what's read before [`load`] answers (the start's chat list:
+/// Codex on #823) has this account's settings, not the features' defaults.
+pub fn install_cached(client: &TeamsClient, cache_dir: &Path) {
+    if loaded() {
+        return;
+    }
+    let file = cache_dir.join(cache_name(
+        crate::config::profile().as_deref(),
+        client.is_personal(),
+    ));
+    if let Some(v) = std::fs::read(&file)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
+    {
+        install(v);
+    }
+}
+
 pub async fn load(client: &TeamsClient, cache_dir: &Path) -> Result<()> {
     let file = cache_dir.join(cache_name(
         crate::config::profile().as_deref(),

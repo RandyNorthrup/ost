@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T10:31:00Z'
+updated_date: '2026-12-20T22:39:00Z'
 labels:
   - perf
   - video
@@ -25,3 +26,9 @@ After the one-pass convert and halve (#758), a two-stream call on linuxlt (nativ
 - [ ] #2 1280x720 YUY2 to 640x360 measured before and after on a box, per frame
 - [ ] #3 The camera thread measured before and after in the same two-stream call on linuxlt, and no other thread higher
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Follows TASK-0867 (OST's CPU in a 1:1 video call): the camera thread's last conversion cost there, after #742 and #758.
+<!-- SECTION:NOTES:END -->

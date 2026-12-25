@@ -12,5 +12,6 @@ test("deleting and undoing use the same text format in the chat editor", () => {
     const format = body.match(/^\s*textFormat:\s*(.+)$/m)?.[1];
     // Qt serializes the previous document as HTML when switching to PlainText.
     assert.equal(format, "TextEdit.RichText");
-    assert.match(body, /text: msg\.modelData\.deleted \? theme\.esc\(qsTr\(/);
+    // (the theme read typed, root.th, or the window's theme: TASK-0666)
+    assert.match(body, /text: msg\.modelData\.deleted \? (root\.th|theme)\.esc\(qsTr\(/);
 });
