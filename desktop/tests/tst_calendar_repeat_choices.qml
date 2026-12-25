@@ -162,6 +162,34 @@ Item {
             compare(save(form).recurrenceChanged, false)
         }
 
+        // By keyboard the choices are one group, as a radio group is: the
+        // picked one is its Tab stop, Down goes to the next, Space picks it
+        // and the focus stays on it, though the pick makes the rows anew
+        // ("last" from Dec 24 starts Dec 31, where "fourth" isn't offered).
+        function test_the_choices_are_one_keyboard_group_that_keeps_the_focus() {
+            view.formOpen = true
+            const form = open(fourthThursday, "2026-12-24T18:00:00Z")
+            const fourth = radio(form, "On the fourth Thursday")
+            verify(fourth && fourth.visible, "shown")
+            // (The time panel's list; Set recurrence has its own.)
+            const list = fourth.parent
+            compare(fourth.activeFocusOnTab, false, "not a Tab stop of its own")
+            compare(list.activeFocusOnTab, true, "the group is")
+            // (Once the form has put the focus on its title, as it opens.)
+            wait(0)
+            fourth.forceActiveFocus()
+            verify(fourth.activeFocus)
+            keyClick(Qt.Key_Down)
+            const last = radio(list, "On the last Thursday")
+            verify(last.activeFocus, "Down: the last Thursday")
+            verify(!last.on, "not picked yet")
+            keyClick(Qt.Key_Space)
+            tryVerify(() => { const r = radio(list, "On the last Thursday"); return r && r.on && r.activeFocus }, 1000, "the focus is on the picked one")
+            compare(form.startAt.getDate(), 31, "the series' first day")
+            verify(!radio(list, "On the fourth Thursday"), "fourth no longer offered")
+            view.formOpen = false
+        }
+
         function test_a_new_meeting_offers_no_relative_choice() {
             const form = view.needForm()
             form.openNew(new Date(2026, 11, 24, 10, 0), [], null)

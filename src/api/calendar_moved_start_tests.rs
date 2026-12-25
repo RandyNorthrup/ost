@@ -7,7 +7,11 @@
 //! range's kind and count go out as they were read; only the range's start
 //! is the form's. The form reads a relative or numbered repeat lossily
 //! (fromGraph: "on day N", no count), so what it shows must not be what
-//! gets saved. Fixtures as in calendar_later_range_tests.rs.
+//! gets saved. Fixtures as in calendar_later_range_tests.rs. (Since
+//! TASK-1098 the form marks such a move as a new start for a monthly or
+//! yearly series whose day it shows, which then takes the new start's day:
+//! calendar_kept_rule_tests.rs; these are the marks it sends for a day's or
+//! week's series and for a rule it can't show.)
 
 use super::*;
 use serde_json::json;

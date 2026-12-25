@@ -3600,21 +3600,14 @@ Item {
                     choicesHeight: panelChoices.offered ? panelChoices.height : 0
                     // A month's or year's day choices, where the weekdays
                     // are for a week (TASK-1098).
-                    Column {
+                    RepeatChoiceList {
                         id: panelChoices
                         x: 239.11; y: timePanel.repeatY
                         // (Its own condition, not `visible`: the radios are
                         // made while the panel is closed too.)
                         readonly property bool offered: timePanel.repeatShown && root.recurrence !== null && (root.recurrence.unit === "month" || root.recurrence.unit === "year") && root.relativeOffered
                         visible: offered
-                        Repeater {
-                            model: panelChoices.offered ? root.choiceRows(root.recurrence, "panel") : []
-                            RepeatChoiceRadio {
-                                required property var modelData
-                                th: modelData.th; text: modelData.text; on: modelData.on
-                                onPicked: modelData.pick()
-                            }
-                        }
+                        rows: offered ? root.choiceRows(root.recurrence, "panel") : []
                     }
                 }
             }
@@ -4651,19 +4644,12 @@ Item {
                     }
                 }
             }
-            Column {
+            RepeatChoiceList {
                 id: dialogChoices
                 x: 106
                 readonly property bool offered: (recDialog.unit === "month" || recDialog.unit === "year") && root.relativeOffered
                 visible: offered
-                Repeater {
-                    model: dialogChoices.offered ? root.choiceRows(recDialog.draft, "dialog") : []
-                    RepeatChoiceRadio {
-                        required property var modelData
-                        th: modelData.th; text: modelData.text; on: modelData.on
-                        onPicked: modelData.pick()
-                    }
-                }
+                rows: offered ? root.choiceRows(recDialog.draft, "dialog") : []
             }
             Row {
                 spacing: 12
@@ -5725,11 +5711,12 @@ Item {
         startSeen = new Date(startAt)
         const moved = r && SeriesStart.afterMove({ loading: loading, occurrence: isSeries && scope === "occurrence", start: r.start, end: r.end, from: was, to: startAt })
         if (moved) {
-            // (A series as read stays so: only its range's dates move, the
-            // pattern stays the one read, TASK-1015. Its reading and what was
-            // already changed of it go with it, TASK-1065; moving the Start
-            // date adds no mark of its own.)
-            recurrence = SeriesKept.keepRead(r, makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end, r.choice && RepeatChoices.follow(r.choice, moved.start)))
+            // (A series as read stays so: its reading and what was already
+            // changed of it go with it, TASK-1065. A day's or week's keeps
+            // its pattern and only its range's dates move, TASK-1015; a
+            // month's or year's day follows the new start, as the form shows
+            // it and Teams sends it, a new start of its own, TASK-1098.)
+            recurrence = SeriesKept.startMoved(SeriesKept.keepRead(r, makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end, r.choice && RepeatChoices.follow(r.choice, moved.start))))
         }
         if (timeOpen) suggestTimer.restart()
     }
