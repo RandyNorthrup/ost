@@ -109,6 +109,13 @@ fn a_restart_far_lower_is_no_loss() {
     audio(&mut r, &(100..150).collect::<Vec<_>>(), ms(t0, 1200));
     let b = one(&mut r, Line::Audio, ms(t0, 2300));
     assert_eq!((b.fraction, b.cumulative_lost), (0, 0));
+    // And the block follows the new numbers (from the jump on, one cycle
+    // on), not the old stream's last.
+    assert_eq!(
+        b.highest_seq,
+        (1 << 16) | 149,
+        "the restarted stream's highest"
+    );
 }
 
 #[test]
