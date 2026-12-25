@@ -4829,7 +4829,7 @@ impl qobject::ChatBackend {
             return;
         }
         // (The sign-in this read is for: its page is kept for that one
-        // only, TASK-0909.)
+        // only, and shown only while it lasts, TASK-0909.)
         let session = super::kept_start::session();
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -4873,6 +4873,9 @@ impl qobject::ChatBackend {
                 Ok((items, seen, older)) => {
                     let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
                     let _ = qt.queue(move |mut this| {
+                        if !super::kept_start::lands(session) {
+                            return;
+                        }
                         // (A read begun before Activity was opened counts
                         // from where it was opened to, TASK-0909.)
                         let seen = super::kept_start::seen_for(session, seen);
@@ -5570,6 +5573,8 @@ impl qobject::ChatBackend {
             return;
         }
         self.as_mut().rust_mut().activity_paging = true;
+        // (Not shown once its sign-in has ended, TASK-0909.)
+        let session = super::kept_start::session();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -5579,6 +5584,9 @@ impl qobject::ChatBackend {
             .await;
             let _ = qt.queue(move |mut this| {
                 this.as_mut().rust_mut().activity_paging = false;
+                if !super::kept_start::lands(session) {
+                    return;
+                }
                 match result {
                     Ok((page, older)) => {
                         this.as_mut().rust_mut().activity_paged = true;

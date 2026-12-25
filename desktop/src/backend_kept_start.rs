@@ -355,6 +355,18 @@ pub(super) fn start_from(body: &Value) -> Option<(String, Option<(String, u64)>)
     kept().start_from(session(), body)
 }
 
+/// Whether a feed read begun in `begun` may still show what it brought:
+/// not once its sign-in has ended. Its feed, badge and banners would land
+/// on the next account's screen, and its read would count as that
+/// account's first.
+pub(super) fn lands(begun: u64) -> bool {
+    lands_in(begun, session())
+}
+
+fn lands_in(begun: u64, now: u64) -> bool {
+    begun == now
+}
+
 /// A sign-out (see [`Kept::forget`]).
 pub(super) fn forget() {
     kept().forget();
@@ -656,6 +668,43 @@ mod tests {
         assert!(s.has_read());
         assert_eq!(s.read(&k(&["d", "c", "a", "b"])), k(&["d"]));
         assert_eq!(s.read(&k(&["d", "c", "a", "b"])), k(&[]));
+    }
+
+    /// A feed read begun under one sign-in whose answer comes after it
+    /// ended shows nothing: the next account's feed, badge and first read
+    /// stay its own, and a read the first one held back still comes.
+    #[test]
+    fn a_read_from_an_ended_sign_in_lands_nowhere() {
+        let k = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Account B after the sign-out (forget_activity): no read yet.
+        let mut seen = FeedSeen::default();
+        let mut badge = 0;
+        // A's read (session 1) answers in session 2.
+        if lands_in(1, 2) {
+            seen.read(&k(&["a1", "a2"]));
+            badge = 2;
+        }
+        assert_eq!(badge, 0);
+        assert!(!seen.has_read());
+        // B's own first read announces nothing; its next only what's new.
+        assert!(lands_in(2, 2));
+        assert_eq!(seen.read(&k(&["b1", "b2"])), k(&[]));
+        assert_eq!(seen.read(&k(&["b3", "b1", "b2"])), k(&["b3"]));
+        // The two reads of the feed check it before anything else, and the
+        // read held back while A's ran still comes.
+        let src = include_str!("backend_chat.rs");
+        let body = |f: &str| {
+            let b = &src[src.find(f).expect(f)..];
+            b[..b.find("\n    }\n").unwrap()].to_string()
+        };
+        let read = body("pub fn load_activity(");
+        let landed = read
+            .find("let _ = qt.queue(move |mut this| {\n                        if !super::kept_start::lands(session) {\n                            return;\n                        }")
+            .expect("load_activity's answer checks its sign-in first");
+        assert!(read[landed..].contains("if again {"));
+        let older = body("pub fn load_older_activity(");
+        assert!(older.contains("let session = super::kept_start::session();"));
+        assert!(older.contains("this.as_mut().rust_mut().activity_paging = false;\n                if !super::kept_start::lands(session) {\n                    return;\n                }"), "load_older_activity's answer checks its sign-in");
     }
 
     /// Kept items are shown, never announced: the kept feed's show path
