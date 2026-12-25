@@ -7646,7 +7646,7 @@ fn attr_escaped(v: &str) -> String {
 
 /// An attribute's value as it was before the export escaped it (`&amp;`,
 /// `&lt;`, `&gt;`, `&quot;`, `&#39;`), in one pass.
-fn attr_unescaped(v: &str) -> String {
+pub(crate) fn attr_unescaped(v: &str) -> String {
     let mut out = String::with_capacity(v.len());
     let mut rest = v;
     while let Some(i) = rest.find('&') {

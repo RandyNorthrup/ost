@@ -9482,36 +9482,15 @@ impl qobject::ChatBackend {
             let mut o = o;
             let result = async {
                 let client = TeamsClient::new().await?;
-                let page = api::drafts::page(&client).await?;
-                let draft = page["drafts"]
-                    .as_array()
-                    .and_then(|a| a.iter().find(|m| m["id"].as_str() == Some(id.as_str())));
-                // Its files as the draft holds them (a message Teams
-                // scheduled with a file), carried over unchanged: TASK-1165.
-                let files = draft.and_then(api::scheduled::kept_files);
-                if let Some(d) = draft {
-                    let (clips, refs, kept_loop) =
-                        api::scheduled::kept_parts(d, keep_clips, keep_loop);
-                    if !clips.is_empty() {
-                        // (A clip goes before the text, after a quote.)
-                        let quote = o
-                            .quote
-                            .as_ref()
-                            .map(api::messages::quote_html)
-                            .unwrap_or_default();
-                        let text = o
-                            .content
-                            .strip_prefix(quote.as_str())
-                            .unwrap_or(&o.content)
-                            .to_string();
-                        o.content = format!("{quote}{clips}{text}");
-                    }
-                    o.ams_references.extend(refs);
-                    if o.loop_component.is_none() {
-                        o.loop_component = kept_loop;
-                    }
-                }
-                api::scheduled::edit(&client, &id, &o, at_ms, files.as_ref()).await
+                // Only onto the draft still waiting, with what it holds
+                // (its files, link previews, cards, a post's subject and
+                // announcement) carried over: TASK-1165. Sent, cancelled
+                // or not found: no PUT, and the edit comes back as a
+                // refused one does.
+                api::scheduled::edit_draft(
+                    &client, &id, &mut o, at_ms, was_at_ms, keep_clips, keep_loop,
+                )
+                .await
             }
             .await;
             let _ = qt.queue(move |mut this| {
@@ -9523,7 +9502,14 @@ impl qobject::ChatBackend {
                     Ok(()) => this.as_mut().load_scheduled(),
                     Err(e) => {
                         tracing::warn!("scheduled edit failed: {}", short_error(&e));
-                        if tell {
+                        let gone = e
+                            .downcast_ref::<api::scheduled::NotWaiting>()
+                            .is_some_and(|n| n.gone);
+                        if tell && gone {
+                            // (Sent or deleted: the list read again gives
+                            // it back in the chat's box, with its words.)
+                            this.as_mut().load_scheduled();
+                        } else if tell {
                             this.as_mut().edit_not_saved(
                                 QString::from(went_to.as_str()),
                                 QString::from(row.as_str()),
