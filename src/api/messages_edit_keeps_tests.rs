@@ -9,9 +9,12 @@
 
 use super::*;
 
-/// No AMS id, and a picture as Graph posts one.
-const CANT_TAKE: [&str; 2] = [
+/// No AMS id, an AMS id the box can't take, and a picture as Graph posts
+/// one. (The chat shows neither AMS picture: an edit must not drop it
+/// either.)
+const CANT_TAKE: [&str; 3] = [
     r#"<img src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo" width="320" height="180" itemtype="http://schema.skype.com/AMSImage" alt="image">"#,
+    r#"<img src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo" width="320" height="180" itemtype="http://schema.skype.com/AMSImage" alt="image" itemid="id&amp;1">"#,
     r#"<img src="../hostedContents/1/$value" alt="chart">"#,
 ];
 
@@ -94,7 +97,7 @@ fn an_edit_is_refused_while_a_picture_it_cant_take_is_there() {
         }
     }
     // The message itself still shows the picture's alt text.
-    let content = format!("<p>before {} after</p>", CANT_TAKE[1]);
+    let content = format!("<p>before {} after</p>", CANT_TAKE[2]);
     let v = view_of(&sent(&content), "8:orgid:me", "Me").unwrap();
     assert!(v.html.contains("chart"), "{}", v.html);
 }
