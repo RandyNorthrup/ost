@@ -770,7 +770,7 @@ Item {
         // (What a meeting's picks answered is kept: it's checked against
         // the meeting shown, so another meeting's form ignores it. Options
         // asked for on the meeting before isn't opened on this one.)
-        optionsApplying = []; optionsWanted = false
+        optionsWanted = false
         editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""
         allDay = false; recurrence = null; location = ""; online = true; onlineExplicit = false
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
@@ -5636,9 +5636,10 @@ Item {
             for (const o of r.options || []) byName[o.name] = o
             // (Applied: the names applied and confirmed are set now,
             // whatever the picks' answer said of them; one the answer
-            // didn't confirm stays said.)
+            // didn't confirm stays said. Each answer names what its own
+            // Apply sent: a second Apply may go before the first answers.)
             if (op === "setEventOptions" && optionsSavedHere) {
-                const applied = optionsApplying, refused = r.unconfirmed || []
+                const applied = r.applied || [], refused = r.unconfirmed || []
                 optionsSaved = Object.assign({}, optionsSaved, { notSet: optionsSaved.notSet.filter(n => applied.indexOf(n) < 0 || refused.indexOf(n) >= 0) })
             }
             // (An Apply's answer lays nothing over: the meeting's values.)
@@ -5677,8 +5678,6 @@ Item {
     property var optionsSaved: null
     /// optionsSaved when it's this form's meeting's, else null.
     readonly property var optionsSavedHere: optionsSaved && event && optionsSaved.joinUrl === event.join_url ? optionsSaved : null
-    /// The names an Apply on its way sends.
-    property var optionsApplying: []
     /// A new meeting's picks answered (a "newMeetingOptions" or Try again
     /// answer and its error). For this form's meeting it's kept, and an
     /// options dialog open or on its way reads the meeting again; another
@@ -5838,7 +5837,7 @@ Item {
         objectName: "meetingOptionsDialog"
         onApply: changes => {
             if (root.personalMeeting && !root.existing) root.calendarCall("setPersonalMeetingOptions", { meeting: root.personalMeeting, changes: changes, draft: root.personalDraft })
-            else { root.optionsApplying = Object.keys(changes); root.calendarCall("setEventOptions", { joinUrl: root.event.join_url, changes: changes }) }
+            else root.calendarCall("setEventOptions", { joinUrl: root.event.join_url, changes: changes })
         }
         onUpgrade: root.upgradeRequested()
     }
