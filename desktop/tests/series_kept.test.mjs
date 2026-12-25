@@ -98,3 +98,26 @@ test("a kept repeat asks for the words of the rule as read, with what its save s
     assert.equal(K.keptArgs(firstMonday12()), null);
     assert.equal(K.keptArgs(null), null);
 });
+
+test("a series read with a day choice stays as read only while that choice does (TASK-1098)", () => {
+    const fourth = { by: "relative", place: 3 };
+    const withChoice = (r, c) => Object.assign(r, { choice: c });
+    // "The fourth Thursday" from Thu Dec 24, 2026, opened.
+    const was = withChoice(read("month", [4], at(2026, 12, 24)), fourth);
+    // The same choice and a new count: still the read rule.
+    assert.equal(K.marked(was, withChoice(makeRecurrence("month", 2, [4], was.start, null), { ...fourth })).read, true);
+    // "Last" picked instead: a new rule, the form's.
+    assert.equal(K.marked(was, withChoice(makeRecurrence("month", 1, [4], was.start, null), { by: "relative", place: 4 })).read, undefined);
+    // By date picked: a new rule.
+    assert.equal(K.marked(was, withChoice(makeRecurrence("month", 1, [4], was.start, null), { by: "date" })).read, undefined);
+    // Only following a moved start: still the read rule, its start marked.
+    const moved = K.marked(was, withChoice(makeRecurrence("month", 1, [4], at(2026, 12, 31), null), { by: "relative", place: 4, followed: true }));
+    assert.equal(moved.read, true);
+    assert.equal(moved.startSet, true);
+    // A rule the form can't show (null) stays as read while untouched.
+    const odd = withChoice(read("month", [1, 2, 3, 4, 5], at(2027, 2, 1)), null);
+    assert.equal(K.marked(odd, withChoice(makeRecurrence("month", 2, [1, 2, 3, 4, 5], odd.start, null), null)).read, true);
+    assert.equal(K.choiceKey(null), "");
+    assert.equal(K.choiceKey({ by: "date" }), "date");
+    assert.equal(K.choiceKey(fourth), "relative:3");
+});

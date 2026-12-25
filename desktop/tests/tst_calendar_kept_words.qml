@@ -153,7 +153,10 @@ Item {
             compare(JSON.stringify(graphAfter), JSON.stringify(fourthThursday), "the rule as read still")
             compare(f.recurrenceKept, true, "recurrenceKept")
             compare(f.recurrenceIntervalSet, true, "recurrenceIntervalSet: the count kept")
-            compare(f.recurrence.pattern.monthly.interval, 2, "the count sent")
+            // (The form reads "the fourth Thursday" as that, TASK-1098; moved
+            // to Dec 31 it follows to the last Thursday.)
+            compare(f.recurrence.pattern.relativeMonthly.interval, 2, "the count sent")
+            compare(f.recurrence.pattern.relativeMonthly.dayOfTheWeekIndex, 4, "the last Thursday, followed")
             compare(f.recurrenceStartSet, false, "recurrenceStartSet: the move is no new start")
             compare(f.recurrenceRangeSet, false, "recurrenceRangeSet")
         }
