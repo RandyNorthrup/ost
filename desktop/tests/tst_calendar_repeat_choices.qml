@@ -380,7 +380,7 @@ Item {
                   saved: { patternType: 5, yearly: { interval: 1, month: 12, dayOfMonth: 24 } },
                   asked: { type: "absoluteYearly", interval: 1, firstDayofWeek: "Sunday", dayOfMonth: 24, month: 12 }, said: "on day 24 of December", line: "Occurs every December 24" },
                 { tag: "yearly on the fourth Thursday", unit: "year", choice: { by: "relative", place: 3 }, radio: "On the fourth Thursday of December",
-                  saved: { patternType: 6, relativeYearly: { month: 12, dayOfTheWeek: 4, dayOfTheWeekIndex: 3 } },
+                  saved: { patternType: 6, relativeYearly: { interval: 1, month: 12, dayOfTheWeek: 4, dayOfTheWeekIndex: 3 } },
                   asked: { type: "relativeYearly", interval: 1, firstDayofWeek: "Sunday", daysOfWeek: [4], index: 3, month: 12 }, said: "fourth Thursday of December", line: "Occurs every year on the fourth Thursday of December" },
             ]
         }
@@ -438,6 +438,96 @@ Item {
             const f = save(form)
             compare(f.recurrenceChanged, true)
             compare(json(f.recurrence.pattern.monthly), json({ interval: 1, dayOfMonth: 24 }), "day 24 sent")
+        }
+
+        // Every kind of month's and year's series read (by date, relative;
+        // every 1 and 2), on a day its rule names and on one it was clamped
+        // to (day 31 read from April 30, February 29 from February 28), and
+        // what is done to it: untouched, a new count, another day choice
+        // picked, the Start date a week on, a new unit. For each: whether a
+        // new repeat is sent, the series' own (kept, with its marks) or the
+        // form's rule, and the radio picked. (A relative rule's occurrence is
+        // always on its place: no clamped rows. A year's count is offered
+        // only on a series read every few years: none from 1. Rust's
+        // calendar_kept_rule_tests a_series_as_the_form_sends_it_goes_or_is_refused
+        // holds what Outlook is sent for the same rows.)
+        function test_a_month_or_year_series_and_what_is_done_to_it_data() {
+            const read = {
+                absM: (n, clamped) => clamped ? { pattern: { type: "absoluteMonthly", interval: n, dayOfMonth: 31 }, range: { type: "noEnd", startDate: "2027-01-31" }, at: "2027-04-30T17:00:00Z" }
+                                              : { pattern: { type: "absoluteMonthly", interval: n, dayOfMonth: 24 }, range: { type: "noEnd", startDate: "2026-12-24" }, at: "2026-12-24T18:00:00Z" },
+                relM: n => ({ pattern: { type: "relativeMonthly", interval: n, daysOfWeek: ["thursday"], index: "fourth" }, range: { type: "noEnd", startDate: "2026-12-24" }, at: "2026-12-24T18:00:00Z" }),
+                absY: (n, clamped) => clamped ? { pattern: { type: "absoluteYearly", interval: n, dayOfMonth: 29, month: 2 }, range: { type: "noEnd", startDate: "2024-02-29" }, at: "2027-02-28T18:00:00Z" }
+                                              : { pattern: { type: "absoluteYearly", interval: n, dayOfMonth: 24, month: 12 }, range: { type: "noEnd", startDate: "2026-12-24" }, at: "2026-12-24T18:00:00Z" },
+                relY: n => ({ pattern: { type: "relativeYearly", interval: n, daysOfWeek: ["thursday"], index: "fourth", month: 12 }, range: { type: "noEnd", startDate: "2026-12-24" }, at: "2026-12-24T18:00:00Z" }),
+            }
+            const M = (n, d) => ({ patternType: 3, monthly: { interval: n, dayOfMonth: d } })
+            const RM = (n, w, p) => ({ patternType: 4, relativeMonthly: { interval: n, dayOfTheWeek: w, dayOfTheWeekIndex: p } })
+            const Y = (n, m, d) => ({ patternType: 5, yearly: { interval: n, month: m, dayOfMonth: d } })
+            const RY = (n, m, w, p) => ({ patternType: 6, relativeYearly: { interval: n, month: m, dayOfTheWeek: w, dayOfTheWeekIndex: p } })
+            const rows = []
+            // [kind, clamped, n, the radio as read, then per action: [radio after, sent rule, marks]]
+            // marks: "" = nothing sent; "kept" = the series' own (with i:
+            // count, s: start); "new" = the form's rule.
+            const add = (kind, clamped, n, asRead, acts) => {
+                for (const act in acts) {
+                    const [radioAfter, sent, marks] = acts[act]
+                    rows.push({ tag: kind + (clamped ? " clamped" : "") + " every " + n + ": " + act, rule: read[kind](n, clamped), act: act,
+                                radioRead: asRead, radio: radioAfter, sent: sent, marks: marks })
+                }
+            }
+            for (const n of [1, 2]) {
+                const m = n === 1 ? 2 : 1
+                add("absM", false, n, "On day 24", {
+                    untouched: ["On day 24", null, ""], count: ["On day 24", M(m, 24), "kept i"],
+                    choice: ["On the fourth Thursday", RM(n, 4, 3), "new"], start: ["On day 31", M(n, 31), "kept s"],
+                    unit: ["On December 24", Y(1, 12, 24), "new"] })
+                add("absM", true, n, "", {
+                    untouched: ["", null, ""], count: ["", M(m, 30), "kept i"],
+                    choice: ["On day 30", M(n, 30), "new"], start: ["", M(n, 7), "kept"],
+                    unit: ["On April 30", Y(1, 4, 30), "new"] })
+                add("relM", false, n, "On the fourth Thursday", {
+                    untouched: ["On the fourth Thursday", null, ""], count: ["On the fourth Thursday", RM(m, 4, 3), "kept i"],
+                    choice: ["On day 24", M(n, 24), "new"], start: ["On the last Thursday", RM(n, 4, 4), "kept s"],
+                    unit: ["On December 24", Y(1, 12, 24), "new"] })
+                const yearly = {
+                    absY: [false, "On December 24", "On the fourth Thursday of December", RY(n, 12, 4, 3), "On December 31", Y(n, 12, 31), "On day 24", M(n, 24)],
+                    relY: [false, "On the fourth Thursday of December", "On December 24", Y(n, 12, 24), "On the last Thursday of December", RY(n, 12, 4, 4), "On day 24", M(n, 24)],
+                }
+                for (const kind in yearly) {
+                    const [cl, asRead, other, otherRule, moved, movedRule, monthly, monthlyRule] = yearly[kind]
+                    const acts = { untouched: [asRead, null, ""], choice: [other, otherRule, "new"], start: [moved, movedRule, "kept s"], unit: [monthly, monthlyRule, "new"] }
+                    if (n === 2) acts.count = [asRead, kind === "absY" ? Y(1, 12, 24) : RY(1, 12, 4, 3), "kept i"]
+                    add(kind, cl, n, asRead, acts)
+                }
+                const clampedY = { untouched: ["", null, ""], choice: ["On February 28", Y(n, 2, 28), "new"], start: ["", Y(n, 3, 7), "kept"], unit: ["On day 28", M(n, 28), "new"] }
+                if (n === 2) clampedY.count = ["", Y(1, 2, 28), "kept i"]
+                add("absY", true, n, "", clampedY)
+            }
+            return rows
+        }
+        function test_a_month_or_year_series_and_what_is_done_to_it(data) {
+            const form = open(data.rule, data.rule.at)
+            const on = w => { const r = form.choiceRows(form.recurrence, "panel").filter(row => row.on); return r.length ? r[0].text : "" }
+            compare(on(), data.radioRead, "the radio as read")
+            const r = form.recurrence
+            if (data.rule.pattern.dayOfMonth)
+                compare(form.suggestionRecurrence(r).pattern.dayOfMonth, data.rule.pattern.dayOfMonth, "the suggestions ask for the rule as read")
+            if (data.act === "untouched") form.setSubject("Plan, moved")
+            if (data.act === "count") form.recurrence = form.repeatTo(r.unit, r.interval === 1 ? 2 : 1, r.days, r.start, r.end)
+            if (data.act === "choice") form.pickChoice(form.choiceRows(r, "panel").filter(row => !row.on)[0].c)
+            if (data.act === "start") { const d = new Date(form.startAt); d.setDate(d.getDate() + 7); form.setStart(d) }
+            if (data.act === "unit") form.recurrence = form.repeatTo(r.unit === "year" ? "month" : "year", r.unit === "year" ? r.interval : 1, r.days, r.start, r.end)
+            compare(on(), data.radio, "the radio after")
+            if (data.radio) verify(radio(form, data.radio) && radio(form, data.radio).on, "shown picked: " + data.radio)
+            const f = save(form)
+            compare(f.recurrenceChanged, data.marks !== "", "a new repeat sent")
+            if (data.marks === "") return
+            compare(f.recurrenceKept, data.marks.startsWith("kept"), "the series' own rule")
+            compare(f.recurrenceIntervalSet, data.marks.indexOf(" i") > 0, "a new count")
+            compare(f.recurrenceStartSet, data.marks.indexOf(" s") > 0, "a new start's day")
+            const p = f.recurrence.pattern, got = { patternType: p.patternType }
+            for (const k of ["monthly", "relativeMonthly", "yearly", "relativeYearly"]) if (p[k]) got[k] = p[k]
+            compare(json(got), json(data.sent), "the form's rule")
         }
 
         function test_a_yearly_series_has_no_count_and_stays_untouched() {
