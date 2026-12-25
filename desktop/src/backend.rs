@@ -12036,6 +12036,20 @@ pub(super) fn forget_open_extras(chat_id: &str) {
     open_extras().lock().unwrap().remove(chat_id);
 }
 
+/// Take the chat's Seen back (its roster couldn't be read after a change):
+/// from what its last full read kept for page-only reads, and its kept
+/// horizons, counted, so a read on its way can't bring it back (Codex on
+/// #980). True when horizons were kept.
+pub(super) fn forget_seen(chat_id: &str) -> bool {
+    // The extras stay locked until the count is up: a full read saves its
+    // Seen under this lock checking the count, so it can't slip in between.
+    let mut extras = open_extras().lock().unwrap();
+    if let Some(x) = extras.get_mut(chat_id) {
+        x.seen = None;
+    }
+    api::messages::forget_seen(chat_id)
+}
+
 /// What a chat's open reads, each read's answer or error.
 pub(crate) type OpenReads = (
     anyhow::Result<api::messages::TimelinePage>,
@@ -12089,13 +12103,17 @@ pub(crate) async fn open_reads(client: &TeamsClient, chat_id: &str) -> OpenReads
 /// the read receipts pushed since (the open round's read kept them), else
 /// the round's answer. An open that didn't read them (Teams wouldn't:
 /// receipts off, over 20 members) kept none, so an earlier open's Seen
-/// doesn't come back (TASK-0916).
+/// doesn't come back (TASK-0916). Nor does one taken back after the load
+/// began (`forgets`, [`api::messages::seen_forgets`] then): its own answer
+/// is out of date (Codex on #980).
 fn load_seen_rule(
     chat_id: &str,
     read: anyhow::Result<Option<api::messages::SeenRule>>,
+    forgets: u64,
 ) -> anyhow::Result<Option<api::messages::SeenRule>> {
     match api::messages::kept_seen_rule(chat_id) {
         Some(rule) => Ok(rule),
+        None if api::messages::seen_forgets(chat_id) != forgets => Ok(None),
         None => read,
     }
 }
@@ -12117,6 +12135,8 @@ async fn load_messages(
     // (Messages pushed after this aren't on the page: kept, with_pushed.)
     let asked = std::time::Instant::now();
     let client = timed("load: client", TeamsClient::new()).await?;
+    // (A Seen taken back from here on isn't brought back by this read.)
+    let forgets = api::messages::seen_forgets(&chat_id);
     // A page-only read (a push the open chat couldn't apply in place,
     // TASK-0849) takes the rest from the chat's last full read.
     let extras = page_only
@@ -12158,7 +12178,8 @@ async fn load_messages(
                     OpenExtras {
                         cleared: facts.cleared_ms,
                         modality: facts.modality.clone(),
-                        seen: *seen,
+                        // (none if it was taken back meanwhile)
+                        seen: (*seen).filter(|_| api::messages::seen_forgets(&chat_id) == forgets),
                         rc: rc.clone(),
                         pinned: pinned.clone(),
                     },
@@ -12213,7 +12234,7 @@ async fn load_messages(
         }
     }
     let (saved, follow, horizons, reminders) = rc.unwrap_or_default();
-    let horizon = load_seen_rule(&chat_id, horizon);
+    let horizon = load_seen_rule(&chat_id, horizon, forgets);
     match horizon {
         Ok(h) => api::messages::apply_seen(&mut timeline, h),
         Err(e) => tracing::debug!("read horizons unavailable: {}", short_error(&e)),

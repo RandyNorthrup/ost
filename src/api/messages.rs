@@ -6509,13 +6509,35 @@ pub fn kept_seen_rule(chat_id: &str) -> Option<Option<SeenRule>> {
 
 /// The chat's kept horizons dropped, so it shows no Seen: its roster
 /// couldn't be read after a change, and the old one's Seen would be wrong
-/// (Codex on #980). True when some were kept.
+/// (Codex on #980). True when some were kept. Counted
+/// ([`seen_forgets`]), so a read that began before can't bring its Seen
+/// back.
 pub fn forget_seen(chat_id: &str) -> bool {
-    kept_horizons()
+    let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    *forgets()
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .remove(chat_id)
-        .is_some()
+        .entry(chat_id.to_string())
+        .or_default() += 1;
+    kept.remove(chat_id).is_some()
+}
+
+/// How often the chat's Seen was taken back ([`forget_seen`]): noted when a
+/// read begins, a change by its end means its own Seen answer is out of
+/// date (Codex on #980).
+pub fn seen_forgets(chat_id: &str) -> u64 {
+    forgets()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(chat_id)
+        .copied()
+        .unwrap_or(0)
+}
+
+fn forgets() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    static FORGETS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> =
+        std::sync::OnceLock::new();
+    FORGETS.get_or_init(Default::default)
 }
 
 /// The Seen rule after the chat's members changed (an AddMember or a
