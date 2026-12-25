@@ -1558,21 +1558,36 @@ fn play(path: &Path, generation: u64) -> anyhow::Result<()> {
     }
     let every = std::time::Duration::from_secs_f64(1.0 / fps.clamp(1.0, 30.0));
     let mut next = std::time::Instant::now() + every;
+    let mut rested = false;
     while GENERATION.load(Ordering::SeqCst) == generation {
         if !anim.in_use() {
             std::thread::sleep(std::time::Duration::from_millis(200));
-            next = std::time::Instant::now();
+            rested = true;
             continue;
         }
         let Some(frame) = player.next() else { break };
         anim.set_frame(frame);
         let now = std::time::Instant::now();
-        if next > now {
-            std::thread::sleep(next - now);
+        let until = frame_until(now, next, every, rested);
+        rested = false;
+        if until > now {
+            std::thread::sleep(until - now);
         }
-        next = next.max(now) + every;
+        next = until + every;
     }
     Ok(())
+}
+
+/// Until when the frame just shown (at `now`) stays: until `next`, as
+/// planned (at once when that has passed); after a rest, for a frame's
+/// time (`every`), not giving way at once to the frame after it.
+fn frame_until(
+    now: std::time::Instant,
+    next: std::time::Instant,
+    every: std::time::Duration,
+    rested: bool,
+) -> std::time::Instant {
+    if rested { now + every } else { next.max(now) }
 }
 
 #[cfg(test)]
