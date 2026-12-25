@@ -1754,9 +1754,10 @@ extern "C" bool ost_overlay_prepare(const char *title) noexcept
 }
 
 // Where the window titled `title` takes the pointer: only (x, y, w, h)
-// (Whiteboard's click-through mode: its toolbar), or everywhere when w or h
-// is 0. Annotate's window taking every click has the pointer over it all
-// the time, so its keyboard then follows presses, not the pointer.
+// (Whiteboard's click-through mode: its toolbar), nowhere when w or h is
+// negative (Annotate's board not there yet), or everywhere when w or h is
+// 0. Annotate's window taking every click has the pointer over it all the
+// time, so its keyboard then follows presses, not the pointer.
 extern "C" void ost_window_input_region(const char *title, int x, int y, int w, int h) noexcept
 {
     if (!onGuiThread())
@@ -1764,11 +1765,15 @@ extern "C" void ost_window_input_region(const char *title, int x, int y, int w, 
     QWindow *win = window_titled(title);
     if (!win)
         return;
+    // Nowhere: Qt::WindowTransparentForInput, which Qt's Wayland window
+    // makes an empty input region at once (X11: input passes through).
+    const bool none = w < 0 || h < 0;
+    win->setFlag(Qt::WindowTransparentForInput, none);
     const bool part = w > 0 && h > 0;
     win->setMask(part ? QRegion(x, y, w, h) : QRegion());
     if (win->property("_ost_covers_unmasked").toBool())
         if (LayerKeysWatch *k = layer_keys_of(win))
-            k->step(part ? LayerKeysCoverOff : LayerKeysCoverOn);
+            k->step(part || none ? LayerKeysCoverOff : LayerKeysCoverOn);
 }
 
 // For development: with OST_QML_DIR set (a checkout's desktop/qml), QML

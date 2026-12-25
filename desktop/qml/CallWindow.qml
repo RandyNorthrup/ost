@@ -479,13 +479,25 @@ Window {
             isScreenSharerOnT2: "true", osType: "Linux", meetingType: String(contentMeetingType),
             meetingTenantId: shareHost.tenantId(), screenSharer: "1" }))
     }
+    // Annotate's board didn't load (AnnotationOverlay's failed): its
+    // window goes at once, Annotate stops, and Teams' content error says
+    // so (TASK-1151).
+    property bool annotationGaveUp: false
+    property bool annotationFailedNotice: false
+    onAnnotatingChanged: if (!annotating) annotationGaveUp = false
+    function annotationBoardFailed() {
+        annotationGaveUp = true
+        annotationFailedNotice = true
+        if (annotating) Backends.call.contentShareStop()
+    }
     Loader {
-        active: win.annotationFrameUrl !== "" && win.sharing
+        active: win.annotationFrameUrl !== "" && win.sharing && !win.annotationGaveUp
         sourceComponent: AnnotationOverlay {
             visible: true
             frameUrl: win.annotationFrameUrl
             thread: Backends.call.callThreadId
             meetingTitle: win.peer
+            onFailed: win.annotationBoardFailed()
             onBoardReported: (url, passThrough) => {
                 const u = url.indexOf("annotation=true") >= 0 ? url : url + (url.indexOf("?") >= 0 ? "&" : "?") + "annotation=true"
                 Backends.call.contentShareState(JSON.stringify(passThrough !== undefined && passThrough !== null ? { url: u, passThrough: passThrough } : { url: u }))
@@ -6150,7 +6162,7 @@ Window {
         || mismatchCard.visible || pptTakenAlert.visible || signAlert.visible || handAlert.visible
         || lowerHandAlert.visible || ledAlert.visible || breakoutCallAlert.visible || lobbyToast.visible
         || greenRoomAlert.visible || recordingConsent.noticeHeight > 0 || controlAlertCard.visible
-        || rosterPushNotice.visible
+        || rosterPushNotice.visible || annotationAlert.visible
     NoMicAlert {
         id: noMicCard
         th: theme
@@ -6283,6 +6295,18 @@ Window {
                 handAlert.visible = false; win.handAlertId = ""; win.handsBefore = []
             }
         }
+    }
+    // Teams' content-sharing error alert (its RendererInitFailed words).
+    CallAlert {
+        id: annotationAlert
+        visible: win.annotationFailedNotice
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 6
+        icon: "warning-20-filled"
+        title: qsTr("Can’t display content", "calling:kdqhvf1v2")
+        text: qsTr("There was a problem displaying the content.", "calling:k8vrojtc5")
+        onDismissed: win.annotationFailedNotice = false
     }
     CallAlert {
         id: ledAlert

@@ -1374,7 +1374,7 @@ pub mod qobject {
         #[qinvokable]
         fn prepare_annotation_overlay(self: &Backend, title: &QString) -> bool;
         /// Where the window titled `title` takes the pointer (w or h 0:
-        /// everywhere).
+        /// everywhere; negative: nowhere).
         #[qinvokable]
         fn set_window_input_region(self: &Backend, title: &QString, x: i32, y: i32, w: i32, h: i32);
         /// Keep the window titled `title` out of screen shares (KWin's
