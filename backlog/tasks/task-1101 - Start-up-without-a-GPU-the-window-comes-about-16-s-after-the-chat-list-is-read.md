@@ -4,9 +4,10 @@ title: >-
   Start-up without a GPU: the window comes about 16 s after the chat list is
   read
 status: Done
-assignee: []
+assignee:
+  - '@claude-shell'
 created_date: '2026-12-24T13:58:00Z'
-updated_date: '2026-12-25T04:13:00Z'
+updated_date: '2026-12-25T04:23:00Z'
 labels:
   - performance
   - desktop

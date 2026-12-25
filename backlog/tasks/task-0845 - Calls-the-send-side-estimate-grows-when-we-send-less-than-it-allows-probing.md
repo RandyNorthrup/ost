@@ -2,9 +2,10 @@
 id: TASK-0845
 title: 'Calls: the send-side estimate grows when we send less than it allows (probing)'
 status: In Progress
-assignee: []
+assignee:
+  - '@claude-calls'
 created_date: '2026-12-17T00:24:00Z'
-updated_date: '2026-12-24T09:56:00Z'
+updated_date: '2026-12-25T04:23:00Z'
 labels:
   - calls
 dependencies: []

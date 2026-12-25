@@ -4,9 +4,10 @@ title: >-
   Calls: Teams ends a call after about 100 video re-offers (429 Too many media
   renegotiations)
 status: In Progress
-assignee: []
+assignee:
+  - '@claude-calls'
 created_date: '2026-12-22T18:08:00Z'
-updated_date: '2026-12-24T15:29:00Z'
+updated_date: '2026-12-25T04:23:00Z'
 labels:
   - calls
   - video

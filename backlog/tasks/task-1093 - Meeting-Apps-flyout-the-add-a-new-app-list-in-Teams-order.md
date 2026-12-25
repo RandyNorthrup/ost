@@ -2,9 +2,10 @@
 id: TASK-1093
 title: 'Meeting Apps flyout: the add-a-new-app list in Teams'' order'
 status: In Progress
-assignee: []
+assignee:
+  - '@claude-meetx'
 created_date: '2026-12-24T10:47:00Z'
-updated_date: '2026-12-24T23:53:00Z'
+updated_date: '2026-12-25T04:23:00Z'
 labels:
   - parity
   - desktop

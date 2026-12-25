@@ -2,9 +2,10 @@
 id: TASK-0802
 title: 'sway and Hyprland: Ctrl+Alt+T and the quick reply give the banner the keyboard'
 status: In Progress
-assignee: []
+assignee:
+  - '@claude-shell'
 created_date: '2026-12-14T03:39:00Z'
-updated_date: '2026-12-25T01:01:00Z'
+updated_date: '2026-12-25T04:23:00Z'
 labels:
   - desktop
   - notifications

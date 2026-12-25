@@ -2,9 +2,10 @@
 id: TASK-0890
 title: Don't list chats with no last message, as Teams' chat list rule does
 status: In Progress
-assignee: []
+assignee:
+  - '@claude-coverage'
 created_date: '2026-12-18T22:17:00Z'
-updated_date: '2026-12-25T00:31:00Z'
+updated_date: '2026-12-25T04:23:00Z'
 labels:
   - parity
   - desktop

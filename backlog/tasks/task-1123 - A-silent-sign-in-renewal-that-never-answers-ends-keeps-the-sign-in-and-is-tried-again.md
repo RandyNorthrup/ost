@@ -4,9 +4,10 @@ title: >-
   A silent sign-in renewal that never answers ends, keeps the sign-in, and is
   tried again
 status: In Progress
-assignee: []
+assignee:
+  - '@claude-shell'
 created_date: '2026-12-24T22:19:00Z'
-updated_date: '2026-12-25T02:04:00Z'
+updated_date: '2026-12-25T04:23:00Z'
 labels:
   - desktop
   - auth
