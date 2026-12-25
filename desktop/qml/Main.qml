@@ -1685,9 +1685,9 @@ Window {
                 lobby: callBackend.callState === "lobby"
                 presenterConnected: callBackend.callLobbyPresenter
                 userName: backend.userName
-                onLobbyChanged: if (lobby) { show(); raise(); if (!timesKnown) callBackend.loadMeetingInfo() } else if (visible && !retryReason) close()
+                onLobbyChanged: if (lobby) { show(); raise(); window.lobbyEntered(preJoinSelf) } else if (visible && !retryReason) close()
                 // (Made while already held in the lobby: shown as on entering it.)
-                Component.onCompleted: if (lobby) { show(); raise(); if (!timesKnown) callBackend.loadMeetingInfo() }
+                Component.onCompleted: if (lobby) { show(); raise(); window.lobbyEntered(preJoinSelf) }
                 // Rejoin (nobody let us in): straight back into the lobby, as Teams.
                 onRejoin: window.rejoinMeeting()
                 onJoin: (micOn, withAudio, cameraOn) => {
@@ -1716,14 +1716,47 @@ Window {
                 onCancelled: callBackend.cancelPrejoin()
                 // (Also while in another call: that pre-join preheated too.)
                 onVisibleChanged: if (!visible) Qt.callLater(() => { if (!preJoinSelf.visible) callBackend.cancelPrejoin() })
-                // The switches still count in the lobby: they apply once admitted.
-                onMicOnChanged: if (lobby) window.muteOnJoin = !micOn
+                // The switches still count in the lobby: the mic at once, for
+                // the call in this meeting's lobby only (lobbyMicSwitched);
+                // the camera once admitted.
+                onMicOnChanged: if (lobby) window.lobbyMicSwitched(preJoinSelf)
                 onCameraOnChanged: if (lobby) window.cameraOnJoin = cameraOn
                 onLeaveLobby: callBackend.hangUp()
             }
         }
     }
     readonly property var preJoin: preJoinHolder.item
+    /// The lobby's screen is the waiting call's, also for a join that
+    /// never went through it (a room's Join, a cast: its link "" or an
+    /// earlier pre-join's): on entering the lobby it takes the call's join
+    /// when it names another meeting, and its mic switch shows the call's
+    /// mute, which isn't a click (Codex on #979). A later openFor makes it
+    /// another meeting's again.
+    property bool lobbyMicTaking: false
+    /// The pre-join entered the lobby (or was made there): the call's
+    /// screen, and the meeting's times if it doesn't know them.
+    function lobbyEntered(p) {
+        lobbyScreenTakesCall(p)
+        if (!p.timesKnown) window.calls.loadMeetingInfo()
+    }
+    /// The lobby's mic switch (Codex on #979): the call in this meeting's
+    /// lobby takes it at once, and it is kept as the join's mic, for a
+    /// Rejoin (which starts with it) and the admission (which mutes only a
+    /// call that isn't muted already). Not while the screen shows the
+    /// call's own mute.
+    function lobbyMicSwitched(p) {
+        if (!lobbyMicTaking && window.calls.lobbyMic(p.joinUrl, !p.micOn)) window.muteOnJoin = !p.micOn
+    }
+    function lobbyScreenTakesCall(p) {
+        const j = JSON.parse(window.calls.lastJoinJson() || "{}")
+        if (j.url && !window.calls.isLobbyJoin(p.joinUrl)) {
+            p.joinUrl = j.url
+            if (j.title) p.subject = j.title
+        }
+        lobbyMicTaking = true
+        p.micOn = !window.calls.callMuted
+        lobbyMicTaking = false
+    }
     /// The pre-join shows Teams' Connecting state: the call window waits
     /// until the call connects.
     readonly property bool prejoinConnecting: !!preJoin && preJoin.connecting
