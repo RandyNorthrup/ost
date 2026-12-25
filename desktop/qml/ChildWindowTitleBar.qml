@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // The title row of Teams' child windows (title-bar of the Help window and
@@ -128,15 +129,15 @@ Rectangle {
                 { zoom: true, label: qsTr("Zoom"), percent: root.zoomPercent },
                 { separator: true },
                 { label: qsTr("Report a problem"), icon: "bug-20", keys: "Ctrl+Alt+Shift+R" }]
-        onPicked: i => i === 0 ? root.togglePin() : backend.requestFeedback("problem", root.title, "")
+        onPicked: i => i === 0 ? root.togglePin() : Backends.core.requestFeedback("problem", root.title, "")
         onZoomPicked: a => root.zoomAction(a)
     }
     Shortcut { sequence: "Ctrl+Shift+T"; onActivated: root.togglePin() }
-    Shortcut { sequence: "Ctrl+Alt+Shift+R"; onActivated: backend.requestFeedback("problem", root.title, "") }
+    Shortcut { sequence: "Ctrl+Alt+Shift+R"; onActivated: Backends.core.requestFeedback("problem", root.title, "") }
     Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; onActivated: root.zoomAction("in") }
     Shortcut { sequence: "Ctrl+-"; onActivated: root.zoomAction("out") }
     Shortcut { sequence: "Ctrl+0"; onActivated: root.zoomAction("reset") }
-    Rectangle { y: 31.33; width: parent.width; height: 0.67; color: Qt.rgba(0, 0, 0, 0.06) }
+    Rectangle { y: 31.33; width: parent.width; height: root.th.tableBorder; color: Qt.rgba(0, 0, 0, 0.06) }
     readonly property Item otherDeviceBanner: otherDevice
     OtherDeviceBanner { id: otherDevice; y: 32; width: parent.width }
 }

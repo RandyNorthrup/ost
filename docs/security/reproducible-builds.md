@@ -33,6 +33,14 @@ compares every file by SHA-256 and fails the run unless all are the same;
 on a difference it runs [diffoscope](https://diffoscope.org/) and keeps its
 report as the run's `diffoscope` artifact.
 
+Releases are checked the same way from their tag. For v0.6.6, run
+[51781969180](https://github.com/RandyNorthrup/ost/actions/runs/51781969180)
+built the four files twice and all four were the same. Their SHA-256
+sums begin `97b6ac33` (AppImage), `84497a97` (tarball), `7c78aca1`
+(ost-desktop .deb) and `c773b247` (teams-cli .deb). The check builds
+them as version `0.6.6-repro`, so they can't be taken for the release's
+files; to compare with those, rebuild as below.
+
 ## What makes them reproducible
 
 [`desktop/packaging/reproducible.sh`](../../desktop/packaging/reproducible.sh),
@@ -62,8 +70,8 @@ and apt can install from it, so pin the archive to the time the release was
 built (the time of its release run, shown on the release page).
 
 ```sh
-V=0.6.3                       # the release
-SNAPSHOT=20261210T120000Z     # the release run's time, UTC
+V=0.6.6                       # the release
+SNAPSHOT=20261225T100501Z     # the release run's time, UTC
 git clone https://github.com/RandyNorthrup/ost && cd ost && git checkout "v$V"
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 docker run --rm -it -v "$PWD:/src" -w /src -e V -e SOURCE_DATE_EPOCH -e SNAPSHOT \

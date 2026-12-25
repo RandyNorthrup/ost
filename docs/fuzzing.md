@@ -26,6 +26,7 @@ crate turns on.
 | `rtp` | RTP headers and extensions, Teams' H.264 metadata, TWCC sequence numbers, x-much2 audio | `calling/rtp.rs`, `twcc.rs`, `much.rs` |
 | `rtcp` | RTCP compound packets and TWCC feedback, read by the send-side estimator | `calling/rtcp.rs`, `send_bwe.rs` |
 | `twcc_recorder` | Transport-wide sequence numbers recorded and reported | `calling/twcc.rs` |
+| `data_packets` | A meeting's data channel packets put back together into messages; what waits stays within its limits | `calling/datapacket.rs` |
 | `h264_fua` | H.264 RTP payloads (single NAL, FU-A) reassembled | `calling/video.rs` |
 | `h264_depacketizer` | H.264 RTP payloads (single NAL, STAP-A, FU-A) put back in order, then into access units (needs `--features video`) | `calling/webrtc_video.rs` |
 | `h264_headers` | A received H.264 stream through the GPU decoder's parsers (SPS, PPS and slice headers) and its picture buffer, checking that no surface is lost or used twice (needs `--features video`, Linux) | `calling/vaapi_h264_dec.rs` |

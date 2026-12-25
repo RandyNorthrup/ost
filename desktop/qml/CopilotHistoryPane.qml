@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // View Copilot history (a post view's More, Teams' viewSummaryHistory: its
 // own Copilot's history for the post, isHistoryOnly), measured on winpc
 // 2026-11-24 (TASK-0265, "OST TEST 265 plain post" in its window): in the
@@ -24,7 +25,7 @@ Rectangle {
     readonly property Theme th: theme
     signal closed()
     color: root.th.surface
-    Rectangle { width: 0.67; height: parent.height; color: root.th.divider }
+    Rectangle { width: root.th.tableBorder; height: parent.height; color: root.th.divider }
     readonly property string learnMoreUrl: "https://support.microsoft.com/en-us/office/use-copilot-in-microsoft-teams-chat-and-channels-cccccca2-9dc8-49a9-ab76-b1a8ee21486c"
     Item {
         id: header
@@ -52,7 +53,7 @@ Rectangle {
             lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: learnHover.hovered ? root.th.brandHover : root.th.brandForeground1
             HoverHandler { id: learnHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: backend.openExternal(root.learnMoreUrl) }
+            TapHandler { onTapped: Backends.core.openExternal(root.learnMoreUrl) }
             Accessible.role: Accessible.Link
             Accessible.name: text
         }
@@ -66,7 +67,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
     Item {
         id: body

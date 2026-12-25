@@ -4,9 +4,10 @@ title: >-
   OST's repeat works as Teams' panel: one Start date, no later Custom Start;
   your own calendar and an edited series checked live
 status: In Progress
-assignee: []
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-23T02:03:00Z'
-updated_date: '2026-12-23T16:51:00Z'
+updated_date: '2026-12-25T15:47:00Z'
 labels:
   - calendar
 dependencies: []
@@ -23,8 +24,8 @@ One live check settles both: the same form in OST and in Teams, then compare whe
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 In Teams and in OST, a new daily series on your own calendar for an event on one day with the repeat's Start a week later is made; where each one's first meeting lands, and the body each sends, are recorded
-- [ ] #2 The same for a weekly series on Wednesdays whose Start is a Friday
+- [x] #1 In Teams and in OST, a new daily series on your own calendar for an event on one day with the repeat's Start a week later is made; where each one's first meeting lands, and the body each sends, are recorded
+- [x] #2 The same for a weekly series on Wednesdays whose Start is a Friday
 - [ ] #3 An existing series edited to a later Start in Teams and in OST: where each one's first meeting lands and what each sends are recorded
 - [ ] #4 OST's middle-tier and edit paths change only where the check shows OST lands somewhere other than Teams, with a test pinned to what Teams sends; where they agree, nothing changes and the result is noted here
 - [ ] #5 OST's repeat panel is Teams' panel: Start date, Start time, End time, Time zone, All day, Recurring, "Repeat every [n] [unit]", the weekdays, "Until <date>" and Remove end date. There is no separate Start in a Custom dialog, and a new series starts on the event's Start date.
@@ -65,4 +66,10 @@ Built so far (calendar agent, 2026-12-23, branch cal-series-start, the first of 
 - Still to pin, after cal54's edit leg: what OST sends when a later-starting series' Start date is moved, against what Teams sends (a Rust test of update_event_request).
 
 Pinned for the first PR (calendar agent, 2026-12-23): cal54's Teams create bodies (CreateCalendarEvent, Teams 26334, test2, Pacific). A daily series on Wed Dec 23, 2026 10:00 sent DailyRecurrence Interval 1 with EndDateRecurrence StartDate 2026-12-23, EndDate 2027-03-23 (Teams' default Until for a daily, three months). A weekly one at 17:00 sent WeeklyRecurrence DaysOfWeek Wednesday, FirstDayOfWeek Sunday, with NoEndRecurrence StartDate 2026-12-23. Both ranges start on the event's own day, and Graph's masters start there. series_start.test.mjs pins OST's Daily and Weekly choices for the same events to that (8 tests; the red drill, a range a day later, failed 3). cal54's OST legs (the old build with a later Custom Start): a Mon Jan 4 event with a daily Start of Jan 11 became a master on Mon Jan 11, nothing left on Jan 4; a Wed Jan 6 weekly with Start Fri Jan 8 became a master on Wed Jan 13. The edit leg (Teams moving a series' Start date, daily and on a day that isn't its weekday) follows in cal57, 2026-12-24 02:00 UTC; what OST sends for it is pinned after that.
+
+T1 (calendar agent, 2026-12-25 11:53-12:16 UTC, testpc2, Teams desktop 26334, OST Test 2's own calendar, Pacific; OST = TASK-1015 PR 2's vetted harness build of 209e8a900). Every series read back through Graph, then all 9 deleted on the server's word (left=0). Bodies and masters: ~/.cache/ost-agents/calendar/t1/audit/t1/ (a/b/oa/ob/c *_net.txt and *_graph.json).
+- #1 daily, Start date moved by the picker to Thu Dec 31, 10:00-10:30. Teams (A): CreateCalendarEvent, master 2026-12-31 10:00 daily, range endDate 2027-03-31 (the form said "Occurs every day until Mar 31, 2027"). OST (OA): master 2026-12-31 10:00 daily, range noEnd. The first meeting lands on Dec 31 in both.
+- #2 weekly, Wednesday on and Friday off, Start date picked Fri Jan 1 2027, 17:00-17:30. Teams (B): master 2027-01-06 Wed 17:00, weekly Wednesday, range endDate 2027-06-18 ("until Jun 18, 2027"). OST (OB): master 2027-01-06 Wed, range noEnd. The first meeting lands on Wed Jan 6 in both (#7: a Start date on a day that isn't a chosen weekday starts the series on the next chosen day, as Teams).
+- #3, Teams' side (C): a weekly Thursday series made through Graph (noEnd from Thu Dec 24 17:00), Edit series, Start date moved to Dec 31, saved (UpdateCalendarEvent): master 2026-12-31, still weekly Thursday, still noEnd; the form showed "Occurs every Thursday. Choose an end date." OST's side of #3 was coverage's cov1015 O2 (2026-12-24 05:00); its result goes here before #3 is ticked.
+- The one difference: Teams gives a new series an end date by default and OST sends none. No criterion here says it; it has its own task (a new series gets Teams' default end date). The measured points so far: daily Dec 23 -> Mar 23 (cal54) and Dec 31 -> Mar 31 (A); weekly Dec 22 -> Jun 15 (cal53), Jan 1 -> Jun 18 (B, counted from the picked Start, not the first Wednesday), and one weekly with no end (cal54). They don't make one rule by themselves; that task reads it from Teams' code.
 <!-- SECTION:NOTES:END -->

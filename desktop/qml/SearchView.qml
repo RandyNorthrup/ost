@@ -1,7 +1,9 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Window
 import "search_layout.mjs" as SearchLayout
@@ -69,12 +71,12 @@ Rectangle {
     property bool hideBots: false
     property string fileType: ""
     // Files' Grid view / List view (Teams keeps the choice).
-    property string fileLayout: settingsBackend.setting("searchResultLayout") === "grid" ? "grid" : "list"
+    property string fileLayout: Backends.settings.setting("searchResultLayout") === "grid" ? "grid" : "list"
     readonly property bool fileGrid: tab === "files" && fileLayout === "grid"
     function setFileLayout(l) {
         if (l === fileLayout) return
         fileLayout = l
-        settingsBackend.setSetting("searchResultLayout", l)
+        Backends.settings.setSetting("searchResultLayout", l)
         run()
     }
     property int generation: 0
@@ -96,24 +98,26 @@ Rectangle {
         copilotLaunch = null; copilotSent = false; copilotReady = false; copilotOpen = true
         copilotTag = "searchcopilot:" + Date.now()
         const g = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => { var r = Math.random() * 16 | 0; return (c === "x" ? r : (r & 3 | 8)).toString(16) })
-        backend.eventsRequest("searchCopilot", copilotTag, JSON.stringify({ session: g, query: q, theme: root.th.highContrast ? "contrast" : root.th.dark ? "dark" : "default" }))
+        Backends.core.eventsRequest("searchCopilot", copilotTag, JSON.stringify({ session: g, query: q, theme: root.th.highContrast ? "contrast" : root.th.dark ? "dark" : "default" }))
     }
     // The app reports ChatReady, then success (its TeamsJS start): the
     // Search context goes on ChatReady, the query once it has started.
     property bool copilotReady: false
     function sendCopilotContext() {
-        if (!copilotLaunch || !copilotHost.item) return
-        copilotHost.item.sendFrameMessage("contextualChatChanged", [copilotLaunch.contextualChat])
-        copilotHost.item.sendFrameMessage("updateCapabilities", [copilotLaunch.capabilities])
+        const app = copilotHost.item as WebApp
+        if (!copilotLaunch || !app) return
+        app.sendFrameMessage("contextualChatChanged", [copilotLaunch.contextualChat])
+        app.sendFrameMessage("updateCapabilities", [copilotLaunch.capabilities])
     }
     function sendCopilotPrompt() {
-        if (!copilotLaunch || !copilotHost.item || copilotSent) return
+        const app = copilotHost.item as WebApp
+        if (!copilotLaunch || !app || copilotSent) return
         copilotSent = true
-        copilotHost.item.sendFrameMessage("updatePromptInputData", [Object.assign({ promptTimestamp: Date.now().toString() }, copilotLaunch.prompt)])
+        app.sendFrameMessage("updatePromptInputData", [Object.assign({ promptTimestamp: Date.now().toString() }, copilotLaunch.prompt)])
         console.info("SEARCH copilot prompt sent")
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id !== root.copilotTag) return
             let v = {}
@@ -128,7 +132,7 @@ Rectangle {
     // results are on this tab (search_layout.mjs, TASK-0671).
     readonly property var col: SearchLayout.column(resultsWidth, tab)
     readonly property string key: tab + "#" + query + "#" + generation
-    readonly property var result: { try { const r = JSON.parse(chatBackend.searchPageJson || "{}"); return r.key === key ? r : null } catch (e) { return null } }
+    readonly property var result: { try { const r = JSON.parse(Backends.chat.searchPageJson || "{}"); return r.key === key ? r : null } catch (e) { return null } }
     readonly property var page: result && result.page ? result.page : null
     readonly property var terms: page && page.terms && page.terms.length ? page.terms : query.split(/\s+/).filter(t => !!t)
     readonly property bool hasFilters: !!kind || !!inPlace || !!person || !!dateKey || mentions || attachment || hideBots || !!fileType
@@ -168,13 +172,13 @@ Rectangle {
     function run() {
         preview = null
         generation++
-        if (query || hasFilters) chatBackend.searchPage(key, tab, personKeywords || query, JSON.stringify(filters()), 0)
+        if (query || hasFilters) Backends.chat.searchPage(key, tab, personKeywords || query, JSON.stringify(filters()), 0)
         list.contentY = 0
     }
     function more() {
         if (!page || !result || result.loading) return
         const set = tab === "files" ? page.files : tab === "images" ? page.images : page.messages
-        if (set && set.more) chatBackend.searchPage(key, tab, personKeywords || query, JSON.stringify(filters()), set.hits.length)
+        if (set && set.more) Backends.chat.searchPage(key, tab, personKeywords || query, JSON.stringify(filters()), set.hits.length)
     }
     // `f`: the search box's KQL filters (TitleBar.resultFilters: person,
     // inPlace, fileType, mentions, attachment), which replace the tab's.
@@ -246,10 +250,10 @@ Rectangle {
     }
     function bold(t) { return root.th.escMarked(t, root.th.termPattern(terms), "$1<b>$2</b>") }
     function marked(t) { return root.th.markText(t, terms) }
-    function isMe(mri) { return (mri || "").toLowerCase() === (backend.userMri || "").toLowerCase() }
+    function isMe(mri) { return (mri || "").toLowerCase() === (Backends.core.userMri || "").toLowerCase() }
     function presenceOf(mri) { const m = members.find(m => (m.mri || "").toLowerCase() === (mri || "").toLowerCase()); return m ? m.presence || "" : "" }
     function feedback(kind) {
-        backend.requestFeedback(kind, "Search", "Search: “" + query + "” (" + backend.englishText(tabNames[tab]) + (hasFilters ? ", filtered" : "") + ")")
+        Backends.core.requestFeedback(kind, "Search", "Search: “" + query + "” (" + Backends.core.englishText(tabNames[tab]) + (hasFilters ? ", filtered" : "") + ")")
     }
     function openHit(h) {
         const ch = channelOf(h.thread)
@@ -296,7 +300,7 @@ Rectangle {
             }
         }
     }
-    Rectangle { y: 60.7; width: root.resultsWidth; height: 0.67; color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000") }
+    Rectangle { y: 60.7; width: root.resultsWidth; height: root.th.tableBorder; color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000") }
 
     // Filters.
     Item {
@@ -377,7 +381,7 @@ Rectangle {
                 Accessible.name: qsTr("Clear all")
             }
         }
-        Rectangle { y: 40.7; x: -column.x; width: root.resultsWidth; height: 0.67; color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000") }
+        Rectangle { y: 40.7; x: -column.x; width: root.resultsWidth; height: root.th.tableBorder; color: root.th.pick("#EBEBEB", "#3D3D3D", "#000000") }
         // Files' Grid view / List view (Teams: 30.67 + 32 x 31.33 outline
         // buttons sharing a #D1D1D1 edge, radius 4 outside, 52.5 in from
         // the list's right; the chosen one's icon filled in brand colour).
@@ -400,7 +404,7 @@ Rectangle {
                         border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                     }
                     clip: true
-                    Rectangle { visible: lb.index === 1; width: 0.67; height: parent.height; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
+                    Rectangle { visible: lb.index === 1; width: root.th.tableBorder; height: parent.height; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
                     FluentIcon {
                         anchors.centerIn: parent; size: 16
                         name: lb.modelData.icon + (lb.on ? "-filled" : "")
@@ -452,7 +456,7 @@ Rectangle {
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         readonly property var items: {
             try {
-                const r = JSON.parse(chatBackend.searchInJson || "{}")
+                const r = JSON.parse(Backends.chat.searchInJson || "{}")
                 if (!inField.text.trim() || r.keyword !== inField.text.trim()) return []
                 return (r.groups || []).reduce((a, g) => a.concat(g.items || []), [])
             } catch (e) { return [] }
@@ -460,7 +464,7 @@ Rectangle {
         Rectangle {
             x: 12.7; y: 16.7; width: parent.width - 25.4; height: 33.3; radius: 4
             color: root.th.pick("#F5F5F5", "#141414", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: inField.activeFocus ? 2 : 0.67; color: inField.activeFocus ? root.th.brand : root.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: inField.activeFocus ? 2 : root.th.tableBorder; color: inField.activeFocus ? root.th.brand : root.th.textSecondary }
             TextInput {
                 id: inField
                 x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -471,7 +475,7 @@ Rectangle {
                 Accessible.role: Accessible.EditableText
                 Accessible.name: qsTr("Filter by Group chats, Teams and Channels")
             }
-            Timer { id: inTimer; interval: 250; onTriggered: chatBackend.searchInSuggest(inField.text) }
+            Timer { id: inTimer; interval: 250; onTriggered: Backends.chat.searchInSuggest(inField.text) }
         }
         ListView {
             id: inList
@@ -485,18 +489,18 @@ Rectangle {
                 color: ih.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                 Avatar {
                     x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32
-                    name: parent.modelData.kind === "chat" ? parent.modelData.name : parent.modelData.team || parent.modelData.name
-                    square: parent.modelData.kind !== "chat"; squareRadius: 4
-                    group: parent.modelData.kind === "chat"
-                    photoId: parent.modelData.kind === "chat" ? "" : (parent.modelData.group ? "team:" + parent.modelData.group : "")
+                    name: hcFill3.modelData.kind === "chat" ? hcFill3.modelData.name : hcFill3.modelData.team || hcFill3.modelData.name
+                    square: hcFill3.modelData.kind !== "chat"; squareRadius: 4
+                    group: hcFill3.modelData.kind === "chat"
+                    photoId: hcFill3.modelData.kind === "chat" ? "" : (hcFill3.modelData.group ? "team:" + hcFill3.modelData.group : "")
                 }
                 Column {
                     x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 64
-                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.parent.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill3, root.th.text) }
-                    Text { visible: !!parent.parent.modelData.team && parent.parent.modelData.kind === "channel"; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.parent.modelData.team || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill3, root.th.textSecondary) }
+                    Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: hcFill3.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill3, root.th.text) }
+                    Text { visible: !!hcFill3.modelData.team && hcFill3.modelData.kind === "channel"; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: hcFill3.modelData.team || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill3, root.th.textSecondary) }
                 }
                 HoverHandler { id: ih; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { root.inPlace = { kind: parent.modelData.kind, thread: parent.modelData.thread, group: parent.modelData.group, name: parent.modelData.name }; inPop.close(); root.run() } }
+                TapHandler { onTapped: { root.inPlace = { kind: hcFill3.modelData.kind, thread: hcFill3.modelData.thread, group: hcFill3.modelData.group, name: hcFill3.modelData.name }; inPop.close(); root.run() } }
                 Accessible.role: Accessible.ListItem
                 Accessible.name: modelData.name
             }
@@ -514,11 +518,11 @@ Rectangle {
         property bool from: false
         onOpened: { picked = root.person; from = !!(root.person && root.person.from); pField.text = ""; pField.forceActiveFocus() }
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
-        readonly property var people: { try { return pField.text.trim().length >= 2 ? JSON.parse(chatBackend.peopleJson || "[]") : [] } catch (e) { return [] } }
+        readonly property var people: { try { return pField.text.trim().length >= 2 ? JSON.parse(Backends.chat.peopleJson || "[]") : [] } catch (e) { return [] } }
         Rectangle {
             x: 12.7; y: 16.7; width: parent.width - 25.4; height: 33.3; radius: 4
             color: root.th.pick("#F5F5F5", "#141414", "#000000")
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: pField.activeFocus ? 2 : 0.67; color: pField.activeFocus ? root.th.brand : root.th.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: pField.activeFocus ? 2 : root.th.tableBorder; color: pField.activeFocus ? root.th.brand : root.th.textSecondary }
             Rectangle {
                 id: pickedChip
                 visible: !!personPop.picked
@@ -533,7 +537,7 @@ Rectangle {
                 id: pField
                 x: pickedChip.visible ? pickedChip.x + pickedChip.width + 6 : 12; width: parent.width - x - 12; anchors.verticalCenter: parent.verticalCenter
                 font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
-                onTextChanged: chatBackend.searchPeopleWithMe(text)
+                onTextChanged: Backends.chat.searchPeopleWithMe(text)
                 Keys.onEscapePressed: personPop.close()
                 Text { visible: !pField.text && !personPop.picked; text: qsTr("Filter by person"); font: pField.font; color: root.th.textSecondary }
                 Accessible.role: Accessible.EditableText
@@ -550,14 +554,14 @@ Rectangle {
                     required property var modelData
                     width: parent.width; height: 50; radius: 4
                     color: pph.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-                    Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: parent.modelData.name || ""; photoId: parent.modelData.mri || "" }
+                    Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: hcFill4.modelData.name || ""; photoId: hcFill4.modelData.mri || "" }
                     Column {
                         x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 64
-                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: (root.isMe(parent.parent.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(parent.parent.modelData.name || ""); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill4, root.th.text) }
-                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.parent.modelData.mail || parent.parent.modelData.upn || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill4, root.th.textSecondary) }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: (root.isMe(hcFill4.modelData.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(hcFill4.modelData.name || ""); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill4, root.th.text) }
+                        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: hcFill4.modelData.mail || hcFill4.modelData.upn || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill4, root.th.textSecondary) }
                     }
                     HoverHandler { id: pph; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { personPop.picked = { name: parent.modelData.name, mail: parent.modelData.mail || parent.modelData.upn || "", mri: parent.modelData.mri || Mri.work(parent.modelData.id || "") }; pField.text = "" } }
+                    TapHandler { onTapped: { personPop.picked = { name: hcFill4.modelData.name, mail: hcFill4.modelData.mail || hcFill4.modelData.upn || "", mri: hcFill4.modelData.mri || Mri.work(hcFill4.modelData.id || "") }; pField.text = "" } }
                 }
             }
         }
@@ -567,16 +571,17 @@ Rectangle {
             Repeater {
                 model: [{ label: qsTr("With"), hint: qsTr("Shows all results related to a person"), from: false }, { label: qsTr("From"), hint: qsTr("Shows results sent by a person"), from: true }]
                 Item {
+                    id: fromOption
                     required property var modelData
                     width: 320; height: 40
                     Rectangle {
                         y: 4; width: 16; height: 16; radius: 8; color: "transparent"; border.width: 1
-                        border.color: personPop.from === parent.modelData.from ? root.th.brand : root.th.textSecondary
-                        Rectangle { anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand; visible: personPop.from === parent.parent.modelData.from }
+                        border.color: personPop.from === fromOption.modelData.from ? root.th.brand : root.th.textSecondary
+                        Rectangle { anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand; visible: personPop.from === fromOption.modelData.from }
                     }
-                    Text { x: 26; y: 0; textFormat: Text.PlainText; text: parent.modelData.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                    Text { x: 26; y: 20; textFormat: Text.PlainText; text: parent.modelData.hint; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
-                    TapHandler { onTapped: personPop.from = parent.modelData.from }
+                    Text { x: 26; y: 0; textFormat: Text.PlainText; text: fromOption.modelData.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                    Text { x: 26; y: 20; textFormat: Text.PlainText; text: fromOption.modelData.hint; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                    TapHandler { onTapped: personPop.from = fromOption.modelData.from }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData.label
@@ -616,15 +621,15 @@ Rectangle {
                     required property var modelData
                     width: parent.width; height: 32
                     color: dh.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : root.dateKey === modelData.k ? root.th.pick("#EBEBEB", "#383838", "#000000") : "transparent"
-                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.l; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill6, root.th.text) }
+                    Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: hcFill6.modelData.l; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill6, root.th.text) }
                     HoverHandler { id: dh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { root.dateKey = parent.modelData.k; datePop.close(); root.run() } }
+                    TapHandler { onTapped: { root.dateKey = hcFill6.modelData.k; datePop.close(); root.run() } }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: modelData.l
                 }
             }
         }
-        Rectangle { x: 1; y: 176; width: parent.width - 2; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+        Rectangle { x: 1; y: 176; width: parent.width - 2; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
         Text { x: 16; y: 190; text: qsTr("From"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
         DatePickerField {
             x: 16; y: 210; width: parent.width - 32
@@ -813,16 +818,14 @@ Rectangle {
             width: list.width; height: root.result && root.result.loading ? 60 : 24
             BusyIndicator { anchors.centerIn: parent; width: 28; height: 28; running: !!root.result && root.result.loading; visible: running }
         }
-        delegate: Loader {
+        delegate: ResultRow {
             id: rowLoader
-            required property var modelData
             width: list.width
             sourceComponent: ({ heading: headingRow, message: messageCard, chat: chatCard, channel: channelCard, file: fileCard, person: personCard,
                                 event: eventCard, more: moreLink, none: noneRow, feedback: feedbackRow, "image-row": imageRow,
-                                "grid-heading": gridHeading, "file-grid": fileGridRow, community: communityCard })[modelData.t] || null
-            property var row: modelData
+                                "grid-heading": gridHeading, "file-grid": fileGridRow, community: communityCard })[rowLoader.modelData.t] || null
             // All's People, Group chats and Channels (SearchCarousel.qml).
-            Component.onCompleted: if (modelData.t === "carousel") setSource("SearchCarousel.qml", { row: modelData, view: root })
+            Component.onCompleted: if (rowLoader.modelData.t === "carousel") setSource("SearchCarousel.qml", { row: rowLoader.modelData, view: root })
         }
     }
 
@@ -832,7 +835,7 @@ Rectangle {
         anchors { top: parent.top; bottom: parent.bottom; right: parent.right }
         width: root.previewWidth
         color: root.th.surface
-        Rectangle { width: 0.67; height: parent.height; color: root.th.divider }
+        Rectangle { width: root.th.tableBorder; height: parent.height; color: root.th.divider }
         Item {
             id: copilotHead
             width: parent.width; height: 60.7
@@ -849,7 +852,7 @@ Rectangle {
                 onClicked: root.copilotOpen = false
                 Accessible.name: qsTr("Close")
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
         }
         BusyIndicator { anchors.centerIn: parent; running: copilotPane.visible && !root.copilotLaunch; visible: running }
         Loader {
@@ -879,7 +882,7 @@ Rectangle {
         hit: root.preview
         terms: root.terms
         place: root.preview ? root.channelOf(root.preview.thread) : null
-        chatName: root.preview ? (String(root.preview.thread).startsWith("48:") ? qsTr("%1 (You)", "messaging:kdq26mx1z").arg(backend.userName) : root.chatName(root.preview.thread) || root.preview.sender_name || "") : ""
+        chatName: root.preview ? (String(root.preview.thread).startsWith("48:") ? qsTr("%1 (You)", "messaging:kdq26mx1z").arg(Backends.core.userName) : root.chatName(root.preview.thread) || root.preview.sender_name || "") : ""
         onClosed: root.preview = null
         onGoTo: { const h = root.preview; root.preview = null; root.openHit(h) }
         onPopOut: {
@@ -897,11 +900,12 @@ Rectangle {
         Repeater {
             model: [{ icon: "thumb-like-20", name: qsTr("This was helpful"), kind: "compliment" }, { icon: "thumb-dislike-20", name: qsTr("Didn't help"), kind: "problem" }]
             Item {
+                id: thumbItem
                 required property var modelData
                 width: 16; height: 20
-                FluentIcon { y: 2; size: 16; name: parent.modelData.icon; color: tth.hovered ? root.th.brand : root.th.textStrong }
+                FluentIcon { y: 2; size: 16; name: thumbItem.modelData.icon; color: tth.hovered ? root.th.brand : root.th.textStrong }
                 HoverHandler { id: tth; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.feedback(parent.modelData.kind) }
+                TapHandler { onTapped: root.feedback(thumbItem.modelData.kind) }
                 Accessible.role: Accessible.Button
                 Accessible.name: modelData.name
             }
@@ -932,36 +936,49 @@ Rectangle {
         Accessible.name: ca.label
     }
 
+    // A result row: the card its kind names (the Components below), which
+    // reads the row through `row`.
+    component ResultRow: Loader {
+        required property var modelData
+        readonly property var row: modelData
+    }
+
     Component {
         id: headingRow
         Item {
+            id: headingItem
+            // (Its row, from the ResultRow that loads it.)
+            readonly property var row: (parent as ResultRow)?.row ?? ({})
             // 28 (20 + 8): the cards, or a tab's results, right under it
             // (Teams 26334, TASK-0671).
             height: 28
             Text {
-                visible: !!row.title
+                visible: !!headingItem.row.title
                 x: 16; y: 0; height: 20
                 textFormat: Text.PlainText
-                text: row.title; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text
+                text: headingItem.row.title; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text
                 Accessible.role: Accessible.Heading
             }
-            FeedbackThumbs { visible: row.feedback; anchors.right: parent.right; anchors.rightMargin: 16 }
+            FeedbackThumbs { visible: headingItem.row.feedback; anchors.right: parent.right; anchors.rightMargin: 16 }
         }
     }
     Component {
         id: moreLink
         Item {
+            id: moreItem
+            // (Its row, from the ResultRow that loads it.)
+            readonly property var row: (parent as ResultRow)?.row ?? ({})
             // "More …" 16 under the last card; the next heading 48 under it.
             height: 48
             Text {
                 x: 16; y: 0
                 textFormat: Text.PlainText
-                text: row.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.brandLink
+                text: moreItem.row.label; font.family: root.th.font; font.pixelSize: 14; color: root.th.brandLink
                 font.underline: mlh.hovered
                 HoverHandler { id: mlh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.setTab(row.tab) }
+                TapHandler { onTapped: root.setTab(moreItem.row.tab) }
                 Accessible.role: Accessible.Link
-                Accessible.name: row.label
+                Accessible.name: moreItem.row.label
             }
         }
     }
@@ -1000,6 +1017,8 @@ Rectangle {
         id: messageCard
         Item {
             id: mc
+            // (Its row, from the ResultRow that loads it.)
+            readonly property var row: (parent as ResultRow)?.row ?? ({})
             readonly property var h: row.h
             readonly property var place: root.channelOf(h.thread)
             readonly property bool notes: String(h.thread).startsWith("48:")
@@ -1013,16 +1032,16 @@ Rectangle {
                 // Its place.
                 Avatar {
                     x: 20; y: 16; size: 20
-                    name: mc.place ? mc.place.team.name : mc.notes ? backend.userName : (root.chatName(mc.h.thread) || mc.h.sender_name || "")
+                    name: mc.place ? mc.place.team.name : mc.notes ? Backends.core.userName : (root.chatName(mc.h.thread) || mc.h.sender_name || "")
                     square: !!mc.place; squareRadius: 4
-                    photoId: mc.place ? "team:" + mc.place.team.id : mc.notes ? (backend.userMri || "") : ""
+                    photoId: mc.place ? "team:" + mc.place.team.id : mc.notes ? (Backends.core.userMri || "") : ""
                     group: !mc.place && !mc.notes && String(mc.h.thread).indexOf("@thread") > 0
                 }
                 Text {
                     x: 52; y: 17; width: parent.width - 52 - 16 - (mch2.hovered ? 220 : 0); height: 17.1
                     textFormat: Text.StyledText; elide: Text.ElideRight
                     text: mc.place ? root.bold(mc.place.team.name) + " &nbsp;›&nbsp; " + root.bold(mc.place.channel.name)
-                        : mc.notes ? qsTr("%1 (You)", "messaging:kdq26mx1z").arg(root.th.esc(backend.userName)) : root.bold(root.chatName(mc.h.thread) || mc.h.sender_name || "")
+                        : mc.notes ? qsTr("%1 (You)", "messaging:kdq26mx1z").arg(root.th.esc(Backends.core.userName)) : root.bold(root.chatName(mc.h.thread) || mc.h.sender_name || "")
                     font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
                 }
                 Row {
@@ -1037,7 +1056,7 @@ Rectangle {
                         onClicked: root.openChatWindow(mc.h.thread, mc.place ? mc.place.channel.name : root.chatName(mc.h.thread))
                     }
                 }
-                Rectangle { x: 16; y: 52; width: parent.width - 32; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+                Rectangle { x: 16; y: 52; width: parent.width - 32; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
                 Avatar {
                     x: 16; y: 56
                     size: 28
@@ -1072,15 +1091,18 @@ Rectangle {
     Component {
         id: chatCard
         Item {
+            id: chatCardItem
+            // (Its row, from the ResultRow that loads it.)
+            readonly property var row: (parent as ResultRow)?.row ?? ({})
             readonly property var c: row.c
             height: 70.6 + 16
             Card {
                 height: 70.6
-                Avatar { x: 16; y: 16; size: 32; name: parent.parent.c.name; group: true; meeting: String(parent.parent.c.thread).indexOf("meeting_") >= 0 }
-                Text { x: 60; y: 15; width: parent.width - 60 - 120; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.parent.c.name); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                Text { x: 60; y: 38.3; width: parent.width - 60 - 120; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.membersLine(parent.parent.c); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
-                Text { anchors.right: parent.right; anchors.rightMargin: 17; y: 16; textFormat: Text.PlainText; text: root.chatDate(parent.parent.c.last_message); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
-                TapHandler { onTapped: root.openChat(parent.parent.c.thread, parent.parent.c.name, "", []) }
+                Avatar { x: 16; y: 16; size: 32; name: chatCardItem.c.name; group: true; meeting: String(chatCardItem.c.thread).indexOf("meeting_") >= 0 }
+                Text { x: 60; y: 15; width: parent.width - 60 - 120; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(chatCardItem.c.name); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                Text { x: 60; y: 38.3; width: parent.width - 60 - 120; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.membersLine(chatCardItem.c); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+                Text { anchors.right: parent.right; anchors.rightMargin: 17; y: 16; textFormat: Text.PlainText; text: root.chatDate(chatCardItem.c.last_message); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
+                TapHandler { onTapped: root.openChat(chatCardItem.c.thread, chatCardItem.c.name, "", []) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Accessible.role: Accessible.ListItem
@@ -1092,7 +1114,7 @@ Rectangle {
         return t && t.group_id ? "team:" + t.group_id : t ? "team:" + t.id : ""
     }
     function membersLine(c) {
-        const others = (c.members || []).filter(n => n !== backend.userName)
+        const others = (c.members || []).filter(n => n !== Backends.core.userName)
         if (!others.length) return qsTr("You")
         const first = others.map(n => n.split(" ")[0])
         // Teams' groupChatContext_mf for one or two others (its =1 and =2 forms).
@@ -1110,6 +1132,9 @@ Rectangle {
     Component {
         id: communityCard
         Item {
+            id: communityCardItem
+            // (Its row, from the ResultRow that loads it.)
+            readonly property var row: (parent as ResultRow)?.row ?? ({})
             readonly property var c: row.c
             height: 60 + 16
             Card {
@@ -1117,18 +1142,18 @@ Rectangle {
                 Avatar {
                     x: 18; y: 14; size: 32; square: true; squareRadius: 4
                     colorful: true
-                    name: parent.parent.c.name
-                    visible: !parent.parent.c.avatar
+                    name: communityCardItem.c.name
+                    visible: !communityCardItem.c.avatar
                 }
                 Image {
-                    visible: !!parent.parent.c.avatar
+                    visible: !!communityCardItem.c.avatar
                     x: 18; y: 14; width: 32; height: 32
-                    source: { backend.emoticonsVersion; const a = parent.parent.c.avatar; return a ? backend.cardImage(a.replace("{width}", "64").replace("{height}", "64")) : "" }
+                    source: { Backends.core.emoticonsVersion; const a = communityCardItem.c.avatar; return a ? Backends.core.cardImage(a.replace("{width}", "64").replace("{height}", "64")) : "" }
                     fillMode: Image.PreserveAspectCrop
                     RoundedCorners { anchors.fill: parent; radius: 4; background: root.th.surface }
                 }
-                Text { x: 62; y: 20; width: parent.width - 80; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.parent.c.name); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                TapHandler { onTapped: backend.openExternal("https://web.yammer.com/main/groups/" + encodeURIComponent(parent.parent.c.id)) }
+                Text { x: 62; y: 20; width: parent.width - 80; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(communityCardItem.c.name); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                TapHandler { onTapped: Backends.core.openExternal("https://web.yammer.com/main/groups/" + encodeURIComponent(communityCardItem.c.id)) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Accessible.role: Accessible.ListItem
@@ -1138,21 +1163,24 @@ Rectangle {
     Component {
         id: channelCard
         Item {
+            id: channelCardItem
+            // (Its row, from the ResultRow that loads it.)
+            readonly property var row: (parent as ResultRow)?.row ?? ({})
             readonly property var c: row.c
             height: 64 + 16
             HoverHandler { id: chh }
             Card {
                 height: 64
-                Avatar { x: 16; y: 16; size: 32; square: true; squareRadius: 4; name: parent.parent.c.team || parent.parent.c.name; photoId: parent.parent.c.group ? "team:" + parent.parent.c.group : root.teamGroupOf(parent.parent.c.thread) }
-                Text { x: 60; y: 11.3; width: parent.width - 60 - 90; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.parent.c.name); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                Text { x: 60; y: 32; width: parent.width - 60 - 90; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.parent.c.team; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+                Avatar { x: 16; y: 16; size: 32; square: true; squareRadius: 4; name: channelCardItem.c.team || channelCardItem.c.name; photoId: channelCardItem.c.group ? "team:" + channelCardItem.c.group : root.teamGroupOf(channelCardItem.c.thread) }
+                Text { x: 60; y: 11.3; width: parent.width - 60 - 90; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(channelCardItem.c.name); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                Text { x: 60; y: 32; width: parent.width - 60 - 90; elide: Text.ElideRight; textFormat: Text.PlainText; text: channelCardItem.c.team; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
                 Row {
                     visible: chh.hovered
                     anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
-                    CardAction { icon: "link-20"; label: qsTr("Copy link"); onClicked: backend.copyText("https://teams.microsoft.com/l/channel/" + encodeURIComponent(parent.parent.parent.parent.c.thread) + "/" + encodeURIComponent(parent.parent.parent.parent.c.name) + "?groupId=" + parent.parent.parent.parent.c.group) }
-                    CardAction { icon: "open-window-20"; label: qsTr("Open chat in new window"); onClicked: root.openChatWindow(parent.parent.parent.parent.c.thread, parent.parent.parent.parent.c.name) }
+                    CardAction { icon: "link-20"; label: qsTr("Copy link"); onClicked: Backends.core.copyText("https://teams.microsoft.com/l/channel/" + encodeURIComponent(channelCardItem.c.thread) + "/" + encodeURIComponent(channelCardItem.c.name) + "?groupId=" + channelCardItem.c.group) }
+                    CardAction { icon: "open-window-20"; label: qsTr("Open chat in new window"); onClicked: root.openChatWindow(channelCardItem.c.thread, channelCardItem.c.name) }
                 }
-                TapHandler { onTapped: root.openChannel(parent.parent.c.thread, parent.parent.c.name, "", "", []) }
+                TapHandler { onTapped: root.openChannel(channelCardItem.c.thread, channelCardItem.c.name, "", "", []) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Accessible.role: Accessible.ListItem
@@ -1167,31 +1195,34 @@ Rectangle {
     Component {
         id: fileCard
         Item {
+            id: fileCardItem
+            // (Its row, from the ResultRow that loads it.)
+            readonly property var row: (parent as ResultRow)?.row ?? ({})
             readonly property var f: row.h
             height: card2.height + 16
             HoverHandler { id: fh2 }
             Card {
                 id: card2
                 height: fcol.height + 32
-                FluentIcon { x: 16; y: 20; size: 32; name: root.fileIcon(parent.parent.f.file_type, parent.parent.f.file_name) }
+                FluentIcon { x: 16; y: 20; size: 32; name: root.fileIcon(fileCardItem.f.file_type, fileCardItem.f.file_name) }
                 Column {
                     id: fcol
                     x: 60; y: 16; width: parent.width - 60 - 56
                     Item {
                         width: parent.width; height: 26
-                        Text { y: -0.67; width: parent.width; height: 20; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.parent.parent.parent.f.file_name); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                        Text { y: -0.67; width: parent.width; height: 20; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(fileCardItem.f.file_name); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     }
-                    PlaceLine { visible: segments.length > 0; segments: root.filePlace(parent.parent.parent.f); height: 20 }
+                    PlaceLine { visible: segments.length > 0; segments: root.filePlace(fileCardItem.f); height: 20 }
                     Item {
                         visible: !!lineText.text
                         width: parent.width; height: 22
-                        Text { id: lineText; width: parent.width; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.fileLine(parent.parent.parent.parent.f); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                        Text { id: lineText; width: parent.width; height: 16; elide: Text.ElideRight; textFormat: Text.PlainText; text: root.fileLine(fileCardItem.f); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                     }
                     Text {
-                        visible: !!parent.parent.parent.f.text
+                        visible: !!fileCardItem.f.text
                         width: parent.width; wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                         lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        textFormat: Text.RichText; text: root.marked(parent.parent.parent.f.text)
+                        textFormat: Text.RichText; text: root.marked(fileCardItem.f.text)
                         font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong
                     }
                 }
@@ -1199,9 +1230,9 @@ Rectangle {
                     visible: fh2.hovered
                     anchors.right: parent.right; anchors.rightMargin: 16; y: 12
                     icon: "link-20"; label: qsTr("Copy link")
-                    onClicked: backend.copyText(parent.parent.f.url)
+                    onClicked: Backends.core.copyText(fileCardItem.f.url)
                 }
-                TapHandler { onTapped: filesBackend.openFile(parent.parent.f.url, parent.parent.f.file_name, "") }
+                TapHandler { onTapped: Backends.files.openFile(fileCardItem.f.url, fileCardItem.f.file_name, "") }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Accessible.role: Accessible.ListItem
@@ -1224,7 +1255,7 @@ Rectangle {
     // opened (no Path) has no place.
     function filePlace(f) {
         if (!f || f.file_unredeemed) return []
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
         const site = String(f.file_site || "").toLowerCase()
         let t = f.file_group_id ? teams.find(t => t.id === f.file_group_id) : null
         if (!t && site) t = teams.find(t => String(t.site_url || "").toLowerCase() === site || (t.channels || []).some(c => String(c.site_url || "").toLowerCase() === site))
@@ -1254,14 +1285,15 @@ Rectangle {
         Repeater {
             model: pl.segments
             Row {
+                id: placeStep
                 required property string modelData
                 required property int index
                 spacing: 8
-                FluentIcon { visible: index > 0; y: 4; size: 8; name: "chevron-right-20"; color: root.th.textSecondary }
+                FluentIcon { visible: placeStep.index > 0; y: 4; size: 8; name: "chevron-right-20"; color: root.th.textSecondary }
                 Text {
-                    width: pl.widths[index] || 0; height: 16; elide: Text.ElideRight
+                    width: pl.widths[placeStep.index] || 0; height: 16; elide: Text.ElideRight
                     textFormat: Text.PlainText
-                    text: modelData; font.family: root.th.font; font.pixelSize: 12; font.capitalization: Font.Capitalize; color: root.th.textSecondary
+                    text: placeStep.modelData; font.family: root.th.font; font.pixelSize: 12; font.capitalization: Font.Capitalize; color: root.th.textSecondary
                 }
             }
         }
@@ -1282,15 +1314,18 @@ Rectangle {
     Component {
         id: personCard
         Item {
+            id: personCardItem
+            // (Its row, from the ResultRow that loads it.)
+            readonly property var row: (parent as ResultRow)?.row ?? ({})
             readonly property var p: row.p
             height: 64 + 16
             Card {
                 height: 64
                 // Teams: hovering the picture opens the person's card.
-                Avatar { x: 16; y: 16; size: 32; name: parent.parent.p.name; photoId: parent.parent.p.mri; presence: root.presenceOf(parent.parent.p.mri); opensProfile: true }
-                Text { x: 60; y: 11.3; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.StyledText; text: (root.isMe(parent.parent.p.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(root.bold(parent.parent.p.name)); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                Text { x: 60; y: 32; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.PlainText; text: [parent.parent.p.title, parent.parent.p.department, parent.parent.p.mail].filter(x => !!x).join(" · "); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
-                TapHandler { onTapped: root.openPerson(parent.parent.p.mri, parent.parent.p.name) }
+                Avatar { x: 16; y: 16; size: 32; name: personCardItem.p.name; photoId: personCardItem.p.mri; presence: root.presenceOf(personCardItem.p.mri); opensProfile: true }
+                Text { x: 60; y: 11.3; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.StyledText; text: (root.isMe(personCardItem.p.mri) ? ("%1 " + qsTr("(You)", "autosuggest:k9m83y7y2")) : "%1").arg(root.bold(personCardItem.p.name)); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                Text { x: 60; y: 32; width: parent.width - 76; elide: Text.ElideRight; textFormat: Text.PlainText; text: [personCardItem.p.title, personCardItem.p.department, personCardItem.p.mail].filter(x => !!x).join(" · "); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+                TapHandler { onTapped: root.openPerson(personCardItem.p.mri, personCardItem.p.name) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Accessible.role: Accessible.ListItem
@@ -1301,6 +1336,9 @@ Rectangle {
     Component {
         id: eventCard
         Item {
+            id: eventCardItem
+            // (Its row, from the ResultRow that loads it.)
+            readonly property var row: (parent as ResultRow)?.row ?? ({})
             readonly property var e: row.e
             readonly property date start: new Date(e.start)
             height: 75.3 + 16
@@ -1309,28 +1347,28 @@ Rectangle {
                 Rectangle {
                     x: 16.7; y: 18.6; width: 40; height: 40; radius: 4
                     color: "transparent"; border.color: root.th.stroke; border.width: 0.67
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 0.7; textFormat: Text.PlainText; text: parent.parent.parent.start.getDate(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 22.7; textFormat: Text.PlainText; text: root.th.fmtDate(parent.parent.parent.start, "MMM").toUpperCase(); font.family: root.th.font; font.pixelSize: 10; color: root.th.textSecondary }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 0.7; textFormat: Text.PlainText; text: eventCardItem.start.getDate(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 22.7; textFormat: Text.PlainText; text: root.th.fmtDate(eventCardItem.start, "MMM").toUpperCase(); font.family: root.th.font; font.pixelSize: 10; color: root.th.textSecondary }
                 }
-                Text { x: 72.7; y: 17.3; width: parent.width - 72.7 - 130; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.parent.e.subject); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                Text { x: 72.7; y: 38.6; textFormat: Text.PlainText; text: root.th.fmtDate(parent.parent.start, "dddd") + " " + root.th.time(parent.parent.start) + " - " + root.th.time(new Date(parent.parent.e.end)) + (parent.parent.e.location ? "  |  " + parent.parent.e.location : ""); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                Text { x: 72.7; y: 17.3; width: parent.width - 72.7 - 130; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(eventCardItem.e.subject); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                Text { x: 72.7; y: 38.6; textFormat: Text.PlainText; text: root.th.fmtDate(eventCardItem.start, "dddd") + " " + root.th.time(eventCardItem.start) + " - " + root.th.time(new Date(eventCardItem.e.end)) + (eventCardItem.e.location ? "  |  " + eventCardItem.e.location : ""); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                 Row {
                     anchors.right: parent.right; anchors.rightMargin: 16; y: 17
                     spacing: 0
                     Rectangle {
                         id: hcFill12
-                        readonly property bool chat: !!parent.parent.parent.e.join_url && !parent.parent.parent.e.is_organizer || (!!parent.parent.parent.e.join_url && new Date(parent.parent.parent.e.end) < new Date())
+                        readonly property bool chat: !!eventCardItem.e.join_url && !eventCardItem.e.is_organizer || (!!eventCardItem.e.join_url && new Date(eventCardItem.e.end) < new Date())
                         width: ebText.implicitWidth + 16 + 6 + 20; height: 23.3; radius: 4
                         color: ebh.hovered ? root.th.hover : root.th.surface; border.color: root.th.stroke; border.width: 0.67
-                        FluentIcon { x: 10.6; anchors.verticalCenter: parent.verticalCenter; name: parent.chat ? "chat-20" : "edit-20"; size: 16; color: root.th.onFill(hcFill12, root.th.text) }
-                        Text { id: ebText; x: 32.6; anchors.verticalCenter: parent.verticalCenter; text: parent.chat ? qsTr("Chat") : qsTr("Edit"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(hcFill12, root.th.text) }
+                        FluentIcon { x: 10.6; anchors.verticalCenter: parent.verticalCenter; name: hcFill12.chat ? "chat-20" : "edit-20"; size: 16; color: root.th.onFill(hcFill12, root.th.text) }
+                        Text { id: ebText; x: 32.6; anchors.verticalCenter: parent.verticalCenter; text: hcFill12.chat ? qsTr("Chat") : qsTr("Edit"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(hcFill12, root.th.text) }
                         HoverHandler { id: ebh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.openMeeting(parent.parent.parent.parent.e) }
+                        TapHandler { onTapped: root.openMeeting(eventCardItem.e) }
                         Accessible.role: Accessible.Button
-                        Accessible.name: parent.chat ? qsTr("Chat with participants") + parent.parent.parent.e.subject : qsTr("Edit %1").arg(parent.parent.parent.e.subject)
+                        Accessible.name: hcFill12.chat ? qsTr("Chat with participants") + ", " + eventCardItem.e.subject : qsTr("Edit %1").arg(eventCardItem.e.subject)
                     }
                 }
-                TapHandler { onTapped: root.openMeeting(parent.parent.e) }
+                TapHandler { onTapped: root.openMeeting(eventCardItem.e) }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
             }
             Accessible.role: Accessible.ListItem
@@ -1341,25 +1379,29 @@ Rectangle {
     Component {
         id: imageRow
         Item {
+            id: imageRowItem
+            // (Its row, from the ResultRow that loads it.)
+            readonly property var row: (parent as ResultRow)?.row ?? ({})
             height: 216.3 + 16
             Row {
                 x: 16; spacing: 16
                 Repeater {
-                    model: row.items
+                    model: imageRowItem.row.items
                     FluentSurface {
+                        id: gridTile
                         required property var modelData
                         width: 242.3; height: 216.3; depth: 2; radius: 6; color: root.th.surface
                         Rectangle {
                             width: parent.width; height: 136.3; radius: 6; color: root.th.pick("#F5F5F5", "#2E2E2E", "#000000"); clip: true
-                            Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true; source: root.imageOf(parent.parent.modelData) }
+                            Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop; asynchronous: true; source: root.imageOf(gridTile.modelData) }
                         }
                         Rectangle { y: 136.3; width: parent.width; height: 80; color: root.th.pick("#FAFAFA", "#1A1A1A", "#000000"); radius: 6 }
-                        Avatar { x: 12.7; y: 142.9; size: 20; name: parent.modelData.sender_name || ""; photoId: parent.modelData.sender_mri || "" }
-                        Text { x: 40.7; y: 144.9; textFormat: Text.PlainText; text: root.shortName(parent.modelData.sender_name) + "   "; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
-                        Text { x: 82.6; y: 144.9; textFormat: Text.PlainText; text: root.shortDate(parent.modelData.time); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
-                        Text { x: 12.7; y: 165.9; width: parent.width - 25; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(root.chatName(parent.modelData.thread) || parent.modelData.file_name || ""); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
-                        Text { x: 12.7; y: 191.2; width: parent.width - 25; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(parent.modelData.text || ""); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
-                        TapHandler { onTapped: parent.modelData.file_name ? filesBackend.openFile(parent.modelData.url, parent.modelData.file_name, "") : root.openHit(parent.modelData) }
+                        Avatar { x: 12.7; y: 142.9; size: 20; name: gridTile.modelData.sender_name || ""; photoId: gridTile.modelData.sender_mri || "" }
+                        Text { x: 40.7; y: 144.9; textFormat: Text.PlainText; text: root.shortName(gridTile.modelData.sender_name) + "   "; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+                        Text { x: 82.6; y: 144.9; textFormat: Text.PlainText; text: root.shortDate(gridTile.modelData.time); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                        Text { x: 12.7; y: 165.9; width: parent.width - 25; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(root.chatName(gridTile.modelData.thread) || gridTile.modelData.file_name || ""); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                        Text { x: 12.7; y: 191.2; width: parent.width - 25; elide: Text.ElideRight; textFormat: Text.StyledText; text: root.bold(gridTile.modelData.text || ""); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+                        TapHandler { onTapped: gridTile.modelData.file_name ? Backends.files.openFile(gridTile.modelData.url, gridTile.modelData.file_name, "") : root.openHit(gridTile.modelData) }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         Accessible.role: Accessible.ListItem
                         // Teams' image card label (image_card_aria_label_with/without_location).
@@ -1394,19 +1436,22 @@ Rectangle {
     Component {
         id: fileGridRow
         Item {
+            id: fileGridItem
+            // (Its row, from the ResultRow that loads it.)
+            readonly property var row: (parent as ResultRow)?.row ?? ({})
             height: 186.27 + 15.6
             Row {
                 x: 16 + root.gridShift; spacing: 15.6
                 Repeater {
-                    model: row.items
+                    model: fileGridItem.row.items
                     FluentSurface {
                         id: gcard
                         required property var modelData
                         readonly property string link: modelData.file_url || modelData.url || ""
-                        property string thumb: backend.fileThumbnail(link)
+                        property string thumb: Backends.core.fileThumbnail(link)
                         Connections {
-                            target: backend
-                            function onThumbnailReady(url) { if (url === gcard.link) gcard.thumb = backend.fileThumbnail(gcard.link) }
+                            target: Backends.core
+                            function onThumbnailReady(url) { if (url === gcard.link) gcard.thumb = Backends.core.fileThumbnail(gcard.link) }
                         }
                         width: 242.27; height: 186.27; depth: 2; radius: 6; color: root.th.surface
                         // Rounded at the top only: the footer covers the rest.
@@ -1456,7 +1501,7 @@ Rectangle {
                             Text { visible: !!gcard.modelData.file_action && !!gcard.modelData.file_when; textFormat: Text.PlainText; text: root.ago(gcard.modelData.file_when); height: 16; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                         }
                         HoverHandler { id: gch; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: filesBackend.openFile(gcard.modelData.url, gcard.modelData.file_name, "") }
+                        TapHandler { onTapped: Backends.files.openFile(gcard.modelData.url, gcard.modelData.file_name, "") }
                         ToolTip.visible: gch.hovered && !gmore.hovered && !gmenu.visible; ToolTip.delay: 700
                         ToolTip.text: [gcard.modelData.file_name, root.fileLine(gcard.modelData), gcard.modelData.url].filter(x => !!x).join("\n")
                         Rectangle {
@@ -1479,11 +1524,11 @@ Rectangle {
                                 onPicked: i => {
                                     close()
                                     const label = items[i].label
-                                    if (label === qsTr("Open in Browser")) backend.openExternal(gcard.modelData.url)
+                                    if (label === qsTr("Open in Browser")) Backends.core.openExternal(gcard.modelData.url)
                                     else if (label === qsTr("Share")) shareFile.openFor({ site: gcard.modelData.file_site, list: gcard.modelData.file_list, item: gcard.modelData.id }, gcard.modelData.file_name, gcard.modelData.file_type, gcard.link)
-                                    else if (label === qsTr("Download")) chatBackend.findFileAction("download", gcard.link)
-                                    else if (label === qsTr("Copy link")) { backend.copyText(gcard.modelData.url); backend.statusText = qsTr("Link copied") }
-                                    else chatBackend.findFileAction("favorite", gcard.link)
+                                    else if (label === qsTr("Download")) Backends.chat.findFileAction("download", gcard.link)
+                                    else if (label === qsTr("Copy link")) { Backends.core.copyText(gcard.modelData.url); Backends.core.statusText = qsTr("Link copied") }
+                                    else Backends.chat.findFileAction("favorite", gcard.link)
                                 }
                             }
                         }
@@ -1512,7 +1557,7 @@ Rectangle {
     function shareFileForTest() { return shareFile }
     property Item gridMenuOwner: null
     function openGridMenuForTest() {
-        const row = list.itemAtIndex(1)
+        const row = list.itemAtIndex(1) as ResultRow
         const card = row && row.item ? Array.from(row.item.children[0].children).find(c => !!c.openMenu) : null
         if (card && card.openMenu) { gridMenuOwner = card; card.openMenu() }
     }

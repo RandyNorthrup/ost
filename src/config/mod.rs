@@ -249,15 +249,30 @@ impl LazyKeyring {
 
 /// Whether the config file at `path` says the tokens are in the keyring.
 fn on_disk_in_keyring(path: &std::path::Path) -> bool {
-    #[derive(Deserialize)]
-    struct Flag {
-        #[serde(default)]
-        tokens_in_keyring: bool,
-    }
+    on_disk_flag(path).is_some_and(|f| f.tokens_in_keyring)
+}
+
+/// The account whose tokens the config file at `path` says are in the
+/// keyring: None when it names no keyring, or doesn't say whose.
+fn on_disk_keyring_of(path: &std::path::Path) -> Option<crate::identity::AccountIdentity> {
+    on_disk_flag(path)
+        .filter(|f| f.tokens_in_keyring)
+        .and_then(|f| f.identity?.try_into().ok())
+}
+
+#[derive(Deserialize)]
+struct OnDiskFlag {
+    #[serde(default)]
+    tokens_in_keyring: bool,
+    /// (Read on its own: an identity this run can't parse leaves the flag.)
+    #[serde(default)]
+    identity: Option<toml::Value>,
+}
+
+fn on_disk_flag(path: &std::path::Path) -> Option<OnDiskFlag> {
     fs::read_to_string(path)
         .ok()
-        .and_then(|t| toml::from_str::<Flag>(&t).ok())
-        .is_some_and(|f| f.tokens_in_keyring)
+        .and_then(|t| toml::from_str::<OnDiskFlag>(&t).ok())
 }
 
 /// Where the signed-in account's tokens are kept.
@@ -272,6 +287,11 @@ pub enum TokenStorage {
     /// Only this run's memory: there is no working keyring and no opt-in
     /// to the file, so the next start asks to sign in again.
     Memory,
+    /// The keyring was locked (or failed) when the renewed tokens were
+    /// saved: they are in this run's memory, and the keyring keeps the
+    /// account's earlier sign-in, which the next start uses. The next save
+    /// to an unlocked keyring puts the new ones there.
+    KeyringLocked,
 }
 
 /// A secret store for the tokens (the keyring; a fake in tests).
@@ -300,28 +320,68 @@ impl SecretStore for keyring::Entry {
     }
 }
 
-/// Tokens kept in memory only (no keyring, no opt-in), by keyring account
-/// (one per profile), so every `Config::load` in this run finds them.
-static MEMORY: std::sync::Mutex<Vec<(String, Secrets)>> = std::sync::Mutex::new(Vec::new());
+/// Tokens kept in memory only (no keyring, no opt-in, or a keyring that
+/// refused the save), by keyring account (one per profile), so every
+/// `Config::load` in this run finds them.
+static MEMORY: std::sync::Mutex<Vec<(String, Held)>> = std::sync::Mutex::new(Vec::new());
+
+/// A profile's tokens held in memory, and whose they are when the config
+/// file goes on naming the keyring (the keyring refused a save of the same
+/// account's tokens; TASK-1027): the file and the keyring keep the earlier
+/// sign-in, these are newer.
+#[derive(Clone)]
+struct Held {
+    secrets: Secrets,
+    /// The account, when the file names the keyring for it; None when the
+    /// file names no keyring (there was none).
+    keyring_of: Option<crate::identity::AccountIdentity>,
+}
 /// Where the last load or save kept the tokens.
 static STORAGE: std::sync::Mutex<Option<TokenStorage>> = std::sync::Mutex::new(None);
 
-fn memory_get(account: &str) -> Option<Secrets> {
+fn memory_held(account: &str) -> Option<Held> {
     MEMORY
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .iter()
         .find(|(a, _)| a == account)
-        .map(|(_, s)| s.clone())
+        .map(|(_, h)| h.clone())
 }
 
 fn memory_set(account: &str, secrets: Option<Secrets>) {
+    memory_hold(
+        account,
+        secrets.map(|secrets| Held {
+            secrets,
+            keyring_of: None,
+        }),
+    );
+}
+
+fn memory_hold(account: &str, held: Option<Held>) {
     invalidate_cache();
     let mut m = MEMORY.lock().unwrap_or_else(|e| e.into_inner());
     m.retain(|(a, _)| a != account);
-    if let Some(s) = secrets {
-        m.push((account.to_string(), s));
+    if let Some(h) = held {
+        m.push((account.to_string(), h));
     }
+}
+
+/// Whether two identities are the same account: the same kind, the same
+/// object id (known on both sides; object ids are unique) and the same
+/// tenant, where two missing tenants are the same (a personal account has
+/// none) and a tenant known on one side only is not. The sign-in name
+/// isn't compared: it can move between accounts.
+fn same_account(
+    a: &crate::identity::AccountIdentity,
+    b: &crate::identity::AccountIdentity,
+) -> bool {
+    let tenant =
+        |i: &crate::identity::AccountIdentity| i.tenant_id.as_deref().map(str::to_ascii_lowercase);
+    a.kind == b.kind
+        && !a.object_id.trim().is_empty()
+        && a.object_id.eq_ignore_ascii_case(&b.object_id)
+        && tenant(a) == tenant(b)
 }
 
 fn note_storage(s: TokenStorage) {
@@ -647,17 +707,42 @@ impl Config {
         account: &str,
         lock: Option<&ProfileLock>,
     ) -> Result<Self> {
+        let held = memory_held(account);
         if !path.exists() {
             let mut c = Self::default();
-            if let Some(s) = memory_get(account) {
-                c.apply_secrets(s);
+            match held {
+                // (The file that named the keyring is gone: so is the
+                // sign-in this run held for it.)
+                Some(h) if h.keyring_of.is_some() => memory_set(account, None),
+                Some(h) => c.apply_secrets(h.secrets),
+                None => {}
             }
             return Ok(c);
         }
 
         let content = fs::read_to_string(path).context("Failed to read config file")?;
         let mut config: Self = toml::from_str(&content).context("Failed to parse config file")?;
-        if config.tokens_in_keyring {
+        // The keyring refused this run's save of the account's renewed
+        // tokens (locked; TASK-1027): the file still names the keyring for
+        // the same account, and the tokens held here are newer than the
+        // keyring's. They are used without asking the keyring (no unlock
+        // prompt from a load); the next save tries the keyring again.
+        let held_for_file = held
+            .as_ref()
+            .filter(|h| {
+                config.tokens_in_keyring
+                    && matches!((&h.keyring_of, config.identity()), (Some(a), Some(b)) if same_account(a, b))
+            })
+            .map(|h| h.secrets.clone());
+        if let Some(newer) = held_for_file {
+            config.apply_secrets(newer);
+            note_storage(TokenStorage::KeyringLocked);
+        } else if config.tokens_in_keyring {
+            // (Held for another account's file, or a file that no longer
+            // names the keyring: another run signed in or out.)
+            if held.as_ref().is_some_and(|h| h.keyring_of.is_some()) {
+                memory_set(account, None);
+            }
             // Wherever this run would keep them, the tokens are read from
             // where the config says they are. With OST_NO_KEYRING=1 that is
             // a keyring another run of this profile moved them to: they
@@ -702,6 +787,11 @@ impl Config {
                 None => tracing::warn!("Tokens are in the keyring, but there is no keyring"),
             }
         } else if config.secrets().any() {
+            // (The file has tokens of its own, a sign-in another run saved
+            // there: they supersede what this run held for the keyring.)
+            if held.as_ref().is_some_and(|h| h.keyring_of.is_some()) {
+                memory_set(account, None);
+            }
             if no_keyring {
                 note_storage(TokenStorage::File);
             } else if lock.is_none() {
@@ -736,9 +826,15 @@ impl Config {
                     }
                 }
             }
-        } else if let Some(s) = memory_get(account) {
-            config.apply_secrets(s);
-            note_storage(TokenStorage::Memory);
+        } else if let Some(h) = memory_held(account) {
+            if h.keyring_of.is_some() {
+                // The file named the keyring for these tokens and no
+                // longer does: another run of the profile signed out.
+                memory_set(account, None);
+            } else {
+                config.apply_secrets(h.secrets);
+                note_storage(TokenStorage::Memory);
+            }
         }
         config.ensure_identity();
         Ok(config)
@@ -826,11 +922,33 @@ impl Config {
                         Some(Err(e)) => e,
                         _ => "no keyring".into(),
                     };
+                    // The file names the keyring for this same account: it
+                    // goes on naming it, so the next start reads the
+                    // keyring's earlier copy (Microsoft still takes an
+                    // earlier refresh token) rather than starting signed
+                    // out; these newer ones are held here and the next
+                    // save tries the keyring again (TASK-1027). Another
+                    // account's, or an unknown one's, never is.
+                    let keyring_of = on_disk_keyring_of(path)
+                        .filter(|disk| self.identity().is_some_and(|me| same_account(disk, me)));
                     if self.allow_token_file {
                         tracing::warn!(
                             "Keyring unavailable ({why}); keeping the sign-in in the config file, as chosen"
                         );
                         to_file(&mut on_disk, secrets);
+                    } else if keyring_of.is_some() {
+                        tracing::warn!(
+                            "Keyring unavailable ({why}); keeping the renewed sign-in in memory until the keyring takes it, and the earlier one in the keyring"
+                        );
+                        on_disk.tokens_in_keyring = true;
+                        memory_hold(
+                            account,
+                            Some(Held {
+                                secrets,
+                                keyring_of,
+                            }),
+                        );
+                        note_storage(TokenStorage::KeyringLocked);
                     } else {
                         tracing::warn!(
                             "Keyring unavailable ({why}); keeping the sign-in in memory until OST quits"
@@ -1539,6 +1657,40 @@ mod tenant_id_tests {
 mod sign_out_tests {
     use super::*;
 
+    /// TASK-1123: a refused refresh token signs the profile out
+    /// (end_stored_sign_in: clear_tokens, then forget_account). The config
+    /// it leaves must still say a browser sign-in whose renewal is due, or
+    /// the desktop's ten-minute check never tries a silent renewal again
+    /// after one whose page didn't load (offline at wake-up): its sign-in
+    /// method stays, and its end goes (none is due).
+    #[test]
+    fn a_refused_sign_in_still_renews_at_the_next_check() {
+        let now = 1_800_000_000;
+        for (flow, personal) in [
+            (crate::auth::TEAMS_WEB_FLOW, false),
+            (crate::auth::TEAMS_LIVE_FLOW, true),
+        ] {
+            let mut c = Config {
+                refresh_token: Some("refresh".into()),
+                auth_flow: Some(flow.into()),
+                // (Ends in 20 hours: not due before the refusal.)
+                refresh_token_ends: Some(now + 20 * 3600),
+                ..Config::default()
+            };
+            assert!(!crate::auth::oauth::renewal_due_in(&c, now));
+            c.forget_account();
+            // (As saved and read back at the next check.)
+            let back: Config =
+                toml::from_str(&toml::to_string_pretty(&c.clone_settings()).unwrap()).unwrap();
+            assert_eq!(
+                crate::auth::oauth::browser_session_of(&back),
+                Some(personal),
+                "{flow}"
+            );
+            assert!(crate::auth::oauth::renewal_due_in(&back, now), "{flow}");
+        }
+    }
+
     #[test]
     fn signing_out_keeps_settings_and_forgets_the_account() {
         let mut c = Config {
@@ -1615,7 +1767,7 @@ mod storage_tests {
 
     /// A keyring that works, or one that refuses every call.
     struct FakeStore {
-        working: bool,
+        working: std::cell::Cell<bool>,
         value: RefCell<Option<String>>,
         /// How many times it was read.
         gets: std::cell::Cell<usize>,
@@ -1624,7 +1776,7 @@ mod storage_tests {
     impl FakeStore {
         fn new(working: bool) -> Self {
             Self {
-                working,
+                working: std::cell::Cell::new(working),
                 value: RefCell::new(None),
                 gets: std::cell::Cell::new(0),
             }
@@ -1634,19 +1786,22 @@ mod storage_tests {
     impl SecretStore for FakeStore {
         fn get(&self) -> std::result::Result<Option<String>, String> {
             self.gets.set(self.gets.get() + 1);
-            if !self.working {
+            if !self.working.get() {
                 return Err("no Secret Service".into());
             }
             Ok(self.value.borrow().clone())
         }
         fn set(&self, json: &str) -> std::result::Result<(), String> {
-            if !self.working {
+            if !self.working.get() {
                 return Err("no Secret Service".into());
             }
             *self.value.borrow_mut() = Some(json.to_string());
             Ok(())
         }
         fn delete(&self) -> std::result::Result<(), String> {
+            if !self.working.get() {
+                return Err("no Secret Service".into());
+            }
             *self.value.borrow_mut() = None;
             Ok(())
         }
@@ -2089,7 +2244,7 @@ mod storage_tests {
         let mut c = Config::load_from(&path, Some(&broken), false, &account).unwrap();
         c.forget_account();
         c.save_to(&path, Some(&broken), false, &account).unwrap();
-        assert!(memory_get(&account).is_none());
+        assert!(memory_held(&account).is_none());
         let back = Config::load_from(&path, Some(&broken), false, &account).unwrap();
         assert!(back.refresh_token.is_none());
     }
@@ -2131,8 +2286,311 @@ mod storage_tests {
             assert!(profile_dir(bad).is_err(), "{bad}");
         }
     }
+
+    /// TASK-1027 (a locked keyring at a token save): someone's work
+    /// identity, and a sign-in of it in a (fake) keyring.
+    fn work_identity(oid: &str) -> crate::identity::AccountIdentity {
+        crate::identity::AccountIdentity::work(oid, Some("tenant-1".into()), None, None)
+    }
+
+    fn kept_in_keyring(
+        name: &str,
+        who: Option<crate::identity::AccountIdentity>,
+    ) -> (PathBuf, String, FakeStore, Config) {
+        let path = dir(name);
+        let account = format!("test-{name}-{}", uuid::Uuid::new_v4());
+        let store = FakeStore::new(true);
+        let mut c = signed_in();
+        c.identity = who;
+        c.save_to(&path, Some(&store), false, &account).unwrap();
+        let c = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        (path, account, store, c)
+    }
+
+    /// The keyring refuses a save of the same account's renewed tokens: the
+    /// file goes on naming the keyring, so the next start signs in with the
+    /// keyring's earlier copy; this run goes on with the renewed ones,
+    /// without asking the keyring, and the next save puts them there.
+    #[test]
+    fn a_save_the_keyring_refuses_keeps_the_same_accounts_earlier_sign_in() {
+        let me = work_identity("0d6f6f1e-1111-4a4a-9a9a-000000000001");
+        let (path, account, store, mut c) = kept_in_keyring("refused", Some(me));
+        store.working.set(false);
+        c.refresh_token = Some("rotated-secret".into());
+        c.save_to(&path, Some(&store), false, &account).unwrap();
+        assert!(on_disk(&path).contains("tokens_in_keyring = true"));
+        assert!(!on_disk(&path).contains("secret"));
+        // This run: the renewed tokens, the keyring not asked.
+        let gets = store.gets.get();
+        let now = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(
+            now.refresh_token.as_deref() == Some("rotated-secret"),
+            "not the rotated-secret refresh token"
+        );
+        assert_eq!(store.gets.get(), gets);
+        // The next start (nothing held): the keyring's earlier copy.
+        let held = memory_held(&account);
+        memory_set(&account, None);
+        store.working.set(true);
+        let next = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(
+            next.refresh_token.as_deref() == Some("refresh-secret"),
+            "not the refresh-secret refresh token"
+        );
+        // Or this run again: unlocked, the next save puts the renewed ones
+        // in the keyring and lets go of them.
+        memory_hold(&account, held);
+        let mut now = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        now.access_token = Some(StoredToken::new("aad-renewed".into(), Some(3600)));
+        now.save_to(&path, Some(&store), false, &account).unwrap();
+        assert!(memory_held(&account).is_none());
+        assert!(
+            store
+                .value
+                .borrow()
+                .as_deref()
+                .unwrap()
+                .contains("rotated-secret")
+        );
+    }
+
+    /// Another account signs in to the profile while the keyring refuses
+    /// the save, or an account whose identity isn't known: the file stops
+    /// naming the keyring, so the next start never runs the earlier
+    /// account's tokens (still in the keyring) under this one's name.
+    #[test]
+    fn a_save_the_keyring_refuses_never_keeps_another_or_an_unknown_accounts_copy() {
+        let first = work_identity("0d6f6f1e-1111-4a4a-9a9a-000000000002");
+        let second = work_identity("0d6f6f1e-1111-4a4a-9a9a-000000000003");
+        let mut same_name = second.clone();
+        same_name.upn = Some("same@example.com".into());
+        let mut first_named = first.clone();
+        first_named.upn = Some("same@example.com".into());
+        for (was, now) in [
+            (Some(first.clone()), Some(second.clone())),
+            (Some(first_named), Some(same_name)),
+            (Some(first.clone()), None),
+            (None, Some(first.clone())),
+        ] {
+            let (path, account, store, _) = kept_in_keyring("other", was);
+            store.working.set(false);
+            let mut c = signed_in();
+            c.identity = now;
+            c.refresh_token = Some("other-secret".into());
+            c.save_to(&path, Some(&store), false, &account).unwrap();
+            assert!(!on_disk(&path).contains("tokens_in_keyring"));
+            memory_set(&account, None);
+            store.working.set(true);
+            let next = Config::load_from(&path, Some(&store), false, &account).unwrap();
+            assert!(
+                next.refresh_token.is_none(),
+                "another account's token was taken"
+            );
+        }
+    }
+
+    /// The same account: kind, object id and tenant. Two missing tenants
+    /// match (a personal account has none); one known on one side only, an
+    /// object id missing on either, another kind or the sign-in name alone
+    /// don't.
+    #[test]
+    fn the_same_account_is_its_kind_object_id_and_tenant() {
+        use crate::identity::{AccountIdentity, AccountKind};
+        let oid = "0d6f6f1e-1111-4a4a-9a9a-000000000006";
+        let work = AccountIdentity::work(oid, Some("Tenant-1".into()), None, None);
+        let mut upper = work.clone();
+        upper.object_id = oid.to_ascii_uppercase();
+        upper.tenant_id = Some("tenant-1".into());
+        assert!(same_account(&work, &upper));
+        let no_tenant = AccountIdentity::work(oid, None, None, None);
+        assert!(same_account(
+            &no_tenant,
+            &AccountIdentity::work(oid, None, None, None)
+        ));
+        assert!(!same_account(&work, &no_tenant));
+        assert!(!same_account(&no_tenant, &work));
+        let other_tenant = AccountIdentity::work(oid, Some("tenant-2".into()), None, None);
+        assert!(!same_account(&work, &other_tenant));
+        let mut personal = no_tenant.clone();
+        personal.kind = AccountKind::Personal;
+        assert!(!same_account(&no_tenant, &personal));
+        let mut blank = work.clone();
+        blank.object_id = " ".into();
+        assert!(!same_account(&blank, &blank));
+        let mut named = work.clone();
+        named.upn = Some("a@example.com".into());
+        let mut other = AccountIdentity::work(
+            "0d6f6f1e-1111-4a4a-9a9a-000000000007",
+            Some("Tenant-1".into()),
+            None,
+            None,
+        );
+        other.upn = Some("a@example.com".into());
+        assert!(!same_account(&named, &other));
+    }
+
+    /// Signing out while the keyring refuses: the user's, or a refused
+    /// sign-in's or a policy's (clear_tokens: forget_account, then a save).
+    /// The keyring's copy can't go, but the file stops naming it.
+    #[test]
+    fn a_sign_out_the_keyring_refuses_stays_signed_out() {
+        let me = work_identity("0d6f6f1e-1111-4a4a-9a9a-000000000004");
+        let (path, account, store, mut c) = kept_in_keyring("signout", Some(me));
+        store.working.set(false);
+        c.forget_account();
+        c.save_to(&path, Some(&store), false, &account).unwrap();
+        assert!(!on_disk(&path).contains("tokens_in_keyring"));
+        store.working.set(true);
+        assert!(store.value.borrow().is_some(), "the keyring kept its copy");
+        let next = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(next.refresh_token.is_none() && next.identity().is_none());
+    }
+
+    /// Another run of the profile signs out (the file no longer names the
+    /// keyring) while this run holds renewed tokens the keyring refused:
+    /// this run's next load is signed out too.
+    #[test]
+    fn another_runs_sign_out_ends_the_sign_in_this_run_held() {
+        let me = work_identity("0d6f6f1e-1111-4a4a-9a9a-000000000005");
+        let (path, account, store, mut c) = kept_in_keyring("elsewhere", Some(me));
+        store.working.set(false);
+        c.refresh_token = Some("rotated-secret".into());
+        c.save_to(&path, Some(&store), false, &account).unwrap();
+        // The other run (a process of its own, so not this one's memory):
+        // the file its sign-out writes, naming no keyring and no one.
+        fs::write(&path, toml::to_string_pretty(&Config::default()).unwrap()).unwrap();
+        assert!(memory_held(&account).is_some());
+        let now = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(now.refresh_token.is_none());
+        assert!(memory_held(&account).is_none());
+        // (A run with no keyring at all keeps its memory copy, as before.)
+        let none = dir("nokeyring");
+        let lone = format!("test-nokeyring-{}", uuid::Uuid::new_v4());
+        signed_in().save_to(&none, None, false, &lone).unwrap();
+        let back = Config::load_from(&none, None, false, &lone).unwrap();
+        assert!(
+            back.refresh_token.as_deref() == Some("refresh-secret"),
+            "not the refresh-secret refresh token"
+        );
+        memory_set(&lone, None);
+    }
+
+    /// The file as another run of the profile writes it: `c` with its
+    /// tokens in the file (OST_NO_KEYRING=1, or kept in a file by choice).
+    fn written_by_another_run(path: &std::path::Path, c: &Config) {
+        fs::write(path, toml::to_string_pretty(c).unwrap()).unwrap();
+    }
+
+    /// This run holds renewed tokens the keyring refused, and another run
+    /// signs the same account in again with its tokens in the file
+    /// (OST_NO_KEYRING=1): the file's sign-in is the newer one. This run
+    /// moves it to the keyring and lets go of what it held, so a later load
+    /// (the file naming the keyring for the account again) never brings
+    /// the old tokens back, nor does a save write them over the new ones.
+    #[test]
+    fn a_sign_in_another_run_kept_in_the_file_supersedes_what_this_run_held() {
+        let me = work_identity("0d6f6f1e-1111-4a4a-9a9a-000000000006");
+        let (path, account, store, mut c) = kept_in_keyring("resigned", Some(me.clone()));
+        store.working.set(false);
+        c.refresh_token = Some("rotated-secret".into());
+        c.save_to(&path, Some(&store), false, &account).unwrap();
+        assert!(memory_held(&account).is_some_and(|h| h.keyring_of.is_some()));
+        let mut again = signed_in();
+        again.identity = Some(me);
+        again.refresh_token = Some("fresh-secret".into());
+        written_by_another_run(&path, &again);
+        store.working.set(true);
+        let now = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(
+            now.refresh_token.as_deref() == Some("fresh-secret"),
+            "not the fresh-secret refresh token"
+        );
+        assert!(on_disk(&path).contains("tokens_in_keyring = true"));
+        assert!(
+            memory_held(&account).is_none(),
+            "the old tokens are still held"
+        );
+        let next = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(
+            next.refresh_token.as_deref() == Some("fresh-secret"),
+            "the second load brought the old tokens back"
+        );
+        next.save_to(&path, Some(&store), false, &account).unwrap();
+        let kept = store.value.borrow().clone().unwrap_or_default();
+        assert!(
+            kept.contains("fresh-secret") && !kept.contains("rotated-secret"),
+            "the keyring doesn't hold the new sign-in"
+        );
+    }
+
+    /// The same with a sign-in kept in a file by choice and no keyring: the
+    /// file's tokens are used, and once the file names the keyring for the
+    /// account again (another run moved them there), the keyring's copy is
+    /// read, never what this run held before.
+    #[test]
+    fn a_sign_in_kept_in_a_file_by_choice_supersedes_what_this_run_held() {
+        let me = work_identity("0d6f6f1e-1111-4a4a-9a9a-000000000007");
+        let (path, account, store, mut c) = kept_in_keyring("chosen", Some(me.clone()));
+        store.working.set(false);
+        c.refresh_token = Some("rotated-secret".into());
+        c.save_to(&path, Some(&store), false, &account).unwrap();
+        let mut again = signed_in();
+        again.identity = Some(me.clone());
+        again.allow_token_file = true;
+        again.refresh_token = Some("fresh-secret".into());
+        written_by_another_run(&path, &again);
+        let now = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(
+            now.refresh_token.as_deref() == Some("fresh-secret"),
+            "not the fresh-secret refresh token"
+        );
+        assert!(
+            memory_held(&account).is_none(),
+            "the old tokens are still held"
+        );
+        // Another run moves the sign-in to the keyring.
+        let named = Config {
+            identity: Some(me),
+            tokens_in_keyring: true,
+            ..Default::default()
+        };
+        written_by_another_run(&path, &named);
+        store.working.set(true);
+        *store.value.borrow_mut() = Some(again.secrets().to_json());
+        let next = Config::load_from(&path, Some(&store), false, &account).unwrap();
+        assert!(
+            next.refresh_token.as_deref() == Some("fresh-secret"),
+            "the load brought the old tokens back"
+        );
+    }
+
+    /// Tokens this run keeps only in memory (no keyring named for them) are
+    /// left as they were by a file with tokens of its own.
+    #[test]
+    fn tokens_held_only_in_memory_stay_when_the_file_has_its_own() {
+        let path = dir("memoryonly");
+        let account = format!("test-memoryonly-{}", uuid::Uuid::new_v4());
+        memory_set(&account, Some(signed_in().secrets()));
+        let mut file = signed_in();
+        file.refresh_token = Some("file-secret".into());
+        written_by_another_run(&path, &file);
+        let back = Config::load_from(&path, None, true, &account).unwrap();
+        assert!(
+            back.refresh_token.as_deref() == Some("file-secret"),
+            "not the file's refresh token"
+        );
+        assert!(
+            memory_held(&account).is_some_and(|h| h.keyring_of.is_none()),
+            "the memory copy went"
+        );
+        memory_set(&account, None);
+    }
 }
 
 #[cfg(test)]
 #[path = "config_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "keyring_fixture_tests.rs"]
+mod fixture_tests;

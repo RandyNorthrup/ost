@@ -42,7 +42,7 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "Conversation.qml", id: "708562901d", why: "iconSource is set from backend.cardImage" }, // chipItem.iconSource
   { file: "CustomEmojiAdd.qml", id: "307125544e", why: PICKED }, // root.picture
   { file: "DetailsPane.qml", id: "78113b7f2a", why: THUMB }, // root.info.thumbnail
-  { file: "Emoticon.qml", id: "da2719f516", why: "backend.emoticonUrl: the emoticon cache file" }, // { ... backend.emoticonUrl(...) }
+  { file: "Emoticon.qml", id: "fbec8b430d", why: "Backends.core.emoticonUrl: the emoticon cache file" }, // { ... Backends.core.emoticonUrl(...) }
   { file: "EventsView.qml", id: "33d7ff3f09", why: "coverSource: the cropped file, or backend.cardImage" }, // branding.coverSource
   { file: "EventsView.qml", id: "9cbd4e0c21", why: "logoSource: the cropped file, or backend.cardImage" }, // branding.logoSource
   { file: "EventsView.qml", id: "fd681a9c50", why: "cropSource: a picked file, or coverSource/logoSource" }, // branding.cropSource
@@ -68,10 +68,10 @@ export const REMOTE_IMAGE_ALLOW = [
   { file: "PreviewBody.qml", id: "801582dd03", why: "drive preview streamed to a local file" }, // root.preview.path
   { file: "ProfilePictureDialog.qml", id: "64437319bd", why: PICKED }, // root.chosen
   { file: "RecapCard.qml", id: "fd99f26f46", why: "thumb_local: " + CACHE }, // root.recs[0].thumb_local
-  { file: "SearchSuggest.qml", id: "fd783af570", why: "backend.cardImage inside the block" }, // { ... backend.cardImage(a...) }
+  { file: "SearchSuggest.qml", id: "ee1ceb2e20", why: "Backends.core.cardImage (backend.cardImage) inside the block" }, // { ... Backends.core.cardImage(a...) }
   { file: "SearchSuggest.qml", id: "a12b2a5638", why: "it.src: " + CACHE }, // ic.it.src
-  { file: "SearchView.qml", id: "31d55db6f1", why: "backend.cardImage inside the block" }, // { ... backend.cardImage(a...) }
-  { file: "SearchView.qml", id: "11b9f3db23", why: "imageOf(): image_url, " + CACHE }, // root.imageOf(...)
+  { file: "SearchView.qml", id: "8d1c823560", why: "Backends.core.cardImage inside the block" }, // { ... Backends.core.cardImage(a...) }
+  { file: "SearchView.qml", id: "f4fef06fad", why: "imageOf(): image_url, " + CACHE }, // root.imageOf(...)
   { file: "SearchView.qml", id: "b0ca4b5391", why: THUMB }, // gcard.thumb
   { file: "ShareFileDialog.qml", id: "562c3ca134", why: THUMB }, // root.thumb
   { file: "TeamPictureDialog.qml", id: "a7db971546", why: PICKED }, // dlg.pending

@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // The compose box's header row (TASK-0993): with Important or Urgent and a
@@ -11,6 +12,10 @@ import "../qml" as Ost
 // in, the line padded 5px 12px 0). 0.5.0–0.6.2 drew one over the other.
 // Offscreen (tools/ci/qml-tests.sh).
 Item {
+    // The views read their backends through the Backends registry
+    // (TASK-0846): its members are these stand-ins.
+    Component.onCompleted: { Backends.core = backend; Backends.chat = chatBackend }
+
     id: root
     width: 1000; height: 720
 

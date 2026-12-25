@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // A full compose box stays in its window (TASK-0994): Teams 26334 keeps the
@@ -13,6 +14,10 @@ import "../qml" as Ost
 // maxHeight) caps it; everything in it is reached by the wheel and by the
 // caret's ends. Offscreen (tools/ci/qml-tests.sh).
 Item {
+    // The views read their backends through the Backends registry
+    // (TASK-0846): its members are these stand-ins.
+    Component.onCompleted: { Backends.core = backend; Backends.chat = chatBackend; Backends.settings = settingsBackend }
+
     id: root
     width: 1000; height: 720
 

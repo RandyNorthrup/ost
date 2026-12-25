@@ -1561,6 +1561,50 @@ async fn charms_and_cancellations_through_outlook() {
     );
 }
 
+/// A cancel counts only when Outlook's answer says so (TASK-0836): a 200
+/// without a ResponseCode (empty, a page, another shape) isn't a cancelled
+/// meeting.
+#[tokio::test]
+async fn a_cancel_outlook_doesnt_confirm_is_a_failure() {
+    let server = MockServer::start();
+    let _client = web(&server);
+    server.sequence(
+        "POST",
+        &format!("{OWA}CancelCalendarEvent"),
+        vec![
+            Reply::text(200, ""),
+            Reply::bytes(200, "text/html", b"<html><body>Sign in</body></html>".to_vec()),
+            Reply::json(200, json!({"Body": {"__type": "CancelCalendarEventResponse:#Exchange"}})),
+            Reply::json(200, json!({"Body": {"ResponseClass": "Success", "ResponseCode": "NoError"}})),
+            Reply::json(200, json!({"Body": {"ResponseMessages": {"Items": [{"ResponseClass": "Success", "ResponseCode": "NoError"}]}}})),
+            Reply::json(200, json!({"Body": {"ResponseMessages": {"Items": [{"ResponseClass": "Warning", "ResponseCode": "ErrorItemNotFound"}]}}})),
+        ],
+    );
+    let ev = json!({"id": "OCC-1"});
+    for shape in ["an empty answer", "a page", "an answer without a code"] {
+        let err = cancel_event(&ev, "", "").await.unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("Outlook didn't confirm that it could cancel the event"),
+            "{shape}: {err}"
+        );
+    }
+    cancel_event(&ev, "", "").await.unwrap();
+    cancel_event(&ev, "", "").await.unwrap();
+    let err = cancel_event(&ev, "", "").await.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("Outlook didn't cancel the event: ErrorItemNotFound"),
+        "{err}"
+    );
+    assert_eq!(
+        server
+            .requests_to(&format!("{OWA}CancelCalendarEvent"))
+            .len(),
+        6
+    );
+}
+
 #[tokio::test]
 async fn the_calendars_own_settings_live_in_outlooks_service() {
     let server = MockServer::start();
@@ -1582,6 +1626,15 @@ async fn the_calendars_own_settings_live_in_outlooks_service() {
         &format!("{OWS}v1/OutlookCloudSettings/settings/?settingname=calendar_minimonthcount"),
         200,
         json!({"value": [{"name": "calendar_minimonthcount", "value": 2}]}),
+    );
+    // (Outlook writes it as text: "true" or "false".)
+    server.json(
+        "GET",
+        &format!(
+            "{OWS}v1/OutlookCloudSettings/settings/?settingname=onlinemeetings_enabledbydefault"
+        ),
+        200,
+        json!([{"name": "OnlineMeetings_EnabledByDefault", "value": "True"}]),
     );
     server.json(
         "GET",
@@ -1607,11 +1660,26 @@ async fn the_calendars_own_settings_live_in_outlooks_service() {
         200,
         json!({"id": "AAMk-a_b"}),
     );
+    // Outlook's own week (Calendar settings), from its user configuration.
+    server.json(
+        "POST",
+        &format!("{OWA}GetOwaUserConfiguration"),
+        200,
+        json!({"UserOptions": {"WeekStartDay": 1, "ShowWeekNumbers": true,
+            "WorkingHours": {"WorkDays": 62, "WorkHoursStartTimeInMinutes": 540,
+                "WorkHoursEndTimeInMinutes": 1080}}}),
+    );
     let p = calendar_prefs(&client).await.unwrap();
+    assert_eq!(p["week"]["weekStart"], 1);
+    assert_eq!(p["week"]["weekNumbers"], true);
+    assert_eq!(p["week"]["workDays"], json!([1, 2, 3, 4, 5]));
+    assert_eq!(p["week"]["workStart"], 540);
+    assert_eq!(p["week"]["workEnd"], 1080);
     assert_eq!(p["timeScale"], 15);
     assert_eq!(p["numDays"], 1, "0 is the default");
     assert_eq!(p["filters"], json!([[1, ["Free"]]]));
     assert_eq!(p["miniMonths"], 2);
+    assert_eq!(p["onlineByDefault"], true);
     assert_eq!(p["savedViews"][0]["id"], "v1");
     assert_eq!(
         p["categories"],
@@ -1643,6 +1711,8 @@ async fn the_calendars_settings_have_defaults_when_nothing_answers() {
     assert_eq!(p["numDays"], 1);
     assert_eq!(p["filters"], Value::Null);
     assert_eq!(p["miniMonths"], 1);
+    // (Not read: unknown.)
+    assert_eq!(p["onlineByDefault"], Value::Null);
     assert_eq!(p["savedViews"], json!([]));
     assert_eq!(p["categories"], json!([]));
     assert_eq!(p["calendarId"], "");
@@ -2003,6 +2073,91 @@ async fn scheduling_sends_teams_forms_event() {
     assert!(err.to_string().contains("bad event"), "{err}");
     let bad = form("tomorrow", "2026-12-01T10:30:00-08:00");
     assert!(schedule(&client, &bad, &me()).await.is_err());
+}
+
+fn picked() -> serde_json::Map<String, serde_json::Value> {
+    json!({
+        "AutoAdmittedUsers": "OrganizerOnly",
+        "AutoRecordAndTranscribeMode": "AutoRecordingAndTranscription",
+        "SomeOtherOption": "x",
+    })
+    .as_object()
+    .unwrap()
+    .clone()
+}
+
+fn teams_meeting_made(server: &MockServer) {
+    server.json(
+        "POST",
+        &format!("{MT}/beta/me/calendarEvents/privateMeeting/schedulingService/create"),
+        200,
+        json!({"value": {"links": {"join": "https://teams.microsoft.com/l/meetup-join/x"}, "id": "SSE"}}),
+    );
+}
+
+// TASK-1091: a new meeting's Options pane picks go in the create itself, as
+// Teams 26334's form sends them ({calendarEvent, schedulingServiceEvent,
+// meetingOptions}): nobody is invited before they're given. Only the
+// options OST knows the type of; none for an event without Teams.
+#[tokio::test]
+async fn a_new_meetings_picks_go_in_its_create() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    teams_meeting_made(&server);
+    server.on("POST", &format!("{MT}/v2.0/"), |r| {
+        Reply::json(200, json!({"value": {"objectId": "OBJ", "echo": r.json()}}))
+    });
+    let events = format!("{MT}/v2.0/me/calendars/default/events");
+    let mut f = form("2026-12-01T10:00:00-08:00", "2026-12-01T10:30:00-08:00");
+    f.online = true;
+    f.meeting_options = picked();
+    schedule(&client, &f, &me()).await.unwrap();
+    let b = one(&server, "POST", &events).json();
+    assert_eq!(b["schedulingServiceEvent"]["id"], "SSE");
+    assert_eq!(
+        b["meetingOptions"],
+        json!([
+            {"name": "AutoAdmittedUsers", "type": "List", "currentValue": "OrganizerOnly"},
+            {"name": "AutoRecordAndTranscribeMode", "type": "List", "currentValue": "AutoRecordingAndTranscription"},
+        ])
+    );
+
+    // Nothing picked: no meetingOptions. No Teams meeting: none either.
+    f.meeting_options = Default::default();
+    schedule(&client, &f, &me()).await.unwrap();
+    f.meeting_options = picked();
+    f.online = false;
+    schedule(&client, &f, &me()).await.unwrap();
+    let sent = server.requests_to(&events);
+    assert_eq!(sent.len(), 3);
+    assert!(sent[1].json().get("meetingOptions").is_none());
+    assert!(sent[2].json().get("meetingOptions").is_none());
+}
+
+// A create refused with the picks in it fails as any refused create does,
+// with the server's words: it isn't made again without them (a meeting
+// more open than picked, its invitations out).
+#[tokio::test]
+async fn a_create_refused_with_picks_is_not_made_again_without_them() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    teams_meeting_made(&server);
+    server.on("POST", &format!("{MT}/v2.0/"), |_| {
+        Reply::text(400, "the options aren't accepted")
+    });
+    let events = format!("{MT}/v2.0/me/calendars/default/events");
+    let mut f = form("2026-12-01T10:00:00-08:00", "2026-12-01T10:30:00-08:00");
+    f.online = true;
+    f.meeting_options = picked();
+    let err = schedule(&client, &f, &me()).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("the options aren't accepted"),
+        "{err:#}"
+    );
+    let r = one(&server, "POST", &events);
+    assert!(r.json()["meetingOptions"].is_array());
 }
 
 #[tokio::test]
@@ -2408,6 +2563,19 @@ async fn an_event_update_goes_to_outlook_as_its_form_sends_it() {
     let err = send_event_update(&client, "OCC1", &f).await.unwrap_err();
     assert!(
         err.to_string().contains("ErrorIrresolvableConflict"),
+        "{err}"
+    );
+    // An answer without a code isn't a saved update (TASK-0836).
+    server.json(
+        "POST",
+        &format!("{OWA}UpdateCalendarEvent"),
+        200,
+        json!({"Body": {}}),
+    );
+    let err = send_event_update(&client, "OCC1", &f).await.unwrap_err();
+    assert!(
+        err.to_string()
+            .contains("Outlook didn't confirm that it could update the event"),
         "{err}"
     );
     assert!(send_event_update(&client, "a/b", &f).await.is_err());
@@ -2860,6 +3028,58 @@ async fn outlooks_start_up_saves_a_new_mailboxs_language_and_time_zone_before_it
     assert_eq!(server.requests_to(LANG).len(), 1);
 }
 
+/// TASK-0799: the weather's gate is the start-up's answer (its flights in
+/// applicationSettings ▸ settings ▸ Features, and optional connected
+/// experiences), kept for the run; a start-up that never answers leaves it
+/// unknown, so the weather stays hidden.
+#[tokio::test]
+async fn outlooks_start_up_answer_sets_the_weathers_gate() {
+    const STARTUP: &str = "https://outlook.office.com/owa/startupdata.ashx";
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.json(
+        "POST",
+        STARTUP,
+        200,
+        json!({"owaUserConfig": {"PrimeSettings": {"Items": [{"Id": "PrivacyConfiguration",
+            "Value": {"settings": {"enableOptionalConnectedExperiences": null}}}]}},
+            "features": [{"name": "a"}],
+            "applicationSettings": {"settings": {"Features": {"cal-mf-calendarWeatherDetails": true}}}}),
+    );
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    assert_eq!(weather_gate(), None);
+    cancel_event(&json!({"id": "EV_1"}), "", "").await.unwrap();
+    let g = weather_gate().expect("the start-up's gate");
+    assert!(g.allows(), "{g:?}");
+
+    // The privacy feature on and its settings roaming: unknown, hidden.
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.json(
+        "POST",
+        STARTUP,
+        200,
+        json!({"owaUserConfig": {"PrimeSettings": {"Items": [{"Id": "PrivacyConfiguration",
+            "Value": {"settings": {"enableOptionalConnectedExperiences": true}}}]}},
+            "applicationSettings": {"settings": {"Features": {"cal-mf-calendarWeatherDetails": true,
+                "settings-privacySettings": true, "settings-privacySettingsRoaming": true}}}}),
+    );
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_2"}), "", "").await.unwrap();
+    assert!(!weather_gate().unwrap().allows());
+
+    // No start-up at all (it keeps failing): no gate.
+    let server = MockServer::start();
+    let _client = web(&server);
+    boot_outlook_in_tests();
+    server.on("POST", STARTUP, |_| Reply::status(403));
+    server.json("POST", &format!("{OWA}CancelCalendarEvent"), 200, owa_ok());
+    cancel_event(&json!({"id": "EV_3"}), "", "").await.unwrap();
+    assert_eq!(weather_gate(), None);
+}
+
 /// A mailbox Outlook on the web already knows: one StartupData, no
 /// language post; a start-up that keeps failing is logged and the action
 /// still goes (it then fails as Outlook answers it: an empty 204 is no
@@ -3250,4 +3470,204 @@ async fn this_and_following_with_its_start_moved_sends_the_masters_own_rule() {
     assert_eq!(rec["RecurrencePattern"]["DayOfWeekIndex"], "First");
     assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 12);
     assert_eq!(rec["RecurrenceRange"]["StartDate"], "2027-02-08");
+}
+
+#[test]
+fn outlooks_online_meeting_default_is_read_as_outlook_reads_it() {
+    let v = |value: serde_json::Value| json!([{"name": "onlinemeetings_enabledbydefault", "value": value}]);
+    assert_eq!(
+        cloud_setting_on(&v(json!("true")), "onlinemeetings_enabledbydefault"),
+        Some(true)
+    );
+    assert_eq!(
+        cloud_setting_on(&v(json!("TRUE")), "onlinemeetings_enabledbydefault"),
+        Some(true)
+    );
+    assert_eq!(
+        cloud_setting_on(&v(json!(true)), "onlinemeetings_enabledbydefault"),
+        Some(true)
+    );
+    assert_eq!(
+        cloud_setting_on(&v(json!("false")), "onlinemeetings_enabledbydefault"),
+        Some(false)
+    );
+    assert_eq!(
+        cloud_setting_on(&v(json!("yes")), "onlinemeetings_enabledbydefault"),
+        Some(false)
+    );
+    assert_eq!(
+        cloud_setting_on(&json!({"value": []}), "onlinemeetings_enabledbydefault"),
+        None
+    );
+    assert_eq!(
+        cloud_setting_on(&json!({}), "onlinemeetings_enabledbydefault"),
+        None
+    );
+}
+
+// TASK-1091: the scheduling form's Options pane. The meeting is made once,
+// then the options picked are set on its link; what wasn't set is in the
+// answer, and nothing makes the meeting again.
+#[tokio::test]
+async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let thread = "19_meeting_NEW@thread.v2";
+    let join = format!(
+        "https://teams.microsoft.com/l/meetup-join/19%3ameeting_NEW%40thread.v2/0?context=%7b%22Tid%22%3a%22{}%22%2c%22Oid%22%3a%22{}%22%7d",
+        ts::TENANT,
+        ts::ME_OID
+    );
+    let options = format!(
+        "{MT}/beta/meetings/v1/options/{}/{}/{thread}/0/0",
+        ts::TENANT,
+        ts::ME_OID
+    );
+    server.json(
+        "POST",
+        &format!("{MT}/beta/me/calendarEvents/privateMeeting/schedulingService/create"),
+        200,
+        json!({"value": {"links": {"join": join.clone()}, "id": "SSE"}}),
+    );
+    let made = json!({"value": {"objectId": "OBJ", "skypeTeamsMeetingUrl": join.clone()}});
+    server.json(
+        "POST",
+        &format!("{MT}/v2.0/me/calendars/default/events"),
+        200,
+        made,
+    );
+    server.json(
+        "GET",
+        &options,
+        200,
+        json!({"options": [
+            {"name": "AutoAdmittedUsers", "type": "List", "currentValue": "EveryoneInCompanyExcludingGuests"},
+            {"name": "AutoRecordAndTranscribeMode", "type": "List", "currentValue": "Off"},
+        ]}),
+    );
+    server.json(
+        "POST",
+        &options,
+        200,
+        json!({"success": true, "options": [
+            {"name": "AutoAdmittedUsers", "currentValue": "OrganizerOnly", "success": true},
+            {"name": "AutoRecordAndTranscribeMode", "currentValue": "AutoRecordingAndTranscription", "success": true},
+        ]}),
+    );
+    let mut f = form("2026-12-01T10:00:00-08:00", "2026-12-01T10:30:00-08:00");
+    f.online = true;
+    let picked = [
+        ("AutoAdmittedUsers", json!("OrganizerOnly")),
+        (
+            "AutoRecordAndTranscribeMode",
+            json!("AutoRecordingAndTranscription"),
+        ),
+    ];
+    let picks = |p: &[(&str, serde_json::Value)]| -> serde_json::Map<String, serde_json::Value> {
+        p.iter().map(|(n, v)| (n.to_string(), v.clone())).collect()
+    };
+    // The backend's steps (desktop/src/backend_calendar.rs): made, its
+    // picks taken for its link, then set (the form has closed by then).
+    let made = schedule(&client, &f, &me()).await.unwrap();
+    assert_eq!(made["objectId"], "OBJ");
+    assert!(
+        server.requests_to(&options).is_empty(),
+        "nothing about the options before the meeting's answer"
+    );
+    let now = crate::clock::parse_instant("2026-12-01T09:00:00-08:00")
+        .unwrap()
+        .as_millisecond();
+    let p = picks_for_new(&made, &f, &picks(&picked), "8:orgid:me", now)
+        .unwrap()
+        .unwrap();
+    assert_eq!(p.join_url, join);
+    assert_eq!(p.subject, "Plan");
+    // Kept for a later start until the meeting's end (10:30, before a day).
+    assert_eq!(p.expires, now + 90 * 60 * 1000);
+    // A meeting days away: a day at most.
+    let mut far = f.clone();
+    far.end = "2026-12-20T10:30:00-08:00".into();
+    let q = picks_for_new(&made, &far, &picks(&picked), "8:orgid:me", now)
+        .unwrap()
+        .unwrap();
+    assert_eq!(q.expires, now + crate::api::meeting_options::KEEP_PICKS_MS);
+    let v = crate::api::meeting_options::settle(&client, &p, None).await;
+    assert_eq!(
+        v["set"],
+        json!(["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"])
+    );
+    assert_eq!(v["failed"], json!([]));
+    assert_eq!(v["joinUrl"], join);
+    assert_eq!(v["subject"], "Plan");
+    // Made, then set: the options' save comes after the event's create.
+    let order: Vec<String> = server
+        .requests()
+        .into_iter()
+        .filter(|r| {
+            r.method == "POST"
+                && (r.url.contains("/calendars/default/events")
+                    || r.url.contains("/meetings/v1/options/"))
+        })
+        .map(|r| {
+            if r.url.contains("/options/") {
+                "options".to_string()
+            } else {
+                "event".to_string()
+            }
+        })
+        .collect();
+    assert_eq!(order, ["event", "options"]);
+    let set = one(&server, "POST", &options).json();
+    let sent = |n: &str| {
+        set["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["name"] == n)
+            .unwrap()["currentValue"]
+            .clone()
+    };
+    assert_eq!(sent("AutoAdmittedUsers"), "OrganizerOnly");
+    assert_eq!(
+        sent("AutoRecordAndTranscribeMode"),
+        "AutoRecordingAndTranscription"
+    );
+
+    // A refused save: the meeting stands, made once; the options are
+    // named, with the picks a Try again sends.
+    server.on("POST", &options, |_| Reply::text(500, "down"));
+    let made = schedule(&client, &f, &me()).await.unwrap();
+    let p = picks_for_new(&made, &f, &picks(&picked[..1]), "8:orgid:me", now)
+        .unwrap()
+        .unwrap();
+    let v = crate::api::meeting_options::settle(&client, &p, None).await;
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]));
+    assert_eq!(v["picks"], json!({"AutoAdmittedUsers": "OrganizerOnly"}));
+    assert!(v["error"].as_str().unwrap().contains("500"));
+    assert_eq!(
+        server
+            .requests_to(&format!("{MT}/v2.0/me/calendars/default/events"))
+            .len(),
+        2,
+        "one create per save"
+    );
+
+    // Nothing picked: nothing to set.
+    assert!(picks_for_new(&made, &f, &picks(&[]), "8:orgid:me", now).is_none());
+
+    // A made event without a Teams link: named at once, nothing asked.
+    let n = server.requests_to(&options).len();
+    let v = picks_for_new(
+        &json!({"objectId": "OBJ2"}),
+        &f,
+        &picks(&picked[..1]),
+        "8:orgid:me",
+        now,
+    )
+    .unwrap()
+    .unwrap_err();
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]));
+    assert_eq!(v["subject"], "Plan");
+    assert_eq!(server.requests_to(&options).len(), n);
 }

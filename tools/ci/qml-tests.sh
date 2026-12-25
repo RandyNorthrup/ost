@@ -4,8 +4,9 @@
 # The QML unit tests: every tst_*.qml in the repository (desktop/tests and
 # anywhere else; target/, vendor/, .git and node_modules aside), each run
 # on its own by Qt's qmltestrunner, offscreen with Qt Quick's software
-# renderer (CI runners have no display or GPU) and without the QML disk
-# cache (each run compiles the QML it is given). CI runs it in the Lint job
+# renderer (CI runners have no display or GPU), with QML's disk cache on
+# as the app runs it, in a new folder of this run's (removed at the end:
+# no QML compiled by an older checkout is read). CI runs it in the Lint job
 # (.github/workflows/ci.yml); CONTRIBUTING.md and docs/testing/qml-tests.md
 # say how to write and run them.
 #
@@ -14,7 +15,8 @@
 # Fails when a test fails or skips, when a file doesn't load, when a file
 # runs no test function, when its output has a "Binding loop detected"
 # (TASK-0923), and when there are no tests at all: the step can't pass by
-# testing nothing. QMLTESTRUNNER overrides the runner (default
+# testing nothing. A file with a "// qml-test-tz: <TZ>" line runs with
+# that TZ (TASK-1160). QMLTESTRUNNER overrides the runner (default
 # /usr/lib/qt6/bin/qmltestrunner, where Debian, Ubuntu and Arch install it,
 # else the one in qtpaths6's Qt binaries folder).
 set -eu
@@ -30,7 +32,8 @@ out=$(mktemp)
 # The Rust backends' QML stand-ins (TASK-0818): a com.ost.desktop module made
 # from desktop/src's bridges, so a test can make a ChatBackend or a Backend.
 # Remade on every run, in target/ (git ignores it).
-trap 'rm -f "$list" "$out"' EXIT
+qcache=$(mktemp -d)
+trap 'rm -f "$list" "$out"; rm -rf "$qcache"' EXIT
 rm -rf target/qml-test-mocks
 python3 tools/lint/backend_qmltypes.py --mocks target/qml-test-mocks
 mocks=$PWD/target/qml-test-mocks
@@ -46,12 +49,21 @@ if [ "$total" = 0 ]; then
   exit 1
 fi
 
-export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_DISABLE_DISK_CACHE=1
+# (TASK-1136: no QML_DISABLE_DISK_CACHE; tests run what ships.)
+export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_DISK_CACHE_PATH="$qcache"
 failed=0
 while IFS= read -r f; do
-  echo "== $f"
+  # A file's own time zone (TASK-1160): a "// qml-test-tz: <TZ>" line runs
+  # it with that TZ, so a test of the local day can fail in CI, which runs
+  # in UTC. A POSIX rule ("PST8PDT,M3.2.0,M11.1.0") needs no tzdata.
+  tz=$(sed -n 's#^// qml-test-tz: *\([A-Za-z0-9_/+,.:-]*\) *$#\1#p' "$f" | head -n 1)
+  echo "== $f${tz:+ (TZ=$tz)}"
   set +e
-  timeout 120 "$runner" -import "$mocks" -input "$f" -o -,txt > "$out" 2>&1
+  if [ -n "$tz" ]; then
+    TZ=$tz timeout 120 "$runner" -import "$mocks" -input "$f" -o -,txt > "$out" 2>&1
+  else
+    timeout 120 "$runner" -import "$mocks" -input "$f" -o -,txt > "$out" 2>&1
+  fi
   status=$?
   set -e
   cat "$out"

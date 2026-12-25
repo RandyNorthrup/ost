@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // What a compose box holds is its chat's (TASK-0978): cloud files picked in
@@ -14,6 +15,10 @@ import "../qml" as Ost
 // `fakeSession` stand in for the chat and account backends. Offscreen
 // (tools/ci/qml-tests.sh).
 Item {
+    // The views read their backends through the Backends registry
+    // (TASK-0846): its members are these stand-ins.
+    Component.onCompleted: { Backends.files = filesBackend }
+
     id: root
     width: 800; height: 600
 

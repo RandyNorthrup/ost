@@ -629,7 +629,7 @@ Popup {
                         FluentIcon { size: 16; name: "people-20"; color: root.th.textStrong }
                         Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: String(pc.person.reports || 0); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
                     }
-                    Rectangle { visible: pc.inFocus; x: 0.67; y: 100; width: parent.width - 1.33; height: 0.67; color: root.th.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
+                    Rectangle { visible: pc.inFocus; x: 0.67; y: 100; width: parent.width - 1.33; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
                     Rectangle {
                         id: viewProfile
                         visible: pc.inFocus

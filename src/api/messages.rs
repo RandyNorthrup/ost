@@ -3670,9 +3670,12 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         (sized_lines(&m), p)
     };
     // Pictures stay where they were written (Teams keeps the order).
-    let (head, flow) = split_flow(&marked, &pic_tags, |tag| {
+    let (head, flow) = split_flow(&unknown_pic_marks_dropped(&marked), &pic_tags, |tag| {
         if is_loop_link(tag) {
             return attr(tag, "href").map(FlowRef::Loop);
+        }
+        if tag.starts_with("img") && !shown_as_picture(tag) {
+            return Some(FlowRef::Text(picture_as_text(tag)));
         }
         let src = attr(tag, "src")?;
         if tag.starts_with("video") {
@@ -4119,6 +4122,45 @@ pub fn sanitize_note_html(html: &str) -> String {
 /// `<img src="ost-pic:N">`, N counting from 0 in document order.
 const PIC_SRC: &str = "ost-pic:";
 
+/// The edit box's stand-in for a picture of your message it can't take
+/// (no AMS id, or not a Teams picture): an edit is refused while it is
+/// there, never saved without the picture unsaid.
+pub const KEPT_PIC_SRC: &str = "ost-kept:";
+
+/// sanitize_core's mark (edit form only) where a picture is shown as its
+/// alt text.
+const UNKNOWN_PIC: &str = "ost-unknown-pic:";
+
+/// `marked` without its [`UNKNOWN_PIC`] marks: what the message shows.
+fn unknown_pic_marks_dropped(marked: &str) -> String {
+    marked.replace(&format!("<!--{UNKNOWN_PIC}-->"), "")
+}
+
+/// `marked` with a stand-in ([`KEPT_PIC_SRC`]) before each picture shown
+/// only as its alt text.
+fn unknown_pics_kept(marked: &str) -> String {
+    let mark = format!("<!--{UNKNOWN_PIC}-->");
+    let mut out = String::with_capacity(marked.len());
+    for (n, part) in marked.split(&mark).enumerate() {
+        if n > 0 {
+            out.push_str(&kept_stand_in(1000 + n, 0, 0));
+        }
+        out.push_str(part);
+    }
+    out
+}
+
+/// A [`KEPT_PIC_SRC`] stand-in `n`, `w` x `h` fitted into 240 x 180, or
+/// 120 x 90 without a size (never a dot nobody sees).
+fn kept_stand_in(n: usize, w: u32, h: u32) -> String {
+    let (w, h) = if w == 0 || h == 0 {
+        (120, 90)
+    } else {
+        fit(w, h, 240, 180)
+    };
+    format!("<img src=\"{KEPT_PIC_SRC}{n}\" width=\"{w}\" height=\"{h}\">")
+}
+
 fn pic_marker(n: usize) -> String {
     format!("<img src=\"{PIC_SRC}{n}\">")
 }
@@ -4246,6 +4288,8 @@ fn sanitize_core(
                 if mark_pics {
                     out.push_str(&pic_marker(pics.len()));
                     pics.push(tag.to_string());
+                } else if !shown_as_picture(tag) {
+                    out.push_str(&picture_as_text(tag));
                 }
                 continue;
             }
@@ -4299,6 +4343,12 @@ fn sanitize_core(
                     escape(&attr(tag, "title").unwrap_or_default())
                 ));
                 continue;
+            }
+            // Any other picture shows as its alt text. For the edit form it
+            // is marked as well (an HTML comment, which nothing shows), so
+            // an edit can't save the message without it unsaid.
+            if mark_pics {
+                out.push_str(&format!("<!--{UNKNOWN_PIC}-->"));
             }
             if let Some(alt) = attr(tag, "alt") {
                 out.push_str(&escape(&alt));
@@ -4766,6 +4816,7 @@ fn split_flow(
                     loop_url: Some(url),
                     ..Default::default()
                 }),
+                Some(FlowRef::Text(html)) => flow.push(text_part(format!("<p>{html}</p>"))),
                 None => {}
             }
             rest = &at[end..];
@@ -4788,6 +4839,8 @@ enum FlowRef {
     Video(usize),
     /// A Loop link unfurled in place (its URL).
     Loop(String),
+    /// A picture the client can't show, as its text ([`picture_as_text`]).
+    Text(String),
 }
 
 /// A marked tag that is a FluidAutoEmbedLink (`sanitize_core`).
@@ -4848,7 +4901,7 @@ pub fn edit_form(
     pics: &[String],
     mentions: &[(String, String)],
 ) -> (String, Vec<ComposeMedia>) {
-    let tokens = mentions_as_tokens(marked, mentions);
+    let tokens = unknown_pics_kept(&mentions_as_tokens(marked, mentions));
     let marked = tokens.as_str();
     let mut media: Vec<ComposeMedia> = Vec::new();
     let mut add = |m: ComposeMedia| {
@@ -4901,6 +4954,7 @@ pub fn edit_form(
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
                 {
+                    out.push_str(&kept_stand_in(n, num("width"), num("height")));
                     continue;
                 }
                 format!("{IMAGE_SRC}{id}")
@@ -4930,6 +4984,11 @@ pub fn edit_form(
                 height: num("height"),
                 ..Default::default()
             });
+        } else if src.starts_with(KEPT_PIC_SRC) {
+            // A picture the edit box can't take (unknown_pics_kept): its
+            // stand-in, with nothing to send it as, so Done refuses the edit
+            // (lost_pictures) until it is deleted.
+            out.push_str(tag);
         } else if let Some(doc) = src.strip_prefix(CUSTOM_EMOJI_SRC) {
             out.push_str(tag);
             add(ComposeMedia {
@@ -5356,29 +5415,48 @@ fn inline_images(html: &str) -> Vec<InlineImage> {
         let end = rest[i..].find('>').map(|e| i + e).unwrap_or(rest.len());
         let tag = &rest[i..end];
         rest = &rest[end..];
-        if !tag.contains("AMSImage") {
-            continue;
-        }
-        let Some(url) = attr(tag, "src") else {
-            continue;
-        };
-        if !is_ams_url(&url) {
-            continue;
-        }
-        let id = attr(tag, "itemid").unwrap_or_default();
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            continue;
-        }
-        let num = |k: &str| attr(tag, k).and_then(|v| v.parse().ok()).unwrap_or(0);
-        out.push(InlineImage {
-            id,
-            url,
-            width: num("width"),
-            height: num("height"),
-            local_path: String::new(),
-        });
+        out.extend(inline_image(tag));
     }
     out
+}
+
+/// One `<img>` tag as an inline picture: an AMS picture with a usable id
+/// at an AMS address; None for any other tag.
+fn inline_image(tag: &str) -> Option<InlineImage> {
+    if !tag.contains("AMSImage") {
+        return None;
+    }
+    let url = attr(tag, "src").filter(|u| is_ams_url(u))?;
+    let id = attr(tag, "itemid").unwrap_or_default();
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let num = |k: &str| attr(tag, k).and_then(|v| v.parse().ok()).unwrap_or(0);
+    Some(InlineImage {
+        id,
+        url,
+        width: num("width"),
+        height: num("height"),
+        local_path: String::new(),
+    })
+}
+
+/// Whether the client shows this exact `<img>` tag from a message's
+/// `images` ([`inline_images`]) or `media` ([`message_media`]). One that
+/// looks like a picture but isn't (an AMS picture without a usable id or
+/// address) is shown as [`picture_as_text`] instead, never dropped
+/// (TASK-1139: a message of only that was hidden).
+fn shown_as_picture(tag: &str) -> bool {
+    media_kind(tag).is_some() || inline_image(tag).is_some()
+}
+
+/// A picture the client can't show, as text: its description, or "Image"
+/// without one; escaped, and nothing of its address or id (never fetched
+/// or linked).
+fn picture_as_text(tag: &str) -> String {
+    let alt = attr(tag, "alt").unwrap_or_default();
+    let alt = alt.split_whitespace().collect::<Vec<_>>().join(" ");
+    html_escape(if alt.is_empty() { "Image" } else { &alt })
 }
 
 /// Teams video clips: `<video itemtype="…/AMSVideo" src="https://*.asm.skype.com/v1/objects/{id}/views/video" data-duration="PT16.3S">`.
@@ -6955,17 +7033,17 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
     match m.kind.as_str() {
         "emoji" => format!(
             "<span title=\"{t}\" type=\"({id})\" class=\"animated-emoticon-20-{id}\" itemscope=\"\"><img itemscope=\"\" itemtype=\"http://schema.skype.com/Emoji\" itemid=\"{id}\" src=\"https://statics.teams.cdn.office.net/evergreen-assets/personal-expressions/v2/assets/emoticons/{id}/default/20_f.png\" title=\"{t}\" alt=\"{u}\" style=\"width:20px; height:20px\"></span>",
-            t = escape(&m.title),
-            id = escape(&m.id),
-            u = escape(&m.unicode),
+            t = attr_escaped(&m.title),
+            id = attr_escaped(&m.id),
+            u = attr_escaped(&m.unicode),
         ),
         "gif" => {
             // Teams fits a GIF into 444 x 250 (480 x 270 went out as 444 x 250).
             let (w, h) = fit(m.width, m.height, 444, 250);
             format!(
                 "</p><p>&nbsp;</p>\n<img src=\"{}\" width=\"{w}\" height=\"{h}\" alt=\"{} (GIF Image)\" style=\"height:auto; margin-top:4px; max-width:100%\">\n<p>&nbsp;</p><p>",
-                escape(&m.url),
-                escape(&m.title)
+                attr_escaped(&m.url),
+                attr_escaped(&m.title)
             )
         }
         // A picture uploaded to AMS (a captioned sticker): `url` is the
@@ -6975,9 +7053,9 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
             let (w, h) = fit(m.width, m.height, 240, 180);
             format!(
                 "</p><p>&nbsp;</p>\n<img src=\"{u}\" width=\"{w}\" height=\"{h}\" itemscope=\"image/png\" itemtype=\"http://schema.skype.com/AMSImage\" alt=\"{t}\" id=\"{id}\" itemid=\"{id}\">\n<p>&nbsp;</p><p>",
-                u = escape(&m.url),
-                t = escape(&m.title),
-                id = escape(&m.id),
+                u = attr_escaped(&m.url),
+                t = attr_escaped(&m.title),
+                id = attr_escaped(&m.id),
             )
         }
         // A picture pasted into the box (measured on winpc 2026-11-20, "OST
@@ -6986,8 +7064,8 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
         // Teams' inline-image attributes and the file's size.
         "pasted" => format!(
             "</p><p><img src=\"{u}\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" data-loading-state=\"success\" data-inline-image=\"true\" data-file-size=\"{size}\" width=\"{w}\" height=\"{h}\" alt=\"image\" aria-description=\"has context menu\" id=\"{id}\" itemid=\"{id}\" href=\"{u}\" target-src=\"{u}\"></p><p>",
-            u = escape(&m.url),
-            id = escape(&m.id),
+            u = attr_escaped(&m.url),
+            id = attr_escaped(&m.id),
             size = m.file_size,
             w = m.width,
             h = m.height,
@@ -6996,14 +7074,14 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
         // `url` its imgt2_anim view, `title` its name.
         "custom" => format!(
             "<span contenteditable=\"false\"><img alt=\"{n}\" itemid=\"{id}\" itemtype=\"http://schema.skype.com/CustomEmoji\" src=\"{u}\" style=\"width:20px;height:20px;\"></span>",
-            n = escape(&m.title),
-            id = escape(&m.id),
-            u = escape(&m.url),
+            n = attr_escaped(&m.title),
+            id = attr_escaped(&m.id),
+            u = attr_escaped(&m.url),
         ),
         "sticker" => format!(
             "</p><p>&nbsp;</p>\n<img src=\"{}\" height=\"180\" alt=\"{}\" width=\"180\" itemtype=\"http://schema.skype.com/Sticker\">\n<p>&nbsp;</p><p>",
-            escape(&m.url),
-            escape(&m.title)
+            attr_escaped(&m.url),
+            attr_escaped(&m.title)
         ),
         _ => String::new(),
     }
@@ -7391,7 +7469,7 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
             }
             ("img", false) => {
                 if let Some(src) = editor_attr(tag, "src")
-                    && let Some(m) = media.iter().find(|m| m.src == src)
+                    && let Some(m) = named_media(&src, media)
                 {
                     out.push_str(&compose_media_html(m));
                 }
@@ -7549,6 +7627,91 @@ mod compose_media_tests {
             "<p>a</p>"
         );
     }
+}
+
+/// The picked or pasted item (`media`) an `<img>`'s `src` (as the box's
+/// HTML has it, escaped: `&amp;`) names; its own `src` is unescaped.
+fn named_media<'a>(src: &str, media: &'a [ComposeMedia]) -> Option<&'a ComposeMedia> {
+    let plain = attr_unescaped(src);
+    media.iter().find(|m| m.src == src || m.src == plain)
+}
+
+/// A value written into an attribute of Teams' HTML as a browser writes it
+/// (`&`, `<`, `>` and `"` escaped; Teams' own GIF addresses carry `&amp;`),
+/// decoded once first so a value already escaped (`&amp;`) isn't escaped
+/// twice. (0.6.4 and 0.6.5's first commits sent a bare `&`.)
+fn attr_escaped(v: &str) -> String {
+    escape(&attr_unescaped(v).replace('&', "&amp;"))
+}
+
+/// An attribute's value as it was before the export escaped it (`&amp;`,
+/// `&lt;`, `&gt;`, `&quot;`, `&#39;`), in one pass.
+fn attr_unescaped(v: &str) -> String {
+    let mut out = String::with_capacity(v.len());
+    let mut rest = v;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        rest = &rest[i..];
+        let (c, n) = [
+            ("&amp;", '&'),
+            ("&lt;", '<'),
+            ("&gt;", '>'),
+            ("&quot;", '"'),
+            ("&#39;", '\''),
+        ]
+        .iter()
+        .find(|(e, _)| rest.starts_with(e))
+        .map_or(('&', 1), |(e, c)| (*c, e.len()));
+        out.push(c);
+        rest = &rest[n..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// OST's own icons in a box that carry no picture of their own: a shared
+/// contact's card icon (ComposeBox's contact-card-inline file, or the
+/// message view's [`CONTACT_CARD_SRC`] in an edit), sent as the contact's
+/// mention. By its exact file, never by its kind.
+fn ost_own_icon(src: &str) -> bool {
+    src == CONTACT_CARD_SRC
+        || [
+            "contact-card-inline-dark.svg",
+            "contact-card-inline-light.svg",
+        ]
+        .iter()
+        .any(|f| {
+            src.strip_suffix(f).is_some_and(|dir| {
+                dir.ends_with("/assets/icons/")
+                    && (dir.starts_with("qrc:/") || dir.starts_with("file:///"))
+            })
+        })
+}
+
+/// The pictures a compose box's HTML (`qt`: RichText's export or Qt's)
+/// shows that wouldn't go with it: an `<img>` that no picked or pasted
+/// item of `media` names (teams_html_with_media leaves it out), but OST's
+/// own icons ([`ost_own_icon`]). Every send refuses a message with any: it
+/// would go without them and say nothing (0.6.5's live check,
+/// 2026-12-24). (A picture's place left as text, U+FFFC, is the box's to
+/// judge: only it knows its pictures no longer in use, ComposeBox's
+/// picturesLost.)
+pub fn lost_pictures(qt: &str, media: &[ComposeMedia]) -> usize {
+    let lower = qt.to_ascii_lowercase();
+    let mut lost = 0;
+    let mut at = 0;
+    while let Some(i) = lower[at..].find("<img").map(|i| at + i) {
+        let end = lower[i..].find('>').map_or(qt.len(), |e| i + e);
+        let tag = &qt[i + 1..end];
+        let kept = editor_attr(tag, "src").is_some_and(|src| {
+            named_media(&src, media).is_some() || ost_own_icon(&attr_unescaped(&src))
+        });
+        if !kept {
+            lost += 1;
+        }
+        at = end.max(i + 4);
+    }
+    lost
 }
 
 /// An attribute's value from a tag's text (`name="value"`).
@@ -11201,6 +11364,10 @@ mod review_m9_tests {
 }
 
 #[cfg(test)]
+#[path = "messages_unshown_pic_tests.rs"]
+mod unshown_pic_tests;
+
+#[cfg(test)]
 #[path = "messages_net_tests.rs"]
 mod net_tests;
 
@@ -11300,3 +11467,7 @@ pub fn recovered_push_session(json: &str) -> Option<u64> {
         .ok()
         .and_then(|v| v.get(RECOVERED).and_then(|r| r.as_u64()))
 }
+
+#[cfg(test)]
+#[path = "messages_edit_keeps_tests.rs"]
+mod edit_keeps_tests;

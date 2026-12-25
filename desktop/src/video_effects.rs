@@ -100,8 +100,91 @@ pub fn catalog() -> Vec<Entry> {
     catalog_cell().lock().unwrap().clone()
 }
 
+/// Where the backgrounds are kept: under the app's cache folder (Teams'
+/// catalog and its pictures, your organization's, meeting themes) and its
+/// data folder (your own).
+#[derive(Clone, Debug)]
+struct Roots {
+    cache: PathBuf,
+    data: PathBuf,
+}
+
+fn roots() -> Roots {
+    #[cfg(test)]
+    if let Some(r) = test_roots::current() {
+        return r;
+    }
+    Roots {
+        cache: crate::backend::cache_base(),
+        data: std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+            .unwrap_or_else(std::env::temp_dir),
+    }
+}
+
+/// Folders of the tests' own for [`roots`], and the effects' state (the
+/// background chosen and shown, your organization's backgrounds) theirs
+/// alone, while a test holds them.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod test_roots {
+    use super::Roots;
+    use std::path::Path;
+    use std::sync::Mutex;
+
+    static ROOTS: Mutex<Option<Roots>> = Mutex::new(None);
+    /// Held by the tests that use their own folders or the effects' state.
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    pub(super) fn current() -> Option<Roots> {
+        ROOTS.lock().unwrap().clone()
+    }
+
+    /// The backgrounds kept under `base` (`base/cache`, `base/data`) until
+    /// the guard goes, with none of your organization's loaded.
+    pub(crate) async fn under(base: &Path) -> Guard {
+        let lock = LOCK.lock().await;
+        *ROOTS.lock().unwrap() = Some(Roots {
+            cache: base.join("cache"),
+            data: base.join("data"),
+        });
+        super::forget_tenant();
+        no_background();
+        Guard { _lock: lock }
+    }
+
+    /// No background on the camera: a test doesn't start with the one an
+    /// earlier test left (a stopped animation's frames never move again).
+    fn no_background() {
+        let mut s = ost_vfx::current();
+        s.background = super::Background::None;
+        ost_vfx::set(s);
+    }
+
+    /// The effects' state for a test that isn't async (its folders the
+    /// app's own).
+    pub(crate) fn held() -> Guard {
+        let lock = LOCK.blocking_lock();
+        no_background();
+        Guard { _lock: lock }
+    }
+
+    pub(crate) struct Guard {
+        _lock: tokio::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            *ROOTS.lock().unwrap() = None;
+            // (A required one would be chosen for every test after.)
+            super::forget_tenant();
+        }
+    }
+}
+
 fn dir() -> PathBuf {
-    crate::backend::cache_base().join("backgrounds")
+    roots().cache.join("backgrounds")
 }
 
 /// The catalog's text from its answer's bytes: Teams' CDN may send it
@@ -152,19 +235,28 @@ pub async fn load_catalog() -> Vec<Entry> {
 /// Your own backgrounds (Teams desktop's Add new keeps them on the device:
 /// `<uuid>.jpeg` and `<uuid>_thumb.jpeg`).
 pub fn uploads_dir() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("ost/backgrounds/uploads")
+    roots().data.join("ost/backgrounds/uploads")
 }
 
 /// One of your own backgrounds: its id (Teams names it by its uuid) and
-/// thumbnail.
+/// thumbnail; for one Style my room made, its theme (a chip key, from
+/// `<id>.json` beside it; style_my_room::save).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Upload {
     pub id: String,
     pub thumb: PathBuf,
+    pub mood: Option<String>,
+}
+
+/// The theme kept beside a background Style my room made, if it is one
+/// of the chips'.
+fn mood_in(dir: &Path, id: &str) -> Option<String> {
+    let text = std::fs::read_to_string(dir.join(format!("{id}.json"))).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    v.get("mood")
+        .and_then(|m| m.as_str())
+        .filter(|m| crate::style_my_room::is_mood(m))
+        .map(str::to_string)
 }
 
 /// Your backgrounds, oldest first.
@@ -192,6 +284,7 @@ fn uploads_in(dir: &Path) -> Vec<Upload> {
                 Upload {
                     id: id.to_string(),
                     thumb: dir.join(format!("{id}_thumb.jpeg")),
+                    mood: mood_in(dir, id),
                 },
             ))
         })
@@ -276,14 +369,19 @@ fn add_upload_in(src: &Path, dir: &Path) -> Result<String, AddError> {
     }
 }
 
-/// Remove one of your backgrounds.
+/// Remove one of your backgrounds (and, for one Style my room made, its
+/// theme): no question asked, as in Teams.
 pub fn remove_upload(id: &str) -> bool {
+    remove_upload_in(id, &uploads_dir())
+}
+
+fn remove_upload_in(id: &str, dir: &Path) -> bool {
     if !is_upload_id(id) {
         return false;
     }
-    let dir = uploads_dir();
     let gone = std::fs::remove_file(dir.join(format!("{id}.jpeg"))).is_ok();
     let _ = std::fs::remove_file(dir.join(format!("{id}_thumb.jpeg")));
+    let _ = std::fs::remove_file(dir.join(format!("{id}.json")));
     gone
 }
 
@@ -358,6 +456,162 @@ pub fn ecs_flag(key: &str, default: bool) -> bool {
         v.as_bool()
             .unwrap_or_else(|| v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true")))
     })
+}
+
+/// Style my room (Teams' "Decorate" tile, TASK-0778) is built: it
+/// generates backgrounds and saves the one you pick (style_my_room.rs).
+/// The tile then shows under Teams' own gate ([`style_my_room_rule`]): ECS
+/// and, where the tenant checks it, the Teams Premium licence.
+pub const STYLE_MY_ROOM_BUILT: bool = true;
+
+/// The test harness's `--style-my-room-preview`: the tile under its usual
+/// gates even with [`STYLE_MY_ROOM_BUILT`] off (release builds refuse the
+/// flag; a no-op while it's on).
+static STYLE_MY_ROOM_PREVIEW: AtomicBool = AtomicBool::new(false);
+
+/// The harness flag that shows the unfinished Style my room tile.
+#[cfg(feature = "test-harness")]
+pub const STYLE_MY_ROOM_PREVIEW_FLAG: &str = "--style-my-room-preview";
+
+/// Take the harness's [`STYLE_MY_ROOM_PREVIEW_FLAG`] (harness builds only).
+#[cfg(feature = "test-harness")]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub fn set_style_my_room_preview(on: bool) {
+    STYLE_MY_ROOM_PREVIEW.store(on, Ordering::SeqCst);
+}
+
+/// Style my room's licence check: whether your licence has Teams
+/// Premium's isTPManagement, as last read. One lock for the answer, whether
+/// it has been asked, and which asking is current, so a read from before a
+/// sign-in or a licence change can't overwrite a newer one.
+struct Seat {
+    /// isTPManagement, as last read.
+    on: bool,
+    /// The licence has been asked (an answer is kept or on its way).
+    asked: bool,
+    /// The current asking: a sign-in or a licence change starts a new one.
+    ask: u64,
+}
+
+static SEAT: Mutex<Seat> = Mutex::new(Seat {
+    on: false,
+    asked: false,
+    ask: 0,
+});
+
+fn seat_of(seat: &Mutex<Seat>) -> std::sync::MutexGuard<'_, Seat> {
+    seat.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The asking to read the licence under, unless it has been asked already.
+fn seat_ask_due(seat: &Mutex<Seat>) -> Option<u64> {
+    let mut s = seat_of(seat);
+    if s.asked {
+        return None;
+    }
+    s.asked = true;
+    Some(s.ask)
+}
+
+/// The licence's answer for the asking `ask`: kept (true) unless a newer
+/// asking started meanwhile; none (no licence details yet) lets the next
+/// look ask again.
+fn seat_answer(seat: &Mutex<Seat>, ask: u64, on: Option<bool>) -> bool {
+    let mut s = seat_of(seat);
+    if s.ask != ask {
+        return false;
+    }
+    match on {
+        Some(on) => {
+            s.on = on;
+            true
+        }
+        None => {
+            s.asked = false;
+            false
+        }
+    }
+}
+
+/// A new asking: the licence is read again at the next look. `forget`
+/// (another account's licence) drops the answer kept until then.
+fn seat_reread(seat: &Mutex<Seat>, forget: bool) {
+    let mut s = seat_of(seat);
+    s.ask += 1;
+    s.asked = false;
+    if forget {
+        s.on = false;
+    }
+}
+
+/// Teams 26334's Style my room gate (module 824728, read 2026-12-22): ECS
+/// Calling enableStyleMyRoom, and, while ECS Host
+/// enableLicenseCheckForTeamsPremium is on, the licence's isTPManagement.
+/// Teams' other way to the same tile, Decorate
+/// (enableDecorateMeetingBackground with its AI access check), is off in
+/// Teams' prod config and isn't followed. `built` is OST's own switch
+/// ([`STYLE_MY_ROOM_BUILT`] or the harness's preview). The tile then shows
+/// only under the AllFilters video filters policy or none
+/// (video_backgrounds.mjs styleMyRoom).
+pub fn style_my_room_rule(
+    built: bool,
+    ecs_on: bool,
+    licence_check: bool,
+    tp_management: bool,
+) -> bool {
+    built && ecs_on && (!licence_check || tp_management)
+}
+
+/// Whether Style my room is offered to you (before the video filters
+/// policy): [`style_my_room_rule`] with this account's ECS and licence.
+pub fn style_my_room_offered() -> bool {
+    let built = STYLE_MY_ROOM_BUILT || STYLE_MY_ROOM_PREVIEW.load(Ordering::SeqCst);
+    if !built {
+        return false;
+    }
+    let check = teams_cli::api::ecs::setting("host", "enableLicenseCheckForTeamsPremium")
+        .or_else(|| teams_cli::api::ecs::setting("Host", "enableLicenseCheckForTeamsPremium"))
+        .is_some_and(|v| {
+            v.as_bool() == Some(true) || v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true"))
+        });
+    if check {
+        ask_tp_management();
+    }
+    style_my_room_rule(
+        built,
+        ecs_flag("enableStyleMyRoom", false),
+        check,
+        seat_of(&SEAT).on,
+    )
+}
+
+/// Read the licence's isTPManagement once (until the licence changes),
+/// then have the views read the policy again.
+fn ask_tp_management() {
+    let Some(ask) = seat_ask_due(&SEAT) else {
+        return;
+    };
+    crate::backend::runtime().spawn(async move {
+        if seat_answer(&SEAT, ask, read_tp_management().await) {
+            notify_picker();
+        }
+    });
+}
+
+/// The licence's isTPManagement, as this account's licence details say.
+async fn read_tp_management() -> Option<bool> {
+    let client = teams_cli::api::client::TeamsClient::new().await.ok()?;
+    teams_cli::api::ecs::license(&client)
+        .await
+        .and_then(|l| l.get("isTPManagement").and_then(serde_json::Value::as_bool))
+}
+
+/// The licence was fetched again (Teams Premium's trial started, or a
+/// licence refresh): Style my room's gate reads it again, and an open
+/// picker reads the policy again, so Decorate appears without a restart.
+pub fn licence_refreshed() {
+    seat_reread(&SEAT, false);
+    notify_picker();
 }
 
 /// The meeting branding policy's requireBackgroundEffect, once the settings
@@ -475,7 +729,7 @@ pub fn enforce(c: Choice, e: &Enforcement) -> Choice {
 }
 
 fn tenant_dir() -> PathBuf {
-    crate::backend::cache_base().join("tenant-backgrounds")
+    roots().cache.join("tenant-backgrounds")
 }
 
 /// A safe file name for an object id.
@@ -726,6 +980,9 @@ fn notify_picker() {
 /// what it now enforces, and have an open picker read the policy again.
 pub fn ecs_loaded() {
     reapply_if_enforcement_changed();
+    // (After a sign-in the licence may be another account's: Style my
+    // room's gate reads it again.)
+    seat_reread(&SEAT, true);
     // (A list read before ECS loaded used Teams' defaults for its gates,
     // enableTenantMeetingBackgroundImages and the licence check: read it
     // again with ECS' settings.)
@@ -810,7 +1067,7 @@ pub async fn theme_image(uri: &str) -> String {
 }
 
 fn theme_dir() -> PathBuf {
-    crate::backend::cache_base().join("meeting-themes")
+    roots().cache.join("meeting-themes")
 }
 
 /// A safe file name for a theme picture's object id.
@@ -1016,6 +1273,17 @@ pub fn encode_frame(f: &ost_vfx::filter::Frame) -> Vec<u8> {
     out
 }
 
+/// The page's answer when the frame `sent` was the last one sent to it:
+/// made from that frame or an earlier one (one answered late), never a
+/// later one, whatever number it carries, so a result made before a
+/// background covered the room isn't taken for one made after (TASK-1084).
+fn answer_to(sent: u64, b: &[u8]) -> Option<ost_vfx::filter::Frame> {
+    decode_frame(b).map(|mut f| {
+        f.seq = f.seq.min(sent);
+        f
+    })
+}
+
 /// A processed frame from the page.
 pub fn decode_frame(b: &[u8]) -> Option<ost_vfx::filter::Frame> {
     if b.len() <= 16 {
@@ -1059,7 +1327,7 @@ async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow:
         // The app's result (or give up on this frame after a second).
         match tokio::time::timeout(Duration::from_secs(1), ws.next()).await {
             Ok(Some(Ok(Message::Binary(b)))) => {
-                if let Some(f) = decode_frame(&b) {
+                if let Some(f) = answer_to(frame.seq, &b) {
                     ost_vfx::filter::put_processed(f);
                 }
             }
@@ -1073,6 +1341,29 @@ async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow:
 /// Each apply's number: a background still loading or playing stops when a
 /// newer choice is made.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// The [`GENERATION`] whose chosen background is in use now (its picture,
+/// or an animation's first frame, is what the effects put behind you).
+static SHOWN: AtomicU64 = AtomicU64::new(0);
+/// The chosen background that couldn't be loaded, if the choice in use is
+/// one.
+static FAILED: Mutex<Option<String>> = Mutex::new(None);
+
+/// Whether the background `id` is the one in use, as Style my room's
+/// in-meeting Apply asks before it turns your video on: "ready" (loaded
+/// and in use), "failed" (it couldn't be loaded) or "loading".
+pub fn background_state(id: &str) -> &'static str {
+    if FAILED.lock().unwrap().as_deref() == Some(id) {
+        return "failed";
+    }
+    let applied = APPLIED.lock().unwrap().clone();
+    if applied == Some(Choice::Catalog(id.to_string()))
+        && SHOWN.load(Ordering::SeqCst) == GENERATION.load(Ordering::SeqCst)
+    {
+        "ready"
+    } else {
+        "loading"
+    }
+}
 
 fn flag(map: &serde_json::Map<String, serde_json::Value>, key: &str) -> bool {
     map.get(key).and_then(|v| v.as_str()) == Some("true")
@@ -1131,6 +1422,7 @@ pub fn choice(map: &serde_json::Map<String, serde_json::Value>) -> Choice {
 /// Apply the effects chosen in `map`.
 pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    *FAILED.lock().unwrap() = None;
     APPLIED_GREEN.store(green_screen_wanted(map), Ordering::SeqCst);
     let mut s = Settings {
         brightness: flag(map, "adjustBrightness"),
@@ -1169,15 +1461,19 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
         Choice::Catalog(id) => {
             // The current background stays until the new one is ready; a
             // required organization image has Blur meanwhile (never the
-            // camera as it is), and Blur stays if it can't load.
+            // camera as it is), and Blur stays if it can't load. With
+            // nothing covering yet (None: at the start, after a restart,
+            // a first choice), the camera is covered while it loads, and
+            // stays covered if it can't be loaded (TASK-1084).
             let required = Enforcement::current().required.as_deref() == Some(id.as_str());
-            if required {
-                s.background = Background::Blur(Blur::Standard);
-            }
+            s.background = while_loading(s.background, required);
             ost_vfx::set(s.clone());
             crate::backend::runtime().spawn(async move {
                 if let Err(e) = load_background(&id, generation).await {
                     tracing::warn!("background {id}: {e:#}");
+                    if GENERATION.load(Ordering::SeqCst) == generation {
+                        *FAILED.lock().unwrap() = Some(id.clone());
+                    }
                     // Not applied: the next refresh of what the
                     // organization enforces tries it again.
                     let mut applied = APPLIED.lock().unwrap();
@@ -1194,6 +1490,20 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
         }
     }
     ost_vfx::set(s);
+}
+
+/// What covers the camera while a chosen picture loads (and if it can't
+/// be loaded): a required organization image has Blur; otherwise what was
+/// in use stays if it covers, and nothing covering (None) becomes
+/// Loading, never the camera as it is (TASK-1084).
+fn while_loading(current: Background, required: bool) -> Background {
+    if required {
+        Background::Blur(Blur::Standard)
+    } else if current.covers() {
+        current
+    } else {
+        Background::Loading
+    }
 }
 
 async fn load_background(id: &str, generation: u64) -> anyhow::Result<()> {
@@ -1234,6 +1544,7 @@ fn set_background(b: Background, generation: u64) -> bool {
     let mut s = ost_vfx::current();
     s.background = b;
     ost_vfx::set(s);
+    SHOWN.store(generation, Ordering::SeqCst);
     true
 }
 
@@ -1256,27 +1567,62 @@ fn play(path: &Path, generation: u64) -> anyhow::Result<()> {
     }
     let every = std::time::Duration::from_secs_f64(1.0 / fps.clamp(1.0, 30.0));
     let mut next = std::time::Instant::now() + every;
+    let mut rested = false;
     while GENERATION.load(Ordering::SeqCst) == generation {
         if !anim.in_use() {
             std::thread::sleep(std::time::Duration::from_millis(200));
-            next = std::time::Instant::now();
+            rested = true;
             continue;
         }
         let Some(frame) = player.next() else { break };
         anim.set_frame(frame);
         let now = std::time::Instant::now();
-        if next > now {
-            std::thread::sleep(next - now);
+        let until = frame_until(now, next, every, rested);
+        rested = false;
+        if until > now {
+            std::thread::sleep(until - now);
         }
-        next = next.max(now) + every;
+        next = until + every;
     }
     Ok(())
+}
+
+/// Until when the frame just shown (at `now`) stays: until `next`, as
+/// planned (at once when that has passed); after a rest, for a frame's
+/// time (`every`), not giving way at once to the frame after it.
+fn frame_until(
+    now: std::time::Instant,
+    next: std::time::Instant,
+    every: std::time::Duration,
+    rested: bool,
+) -> std::time::Instant {
+    if rested { now + every } else { next.max(now) }
 }
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A chosen picture that is still loading, or can't be loaded, covers
+    /// the camera: None never stands in for it (TASK-1084).
+    #[test]
+    fn a_picture_loading_covers_the_camera() {
+        assert!(matches!(
+            while_loading(Background::None, false),
+            Background::Loading
+        ));
+        assert!(matches!(
+            while_loading(Background::Blur(Blur::Portrait), false),
+            Background::Blur(Blur::Portrait)
+        ));
+        assert!(matches!(
+            while_loading(Background::None, true),
+            Background::Blur(Blur::Standard)
+        ));
+        assert!(Background::Loading.covers());
+        assert!(!Background::None.covers());
+    }
 
     /// Green Screen is offered only under a policy that allows virtual
     /// backgrounds, with the preference on (TASK-0721).
@@ -1390,12 +1736,45 @@ mod tests {
             [a, b]
         );
         assert_eq!(list[0].thumb, dir.join(format!("{a}_thumb.jpeg")));
+        assert_eq!(list[0].mood, None);
         std::fs::remove_dir_all(&dir).unwrap();
         assert!(!is_upload_id("../x"));
         assert_eq!(
             add_upload(Path::new("/tmp/a.gif")),
             Err(AddError::InvalidType)
         );
+    }
+
+    /// A background Style my room made is listed with its theme (only a
+    /// chip's), and removing it removes its three files.
+    #[test]
+    fn a_generated_background_has_its_theme_and_goes_whole() {
+        let dir = std::env::temp_dir().join(format!("ost-uploads-smr-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (
+            "1b7136b3-71e1-4b1c-bf86-70fc7a066e42",
+            "53df6282-6b2d-451b-a148-a2f33f482c53",
+        );
+        for id in [a, b] {
+            std::fs::write(dir.join(format!("{id}.jpeg")), b"x").unwrap();
+            std::fs::write(dir.join(format!("{id}_thumb.jpeg")), b"x").unwrap();
+        }
+        std::fs::write(dir.join(format!("{a}.json")), r#"{"mood":"fancy"}"#).unwrap();
+        std::fs::write(dir.join(format!("{b}.json")), r#"{"mood":"<b>x</b>"}"#).unwrap();
+        let list = uploads_in(&dir);
+        let mood = |id: &str| list.iter().find(|u| u.id == id).unwrap().mood.clone();
+        assert_eq!(mood(a).as_deref(), Some("fancy"));
+        assert_eq!(mood(b), None);
+        assert!(remove_upload_in(a, &dir));
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| n.starts_with(a))
+            .collect();
+        assert!(left.is_empty(), "{left:?}");
+        assert!(!remove_upload_in(a, &dir));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// Your own background and its thumbnail are owner-only, in folders
@@ -1466,6 +1845,11 @@ mod tests {
             (4, 2, 7, vec![1; 12])
         );
         assert!(decode_frame(&[0; 16]).is_none());
+        // An answer is the frame sent last's, or an earlier one's: never
+        // a later one's.
+        assert_eq!(answer_to(9, &encode_frame(&f)).unwrap().seq, 7);
+        assert_eq!(answer_to(5, &encode_frame(&f)).unwrap().seq, 5);
+        assert!(answer_to(9, &[0; 16]).is_none());
         // Sizes past 8K or empty ones aren't taken from the page.
         for (width, height) in [(65536u32, 65536u32), (2, 8193), (0, 2)] {
             let f = ost_vfx::filter::Frame {
@@ -1717,6 +2101,61 @@ mod tests {
         };
         assert_eq!(enforce(cat("Microsoft_x"), &req), cat("tenant:b"));
     }
+
+    /// Style my room's gate as Teams 26334's (TASK-0778): ECS
+    /// enableStyleMyRoom, and the Premium seat while the licence check is
+    /// on; never while OST hasn't built it.
+    #[test]
+    fn style_my_room_follows_teams_gate_and_ost_switch() {
+        // OST's switch off: never, whatever ECS and the licence say.
+        assert!(!style_my_room_rule(false, true, false, true));
+        assert!(!style_my_room_rule(false, true, true, true));
+        // ECS off: never.
+        assert!(!style_my_room_rule(true, false, false, true));
+        // Licence check off: ECS alone.
+        assert!(style_my_room_rule(true, true, false, false));
+        // Licence check on: the Premium seat.
+        assert!(style_my_room_rule(true, true, true, true));
+        assert!(!style_my_room_rule(true, true, true, false));
+    }
+
+    /// Style my room's in-meeting Apply turns your video on only once
+    /// its background is the one in use.
+    #[test]
+    fn a_background_is_ready_only_once_its_own_choice_is_shown() {
+        let _held = test_roots::held();
+        let id = "1b7136b3-71e1-4b1c-bf86-70fc7a066e42";
+        *APPLIED.lock().unwrap() = Some(Choice::Catalog(id.into()));
+        *FAILED.lock().unwrap() = None;
+        let g = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+        // Chosen, still loading: the camera's frames don't have it yet.
+        assert_eq!(background_state(id), "loading");
+        assert!(set_background(Background::None, g));
+        assert_eq!(background_state(id), "ready");
+        assert_eq!(
+            background_state("53df6282-6b2d-451b-a148-a2f33f482c53"),
+            "loading"
+        );
+        // Something chosen since: not ready until that is shown.
+        GENERATION.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(background_state(id), "loading");
+        // A load from before doesn't count.
+        assert!(!set_background(Background::None, g));
+        assert_eq!(background_state(id), "loading");
+        // It couldn't be loaded.
+        *FAILED.lock().unwrap() = Some(id.into());
+        assert_eq!(background_state(id), "failed");
+        *FAILED.lock().unwrap() = None;
+        *APPLIED.lock().unwrap() = None;
+    }
+
+    /// Built, the tile still needs Teams' gate: with no ECS answer (as
+    /// here) it isn't offered.
+    #[test]
+    fn style_my_room_is_built_and_still_needs_teams_gate() {
+        assert!(std::hint::black_box(STYLE_MY_ROOM_BUILT));
+        assert!(!style_my_room_offered());
+    }
 }
 
 #[cfg(test)]
@@ -1726,3 +2165,7 @@ mod ws_tests;
 #[cfg(test)]
 #[path = "video_effects_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "video_effects_files_tests.rs"]
+mod files_tests;

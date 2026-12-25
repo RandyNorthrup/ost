@@ -378,6 +378,26 @@ fn one_person_with_their_text() {
     assert_eq!((mri.as_str(), name.as_str()), (ANN, "Ann Lee"));
 }
 
+/// A message without text carries Teams' words for it to the banner and
+/// the bubble (TASK-1140): the masked-name path passes them unchanged.
+#[test]
+fn teams_words_for_a_message_without_text_pass_the_mask_unchanged() {
+    let m = mask(true, "attendee");
+    for words in [
+        "Sent an image",
+        "Sent a file",
+        "🎙 Audio message",
+        "📍 Location",
+        "🎥 Video",
+        "📷 GIF",
+        "Sent a card",
+        "Message has no preview",
+    ] {
+        let (_, name, text) = person_with(&m, ANN, "Ann Lee", words);
+        assert_eq!((name.as_str(), text.as_str()), ("Attendee", words));
+    }
+}
+
 #[test]
 fn the_prejoin_people_are_masked_when_the_service_masks_any() {
     let info = format!(
@@ -1076,7 +1096,7 @@ const PEOPLE_SIGNALS: [&str; 10] = [
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 95] = [
+const NO_PEOPLE_SIGNALS: [&str; 96] = [
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -1092,6 +1112,7 @@ const NO_PEOPLE_SIGNALS: [&str; 95] = [
     "call_action_done",
     "call_notes_reply",
     "call_switched",
+    "camera_off_for_call_limit",
     "chat_left",
     "chat_opened",
     "chat_removed",
@@ -2403,7 +2424,8 @@ fn a_held_call_asks_about_its_reduced_recorders_when_back() {
     assert!(backend.contains("c.note_reduced_bots(event);"));
     let calling = include_str!("backend_calling.rs");
     let at = calling.find("let reduced = main.reduced_bots();").unwrap();
-    let back = &calling[at..at + 1400];
+    let back = &calling[at..];
+    let back = &back[..back.find("\n    }\n").unwrap()];
     let shown = back.find("show_joined(view, false)").unwrap();
     assert!(back[shown..].contains("fetch_compliance_of_call(&qt, reduced, None)"));
 }
@@ -3704,7 +3726,7 @@ fn every_people_view_is_republished_from_what_was_read() {
 /// The QML that keeps what a signal naming people brought (an answer, a
 /// bubble) and doesn't let go of it on a masking change: none of a
 /// meeting's people, by why.
-const SIGNAL_RECEIVERS: [(&str, &str); 34] = [
+const SIGNAL_RECEIVERS: [(&str, &str); 35] = [
     (
         "Avatar.qml",
         "a name looked up by the avatar's id: person_name refuses a hidden person's, and a hidden person's id is a token",
@@ -3752,6 +3774,10 @@ const SIGNAL_RECEIVERS: [(&str, &str); 34] = [
     ("ReportUserDialog.qml", "your report's answer"),
     ("SearchView.qml", "Copilot search"),
     ("ShareFileDialog.qml", "a file's sharing"),
+    (
+        "StyleMyRoomView.qml",
+        "Style my room's own answers: generated pictures and a saved background's id",
+    ),
     ("ThumbFeed.qml", "file thumbnails"),
     ("VideoEffectsState.qml", "video effects"),
 ];
@@ -5986,7 +6012,9 @@ fn a_held_main_meetings_role_change_is_kept_and_never_overwritten() {
         "let mine = held_main_roster_self(delta, &crate::backend::user_mri_any_thread());"
     ));
     assert!(
-        src.contains("if listed_role.is_none() {\n            this.as_mut().apply_roster(mine);")
+        src.contains(
+            "if listed_role.is_none() {\n                this.as_mut().apply_roster(mine);"
+        )
     );
     // Its capability updates are kept with it too (TASK-0897): the way back
     // builds its view from the held call's capability.

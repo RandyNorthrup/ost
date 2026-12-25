@@ -18,12 +18,20 @@ Item {
     width: 984
     height: 780
 
-    // What SearchView reads from the window's context.
+    // What SearchView reads: the theme from the window's context, the
+    // backends through the Backends registry (TASK-0846), whose members are
+    // these stand-ins.
     Ost.Theme { id: theme }
     Backend { id: backend }
     ChatBackend { id: chatBackend }
     SettingsBackend { id: settingsBackend }
     FilesBackend { id: filesBackend }
+    Component.onCompleted: {
+        Backends.core = backend
+        Backends.chat = chatBackend
+        Backends.settings = settingsBackend
+        Backends.files = filesBackend
+    }
 
     Component { id: viewC; Ost.SearchView { x: 68; width: 916; height: 732 } }
 

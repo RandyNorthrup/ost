@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Effects
 
 // Teams' link preview card (url-preview, measured on winpc 2026-11-15 in
@@ -42,7 +43,7 @@ Item {
     // app's collapsed card), checked by the engine's parsed-URL rule.
     readonly property string thumbnail: {
         const t = preview ? String(preview.thumbnail || "") : ""
-        return t && backend.previewPictureAllowed(t) ? t : ""
+        return t && Backends.core.previewPictureAllowed(t) ? t : ""
     }
 
     RectangularShadow { anchors.fill: surface; radius: 6; blur: 2; color: Qt.rgba(0, 0, 0, 0.12) }
@@ -67,7 +68,7 @@ Item {
                 anchors.fill: parent
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
-                source: { backend.emoticonsVersion; return card.thumbnail ? backend.cardImage(card.thumbnail) : "" }
+                source: { Backends.core.emoticonsVersion; return card.thumbnail ? Backends.core.cardImage(card.thumbnail) : "" }
                 Accessible.role: Accessible.Graphic
                 Accessible.name: qsTr("Url Preview for %1").arg(card.title)
             }
@@ -129,7 +130,7 @@ Item {
         enabled: card.clickable
         // (Not where Remove URL Preview sits: 40 from the right, which
         // moves with the card's width.)
-        onTapped: ev => { if (!(card.removable && ev.position.x >= card.width - 40 && ev.position.y <= 32)) backend.openExternal(card.url) }
+        onTapped: ev => { if (!(card.removable && ev.position.x >= card.width - 40 && ev.position.y <= 32)) Backends.core.openExternal(card.url) }
     }
     Accessible.role: card.clickable ? Accessible.Link : Accessible.Grouping
     Accessible.name: card.title || card.url

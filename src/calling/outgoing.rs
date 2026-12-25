@@ -92,6 +92,16 @@ pub struct OutgoingCall {
     /// The conversation's updateMeetingSettings link (Lock the meeting,
     /// attendee mic and camera).
     settings_link: Option<String>,
+    /// The conversation's notificationLinks link, and the callbacks the
+    /// join registered (its `roster` and `links`): where and what Teams'
+    /// UpdateConversationLinks registers again when its Trouter address
+    /// changes (TASK-0914).
+    notification_link: Option<String>,
+    registered: serde_json::Value,
+    /// Where the conversation sends this call's pushes ([`Relinked`]),
+    /// shared with each [`LinksUpdate`]. `callbacks` is where new requests'
+    /// callbacks go: the live session's, as soon as a newer one registered.
+    relinked: std::sync::Arc<std::sync::Mutex<Relinked>>,
     /// The conversation's joinMeetingGroup and leaveMeetingGroup links
     /// (Interpreter's language groups).
     group_links: (Option<String>, Option<String>),
@@ -365,16 +375,53 @@ impl OutgoingCall {
         self.server_muted.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Whether the meeting can be asked to unmute us: it gives an unmute
+    /// link (a conversation update takes it away when attendees' mics are
+    /// turned off, and gives it back when they're on again).
+    pub fn can_ask_unmute(&self) -> bool {
+        self.unmute_link.is_some()
+    }
+
+    /// The unmute link from a conversationUpdate, as Teams takes it
+    /// (processConversationServiceUpdate: `links.unmute`, or none): an
+    /// update that carries its links gives it or takes it away; one
+    /// without links leaves it; a link that isn't the service's counts as
+    /// none. Only this link (TASK-1152). Whether it changed.
+    pub fn apply_unmute_link(&mut self, event: &serde_json::Value) -> bool {
+        if !event["callAgentPath"]
+            .as_str()
+            .is_some_and(|p| p.starts_with("conversation/conversationUpdate"))
+        {
+            return false;
+        }
+        let Some(links) = event.pointer("/body/links").and_then(|l| l.as_object()) else {
+            return false;
+        };
+        // (As conversation_link: our token goes there, so only the
+        // service's own link counts.)
+        let link = links
+            .get("unmute")
+            .and_then(|l| l.as_str())
+            .filter(|l| super::incoming::is_service_link(l))
+            .map(str::to_string);
+        let changed = link != self.unmute_link;
+        self.unmute_link = link;
+        changed
+    }
+
     /// Tell the conversation we muted or unmuted, as Teams does: muting,
     /// and unmuting ourselves, go in our endpoint state
     /// (updateEndpointState); unmuting after the meeting muted us asks the
     /// meeting (its unmute link, `mediaTypes: ["audio"]`).
     pub fn publish_mute_request(&self, muted: bool) -> Request<()> {
         let net = self.net();
-        if !muted
-            && self.is_server_muted()
-            && let Some(link) = self.unmute_link.clone()
-        {
+        if !muted && self.is_server_muted() {
+            // No unmute link (the meeting turned attendees' mics off):
+            // nothing to ask, and nothing told either, which would show
+            // the others an unmuted mic that stays shut.
+            let Some(link) = self.unmute_link.clone() else {
+                return Box::pin(std::future::ready(Ok(())));
+            };
             let body = serde_json::json!({ "from": self.me.0, "mediaTypes": ["audio"] });
             return Box::pin(async move {
                 net.post(&link, &body, "Unmute").await?;
@@ -394,6 +441,11 @@ impl OutgoingCall {
 
     pub fn is_muted(&self) -> bool {
         self.media.as_ref().is_some_and(|m| m.is_muted())
+    }
+
+    /// The call's own mute flag (its media's), if it has media.
+    pub fn mute_flag(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+        self.media.as_ref().map(|m| m.mute_flag())
     }
 
     /// A call that takes over another (a transfer's new call): the
@@ -449,6 +501,33 @@ impl OutgoingCall {
         if !self.preheated {
             return Ok(());
         }
+        // Muted first (still held: nothing goes out).
+        self.set_muted(muted);
+        self.join_preheated_told(muted, with_audio, answers).await
+    }
+
+    /// [`Self::join_preheated_with`] with the mute as the call has it now
+    /// (set by the caller before: a click while the join is on its way
+    /// counts, TASK-1131), never set here.
+    pub async fn join_preheated_as_set(
+        &mut self,
+        with_audio: bool,
+        answers: Option<&super::join_checks::JoinAnswers>,
+    ) -> Result<()> {
+        let muted = self.is_muted();
+        self.join_preheated_told(muted, with_audio, answers).await
+    }
+
+    /// The preheated join, telling the meeting `muted`.
+    async fn join_preheated_told(
+        &mut self,
+        muted: bool,
+        with_audio: bool,
+        answers: Option<&super::join_checks::JoinAnswers>,
+    ) -> Result<()> {
+        if !self.preheated {
+            return Ok(());
+        }
         let (link, seq) = self
             .endpoint_state
             .as_ref()
@@ -490,9 +569,11 @@ impl OutgoingCall {
                 }
             });
         }
+        // Muted (before the join), then without audio (or not), and only
+        // then out of the preheat's hold: not a frame of the mic in between.
         if let Some(m) = &self.media {
-            m.set_muted(muted);
-            m.set_held(!with_audio);
+            m.set_no_audio(!with_audio);
+            m.set_held(false);
         }
         tracing::info!(muted, with_audio, "joined the preheated call");
         Ok(())
@@ -1359,6 +1440,9 @@ impl OutgoingCall {
         self.properties_link = link("updateParticipantProperties");
         self.role_link = link("updateParticipantRole");
         self.settings_link = link("updateMeetingSettings");
+        // (Where UpdateConversationLinks registers the callbacks: the
+        // meeting's now, not the lobby's.)
+        self.notification_link = link("notificationLinks").or(self.notification_link.take());
         self.group_links = (
             link("joinMeetingGroup").or(self.group_links.0.take()),
             link("leaveMeetingGroup").or(self.group_links.1.take()),
@@ -1659,14 +1743,95 @@ impl OutgoingCall {
         &self.call_tag
     }
 
-    /// Whether this call's pushes can still reach OST: its callbacks name
-    /// the Trouter session connected now. A new session (the socket
-    /// reconnected) has a new address, and a call's callbacks aren't
-    /// registered again with it (TASK-0914), so its updates (roster, mutes,
-    /// recording) stop reaching OST until it ends.
+    /// Whether this call's pushes can still reach OST: the conversation
+    /// has its callbacks at the Trouter session connected now. A new
+    /// session (the socket reconnected) has a new address: the call's
+    /// updates (roster, mutes, recording) stop reaching OST until the
+    /// conversation takes its callbacks there ([`Self::links_update_for`]).
     pub fn pushes_reach_live_session(&self) -> bool {
         crate::trouter::current_endpoint()
-            .is_some_and(|(surl, epid)| callbacks_name_endpoint(&self.callbacks, &surl, &epid))
+            .is_some_and(|(surl, epid)| callbacks_name_endpoint(&self.relinked().at, &surl, &epid))
+    }
+
+    /// The request that moves the conversation's callbacks to the Trouter
+    /// session (`surl`, `epid`) registered since the call's were, as Teams
+    /// does when its Trouter URL changes (calling-pluginless
+    /// updateLinksToTrouter → updateConversationLinks →
+    /// sendToUpdateConversationLinks, Teams 26304 and 26334): our
+    /// participant, the roster's callback and the conversation's, built at
+    /// the new address, POSTed to the conversation's notificationLinks
+    /// link. From here on the call's new requests name the new address.
+    /// None when its callbacks are there already (so it's asked once per
+    /// address) or the conversation gave no notificationLinks link.
+    pub fn links_update_for(&mut self, surl: &str, epid: &str) -> Option<LinksUpdate> {
+        let to = (
+            format!("{}/x{}/", surl.trim_end_matches('/'), self.call_tag),
+            epid.to_string(),
+        );
+        if self.callbacks == to {
+            return None;
+        }
+        let from = std::mem::replace(&mut self.callbacks, to.clone());
+        self.relinked().asked = to.clone();
+        self.registered = rebase_callbacks(&self.registered, &from, &to);
+        self.me.1 = rebase_callback(&self.me.1, &from, &to);
+        self.links_update_here()
+    }
+
+    /// The same UpdateConversationLinks at the call's callbacks as they
+    /// are: also sent once when a meeting's first roster push never came
+    /// (TASK-0876's case (a); Teams has no such re-send, but it's the
+    /// request Teams registers a conversation's callbacks again with, and a
+    /// meeting with no roster pushes can't show its recording). None without
+    /// a notificationLinks link.
+    pub fn links_update_here(&self) -> Option<LinksUpdate> {
+        let link = self.notification_link.clone()?;
+        let cb = self.callback_fn();
+        let roster = match &self.registered["roster"] {
+            serde_json::Value::Null => serde_json::json!({
+                "type": "Delta",
+                "rosterUpdate": cb("conversation/rosterUpdate/"),
+            }),
+            r => r.clone(),
+        };
+        let body = serde_json::json!({
+            "participants": { "from": self.me.0 },
+            "roster": roster,
+            "links": self.registered["links"],
+        });
+        Some(LinksUpdate {
+            link,
+            body,
+            http: self.http.clone(),
+            token: self.skype_token(),
+            to: self.callbacks.clone(),
+            relinked: self.relinked.clone(),
+        })
+    }
+
+    /// Whether a Trouter session newer than the call's callbacks is live:
+    /// one that registered while the call was being joined (or moved), so
+    /// [`Self::links_update_for`] has the conversation take them there.
+    pub fn callbacks_behind_live_session(&self) -> bool {
+        crate::trouter::current_endpoint()
+            .is_some_and(|(surl, epid)| !callbacks_name_endpoint(&self.callbacks, &surl, &epid))
+    }
+
+    fn relinked(&self) -> std::sync::MutexGuard<'_, Relinked> {
+        self.relinked.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The call's roster pushes counted when the conversation last took
+    /// its callbacks at a new address ([`LinksUpdate::answered`]): a push
+    /// after that is one there, however soon it came.
+    pub fn pushes_at_relink(&self) -> u64 {
+        self.relinked().pushes
+    }
+
+    /// How many times the conversation took the call's callbacks at a new
+    /// Trouter address ([`LinksUpdate::answered`]).
+    pub fn relinks(&self) -> u64 {
+        self.relinked().count
     }
 
     /// The meeting conversation's own URL: its controller, else its leave
@@ -3204,6 +3369,56 @@ impl OutgoingCall {
         self.media.as_ref().is_some_and(|m| m.is_held())
     }
 
+    /// Take the call's audio away, or bring it back (our media only): see
+    /// [`WebRtcAudioSession::set_no_audio`]. Holds and
+    /// resumes leave it as it is.
+    pub fn set_no_audio(&self, no_audio: bool) {
+        if let Some(m) = &self.media {
+            m.set_no_audio(no_audio);
+        }
+    }
+
+    /// Whether the call is without audio (nothing of the mic sent, nothing
+    /// played, held or not).
+    pub fn is_no_audio(&self) -> bool {
+        self.media.as_ref().is_some_and(|m| m.is_no_audio())
+    }
+
+    /// Whether the call's audio is on, as the call window shows it: it
+    /// has audio media and isn't without audio.
+    pub fn audio_on(&self) -> bool {
+        self.has_audio() && !self.is_no_audio()
+    }
+
+    /// Whether the mic is shut here by your own doing: your mute, "Don't use
+    /// audio", or (`hold_counts`) a hold of ours, never the other side's.
+    /// What a call that takes over from this one (a replacement, a
+    /// transfer's new call) starts with, so its mic doesn't open by itself;
+    /// `is_muted` stays your mute alone, for what the window shows and the
+    /// meeting is told (Codex on #981).
+    pub fn mic_shut(&self, hold_counts: bool) -> bool {
+        self.is_muted() || self.is_no_audio() || (hold_counts && self.is_held())
+    }
+
+    /// The call is the one shown again (back from a breakout room, from a
+    /// move that failed, from a held call's place): its mute and its audio
+    /// as the window shows them (the choices made last; None, not known:
+    /// left as they are), set in that order before it's resumed (`resume`)
+    /// so not one frame goes out or is played the other way. (Unmuting
+    /// here is the caller's to allow: a mute by the meeting, the recording
+    /// consent.)
+    pub fn shown_again(&self, muted: Option<bool>, audio_on: Option<bool>, resume: bool) {
+        if let Some(m) = muted {
+            self.set_muted(m);
+        }
+        if let Some(on) = audio_on {
+            self.set_no_audio(!on);
+        }
+        if resume {
+            self.set_held(false);
+        }
+    }
+
     /// Another session takes over the call's echo canceller (this call is
     /// dropped while another one runs): ending this one leaves it alone.
     pub fn supersede_media(&self) {
@@ -3566,6 +3781,12 @@ impl OutgoingCall {
         super::incoming::reoffer_hold(&self.media, event)
     }
 
+    /// The net, when the camera should go off now
+    /// ([`super::webrtc_audio::WebRtcAudioSession::reoffer_net_due`]).
+    pub fn reoffer_net_due(&self) -> Option<super::reoffer_pace::NetDue> {
+        self.media.as_ref().and_then(|s| s.reoffer_net_due())
+    }
+
     /// [`Self::answer_renegotiation`] as an operation: the answer is sent,
     /// and a new offer's media session connects, without the call.
     pub fn answer_renegotiation_op(&mut self, event: &serde_json::Value) -> Op<Self, bool> {
@@ -3852,6 +4073,11 @@ pub fn callee_mri_for_chat(chat_id: &str, my_oid: &str) -> Option<String> {
         .strip_prefix("19:")?
         .strip_suffix("@unq.gbl.spaces")?;
     let (a, b) = inner.split_once('_')?;
+    // Exactly one other person: two ids, neither empty, not the same, one
+    // of them yours.
+    if my_oid.is_empty() || a.is_empty() || b.is_empty() || a.eq_ignore_ascii_case(b) {
+        return None;
+    }
     let other = if a.eq_ignore_ascii_case(my_oid) {
         b
     } else if b.eq_ignore_ascii_case(my_oid) {
@@ -4480,6 +4706,113 @@ fn mute_body(
         "links": { "clientCallback": callback },
         "operationId": operation,
     })
+}
+
+/// Teams' UpdateConversationLinks for one call, at one new Trouter address
+/// ([`OutgoingCall::links_update_for`]): sent without the call slot held,
+/// and again as it is after a failure.
+#[derive(Debug, Clone)]
+pub struct LinksUpdate {
+    link: String,
+    body: serde_json::Value,
+    http: reqwest::Client,
+    token: String,
+    to: (String, String),
+    relinked: std::sync::Arc<std::sync::Mutex<Relinked>>,
+}
+
+/// Where a call's conversation sends its pushes, kept with the call and
+/// each [`LinksUpdate`] it made: the answer is recorded wherever the call
+/// is when it comes (shown, held, or out of both a moment while a breakout
+/// room is left).
+#[derive(Debug, Default)]
+pub(crate) struct Relinked {
+    /// The callback base (surl with our tag, endpoint id) the conversation
+    /// last took our callbacks at (the join's, then each answer's).
+    at: (String, String),
+    /// Where they were last asked to go (the call's `callbacks`).
+    asked: (String, String),
+    /// How many times the conversation took them at a new address.
+    count: u64,
+    /// The call's roster pushes counted when it last did: any after that
+    /// count as pushes there.
+    pushes: u64,
+}
+
+impl Relinked {
+    pub(crate) fn at(at: (String, String)) -> std::sync::Arc<std::sync::Mutex<Self>> {
+        std::sync::Arc::new(std::sync::Mutex::new(Self {
+            asked: at.clone(),
+            at,
+            ..Self::default()
+        }))
+    }
+}
+
+impl LinksUpdate {
+    /// The conversation took the callbacks at [`Self::to`] (it answered):
+    /// the call's pushes come to that session now. `pushes` is the call's
+    /// roster pushes counted as the answer came. Only where they were last
+    /// asked to go: an older answer that comes late doesn't take them back.
+    pub fn answered(&self, pushes: u64) {
+        let mut r = self.relinked.lock().unwrap_or_else(|e| e.into_inner());
+        if r.at != self.to && r.asked == self.to {
+            r.at = self.to.clone();
+            r.count += 1;
+            r.pushes = pushes;
+        }
+    }
+
+    /// Where it moves the callbacks: (callback base, endpoint id).
+    pub fn to(&self) -> &(String, String) {
+        &self.to
+    }
+
+    /// What it sends.
+    pub fn body(&self) -> &serde_json::Value {
+        &self.body
+    }
+
+    /// POSTs it to the conversation's notificationLinks link: the
+    /// conversation's answer (Teams reads it as a conversation response).
+    pub async fn send(&self) -> Result<serde_json::Value> {
+        cc_post(
+            &self.http,
+            &self.token,
+            &self.link,
+            &self.body,
+            "UpdateConversationLinks",
+        )
+        .await
+    }
+}
+
+/// A callback URL of ours at `from` (`…/callAgent/<endpoint>/<hash>/<path>`
+/// under its callback base), built again at `to`; any other text as it is.
+fn rebase_callback(url: &str, from: &(String, String), to: &(String, String)) -> String {
+    let head = format!("{}callAgent/{}/", from.0, from.1);
+    url.strip_prefix(&head)
+        .and_then(|rest| rest.split_once('/'))
+        .map(|(_hash, path)| signaling::trouter_callback(&to.0, &to.1, path))
+        .unwrap_or_else(|| url.to_string())
+}
+
+/// Every callback URL of ours at `from` in `v`, built again at `to`.
+fn rebase_callbacks(
+    v: &serde_json::Value,
+    from: &(String, String),
+    to: &(String, String),
+) -> serde_json::Value {
+    match v {
+        serde_json::Value::String(s) => serde_json::Value::String(rebase_callback(s, from, to)),
+        serde_json::Value::Object(o) => o
+            .iter()
+            .map(|(k, x)| (k.clone(), rebase_callbacks(x, from, to)))
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        serde_json::Value::Array(a) => a.iter().map(|x| rebase_callbacks(x, from, to)).collect(),
+        other => other.clone(),
+    }
 }
 
 /// Whether a call's callbacks (`callbacks`: its callback base, the session's
@@ -5200,9 +5533,43 @@ pub async fn place_call(
     start(thread_id, Target::Person(callee_mri, video), cancel).await
 }
 
-/// The other person in a one-on-one chat whose id is a thread's.
+/// The person a 1:1 chat's own id names as its other member
+/// ([`callee_mri_for_chat`]), unless what we already hold says it isn't a
+/// person: a chat the chat list knows as a bot's (the same id shape, the
+/// other end a `28:` app), or members as last read whose other one isn't
+/// that person. No read: None leaves it to the chat's members.
+pub fn person_callee_for_chat(chat_id: &str, my_oid: &str) -> Option<String> {
+    if crate::api::known_bot_chat(chat_id) {
+        return None;
+    }
+    let callee = callee_mri_for_chat(chat_id, my_oid)?;
+    let me = crate::identity::user_mri(my_oid);
+    match crate::api::known_member_ids(chat_id) {
+        Some(members) => {
+            let others: Vec<&String> = members
+                .iter()
+                .filter(|m| !m.eq_ignore_ascii_case(&me))
+                .collect();
+            matches!(others.as_slice(), [one] if one.eq_ignore_ascii_case(&callee))
+                .then_some(callee)
+        }
+        None => Some(callee),
+    }
+}
+
+/// The other person in a one-on-one chat whose id is a thread's. A 1:1
+/// chat's own id (`19:<oid>_<oid>@unq.gbl.spaces`) names them, so it's
+/// read from there and the chat service isn't asked: a throttled member
+/// read (HTTP 429) mustn't end a call to a known person before it rings.
 pub async fn thread_callee(thread_id: &str) -> Result<String> {
     let client = crate::api::client::TeamsClient::new().await?;
+    let my_oid = client
+        .self_mri()
+        .and_then(|m| crate::identity::work_object_id(&m).map(str::to_string))
+        .unwrap_or_default();
+    if let Some(callee) = person_callee_for_chat(thread_id, &my_oid) {
+        return Ok(callee);
+    }
     let others = crate::api::files::call_member_mris(&client, thread_id).await?;
     match others.as_slice() {
         [one] => Ok(one.clone()),
@@ -5993,6 +6360,13 @@ enum Target<'a> {
     Echo(tokio::task::JoinHandle<()>),
 }
 
+/// A join's media as it starts (before its first frame): held (preheated),
+/// without audio. (Its mute is the caller's flag: `with_call_mute`.)
+fn media_start(local: &mut super::webrtc_audio::LocalAudio, held: bool, no_audio: bool) {
+    local.start_held = held;
+    local.start_no_audio = no_audio;
+}
+
 async fn start(
     thread_id: &str,
     target: Target<'_>,
@@ -6345,6 +6719,8 @@ struct Placed<'a> {
     meeting_media: bool,
     preheat: bool,
     links: CallLinks,
+    /// The callbacks the create or join request registered (TASK-0914).
+    registered: serde_json::Value,
 }
 
 impl Placed<'_> {
@@ -6360,6 +6736,7 @@ impl Placed<'_> {
             meeting_media,
             preheat,
             links,
+            registered,
         } = self;
         let thread_id = params.thread_id;
         let CallLinks {
@@ -6451,6 +6828,12 @@ impl Placed<'_> {
             properties_link,
             role_link,
             settings_link,
+            notification_link: conversation_link(response, "notificationLinks"),
+            registered,
+            relinked: Relinked::at((
+                params.trouter_surl.to_string(),
+                params.endpoint_id.to_string(),
+            )),
             group_links: (
                 conversation_link(response, "joinMeetingGroup"),
                 conversation_link(response, "leaveMeetingGroup"),
@@ -6946,9 +7329,10 @@ async fn start_tagged(
     // What we keep of our offer for re-answers: without the transport-wide
     // extension when the answer dropped it.
     let kept_offer = super::webrtc_audio::offer_to_keep(&offer, local.twcc);
-    // Preheated or joined without audio: held from the first frame (as
-    // set_held below).
-    local.start_held = preheat || without_audio;
+    // Preheated: held from the first frame (as set_held below). Joined
+    // without audio: without it from the first frame (it isn't a hold: a
+    // resume mustn't bring it back).
+    media_start(&mut local, preheat, without_audio);
     // Ok(None): a stream's watcher, which has no media of its own. An
     // error: the call's media didn't connect, and the call is ended below.
     let media = async {
@@ -6964,8 +7348,11 @@ async fn start_tagged(
                     }
                     // Preheated: Teams' call is muted with its speaker off
                     // until Join now. Joined without audio: so from the start.
-                    if preheat || without_audio {
+                    if preheat {
                         m.set_held(true);
+                    }
+                    if without_audio {
+                        m.set_no_audio(true);
                     }
                     // We asked for E2EE and the callee's answer said yes.
                     m.set_e2ee(
@@ -7002,6 +7389,7 @@ async fn start_tagged(
         meeting_media,
         preheat,
         links,
+        registered: created.registered.clone(),
     }
     .answered(acceptance, media);
     // Media that didn't connect (ICE, DTLS or SRTP setup failed): the call
@@ -7332,7 +7720,7 @@ mod tests {
         let b = invite_body(
             &from,
             "19:cf0fbb1a40c54d228be1567bbf0b0bf2@thread.v2",
-            &[("4:+18056971662".into(), "pid-n".into())],
+            &[("4:+18055550100".into(), "pid-n".into())],
             None,
             |p| format!("cb/{p}"),
         );
@@ -7340,7 +7728,7 @@ mod tests {
             b,
             serde_json::json!({
                 "disableUnmute": false,
-                "participants": { "from": from, "to": [{ "id": "4:+18056971662", "participantId": "pid-n" }] },
+                "participants": { "from": from, "to": [{ "id": "4:+18055550100", "participantId": "pid-n" }] },
                 "participantInvitationData": {},
                 "replacementDetails": null,
                 "groupContext": null,
@@ -7683,6 +8071,51 @@ mod tests {
         );
         assert!(callee_mri_for_chat(chat, "cccc").is_none());
         assert!(callee_mri_for_chat("19:x@thread.v2", "aaaa-1").is_none());
+    }
+
+    #[test]
+    fn a_bots_chat_or_other_known_members_give_no_callee_from_the_id() {
+        let me = "aaaa0000-0000-4000-8000-000000000001";
+        let other = "bbbb0000-0000-4000-8000-000000000002";
+        let chat = |n: u8| format!("19:{me}_{other}{n}@unq.gbl.spaces");
+        // Nothing held about the chat: the id's person.
+        assert_eq!(
+            person_callee_for_chat(&chat(1), me).as_deref(),
+            Some(format!("8:orgid:{other}1").as_str())
+        );
+        // The chat list knows it as a bot's: none (the members decide).
+        crate::api::note_bot_chat(&chat(2));
+        assert!(person_callee_for_chat(&chat(2), me).is_none());
+        // Members as last read: the bot (28:) is the other one; or that
+        // person is: taken.
+        crate::api::remember_members(
+            &chat(3),
+            vec![format!("8:orgid:{me}"), format!("28:{other}3")],
+        );
+        assert!(person_callee_for_chat(&chat(3), me).is_none());
+        crate::api::remember_members(
+            &chat(4),
+            vec![format!("8:orgid:{me}"), format!("8:orgid:{other}4")],
+        );
+        assert_eq!(
+            person_callee_for_chat(&chat(4), me).as_deref(),
+            Some(format!("8:orgid:{other}4").as_str())
+        );
+    }
+
+    #[test]
+    fn a_1to1_id_names_exactly_one_other_person_or_no_callee() {
+        // Yours twice, one id missing, or no signed-in id: no callee from
+        // the id (the chat's members are read instead, as before).
+        assert!(callee_mri_for_chat("19:aaaa-1_aaaa-1@unq.gbl.spaces", "aaaa-1").is_none());
+        assert!(callee_mri_for_chat("19:AAAA-1_aaaa-1@unq.gbl.spaces", "aaaa-1").is_none());
+        assert!(callee_mri_for_chat("19:_bbbb-2@unq.gbl.spaces", "").is_none());
+        assert!(callee_mri_for_chat("19:aaaa-1_@unq.gbl.spaces", "aaaa-1").is_none());
+        assert!(callee_mri_for_chat("19:aaaa-1_bbbb-2@unq.gbl.spaces", "").is_none());
+        assert_eq!(
+            callee_mri_for_chat("19:AAAA-1_bbbb-2@unq.gbl.spaces", "aaaa-1").as_deref(),
+            Some("8:orgid:bbbb-2")
+        );
     }
 
     #[test]

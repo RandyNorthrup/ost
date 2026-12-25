@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // A chat's Notes tab (Teams' FluidThread, chattabs.chatnotes), measured in
 // Teams on the web on 2026-11-16 (docs/spec/chat-tabs.md):
@@ -28,18 +31,19 @@ Rectangle {
     property string location: ""
     color: root.th.surface
     readonly property var notes: {
-        const s = chatBackend.chatNotesJson ? JSON.parse(chatBackend.chatNotesJson) : null
+        const s = Backends.chat.chatNotesJson ? JSON.parse(Backends.chat.chatNotesJson) : null
         return s && s.chat === chat ? s : null
     }
     /// The harness shows each page (--chat-tab-test).
     property string stateForTest: ""
     // The file's state, then the page's: ready once Loop's page is drawn.
     readonly property string fileState: notes ? notes.state : "preparing"
+    readonly property LoopPage page: loop.item as LoopPage
     readonly property string state_: stateForTest || (fileState !== "ready" ? fileState
-                                     : !loop.item || loop.item.state_ === "loading" ? "preparing"
-                                     : loop.item.state_ === "error" ? "failed" : "ready")
+                                     : !page || page.state_ === "loading" ? "preparing"
+                                     : page.state_ === "error" ? "failed" : "ready")
     readonly property bool busy: !notes || !!notes.busy
-    function load(create, recreate) { if (chat) chatBackend.chatNotesLoad(chat, create, recreate) }
+    function load(create, recreate) { if (chat) Backends.chat.chatNotesLoad(chat, create, recreate) }
     // Opening the tab makes the notes when the chat has none (Teams).
     onChatChanged: load(true, false)
     Component.onCompleted: load(true, false)
@@ -133,7 +137,7 @@ Rectangle {
             TapHandler {
                 onTapped: {
                     // Retry: the page again when the file is there, else the file.
-                    if (root.fileState === "ready" && loop.item) loop.item.reload()
+                    if (root.fileState === "ready" && root.page) root.page.reload()
                     else root.load(true, root.state_ === "deleted")
                 }
             }

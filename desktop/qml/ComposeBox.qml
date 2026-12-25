@@ -8,6 +8,7 @@ import QtQuick.Dialogs
 import com.ost.desktop
 import "mention_query.mjs" as MentionQuery
 import "bot_menu.mjs" as BotMenu
+import "draft_keys.mjs" as DraftKeys
 
 // Teams' simplified compose (266342), measured on winpc. The same box is the
 // chat's compose and the in-place editor of a message (Teams edits in place
@@ -46,15 +47,15 @@ Item {
     id: root
     // The window's theme and backends (Main.qml's), each read once here.
     readonly property Theme th: theme
-    readonly property var app: backend
-    readonly property var chats: chatBackend
-    readonly property var settingsApi: settingsBackend
+    readonly property var app: Backends.core
+    readonly property var chats: Backends.chat
+    readonly property var settingsApi: Backends.settings
     // (Not win: PostThread is id: win and makes its edit box in a Component
     // of its own, where a property of that name hid its id: the box read
     // Main's window, TASK-0972.)
     readonly property var mainWindow: window
-    readonly property var appHost: appHostBackend
-    readonly property var calls: callBackend
+    readonly property var appHost: Backends.appHost
+    readonly property var calls: Backends.call
     property bool editing: false
     // The app sign-in window's component (AppAuthWindow.qml), once needed.
     property Component authWindow: null
@@ -184,7 +185,7 @@ Item {
     property string mentionChannel: ""
     readonly property string mentionRoster: {
         if (!mentionChannel) return ""
-        const teamsJson = chatBackend.teamsJson
+        const teamsJson = Backends.chat.teamsJson
         const teams = teamsJson ? JSON.parse(teamsJson) : []
         for (const t of teams) {
             const c = (t.channels || []).find(c => c.id === mentionChannel)
@@ -204,7 +205,7 @@ Item {
         const key = rosterKey
         if (!key) return
         if (rosterCache[key]) { rosterFound = { key: key, people: rosterCache[key] }; return }
-        backend.eventsRequest("mentionPeople", "mention:" + key, JSON.stringify({ thread: mentionRoster, query: mentionQuery.trim() }))
+        Backends.core.eventsRequest("mentionPeople", "mention:" + key, JSON.stringify({ thread: mentionRoster, query: mentionQuery.trim() }))
     }
     Timer { id: rosterAsk; interval: 150; onTriggered: { root.askRoster(); root.askTeamChannels(); root.askTeamBots() } }
     // The team and channels @ offers (Teams' getChannelsAndTeams,
@@ -217,7 +218,7 @@ Item {
     readonly property var mentionTeamOf: {
         const id = channelMention ? channelMention.id : mentionChannel
         if (!id) return null
-        const teams = chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []
+        const teams = Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []
         for (const t of teams) {
             const c = (t.channels || []).find(c => c.id === id)
             if (c) return { team: t, channel: c }
@@ -229,7 +230,7 @@ Item {
         if (!thread || !(channelMention || teamMention)) return
         const tc = teamChannels
         if (tc.thread === thread && tc.result && Date.now() - tc.at < 60000) return
-        backend.eventsRequest("mentionChannels", "mentionchannels:" + thread, JSON.stringify({ thread: thread, owner: !!(mentionTeamOf && mentionTeamOf.team.owner) }))
+        Backends.core.eventsRequest("mentionChannels", "mentionchannels:" + thread, JSON.stringify({ thread: thread, owner: !!(mentionTeamOf && mentionTeamOf.team.owner) }))
     }
     /// Teams' match for a team or channel (reduceChannelsBySearchQuery,
     /// `(?:^|\P{L})(query)`, case-insensitive): the query where the name
@@ -294,8 +295,8 @@ Item {
         const tc = root.teamChannels.thread === root.mentionRoster ? root.teamChannels.result : null
         const all = (root.tagMentions || []).map(g => ({ kind: "tag", mri: g.id, name: g.name, count: g.count, mail: qsTr("%n people", "", g.count) }))
         if ((root.teamMention || root.channelMention)
-                && backend.ecsSetting("peopleTargeting", "enableOwnersTag") !== "false"
-                && (!priv || backend.ecsSetting("peopleTargeting", "enableOwnersTagInPrivateChannel") === "true")
+                && Backends.core.ecsSetting("peopleTargeting", "enableOwnersTag") !== "false"
+                && (!priv || Backends.core.ecsSetting("peopleTargeting", "enableOwnersTagInPrivateChannel") === "true")
                 && !(tc && tc.owningTeamAccess === false))
             all.push({ kind: "tag", owners: true, mri: "owners", name: qsTr("Team Owners"), count: 1, mail: qsTr("Automatic group") })
         return all.filter(g => g.count > 0 && startsAWord(g.name, q))
@@ -318,9 +319,9 @@ Item {
         if (!thread || (!root.mentionQuery.trim() && root.teamMention)) return
         const tb = teamBots
         if (tb.thread === thread && tb.bots && Date.now() - tb.at < 60000) return
-        backend.eventsRequest("mentionBots", "mentionbots:" + thread, JSON.stringify({
+        Backends.core.eventsRequest("mentionBots", "mentionbots:" + thread, JSON.stringify({
             thread: thread, chat: !root.teamMention,
-            preconsented: backend.ecsSetting("extensibility", "enablePreconsentedBotAtMention") !== "false"
+            preconsented: Backends.core.ecsSetting("extensibility", "enablePreconsentedBotAtMention") !== "false"
         }))
     }
     /// You may install apps in the channel's team (Teams' team setting
@@ -343,7 +344,7 @@ Item {
         if ((!q && root.teamMention) || !thread || root.teamBots.thread !== thread || !root.teamBots.bots) return []
         // (Teams hides the meeting facilitator's voice bot: ECS calling
         // enableMultiModalAiHideBot with its multiModalAiBotId, 641734 GK.)
-        const hidden = backend.ecsSetting("calling", "enableMultiModalAiHideBot") === "true" ? root.ecsList("calling", "multiModalAiBotId", ["875394b0-da93-4f18-8a00-33dd8c4c4613"]) : []
+        const hidden = Backends.core.ecsSetting("calling", "enableMultiModalAiHideBot") === "true" ? root.ecsList("calling", "multiModalAiBotId", ["875394b0-da93-4f18-8a00-33dd8c4c4613"]) : []
         const copilots = root.ecsList("messaging", "chatAgentCopilotBotIds", ["4046041d-19bb-4afe-a8d6-f464d894f139", "1f596be5-e7dc-4c5c-886f-655908ec77b1"])
         const isCopilot = b => copilots.indexOf(b.appId) >= 0 || copilots.indexOf(b.botId) >= 0
         const zero = root.ecsList("messaging", "botZeroMentionInclusionList", ["4046041d-19bb-4afe-a8d6-f464d894f139"])
@@ -352,7 +353,7 @@ Item {
         // chat while ECS disableChatAgentInMeetingChats is on, nor when ECS
         // botMentionExclusionList names it.
         const excluded = root.ecsList("messaging", "botMentionExclusionList", [])
-        const noCopilot = root.externalChat || (root.meetingChat && backend.ecsSetting("messaging", "disableChatAgentInMeetingChats") === "true")
+        const noCopilot = root.externalChat || (root.meetingChat && Backends.core.ecsSetting("messaging", "disableChatAgentInMeetingChats") === "true")
         return root.teamBots.bots.filter(b => b.name && (q ? startsAWord(b.name, q) : zero.indexOf(b.appId) >= 0) && hidden.indexOf(b.botId) < 0
                                          && (b.state !== "PreConsented" || !root.teamMention || root.mayInstallApps)
                                          && (root.teamMention || !isCopilot(b) || (!noCopilot && excluded.indexOf(b.appId) < 0)))
@@ -363,7 +364,7 @@ Item {
     /// one), or Teams' own default when ECS has none.
     function ecsList(area, key, fallback) {
         let v = null
-        try { v = JSON.parse(backend.ecsSetting(area, key) || "null") } catch (e) {}
+        try { v = JSON.parse(Backends.core.ecsSetting(area, key) || "null") } catch (e) {}
         return Array.isArray(v) ? v.map(String) : v ? [String(v)] : (fallback || [])
     }
     // A picked bot's command menu (Teams' bot input menu, TASK-0427): the
@@ -374,7 +375,7 @@ Item {
     property var botMenu: null
     property string botQuery: ""
     /// ECS extensibility enableBotConfiguration (on in Teams' defaults).
-    readonly property bool botConfigEnabled: backend.ecsSetting("extensibility", "enableBotConfiguration") !== "false"
+    readonly property bool botConfigEnabled: Backends.core.ecsSetting("extensibility", "enableBotConfiguration") !== "false"
     function botCommandRows(q) {
         return BotMenu.rows(root.botMenu, q, root.botConfigEnabled,
                             { title: qsTr("Settings", "extensibility:k4noj3qpk"), description: qsTr("Reconfigure bot settings", "extensibility:k6lhex6n4") })
@@ -385,7 +386,7 @@ Item {
     /// conversation Teams asks the bot about (the team in a channel).
     signal botSettingsRequested(var bot, string thread)
     Connections {
-        target: root.mentionRoster || root.mentionChat ? backend : null
+        target: root.mentionRoster || root.mentionChat ? Backends.core : null
         function onEventsReply(id, json) {
             if (id.indexOf("mentionbots:") === 0) {
                 const thread = id.slice(12)
@@ -525,6 +526,10 @@ Item {
     }
     readonly property alias editor: input
     readonly property bool empty: input.length === 0 && files.length === 0 && cloudFiles.length === 0 && !quote && !videoClip && !loop
+    /// A reply's kept draft this box took (DraftKeys.takeKept), cleared once
+    /// the box is empty again (TASK-1014).
+    property string keptDraftKey: ""
+    onEmptyChanged: DraftKeys.boxEmptied(Backends.chat, root)
     // Once the text wraps the box stays multiline until it is empty again
     // (Teams 461103 / 458473).
     property bool grown: false
@@ -540,7 +545,9 @@ Item {
     property string previewUrl: ""
     /// Link previews are allowed here (the conversation decides).
     property bool previewsAllowed: true
-    readonly property bool previewShown: (!!urlPreview && urlPreview.enabled || appCardCollapsedShown) && previewsAllowed && !editing && cloudFiles.length === 0 && !videoClip
+    // (Not beside files, local ones too: a files message carries no
+    // preview, and 0.6.4 showed one it didn't send.)
+    readonly property bool previewShown: (!!urlPreview && urlPreview.enabled || appCardCollapsedShown) && previewsAllowed && !editing && cloudFiles.length === 0 && files.length === 0 && !videoClip
     // An app's link card (TASK-0168): a link to a site with a Teams app gets
     // that app's card (api::link_unfurl), which Collapse preview turns into
     // the plain preview (sent so) and X removes.
@@ -555,18 +562,21 @@ Item {
         const w = root.authWindow.createObject(null, { url: u, validDomains: domains })
         lastAuthWindow = w
         w.finished.connect((ok, result) => {
-            if (ok) chatBackend.appLinkAction("requery", root.previewUrl, root.chatId, result)
+            if (ok) Backends.chat.appLinkAction("requery", root.previewUrl, root.chatId, result)
             Qt.callLater(() => w.destroy())
         })
         w.show()
     }
     /// Show Preview was pressed: the next sign-in answer opens its window.
     property bool autoPopupNext: false
-    function showPreview() { autoPopupNext = true; chatBackend.appLinkAction("install", root.previewUrl, root.chatId, root.appCard.app_id) }
+    function showPreview() { autoPopupNext = true; Backends.chat.appLinkAction("install", root.previewUrl, root.chatId, root.appCard.app_id) }
     /// The conversation the link's app is asked from.
     property string chatId: ""
     // (An app's compose action can put its card here too: `fromApp`.)
-    readonly property bool appCardShown: !!appCard && !appCard.removed && !appCard.collapsed && (previewsAllowed || appCard.fromApp === true) && !editing && cloudFiles.length === 0 && !videoClip
+    // (A link's card as its preview: not beside files or a clip. An app's
+    // own card shows whatever else the box holds: Send says when it can't
+    // go, with files.)
+    readonly property bool appCardShown: !!appCard && !appCard.removed && !appCard.collapsed && !editing && (appCard.fromApp === true || previewsAllowed && cloudFiles.length === 0 && files.length === 0 && !videoClip)
     readonly property bool appCardCollapsedShown: !!appCard && !appCard.removed && appCard.collapsed === true && !!appCard.preview
     readonly property var shownPreview: appCardCollapsedShown ? Object.assign({}, appCard.preview, { enabled: true }) : urlPreview
     /// A SharePoint or OneDrive file's address (its path, or a sharing
@@ -599,11 +609,11 @@ Item {
             root.urlPreview = null
             if (!(root.appCard && root.appCard.fromApp)) root.appCard = null
             if (url && root.sharePointFile(url) && !root.editing) { root.fileLinkFound(url); return }
-            if (url) chatBackend.fetchLinkPreview(url, root.chatId)
+            if (url) Backends.chat.fetchLinkPreview(url, root.chatId)
         }
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onUrlPreviewFetched(url, json) {
             if (url !== root.previewUrl || !json) return
             try { root.urlPreview = JSON.parse(json) } catch (e) {}
@@ -738,34 +748,37 @@ Item {
     property string replyPermission: ""
     property string replyPermissionAtStart: ""
     property bool crossPost: false
+    /// Other channels picked for this post (Schedule message is offered
+    /// only without them, TASK-1079).
+    readonly property bool otherChannelsPicked: post && crossPost && crossChannels.length > 0
     /// The post's other channels (ids), and those it had when the edit
     /// began (null until read).
     property var crossChannels: []
     property var crossChannelsAtStart: null
     property string crossPostId: ""
-    readonly property string postChannelId: String(root.chatId || chatBackend.currentChatId)
+    readonly property string postChannelId: String(root.chatId || Backends.chat.currentChatId)
     readonly property real crossRowH: post && crossPost ? 43.4 : 0
     /// The chips in Teams' order: the post's channel first, or (editing a
     /// cross-post) its channels as Teams lists them, the post's own last.
     readonly property var crossChips: root.editing ? root.crossChannels.concat([root.postChannelId]) : [root.postChannelId].concat(root.crossChannels)
     /// The post's team's thread (the cross-post call names it).
     readonly property string postTeamThread: {
-        for (const t of (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : []))
+        for (const t of (Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : []))
             if ((t.channels || []).some(c => c.id === root.postChannelId)) return t.thread_id || ""
         return ""
     }
     function channelInfo(id) {
-        for (const t of (chatBackend.teamsJson ? JSON.parse(chatBackend.teamsJson) : [])) {
+        for (const t of (Backends.chat.teamsJson ? JSON.parse(Backends.chat.teamsJson) : [])) {
             const c = (t.channels || []).find(c => c.id === id)
             if (c) return { team: t, name: c.general ? qsTr("General") : c.name }
         }
         return { team: null, name: "" }
     }
     Connections {
-        target: chatBackend
+        target: Backends.chat
         enabled: root.post && root.editing && !!root.crossPostId
         function onChannelActionResultChanged() {
-            const r = JSON.parse(chatBackend.channelActionResult || "{}")
+            const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "cross-post-channels" || !r.ok || !r.data || r.data.crossPostId !== root.crossPostId) return
             root.crossChannels = (r.data.channels || []).filter(c => c !== root.postChannelId)
             root.crossChannelsAtStart = root.crossChannels.slice()
@@ -896,7 +909,7 @@ Item {
     property var critiques: []
     property var openCritique: null
     Connections {
-        target: chatBackend
+        target: Backends.chat
         function onEditorCritiques(doc, json) { if (doc === root.editorDoc) { root.critiques = JSON.parse(json); root.autoCorrect() } }
     }
     // Teams' "Correct words while typing": a critique whose first suggestion
@@ -906,7 +919,7 @@ Item {
     function autoCorrect() {
         const auto = root.critiques.filter(c => c.autocorrect && c.suggestions.length && !autoCorrected[c.id])
         if (!auto.length) return
-        const langs = JSON.parse(settingsBackend.editorSettingsJson()).autocorrect
+        const langs = JSON.parse(Backends.settings.editorSettingsJson()).autocorrect
         const text = plainText()
         for (const c of auto) {
             const after = text.charAt(c.start + c.length)
@@ -921,8 +934,8 @@ Item {
             return
         }
     }
-    Component.onDestruction: chatBackend.editorClose(editorDoc)
-    function checkSpelling() { chatBackend.editorSetText(editorDoc, plainText()) }
+    Component.onDestruction: Backends.chat.editorClose(editorDoc)
+    function checkSpelling() { Backends.chat.editorSetText(editorDoc, plainText()) }
     /// Test hooks: open the card of the i-th critique; close it.
     function critiqueCardForTest(i) { if (critiques[i]) openEditorCard(critiques[i]) }
     function closeCardForTest() { editorCard.close() }
@@ -950,8 +963,8 @@ Item {
         id: editorCard
         parent: root
         onPicked: s => { const c = root.openCritique; if (c) root.applySuggestion(c, s) }
-        onIgnoreAll: if (root.openCritique) chatBackend.editorIgnoreWord(root.openCritique.word)
-        onAddToDictionary: if (root.openCritique) chatBackend.editorAddWord(root.openCritique.word)
+        onIgnoreAll: if (root.openCritique) Backends.chat.editorIgnoreWord(root.openCritique.word)
+        onAddToDictionary: if (root.openCritique) Backends.chat.editorAddWord(root.openCritique.word)
         onClosed: root.openCritique = null
     }
     // The text as clean HTML (RichText), for Teams' message HTML.
@@ -1163,7 +1176,7 @@ Item {
         if (d && d.editHtml) { setMessage({ edit_html: d.editHtml, edit_media: d.editMedia || [] }); refreshRichState(); return }
         // A message that couldn't go comes back in the box's own HTML.
         if (d && d.qtHtml) { setHtml(d.html || ""); refreshRichState(); return }
-        if (d && d.html) { rich.importHtml(d.html, String(root.th.brandForeground1)); input.cursorPosition = input.length; refreshRichState() }
+        if (d && d.html) importRich(d.html)
         else if (d && d.text) input.insert(0, escapeHtml(d.text))
     }
     // One of your messages to edit: its edit form keeps the emoticons,
@@ -1180,7 +1193,7 @@ Item {
             const lc = (m.cards || []).find(c => c.content_type === "application/vnd.microsoft.card.fluidEmbedCard" && c.content && c.content.componentUrl)
             root.editLoop = lc ? { url: String(lc.content.componentUrl), name: "", description: "" } : null
             root.removedLoops = []
-            if (root.editLoop) appHostBackend.loopHostRequest("editLoopInfo", "editloop:" + root.editorDoc, JSON.stringify({ url: root.editLoop.url }))
+            if (root.editLoop) Backends.appHost.loopHostRequest("editLoopInfo", "editloop:" + root.editorDoc, JSON.stringify({ url: root.editLoop.url }))
             if (root.post) {
                 root.subject = m.subject || ""
                 root.replyPermission = m.reply_permission === "AuthorAndOwners" ? "AuthorAndOwners" : ""
@@ -1189,7 +1202,7 @@ Item {
                 root.crossPost = !!root.crossPostId
                 root.crossChannels = []
                 root.crossChannelsAtStart = root.crossPostId ? null : []
-                if (root.crossPostId) chatBackend.channelAction("cross-post-channels", "", root.postChannelId, root.crossPostId)
+                if (root.crossPostId) Backends.chat.channelAction("cross-post-channels", "", root.postChannelId, root.crossPostId)
             }
         }
         // Mention tokens in Teams' colour; a shared contact's icon.
@@ -1257,9 +1270,24 @@ Item {
         }
     }
     function insertText(t) { input.insert(input.cursorPosition, t); input.forceActiveFocus() }
-    /// Rich text (the box's own HTML) put in at `pos` (a returned message
-    /// ahead of what was typed since, 0.6.1).
+    /// A returned message (`html`) ahead of what was typed since: Qt's own
+    /// HTML (`qtHtml`: a message with pictures or a clip, as it was sent)
+    /// put in as it is; RichText's export (a message with files) through
+    /// the importer with what the box holds, so code blocks, quotes and
+    /// inline code stay (TASK-1014).
+    function prependHtml(html, qtHtml) {
+        if (qtHtml) insertHtmlAt(0, html || "")
+        else importRich((html || "") + formattedText())
+    }
+    /// Qt's own HTML put in at `pos`, as it is.
     function insertHtmlAt(pos, html) { input.insert(pos, html) }
+    /// RichText's HTML into the box (replacing what it holds), the cursor
+    /// at its end.
+    function importRich(html) {
+        rich.importHtml(html, String(root.th.brandForeground1))
+        input.cursorPosition = input.length
+        refreshRichState()
+    }
     // What the fun picker put in: [{src, kind, id, title, unicode, url, width,
     // height}], each shown as an <img> with that src and sent in Teams' form.
     property var media: []
@@ -1286,12 +1314,34 @@ Item {
     }
     /// The box's own document (QTextDocument HTML), as Send reads it.
     function editorHtml() { return input.getFormattedText(0, input.length) }
-    // The picked items still in the text.
+    // The picked items still in the text (Qt's HTML escapes an address's
+    // "&" as "&amp;").
     function mediaInUse() {
         const html = input.getFormattedText(0, input.length)
-        return media.filter(m => html.indexOf(m.src) >= 0)
+        return media.filter(m => html.indexOf(m.src) >= 0 || html.indexOf(root.th.esc(m.src)) >= 0)
+    }
+    // A picture the box shows that lost its picture: more picture
+    // characters (U+FFFC) in the text than pictures in it, while one of
+    // the box's pictures is no longer in the text. Send refuses it (0.6.5's
+    // live check: such a message went without its picture, unsaid). The
+    // same character pasted as text, with no picture gone, is only text.
+    function picturesLost() {
+        const chars = (input.getText(0, input.length).match(/\ufffc/g) || []).length
+        if (!chars) return false
+        const pictures = (input.getFormattedText(0, input.length).match(/<img\b/gi) || []).length
+        return chars > pictures && mediaInUse().length < media.length
     }
     function focusEditor() { input.forceActiveFocus() }
+    /// Tab (or Shift+Tab) out of the message: what comes next.
+    function leaveEditor(forward) {
+        const to = input.nextItemInFocusChain(forward)
+        if (to && to !== input) to.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+    }
+    /// Shift+Tab in the message: the cell before in a table, else out.
+    function backtabInEditor() {
+        if (root.richState.table && root.richState.prevCell >= 0) { input.cursorPosition = root.richState.prevCell; return }
+        leaveEditor(false)
+    }
     // Teams opens the post composer in its subject.
     function focusSubject() { if (post) subjectField.forceActiveFocus(); else input.forceActiveFocus() }
     // Teams' ":" emoji suggestions (its EmoticonColon autocomplete, Teams
@@ -1723,7 +1773,7 @@ Item {
                     border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
                     Text { id: sbLabel; anchors.centerIn: parent; textFormat: Text.PlainText; text: sbBtn.modelData.label; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
                     HoverHandler { id: sbHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: backend.openExternal(sbBtn.modelData.key === "manage" ? "https://onedrive.live.com/?gologin=true" : "https://aka.ms/GetMoreStorage") }
+                    TapHandler { onTapped: Backends.core.openExternal(sbBtn.modelData.key === "manage" ? "https://onedrive.live.com/?gologin=true" : "https://aka.ms/GetMoreStorage") }
                     Accessible.role: Accessible.Button
                     Accessible.name: sbBtn.modelData.label
                 }
@@ -1837,7 +1887,7 @@ Item {
         y: root.bannerText || root.draftConflict ? root.noticeH : 0
         width: parent.width; height: root.noteH + 6; radius: 6
         color: root.th.pick("#F0F0F0", "#2E2E2E", "#000000")
-        Rectangle { width: parent.width; height: 0.67; color: root.th.divider; radius: 6 }
+        Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.divider; radius: 6 }
         Text {
             id: noteLabel
             x: 16; y: 8; width: parent.width - 32 - (root.noteDismissible ? 28 : 0)
@@ -1907,9 +1957,9 @@ Item {
             width: parent.width; height: root.post ? root.headerH : 0
             Item {
                 x: 16.7; y: 0.7; width: parent.width - 33.3; height: 56.7
-                Avatar { x: 0; y: 12; size: 32; name: backend.userName; photoId: backend.userMri || "" }
+                Avatar { x: 0; y: 12; size: 32; name: Backends.core.userName; photoId: Backends.core.userMri || "" }
                 Text {
-                    x: 42; y: 18; textFormat: Text.PlainText; text: backend.userName
+                    x: 42; y: 18; textFormat: Text.PlainText; text: Backends.core.userName
                     font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
                     lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text
                 }
@@ -2131,7 +2181,7 @@ Item {
                 }
                 Rectangle {
                     anchors.bottom: parent.bottom; width: parent.width
-                    height: subjectField.activeFocus ? 2 : 0.67
+                    height: subjectField.activeFocus ? 2 : root.th.tableBorder
                     color: subjectField.activeFocus ? root.th.brand : root.th.textSecondary
                 }
             }
@@ -2167,7 +2217,7 @@ Item {
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sendToMenu.open() }
             Accessible.role: Accessible.ButtonMenu
-            Accessible.name: sendToLabel.text.replace(/<[^>]+>/g, "")
+            Accessible.name: root.th.plain(sendToLabel.text)
             MenuPopup {
                 id: sendToMenu
                 y: -height - 4; x: -35
@@ -2203,7 +2253,7 @@ Item {
             }
             Rectangle {
                 anchors.bottom: parent.bottom; width: parent.width
-                height: threadSubjectField.activeFocus ? 2 : 0.67
+                height: threadSubjectField.activeFocus ? 2 : root.th.tableBorder
                 color: threadSubjectField.activeFocus ? root.th.brand : root.th.pick("#4D4D4D", "#ADADAD", "#000000")
             }
         }
@@ -2235,10 +2285,10 @@ Item {
             FluentIcon { x: scheduleLabel.width + 4; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.brandForeground1 }
             HoverHandler { id: scheduleHover; cursorShape: Qt.PointingHandCursor }
             ToolTip.visible: scheduleLabel.truncated && scheduleHover.hovered; ToolTip.delay: 1000
-            ToolTip.text: scheduleLabel.text.replace(/<[^>]+>/g, "")
+            ToolTip.text: root.th.plain(scheduleLabel.text)
             TapHandler { onTapped: schedulePopup.openFor(scheduleRow, !root.editing) }
             Accessible.role: Accessible.ButtonMenu
-            Accessible.name: scheduleLabel.text.replace(/<[^>]+>/g, "")
+            Accessible.name: root.th.plain(scheduleLabel.text)
         }
         // The formatting bar (Teams' simplified-formatting-toolbar).
         FormatBar {
@@ -2390,7 +2440,7 @@ Item {
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { langMenu.region = region.modelData; const p = region.mapToItem(Overlay.overlay, 36.7, 32); langMenu.x = p.x; langMenu.y = p.y; langMenu.open() } }
                             }
-                            Rectangle { y: 31.3; width: parent.width; height: 0.67; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
+                            Rectangle { y: 31.3; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#D1D1D1", "#666666", "#000000") }
                             Rectangle {
                                 id: hcFill6
                                 x: parent.width - 3.7 - 32; y: 0; width: 32; height: 31.3; radius: 4
@@ -2468,6 +2518,7 @@ Item {
                         // A video's chip (2026-11-29): 240 wide, the video
                         // file type icon and the name alone.
                         Rectangle {
+                            id: fileChip
                             required property string modelData
                             readonly property bool video: root.personal && /\.(mp4|mov|m4v|wmv|avi|webm|mkv|3gp|3g2|3gpp|asf|m2ts|mts|ts|mp4v)$/i.test(modelData)
                             height: root.personal ? 48 : 40; width: root.personal ? Math.min(video ? 240 : 365, parent.width) : Math.min(300, chipName.implicitWidth + 80)
@@ -2482,13 +2533,13 @@ Item {
                                     id: chipName
                                     width: parent.width
                                     textFormat: Text.PlainText
-                                    text: root.fileLabels[parent.parent.modelData] || parent.parent.modelData.split("/").pop()
+                                    text: root.fileLabels[fileChip.modelData] || fileChip.modelData.split("/").pop()
                                     elide: Text.ElideMiddle
                                     font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold
                                     color: root.th.text
                                 }
                                 Text {
-                                    visible: root.personal && !parent.parent.video
+                                    visible: root.personal && !fileChip.video
                                     width: parent.width
                                     text: qsTr("Anyone with the link can edit")
                                     elide: Text.ElideRight
@@ -2497,7 +2548,13 @@ Item {
                                 }
                             }
                             ToolButton32 {
+                                id: fileChipRemove
                                 anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
+                                // (A Tab stop of its own, in no toolbar: Enter or Space press it.)
+                                activeFocusOnTab: true
+                                Keys.onReturnPressed: fileChipRemove.clicked()
+                                Keys.onEnterPressed: fileChipRemove.clicked()
+                                Keys.onSpacePressed: fileChipRemove.clicked()
                                 icon: "dismiss-20"; label: qsTr("Remove %1").arg(parent.modelData.split("/").pop())
                                 onClicked: root.fileRemoved(parent.modelData)
                             }
@@ -2546,7 +2603,7 @@ Item {
                     onRemoveRequested: root.setAppCard({ removed: true })
                     onSettingsRequested: root.appCardSettingsRequested()
                     onPermissionsRequested: root.appCardPermissionsRequested(root.appCard ? root.appCard.app_id : "")
-                    onOpenLink: url => backend.openExternal(url)
+                    onOpenLink: url => Backends.core.openExternal(url)
                     // Teams' permission card: Show Preview installs the app for
                     // you and asks it again; Sign in opens the app's sign-in
                     // window, and once its page reports success the app is
@@ -2581,7 +2638,7 @@ Item {
                     live: !!shown
                     loopKey: shown ? shown.key : ""
                     // (A thread's box makes it in its channel's folder.)
-                    conversation: String(root.chatId || chatBackend.currentChatId).split(";messageid=")[0]
+                    conversation: String(root.chatId || Backends.chat.currentChatId).split(";messageid=")[0]
                     componentUrl: shown ? shown.url : ""
                     createCode: shown && shown.code ? shown.code : null
                     name: shown && shown.title ? shown.title : shown && shown.code ? qsTr("Loop code block") : qsTr("Loop paragraph")
@@ -2593,7 +2650,7 @@ Item {
                     onCreated: info => {
                         if (!root.loop) return
                         root.setLoop({ driveId: info.driveId || "", itemId: info.itemId || "", linking: true })
-                        appHostBackend.loopHostRequest("composeLink", root.loop.key + ":link", JSON.stringify({ driveId: info.driveId, itemId: info.itemId, url: info.componentUrl }))
+                        Backends.appHost.loopHostRequest("composeLink", root.loop.key + ":link", JSON.stringify({ driveId: info.driveId, itemId: info.itemId, url: info.componentUrl }))
                     }
                     onTitleChanged: t => root.setLoop({ title: t })
                     onCodeInserted: how => root.collabCodeInserted(how)
@@ -2609,7 +2666,7 @@ Item {
                     width: parent.width - 33.3
                     mode: "edit"
                     live: visible
-                    conversation: String(root.chatId || chatBackend.currentChatId)
+                    conversation: String(root.chatId || Backends.chat.currentChatId)
                     componentUrl: root.editLoop ? root.editLoop.url : ""
                     name: root.editLoop ? root.editLoop.name || "" : ""
                     description: root.editLoop ? root.editLoop.description || "" : ""
@@ -2698,6 +2755,9 @@ Item {
                     id: input
                     x: 12
                     y: root.inputTop - root.textScroll
+                    // A Tab stop, as Teams' message is (Shift+Tab from its
+                    // toolbar comes back to it).
+                    activeFocusOnTab: true
                     onCursorRectangleChanged: root.keepCursorInView()
                     width: parent.width - 12 - 16
                     wrapMode: TextEdit.Wrap
@@ -2845,7 +2905,7 @@ Item {
                         // Teams' Slack-style shortcuts (Settings ▸ General ▸
                         // Keyboard shortcuts): Ctrl+E Insert link, Ctrl+Alt+
                         // Shift+C code block, Ctrl+Shift+9 quote.
-                        else if (window.slackShortcuts && alt && shift && event.key === Qt.Key_C) root.format("codeblock", "")
+                        else if (root.mainWindow.slackShortcuts && alt && shift && event.key === Qt.Key_C) root.format("codeblock", "")
                         else if (root.mainWindow.slackShortcuts && shift && (event.key === Qt.Key_9 || event.key === Qt.Key_ParenLeft)) root.quoteShortcut()
                         else if (root.mainWindow.slackShortcuts && !shift && !alt && event.key === Qt.Key_E) root.showLinkShortcut()
                         else if (shift && event.key === Qt.Key_I && root.deliveryOptions) root.importance = root.importance === "high" ? "" : "high"
@@ -2868,7 +2928,11 @@ Item {
                     Keys.onEnterPressed: event => { if (emojiSuggest.opened) { emojiSuggest.pick(); return } if (slashSuggest.opened) { slashSuggest.pick(); return } if (mentionPicker.opened) { mentionPicker.pick(); return } root.enterPressed(event) }
                     // In a table Tab goes to the next cell (from the last one it
                     // adds a row, as Teams' editor does) and Shift+Tab back.
+                    // Elsewhere they leave the message, as Teams' do (Tab to the
+                    // toolbar; TASK-0857), and no tab character goes in.
                     Keys.onTabPressed: event => {
+                        // (Shift+Tab that comes as Tab with Shift, not Backtab.)
+                        if (event.modifiers & Qt.ShiftModifier) { root.backtabInEditor(); return }
                         if (emojiSuggest.opened) { emojiSuggest.pick(); return }
                         if (slashSuggest.opened) { slashSuggest.pick(); return }
                         if (mentionPicker.opened) { mentionPicker.pick(); return }
@@ -2877,12 +2941,9 @@ Item {
                             if (root.richState.nextCell >= 0) input.cursorPosition = root.richState.nextCell
                             return
                         }
-                        event.accepted = false
+                        root.leaveEditor(true)
                     }
-                    Keys.onBacktabPressed: event => {
-                        if (root.richState.table && root.richState.prevCell >= 0) { input.cursorPosition = root.richState.prevCell; return }
-                        event.accepted = false
-                    }
+                    Keys.onBacktabPressed: root.backtabInEditor()
                     Keys.onUpPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(-1); else if (slashSuggest.opened) slashSuggest.move(-1); else if (mentionPicker.opened) mentionPicker.move(-1); else event.accepted = false }
                     Keys.onDownPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(1); else if (slashSuggest.opened) slashSuggest.move(1); else if (mentionPicker.opened) mentionPicker.move(1); else event.accepted = false }
                     Keys.onEscapePressed: event => { if (emojiSuggest.opened) root.closeEmoji(); else if (slashSuggest.opened) root.closeSlash(); else if (mentionPicker.opened) mentionPicker.close(); else event.accepted = false }
@@ -2893,14 +2954,19 @@ Item {
             TapHandler { onTapped: input.forceActiveFocus() }
         }
 
-        // The toolbar buttons (side in single-line, bottom in multiline).
-        Row {
+        // The toolbar buttons (side in single-line, bottom in multiline), as
+        // Teams' (desktop 26334.1703, measured on testpc1 2026-12-17;
+        // TASK-0857): the tools one Tab stop, Left / Right along them and
+        // stopping at their ends; Send (or Cancel and Done) Tab stops of
+        // their own.
+        RovingRow {
             id: sideTools
             visible: !root.multiline
             // (Teams desktop 26334: 7 down and 7 in from the box's end, Send 9
             // after the last tool; TASK-0708.)
             x: parent.width - width - 7; y: root.headerH + 7
-            Repeater { model: root.toolModel; delegate: toolDelegate }
+            items: [sideToolItems]
+            Repeater { id: sideToolItems; model: root.toolModel; delegate: toolDelegate }
             Item {
                 width: 9; height: 32
                 Rectangle { x: 4; y: 4; width: 1; height: 24; color: root.th.stroke }
@@ -2911,9 +2977,10 @@ Item {
         Item {
             visible: root.post
             x: 0; y: parent.height - 17.4 - 31.3 - 0.35; width: parent.width; height: 32
-            Row {
+            RovingRow {
                 x: 8.7
-                Repeater { model: root.postTools; delegate: toolDelegate }
+                items: [postToolItems]
+                Repeater { id: postToolItems; model: root.postTools; delegate: toolDelegate }
             }
             Rectangle {
                 id: hcFill8
@@ -2931,10 +2998,11 @@ Item {
             id: bottomBar
             visible: root.multiline && !root.post
             x: 0; y: parent.height - height; width: parent.width; height: root.twoRow ? 45 : 44.7
-            Row {
+            RovingRow {
                 // (Teams' pane toolbar ends 7 from the right.)
                 x: parent.width - width - (root.twoRow ? 7 : 6.7); y: 6
-                Repeater { model: root.toolModel; delegate: toolDelegate }
+                items: [bottomToolItems]
+                Repeater { id: bottomToolItems; model: root.toolModel; delegate: toolDelegate }
                 Item {
                     // (Teams' pane toolbar: 9 between Actions and apps and Send.)
                     width: root.twoRow ? 9 : 8.7; height: 32
@@ -2986,7 +3054,7 @@ Item {
     // components and Actions and apps, whose menu holds only Show
     // Formatting options and Set delivery options; no Write with Copilot
     // (a paid feature) and no apps.
-    readonly property bool personal: backend.personalAccount
+    readonly property bool personal: Backends.core.personalAccount
     readonly property var toolModel: [
         // (Teams' label carries its key, as Attach files does: MC §15.)
         { id: "expand-compose", icon: "format-20", label: (root.formatting ? qsTr("Hide Formatting options") : qsTr("Show Formatting options")) + " (Ctrl+Shift+X)", pressed: root.formatting, hidden: root.personal && !root.textOnly },
@@ -3015,12 +3083,12 @@ Item {
         if (root.newConversation || !root.loopHost) return false
         // (Read again once the chat list has come: Teams' settings are in
         // by then.)
-        if (!chatBackend.chatsJson) return false
+        if (!Backends.chat.chatsJson) return false
         // (A channel's from the channels settings, as Teams' `W`: a
         // ChannelMessage reads Channels' fluid, TASK-0420.)
-        const channel = String(root.chatId || chatBackend.currentChatId).indexOf("@thread.tacv2") >= 0
+        const channel = String(root.chatId || Backends.chat.currentChatId).indexOf("@thread.tacv2") >= 0
         let f = {}
-        try { f = JSON.parse(backend.ecsSetting(channel ? "channels" : "messaging", "fluid") || "{}") } catch (e) {}
+        try { f = JSON.parse(Backends.core.ecsSetting(channel ? "channels" : "messaging", "fluid") || "{}") } catch (e) {}
         if ((f.composeEnabledComponents || []).indexOf("paragraph") < 0) return false
         return !channel || f.composeInChannelEnabled === true
     }
@@ -3097,7 +3165,7 @@ Item {
     function discardLoop() {
         const l = root.loop
         root.loop = null
-        if (l && l.itemId) appHostBackend.loopHostRequest("composeDiscard", "compose-discard", JSON.stringify({ driveId: l.driveId, itemId: l.itemId }))
+        if (l && l.itemId) Backends.appHost.loopHostRequest("composeDiscard", "compose-discard", JSON.stringify({ driveId: l.driveId, itemId: l.itemId }))
     }
     // The header's link description opens Link settings, as Teams'
     // (fluid compose's file permission button, the attachment card's
@@ -3105,17 +3173,17 @@ Item {
     // old one).
     function openLoopLinkSettings() {
         if (!root.loop || !root.loop.itemId || root.loop.linking) return
-        appHostBackend.loopHostRequest("composeFileRef", root.loop.key + ":ref", JSON.stringify({ driveId: root.loop.driveId, itemId: root.loop.itemId }))
+        Backends.appHost.loopHostRequest("composeFileRef", root.loop.key + ":ref", JSON.stringify({ driveId: root.loop.driveId, itemId: root.loop.itemId }))
     }
     function applyLoopLink(scope, edit, expiration, password, line) {
         const l = root.loop
         if (!l || !l.itemId) return
         root.setLoop({ linking: true, wantLine: line, linkScope: scope, linkEdit: edit })
-        appHostBackend.loopHostRequest("composeRelink", l.key + ":relink", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, url: l.url, shareId: l.shareId || "",
-            scope: scope, edit: edit, expiration: expiration || "", password: password || "", chatId: String(root.chatId || chatBackend.currentChatId) }))
+        Backends.appHost.loopHostRequest("composeRelink", l.key + ":relink", JSON.stringify({ driveId: l.driveId, itemId: l.itemId, url: l.url, shareId: l.shareId || "",
+            scope: scope, edit: edit, expiration: expiration || "", password: password || "", chatId: String(root.chatId || Backends.chat.currentChatId) }))
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onLoopHostReply(id, json) {
             if (!root.loop || id.indexOf(root.loop.key + ":") !== 0) return
             let r = {}
@@ -3207,7 +3275,7 @@ Item {
     property bool discardingEditLoop: false
     // The edit's Loop component: its file's name and its link's words.
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         enabled: !!root.editLoop
         function onLoopHostReply(id, json) {
             if (id !== "editloop:" + root.editorDoc || !root.editLoop) return
@@ -3229,12 +3297,12 @@ Item {
         if (!l) return
         root.removedLoops = root.removedLoops.concat([l.url])
         root.editLoop = null
-        appHostBackend.loopHostRequest("composeDiscardUrl", "compose-discard-url", JSON.stringify({ url: l.url }))
+        Backends.appHost.loopHostRequest("composeDiscardUrl", "compose-discard-url", JSON.stringify({ url: l.url }))
     }
     // Write with Copilot (Teams' compose Copilot): for a Microsoft 365
     // Copilot licence where Teams' settings turn it on, between Attach
     // files and Loop components, in chats, channel posts and replies.
-    readonly property var copilotState: chatBackend.composeCopilotJson ? JSON.parse(chatBackend.composeCopilotJson) : ({})
+    readonly property var copilotState: { const j = root.chats.composeCopilotJson; return j ? JSON.parse(j) : ({}) }
     readonly property bool copilotAllowed: !!copilotState.allowed
     function openCopilot(anchor) {
         if (!root.copilotAllowed) return
@@ -3250,7 +3318,7 @@ Item {
         postMode: root.post
         proofread: root.copilotState.proofread !== false
         threadId: root.chatId
-        contextType: String(root.chatId || chatBackend.currentChatId).indexOf("@thread.tacv2") >= 0 ? "Channel" : "Chat"
+        contextType: String(root.chatId || Backends.chat.currentChatId).indexOf("@thread.tacv2") >= 0 ? "Channel" : "Chat"
         onReplaced: html => { root.setHtml(html); root.focusEditor() }
     }
     Shortcut {
@@ -3259,9 +3327,10 @@ Item {
         enabled: root.copilotAllowed && !root.blockedText && input.activeFocus && root.calls.callState !== "connected"
         onActivated: root.openCopilot(null)
     }
+    // (Each a Tab stop of its own, `stop`: Teams' Send is a toolbar of one.)
     readonly property var endModel: root.editing
-        ? [{ id: "discard-draft", icon: "dismiss-20", label: qsTr("Cancel") }, { id: "send", icon: "checkmark-20", label: qsTr("Done") }]
-        : [{ id: "send", icon: "send-20", label: qsTr("Send") + " (Ctrl+Enter)", ready: !root.empty }]
+        ? [{ id: "discard-draft", icon: "dismiss-20", label: qsTr("Cancel"), stop: true }, { id: "send", icon: "checkmark-20", label: qsTr("Done"), stop: true }]
+        : [{ id: "send", icon: "send-20", label: qsTr("Send") + " (Ctrl+Enter)", ready: !root.empty, stop: true }]
     Component {
         id: toolDelegate
         ToolButton32 {
@@ -3269,6 +3338,7 @@ Item {
             required property var modelData
             icon: modelData.id === "send" && !root.editing && modelData.ready ? "send-20-filled" : modelData.icon
             label: modelData.label
+            activeFocusOnTab: !!modelData.stop
             pressedState: !!modelData.pressed
             accent: modelData.id === "send" && !root.editing && !!modelData.ready
             disabled: !!modelData.disabled || !!root.blockedText
@@ -3325,7 +3395,7 @@ Item {
             if (root.personal) { root.mediaPicked(selectedFiles.map(u => u.toString())); return }
             // (A copy: the upload removes the pasted picture it sends.)
             for (const u of selectedFiles) {
-                const copied = chatBackend.composePictureCopy(decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
+                const copied = Backends.chat.composePictureCopy(decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
                 if (!copied) continue
                 const path = JSON.parse(copied).path
                 mediaProbe.source = "file://" + path
@@ -3344,7 +3414,7 @@ Item {
             property alias attach: attachItem
             CloudAttach {
                 id: attachItem
-                chatId: String(root.chatId || chatBackend.currentChatId)
+                chatId: String(root.chatId || Backends.chat.currentChatId)
                 channel: chatId.indexOf("@thread.tacv2") >= 0
                 teamName: root.editTeamName
                 teamId: root.editTeamId
@@ -3454,39 +3524,61 @@ Item {
         const media = root.mediaInUse()
         const html = text || media.length ? root.formattedText() : ""
         const quote = root.quote ? JSON.stringify(root.quote) : ""
+        // Nor an app's card (its files message can't carry it).
+        if (files.length && root.appCard && root.appCard.fromApp && !root.appCard.removed) {
+            root.showBanner(qsTr("An app's card can't go with files yet. Remove the files or the card, then send."), false, 3000, false)
+            return false
+        }
+        // Files can't go with a scheduled reply yet (with a clip too: its
+        // files go after it, at once): said before anything goes, the box
+        // keeps it all (0.6.4 sent it at once, without a word).
+        if (files.length && root.scheduleAt > 0) {
+            root.showBanner(qsTr("Files can't go with a scheduled message yet. Remove the files or the schedule, then send."), false, 3000, false)
+            return false
+        }
+        // Files can't go to the channel too yet (TASK-1079): their message
+        // reaches the thread only, so "thread and channel" would leave the
+        // channel without the reply. Said before anything goes (with a clip
+        // too: its files go after it, to the thread); the box keeps it all.
+        if (files.length && alsoChannel) {
+            root.showBanner(qsTr("Files can't go to the channel too yet. Send to the thread only, or remove the files, then send."), false, 3000, false)
+            return false
+        }
         // Asked before anything goes (0.6.2): refused, the box keeps it all,
-        // with why. (A reply measures its HTML; files take no schedule.)
-        const refused = root.sendRefusal({ kind: "reply", body: html, media: media, quote: null, scheduleAt: files.length ? 0 : root.scheduleAt, clip: root.clipForCheck() })
+        // with why. (A reply measures its HTML.)
+        const refused = root.sendRefusal({ kind: "reply", body: html, media: media, quote: null, scheduleAt: root.scheduleAt, clip: root.clipForCheck() })
         if (refused) { root.showBanner(refused, false, 3000, false); return false }
         const loopJson = root.loopForSend()
         const plain = !files.length && !root.videoClip
-        chatBackend.setNextUrlPreview(plain ? root.previewForSend() : "")
-        chatBackend.setNextAppCard(plain ? root.appCardForSend() : "")
-        chatBackend.setNextImportance(root.importance)
-        // (Not with files, as the channel's own box.)
-        chatBackend.setNextSchedule(root.scheduleAt > 0 && !files.length ? String(Math.round(root.scheduleAt)) : "")
+        Backends.chat.setNextUrlPreview(plain ? root.previewForSend() : "")
+        // (An app's own card goes with a clip too, as the main window's
+        // clip message carries it; with files it was refused above.)
+        Backends.chat.setNextAppCard(plain || (!files.length && root.appCard && root.appCard.fromApp) ? root.appCardForSend() : "")
+        Backends.chat.setNextImportance(root.importance)
+        // (Files with one were refused above.)
+        Backends.chat.setNextSchedule(root.scheduleAt > 0 ? String(Math.round(root.scheduleAt)) : "")
         if (root.videoClip) {
             const c = root.videoClip
-            chatBackend.setNextLoop(loopJson)
-            chatBackend.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), html, JSON.stringify(media), quote, !!alsoChannel)
+            Backends.chat.setNextLoop(loopJson)
+            Backends.chat.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), html, JSON.stringify(media), quote, !!alsoChannel)
             // (Its files go after it, on their own.)
-            if (files.length) chatBackend.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
+            if (files.length) Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
         } else if (files.length) {
-            chatBackend.sendThreadFilesHtml(channel, rootId, files.join("\n"), html, JSON.stringify(media), quote)
+            Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), html, JSON.stringify(media), quote)
             // (The file message can't carry it: a Loop component goes after
             // the files, on its own, as from the channel's box.)
             if (loopJson) {
-                chatBackend.setNextLoop(loopJson)
-                chatBackend.sendThreadReply(channel, rootId, "", "[]", "", false)
+                Backends.chat.setNextLoop(loopJson)
+                Backends.chat.sendThreadReply(channel, rootId, "", "[]", "", false)
             }
         } else {
-            chatBackend.setNextLoop(loopJson)
-            chatBackend.sendThreadReply(channel, rootId, html, JSON.stringify(media), quote, !!alsoChannel)
+            Backends.chat.setNextLoop(loopJson)
+            Backends.chat.sendThreadReply(channel, rootId, html, JSON.stringify(media), quote, !!alsoChannel)
         }
         // (They went with this reply only.)
-        chatBackend.setNextLoop("")
-        chatBackend.setNextSchedule("")
-        chatBackend.setNextImportance("")
+        Backends.chat.setNextLoop("")
+        Backends.chat.setNextSchedule("")
+        Backends.chat.setNextImportance("")
         // The component is the message's now: Teams names its file.
         if (root.loop) root.loopSent()
         root.videoClip = null
@@ -3535,8 +3627,9 @@ Item {
     /// backend's own check, the one its send paths make, asked before the
     /// box lets go of anything (0.6.2: a refusal after it cleared lost it).
     function sendRefusal(plan) {
+        if (root.picturesLost()) return root.pictureLostText
         const p = plan || (root.sendPlan ? root.sendPlan() : root.replyPlan())
-        return chatBackend.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "", p.clip ? JSON.stringify(p.clip) : "")
+        return Backends.chat.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "", p.clip ? JSON.stringify(p.clip) : "")
     }
     /// The new chat form's checks (Teams' 6, 7 and 12): "" when the
     /// recipients are fine, else the problem, in Teams' order.
@@ -3551,7 +3644,7 @@ Item {
     // read stays "failed" until the box changes.
     function pastePicture() {
         root.pastedPictures = "initializing"
-        const r = chatBackend.pasteComposePicture()
+        const r = Backends.chat.pasteComposePicture()
         if (!r) { root.pastedPictures = ""; return false }
         const p = JSON.parse(r)
         if (p.failed) { root.pastedPictures = "failed"; return true }
@@ -3559,6 +3652,9 @@ Item {
         root.insertMedia({ kind: "pasted", src: p.path, path: p.path, title: "image", width: p.width, height: p.height })
         return true
     }
+    /// What a refused Send says of a picture that wouldn't go (the
+    /// backend's compose_loss says the same).
+    readonly property string pictureLostText: qsTr("A picture in this message can't be sent. Remove it and add it again.")
     function pictureForTest(path, w, h) { root.insertMedia({ kind: "pasted", src: path, path: path, title: "image", width: w, height: h }) }
     function preSendCheck() {
         const text = root.plainText().replace(/[\u00a0\ufffc\ufdd0\ufdd1]/g, " ")
@@ -3619,6 +3715,17 @@ Item {
         subject = ""; headline = ""; bannerTheme = "0"; announcement = false; bannerImage = ""; bannerImageW = 0; bannerImageH = 0
         replyPermission = ""; crossPost = false; crossChannels = []
     }
+    /// A post that came back or was kept as a draft (postFields' form):
+    /// its subject, headline, banner colour and picture, reply setting and
+    /// other channels back in the composer (TASK-1024).
+    function restorePost(p) {
+        resetPost()
+        subject = p.subject || ""; headline = p.title || ""
+        announcement = !!p.theme; bannerTheme = p.theme || "0"
+        bannerImage = p.image ? "file://" + p.image : ""; bannerImageW = p.imageWidth || 0; bannerImageH = p.imageHeight || 0
+        replyPermission = p.replyPermission || ""
+        crossChannels = p.crossPost || []; crossPost = crossChannels.length > 0
+    }
     /// The next post's fields for chatBackend.setNextPost.
     function postFields() {
         return JSON.stringify({ subject: subject, title: headline, theme: announcement ? bannerTheme : "",
@@ -3627,7 +3734,7 @@ Item {
     }
     BannerImageDialog {
         id: bannerImageDialog
-        onPathWanted: bannerImageDialog.outPath = chatBackend.newPicturePath()
+        onPathWanted: bannerImageDialog.outPath = Backends.chat.newPicturePath()
         onPicked: (path, w, h) => { root.bannerImage = path; root.bannerImageW = w; root.bannerImageH = h }
     }
     function enterPressed(event) {
@@ -3654,11 +3761,18 @@ Item {
         signal clicked()
         signal rightClicked()
         width: 32; height: 32
+        // High contrast's pressed fill; and Fluent's keyboard outline
+        // (strokeFocus2, 2 px) while the button has the focus, which only the
+        // keyboard gives it (its toolbar's arrow keys, whose Enter and Space
+        // press it through its press action).
         Rectangle {
             id: tbHcFill
+            readonly property bool filled: tb.th.highContrast && tb.pressedState && !tb.disabled
             anchors.fill: parent; radius: 4
-            visible: tb.th.highContrast && tb.pressedState && !tb.disabled
-            color: "#1AEBFF"
+            visible: filled || tb.activeFocus
+            color: filled ? "#1AEBFF" : "transparent"
+            border.width: tb.activeFocus ? 2 : 0
+            border.color: tb.th.pick("#000000", "#FFFFFF", "#FFFFFF")
         }
         FluentIcon {
             anchors.centerIn: parent; size: 20
@@ -3676,6 +3790,7 @@ Item {
         }
         Accessible.role: Accessible.Button
         Accessible.name: label
+        Accessible.onPressAction: if (!tb.disabled) tb.clicked()
     }
 
     // "+" Actions and apps (measured): 341.3 wide, a search box, then Teams'
@@ -3726,7 +3841,9 @@ Item {
             { key: "delivery", label: qsTr("Set delivery options"), icon: "important-20" }
         ] : [
             { key: "loop", label: qsTr("Collaborate with Loop"), icon: "loop-page-20", hidden: !root.editing || !root.loopAllowed || !!root.loop || !!root.editLoop },
-            { key: "schedule", label: qsTr("Schedule message"), icon: "send-clock-20", hidden: !root.scheduleAllowed || root.editing },
+            // (Not once other channels are picked, as Teams 26334: a
+            // scheduled post can't go to them, TASK-1079.)
+            { key: "schedule", label: qsTr("Schedule message"), icon: "send-clock-20", hidden: !root.scheduleAllowed || root.editing || root.otherChannelsPicked },
             { key: "delivery", label: qsTr("Set delivery options"), icon: "important-20", hidden: !root.deliveryOptions },
             { key: "meeting", label: qsTr("Schedule meeting"), icon: "calendar-add-20", hidden: root.editing || root.post || root.meetNowInReply },
             { key: "clip", label: qsTr("Record video clip"), icon: "video-clip-20", hidden: !root.canRecordClip },
@@ -3753,7 +3870,7 @@ Item {
                     x: 14.7; y: 17.3; width: 310; height: 30.7; radius: 4
                     color: root.th.surface
                     border.color: search.activeFocus ? root.th.brand : root.th.stroke; border.width: 0.67
-                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : 0.67; color: search.activeFocus ? root.th.brand : root.th.textSecondary }
+                    Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: search.activeFocus ? 2 : root.th.tableBorder; color: search.activeFocus ? root.th.brand : root.th.textSecondary }
                     FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search-20"; size: 20; color: root.th.textSecondary }
                     TextInput {
                         id: search
@@ -3806,7 +3923,7 @@ Item {
                 }
                 Rectangle {
                     visible: appsCol.visible
-                    x: 14.7; y: itemsCol.height + 5; width: 310; height: 0.67
+                    x: 14.7; y: itemsCol.height + 5; width: 310; height: root.th.tableBorder
                     color: root.th.divider
                 }
                 Column {
@@ -3820,7 +3937,7 @@ Item {
                             required property var modelData
                             width: 310; height: 36; radius: 4
                             color: appHover.hovered ? root.th.menuHover : "transparent"
-                            Image { x: 8; y: 8; width: 20; height: 20; sourceSize: Qt.size(40, 40); source: { backend.emoticonsVersion; return backend.appPicture(appRow.modelData.icon || "") }
+                            Image { x: 8; y: 8; width: 20; height: 20; sourceSize: Qt.size(40, 40); source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(appRow.modelData.icon || "") }
                                 asynchronous: true; fillMode: Image.PreserveAspectFit }
                             Text { x: 40; width: parent.width - 48; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: appRow.modelData.name || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(appRow, root.th.text) }
                             HoverHandler { id: appHover; cursorShape: Qt.PointingHandCursor }
@@ -3850,8 +3967,8 @@ Item {
                     visible: !plusFlyout.plain && plusFlyout.suggested.length > 0
                     x: 0; y: itemsCol.height + (appsCol.visible ? 10.7 + appsCol.height : 0)
                     width: plusFlyout.width; height: 58 + 90 * plusFlyout.suggested.length
-                    Rectangle { x: 14.7; y: 10; width: (parent.width - 29.4 - heading.implicitWidth) / 2 - 12; height: 0.67; color: root.th.divider }
-                    Rectangle { x: parent.width - 14.7 - width; y: 10; width: (parent.width - 29.4 - heading.implicitWidth) / 2 - 12; height: 0.67; color: root.th.divider }
+                    Rectangle { x: 14.7; y: 10; width: (parent.width - 29.4 - heading.implicitWidth) / 2 - 12; height: root.th.tableBorder; color: root.th.divider }
+                    Rectangle { x: parent.width - 14.7 - width; y: 10; width: (parent.width - 29.4 - heading.implicitWidth) / 2 - 12; height: root.th.tableBorder; color: root.th.divider }
                     Text {
                         id: heading
                         anchors.horizontalCenter: parent.horizontalCenter; y: 0
@@ -3870,7 +3987,7 @@ Item {
                             Rectangle {
                                 x: 26; y: 0; width: 36; height: 36; radius: 18; clip: true
                                 color: root.th.pick("#FAFAFA", "#1F1F1F", "#000000")
-                                Image { anchors.fill: parent; sourceSize: Qt.size(72, 72); source: { backend.emoticonsVersion; return backend.appPicture(sug.modelData.icon || "") }
+                                Image { anchors.fill: parent; sourceSize: Qt.size(72, 72); source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(sug.modelData.icon || "") }
                                     asynchronous: true; fillMode: Image.PreserveAspectFit }
                             }
                             Row {
@@ -3933,7 +4050,7 @@ Item {
                                             TapHandler {
                                                 onTapped: {
                                                     if (lnk.modelData.k === "permissions") { plusFlyout.close(); root.appPermissionsRequested(sug.modelData.id) }
-                                                    else if (sug.modelData[lnk.modelData.k]) backend.openExternal(sug.modelData[lnk.modelData.k])
+                                                    else if (sug.modelData[lnk.modelData.k]) Backends.core.openExternal(sug.modelData[lnk.modelData.k])
                                                 }
                                             }
                                             Accessible.role: Accessible.Link; Accessible.name: text
@@ -3981,9 +4098,9 @@ Item {
     function loadComposeApps() {
         if (root.composeAppsLoading) return
         root.composeAppsLoading = true
-        const here = JSON.stringify({ conversation: String(root.chatId || chatBackend.currentChatId) })
-        appHostBackend.composeAppRequest("list", "compose-apps", here)
-        appHostBackend.composeAppRequest("suggested", "compose-apps-suggested", here)
+        const here = JSON.stringify({ conversation: String(root.chatId || Backends.chat.currentChatId) })
+        Backends.appHost.composeAppRequest("list", "compose-apps", here)
+        Backends.appHost.composeAppRequest("suggested", "compose-apps-suggested", here)
     }
     // Add (a suggested app): installed for you, then its compose command
     // opens as an installed app's would.
@@ -3991,11 +4108,12 @@ Item {
     function addSuggestedApp(app, anchor) {
         if (root.addingApp) return
         root.addingApp = app.id
+        root.addingIn = root.chatId
         root.addAnchor = anchor
-        appHostBackend.composeAppRequest("add", "compose-apps-add", JSON.stringify({ appId: app.id }))
+        Backends.appHost.composeAppRequest("add", "compose-apps-add", JSON.stringify({ appId: app.id }))
     }
     Connections {
-        target: appHostBackend
+        target: Backends.appHost
         function onComposeAppReply(id, json) {
             let r = {}
             try { r = JSON.parse(json) } catch (e) {}
@@ -4005,6 +4123,7 @@ Item {
                 root.addingApp = ""
                 if (r.error) { root.showBanner(r.error, true, 3000); return }
                 root.pendingOpen = added
+                root.pendingOpenIn = root.addingIn
                 root.composeAppsLoading = false
                 root.loadComposeApps()
                 return
@@ -4013,17 +4132,23 @@ Item {
             root.composeAppsLoading = false
             if (r.apps) {
                 root.composeApps = r.apps
-                const open = root.pendingOpen ? r.apps.find(a => String(a.id).toLowerCase() === String(root.pendingOpen).toLowerCase()) : null
-                root.pendingOpen = ""
+                // (Only in the chat it was added from: the app's card would
+                // go into another chat's box, TASK-0956.)
+                const open = root.pendingOpen && root.pendingOpenIn === root.chatId
+                    ? r.apps.find(a => String(a.id).toLowerCase() === String(root.pendingOpen).toLowerCase()) : null
+                root.pendingOpen = ""; root.pendingOpenIn = ""
                 if (open) { plusFlyout.close(); root.openComposeApp(open, root.addAnchor) }
             }
         }
     }
     property string pendingOpen: ""
+    /// The chat an app being added (addingApp, pendingOpen) was asked from.
+    property string addingIn: ""
+    property string pendingOpenIn: ""
     function openComposeApp(app, anchor) {
         // Teams records the use where its "+" order comes from (the apps
         // usage it shares with this account's other devices).
-        appHostBackend.composeAppRequest("usage", "compose-apps-usage", JSON.stringify({ appId: app.id }))
+        Backends.appHost.composeAppRequest("usage", "compose-apps-usage", JSON.stringify({ appId: app.id }))
         const id = String(app.id).toLowerCase()
         root.composeApps = [app].concat(root.composeApps.filter(a => String(a.id).toLowerCase() !== id))
         const cmds = app.commands || []
@@ -4076,6 +4201,7 @@ Item {
             sourceComponent: Component {
                 Item {
                     width: schedulePopup.availableWidth; height: schedulePopup.availableHeight
+                    Component.onCompleted: root.scheduleCancelItem = hcFill10
                 Text { x: 12; y: 16.7; text: qsTr("Send this message on"); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                 DatePickerField {
                     x: 12; y: 52; width: 220; height: 31.3
@@ -4123,6 +4249,12 @@ Item {
         }
     }
     function openScheduleForTest(anchor) { schedulePopup.openFor(anchor, root.scheduleAt > 0) }
+    /// Test hooks: the "Select Send to deliver on…" row; the open
+    /// schedule popup's "Cancel scheduled time".
+    function scheduleRowForTest() { return scheduleRow }
+    function cancelScheduleForTest() { return root.scheduleCancelItem }
+    // (Its "Cancel scheduled time", made with the popup's inside.)
+    property Item scheduleCancelItem: null
     // Delivery options (measured): 317.3 x 161.3; 48 px options with a 16 px
     // icon at (16, 18.3), the title 14/18.7 and description 12/16 at 40.7,
     // the selected one NeutralBackground1Hover with a checkmark at 284.
@@ -4200,7 +4332,7 @@ Item {
             const q = root.mentionQuery.trim()
             if (root.mentionAt < 0 || q.length < 2 || q === root.mentionAsked) return
             root.mentionAsked = q
-            chatBackend.searchPeople(q)
+            Backends.chat.searchPeople(q)
         }
     }
     // Teams 26304's rule for the @ query (AtMentionsExtension and the
@@ -4294,7 +4426,7 @@ Item {
     onRosterFoundChanged: if (mentionAt >= 0 && (mentionPicker.opened || mentionHiddenByOff)) showMentionRows()
     onTeamBotsChanged: if (mentionAt >= 0 && !botMenu && (mentionPicker.opened || mentionHiddenByOff)) showMentionRows()
     Connections {
-        target: chatBackend
+        target: Backends.chat
         enabled: root.mentionDirectory && root.mentionAt >= 0 && (mentionPicker.opened || root.mentionHiddenByOff)
         function onPeopleJsonChanged() { root.showMentionRows() }
     }
@@ -4479,7 +4611,7 @@ Item {
             const fromRoster = root.mentionChannel
                 ? root.mentionables.filter(p => !q || (p.name || "").toLowerCase().split(/\s+/).some(w => w.startsWith(q)) || (p.name || "").toLowerCase().startsWith(q) || (p.mail || "").toLowerCase().startsWith(q))
                 : MentionQuery.chatMembers(root.mentionables, root.mentionQuery)
-            const found = q.length >= 2 && root.mentionDirectory ? (chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []).map(p => ({ mri: Mri.work(p.id), name: p.name, mail: p.mail || p.email || "" })) : []
+            const found = q.length >= 2 && root.mentionDirectory ? (Backends.chat.peopleJson ? JSON.parse(Backends.chat.peopleJson) : []).map(p => ({ mri: Mri.work(p.id), name: p.name, mail: p.mail || p.email || "" })) : []
             // A channel's people (its roster thread's): the answer for what
             // is typed, or, while that is on its way, the last answer's
             // people who still match (only an answer for this roster: the
@@ -4673,7 +4805,7 @@ Item {
             input.remove(at, Math.max(at, Math.min(end, input.length)))
             const style = 'style="color:' + root.th.brandForeground1 + '; text-decoration:none"'
             const icon = Qt.resolvedUrl("../assets/icons/contact-card-inline-" + (root.th.dark ? "dark" : "light") + ".svg")
-            const html = people.map(p => '<img src="' + icon + '" width="20" height="20"><a href="' + root.th.esc('mention-contact:' + p.mri) + '" ' + style + '>' + escapeHtml(p.name) + '</a>&nbsp;').join("")
+            const html = people.map(p => '<img src="' + icon + '" width="20" height="20"><a href="' + root.th.esc('mention-contact:' + p.mri) + '" ' + style + '>' + root.escapeHtml(p.name) + '</a>&nbsp;').join("")
             input.insert(at, html)
             input.cursorPosition = at + people.reduce((n, p) => n + 1 + p.name.length + 1, 0)
             root.shareAt = -1
@@ -4715,6 +4847,7 @@ Item {
                  gotoPill: slashGoto, gotoRows: gotoRows.length, caret: caretFmt ? caretFmt.ops : null,
                  selection: input.selectedText, link: false, enterKey: enterKey }
     }
+    function richForTest() { return rich }
     /// Insert a mention at the cursor, as if picked after an "@".
     function insertMentionOf(person) {
         mentionAt = input.cursorPosition

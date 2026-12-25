@@ -61,8 +61,12 @@ export function tiles(o) {
 /// The banner under the pane's header (Teams'
 /// enableManagedBackgroundEffectsBanner): "blur" ("Your org sets
 /// background to Blur unless something else is selected."), "custom"
-/// ("Some settings are managed by your organization.") or "".
+/// ("Some settings are managed by your organization.") or "". First,
+/// whatever the policy: "stopped" when person segmentation stopped with a
+/// background applied, which then covers the whole video, you included
+/// (TASK-1084).
 export function banner(o) {
+    if (o.segmentationStopped && o.applied && o.applied !== "none") return "stopped";
     if (!o.bannerOn) return "";
     if (o.mandatoryBlur) return "blur";
     if (o.required || (o.mandatoryTenant && o.tenantOn && o.policy !== ALL_FILTERS && (o.tenantCount || 0) > 0)) return "custom";
@@ -142,3 +146,10 @@ export function greenScreen(o) { return !!o.policySet && o.policy !== NO_FILTERS
 /// (or no policy) with ECS allowing your uploads (Teams'
 /// _getBackgroundsOperationItemsMetaDataBasedOnPolicy).
 export function addNew(o) { return !o.quickPicker && (!o.policy || o.policy === ALL_FILTERS) && !!o.userUpload; }
+
+/// Teams' Style my room entry ("Decorate", TASK-0778): offered (the
+/// backend's gate: OST's switch, ECS enableStyleMyRoom and the Premium
+/// seat) and the video filters policy AllFilters or none
+/// (`_shouldShowStyleMyRoomButtons`). It sits after Blur, in the quick
+/// pickers too.
+export function styleMyRoom(o) { return !!o.styleMyRoom && (!o.policy || o.policy === ALL_FILTERS); }

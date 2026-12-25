@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Teams' who-reacted list (diverse-reaction-user-list-popover, measured on
@@ -69,7 +70,7 @@ Popup {
     /// Whether your reactions can be taken off here (Teams' canReact).
     property bool canRemove: true
     readonly property bool removable: !reaction && canRemove
-    readonly property string title: reaction ? backend.emoticonName(reaction.key) : qsTr("More reactions")
+    readonly property string title: reaction ? Backends.core.emoticonName(reaction.key) : qsTr("More reactions")
     // Rows size to the longest name, within Fluent's limits.
     property real nameWidth: 0
     width: Math.min(290, Math.max(189.7, 38 + nameWidth + 4 + (diverse ? 26 : 0) + 15.7)) + 8 + 1.3
@@ -142,7 +143,7 @@ Popup {
             HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: (point) => { if (!(root.removable && row.own && point.position.x > row.width - 28)) root.chatWith(row.modelData) } }
             Accessible.role: Accessible.MenuItem
-            Accessible.name: root.diverse ? qsTr("Chat with %1, %2.").arg(modelData.name).arg(backend.emoticonName(modelData.key)) : qsTr("Chat with %1").arg(modelData.name)
+            Accessible.name: root.diverse ? qsTr("Chat with %1, %2.").arg(modelData.name).arg(Backends.core.emoticonName(modelData.key)) : qsTr("Chat with %1").arg(modelData.name)
             Accessible.description: own ? qsTr("Delete your reaction (Delete)") : ""
         }
         Keys.onReturnPressed: root.chatWith(root.users[currentIndex])
@@ -171,7 +172,7 @@ Popup {
     function chatWith(u) {
         if (!u) return
         close()
-        chatBackend.openChatWith(u.mri.replace(/^8:orgid:/, ""), u.name)
+        Backends.chat.openChatWith(u.mri.replace(/^8:orgid:/, ""), u.name)
     }
     contentItem: Item {
         Accessible.role: Accessible.PopupMenu

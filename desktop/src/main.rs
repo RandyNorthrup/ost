@@ -27,6 +27,8 @@ mod desktop_dnd;
 mod edit_drafts;
 mod failed_actions;
 mod ffi;
+#[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+mod harness_config;
 mod help_bundle;
 mod hfp_calls;
 mod ka_sandbox;
@@ -56,6 +58,7 @@ mod room_ble;
 mod room_host;
 mod room_remote;
 mod settings_search;
+mod style_my_room;
 mod teams_link;
 mod timeline_cache;
 mod tray;
@@ -117,6 +120,11 @@ unsafe extern "C" {
     /// (src/native.cpp).
     #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
     fn ost_install_crash_trace(engine: *mut core::ffi::c_void);
+    /// Test-harness builds: a top-level QML file that doesn't load quits
+    /// the event loop at once with LOAD_FAILED_STATUS (src/native.cpp,
+    /// TASK-1136).
+    #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+    fn ost_quit_on_load_failure(engine: *mut core::ffi::c_void);
     /// FluentIcon's pictures, "image://fluent/…" (src/native.cpp).
     fn ost_add_icon_provider(engine: *mut core::ffi::c_void);
     /// Drop QQmlApplicationEngine's file selector, whose URL interceptor
@@ -1053,6 +1061,32 @@ fn harness_theme_error(args: &[String]) -> Option<String> {
     })
 }
 
+/// Why a harness run of --style-my-room-test or --style-my-room-live won't
+/// start: their Apply and save chooses a background, which writes the
+/// videoBackground setting (put back at the end). Settings are kept per
+/// device (desktop.json, every profile's), so they run only with a
+/// settings file of their own (`OST_HARNESS_SETTINGS`, `own_settings`)
+/// and in a profile of their own (`OST_PROFILE`, `profile`), never in the
+/// default one (TASK-0778).
+#[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+fn style_my_room_test_error(
+    args: &[String],
+    profile: Option<&str>,
+    own_settings: bool,
+) -> Option<String> {
+    let flag = args
+        .iter()
+        .find(|a| *a == "--style-my-room-test" || *a == "--style-my-room-live")?;
+    if profile.is_none() {
+        return Some(format!(
+            "HARNESS: {flag} chooses a background: run it with OST_PROFILE=<name>, never in the default profile"
+        ));
+    }
+    (!own_settings).then(|| {
+        format!("HARNESS: {flag} chooses a background, and settings are this device's: run it with OST_HARNESS_SETTINGS=<a file of its own>")
+    })
+}
+
 /// Why a build without the test harness won't start with these arguments
 /// (None: it will). Only OST's own options (--help, --version, --room),
 /// Qt's and one Teams link are taken; the harness's flags and positional
@@ -1258,6 +1292,19 @@ fn main() {
         cfg!(feature = "test-harness"),
         &args,
     ));
+    // A harness run reads and writes settings in a folder of its own, never
+    // the device's (TASK-1047); still the only thread.
+    #[cfg(feature = "test-harness")]
+    let config_isolation = match harness_config::isolate(harness_config::wanted(
+        teams_cli::api::harness_guard::harness_run(),
+        std::env::var_os(harness_config::CHILD_MARK),
+    )) {
+        Ok(i) => i,
+        Err(e) => {
+            eprintln!("ost-desktop: HARNESS: {e}");
+            std::process::exit(2);
+        }
+    };
     let check_web = args.iter().any(|a| a == CHECK_WEB_FLAG);
     // Release builds: the test harness's flags aren't there to take.
     #[cfg(not(feature = "test-harness"))]
@@ -1276,6 +1323,15 @@ fn main() {
     // A harness run's --theme: one of Theme.qml's modes, or no run.
     #[cfg(feature = "test-harness")]
     if let Some(err) = harness_theme_error(&args) {
+        eprintln!("ost-desktop: {err}");
+        std::process::exit(2);
+    }
+    #[cfg(feature = "test-harness")]
+    if let Some(err) = style_my_room_test_error(
+        &args,
+        teams_cli::config::profile().as_deref(),
+        std::env::var_os("OST_HARNESS_SETTINGS").is_some_and(|p| !p.is_empty()),
+    ) {
         eprintln!("ost-desktop: {err}");
         std::process::exit(2);
     }
@@ -1562,6 +1618,19 @@ fn main() {
     // can be checked to quit through the teardown below (TASK-0864).
     #[cfg(feature = "test-harness")]
     let quit_signal_test = args.iter().any(|a| a == "--quit-signal-test");
+    // --style-my-room-preview: Teams' Style my room tile under its usual
+    // gates, while OST's isn't built (TASK-0778; test-harness builds).
+    #[cfg(feature = "test-harness")]
+    video_effects::set_style_my_room_preview(
+        args.iter()
+            .any(|a| a == video_effects::STYLE_MY_ROOM_PREVIEW_FLAG),
+    );
+    // --style-my-room-test: two drawn pictures as if Style my room had
+    // made them (no camera, nothing sent), for Apply and save and Remove.
+    #[cfg(feature = "test-harness")]
+    if args.iter().any(|a| a == "--style-my-room-test") {
+        style_my_room::publish_harness_results();
+    }
     let mut engine = QQmlApplicationEngine::new();
     if let Some(mut engine) = engine.as_mut() {
         // OST_QML_DIR (development, test-harness builds only): QML from a
@@ -1633,6 +1702,16 @@ fn main() {
                 as *mut QQmlApplicationEngine
                 as *mut core::ffi::c_void)
         };
+        // A top-level QML file that doesn't load ends a harness run at once,
+        // after Qt's own error text, instead of at its time limit (TASK-1136).
+        // SAFETY: the engine as above; native.cpp connects a lambda to the
+        // engine's objectCreationFailed signal, owned by the engine.
+        #[cfg(feature = "test-harness")]
+        unsafe {
+            ost_quit_on_load_failure(engine.as_mut().get_unchecked_mut()
+                as *mut QQmlApplicationEngine
+                as *mut core::ffi::c_void)
+        };
         // --net-guard-test: rich text against the guards above;
         // --video-item-test / --video-item-bench: VideoFrame on its own;
         // --glue-test: the C++ glue's QML items.
@@ -1666,6 +1745,30 @@ fn main() {
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // A harness run whose QML didn't load (its top-level file, or its own
+    // mode file: HarnessTimers.qml's loadModes) is the run's exit status,
+    // whichever way it ends below (TASK-1136).
+    #[cfg(feature = "test-harness")]
+    if _qml_status == LOAD_FAILED_STATUS {
+        EXIT_OVERRIDE.store(LOAD_FAILED_STATUS, std::sync::atomic::Ordering::SeqCst);
+    }
+    // --harness-modes-check's own status (1: a mode file didn't load) is the
+    // run's exit status too, not only its FAILED line (TASK-1136).
+    #[cfg(feature = "test-harness")]
+    if _qml_status != 0 && args.iter().any(|a| a == "--harness-modes-check") {
+        EXIT_OVERRIDE.store(_qml_status, std::sync::atomic::Ordering::SeqCst);
+    }
+    // A harness run that changed the device's config fails (TASK-1047); one
+    // restarting keeps its folder, and what it found, for the next process.
+    #[cfg(feature = "test-harness")]
+    if let Some(iso) = config_isolation
+        && iso.finish(backend::restart_requested())
+    {
+        EXIT_OVERRIDE.store(
+            harness_config::CHANGED_STATUS,
+            std::sync::atomic::Ordering::SeqCst,
+        );
+    }
     // The launcher's "Up next" meetings that are over by now come out
     // (TASK-0995).
     launcher_badge::up_next_at_quit();
@@ -1675,7 +1778,7 @@ fn main() {
         drop(app);
         let _ = std::io::Write::flush(&mut std::io::stdout());
         // SAFETY: as exit_without_static_teardown, with the check's status.
-        unsafe { libc::_exit(_qml_status) };
+        unsafe { libc::_exit(exit_status(_qml_status)) };
     }
     #[cfg(feature = "test-harness")]
     if let Some(run) = guard_test {
@@ -1685,7 +1788,7 @@ fn main() {
         let _ = std::io::Write::flush(&mut std::io::stdout());
         write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the run's status.
-        unsafe { libc::_exit(status) };
+        unsafe { libc::_exit(exit_status(status)) };
     }
     #[cfg(feature = "test-harness")]
     if glue_test {
@@ -1694,7 +1797,7 @@ fn main() {
         let _ = std::io::Write::flush(&mut std::io::stdout());
         write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the QML's status.
-        unsafe { libc::_exit(_qml_status) };
+        unsafe { libc::_exit(exit_status(_qml_status)) };
     }
     #[cfg(feature = "test-harness")]
     if let Some(run) = video_test {
@@ -1704,7 +1807,7 @@ fn main() {
         let _ = std::io::Write::flush(&mut std::io::stdout());
         write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the run's status.
-        unsafe { libc::_exit(status) };
+        unsafe { libc::_exit(exit_status(status)) };
     }
     // Teams' Save and restart (and Sign out, which restarts to clear the
     // web storage): start again with the same arguments, straight away.
@@ -1799,7 +1902,22 @@ fn exit_without_static_teardown() -> ! {
     }
     // SAFETY: `_exit` only ends the process; it is called once, at the very
     // end of main, after every Rust value that needs dropping is dropped.
-    unsafe { _exit(0) }
+    unsafe { _exit(exit_status(0)) }
+}
+
+/// A status the run's end set instead of `status` (a harness run that
+/// changed the device's config, TASK-1047), else `status`.
+static EXIT_OVERRIDE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+/// A harness run whose top-level QML or own mode file didn't load: its
+/// exit status (TASK-1136; native.cpp's ost_quit_on_load_failure and
+/// HarnessTimers.qml's loadModes quit with it).
+#[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+const LOAD_FAILED_STATUS: i32 = 7;
+fn exit_status(status: i32) -> i32 {
+    match EXIT_OVERRIDE.load(std::sync::atomic::Ordering::SeqCst) {
+        0 => status,
+        o => o,
+    }
 }
 
 #[cfg(test)]
@@ -1827,6 +1945,36 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    /// The Style my room modes write the background setting: they run
+    /// only in a profile of their own with a settings file of their own
+    /// (TASK-0778).
+    #[test]
+    fn the_style_my_room_test_refuses_the_default_profile() {
+        let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        for flag in ["--style-my-room-test", "--style-my-room-live"] {
+            let e = style_my_room_test_error(&args(&[flag]), None, true);
+            assert!(
+                e.as_deref()
+                    .is_some_and(|e| e.contains("OST_PROFILE") && e.contains(flag)),
+                "{e:?}"
+            );
+            let e = style_my_room_test_error(&args(&[flag]), Some("meetx2"), false);
+            assert!(
+                e.as_deref()
+                    .is_some_and(|e| e.contains("OST_HARNESS_SETTINGS")),
+                "{e:?}"
+            );
+            assert_eq!(
+                style_my_room_test_error(&args(&[flag]), Some("meetx2"), true),
+                None
+            );
+        }
+        assert_eq!(
+            style_my_room_test_error(&args(&["--x-test"]), None, false),
+            None
+        );
     }
 
     /// Chromium's anti-throttling flags only with a video filter chosen.

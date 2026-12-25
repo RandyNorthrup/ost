@@ -89,11 +89,11 @@ jobs:
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
           if [ "$KIND" = clippy ]; then
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends rust-clippy
+            sh tools/ci/apt-install.sh install -y -q --no-install-recommends rust-clippy
           fi
           # qml-tests: QtTest's QML module, as CI's Lint job installs it with its linters
           if [ "$KIND" = qml-tests ]; then
-            DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends qml6-module-qttest
+            sh tools/ci/apt-install.sh install -y -q --no-install-recommends qml6-module-qttest
           fi
       # (qmllint and qml-tests build nothing: no Rust cache.)
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -126,16 +126,33 @@ jobs:
               # live in its binary (web_sso, identity_mask, picture,
               # prefetch...), hence --bins; without -p, cargo tested only
               # teams-cli's library, and a desktop filter passed on 0 tests.
-              cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins -- "$FILTER" 2>&1 | tee out/tests.log
+              # The test binaries this run has (no build: the same as the
+              # tests' below), for the count after it.
+              cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins --no-run 2>&1 | tee out/tests-norun.log
+              # --no-fail-fast: every binary runs, also after one with a
+              # failed test. Without it cargo stopped at the first such
+              # binary, and the next one's tests (teams-cli's, thousands)
+              # never ran while the log read as if only two had failed. The
+              # summary below runs either way; the step fails after it.
+              set +e
+              cargo test --locked -p teams-cli -p ost-desktop -p ost-vfx --features "$TEST_FEATURES" --lib --bins --no-fail-fast -- "$FILTER" 2>&1 | tee out/tests.log
+              status=${PIPESTATUS[0]}
+              set -e
               # A filter that matches no test is a failure, not a pass on 0
               # tests (passed and failed, over every test binary).
               ran=$(sed 's/\x1b\[[0-9;]*m//g' out/tests.log |
                 awk '/^test result:/ { for (i = 2; i <= NF; i++) if ($i ~ /^(passed|failed)[;.]?$/) n += $(i - 1) } END { print n + 0 }')
               echo "tests run: $ran${FILTER:+ (filter: $FILTER)}" | tee -a out/tests.log
+              # Every test binary reached its result ("test binaries: N of M
+              # ran"); one that never started or crashed first is named, red.
+              bins=0
+              sh tools/ci/test-binaries.sh out/tests-norun.log out/tests.log 2>&1 | tee -a out/tests.log || bins=1
               if [ -n "$FILTER" ] && [ "$ran" = 0 ]; then
                 echo "::error::no tests matched $FILTER (in teams-cli, ost-desktop or ost-vfx)" | tee -a out/tests.log
                 exit 1
-              fi ;;
+              fi
+              [ "$status" = 0 ] || { echo "::error::cargo test failed (exit $status); every failure is listed above" | tee -a out/tests.log; exit "$status"; }
+              [ "$bins" = 0 ] || exit 1 ;;
             app-steps)
               # CI's Build and test job, step by step from ci.yml itself
               # (tools/ci/app-steps.sh), from its "Install build dependencies"

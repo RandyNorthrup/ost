@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls
 
 // Teams' voice capture (Settings ▸ Recognition ▸ Create / Update; biometric-
@@ -44,38 +46,38 @@ Popup {
 
     readonly property var mics: {
         let d = { inputs: [] }
-        try { d = JSON.parse(callBackend.audioDevices()) } catch (e) {}
+        try { d = JSON.parse(Backends.call.audioDevices()) } catch (e) {}
         return (d.inputs || []).filter(m => m !== "default" && m !== "communications")
     }
     property int micIndex: 0
 
     function show() {
         phase = "idle"; errorCode = ""; finished = false; level = 0
-        const chosen = settingsBackend.setting("micDevice")
+        const chosen = Backends.settings.setting("micDevice")
         const i = mics.indexOf(chosen)
         micIndex = i >= 0 ? i : 0
         open()
     }
     onClosed: {
-        if (phase === "listening") callBackend.voiceCaptureCancel()
+        if (phase === "listening") Backends.call.voiceCaptureCancel()
         phase = "idle"
     }
 
     function start() {
         errorCode = ""
         if (testWav) { phase = "listening"; return }
-        if (!callBackend.voiceCaptureStart(mics.length ? mics[micIndex] : "")) {
+        if (!Backends.call.voiceCaptureStart(mics.length ? mics[micIndex] : "")) {
             phase = "error"; errorCode = "MicrophoneInitialization"; return
         }
         phase = "listening"
     }
     function end() {
         phase = "learning"
-        if (testWav) callBackend.voiceCaptureFile(testWav)
-        else callBackend.voiceCaptureEnd()
+        if (testWav) Backends.call.voiceCaptureFile(testWav)
+        else Backends.call.voiceCaptureEnd()
     }
     Connections {
-        target: callBackend
+        target: Backends.call
         enabled: root.opened
         function onVoiceCaptureResult(result) {
             if (result === "COMPLETE") { root.finished = true; root.phase = "idle"; return }
@@ -86,7 +88,7 @@ Popup {
     Timer {
         running: root.phase === "listening"
         interval: 100; repeat: true
-        onTriggered: root.level = callBackend.micLevel()
+        onTriggered: root.level = Backends.call.micLevel()
         onRunningChanged: if (!running) root.level = 0
     }
 

@@ -234,6 +234,31 @@ fn a_connection_keeps_its_parameters_and_ccid() {
     assert!(a.saved(GO, "ep-1").is_none(), "dropped once found unusable");
 }
 
+/// The test harness's request (a file that's there) makes a connect forget
+/// the saved parameters once, and the request is used up; no file, or no
+/// request, keeps them.
+#[cfg(feature = "dev-hooks")]
+#[test]
+fn the_harness_request_forgets_the_saved_parameters_once() {
+    let trigger = std::env::temp_dir().join(format!(
+        "ost-v4c-forget-{}-{:?}",
+        std::process::id(),
+        std::thread::current().id()
+    ));
+    let mut a = fresh();
+    a.saved = Some(Some(saved(json!(null))));
+    forget_saved_on_request(&mut a, None);
+    forget_saved_on_request(&mut a, Some(&trigger));
+    assert!(a.saved.as_ref().unwrap().is_some(), "not asked: kept");
+    std::fs::write(&trigger, b"").unwrap();
+    forget_saved_on_request(&mut a, Some(&trigger));
+    assert_eq!(a.saved, Some(None));
+    assert!(!trigger.exists(), "the request is used up");
+    a.saved = Some(Some(saved(json!(null))));
+    forget_saved_on_request(&mut a, Some(&trigger));
+    assert!(a.saved.as_ref().unwrap().is_some(), "asked once only");
+}
+
 /// Two "dup" disconnects within 10 s drop the saved parameters; one, or
 /// another reason, doesn't.
 #[test]

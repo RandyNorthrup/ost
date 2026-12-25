@@ -119,7 +119,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends llvm-21
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends llvm-21
       # The device fixtures' packages (tools/coverage/fixtures.sh), kept
       # between runs so installing them costs seconds.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -129,10 +129,12 @@ jobs:
       - name: Install the device fixtures (PipeWire, WirePlumber, a session bus)
         run: |
           mkdir -p fixture-debs/partial
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends \
+            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi python3-cryptography
       - name: Self-test the mock portal's app registration
         run: python3 -I tools/coverage/test_mock_portal.py
+      - name: Self-test the mock Secret Service
+        run: python3 -I tools/coverage/test_mock_secret_service.py
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage
@@ -262,7 +264,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends curl
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends curl
           curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/rustup-init "$RUSTUP_INIT_URL"
           echo "$RUSTUP_INIT_SHA256  /tmp/rustup-init" | sha256sum -c -
           chmod 755 /tmp/rustup-init
@@ -280,8 +282,8 @@ jobs:
       - name: Install the device fixtures (PipeWire, WirePlumber, a session bus)
         run: |
           mkdir -p fixture-debs/partial
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
-            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends \
+            -o Dir::Cache::archives="$PWD/fixture-debs" dbus-daemon pipewire pipewire-bin wireplumber libspa-0.2-modules python3-dbus python3-gi python3-cryptography
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: coverage-branch

@@ -68,10 +68,13 @@ on:
       - src/api/loop_page.rs
       - src/api/me.rs
       - src/api/meeting_notes.rs
+      - src/api/meeting_options.rs
+      - src/api/meeting_wake.rs
       - src/api/messages.rs
       - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
+      - src/api/no_text.rs
       - src/api/outbox.rs
       - src/api/personal_files.rs
       - src/api/podcast.rs
@@ -174,6 +177,7 @@ on:
       - src/calling/roster.rs
       - src/calling/rtcp.rs
       - src/calling/rtp.rs
+      - src/calling/rtx.rs
       - src/calling/screen_control.rs
       - src/calling/screencast.rs
       - src/calling/sdp.rs
@@ -286,10 +290,13 @@ on:
       - src/api/loop_page.rs
       - src/api/me.rs
       - src/api/meeting_notes.rs
+      - src/api/meeting_options.rs
+      - src/api/meeting_wake.rs
       - src/api/messages.rs
       - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
+      - src/api/no_text.rs
       - src/api/outbox.rs
       - src/api/personal_files.rs
       - src/api/podcast.rs
@@ -392,6 +399,7 @@ on:
       - src/calling/roster.rs
       - src/calling/rtcp.rs
       - src/calling/rtp.rs
+      - src/calling/rtx.rs
       - src/calling/screen_control.rs
       - src/calling/screencast.rs
       - src/calling/sdp.rs
@@ -485,7 +493,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends python3
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends python3
       - name: This workflow's paths cover every file the fuzz targets reach
         run: python3 tools/ci/fuzz_replay_paths.py --check
       # Saved from main only: a pull request's cache can't be restored by any

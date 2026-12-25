@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // A chat rename that wasn't saved (TASK-1013): ChatBackend puts the old
@@ -23,6 +24,8 @@ Item {
         function renameChat(t) { renamed = renamed.concat([t]) }
         signal renameFailed(string chat, string typed, string why, string named)
     }
+    // The pane reads its backends through the Backends registry (TASK-0846).
+    Component.onCompleted: Backends.chat = chatBackend
     readonly property string chat: "19:group@thread.v2"
     Ost.Conversation { id: pane; anchors.fill: parent; chatId: root.chat }
 

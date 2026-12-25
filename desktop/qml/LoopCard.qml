@@ -7,6 +7,7 @@ import QtQuick.Window
 import QtQuick.Controls.Basic
 import QtQuick.Shapes
 import "focus_within.mjs" as FocusWithin
+import "loop_card_frame.mjs" as LoopCardFrame
 
 // A Loop component as Teams shows it in the compose box and in a message
 // (measured on winpc 2026-11-20, "OST TEST 85 loop" in OST group test):
@@ -97,7 +98,7 @@ Rectangle {
     /// A meeting's notes as the calendar draws them (Teams 26334, cal45):
     /// a 1 px edge, Loop's frame 2 in and 50 down, 32 px header buttons.
     readonly property bool calendarCard: mode === "notes"
-    width: 616.7; height: loop.y + frameHeight + (calendarCard ? 2 : 1.3)
+    width: 616.7; height: calendarCard ? 50 + frameHeight + 2 : loop.y + frameHeight + 1.3
     radius: 12
     color: root.th.pick("#FFFFFF", "#292929", "#000000")
     border.width: calendarCard ? 1 : 0.67
@@ -163,7 +164,7 @@ Rectangle {
         // Compose: the link's description after a line.
         Rectangle {
             visible: root.composeHeader && (root.description || root.linking)
-            x: nameButton.x + nameButton.width + 8; y: 16; width: 0.67; height: 20
+            x: nameButton.x + nameButton.width + 8; y: 16; width: root.th.tableBorder; height: 20
             color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
         }
         Text {
@@ -244,8 +245,12 @@ Rectangle {
     Component.onCompleted: if (!root.Window.window) root.framed = true
     Loader {
         id: loop
-        x: root.calendarCard ? 2 : 2.67; y: root.calendarCard ? 50 : 50.7
-        width: parent.width - 2 * x; height: root.frameHeight
+        // (loop_card_frame.mjs: in the calendar's card, inside a 1 px
+        // transparent border as Teams', so Loop's canvas is under 600 px and
+        // its side margins 24 px.)
+        readonly property var rect: LoopCardFrame.frameRect(root.width, root.frameHeight, root.calendarCard)
+        x: rect.x; y: rect.y
+        width: rect.width; height: rect.height
         // Only while shown (a compose box keeps its card hidden until a
         // component is inserted).
         active: root.live && !root.resetting && root.framed && (root.makesPage || root.componentUrl.length > 0)

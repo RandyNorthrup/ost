@@ -257,6 +257,11 @@ pub(crate) struct Rescue {
 /// (`open/<item>/<name>`) and calendar attachments (`attachments/<name>`).
 const COPY_FOLDERS: [&str; 2] = ["open", "attachments"];
 
+/// The folder of a new meeting's options still to be set (TASK-1091:
+/// their meetings' links). Never set aside: set_aside takes only the copy
+/// folders; it goes with the account's folder.
+pub(crate) const MEETING_OPTIONS: &str = "meeting-options";
+
 /// The name a folder of edited copies set aside at a sign-out starts with.
 const KEPT_PREFIX: &str = "kept-";
 
@@ -1218,6 +1223,9 @@ mod tests {
             rec(&root.join("attachments"), "notes.docx");
             std::fs::write(root.join("attachments/notes.docx"), b"my notes").unwrap();
             std::fs::write(root.join("pasted/p.png"), b"png").unwrap();
+            // (A new meeting's options still to be set: its link.)
+            std::fs::create_dir_all(root.join(MEETING_OPTIONS)).unwrap();
+            std::fs::write(root.join(MEETING_OPTIONS).join("pending.json"), b"[]").unwrap();
             (accounts, root)
         };
         let kept_folders = |accounts: &Path| -> Vec<PathBuf> {
@@ -1271,6 +1279,10 @@ mod tests {
                 b"my notes"
             );
             assert!(!root.exists(), "the rest of the account's files went");
+            assert!(
+                !kept.join(MEETING_OPTIONS).exists(),
+                "meeting links never set aside with the edited copies"
+            );
             // Never taken later: the start clean-up, another sign-out.
             let cache = accounts.parent().unwrap().parent().unwrap();
             let state = tmp("so-state");
@@ -1558,7 +1570,7 @@ mod tests {
             (
                 "FunPicker.qml",
                 include_str!("../qml/FunPicker.qml"),
-                "const path = chatBackend.newPicturePath()",
+                "const path = Backends.chat.newPicturePath()",
             ),
             (
                 "BannerImageDialog.qml",
@@ -1568,15 +1580,16 @@ mod tests {
             (
                 "CustomEmojiAdd.qml",
                 include_str!("../qml/CustomEmojiAdd.qml"),
-                "const out = chatBackend.newPicturePath()",
+                "const out = Backends.chat.newPicturePath()",
             ),
         ] {
             assert!(src.contains(asks), "{f}");
             assert!(!src.contains("StandardPaths.CacheLocation"), "{f}");
         }
         assert!(
-            include_str!("../qml/ComposeBox.qml")
-                .contains("onPathWanted: bannerImageDialog.outPath = chatBackend.newPicturePath()")
+            include_str!("../qml/ComposeBox.qml").contains(
+                "onPathWanted: bannerImageDialog.outPath = Backends.chat.newPicturePath()"
+            )
         );
         let _ = std::fs::remove_dir_all(&root);
     }

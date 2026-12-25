@@ -613,10 +613,10 @@ fn personal_update_body(
                 }
             }
         } else if form.recurrence_kept {
-            // Only its Start date moved: the pattern and the range's kind as
-            // they were, the range's dates the form's (TASK-1015); without a
-            // repeat to keep, nothing is sent rather than the form's lossy
-            // reading.
+            // Its own rule as read (TASK-1015, TASK-1065): the pattern and
+            // the range's kind as they were, with the form's moved start,
+            // count, dates or end; without a repeat to keep, nothing is sent
+            // rather than the form's lossy reading.
             let (Some(t), Some(p), Some(r)) = (
                 cur.get("eventType").filter(|v| !v.is_null()),
                 cur.get("eventRecurrencePattern").filter(|v| v.is_object()),
@@ -624,14 +624,24 @@ fn personal_update_body(
             ) else {
                 bail!(KEPT_REPEAT_REFUSED);
             };
-            let moved = mt_moved_range(
+            let range = mt_kept_range(
                 r,
                 o.get("eventRecurrenceRange")
                     .unwrap_or(&serde_json::Value::Null),
+                form.recurrence_range_set,
             );
+            let pattern = mt_kept_pattern(
+                p,
+                o.get("eventRecurrencePattern")
+                    .unwrap_or(&serde_json::Value::Null),
+                o.get("eventRecurrenceRange")
+                    .unwrap_or(&serde_json::Value::Null),
+                form.recurrence_interval_set,
+                form.recurrence_start_set,
+            )?;
             o.insert("eventType".into(), t.clone());
-            o.insert("eventRecurrencePattern".into(), p.clone());
-            o.insert("eventRecurrenceRange".into(), moved);
+            o.insert("eventRecurrencePattern".into(), pattern);
+            o.insert("eventRecurrenceRange".into(), range);
         }
         // The invitees: the form's once it holds the event's own (it was
         // filled from them); else the event's are kept beside any added,
@@ -3422,6 +3432,182 @@ impl OutlookBoot {
     }
 }
 
+/// What Teams' hosted calendar needs from Outlook's start-up before it
+/// shows the weather (its weather settings' `isSupported`, owa.94462
+/// module 862632 and the privacy modules under it, read 2026-12-14,
+/// 2026-12-23 and 2026-12-24), for a work account:
+/// - `flight`: `cal-mf-calendarWeatherDetails` in the start-up's
+///   `applicationSettings` ▸ `settings` ▸ `Features` (name to boolean; cal59
+///   found it there for test2). None when there are no `Features` there:
+///   the flights are unknown;
+/// - `privacy`: the privacy settings feature, the flight
+///   `settings-privacySettings` or `applicationSettings` ▸ `settings` ▸
+///   `PrivacySettings` ▸ `enabled` (off when missing, the page's default).
+///   With it off, neither privacy check applies (modules 392665 and 62254
+///   return false at once);
+/// - `roaming`: with the feature on, the flight
+///   `settings-privacySettingsRoaming` or `PrivacySettings` ▸
+///   `roamingEnabled`. Then Teams reads the settings from local storage or
+///   Outlook's roaming service and checks two organization policies OST
+///   can't see, so it counts as hiding the weather;
+/// - `connected`: with the feature on and not roaming, "optional connected
+///   experiences": PrimeSettings ▸ `PrivacyConfiguration` ▸ `settings` ▸
+///   `enableOptionalConnectedExperiences` when it's a boolean, otherwise on
+///   unless the flight `settings-privacyRepromptV2` is on (module 395644).
+///   Its organization policy passes when not roaming (module 998966).
+///
+/// "Experiences that download online content" is checked only for a
+/// personal account, or with roaming on, so it isn't read. Only these
+/// values are kept, nothing else of the start-up's answer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WeatherGate {
+    pub flight: Option<bool>,
+    pub privacy: bool,
+    pub roaming: bool,
+    pub connected: bool,
+}
+
+const WEATHER_FLIGHT: &str = "cal-mf-calendarWeatherDetails";
+const PRIVACY_FLIGHT: &str = "settings-privacySettings";
+const PRIVACY_ROAMING_FLIGHT: &str = "settings-privacySettingsRoaming";
+const PRIVACY_REPROMPT_FLIGHT: &str = "settings-privacyRepromptV2";
+
+impl WeatherGate {
+    /// The gate from StartupData's answer, and whether its `Features` were
+    /// found (for the log).
+    pub(crate) fn from_startup(body: &serde_json::Value) -> (Self, bool) {
+        let settings = &body["applicationSettings"]["settings"];
+        let features = settings.get("Features").filter(|f| f.is_object());
+        let flag = |name: &str| features.is_some_and(|f| feature_on(f, name));
+        let section = &settings["PrivacySettings"];
+        let privacy = flag(PRIVACY_FLIGHT) || section["enabled"].as_bool() == Some(true);
+        let roaming = privacy
+            && (flag(PRIVACY_ROAMING_FLIGHT) || section["roamingEnabled"].as_bool() == Some(true));
+        let reprompt = privacy && flag(PRIVACY_REPROMPT_FLIGHT);
+        let connected = body
+            .pointer("/owaUserConfig/PrimeSettings/Items")
+            .and_then(|v| v.as_array())
+            .and_then(|items| {
+                items
+                    .iter()
+                    .find(|i| i["Id"].as_str() == Some("PrivacyConfiguration"))
+            })
+            .and_then(|i| i["Value"]["settings"]["enableOptionalConnectedExperiences"].as_bool())
+            .unwrap_or(!reprompt);
+        (
+            Self {
+                flight: features.map(|f| feature_on(f, WEATHER_FLIGHT)),
+                privacy,
+                roaming,
+                connected,
+            },
+            features.is_some(),
+        )
+    }
+
+    /// Whether Teams would offer the weather: the flight on, and with the
+    /// privacy feature on, settings not roaming and optional connected
+    /// experiences on. Unknown flights hide it.
+    pub(crate) fn allows(&self) -> bool {
+        self.flight == Some(true) && (!self.privacy || (!self.roaming && self.connected))
+    }
+}
+
+/// Whether a flight is on in `Features` (names in any case, as the hosted
+/// calendar lowercases them).
+fn feature_on(features: &serde_json::Value, name: &str) -> bool {
+    features.as_object().is_some_and(|m| {
+        m.iter()
+            .any(|(k, v)| k.eq_ignore_ascii_case(name) && v.as_bool() == Some(true))
+    })
+}
+
+/// Test builds: the start-up answer's names that sound like privacy or
+/// connected-experience settings or policies, with their value when it's a
+/// boolean (otherwise its kind), for the live check of where Teams' gate
+/// reads them. Names and booleans only.
+#[cfg(feature = "dev-hooks")]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn privacy_names(v: &serde_json::Value, path: &str, out: &mut Vec<String>) {
+    let named = |s: &str| {
+        let s = s.to_ascii_lowercase();
+        [
+            "privacy",
+            "connectedexperience",
+            "optionalconnected",
+            "experiencesdownloading",
+        ]
+        .iter()
+        .any(|w| s.contains(w))
+    };
+    let kind = |x: &serde_json::Value| match x {
+        serde_json::Value::Bool(b) => b.to_string(),
+        serde_json::Value::Null => "null".into(),
+        serde_json::Value::Number(_) => "number".into(),
+        serde_json::Value::String(_) => "string".into(),
+        serde_json::Value::Array(_) => "list".into(),
+        serde_json::Value::Object(_) => "object".into(),
+    };
+    if out.len() >= 60 || path.matches('/').count() > 7 {
+        return;
+    }
+    match v {
+        serde_json::Value::Object(m) => {
+            if let Some(id) = m.get("Id").and_then(|i| i.as_str()).filter(|i| named(i)) {
+                out.push(format!("{path} Id={id}"));
+            }
+            for (k, x) in m {
+                let p = format!("{path}/{k}");
+                if named(k) {
+                    out.push(format!("{p}={}", kind(x)));
+                }
+                privacy_names(x, &p, out);
+            }
+        }
+        serde_json::Value::Array(a) => {
+            for (i, x) in a.iter().enumerate().take(200) {
+                privacy_names(x, &format!("{path}/{i}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The weather's gate from this run's Outlook start-up (None: none made).
+#[cfg(not(test))]
+static WEATHER_GATE: std::sync::Mutex<Option<WeatherGate>> = std::sync::Mutex::new(None);
+
+fn set_weather_gate(g: WeatherGate) {
+    #[cfg(not(test))]
+    if let Ok(mut w) = WEATHER_GATE.lock() {
+        *w = Some(g);
+    }
+    #[cfg(test)]
+    test_boot::GATE.with(|w| w.set(Some(g)));
+}
+
+fn weather_gate() -> Option<WeatherGate> {
+    #[cfg(not(test))]
+    {
+        WEATHER_GATE.lock().ok().and_then(|w| *w)
+    }
+    #[cfg(test)]
+    {
+        test_boot::GATE.with(|w| w.get())
+    }
+}
+
+/// Calendar settings ▸ Weather (`WeatherEnabled`: 1 Disabled, 2 Enabled,
+/// 0 FirstRun, as the hosted calendar names them): on unless the user
+/// turned it off; unknown is off.
+fn weather_setting_on(v: &serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::Number(n) => matches!(n.as_u64(), Some(0 | 2)),
+        serde_json::Value::String(s) => s == "Enabled" || s == "FirstRun",
+        _ => false,
+    }
+}
+
 /// The system's time zone as the page's Intl names it (IANA).
 fn system_zone() -> String {
     iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into())
@@ -3445,7 +3631,20 @@ async fn outlook_boot() -> Result<()> {
         let what = startup_answer(status, &err, &body);
         tracing::info!(try_n = n, status, error = %err, ?what, cookies = %cookie_names(&boot.jar), "Outlook start-up");
         match what {
-            StartupAnswer::Ready => return Ok(()),
+            StartupAnswer::Ready => {
+                // (Only the weather's gate is kept from the answer.)
+                let v: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+                let (gate, features) = WeatherGate::from_startup(&v);
+                tracing::info!(flight = ?gate.flight, privacy = gate.privacy, roaming = gate.roaming, connected = gate.connected, features, "Outlook start-up: the weather's gate");
+                #[cfg(feature = "dev-hooks")]
+                {
+                    let mut names = Vec::new();
+                    privacy_names(&v, "", &mut names);
+                    tracing::info!(names = %names.join(" | "), "Outlook start-up: privacy names");
+                }
+                set_weather_gate(gate);
+                return Ok(());
+            }
             StartupAnswer::LanguageAndTimeZone if !saved => {
                 let zone = system_zone();
                 // (As the page: saved unless Outlook names an error or
@@ -3597,6 +3796,7 @@ mod test_boot {
     thread_local! {
         pub static WANTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
         pub static STATE: std::cell::RefCell<super::BootState> = const { std::cell::RefCell::new(super::NOT_BOOTED) };
+        pub static GATE: std::cell::Cell<Option<super::WeatherGate>> = const { std::cell::Cell::new(None) };
     }
 }
 
@@ -3606,6 +3806,7 @@ mod test_boot {
 pub(crate) fn boot_outlook_in_tests() {
     test_boot::WANTED.with(|w| w.set(true));
     test_boot::STATE.with(|s| *s.borrow_mut() = NOT_BOOTED);
+    test_boot::GATE.with(|g| g.set(None));
 }
 
 #[cfg(test)]
@@ -3711,6 +3912,206 @@ mod boot_tests {
         let mut odd = Vec::new();
         keep_cookies(&mut odd, &["nonsense".to_string(), "=x".to_string()]);
         assert!(odd.is_empty());
+    }
+
+    /// A start-up answer as Outlook gives Teams' hosted calendar (its shape
+    /// from cal59, test2, 2026-12-24: a top-level `features` list of other
+    /// things, the flights in `applicationSettings` ▸ `settings` ▸
+    /// `Features`), with the given flights (name, on) and optional connected
+    /// experiences (None: left out) and `PrivacySettings` section.
+    fn startup_with(
+        flights: &[(&str, bool)],
+        connected: Option<serde_json::Value>,
+        privacy_section: Option<serde_json::Value>,
+    ) -> serde_json::Value {
+        let mut features = serde_json::Map::new();
+        features.insert("mini-copilot-features-enabled".into(), true.into());
+        features.insert("acct-connected-settings".into(), false.into());
+        for (name, on) in flights {
+            features.insert((*name).into(), (*on).into());
+        }
+        let mut settings = serde_json::json!({"enableContentDownloadingExperiences": null});
+        if let Some(c) = connected {
+            settings["enableOptionalConnectedExperiences"] = c;
+        }
+        let mut app =
+            serde_json::json!({"Features": features, "ToDo": {"isToDoFeaturesEnabled": true}});
+        if let Some(p) = privacy_section {
+            app["PrivacySettings"] = p;
+        }
+        serde_json::json!({
+            "owaUserConfig": {"UserOptions": {"WeatherEnabled": 2},
+                "PrimeSettings": {"Items": [
+                    {"Id": "AppBarTiles", "Value": []},
+                    {"Id": "PrivacyConfiguration", "Value": {"settings": settings,
+                        "policy": {"allowOptionalConnectedExperiences": null}}},
+                ]}},
+            "features": [{"name": "a"}, {"name": "b"}],
+            "applicationSettings": {"settings": app},
+        })
+    }
+
+    /// TASK-0799: the weather only where Teams' hosted calendar offers it.
+    #[test]
+    fn the_weathers_gate_is_read_from_the_start_up_as_teams_reads_it() {
+        let on = |b: &serde_json::Value| WeatherGate::from_startup(b);
+        let w = (WEATHER_FLIGHT, true);
+        // test2's own answer (cal59): the flight on, no privacy feature,
+        // connected experiences null. The privacy checks don't apply.
+        let (g, found) = on(&startup_with(&[w], Some(serde_json::Value::Null), None));
+        assert!(found);
+        assert_eq!(
+            g,
+            WeatherGate {
+                flight: Some(true),
+                privacy: false,
+                roaming: false,
+                connected: true
+            }
+        );
+        assert!(g.allows());
+        let privacy = (PRIVACY_FLIGHT, true);
+        let section = |enabled: bool, roaming: bool| {
+            Some(serde_json::json!({"enabled": enabled, "roamingEnabled": roaming}))
+        };
+        for (body, allows, why) in [
+            (
+                startup_with(&[], Some(true.into()), None),
+                false,
+                "no flight",
+            ),
+            (
+                startup_with(&[(WEATHER_FLIGHT, false)], Some(true.into()), None),
+                false,
+                "flight off",
+            ),
+            // Without the privacy feature, connected experiences off doesn't matter.
+            (
+                startup_with(&[w], Some(false.into()), None),
+                true,
+                "privacy feature off",
+            ),
+            (
+                startup_with(&[w], Some(false.into()), section(false, true)),
+                true,
+                "roaming without the feature",
+            ),
+            (
+                startup_with(&[w, privacy], Some(true.into()), None),
+                true,
+                "connected on",
+            ),
+            (
+                startup_with(&[w, privacy], Some(false.into()), None),
+                false,
+                "connected off",
+            ),
+            (
+                startup_with(&[w], Some(false.into()), section(true, false)),
+                false,
+                "the feature from its settings section",
+            ),
+            // Unset: on, unless the reprompt flight is on.
+            (
+                startup_with(&[w, privacy], None, None),
+                true,
+                "connected unset",
+            ),
+            (
+                startup_with(&[w, privacy], Some("yes".into()), None),
+                true,
+                "connected not a boolean",
+            ),
+            (
+                startup_with(&[w, privacy, (PRIVACY_REPROMPT_FLIGHT, true)], None, None),
+                false,
+                "unset, reprompt on",
+            ),
+            (
+                startup_with(
+                    &[w, privacy, (PRIVACY_ROAMING_FLIGHT, true)],
+                    Some(true.into()),
+                    None,
+                ),
+                false,
+                "settings roam",
+            ),
+            (
+                startup_with(&[w], Some(true.into()), section(true, true)),
+                false,
+                "roaming from the settings section",
+            ),
+        ] {
+            assert_eq!(on(&body).0.allows(), allows, "{why}");
+        }
+        // No Features where Teams reads them: the flights are unknown. The
+        // top-level `features` list, or Features one level up, aren't them.
+        for body in [
+            serde_json::json!({"owaUserConfig": {}, "features": [{"name": WEATHER_FLIGHT}]}),
+            serde_json::json!({"applicationSettings": {"Features": {WEATHER_FLIGHT: true}}}),
+            serde_json::json!({"applicationSettings": {"settings": {"Features": [WEATHER_FLIGHT]}}}),
+            serde_json::Value::Null,
+        ] {
+            let (g, found) = on(&body);
+            assert_eq!((g.flight, found), (None, false), "{body}");
+            assert!(!g.allows());
+        }
+        // Flight names in any case, as the hosted calendar lowercases them.
+        let b = startup_with(&[("CAL-MF-calendarweatherdetails", true)], None, None);
+        assert!(on(&b).0.allows());
+        // Features neither a map nor a list: no flight is on.
+        assert!(!feature_on(
+            &serde_json::json!("CAL-MF-calendarWeatherDetails"),
+            WEATHER_FLIGHT
+        ));
+        assert!(!feature_on(&serde_json::Value::Null, WEATHER_FLIGHT));
+    }
+
+    #[test]
+    fn the_weather_setting_is_on_unless_the_user_turned_it_off() {
+        for (v, on) in [
+            (serde_json::json!(0), true),
+            (serde_json::json!(2), true),
+            (serde_json::json!(1), false),
+            (serde_json::json!(3), false),
+            (serde_json::json!("Enabled"), true),
+            (serde_json::json!("FirstRun"), true),
+            (serde_json::json!("Disabled"), false),
+            (serde_json::Value::Null, false),
+            (serde_json::json!(true), false),
+        ] {
+            assert_eq!(weather_setting_on(&v), on, "{v}");
+        }
+    }
+
+    #[test]
+    fn the_week_offers_the_weather_only_through_the_gate() {
+        let open = WeatherGate {
+            flight: Some(true),
+            privacy: true,
+            roaming: false,
+            connected: true,
+        };
+        let shut = WeatherGate {
+            connected: false,
+            ..open
+        };
+        let config = |w: serde_json::Value| {
+            serde_json::json!({"UserOptions": {"WeatherEnabled": w, "WeatherUnit": 1,
+            "WeatherLocations": [{"Name": "Seattle"}]}})
+        };
+        let enabled = |c: &serde_json::Value, g| {
+            week_options(c, &serde_json::Value::Null, g)["weather"]["enabled"].as_bool()
+        };
+        assert_eq!(enabled(&config(2.into()), Some(open)), Some(true));
+        assert_eq!(enabled(&config(0.into()), Some(open)), Some(true));
+        // The user's "Disabled" always hides it.
+        assert_eq!(enabled(&config(1.into()), Some(open)), Some(false));
+        assert_eq!(enabled(&config(2.into()), Some(shut)), Some(false));
+        assert_eq!(enabled(&config(2.into()), None), Some(false));
+        let w = week_options(&config(2.into()), &serde_json::Value::Null, Some(open));
+        assert_eq!(w["weather"]["unit"], 1);
+        assert_eq!(w["weather"]["locations"][0]["Name"], "Seattle");
     }
 }
 
@@ -3852,6 +4253,38 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
     Ok(v)
 }
 
+/// Whether an Outlook action's answer confirms it (TASK-0836): its
+/// `ResponseCode` (in the first response message, or on the body itself as
+/// `CancelCalendarEvent` puts it, with or without the `Body` wrapper) is
+/// `NoError`, or it has none and its `ResponseClass` says `Success`. Any
+/// other code fails with that code; an answer with neither (empty, a page,
+/// another shape) fails too, as nothing says Outlook did it. `what` is what
+/// was asked ("cancel the event").
+pub(crate) fn owa_confirmed(v: &serde_json::Value, what: &str) -> Result<()> {
+    let first = |paths: &[&str]| {
+        paths
+            .iter()
+            .find_map(|p| v.pointer(p).and_then(|c| c.as_str()))
+    };
+    let code = first(&[
+        "/Body/ResponseMessages/Items/0/ResponseCode",
+        "/Body/ResponseCode",
+        "/ResponseMessages/Items/0/ResponseCode",
+        "/ResponseCode",
+    ]);
+    let class = first(&[
+        "/Body/ResponseMessages/Items/0/ResponseClass",
+        "/Body/ResponseClass",
+        "/ResponseMessages/Items/0/ResponseClass",
+        "/ResponseClass",
+    ]);
+    match (code, class) {
+        (Some("NoError"), _) | (None, Some("Success")) => Ok(()),
+        (Some(code), _) => bail!("Outlook didn't {what}: {code}"),
+        (None, _) => bail!("Outlook didn't confirm that it could {what}"),
+    }
+}
+
 /// One Outlook web service request (`https://outlook.office.com/<path>`) as
 /// Teams' hosted calendar sends it: its token (the hosted calendar's app,
 /// through Teams' broker), `x-anchormailbox`, the session id,
@@ -3959,6 +4392,22 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
     .and_then(|v| v.as_u64())
     .filter(|n| *n == 1 || *n == 2)
     .unwrap_or(1);
+    // Outlook's "Add online meeting to all meetings" (Calendar settings,
+    // Events and invitations: the `onlinemeetings_enabledbydefault` cloud
+    // setting, its value "true" or "false"). Teams' New event form turns
+    // its Teams meeting on when someone is invited only while it's on
+    // (the hosted calendar's isOnlineMeetingByDefault, TASK-1016). Null
+    // when it can't be read or was never set: what Teams does then isn't
+    // measured yet, so the form keeps turning it on for people invited.
+    let online_by_default = ows(
+        reqwest::Method::GET,
+        "ows/v1/OutlookCloudSettings/settings/?settingname=onlinemeetings_enabledbydefault",
+        None,
+    )
+    .await
+    .map_err(|e| tracing::debug!("online meetings by default: {e:#}"))
+    .ok()
+    .and_then(|v| cloud_setting_on(&v, "onlinemeetings_enabledbydefault"));
     // Your working hours (where the calendar opens on a week without
     // today: the first working day's start).
     let working_hours = match client.graph_get("/me/mailboxSettings/workingHours").await {
@@ -3971,11 +4420,13 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
     // Your calendar's week as Outlook keeps it (Calendar settings: "Show the
     // first day of the week as", Work hours and location, "Show week
     // numbers"): the hosted calendar boots with them in UserOptions.
+    // (The weather's gate comes from Outlook's start-up, made before this
+    // first Outlook request.)
     let week = match owa_action("GetOwaUserConfiguration", &serde_json::json!({})).await {
-        Ok(v) => week_options(&v, &working_hours),
+        Ok(v) => week_options(&v, &working_hours, weather_gate()),
         Err(e) => {
             tracing::debug!("calendar week options: {e:#}");
-            week_options(&serde_json::Value::Null, &working_hours)
+            week_options(&serde_json::Value::Null, &working_hours, weather_gate())
         }
     };
     let views = ows(reqwest::Method::GET, "ows/v1/SaveCalendarView", None)
@@ -4024,6 +4475,7 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
         "savedViews": views,
         "categories": categories,
         "miniMonths": mini_months,
+        "onlineByDefault": online_by_default,
         "workingHours": {
             "days": working_hours["daysOfWeek"],
             "start": working_hours["startTime"],
@@ -4050,6 +4502,7 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
 pub fn week_options(
     config: &serde_json::Value,
     graph_hours: &serde_json::Value,
+    gate: Option<WeatherGate>,
 ) -> serde_json::Value {
     let opts = &config["UserOptions"];
     let wh = &opts["WorkingHours"];
@@ -4111,9 +4564,10 @@ pub fn week_options(
         "workEnd": if end > start { end } else { 1440 },
         "weekNumbers": opts["ShowWeekNumbers"].as_bool().unwrap_or(false),
         "firstWeekOfYear": opts["FirstWeekOfYear"].as_u64().unwrap_or(0),
-        // Calendar settings ▸ Weather (0 off).
+        // Calendar settings ▸ Weather, where Teams would offer it (the
+        // start-up's gate); otherwise off, and no forecast is asked for.
         "weather": {
-            "enabled": opts["WeatherEnabled"].as_u64().unwrap_or(0) != 0,
+            "enabled": weather_setting_on(&opts["WeatherEnabled"]) && gate.is_some_and(|g| g.allows()),
             "unit": opts["WeatherUnit"].as_u64().unwrap_or(0),
             "locations": opts["WeatherLocations"].as_array().cloned().unwrap_or_default(),
         },
@@ -4124,6 +4578,26 @@ fn is_surface_options(o: &serde_json::Value) -> bool {
     o.get("feature")
         .is_some_and(|f| f.as_u64() == Some(15) || f.as_str() == Some("CalendarSurfaceOptions"))
         || o.get("timeScaleSetting").is_some()
+}
+
+/// An OutlookCloudSettings boolean as Outlook reads it (`"true" ===
+/// value.toLowerCase()`): on for "true" in any case or true, off for any
+/// other value; None when the setting isn't there.
+fn cloud_setting_on(v: &serde_json::Value, name: &str) -> Option<bool> {
+    let list = v
+        .as_array()
+        .or_else(|| v.get("value").and_then(|x| x.as_array()))?;
+    let s = list.iter().find(|s| {
+        s["name"]
+            .as_str()
+            .is_some_and(|n| n.eq_ignore_ascii_case(name))
+    })?;
+    Some(
+        s["value"].as_bool() == Some(true)
+            || s["value"]
+                .as_str()
+                .is_some_and(|t| t.trim().eq_ignore_ascii_case("true")),
+    )
 }
 
 /// One OutlookCloudSettings value by name (a JSON setting parsed).
@@ -4799,13 +5273,28 @@ pub struct MeetingForm {
     /// Whether the repeat changed since the form opened: an update then
     /// sends the series its new recurrence (Outlook's "Edit series").
     pub recurrence_changed: bool,
-    /// The series' own rule as read stays (TASK-1015): with
-    /// `recurrence_changed`, its pattern and its range's kind go out as the
-    /// loaded event has them (a relative or numbered one the form shows
-    /// lossily stays so); only the range's start, and its end for a range
-    /// that ends on a date, are the form's. MeetingForm sets it while only
-    /// the Start date moved.
+    /// The series' own rule as read stays (TASK-1065): with
+    /// `recurrence_changed`, its pattern (a relative monthly or yearly one,
+    /// its first day of the week) and its range's kind and count go out as
+    /// the loaded event has them, which the form shows lossily ("the fourth
+    /// Thursday" as a day of the month, "12 times" as no end). MeetingForm
+    /// sets it while the rule's unit and weekdays are the ones read, and
+    /// while only the Start date moved (TASK-1015: the range's start, and its
+    /// end for a range that ends on a date, are the form's).
     pub recurrence_kept: bool,
+    /// With `recurrence_kept`: an end date was set or removed, so the range
+    /// is the form's (an end date or none) under the kept pattern; without
+    /// it the range's kind stays (a numbered one keeps its count).
+    pub recurrence_range_set: bool,
+    /// With `recurrence_kept`: the count (Repeat every) was changed, so the
+    /// kept pattern takes the form's; without it the pattern's own count
+    /// stays.
+    pub recurrence_interval_set: bool,
+    /// With `recurrence_kept`: the start was changed in Set recurrence, so a
+    /// series by date (every month on day 24, every year on December 24)
+    /// takes the new start's day (and month), as the form shows it; a
+    /// relative or weekly one keeps its own rule (TASK-1065).
+    pub recurrence_start_set: bool,
     /// Who gets the update when only the attendees changed (Outlook's
     /// "Send update" prompt): 0 not asked, 1 all attendees, 2 only those
     /// added or removed.
@@ -4832,6 +5321,11 @@ pub struct MeetingForm {
     /// The rooms (their addresses) the form keeps; with `locations`, a
     /// room whose chip was removed comes off the meeting.
     pub rooms: Option<Vec<String>>,
+    /// The Options pane's picks (TASK-1091), name to value: they go out in
+    /// the create itself, as Teams 26334's form sends them (see
+    /// [`schedule`]). Not the form's: the backend puts them here.
+    #[serde(skip)]
+    pub meeting_options: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Teams' Virtual appointment template (Calendar ▸ New ▸ Virtual
@@ -4887,6 +5381,143 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
     mt_event_in(form, me, group_mail, &crate::clock::local_zone())
 }
 
+/// A new event's form with its zone as the middle tier reads it: the form's
+/// times are the system's wall-clock times with the system's offset, but the
+/// middle tier reads them as wall-clock times in the form's `eventTimeZone`
+/// (your mailbox's, from its free/busy answer) and drops the offset: with
+/// the system on New York and the mailbox on Pacific, a 1:30 PM meeting was
+/// booked for 1:30 PM Pacific, three hours late (tz4, 2026-12-24). So the
+/// event goes in a zone that keeps the system's time, with its start and end
+/// written as their moments there:
+/// - the Teams key TASK-1011 chooses for the system's zone as of the event's
+///   start ([`super::events_tz::teams_key_of`], for America/Vancouver and
+///   America/Edmonton since 2026's changes one that keeps their time), kept
+///   only when its zone has the system's offsets over the event's own span
+///   ([`super::events_tz::same_offsets_over`]); the form as it is when
+///   that's the mailbox's;
+/// - with none, a single meeting at its moments in the mailbox's zone, and a
+///   repeating one refused before anything is sent.
+///
+/// A repeat's weekdays and dates stay the form's, the system's days. An
+/// all-day event keeps its days, at midnight in the mailbox's zone, where the
+/// middle tier reads them (as it is when OST doesn't know that zone).
+fn in_event_zone<'a>(
+    form: &'a MeetingForm,
+    system: &jiff::tz::TimeZone,
+) -> Result<std::borrow::Cow<'a, MeetingForm>> {
+    use std::borrow::Cow;
+    if form.time_zone.is_empty() {
+        return Ok(Cow::Borrowed(form));
+    }
+    let parse =
+        |t: &str| crate::clock::parse_rfc3339(t).with_context(|| format!("Not a time: {t}"));
+    let (start, end) = (parse(&form.start)?, parse(&form.end)?);
+    let written = |t: &jiff::ZonedDateTime, tz: &jiff::tz::TimeZone| {
+        crate::clock::format(
+            &t.timestamp().to_zoned_datetime(tz.clone()),
+            "%Y-%m-%dT%H:%M:%S%:z",
+        )
+    };
+    let with = |zone: &str, s: String, e: String| {
+        if zone == form.time_zone && s == form.start && e == form.end {
+            return Cow::Borrowed(form);
+        }
+        let mut f = form.clone();
+        zone.clone_into(&mut f.time_zone);
+        f.start = s;
+        f.end = e;
+        Cow::Owned(f)
+    };
+    if form.all_day {
+        let Some(zone) = super::events_tz::zone_named(&form.time_zone) else {
+            return Ok(Cow::Borrowed(form));
+        };
+        let midnight = |t: &str| -> Result<String> {
+            let day = t
+                .get(..10)
+                .and_then(|d| crate::clock::parse_date(d, "%Y-%m-%d"))
+                .with_context(|| format!("Not a date: {t}"))?;
+            let at = crate::clock::earliest(&zone, day.to_datetime(jiff::civil::Time::midnight()))
+                .with_context(|| format!("Not a time: {t}"))?;
+            Ok(crate::clock::format(&at, "%Y-%m-%dT%H:%M:%S%:z"))
+        };
+        return Ok(with(
+            &form.time_zone,
+            midnight(&form.start)?,
+            midnight(&form.end)?,
+        ));
+    }
+    let from = start.timestamp();
+    let until = match &form.recurrence {
+        None => end.timestamp(),
+        Some(r) => r
+            .pointer("/range/endDate")
+            .and_then(|d| d.as_str())
+            .and_then(|d| d.get(..10))
+            .and_then(|d| crate::clock::parse_date(d, "%Y-%m-%d"))
+            .and_then(|d| crate::clock::as_utc(d.to_datetime(jiff::civil::Time::midnight())))
+            .map_or_else(
+                || from + crate::clock::days(731),
+                |t| t + crate::clock::days(1),
+            ),
+    };
+    // (A form whose offset isn't the system's: made in the mailbox's zone
+    // when that zone has its offset, so the middle tier reads it right as it
+    // is; else the system's zone changed since, and a repeat's weekdays are
+    // the old zone's.)
+    if start.offset() != system.to_offset(from) {
+        // (A mailbox zone OST doesn't know: the form as it is, as before.)
+        let Some(mailbox) = super::events_tz::zone_named(&form.time_zone) else {
+            return Ok(Cow::Borrowed(form));
+        };
+        if mailbox.to_offset(from) == start.offset()
+            && mailbox.to_offset(end.timestamp()) == end.offset()
+        {
+            return Ok(Cow::Borrowed(form));
+        }
+        if form.recurrence.is_some() {
+            bail!("Your computer's time zone changed. Open the form again. Nothing was sent.");
+        }
+    }
+    // (The key TASK-1011 chooses for the system's zone as of the event's
+    // start, kept only when its zone has the system's offsets over the
+    // event's own span: a repeat to its end, or two years.)
+    let keeps = |k: &&'static str| {
+        super::events_tz::zone_for_key(k)
+            .is_some_and(|z| super::events_tz::same_offsets_over(system, &z, from, until))
+    };
+    let key = system
+        .iana_name()
+        .and_then(|n| super::events_tz::teams_key_of(n, system.clone(), from))
+        .or_else(|| super::events_tz::keeps_same_time_from(system, from))
+        .filter(keeps);
+    let Some(key) = key else {
+        if form.recurrence.is_some() {
+            bail!(
+                "Outlook has no time zone that keeps {}'s time for this repeat. Make the meeting without a repeat, or in Outlook. Nothing was sent.",
+                system.iana_name().unwrap_or("your computer's zone")
+            );
+        }
+        let zone = super::events_tz::zone_named(&form.time_zone)
+            .with_context(|| format!("Outlook has no time zone for {:?}", form.time_zone))?;
+        return Ok(with(
+            &form.time_zone,
+            written(&start, &zone),
+            written(&end, &zone),
+        ));
+    };
+    let zone = super::events_tz::zone_for_key(key)
+        .with_context(|| format!("Outlook has no time zone for {key:?}"))?;
+    // (A system on UTC: "UTC", as the middle tier's event always named it,
+    // unless that's the mailbox's own "Utc".)
+    let name = if key == form.time_zone || key != "Utc" {
+        key
+    } else {
+        "UTC"
+    };
+    Ok(with(name, written(&start, &zone), written(&end, &zone)))
+}
+
 /// [`mt_event`] with the system's zone `system`.
 fn mt_event_in(
     form: &MeetingForm,
@@ -4907,7 +5538,10 @@ fn mt_event_in(
     // timed event without the form's zone goes in UTC, as it always has.
     let zoned = form.recurrence.is_some() || form.all_day;
     let system_key = if form.time_zone.is_empty() && zoned {
-        system.iana_name().and_then(super::events_tz::teams_key)
+        // (By the zone given, not this box's tzdata for its name: TASK-1011.)
+        system
+            .iana_name()
+            .and_then(|n| super::events_tz::teams_key_of(n, system.clone(), jiff::Timestamp::now()))
     } else {
         None
     };
@@ -5055,7 +5689,8 @@ fn rand_u32() -> u32 {
 /// - an online meeting first gets its Teams meeting (`POST
 ///   {mt}/beta/me/calendarEvents/privateMeeting/schedulingService/create`),
 ///   then `POST {mt}/v2.0/me/calendars/default/events?isOnlineMeeting=true`
-///   with both;
+///   with both, and a work account's Options pane picks with them
+///   (`meetingOptions`, [`MeetingForm::meeting_options`]);
 /// - anything else is a plain event in your calendar.
 ///
 /// Answers the middle tier's event (objectId, join links).
@@ -5077,6 +5712,9 @@ pub async fn schedule(
     } else {
         form
     };
+    // (The zone the middle tier reads the form's times in: tz4.)
+    let zoned = in_event_zone(form, &crate::clock::local_zone())?;
+    let form = &*zoned;
     // Another of your calendars (the form's picker): Graph's create in it.
     if !form.calendar_id.is_empty() && form.channel.is_none() {
         // (The zone the form's local times and dates are in. The middle
@@ -5141,7 +5779,18 @@ pub async fn schedule(
             .cloned()
             .unwrap_or_default(),
         };
-        serde_json::json!({"calendarEvent": ev, "schedulingServiceEvent": sse})
+        let mut body = serde_json::json!({"calendarEvent": ev, "schedulingServiceEvent": sse});
+        // The Options pane's picks go in the same request that makes the
+        // event and sends its invitations, as Teams 26334 sends them
+        // (`enableOptionsUpdateWithEvent`: its create posts
+        // `{calendarEvent, schedulingServiceEvent, meetingOptions}`; no
+        // set after it): nobody is invited to the meeting before its picks
+        // are given. (The set after the create stays, as the check.)
+        let with = super::meeting_options::with_create(&form.meeting_options);
+        if !client.is_personal() && !with.is_empty() {
+            body["meetingOptions"] = serde_json::Value::Array(with);
+        }
+        body
     } else {
         serde_json::json!({"calendarEvent": ev})
     };
@@ -5154,6 +5803,66 @@ pub async fn schedule(
         .get("value")
         .cloned()
         .unwrap_or_default())
+}
+
+/// A made event's Teams meeting link: the middle tier's
+/// `skypeTeamsMeetingUrl`, Graph's `onlineMeeting.joinUrl`.
+pub fn join_url_of(made: &serde_json::Value) -> Option<String> {
+    [
+        made.get("skypeTeamsMeetingUrl"),
+        made.pointer("/onlineMeeting/joinUrl"),
+        made.get("joinUrl"),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|u| u.as_str())
+    .find(|u| !u.is_empty())
+    .map(str::to_string)
+}
+
+/// The picks of a new meeting's Options pane (TASK-1091), to be set on it
+/// once it's made ([`super::meeting_options::settle`]): on the made
+/// event's Teams link, under the form's subject (answers can come in any
+/// order), for `account`, kept for a later start until the meeting's
+/// `end` (at most a day after `now`). None when nothing was picked; `Err`
+/// the calendar's answer when the event has no Teams link to set them on.
+pub fn picks_for_new(
+    made: &serde_json::Value,
+    form: &MeetingForm,
+    picks: &serde_json::Map<String, serde_json::Value>,
+    account: &str,
+    now: i64,
+) -> Option<std::result::Result<super::meeting_options::PendingOptions, serde_json::Value>> {
+    if picks.is_empty() {
+        return None;
+    }
+    let subject = form.subject.trim().to_string();
+    let cap = now + super::meeting_options::KEEP_PICKS_MS;
+    let expires =
+        crate::clock::parse_instant(&form.end).map_or(cap, |e| e.as_millisecond().min(cap));
+    Some(match join_url_of(made) {
+        Some(join_url) => Ok(super::meeting_options::PendingOptions {
+            join_url,
+            subject,
+            picks: picks.clone(),
+            account: account.to_string(),
+            seen: Default::default(),
+            expires,
+            answered: false,
+        }),
+        None => {
+            let got = super::meeting_options::NewMeetingOptions {
+                failed: picks.keys().cloned().collect(),
+                error: "The new event has no Teams meeting".into(),
+                ..Default::default()
+            };
+            let mut v = serde_json::to_value(got).unwrap_or_default();
+            v["joinUrl"] = "".into();
+            v["subject"] = subject.into();
+            v["picks"] = serde_json::Value::Object(picks.clone());
+            Err(v)
+        }
+    })
 }
 
 /// A personal account's new meeting, made as Teams for personal use makes
@@ -5609,8 +6318,8 @@ pub async fn send_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
         path_id = event_path_id(master)?.to_string();
         cur = get(path_id.clone()).await?;
     }
-    // This and all following events, its repeat kept as read: the series'
-    // own rule is its master's (Graph gives an occurrence no recurrence).
+    // This and all following events, its rule kept as read: the series' own
+    // rule is its master's (Graph gives an occurrence no recurrence).
     if form.recurrence_changed
         && form.recurrence_kept
         && cur.get("recurrence").is_none_or(|r| r.is_null())
@@ -5627,14 +6336,7 @@ pub async fn send_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
     let tz = mailbox_time_zone().await;
     let body = update_event_request(&ews_id(&path_id), &cur, form, &tz)?;
     let v = owa_action("UpdateCalendarEvent", &body).await?;
-    let code = v
-        .pointer("/Body/ResponseMessages/Items/0/ResponseCode")
-        .and_then(|c| c.as_str())
-        .unwrap_or("NoError");
-    if code != "NoError" {
-        bail!("Outlook didn't update the event: {code}");
-    }
-    Ok(())
+    owa_confirmed(&v, "update the event")
 }
 
 /// The `UpdateCalendarEvent` request for [`send_event_update`]: the event as
@@ -5721,16 +6423,23 @@ fn update_event_request(
     // This and all following events (EventScope 2, captured 2026-11-23): a
     // new repeat starts on the occurrence's date.
     let following = form.scope == "following";
-    let moved = || {
-        let range = form.recurrence.as_ref()?.get("range")?;
-        ews_moved_recurrence(cur.get("recurrence")?, range)
+    let kept = || {
+        kept_ews(
+            cur.get("recurrence")?,
+            form.recurrence.as_ref()?,
+            [
+                form.recurrence_interval_set,
+                form.recurrence_range_set,
+                form.recurrence_start_set,
+            ],
+        )
     };
     // (Kept but not something Outlook's form can send as read: nothing is
-    // sent rather than the form's lossy reading of it.)
+    // sent rather than the form's lossy reading of it; TASK-1065.)
     let repeat = if !form.recurrence_changed {
         None
     } else if form.recurrence_kept {
-        Some(moved().ok_or_else(|| anyhow::anyhow!(KEPT_REPEAT_REFUSED))?)
+        Some(kept().ok_or_else(|| anyhow::anyhow!(KEPT_REPEAT_REFUSED))?)
     } else {
         form.recurrence.as_ref().and_then(ews_recurrence)
     };
@@ -6050,20 +6759,39 @@ fn ews_recurrence(r: &serde_json::Value) -> Option<serde_json::Value> {
     )
 }
 
-/// A series whose own repeat stays while its Start date moves, but which
-/// can't be sent as it was read (TASK-1015): nothing is sent, and the form
-/// stays open with this.
-pub const KEPT_REPEAT_REFUSED: &str = "This series' start can't move here without changing its repeat. Change the repeat in OST, or move the series in Outlook. Nothing was sent.";
+/// Outlook's month names (its yearly recurrences' `Month`).
+const MONTHS: [&str; 12] = [
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
+
+/// A series whose own rule stays while its Start date moves (TASK-1015) or
+/// its count, dates or end change (TASK-1065), but which can't be sent as it
+/// was read: nothing is sent, and the form stays open with this.
+pub const KEPT_REPEAT_REFUSED: &str = "OST can't make this change and keep the series' repeat as it is. Choose a different kind of repeat here, or make the change in Outlook. Nothing was sent.";
 
 /// A series' repeat as Graph read it (`{pattern: {type, interval, daysOfWeek,
 /// index, month, dayOfMonth, firstDayOfWeek}, range: {type, numberOfOccurrences,
-/// …}}`), its Start date moved (TASK-1015): Outlook's `RecurrenceType` with the
-/// pattern and the range's kind as read (relative monthly and yearly with their
-/// index, the first day of the week, a count) and the form's range start, and
-/// its end for a range that has one. None for a pattern it doesn't know.
-fn ews_moved_recurrence(
+/// …}}`), kept while its count, dates or end change (TASK-1065): Outlook's
+/// `RecurrenceType` with the pattern and the range's kind as read (relative
+/// monthly and yearly with their index, the first day of the week, a count),
+/// the form's count when `kept` has one, and the form's range start, and its
+/// end for a range that has one (or the form's range kind when an end was set
+/// or removed). None for a pattern it can't send as read.
+fn ews_kept_recurrence(
     read: &serde_json::Value,
     form_range: &serde_json::Value,
+    kept: Kept,
 ) -> Option<serde_json::Value> {
     let p = read.get("pattern")?;
     let rg = read.get("range").cloned().unwrap_or_default();
@@ -6104,20 +6832,6 @@ fn ews_moved_recurrence(
             _ => None,
         }
     };
-    const MONTHS: [&str; 12] = [
-        "January",
-        "February",
-        "March",
-        "April",
-        "May",
-        "June",
-        "July",
-        "August",
-        "September",
-        "October",
-        "November",
-        "December",
-    ];
     let month = || {
         n("month")
             .filter(|m| (1..=12).contains(m))
@@ -6128,7 +6842,14 @@ fn ews_moved_recurrence(
             .filter(|i| !i.is_empty())
             .unwrap_or_else(|| "First".into())
     };
-    let interval = n("interval").unwrap_or(1).max(1);
+    let date = |v: &serde_json::Value, k: &str| {
+        v.get(k)
+            .and_then(|d| d.as_str())
+            .and_then(|d| d.get(..10))
+            .filter(|d| !d.starts_with("0001"))
+            .map(str::to_string)
+    };
+    let interval = kept.interval.or_else(|| n("interval")).unwrap_or(1).max(1);
     let kind = |t: &str| (format!("{t}:#Exchange"), t.to_string());
     let pattern = match s(p, "type").to_ascii_lowercase().as_str() {
         "daily" => {
@@ -6142,17 +6863,45 @@ fn ews_moved_recurrence(
                 .unwrap_or_else(|| "Sunday".into());
             serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": days.join(" "), "FirstDayOfWeek": first, "Interval": interval })
         }
+        // (By date, a new start: the form's day, as it shows it.)
         "absolutemonthly" => {
             let (ty, name) = kind("AbsoluteMonthlyRecurrence");
-            serde_json::json!({ "__type": ty, "__typename": name, "DayOfMonth": n("dayOfMonth")?, "Interval": interval })
+            let day = if kept.start_set {
+                kept.date?.0
+            } else {
+                n("dayOfMonth")?
+            };
+            serde_json::json!({ "__type": ty, "__typename": name, "DayOfMonth": day, "Interval": interval })
+        }
+        // (A new start: the weekday and its place in the month are the new
+        // start's, as Teams' panel recomputes them: cal59's "every last
+        // Thursday" for December 31.)
+        "relativemonthly" if kept.start_set => {
+            let (ty, name) = kind("RelativeMonthlyRecurrence");
+            let (day, place, _) = relative_place(&date(form_range, "startDate")?)?;
+            serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": day, "DayOfWeekIndex": place, "Interval": interval })
         }
         "relativemonthly" => {
             let (ty, name) = kind("RelativeMonthlyRecurrence");
             serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": relative_day()?, "DayOfWeekIndex": index(), "Interval": interval })
         }
+        // (Outlook's yearly repeats have no count: one other than every
+        // year can't be sent as read.)
+        "absoluteyearly" | "relativeyearly" if interval != 1 => return None,
         "absoluteyearly" => {
             let (ty, name) = kind("AbsoluteYearlyRecurrence");
-            serde_json::json!({ "__type": ty, "__typename": name, "DayOfMonth": n("dayOfMonth")?, "Month": month()? })
+            let (day, month) = if kept.start_set {
+                let (d, m) = kept.date?;
+                (d, MONTHS[m? as usize - 1])
+            } else {
+                (n("dayOfMonth")?, month()?)
+            };
+            serde_json::json!({ "__type": ty, "__typename": name, "DayOfMonth": day, "Month": month })
+        }
+        "relativeyearly" if kept.start_set => {
+            let (ty, name) = kind("RelativeYearlyRecurrence");
+            let (day, place, m) = relative_place(&date(form_range, "startDate")?)?;
+            serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": day, "DayOfWeekIndex": place, "Month": MONTHS[m as usize - 1] })
         }
         "relativeyearly" => {
             let (ty, name) = kind("RelativeYearlyRecurrence");
@@ -6160,15 +6909,18 @@ fn ews_moved_recurrence(
         }
         _ => return None,
     };
-    let date = |v: &serde_json::Value, k: &str| {
-        v.get(k)
-            .and_then(|d| d.as_str())
-            .and_then(|d| d.get(..10))
-            .filter(|d| !d.starts_with("0001"))
-            .map(str::to_string)
-    };
     let start = date(form_range, "startDate")?;
-    let range = match s(&rg, "type").to_ascii_lowercase().as_str() {
+    // (Until set or removed: the form's end, or none, over the kind read.)
+    let kind_read = if kept.range_set {
+        if date(form_range, "endDate").is_some() {
+            "enddate".to_string()
+        } else {
+            "noend".to_string()
+        }
+    } else {
+        s(&rg, "type").to_ascii_lowercase()
+    };
+    let range = match kind_read.as_str() {
         "numbered" => {
             let (ty, name) = kind("NumberedRecurrence");
             let count = rg
@@ -6192,10 +6944,300 @@ fn ews_moved_recurrence(
     )
 }
 
-/// The middle tier's range as read, its Start date moved (TASK-1015): its
-/// kind and count as they were, the form's start, and the form's end for a
-/// range that ends on a date.
-fn mt_moved_range(read: &serde_json::Value, form_range: &serde_json::Value) -> serde_json::Value {
+/// A kept repeat as Outlook's update sends it (TASK-1065): the series'
+/// recurrence as Graph read it, the form's (`{pattern, range}`, as the
+/// form sends it) and its marks [interval set, range set, start set]. None
+/// where the update refuses.
+fn kept_ews(
+    read: &serde_json::Value,
+    form: &serde_json::Value,
+    [interval_set, range_set, start_set]: [bool; 3],
+) -> Option<serde_json::Value> {
+    let p = form.get("pattern");
+    let kept = Kept {
+        interval: p.and_then(form_pattern_interval).filter(|_| interval_set),
+        range_set,
+        start_set,
+        date: p.and_then(form_pattern_date),
+    };
+    ews_kept_recurrence(read, form.get("range")?, kept)
+}
+
+/// The form's words for a kept repeat (TASK-1065): Teams' sentence
+/// (meeting_info's recurrence_text) for the very rule a save sends, from
+/// the same inputs as `kept_ews`; the rule as read where the save refuses.
+pub fn kept_repeat_text(
+    read: &serde_json::Value,
+    form: &serde_json::Value,
+    marks: [bool; 3],
+    start: jiff::Timestamp,
+    tz: &jiff::tz::TimeZone,
+) -> Option<String> {
+    let sent = kept_ews(read, form, marks).and_then(|r| ews_as_graph(&r));
+    crate::calling::meeting_info::recurrence_text(sent.as_ref().unwrap_or(read), start, tz)
+}
+
+/// Outlook's `RecurrenceType` (as `ews_kept_recurrence` makes it) back in
+/// Graph's words (`{pattern, range}`), for meeting_info's sentences.
+fn ews_as_graph(r: &serde_json::Value) -> Option<serde_json::Value> {
+    let p = r.get("RecurrencePattern")?;
+    let g = |k: &str| p.get(k).cloned().unwrap_or_default();
+    let days: Vec<String> = match p.get("DaysOfWeek").and_then(|d| d.as_str()) {
+        Some("Day") => vec![
+            "sunday",
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect(),
+        Some("Weekday") => vec!["monday", "tuesday", "wednesday", "thursday", "friday"]
+            .into_iter()
+            .map(String::from)
+            .collect(),
+        Some("WeekendDay") => vec!["saturday".into(), "sunday".into()],
+        Some(d) => d.split_whitespace().map(str::to_ascii_lowercase).collect(),
+        None => vec![],
+    };
+    let month = p
+        .get("Month")
+        .and_then(|m| m.as_str())
+        .and_then(|m| MONTHS.iter().position(|x| *x == m))
+        .map(|i| i + 1);
+    let ty = match p.get("__typename")?.as_str()? {
+        "DailyRecurrence" => "daily",
+        "WeeklyRecurrence" => "weekly",
+        "AbsoluteMonthlyRecurrence" => "absoluteMonthly",
+        "RelativeMonthlyRecurrence" => "relativeMonthly",
+        "AbsoluteYearlyRecurrence" => "absoluteYearly",
+        "RelativeYearlyRecurrence" => "relativeYearly",
+        _ => return None,
+    };
+    let index = p
+        .get("DayOfWeekIndex")
+        .and_then(|i| i.as_str())
+        .map(str::to_ascii_lowercase);
+    let rg = r.get("RecurrenceRange")?;
+    let range = match rg.get("__typename")?.as_str()? {
+        "EndDateRecurrence" => {
+            serde_json::json!({ "type": "endDate", "startDate": rg["StartDate"], "endDate": rg["EndDate"] })
+        }
+        "NumberedRecurrence" => {
+            serde_json::json!({ "type": "numbered", "startDate": rg["StartDate"], "numberOfOccurrences": rg["NumberOfOccurrences"] })
+        }
+        _ => serde_json::json!({ "type": "noEnd", "startDate": rg["StartDate"] }),
+    };
+    Some(serde_json::json!({
+        "pattern": { "type": ty, "interval": p.get("Interval").cloned().unwrap_or(1.into()), "daysOfWeek": days,
+                     "index": index, "dayOfMonth": g("DayOfMonth"), "month": month },
+        "range": range,
+    }))
+}
+
+/// What of the form's repeat goes into a kept one (TASK-1065): its count
+/// (Repeat every), and whether Until was set or removed.
+#[derive(Debug, Clone, Copy, Default)]
+struct Kept {
+    interval: Option<u64>,
+    range_set: bool,
+    /// A new start: a series by date takes `date`, the form's day of the
+    /// month and month (MeetingForm's monthly or yearly pattern).
+    start_set: bool,
+    date: Option<(u64, Option<u64>)>,
+}
+
+/// The day of the month, and the month for a yearly one, of the form's
+/// pattern (MeetingForm's makeRecurrence: `monthly: {dayOfMonth}`, `yearly:
+/// {month, dayOfMonth}`).
+fn form_pattern_date(p: &serde_json::Value) -> Option<(u64, Option<u64>)> {
+    ["monthly", "yearly"].iter().find_map(|k| {
+        let part = p.get(*k)?;
+        let day = part
+            .get("dayOfMonth")?
+            .as_u64()
+            .filter(|d| (1..=31).contains(d))?;
+        let month = part
+            .get("month")
+            .and_then(|m| m.as_u64())
+            .filter(|m| (1..=12).contains(m));
+        Some((day, month))
+    })
+}
+
+/// The count (Repeat every) of the form's pattern (MeetingForm's
+/// makeRecurrence: `{patternType, daily|weekly|monthly|yearly: {interval}}`).
+fn form_pattern_interval(p: &serde_json::Value) -> Option<u64> {
+    ["daily", "weekly", "monthly", "yearly"]
+        .iter()
+        .find_map(|k| p.get(*k)?.get("interval")?.as_u64())
+        .filter(|n| *n > 0)
+}
+
+/// Writes `value` as `key` wherever the middle tier's pattern `p` holds its
+/// own: at the top and in each part (`{patternType, relativeMonthly:
+/// {interval}}`); whether it held one anywhere.
+fn mt_write_held(p: &mut serde_json::Value, key: &str, value: serde_json::Value) -> bool {
+    let mut written = false;
+    if let Some(o) = p.as_object_mut() {
+        if o.contains_key(key) {
+            o.insert(key.into(), value.clone());
+            written = true;
+        }
+        for part in o.values_mut() {
+            if let Some(inner) = part.as_object_mut()
+                && inner.contains_key(key)
+            {
+                inner.insert(key.into(), value.clone());
+                written = true;
+            }
+        }
+    }
+    written
+}
+
+/// Whether the middle tier's pattern repeats by date, and yearly: its
+/// `type` (AbsoluteMonthly, AbsoluteYearly), its `patternType` (3, 5) or
+/// the part it holds (absoluteMonthly, absoluteYearly, monthly, yearly).
+fn mt_by_date(p: &serde_json::Value) -> Option<bool> {
+    let ty = p
+        .get("type")
+        .and_then(|t| t.as_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let n = p.get("patternType").and_then(|t| t.as_u64());
+    let part = |k: &str| p.get(k).is_some_and(|v| v.is_object());
+    let yearly = ty == "absoluteyearly" || n == Some(5) || part("absoluteYearly") || part("yearly");
+    let monthly =
+        ty == "absolutemonthly" || n == Some(3) || part("absoluteMonthly") || part("monthly");
+    (yearly || monthly).then_some(yearly)
+}
+
+/// Whether the middle tier's pattern is relative (a weekday's place in the
+/// month), and yearly: its `type`, `patternType` (4, 6) or part.
+fn mt_relative(p: &serde_json::Value) -> Option<bool> {
+    let ty = p
+        .get("type")
+        .and_then(|t| t.as_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let n = p.get("patternType").and_then(|t| t.as_u64());
+    let part = |k: &str| p.get(k).is_some_and(|v| v.is_object());
+    let yearly = ty == "relativeyearly" || n == Some(6) || part("relativeYearly");
+    let monthly = ty == "relativemonthly" || n == Some(4) || part("relativeMonthly");
+    (yearly || monthly).then_some(yearly)
+}
+
+/// A date's weekday and its place in its month as Outlook names them
+/// (`"Thursday"`, `"Fourth"`), and its month (1-12): a relative series' rule
+/// from a new start (TASK-1065). Days 1-28 are the First to Fourth such day
+/// and only 29-31 (a fifth week) the `"Last"`, as Teams sends it: measured
+/// 2026-12-24 (Teams desktop, a fourth Thursday series), a new start on Thu
+/// Jan 28 2027, the month's fourth and last Thursday, went as Fourth, and
+/// Thu Dec 31 2026 as Last.
+fn relative_place(day: &str) -> Option<(&'static str, &'static str, i8)> {
+    const DAYS: [&str; 7] = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ];
+    const PLACES: [&str; 4] = ["First", "Second", "Third", "Fourth"];
+    let d = crate::clock::parse_date(day, "%Y-%m-%d")?;
+    let weekday = DAYS[d.weekday().to_monday_zero_offset() as usize];
+    let place = PLACES
+        .get(((d.day() - 1) / 7) as usize)
+        .copied()
+        .unwrap_or("Last");
+    Some((weekday, place, d.month()))
+}
+
+/// The middle tier's pattern as read, kept (TASK-1065): as it was, with the
+/// form's count when that was changed (`interval_set`), and for a series by
+/// date whose start was changed (`start_set`) the form's day of the month
+/// (and month, yearly), each written where the read pattern holds its own
+/// ([`mt_write_held`]). A pattern that holds none of what changed is refused
+/// rather than sent with the change lost.
+fn mt_kept_pattern(
+    read: &serde_json::Value,
+    form: &serde_json::Value,
+    form_range: &serde_json::Value,
+    interval_set: bool,
+    start_set: bool,
+) -> Result<serde_json::Value> {
+    let refused = || anyhow::anyhow!(KEPT_REPEAT_REFUSED);
+    let mut p = read.clone();
+    if interval_set {
+        let n = form_pattern_interval(form).ok_or_else(refused)?;
+        if !mt_write_held(&mut p, "interval", n.into()) {
+            return Err(refused());
+        }
+    }
+    if start_set && let Some(yearly) = mt_by_date(read) {
+        let (day, month) = form_pattern_date(form).ok_or_else(refused)?;
+        if !mt_write_held(&mut p, "dayOfMonth", day.into()) {
+            return Err(refused());
+        }
+        if yearly && !mt_write_held(&mut p, "month", month.ok_or_else(refused)?.into()) {
+            return Err(refused());
+        }
+    } else if start_set && let Some(yearly) = mt_relative(read) {
+        // (Relative, a new start: the new start's weekday and place, where
+        // the pattern holds them as Graph names them; any other shape is
+        // refused rather than guessed.)
+        let start = form_range
+            .get("startDate")
+            .and_then(|d| d.as_str())
+            .and_then(|d| d.get(..10))
+            .ok_or_else(refused)?;
+        let (day, place, month) = relative_place(start).ok_or_else(refused)?;
+        let Some(o) = p
+            .as_object_mut()
+            .filter(|o| o.contains_key("daysOfWeek") && o.contains_key("index"))
+        else {
+            return Err(refused());
+        };
+        // (In the read pattern's own spelling: "thursday" stays lower case
+        // where it was read so, as the interval is written where it was read.)
+        let spelled =
+            |read: Option<&serde_json::Value>, word: &str| match read.and_then(|v| v.as_str()) {
+                Some(r) if r.chars().next().is_some_and(char::is_lowercase) => word.to_lowercase(),
+                _ => word.to_string(),
+            };
+        let read_day = o.get("daysOfWeek").and_then(|d| d.get(0)).cloned();
+        let read_place = o.get("index").cloned();
+        o.insert(
+            "daysOfWeek".into(),
+            serde_json::json!([spelled(read_day.as_ref(), day)]),
+        );
+        o.insert("index".into(), spelled(read_place.as_ref(), place).into());
+        if yearly {
+            if !o.contains_key("month") {
+                return Err(refused());
+            }
+            o.insert("month".into(), month.into());
+        }
+    }
+    Ok(p)
+}
+
+/// The middle tier's range as read, kept (TASK-1065): its kind and count as
+/// they were, the form's start, and the form's end for a range that ends on
+/// a date; `range_set` (an end set or removed): the form's range.
+fn mt_kept_range(
+    read: &serde_json::Value,
+    form_range: &serde_json::Value,
+    range_set: bool,
+) -> serde_json::Value {
+    if range_set && form_range.is_object() {
+        return form_range.clone();
+    }
     let mut r = read.clone();
     if let Some(s) = form_range.get("startDate").filter(|s| !s.is_null()) {
         r["startDate"] = s.clone();
@@ -6587,21 +7629,30 @@ fn team_event_changes(
     // The repeat as loaded unless the form changed it (the form reads a
     // relative or numbered repeat lossily).
     if form.recurrence_changed {
-        // (Only its Start date moved: the pattern and the range's kind as
-        // loaded, the range's dates the form's; TASK-1015.)
-        let read = ev
-            .get("eventRecurrenceRange")
-            .filter(|r| r.is_object())
-            .cloned();
+        // (Its own rule as read: the pattern and the range's kind as loaded,
+        // with the form's count, dates or end; TASK-1065.)
+        let read = (
+            ev.get("eventRecurrencePattern")
+                .filter(|p| p.is_object())
+                .cloned(),
+            ev.get("eventRecurrenceRange")
+                .filter(|r| r.is_object())
+                .cloned(),
+        );
         match read {
-            Some(read)
-                if form.recurrence_kept
-                    && ev
-                        .get("eventRecurrencePattern")
-                        .is_some_and(|p| p.is_object()) =>
-            {
-                ev["eventRecurrenceRange"] =
-                    mt_moved_range(&read, &changes["eventRecurrenceRange"]);
+            (Some(p), Some(r)) if form.recurrence_kept => {
+                ev["eventRecurrenceRange"] = mt_kept_range(
+                    &r,
+                    &changes["eventRecurrenceRange"],
+                    form.recurrence_range_set,
+                );
+                ev["eventRecurrencePattern"] = mt_kept_pattern(
+                    &p,
+                    &changes["eventRecurrencePattern"],
+                    &changes["eventRecurrenceRange"],
+                    form.recurrence_interval_set,
+                    form.recurrence_start_set,
+                )?;
             }
             // (Kept, but the loaded event has no repeat to keep: nothing is
             // sent rather than the form's lossy reading.)
@@ -6850,15 +7901,7 @@ pub async fn cancel_event(ev: &serde_json::Value, scope: &str, note: &str) -> Re
     let tz = mailbox_time_zone().await;
     let body = cancel_event_request(&ews_id(event_path_id(&id)?), scope, note, &tz);
     let v = owa_action("CancelCalendarEvent", &body).await?;
-    let code = v
-        .pointer("/Body/ResponseMessages/Items/0/ResponseCode")
-        .or_else(|| v.pointer("/Body/ResponseCode"))
-        .and_then(|c| c.as_str())
-        .unwrap_or("NoError");
-    if code != "NoError" {
-        bail!("Outlook didn't cancel the event: {code}");
-    }
-    Ok(())
+    owa_confirmed(&v, "cancel the event")
 }
 
 /// The `CancelCalendarEvent` request for [`cancel_event`]. The message goes
@@ -7021,7 +8064,7 @@ mod tests {
         let config = serde_json::json!({"UserOptions": {"WeekStartDay": 1, "ShowWeekNumbers": true, "FirstWeekOfYear": 0,
             "WorkingHours": {"WorkHoursStartTimeInMinutes": 480, "WorkHoursEndTimeInMinutes": 1020, "WorkDays": 43,
                 "WorkingHoursTimeZoneId": "Pacific Standard Time"}}});
-        let w = super::week_options(&config, &serde_json::Value::Null);
+        let w = super::week_options(&config, &serde_json::Value::Null, None);
         assert_eq!(
             w,
             serde_json::json!({"weekStart": 1, "workDays": [0, 1, 3, 5], "workStart": 480, "workEnd": 1020,
@@ -7289,14 +8332,14 @@ mod tests {
     fn without_outlook_the_week_is_graphs_working_hours_from_sunday() {
         let graph = serde_json::json!({"daysOfWeek": ["tuesday", "Saturday", "wednesday", "thursday", "friday"],
             "startTime": "09:30:00.0000000", "endTime": "18:00:00.0000000"});
-        let w = super::week_options(&serde_json::Value::Null, &graph);
+        let w = super::week_options(&serde_json::Value::Null, &graph, None);
         assert_eq!(
             w,
             serde_json::json!({"weekStart": 0, "workDays": [2, 3, 4, 5, 6], "workStart": 570, "workEnd": 1080,
             "weekNumbers": false, "firstWeekOfYear": 0, "weather": {"enabled": false, "unit": 0, "locations": []}})
         );
         // Nothing at all: Outlook's defaults.
-        let w = super::week_options(&serde_json::Value::Null, &serde_json::Value::Null);
+        let w = super::week_options(&serde_json::Value::Null, &serde_json::Value::Null, None);
         assert_eq!(w["workDays"], serde_json::json!([1, 2, 3, 4, 5]));
         assert_eq!(
             (w["workStart"].as_u64(), w["workEnd"].as_u64()),
@@ -7304,7 +8347,7 @@ mod tests {
         );
         // An end before the start runs to midnight.
         let bad = serde_json::json!({"UserOptions": {"WorkingHours": {"WorkHoursStartTimeInMinutes": 600, "WorkHoursEndTimeInMinutes": 300, "WorkDays": 0}}});
-        let w = super::week_options(&bad, &serde_json::Value::Null);
+        let w = super::week_options(&bad, &serde_json::Value::Null, None);
         assert_eq!(
             (w["workStart"].as_u64(), w["workEnd"].as_u64()),
             (Some(600), Some(1440))
@@ -9108,6 +10151,389 @@ mod older_tests {
         assert_eq!(ev["attendees"].as_array().unwrap().len(), 2);
     }
 
+    /// tz4 (2026-12-24): a new meeting is booked at its time in the
+    /// system's zone, whatever zone the mailbox is in. The middle tier reads
+    /// startTime as a wall-clock time in eventTimeZone and drops the offset,
+    /// so the two have to agree: system × mailbox.
+    #[test]
+    fn a_new_meeting_is_at_the_systems_time_whatever_the_mailboxs_zone() {
+        let me = super::Me {
+            name: "Me".into(),
+            mail: "me@x.com".into(),
+            mri: "8:orgid:1".into(),
+        };
+        let tz = |n: &str| jiff::tz::TimeZone::get(n).unwrap();
+        let key = |n: &str| crate::api::events_tz::teams_key(n).unwrap();
+        let weekly = serde_json::json!({
+            "pattern": { "patternType": 1, "interval": 1, "daysOfWeek": ["Saturday"] },
+            "range": { "startDate": "2026-12-26", "endDate": "2027-04-30" }
+        });
+        let form = |start: &str, end: &str, zone: &str| super::MeetingForm {
+            subject: "tz".into(),
+            start: start.into(),
+            end: end.into(),
+            time_zone: zone.into(),
+            ..Default::default()
+        };
+        // (Sent as the middle tier gets it: the moment it reads.)
+        let sent = |f: &super::MeetingForm, system: &jiff::tz::TimeZone| {
+            let f = super::in_event_zone(f, system).unwrap();
+            let ev = super::mt_event_in(&f, &me, None, system).unwrap();
+            let zone =
+                crate::api::events_tz::zone_named(ev["eventTimeZone"].as_str().unwrap()).unwrap();
+            let wall = ev["startTime"]
+                .as_str()
+                .unwrap()
+                .get(..19)
+                .unwrap()
+                .to_string();
+            let at = crate::clock::earliest(
+                &zone,
+                crate::clock::parse_naive(&wall, "%Y-%m-%dT%H:%M:%S").unwrap(),
+            )
+            .unwrap()
+            .timestamp();
+            (ev, at)
+        };
+        let utc = |t: &str| crate::clock::parse_instant(t).unwrap();
+        // The same zone: the form as it was, byte for byte.
+        let ny = tz("America/New_York");
+        let same = form(
+            "2026-12-25T13:30:00-05:00",
+            "2026-12-25T14:00:00-05:00",
+            key("America/New_York"),
+        );
+        assert!(matches!(
+            super::in_event_zone(&same, &ny).unwrap(),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        assert_eq!(
+            super::mt_event_in(&same, &me, None, &ny).unwrap()["startTime"],
+            "2026-12-25T13:30:00-05:00"
+        );
+        // New York on a Pacific mailbox: 1:30 PM New York, not Pacific.
+        let a = form(
+            "2026-12-25T13:30:00-05:00",
+            "2026-12-25T14:00:00-05:00",
+            key("America/Los_Angeles"),
+        );
+        let (ev, at) = sent(&a, &ny);
+        assert_eq!(at, utc("2026-12-25T18:30:00Z"), "{ev}");
+        assert_eq!(ev["eventTimeZone"], key("America/New_York"));
+        assert_eq!(ev["utcOffset"], -300);
+        // A weekly one at 11:30 PM Friday New York: its weekdays and dates
+        // as the form has them, in the zone they're the days of.
+        let mut b1 = form(
+            "2026-12-25T23:30:00-05:00",
+            "2026-12-26T00:00:00-05:00",
+            key("America/Los_Angeles"),
+        );
+        b1.recurrence = Some(weekly.clone());
+        let (ev, at) = sent(&b1, &ny);
+        assert_eq!(at, utc("2026-12-26T04:30:00Z"));
+        assert_eq!(ev["eventTimeZone"], key("America/New_York"));
+        assert_eq!(ev["eventRecurrencePattern"], weekly["pattern"]);
+        assert_eq!(ev["eventRecurrenceRange"], weekly["range"]);
+        // Tokyo on a Pacific mailbox, just after midnight Saturday Tokyo
+        // (Friday in Pacific): Tokyo's Saturday.
+        let mut t = form(
+            "2026-12-26T00:30:00+09:00",
+            "2026-12-26T01:00:00+09:00",
+            key("America/Los_Angeles"),
+        );
+        t.recurrence = Some(weekly.clone());
+        let (ev, at) = sent(&t, &tz("Asia/Tokyo"));
+        assert_eq!(at, utc("2026-12-25T15:30:00Z"));
+        assert_eq!(ev["eventTimeZone"], key("Asia/Tokyo"));
+        // Phoenix on a Denver mailbox, a series across March (Denver changes
+        // its clocks, Phoenix doesn't): Phoenix's zone.
+        let mut p = form(
+            "2027-02-05T09:00:00-07:00",
+            "2027-02-05T09:30:00-07:00",
+            key("America/Denver"),
+        );
+        p.recurrence = Some(serde_json::json!({
+            "pattern": { "patternType": 1, "interval": 1, "daysOfWeek": ["Friday"] },
+            "range": { "startDate": "2027-02-05", "endDate": "2027-04-30" }
+        }));
+        let (ev, at) = sent(&p, &tz("America/Phoenix"));
+        assert_eq!(at, utc("2027-02-05T16:00:00Z"));
+        assert_eq!(ev["eventTimeZone"], key("America/Phoenix"));
+        // Kolkata on a UTC mailbox.
+        let k = form(
+            "2026-12-25T09:00:00+05:30",
+            "2026-12-25T09:30:00+05:30",
+            "Utc",
+        );
+        let (ev, at) = sent(&k, &tz("Asia/Kolkata"));
+        assert_eq!(at, utc("2026-12-25T03:30:00Z"));
+        assert_eq!(ev["eventTimeZone"], key("Asia/Kolkata"));
+        // A monthly "first Saturday": the pattern as the form has it.
+        let mut m = form(
+            "2027-01-02T01:00:00-05:00",
+            "2027-01-02T01:30:00-05:00",
+            key("America/Los_Angeles"),
+        );
+        let monthly = serde_json::json!({
+            "pattern": { "patternType": 3, "interval": 1, "daysOfWeek": ["Saturday"], "index": "First" },
+            "range": { "startDate": "2027-01-02" }
+        });
+        m.recurrence = Some(monthly.clone());
+        let (ev, at) = sent(&m, &ny);
+        assert_eq!(at, utc("2027-01-02T06:00:00Z"));
+        assert_eq!(ev["eventRecurrencePattern"], monthly["pattern"]);
+        // All day: its days, at midnight in the mailbox's zone, which the
+        // middle tier reads them in.
+        let mut c = form(
+            "2026-12-26T00:00:00-05:00",
+            "2026-12-27T00:00:00-05:00",
+            key("America/Los_Angeles"),
+        );
+        c.all_day = true;
+        let f = super::in_event_zone(&c, &ny).unwrap();
+        assert_eq!(f.time_zone, key("America/Los_Angeles"));
+        assert_eq!(f.start, "2026-12-26T00:00:00-08:00");
+        assert_eq!(f.end, "2026-12-27T00:00:00-08:00");
+    }
+
+    /// A system zone with no Teams key of its own: a key whose zone keeps
+    /// its offsets over the event's range (the mailbox's, else the same
+    /// country's, else the first); with none, a single meeting at its
+    /// moments in the mailbox's zone and a repeating one refused.
+    #[test]
+    fn a_system_zone_without_a_key_gets_one_that_keeps_its_time() {
+        let me = super::Me {
+            name: "Me".into(),
+            mail: "me@x.com".into(),
+            mri: "8:orgid:1".into(),
+        };
+        let key = |n: &str| crate::api::events_tz::teams_key(n).unwrap();
+        let weekly = serde_json::json!({
+            "pattern": { "patternType": 1, "interval": 1, "daysOfWeek": ["Friday"] },
+            "range": { "startDate": "2026-12-25" }
+        });
+        let form = |start: &str, end: &str, zone: &str| super::MeetingForm {
+            subject: "tz".into(),
+            start: start.into(),
+            end: end.into(),
+            time_zone: zone.into(),
+            ..Default::default()
+        };
+        let at = |y, m, d| {
+            jiff::civil::date(y, m, d)
+                .at(12, 0, 0, 0)
+                .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+                .unwrap()
+                .timestamp()
+        };
+        // A fixed UTC-7 (no IANA name, so no country): the first key that
+        // keeps it, for one meeting and a weekly one without an end.
+        let fixed = jiff::tz::TimeZone::fixed(jiff::tz::offset(-7));
+        let mut f = form(
+            "2026-12-25T13:30:00-07:00",
+            "2026-12-25T14:00:00-07:00",
+            key("America/Los_Angeles"),
+        );
+        let one = super::in_event_zone(&f, &fixed).unwrap();
+        assert_eq!(one.time_zone, "YukonSt");
+        assert_eq!(one.start, "2026-12-25T13:30:00-07:00");
+        f.recurrence = Some(weekly.clone());
+        let ev = super::mt_event_in(
+            &super::in_event_zone(&f, &fixed).unwrap(),
+            &me,
+            None,
+            &fixed,
+        )
+        .unwrap();
+        assert_eq!(ev["eventTimeZone"], "YukonSt");
+        assert_eq!(ev["startTime"], "2026-12-25T13:30:00-07:00");
+        // (TASK-1011's chooser alone, the mailbox's key not first: with an
+        // Arizona mailbox, still Yukon's.)
+        f.time_zone = key("America/Phoenix").into();
+        assert_eq!(
+            super::in_event_zone(&f, &fixed).unwrap().time_zone,
+            "YukonSt"
+        );
+        // A zone no key keeps (UTC-07:17): one meeting at its moment in the
+        // mailbox's zone; a repeating one refused.
+        let odd = jiff::tz::TimeZone::fixed(
+            jiff::tz::Offset::from_seconds(-(7 * 3600 + 17 * 60)).unwrap(),
+        );
+        let mut o = form(
+            "2026-12-25T13:30:00-07:17",
+            "2026-12-25T14:00:00-07:17",
+            key("America/Los_Angeles"),
+        );
+        let one = super::in_event_zone(&o, &odd).unwrap();
+        assert_eq!(one.time_zone, key("America/Los_Angeles"));
+        assert_eq!(one.start, "2026-12-25T12:47:00-08:00");
+        o.recurrence = Some(weekly.clone());
+        let refused = super::in_event_zone(&o, &odd).unwrap_err().to_string();
+        assert!(refused.contains("Nothing was sent"), "{refused}");
+        // British Columbia and Alberta, by tzdata as this system has it:
+        // since 2026's changes (tzdata 2026b) the key TASK-1011 chooses, one
+        // that keeps UTC-7 / UTC-6 all year (Yukon's; Central America's, an
+        // Etc zone); before them, Pacific's and Mountain's own keys.
+        for (name, mailbox, start, new_key) in [
+            (
+                "America/Vancouver",
+                "America/Los_Angeles",
+                "2026-12-25T13:30:00-07:00",
+                "YukonSt",
+            ),
+            (
+                "America/Edmonton",
+                "America/Denver",
+                "2026-12-25T13:30:00-06:00",
+                "CentralAmericaSt",
+            ),
+        ] {
+            let system = jiff::tz::TimeZone::get(name).unwrap();
+            let changed = system.to_offset(at(2027, 1, 15)) == system.to_offset(at(2027, 7, 15));
+            // (Which way this run took, and the tzdata it had: since 2026b
+            // the zone must have changed.)
+            let version = std::fs::read_to_string(format!(
+                "{}/tzdata.zi",
+                std::env::var("TZDIR").unwrap_or_else(|_| "/usr/share/zoneinfo".into())
+            ))
+            .ok()
+            .and_then(|t| {
+                t.lines()
+                    .next()
+                    .and_then(|l| l.strip_prefix("# version "))
+                    .map(str::to_string)
+            })
+            .unwrap_or_default();
+            eprintln!("tz-branch: {name} changed={changed} tzdata={version:?}");
+            assert!(
+                changed || version.is_empty() || version.as_str() < "2026b",
+                "{name}: tzdata {version} has 2026's change, the zone doesn't"
+            );
+            let off = system.to_offset(at(2027, 1, 15));
+            let start = if changed {
+                start.to_string()
+            } else {
+                crate::clock::format(
+                    &crate::clock::parse_instant(start)
+                        .unwrap()
+                        .to_zoned_datetime(system.clone()),
+                    "%Y-%m-%dT%H:%M:%S%:z",
+                )
+            };
+            let mut w = form(&start, &start, key(mailbox));
+            w.recurrence = Some(weekly.clone());
+            let sent = super::in_event_zone(&w, &system).unwrap();
+            if !changed {
+                assert_eq!(sent.time_zone, key(mailbox), "{name}: tzdata before 2026b");
+                continue;
+            }
+            assert_eq!(sent.time_zone, new_key, "{name}");
+            let zone = crate::api::events_tz::zone_for_key(new_key).unwrap();
+            for (y, m) in [(2027, 1), (2027, 4), (2027, 7)] {
+                assert_eq!(zone.to_offset(at(y, m, 15)), off, "{name} {y}-{m}");
+            }
+            assert_eq!(sent.start, start);
+        }
+        // A zone whose chosen key has its offsets at the start but not over
+        // the whole span: summer time a week after Pacific's (a POSIX rule,
+        // no IANA name; keeps_same_time_from falls back to a key with its
+        // January and July offsets). No other key is tried: a weekly series
+        // through March is refused; a single meeting in the week the two
+        // differ goes at its moment in the mailbox's zone; one in December
+        // keeps the chosen key.
+        let late = jiff::tz::TimeZone::posix("XST8XDT,M3.3.0,M11.1.0").unwrap();
+        let mut w = form(
+            "2027-01-08T10:00:00-08:00",
+            "2027-01-08T10:30:00-08:00",
+            key("America/New_York"),
+        );
+        w.recurrence = Some(weekly.clone());
+        let refused = super::in_event_zone(&w, &late).unwrap_err().to_string();
+        assert!(refused.contains("Nothing was sent"), "{refused}");
+        let march = form(
+            "2027-03-16T10:00:00-08:00",
+            "2027-03-16T10:30:00-08:00",
+            key("America/New_York"),
+        );
+        let one = super::in_event_zone(&march, &late).unwrap();
+        assert_eq!(one.time_zone, key("America/New_York"));
+        assert_eq!(one.start, "2027-03-16T14:00:00-04:00");
+        let december = form(
+            "2026-12-29T10:00:00-08:00",
+            "2026-12-29T10:30:00-08:00",
+            key("America/New_York"),
+        );
+        let one = super::in_event_zone(&december, &late).unwrap();
+        let chosen = crate::api::events_tz::zone_for_key(&one.time_zone).unwrap();
+        assert_eq!(chosen.to_offset(at(2026, 12, 29)), jiff::tz::offset(-8));
+        assert_eq!(one.start, "2026-12-29T10:00:00-08:00");
+    }
+
+    /// The form's offset is Qt's when it was filled in; the system's zone
+    /// can change while OST runs (a laptop that sets it by itself): the
+    /// meeting keeps its moment, and a repeat, whose weekdays were the old
+    /// zone's, is refused.
+    #[test]
+    fn a_new_meeting_keeps_its_moment_when_the_systems_zone_changed() {
+        let pacific = jiff::tz::TimeZone::get("America/Los_Angeles").unwrap();
+        let key = crate::api::events_tz::teams_key("America/Los_Angeles").unwrap();
+        let mut f = super::MeetingForm {
+            subject: "tz".into(),
+            start: "2026-12-25T13:30:00-05:00".into(),
+            end: "2026-12-25T14:00:00-05:00".into(),
+            time_zone: key.into(),
+            ..Default::default()
+        };
+        let sent = super::in_event_zone(&f, &pacific).unwrap();
+        assert_eq!(sent.time_zone, key);
+        assert_eq!(sent.start, "2026-12-25T10:30:00-08:00");
+        assert_eq!(sent.end, "2026-12-25T11:00:00-08:00");
+        f.recurrence = Some(serde_json::json!({
+            "pattern": { "patternType": 1, "interval": 1, "daysOfWeek": ["Friday"] },
+            "range": { "startDate": "2026-12-25" }
+        }));
+        let refused = super::in_event_zone(&f, &pacific).unwrap_err().to_string();
+        assert!(refused.contains("time zone changed"), "{refused}");
+        // A system on UTC: "UTC", as the middle tier's event always named it;
+        // the mailbox's own "Utc" as it is.
+        let mut u = super::MeetingForm {
+            start: "2026-12-25T13:30:00+00:00".into(),
+            end: "2026-12-25T14:00:00+00:00".into(),
+            time_zone: key.into(),
+            ..Default::default()
+        };
+        let utc = jiff::tz::TimeZone::get("Etc/UTC").unwrap();
+        assert_eq!(super::in_event_zone(&u, &utc).unwrap().time_zone, "UTC");
+        u.time_zone = "Utc".into();
+        assert!(matches!(
+            super::in_event_zone(&u, &utc).unwrap(),
+            std::borrow::Cow::Borrowed(_)
+        ));
+        // A form in UTC ("Z", as a harness's toISOString) for a Pacific
+        // mailbox on a Pacific system: its moment, in the system's key. (The
+        // middle tier read "03:12:52" as Pacific's: an invited person's copy
+        // 8 hours late, 2026-12-25.)
+        let z = super::MeetingForm {
+            start: "2026-12-25T03:12:52.000Z".into(),
+            end: "2026-12-25T03:42:52.000Z".into(),
+            time_zone: key.into(),
+            ..Default::default()
+        };
+        let sent = super::in_event_zone(&z, &pacific).unwrap();
+        assert_eq!(
+            (
+                sent.time_zone.as_str(),
+                sent.start.as_str(),
+                sent.end.as_str()
+            ),
+            (
+                key,
+                "2026-12-24T19:12:52-08:00",
+                "2026-12-24T19:42:52-08:00"
+            )
+        );
+    }
+
     /// A personal account's all-day events are their own dates (floating
     /// local midnights), not UTC instants a day early in the Americas.
     #[test]
@@ -9807,11 +11233,19 @@ pub(crate) fn people_of(
 /// `WeatherUnit` 1 Celsius / 2 Fahrenheit, `WeatherLocations`): Outlook's
 /// forecast service for the first location, five days (Teams on the web,
 /// 2026-12-09: `ows/beta/WeatherService/forecast` `{service: "summary",
-/// days: 5, units, ids, locale}`). `{now: {temp, cap, icon}, days: [{date,
+/// days: 5, units, ids, locale}`), when `enabled` (Teams' gate). `{now: {temp, cap, icon}, days: [{date,
 /// hi, lo, cap, icon, precip}], unit, place}`.
 pub async fn weather(weather: &serde_json::Value) -> Result<serde_json::Value> {
     let loc = &weather["locations"][0];
-    if loc.is_null() {
+    // (Only where Teams would offer it: no request, no place sent, otherwise.
+    // This run's gate is read here too, where every forecast request goes
+    // through: `enabled` comes from the view, and a device's copy of the
+    // week saved by an earlier run can say enabled where this run's gate is
+    // shut, or not read yet.)
+    if weather["enabled"].as_bool() != Some(true)
+        || loc.is_null()
+        || !weather_gate().is_some_and(|g| g.allows())
+    {
         return Ok(serde_json::Value::Null);
     }
     let units = if weather["unit"].as_u64() == Some(1) {
@@ -9879,6 +11313,10 @@ mod team_event_tests;
 #[cfg(test)]
 #[path = "calendar_moved_start_tests.rs"]
 mod moved_start_tests;
+
+#[cfg(test)]
+#[path = "calendar_kept_rule_tests.rs"]
+mod kept_rule_tests;
 
 #[cfg(test)]
 #[path = "calendar_other_calendar_tests.rs"]

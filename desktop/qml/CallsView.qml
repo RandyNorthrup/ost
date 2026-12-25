@@ -545,7 +545,7 @@ Item {
             visible: root.paEligible
             width: parent.width; height: visible ? 50 : 0
             color: root.paOpen ? root.th.pick("#EBEBEB", "#2E2E2E", "#000000") : pbh.hovered ? root.th.rowHover : "transparent"
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#2E2E2E", "#FFFFFF") }
             Image { x: 20; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; source: "../assets/illustrations/personal-attendant-avatar.svg"; sourceSize: Qt.size(48, 48) }
             Text {
                 id: paTitle
@@ -857,7 +857,7 @@ Item {
                 HoverHandler { id: rh }
                 Accessible.role: Accessible.ListItem
                 // (Teams' row label: a phone number's name with its trust
-                // level, "+1 805-697-1662 External unfamiliar, Outgoing, …")
+                // level, "+1 805-555-0100 External unfamiliar, Outgoing, …")
                 Accessible.name: [row.pstn ? row.label.display + " " + qsTr("External unfamiliar", "people:kgtydtx") : row.label.display, root.description(row.modelData), root.when(row.modelData.start_time), root.duration(row.modelData)].filter(s => s).join(", ")
             }
             Text {

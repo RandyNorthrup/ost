@@ -119,23 +119,12 @@ fn keep_meeting_sessions(
     before - sessions.len()
 }
 
-/// The room's call: its state and its meeting's chat.
-async fn room_call() -> Option<(String, String)> {
-    on_qt(|_| {
-        (
-            crate::backend::calling::call_state().to_string(),
-            crate::backend::calling::call_thread_id().to_string(),
-        )
-    })
-    .await
-}
-
 /// Drop the sessions of a meeting the room has left.
-async fn prune_sessions() {
-    let Some((state, thread)) = room_call().await else {
+async fn prune_sessions(h: &impl RoomCall) {
+    let Some((state, thread)) = h.call().await else {
         return;
     };
-    let mut r = room();
+    let mut r = h.side();
     let dropped = keep_meeting_sessions(&mut r.sessions, &state, &thread);
     if dropped > 0 {
         tracing::info!(dropped, "room remote: sessions ended with their meeting");
@@ -383,6 +372,103 @@ async fn client() -> Option<(reqwest::Client, String)> {
     Some((c.http().clone(), token))
 }
 
+/// The room as its side reads and works it: its sessions, and its call
+/// window on the Qt thread ([`QtRoom`]); a trait, so tests stand in for
+/// the room.
+trait RoomCall: Sync {
+    /// The room's sessions and what its remotes were told.
+    fn side(&self) -> std::sync::MutexGuard<'_, RoomSide>;
+    /// Room mode is on.
+    fn is_room(&self) -> bool;
+    /// Whether `token` is one of the room's recent beacon salts.
+    fn salt_valid(&self, token: u32) -> bool;
+    /// The room's call: its state and its meeting's chat.
+    fn call(&self) -> impl Future<Output = Option<(String, String)>> + Send;
+    /// The room's controls as a remote sees them, and its call's state.
+    fn now(&self) -> impl Future<Output = Option<(RoomState, Capabilities, String)>> + Send;
+    /// Work one of the room's controls.
+    fn act(&self, act: RoomAct) -> impl Future<Output = ()> + Send;
+}
+
+/// This room: the call window on the Qt thread.
+struct QtRoom;
+
+impl RoomCall for QtRoom {
+    fn side(&self) -> std::sync::MutexGuard<'_, RoomSide> {
+        room()
+    }
+
+    fn is_room(&self) -> bool {
+        teams_cli::calling::room_mode::is_active()
+    }
+
+    fn salt_valid(&self, token: u32) -> bool {
+        crate::room_host::salt_valid(token)
+    }
+
+    async fn call(&self) -> Option<(String, String)> {
+        on_qt(|_| {
+            (
+                crate::backend::calling::call_state().to_string(),
+                crate::backend::calling::call_thread_id().to_string(),
+            )
+        })
+        .await
+    }
+
+    async fn now(&self) -> Option<(RoomState, Capabilities, String)> {
+        let captions = crate::backend::call_has_captions().await;
+        on_qt(move |_| {
+            let sharing = crate::backend::calling::room_remote_content();
+            let current = crate::backend::calling::room_remote_layout().to_string();
+            let video_allowed = crate::room_host::settings().video_allowed;
+            let (layouts, shown) = room_layouts(sharing, &current);
+            let state = RoomState {
+                muted: crate::backend::calling::call_muted()
+                    || !crate::backend::calling::call_has_audio(),
+                camera: crate::backend::calling::call_camera_on(),
+                captions: crate::backend::calling::call_captions_on(),
+                layout: shown.to_string(),
+            };
+            let caps = Capabilities {
+                mute: true,
+                camera: video_allowed,
+                captions,
+                layouts,
+            };
+            (
+                state,
+                caps,
+                crate::backend::calling::call_state().to_string(),
+            )
+        })
+        .await
+    }
+
+    async fn act(&self, act: RoomAct) {
+        match act {
+            RoomAct::Mute(mute) => {
+                on_qt(move |this| this.room_remote_set_muted(mute)).await;
+            }
+            RoomAct::ToggleCamera => {
+                on_qt(|this| this.toggle_camera()).await;
+            }
+            RoomAct::Captions(on) => {
+                on_qt(move |this| this.set_captions(on)).await;
+            }
+            RoomAct::Volume(up) => {
+                on_qt(move |this| this.room_remote_volume(up)).await;
+            }
+            RoomAct::Leave => {
+                on_qt(|this| this.hang_up()).await;
+            }
+            RoomAct::Layout(view) => {
+                on_qt(move |this| this.room_remote_layout_requested(QString::from(view))).await;
+            }
+        }
+    }
+}
+
 /// Start listening for room remote sessions and their messages.
 pub fn start(qt: Qt) {
     if QT.set(qt).is_err() {
@@ -398,11 +484,11 @@ pub fn start(qt: Qt) {
                         && ev.json.contains("\"sessionNotification\"") =>
                 {
                     if let Some(s) = rr::incoming_session(&ev.json) {
-                        tokio::spawn(on_incoming_session(s));
+                        tokio::spawn(on_incoming_session(&QtRoom, s));
                     }
                 }
                 Ok(ev) if ev.kind == EventKind::RoomRemote => {
-                    tokio::spawn(on_message(ev.json));
+                    tokio::spawn(on_message(&QtRoom, ev.json));
                 }
                 Ok(_) | Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => return,
@@ -417,9 +503,9 @@ pub fn start(qt: Qt) {
             if room().sessions.is_empty() {
                 continue;
             }
-            prune_sessions().await;
+            prune_sessions(&QtRoom).await;
             if room().sessions.values().any(|s| s.paired) {
-                tell_changes().await;
+                tell_changes(&QtRoom).await;
             }
         }
     });
@@ -443,46 +529,16 @@ fn room_layouts(sharing: bool, current: &str) -> (Vec<String>, &'static str) {
     (layouts, shown)
 }
 
-/// The room's controls as a remote sees them.
-async fn room_now() -> Option<(RoomState, Capabilities, String)> {
-    let captions = crate::backend::call_has_captions().await;
-    on_qt(move |_| {
-        let sharing = crate::backend::calling::room_remote_content();
-        let current = crate::backend::calling::room_remote_layout().to_string();
-        let video_allowed = crate::room_host::settings().video_allowed;
-        let (layouts, shown) = room_layouts(sharing, &current);
-        let state = RoomState {
-            muted: crate::backend::calling::call_muted()
-                || !crate::backend::calling::call_has_audio(),
-            camera: crate::backend::calling::call_camera_on(),
-            captions: crate::backend::calling::call_captions_on(),
-            layout: shown.to_string(),
-        };
-        let caps = Capabilities {
-            mute: true,
-            camera: video_allowed,
-            captions,
-            layouts,
-        };
-        (
-            state,
-            caps,
-            crate::backend::calling::call_state().to_string(),
-        )
-    })
-    .await
-}
-
 /// The room's side (Teams Rooms' onProxiedPushNotificaton and
 /// RemoteControllerSessionManager.addSession): a session for the meeting
 /// the room is in is accepted.
-async fn on_incoming_session(s: rr::IncomingSession) {
+async fn on_incoming_session(h: &impl RoomCall, s: rr::IncomingSession) {
     tracing::info!(command = %s.command, "room remote: incoming session");
-    if !teams_cli::calling::room_mode::is_active() {
+    if !h.is_room() {
         tracing::info!("room remote: not a room, session ignored");
         return;
     }
-    let Some((state, thread)) = room_call().await else {
+    let Some((state, thread)) = h.call().await else {
         return;
     };
     if !in_that_meeting(&state, &thread, &s.thread_id) {
@@ -510,17 +566,17 @@ async fn on_incoming_session(s: rr::IncomingSession) {
         me,
         &debug,
     );
-    let taken = room().add_session(session.clone(), &s);
+    let taken = h.side().add_session(session.clone(), &s);
     if !taken {
         return;
     }
     let reply = rr::post(&http, &token, &s.accept, &body, &s.chain_id).await;
-    room().accepted(&session, reply);
+    h.side().accepted(&session, reply);
 }
 
 /// A message on one of our session links, or a session command on the
 /// Better Together path.
-async fn on_message(json: String) {
+async fn on_message(h: &impl RoomCall, json: String) {
     let (our_session, room_endpoint) = {
         let r = remote();
         (r.session.clone(), r.room_endpoint.clone())
@@ -528,11 +584,11 @@ async fn on_message(json: String) {
     match route_message(&json, &our_session, &room_endpoint) {
         Routed::Controller(path, body) => controller_message(&path, body).await,
         Routed::End(id) => {
-            room().sessions.remove(&id);
+            h.side().sessions.remove(&id);
         }
         Routed::Room(session, m) => {
-            if teams_cli::calling::room_mode::is_active() {
-                room_command(session, m).await;
+            if h.is_room() {
+                room_command(h, session, m).await;
             }
         }
         Routed::Nothing => {}
@@ -605,8 +661,7 @@ fn route_message(json: &str, our_session: &str, room_endpoint: &str) -> Routed {
 /// The session a command belongs to: the link it came to, else the one
 /// with its sender. A session's link takes its own controller's commands
 /// only: another sender's are refused there.
-fn session_of(link: Option<String>, m: &Message) -> Option<String> {
-    let r = room();
+fn session_of(r: &RoomSide, link: Option<String>, m: &Message) -> Option<String> {
     if let Some(s) = link.as_ref().and_then(|id| r.sessions.get(id)) {
         return (s.controller == m.registration_id)
             .then(|| link.clone())
@@ -618,22 +673,24 @@ fn session_of(link: Option<String>, m: &Message) -> Option<String> {
         .map(|(id, _)| id.clone())
 }
 
-async fn room_command(link: Option<String>, m: Message) {
-    let Some(id) = session_of(link, &m) else {
+async fn room_command(h: &impl RoomCall, link: Option<String>, m: Message) {
+    let found = session_of(&h.side(), link, &m);
+    let Some(id) = found else {
         tracing::info!(command = %m.command, "room remote: command outside a session");
         return;
     };
     // Only while the room is still in the session's meeting.
-    let Some((state, thread)) = room_call().await else {
+    let Some((state, thread)) = h.call().await else {
         return;
     };
-    let gate = room().command_gate(&id, &m, &state, &thread);
+    let gate = h.side().command_gate(&id, &m, &state, &thread);
     match gate {
         Gate::Refused | Gate::Response => {}
-        Gate::Pair => pair(&id, &m).await,
-        Gate::Unpaired => respond(&id, &m, Ok(serde_json::json!({}))).await,
+        Gate::Pair => pair(h, &id, &m).await,
+        Gate::Unpaired => respond(h, &id, &m, Ok(serde_json::json!({}))).await,
         Gate::NotPaired => {
             respond(
+                h,
                 &id,
                 &m,
                 Err((bt::ERROR_NOT_PAIRED, "Device is not paired".to_string())),
@@ -641,8 +698,8 @@ async fn room_command(link: Option<String>, m: Message) {
             .await;
         }
         Gate::Run(name) => {
-            let result = run_command(&name).await;
-            respond(&id, &m, result).await;
+            let result = run_command(h, &name).await;
+            respond(h, &id, &m, result).await;
         }
     }
 }
@@ -665,11 +722,12 @@ enum Gate {
 }
 
 /// Teams Rooms' RemoteControllerPairCommand.
-async fn pair(id: &str, m: &Message) {
+async fn pair(h: &impl RoomCall, id: &str, m: &Message) {
     let details = m.details();
-    let checked = room().pairing(id, &details, crate::room_host::salt_valid);
+    let checked = h.side().pairing(id, &details, |t| h.salt_valid(t));
     if let Err(spent) = checked {
         respond(
+            h,
             id,
             m,
             Err(("INVALID_SALT", "Invalid salt received".to_string())),
@@ -677,11 +735,11 @@ async fn pair(id: &str, m: &Message) {
         .await;
         if spent {
             tracing::info!("room remote: too many wrong salts, session dropped");
-            room().sessions.remove(id);
+            h.side().sessions.remove(id);
         }
         return;
     }
-    let Some((state, caps, _)) = room_now().await else {
+    let Some((state, caps, _)) = h.now().await else {
         return;
     };
     let config = teams_cli::config::Config::load().ok();
@@ -701,8 +759,8 @@ async fn pair(id: &str, m: &Message) {
         user_display_name: name,
         user_object_id: config.and_then(|c| c.object_id()).unwrap_or_default(),
     };
-    room().paired(id, &state, &caps);
-    respond(id, m, Ok(rr::pair_result(&info, &caps, &state))).await;
+    h.side().paired(id, &state, &caps);
+    respond(h, id, m, Ok(rr::pair_result(&info, &caps, &state))).await;
 }
 
 fn hostname() -> String {
@@ -796,44 +854,36 @@ fn room_command_act(
 }
 
 /// Work one of the room's controls (Teams Rooms' command classes).
-async fn run_command(name: &str) -> Result<serde_json::Value, (&'static str, String)> {
-    let Some((state, caps, call)) = room_now().await else {
+async fn run_command(
+    h: &impl RoomCall,
+    name: &str,
+) -> Result<serde_json::Value, (&'static str, String)> {
+    let Some((state, caps, call)) = h.now().await else {
         return Err(("OPERATION_FAILED", "No room".into()));
     };
-    match room_command_act(name, &state, &caps, &call)? {
-        RoomAct::Mute(mute) => {
-            on_qt(move |this| this.room_remote_set_muted(mute)).await;
-        }
-        RoomAct::ToggleCamera => {
-            on_qt(|this| this.toggle_camera()).await;
-        }
-        RoomAct::Captions(on) => {
-            on_qt(move |this| this.set_captions(on)).await;
-        }
-        RoomAct::Volume(up) => {
-            on_qt(move |this| this.room_remote_volume(up)).await;
-        }
-        RoomAct::Leave => {
-            // Teams Rooms unpairs its remotes, then leaves.
-            let ids = room().paired_ids();
-            for id in ids {
-                send(&id, command::UNPAIR, serde_json::json!({})).await;
-                if let Some(s) = room().sessions.get_mut(&id) {
-                    s.paired = false;
-                }
+    let act = room_command_act(name, &state, &caps, &call)?;
+    if act == RoomAct::Leave {
+        // Teams Rooms unpairs its remotes, then leaves.
+        let ids = h.side().paired_ids();
+        for id in ids {
+            send(h, &id, command::UNPAIR, serde_json::json!({})).await;
+            if let Some(s) = h.side().sessions.get_mut(&id) {
+                s.paired = false;
             }
-            on_qt(|this| this.hang_up()).await;
-        }
-        RoomAct::Layout(view) => {
-            on_qt(move |this| this.room_remote_layout_requested(QString::from(view))).await;
         }
     }
+    h.act(act).await;
     Ok(serde_json::json!({}))
 }
 
 /// Answer a command with Teams' `response` (its result, `requestCauseId`
 /// and `statusCode`; a failure carries `errorCode` and `errorDetails`).
-async fn respond(id: &str, m: &Message, result: Result<serde_json::Value, (&str, String)>) {
+async fn respond(
+    h: &impl RoomCall,
+    id: &str,
+    m: &Message,
+    result: Result<serde_json::Value, (&str, String)>,
+) {
     let details = match result {
         Ok(r) => bt::response_details(m, true, r),
         Err((code, why)) => {
@@ -845,12 +895,12 @@ async fn respond(id: &str, m: &Message, result: Result<serde_json::Value, (&str,
             )
         }
     };
-    send(id, command::RESPONSE, details).await;
+    send(h, id, command::RESPONSE, details).await;
 }
 
 /// Send a session's controller one message.
-async fn send(id: &str, name: &str, details: serde_json::Value) -> bool {
-    let next = room().next_message(id);
+async fn send(h: &impl RoomCall, id: &str, name: &str, details: serde_json::Value) -> bool {
+    let next = h.side().next_message(id);
     let Some((url, seq, chain)) = next else {
         tracing::info!(name, "room remote: no link to the controller");
         return false;
@@ -876,19 +926,19 @@ async fn send(id: &str, name: &str, details: serde_json::Value) -> bool {
 
 /// Tell the paired remotes what changed (Teams Rooms' capabilityUpdate,
 /// then stateUpdate).
-async fn tell_changes() {
-    let Some((state, caps, _)) = room_now().await else {
+async fn tell_changes(h: &impl RoomCall) {
+    let Some((state, caps, _)) = h.now().await else {
         return;
     };
-    let changes = room().changes_to_tell(&state, &caps);
+    let changes = h.side().changes_to_tell(&state, &caps);
     let Some((caps_update, ids)) = changes else {
         return;
     };
     for id in ids {
         if let Some(u) = &caps_update {
-            send(&id, command::CAPABILITY_UPDATE, u.clone()).await;
+            send(h, &id, command::CAPABILITY_UPDATE, u.clone()).await;
         }
-        send(&id, command::STATE_UPDATE, state.to_json()).await;
+        send(h, &id, command::STATE_UPDATE, state.to_json()).await;
     }
 }
 
@@ -1495,3 +1545,7 @@ mod controller_tests;
 #[cfg(test)]
 #[path = "room_remote_session_tests.rs"]
 mod session_tests;
+
+#[cfg(test)]
+#[path = "room_remote_room_tests.rs"]
+mod room_tests;

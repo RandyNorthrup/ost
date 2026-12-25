@@ -31,7 +31,8 @@ QtObject {
     property var tenantAll: []
     property bool tenantLoaded: false
     property var policy: ({ policy: "AllFilters", tenantOn: true, mandatoryTenant: true, requiredOn: true, bannerOn: true, mandatoryBlur: false,
-                            policySet: true, videoBackground: true, userUpload: true, greenScreenPref: true, extensibility: true, tenantCount: 0 })
+                            policySet: true, videoBackground: true, userUpload: true, greenScreenPref: true, extensibility: true, tenantCount: 0,
+                            styleMyRoom: false })
     /// The organization's images Teams offers: all, or only the required
     /// ones when one is required (then it is the only tile).
     readonly property var tenantOffer: VideoBackgrounds.offeredTenant(tenantAll, policy.requiredOn)
@@ -48,6 +49,9 @@ QtObject {
     /// Add new: under All filters with ECS allowing your uploads (Teams'
     /// operation items; never in the quick pickers).
     readonly property bool showAdd: showOps && VideoBackgrounds.addNew({ policy: policy.policy, userUpload: policy.userUpload })
+    /// Style my room's "Decorate" tile (TASK-0778): after Blur in every
+    /// picker, under the backend's gate and the video filters policy.
+    readonly property bool showStyleMyRoom: showOps && VideoBackgrounds.styleMyRoom({ styleMyRoom: policy.styleMyRoom, policy: policy.policy })
     /// What the policy offers at all (video_backgrounds.mjs, TASK-0721):
     /// the quick pickers' Backgrounds part; video effects in a call ("Video
     /// effects and settings" and the pane's Video effects tab, else "Video
@@ -71,12 +75,48 @@ QtObject {
     /// The pane's policy banner (Teams' managed-background message).
     readonly property string bannerText: {
         var k = VideoBackgrounds.banner({ bannerOn: policy.bannerOn, mandatoryBlur: policy.mandatoryBlur, required: tenantOffer.required,
-            mandatoryTenant: policy.mandatoryTenant, tenantOn: policy.tenantOn, policy: policy.policy, tenantCount: tenant.length })
-        return k === "blur" ? qsTr("Your org sets background to Blur unless something else is selected.", "calling:kcpqb3565")
+            mandatoryTenant: policy.mandatoryTenant, tenantOn: policy.tenantOn, policy: policy.policy, tenantCount: tenant.length,
+            segmentationStopped: segmentationStopped, applied: applied })
+        return k === "stopped" ? qsTr("Background effects stopped working, so your background covers your whole video, you included. Turn your camera off and on to try again.")
+             : k === "blur" ? qsTr("Your org sets background to Blur unless something else is selected.", "calling:kcpqb3565")
              : k === "custom" ? qsTr("Some settings are managed by your organization.", "calling:karp1m647") : ""
     }
-    /// Your own backgrounds (Add new), oldest first: [{id, thumb}].
+    /// Person segmentation stopped (its model didn't load, or its worker
+    /// stopped) and hasn't delivered a mask since: a background then covers
+    /// the whole video, which the banner says (TASK-1084). Read every 2 s
+    /// while one applies: a camera started again may bring it back.
+    property bool segmentationStopped: false
+    property Timer stoppedWatch: Timer {
+        interval: 2000; repeat: true
+        running: fx.applied !== "none"
+        onTriggered: fx.segmentationStopped = fx.calls.videoEffectsStopped()
+    }
+    /// Your own backgrounds (Add new, and Style my room's Apply and save),
+    /// oldest first: [{id, thumb, mood}] (mood: the theme of one Style my
+    /// room made, else null).
     property var uploads: []
+    /// The ones you added with Add new.
+    readonly property var added: uploads.filter(u => !u.mood)
+    /// The ones Style my room made, newest first: the one you just saved
+    /// is the first of your own tiles, as in Teams (TASK-0778).
+    readonly property var generated: uploads.filter(u => !!u.mood).reverse()
+    /// A generated background's name as Teams gives it: its theme and the
+    /// first 8 hex digits of its id ("Fancy-1b7136b3").
+    function generatedName(u) {
+        const k = u.mood
+        const t = k === "clean_up" ? qsTr("Clean up", "calling:kag92f7r9")
+            : k === "fancy" ? qsTr("Fancy", "calling:k5e8w7fi1")
+            : k === "greenhouse" ? qsTr("Greenhouse", "calling:k85md2b9h")
+            : k === "celebration" ? qsTr("Celebration", "calling:kma6akw6")
+            : qsTr("Surprise me", "calling:kbyqsqqox")
+        return t + "-" + String(u.id).slice(0, 8)
+    }
+    /// Style my room saved the background `id`: list it and choose it (it
+    /// shows in your preview at once).
+    function takeGenerated(id) {
+        uploads = JSON.parse(Backends.call.videoUploads())
+        setBackground(id)
+    }
     /// The chosen filter (Teams' Custom Filters app), "" for none.
     property string filter: Backends.settings.setting("videoFilter") || ""
     /// The app's page and filters: {url, filters: [{id, name, category,

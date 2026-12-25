@@ -1493,6 +1493,101 @@ pub fn wants_keyframe(rtcp: &[u8], ours: u32) -> bool {
     false
 }
 
+/// Style my room's still (TASK-0778): one picture of the camera (the
+/// pre-join preview's or the call's, before the video effects), asked for
+/// by a numbered request ([`ask_still`]) and handed back to that request
+/// only ([`take_still`]). It is never published: the slot holds at most
+/// the picture of the request still waiting, and [`drop_still`] (a
+/// request that gave up) empties it whether the camera has answered yet
+/// or not, so a picture taken just as its request gave up isn't kept.
+struct StillSlot {
+    /// The request waiting for a picture (0: none).
+    wanted: u64,
+    /// The picture taken for request `.0`.
+    taken: Option<(u64, super::frames::Frame)>,
+}
+static STILL: std::sync::Mutex<StillSlot> = std::sync::Mutex::new(StillSlot {
+    wanted: 0,
+    taken: None,
+});
+/// Whether a request waits (the camera threads look at this on every
+/// frame and take the lock only when it is set).
+static STILL_WANTED: AtomicBool = AtomicBool::new(false);
+static NEXT_STILL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+fn still_slot() -> std::sync::MutexGuard<'static, StillSlot> {
+    STILL.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Asks the camera for one still; the request's number. A picture left
+/// from an earlier request is dropped.
+pub fn ask_still() -> u64 {
+    let id = NEXT_STILL.fetch_add(1, Ordering::SeqCst);
+    let mut s = still_slot();
+    s.wanted = id;
+    s.taken = None;
+    STILL_WANTED.store(true, Ordering::Release);
+    id
+}
+
+/// The still taken for request `id`, once (`None` until the camera gives
+/// it).
+pub fn take_still(id: u64) -> Option<super::frames::Frame> {
+    let mut s = still_slot();
+    match s.taken.take() {
+        Some((i, f)) if i == id => Some(f),
+        other => {
+            s.taken = other;
+            None
+        }
+    }
+}
+
+/// Request `id` gave up: no picture is taken for it any more, and one
+/// already taken is dropped.
+pub fn drop_still(id: u64) {
+    let mut s = still_slot();
+    if s.wanted == id {
+        s.wanted = 0;
+        STILL_WANTED.store(false, Ordering::Release);
+    }
+    if matches!(s.taken, Some((i, _)) if i == id) {
+        s.taken = None;
+    }
+}
+
+/// Whether a still is held (the request waiting's or one not taken yet).
+pub fn still_held() -> bool {
+    still_slot().taken.is_some()
+}
+
+/// Hands the camera picture `i420` to the request waiting for a still, if
+/// one waits.
+fn offer_still(i420: &[u8], w: u32, h: u32) {
+    if !STILL_WANTED.load(Ordering::Acquire) {
+        return;
+    }
+    let mut s = still_slot();
+    let id = std::mem::take(&mut s.wanted);
+    STILL_WANTED.store(false, Ordering::Release);
+    if id == 0 {
+        return;
+    }
+    let mut planes = super::frames::YuvBuilder::new(w, h, false);
+    match planes
+        .copy_i420(i420)
+        .then(|| super::frames::Frame::from_yuv(w, h, planes.finish()))
+        .flatten()
+    {
+        Some(f) => s.taken = Some((id, f)),
+        // Not a picture: the next frame answers instead.
+        None => {
+            s.wanted = id;
+            STILL_WANTED.store(true, Ordering::Release);
+        }
+    }
+}
+
 /// Your camera before a call: its picture as the "self" preview (Teams'
 /// pre-join preview), until dropped. Dropping it returns once the camera
 /// is closed, so the call (or a new preview) can open it straight away.
@@ -1553,6 +1648,7 @@ impl CameraPreview {
         ended: Option<Box<dyn FnOnce() + Send>>,
         cancel: Option<&AtomicBool>,
     ) -> anyhow::Result<Self> {
+        let avatar = device == Some(super::camera::AVATAR_DEVICE);
         let (camera, frames) =
             super::camera::CameraCapture::start_cancellable(device, w, h, fps, cancel)?;
         if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
@@ -1567,10 +1663,14 @@ impl CameraPreview {
             .spawn(move || {
                 let _camera = camera;
                 // The preview shows the video effects as they'll be sent.
-                let mut effects = with_effects.then(ost_vfx::Processor::new);
+                let mut effects =
+                    with_effects.then(|| ost_vfx::Processor::new().avatar_frames(avatar));
                 while !stop2.load(Ordering::Relaxed) {
                     match frames.recv_timeout(std::time::Duration::from_millis(50)) {
                         Ok(mut f) => {
+                            if with_effects {
+                                offer_still(&f.data, f.width, f.height);
+                            }
                             if let Some(effects) = effects.as_mut() {
                                 effects.process(f.width, f.height, &mut f.data);
                             }
@@ -1679,6 +1779,11 @@ struct SendConfig {
     /// Apply the chosen video effects (background, brightness): the
     /// camera's picture, not a shared screen.
     effects: bool,
+    /// The frames are the avatar's (drawn with its own background), not a
+    /// camera's: the video effects leave them as they are. Decided by the
+    /// device, not by the avatar being on, so a camera still sending while
+    /// the avatar takes over gets its effects (TASK-1084).
+    avatar: bool,
 }
 
 /// Your avatar as the camera: Teams has the Avatars app draw at 1280 x 720
@@ -1695,6 +1800,7 @@ const AVATAR: SendConfig = SendConfig {
     repeat: None,
     health: super::call_health::Kind::VideoSend,
     effects: true,
+    avatar: true,
 };
 
 /// The capture size and rate for a camera device (the avatar's own).
@@ -1769,6 +1875,7 @@ const CAMERA: SendConfig = SendConfig {
     repeat: None,
     health: super::call_health::Kind::VideoSend,
     effects: true,
+    avatar: false,
 };
 
 /// What you share, as sent: the compact view's share preview (Teams'
@@ -1790,6 +1897,7 @@ const SCREEN: SendConfig = SendConfig {
     repeat: Some(std::time::Duration::from_secs(1)),
     health: super::call_health::Kind::ShareSend,
     effects: false,
+    avatar: false,
 };
 
 /// What a meeting's media processor asks our camera for (Teams' `vdclc`):
@@ -2309,6 +2417,12 @@ impl RtpLine {
         self.next_seq.fetch_add(1, Ordering::Relaxed)
     }
 
+    /// Whether nothing has been numbered since `last` (a probe on the RTX
+    /// stream goes only while no media waits behind it).
+    pub(crate) fn numbered_last(&self, last: u16) -> bool {
+        self.next_seq.load(Ordering::Acquire) == last.wrapping_add(1)
+    }
+
     /// The sequence number after `last`, if nothing has taken it yet: a
     /// probe numbers on from the last packet sent only while no other
     /// packet has been numbered, so it never overtakes media waiting to go.
@@ -2466,6 +2580,34 @@ struct RtpOut {
     line: Arc<RtpLine>,
     /// The call's send-side estimate, when it has one.
     bwe: Option<super::send_bwe::Shared>,
+}
+
+/// A fixed size and frame rate for the camera's stream, in test builds
+/// only (`OST_TEST_VIDEO_SEND=960x540@15`, see [`crate::dev_env`]): live
+/// comparisons of size against rate (TASK-0921).
+fn forced_send() -> Option<(u32, u32, u32)> {
+    static FORCED: std::sync::OnceLock<Option<(u32, u32, u32)>> = std::sync::OnceLock::new();
+    *FORCED.get_or_init(|| {
+        let forced =
+            crate::dev_env_string("OST_TEST_VIDEO_SEND").and_then(|v| parse_forced_send(&v));
+        if let Some((w, h, fps)) = forced {
+            tracing::info!(
+                w,
+                h,
+                fps,
+                "camera sent at a fixed size and rate (OST_TEST_VIDEO_SEND)"
+            );
+        }
+        forced
+    })
+}
+
+/// `WxH@FPS` as (width, height, fps): even sides, 1-60 fps.
+fn parse_forced_send(v: &str) -> Option<(u32, u32, u32)> {
+    let (size, fps) = v.trim().split_once('@')?;
+    let (w, h) = size.split_once('x')?;
+    let (w, h, fps): (u32, u32, u32) = (w.parse().ok()?, h.parse().ok()?, fps.parse().ok()?);
+    (w >= 2 && h >= 2 && (1..=60).contains(&fps)).then_some((w & !1, h & !1, fps))
 }
 
 /// WebRTC's CPU overuse detection, for the camera: when the effects (if
@@ -3043,7 +3185,9 @@ fn send_loop(
     let health = media.stream(cfg.health, ssrc);
     let mut sent = 0u64;
     let mut pacer = Pacer::default();
-    let mut effects = cfg.effects.then(ost_vfx::Processor::new);
+    let mut effects = cfg
+        .effects
+        .then(|| ost_vfx::Processor::new().avatar_frames(cfg.avatar));
     let mut overuse = Overuse::new();
     // The camera's frame size (macroblocks; 0 until its first frame).
     let mut capture_fs = 0u32;
@@ -3075,6 +3219,8 @@ fn send_loop(
     // TASK-0342 research: the camera in X-H264UC once negotiated.
     let mut pacsi = NativePacsi::new(ssrc);
     let mut was_native = false;
+    // Test builds: the camera at a size and rate set from outside.
+    let forced = if cfg.effects { forced_send() } else { None };
     while !stop.load(Ordering::Relaxed) {
         // Efficiency mode: the camera at a lower resolution and bitrate.
         let efficient = cfg.effects && efficiency();
@@ -3109,6 +3255,7 @@ fn send_loop(
             scaler_kbps,
             want,
         } = rates(&cfg, motion, estimate, limits, level_kbps, &others_now());
+        let fps = forced.map_or(fps, |f| f.2);
         // Efficiency mode's lower bitrate.
         let (kbps, want) = if efficient {
             (kbps.min(EFFICIENT_KBPS), want.min(EFFICIENT_KBPS))
@@ -3177,6 +3324,9 @@ fn send_loop(
             scaler.max_fs(),
         ]);
         overuse.cap(caps);
+        if cfg.effects {
+            offer_still(&f.data, f.width, f.height);
+        }
         // The effects run at the size that is sent, so the CPU time is
         // measured and projected at that size.
         let fit = smallest_fs([overuse.max_fs(), caps]);
@@ -3211,6 +3361,12 @@ fn send_loop(
         if let Some(key) = cfg.preview {
             publish_preview(key, &f.data, f.width, f.height);
         }
+        // With a background or blur chosen, nothing of the room leaves: a
+        // frame the effects left as it is (picking Green Screen's colour,
+        // which your self-view shows) is covered now (TASK-1084).
+        if let Some(fx) = effects.as_mut() {
+            fx.seal(f.width, f.height, &mut f.data);
+        }
         // Presenter modes Standout and Reporter: the background cut out
         // into the picture (Teams' Weatherperson effect); you still see
         // yourself as usual.
@@ -3230,6 +3386,7 @@ fn send_loop(
             true => fit_to_fs(tw, th, scaler.max_fs()),
             false => (tw, th),
         };
+        let (tw, th) = forced.map_or((tw, th), |f| (f.0, f.1));
         let f = if (tw, th) != (f.width, f.height) {
             super::camera::YuvFrame {
                 width: tw,
@@ -3455,7 +3612,67 @@ pub fn pli(sender: u32, media: u32) -> Vec<u8> {
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    #[test]
+    fn a_forced_send_size_and_rate_is_read_as_written() {
+        use super::parse_forced_send as p;
+        assert_eq!(p("960x540@15"), Some((960, 540, 15)));
+        assert_eq!(p(" 641x361@30 "), Some((640, 360, 30)));
+        for bad in [
+            "960x540",
+            "960@15",
+            "x540@15",
+            "960x540@0",
+            "960x540@61",
+            "1x540@15",
+            "axb@c",
+        ] {
+            assert_eq!(p(bad), None, "{bad}");
+        }
+    }
+
     use super::*;
+
+    /// Style my room's still (TASK-0778) goes to the request that asked
+    /// for it only, and a request that gave up keeps nothing: not when the
+    /// camera answers after it gave up, nor when it answered just before.
+    /// One test, as the slot is one for the process.
+    #[test]
+    fn a_still_goes_to_its_request_and_a_dropped_request_keeps_nothing() {
+        // A 4 x 2 I420 picture: 8 luma bytes, 2 + 2 chroma.
+        let pic = &[16u8; 12][..];
+        // Nobody asked: nothing is taken.
+        offer_still(pic, 4, 2);
+        assert!(!still_held());
+        // Asked, answered, taken once.
+        let a = ask_still();
+        offer_still(pic, 4, 2);
+        let f = take_still(a).expect("the still");
+        assert_eq!((f.width, f.height), (4, 2));
+        assert!(take_still(a).is_none() && !still_held());
+        // Gave up before the camera answered: the camera keeps nothing.
+        let b = ask_still();
+        drop_still(b);
+        offer_still(pic, 4, 2);
+        assert!(!still_held() && take_still(b).is_none());
+        // The camera answered just as it gave up: dropped all the same.
+        let c = ask_still();
+        offer_still(pic, 4, 2);
+        drop_still(c);
+        assert!(!still_held() && take_still(c).is_none());
+        // An older request doesn't get a newer one's picture.
+        let d = ask_still();
+        drop_still(d);
+        let e = ask_still();
+        offer_still(pic, 4, 2);
+        assert!(take_still(d).is_none());
+        assert!(take_still(e).is_some());
+        // Not a picture (a short buffer): the request keeps waiting.
+        let g = ask_still();
+        offer_still(&pic[..3], 4, 2);
+        assert!(!still_held());
+        offer_still(pic, 4, 2);
+        assert!(take_still(g).is_some());
+    }
 
     /// A new bitrate is set in place; a new negotiated level takes a new
     /// encoder, whose level is chosen for it (a 320x240 camera at 600
@@ -4729,6 +4946,7 @@ mod bitrate_tests {
             repeat: None,
             health: super::super::call_health::Kind::ShareSend,
             effects: false,
+            avatar: false,
         };
         let camera = rates(&CAMERA, false, estimate, None, u32::MAX, &[1500]);
         let screen = rates(&share, false, estimate, None, u32::MAX, &[camera.want]);
@@ -4772,6 +4990,7 @@ mod bitrate_tests {
             repeat: None,
             health: super::super::call_health::Kind::ShareSend,
             effects: false,
+            avatar: false,
         };
         let camera = rates(&CAMERA, false, estimate, None, u32::MAX, &[1500]);
         let want = demand_kbps(camera.want, (1280, 720), 920, true);

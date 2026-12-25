@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // A personal account's chat Photos tab, as Teams free draws it (measured
@@ -35,7 +36,7 @@ Item {
     function loadMore() {
         if (!chatId || loading || !more) return
         loading = true
-        filesBackend.driveAction(tag + "personal_photos", "{}", JSON.stringify({ chat: chatId, base: pageBase }))
+        Backends.files.driveAction(tag + "personal_photos", "{}", JSON.stringify({ chat: chatId, base: pageBase }))
     }
     // Where the next page starts (the search counts messages).
     property int pageBase: 0
@@ -50,12 +51,12 @@ Item {
     // The new pictures found so far, page by page, until a page reaches
     // pictures already shown.
     property var incoming: []
-    function askNew(base) { filesBackend.driveAction(root.tag + "personal_photos_new", "{}", JSON.stringify({ chat: root.chatId, base: base })) }
+    function askNew(base) { Backends.files.driveAction(root.tag + "personal_photos_new", "{}", JSON.stringify({ chat: root.chatId, base: base })) }
     function reset() { photos = []; more = true; loaded = false; pageBase = 0; thumbs = ({}); loadMore() }
     onChatIdChanged: reset()
     Component.onCompleted: loadMore()
     function askThumbs(list) {
-        for (const p of list) filesBackend.driveAction(tag + "personal_thumb", "{}", JSON.stringify({ url: p.preview_url, thumb: "1" }))
+        for (const p of list) Backends.files.driveAction(tag + "personal_thumb", "{}", JSON.stringify({ url: p.preview_url, thumb: "1" }))
     }
     // The clicked picture and the others of its message, loaded before the
     // viewer opens so Left / Right reach them all.
@@ -66,7 +67,7 @@ Item {
         const w = {}
         for (const x of need) {
             w[x.preview_url] = true
-            filesBackend.driveAction(tag + encodeURIComponent(x.preview_url) + ":personal_full", "{}", JSON.stringify({ url: x.preview_url, thumb: "0" }))
+            Backends.files.driveAction(tag + encodeURIComponent(x.preview_url) + ":personal_full", "{}", JSON.stringify({ url: x.preview_url, thumb: "0" }))
         }
         waiting = w
     }
@@ -83,7 +84,7 @@ Item {
         root.openImage(list, Math.max(0, same.indexOf(p)), { sender: p.sender, time: p.time, id: p.message_id })
     }
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onDriveActionDone(op, result, error) {
             if (!op.startsWith(root.tag)) return
             const rest = op.slice(root.tag.length)
@@ -203,7 +204,7 @@ Item {
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 256; height: 256
-            source: { backend.emoticonsVersion; return backend.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/v2/photos-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard.svg") }
+            source: { Backends.core.emoticonsVersion; return Backends.core.picture("https://tflteams.public.onecdn.static.microsoft/evergreen-assets/illustrations/v2/photos-" + (root.th.dark || root.th.highContrast ? "d" : "l") + "-standard.svg") }
             sourceSize: Qt.size(256, 256)
             asynchronous: true
         }

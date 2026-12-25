@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // Copilot beside a chat or a channel thread (Teams' Open Copilot in their
@@ -67,7 +70,8 @@ Rectangle {
                     c.tenantId ? { tenantId: c.tenantId } : {}, { selectedContentContext: selected }) }
             : { queryAnnotationType: "Chat", id: a.chatId, text: a.text, messageAnnotationSource: "ClientAnnotated",
                 messageAnnotationMetadata: { "@type": "Chat", selectedContentContext: selected } }
-        app.item.sendFrameMessage("updatePromptInputData", [{
+        const web = app.item as WebApp
+        web.sendFrameMessage("updatePromptInputData", [{
             promptText: a.promptText, isDraft: false, promptTimestamp: now,
             rawEntityData: [{ type: "Chat", data: { id: c ? c.channelId : a.chatId, referenceId: ref, name: a.text } }],
             queryAnnotations: [annotation]
@@ -87,13 +91,13 @@ Rectangle {
         appReady = false
         if (!key) return
         const theme_ = pane.th.highContrast ? "contrast" : pane.th.dark ? "dark" : "default"
-        backend.eventsRequest("chatCopilot", tag, JSON.stringify(Object.assign({ theme: theme_ }, request)))
+        Backends.core.eventsRequest("chatCopilot", tag, JSON.stringify(Object.assign({ theme: theme_ }, request)))
         console.info("COPILOTPANE launch", request.kind || "chat")
     }
     onOpenChanged: load()
     onRequestChanged: Qt.callLater(load)
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id !== pane.tag) return
             let v = null
@@ -103,7 +107,7 @@ Rectangle {
         }
     }
 
-    Rectangle { z: 3; width: 0.67; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { z: 3; width: pane.th.tableBorder; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
     Rectangle {
         id: header
         visible: pane.headerShown
@@ -127,7 +131,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Close Copilot")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: pane.th.tableBorder; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") }
     }
     BusyIndicator { anchors.centerIn: parent; running: pane.open && !pane.launch; visible: running }
     Loader {
@@ -136,6 +140,7 @@ Rectangle {
         active: pane.open && !!pane.launch
         onActiveChanged: if (!active) pane.appReady = false
         sourceComponent: WebApp {
+            id: webApp
             showHeader: false; teamsHost: true; deepNaa: true
             appName: "Copilot"; appId: "b5abf2ae-c16b-4310-8f8a-d3bcdb52f162"
             frameContext: "sidePanel"
@@ -153,8 +158,8 @@ Rectangle {
             home: pane.launch.url
             onHostEvent: (name, json) => {
                 if (name === "ChatReady") {
-                    sendFrameMessage("contextualChatChanged", [pane.launch.contextualChat])
-                    sendFrameMessage("updateCapabilities", [pane.launch.capabilities])
+                    webApp.sendFrameMessage("contextualChatChanged", [pane.launch.contextualChat])
+                    webApp.sendFrameMessage("updateCapabilities", [pane.launch.capabilities])
                     pane.appReady = true
                     pane.sendAsk()
                 } else if (name === "openLink") {

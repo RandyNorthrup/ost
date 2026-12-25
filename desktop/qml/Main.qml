@@ -9,9 +9,11 @@ import com.ost.desktop
 import "calendar_place.mjs" as CalPlace
 import "collab_pane.mjs" as CollabPane
 import "title_nav.mjs" as TitleNav
+import "section_cycle.mjs" as SectionCycle
 import "activity_menu.mjs" as ActivityMenu
 import "activity_meeting.mjs" as ActivityMeeting
 import "lifecycle.mjs" as Lifecycle
+import "draft_keys.mjs" as DraftKeys
 
 Window {
     id: window
@@ -294,6 +296,12 @@ Window {
     // on testpc2 2026-12-09); Alt+/ opens Keyboard shortcuts.
     Shortcut { sequences: ["Ctrl+F6", "F6"]; onActivated: window.cycleSection(1) }
     Shortcut { sequences: ["Ctrl+Shift+F6", "Shift+F6"]; onActivated: window.cycleSection(-1) }
+    // The calendar's Ctrl+Shift+Tab (a calendar key): the section before.
+    Connections {
+        target: calendarHolder.item
+        ignoreUnknownSignals: true
+        function onSectionStep(by) { window.cycleSection(by) }
+    }
     Shortcut { sequence: "Alt+/"; onActivated: window.needShortcutsDialog().open() }
     Shortcut { sequences: ["Ctrl+Alt+Return", "Ctrl+Alt+Enter"]; onActivated: if (rail.current === "chat") chatList.focusDivider() }
     Shortcut { sequences: ["Ctrl+Shift+Return", "Ctrl+Shift+Enter"]; onActivated: if (rail.current === "chat") chatList.resetWidth() }
@@ -364,7 +372,11 @@ Window {
     }
     readonly property bool slackShortcuts: shortcutProfile === "chats_alt" || shortcutProfile === "chats_meetings_alt"
     readonly property bool zoomShortcuts: shortcutProfile === "meetings_alt" || shortcutProfile === "chats_meetings_alt"
-    Connections { target: backend; function onSignedInChanged() { if (backend.signedIn) { settingsBackend.loadSettings(); settingsBackend.loadUrlPreviewPolicy(); backend.loadWorkLocationPolicy(); backend.loadPremium(); backend.loadVoiceIsolation() } } }
+    Connections { target: backend; function onSignedInChanged() { if (backend.signedIn) { settingsBackend.loadSettings(); settingsBackend.loadUrlPreviewPolicy(); backend.loadWorkLocationPolicy(); backend.loadPremium(); backend.loadVoiceIsolation()
+        // (A new meeting's picks a closed run left unset: set now, TASK-1091.
+        // Under the signed-in client's account: the backend's userMri comes
+        // after this, and stays the same over a sign-out and in again.)
+        calendarBackend.calendarAction("resumeMeetingOptions", "{}") } } }
     // A voice profile made or removed (Recognition) changes Voice isolation.
     Connections { target: callBackend; function onRecognitionJsonChanged() { if (backend.signedIn) backend.loadVoiceIsolation() } }
     // Settings ▸ General ▸ Starting chats (Teams' synced
@@ -666,25 +678,15 @@ Window {
     Shortcut { sequence: "Ctrl+Shift+R"; context: Qt.ApplicationShortcut; onActivated: window.callKey("chat-from-toast") }
     // Teams' global call keys (TASK-0620): the same keys bound with the
     // desktop (GlobalShortcuts portal) so they work while another app has
-    // the keyboard. A key the desktop also hands to OST's own shortcut
-    // runs once (callKey drops a repeat within 400 ms).
-    property var callKeyAt: Object.create(null)
-    function callKey(id) {
-        const now = Date.now()
-        if (now - (callKeyAt[id] || 0) < 400) return
-        callKeyAt[id] = now
-        const ringing = callBackend.callState === "ringing"
-        if (id === "accept-audio") { if (ringing) callBackend.acceptCall(false) }
-        // (with video only where the call's toast allows it)
-        else if (id === "accept-video") { if (ringing) callBackend.acceptCall(callBackend.callVideoOffered && (!window.ringingToast || window.ringingToast.videoAllowed !== false)) }
-        else if (id === "decline") { if (ringing) callBackend.declineCall() }
-        else if (id === "sharing-toolbar") { if (callBackend.callSharing) needCallWindow().goToSharingToolbar() }
-        // The in-app card, else one the system shows (GNOME, or without
-        // in-app banners).
-        // (A system one's chat opens in Chat, whatever view is showing.)
-        else if (id === "join-from-toast") { if (!banners.meetingToastAction("join") && chatBackend.meetingToastAction("join")) window.showChatView() }
-        else if (id === "chat-from-toast") { if (!banners.meetingToastAction("chat") && chatBackend.meetingToastAction("chat")) window.showChatView() }
+    // the keyboard. What each does is CallKeys.qml's (a key the desktop
+    // also hands to OST's own shortcut runs once).
+    CallKeys {
+        id: callKeys
+        card: MeetingToastCard { banners: banners }
+        onSharingToolbar: window.needCallWindow().goToSharingToolbar()
+        onShowChat: window.showChatView()
     }
+    function callKey(id) { callKeys.press(id) }
     /// Chat with its conversation showing, from whatever view or Chat
     /// subview (New chat, Drafts, Copilot, a quick view, a team page) was
     /// up, as picking a chat in the list.
@@ -1021,24 +1023,14 @@ Window {
             return list.concat([[chatList, () => chatList.focusHeader()], [conversation.headerItem, () => conversation.focusHeader()],
                                 [conversation.composeBox, () => conversation.focusCompose()]])
         const v = window.appView(rail.current)
+        // (An app with sections of its own offers them: the calendar's
+        // pane, toolbar and grid, or its open form; TASK-1111.)
+        if (v && typeof v.sections === "function") return list.concat(v.sections())
         return v ? list.concat([[v, () => v.forceActiveFocus(Qt.TabFocusReason)]]) : list
     }
     function sectionRoots() { return window.sections().map(x => x[0]) }
-    function cycleSection(step) {
-        const list = window.sections().filter(x => x[0] && x[0].visible)
-        const n = list.length
-        if (!n) return null
-        const f = window.activeFocusItem
-        let at = -1
-        for (let i = n - 1; i >= 0; i--) if (f && window.within(f, list[i][0])) { at = i; break }
-        if (at < 0 && step < 0) at = 0
-        for (let k = 1; k <= n; k++) {
-            const s = list[((at + step * k) % n + n) % n]
-            s[1]()
-            if (window.activeFocusItem && window.within(window.activeFocusItem, s[0])) return window.activeFocusItem
-        }
-        return null
-    }
+    // (section_cycle.mjs: a popup with the keyboard keeps it.)
+    function cycleSection(step) { return SectionCycle.cycle(window.sections(), () => window.activeFocusItem, step) }
     function navRecord() {
         if (navApplying) return
         const h = TitleNav.visit(navStack, navIndex, navCurrent())
@@ -1690,9 +1682,9 @@ Window {
                 lobby: callBackend.callState === "lobby"
                 presenterConnected: callBackend.callLobbyPresenter
                 userName: backend.userName
-                onLobbyChanged: if (lobby) { show(); raise(); if (!timesKnown) callBackend.loadMeetingInfo() } else if (visible && !retryReason) close()
+                onLobbyChanged: if (lobby) { show(); raise(); window.lobbyEntered(preJoinSelf) } else if (visible && !retryReason) close()
                 // (Made while already held in the lobby: shown as on entering it.)
-                Component.onCompleted: if (lobby) { show(); raise(); if (!timesKnown) callBackend.loadMeetingInfo() }
+                Component.onCompleted: if (lobby) { show(); raise(); window.lobbyEntered(preJoinSelf) }
                 // Rejoin (nobody let us in): straight back into the lobby, as Teams.
                 onRejoin: window.rejoinMeeting()
                 onJoin: (micOn, withAudio, cameraOn) => {
@@ -1721,14 +1713,47 @@ Window {
                 onCancelled: callBackend.cancelPrejoin()
                 // (Also while in another call: that pre-join preheated too.)
                 onVisibleChanged: if (!visible) Qt.callLater(() => { if (!preJoinSelf.visible) callBackend.cancelPrejoin() })
-                // The switches still count in the lobby: they apply once admitted.
-                onMicOnChanged: if (lobby) window.muteOnJoin = !micOn
+                // The switches still count in the lobby: the mic at once, for
+                // the call in this meeting's lobby only (lobbyMicSwitched);
+                // the camera once admitted.
+                onMicOnChanged: if (lobby) window.lobbyMicSwitched(preJoinSelf)
                 onCameraOnChanged: if (lobby) window.cameraOnJoin = cameraOn
                 onLeaveLobby: callBackend.hangUp()
             }
         }
     }
     readonly property var preJoin: preJoinHolder.item
+    /// The lobby's screen is the waiting call's, also for a join that
+    /// never went through it (a room's Join, a cast: its link "" or an
+    /// earlier pre-join's): on entering the lobby it takes the call's join
+    /// when it names another meeting, and its mic switch shows the call's
+    /// mute, which isn't a click (Codex on #979). A later openFor makes it
+    /// another meeting's again.
+    property bool lobbyMicTaking: false
+    /// The pre-join entered the lobby (or was made there): the call's
+    /// screen, and the meeting's times if it doesn't know them.
+    function lobbyEntered(p) {
+        lobbyScreenTakesCall(p)
+        if (!p.timesKnown) window.calls.loadMeetingInfo()
+    }
+    /// The lobby's mic switch (Codex on #979): the call in this meeting's
+    /// lobby takes it at once, and it is kept as the join's mic, for a
+    /// Rejoin (which starts with it) and the admission (which mutes only a
+    /// call that isn't muted already). Not while the screen shows the
+    /// call's own mute.
+    function lobbyMicSwitched(p) {
+        if (!lobbyMicTaking && window.calls.lobbyMic(p.joinUrl, !p.micOn)) window.muteOnJoin = !p.micOn
+    }
+    function lobbyScreenTakesCall(p) {
+        const j = JSON.parse(window.calls.lastJoinJson() || "{}")
+        if (j.url && !window.calls.isLobbyJoin(p.joinUrl)) {
+            p.joinUrl = j.url
+            if (j.title) p.subject = j.title
+        }
+        lobbyMicTaking = true
+        p.micOn = !window.calls.callMuted
+        lobbyMicTaking = false
+    }
     /// The pre-join shows Teams' Connecting state: the call window waits
     /// until the call connects.
     readonly property bool prejoinConnecting: !!preJoin && preJoin.connecting
@@ -1743,6 +1768,9 @@ Window {
     property var tenantRoomOnJoin: null
     // Joining with the mic off (pre-join switch): mute once connected.
     property bool muteOnJoin: false
+    // A join that isn't a move starts with the mic so, from its first frame
+    // (TASK-1131).
+    onMuteOnJoinChanged: callBackend.setJoinMuted(muteOnJoin)
     // A Meet now's title edited in its pre-join: the meeting's chat is
     // named with it once we're in; one that isn't saved is said, with the
     // title (TASK-1012).
@@ -2184,8 +2212,8 @@ Window {
         window.breakoutUndo = { main: null }
         window.breakoutMain = JSON.parse(callBackend.currentMeeting())
         console.warn("BREAKOUT moving to", room.name)
-        // Teams carries your mic state into the room (and back).
-        window.muteOnJoin = callBackend.callMuted
+        // Teams carries your mic state into the room (and back): the move
+        // keeps the window's (TASK-1131).
         callBackend.moveMeeting(room.join_url, room.name)
     }
     // Back to the main meeting held for a room: its time carries on.
@@ -2207,7 +2235,6 @@ Window {
         window.breakoutMain = null
         const url = window.breakoutRoomState && window.breakoutRoomState.main_join_url || main.url
         console.warn("BREAKOUT back to", main.title)
-        window.muteOnJoin = callBackend.callMuted
         callBackend.moveMeeting(url, main.title)
     }
     // Teams' rule for a change of your room (breakoutRoomParticipant-
@@ -2280,7 +2307,6 @@ Window {
         // Teams holds the organizer's main meeting while they're in a room.
         function onJoinRoomAsOrganizer(room) {
             needCallWindow().heldElapsedBase = needCallWindow().seconds
-            window.muteOnJoin = callBackend.callMuted
             callBackend.joinRoomHoldingMain(room.join_url, room.name)
         }
         function onLeaveRoom(resume) { breakoutReturn.stop(); if (resume) window.resumeHeldMeeting(); else callBackend.leaveRoom(false) }
@@ -2303,6 +2329,13 @@ Window {
             window.breakoutUndo = null
             needCallWindow().retryReason = "notAllowedToJoinBreakoutRoom"
         }
+        function onCameraOffForCallLimit() {
+            console.warn("CALL camera off: near Teams' limit on video changes")
+            window.needCallWindow().showCameraNetNotice()
+        }
+        // The notice goes once the camera is on again or the call ends.
+        function onCallCameraOnChanged() { if (window.calls.callCameraOn && window.callWindow) window.callWindow.cameraNetNotice = false }
+        function onCallStateChanged() { if ((window.calls.callState === "ended" || window.calls.callState === "") && window.callWindow) window.callWindow.cameraNetNotice = false }
         function onBreakoutReturnWaiting() {
             console.warn("BREAKOUT back to the main meeting: in its lobby; staying in the room until let in")
             window.breakoutReturnWaiting = true
@@ -2965,7 +2998,7 @@ Window {
         // (Offline: Teams' Severe intent, Fluent's warning message bar.)
         color: kind === "live" ? theme.pick("#E8EBFA", "#2F2F4A", "#000000") : kind === "offline" ? theme.pick("#FDF6F3", "#4A1E04", "#000000") : theme.pick("#F5F5F5", "#292929", "#000000")
         z: 9
-        Rectangle { visible: appBanner.kind === "live"; anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
+        Rectangle { visible: appBanner.kind === "live"; anchors.bottom: parent.bottom; width: parent.width; height: theme.tableBorder; color: theme.pick("#C5CBFA", "#3D3E78", "#FFFFFF") }
         FluentIcon { visible: appBanner.kind !== "device"; x: 12; anchors.verticalCenter: parent.verticalCenter; name: appBanner.kind === "live" ? "video-20-filled" : appBanner.kind === "wl" ? "location-live-20-filled" : appBanner.kind === "offline" ? "warning-20-filled" : "info-20-filled"; size: 20; color: appBanner.kind === "live" ? theme.brandForeground1 : appBanner.kind === "offline" ? theme.hc("#DA3B01", "#FFFFFF") : theme.textSecondary }
         Text {
             id: bannerText
@@ -3186,6 +3219,7 @@ Window {
         }
         onCurrentChanged: {
             window.navRecord()
+            if (current !== "search") titleBar.leaveResults()
             if (current === "calls") callBackend.loadCalls()
             if (current === "activity") chatBackend.markActivityRead()
             Qt.callLater(window.focusApp)
@@ -3589,6 +3623,11 @@ Window {
             }
             const to = CalPlace.route(from, cw ? cw.calendarKey : "")
             if (to === "window") { cw.calendarActionDone(op, result, error); return }
+            // (A closed Calendar window's new meeting whose options weren't
+            // set: said in the main window's calendar, TASK-1091.)
+            // (Also made for one when it isn't yet: picks a closed run left,
+            // set at this start, TASK-1091.)
+            if (CalPlace.outlivesWindow(op, result) && (to === "none" || !window.calendarView)) { const v = window.needCalendar(); if (v) v.noteMeetingOptions(JSON.parse(result), error); return }
             if (to === "none") return
             // (Not made yet: nothing of it waits for an answer.)
             if (window.calendarView) window.calendarView.actionDone(op, result, error)
@@ -3728,6 +3767,7 @@ Window {
                 people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
                 onCalendarAction: (op, args) => calendarBackend.calendarAction(op, args)
+                keptRepeatSource: Backends.calendar
                 onSearchPeople: q => chatBackend.searchPeople(q)
                 // Join with an ID: Teams' meeting link for the ID and passcode.
                 onJoinWithId: (id, pass) => calendarBackend.calendarAction("joinById", JSON.stringify({ meetingId: id, passcode: pass }))
@@ -3892,7 +3932,8 @@ Window {
         if (open) { open.show(); open.raise(); open.requestActivate(); return open }
         const c = Qt.createComponent("CoreAppWindow.qml")
         if (c.status !== Component.Ready) { console.warn("CoreAppWindow", c.errorString()); return null }
-        const w = c.createObject(null, { app: key, appName: rail.coreLabels[key] || key, splitView: window.splitView })
+        const w = c.createObject(null, { app: key, appName: rail.coreLabels[key] || key, splitView: window.splitView,
+                                         keptRepeatSource: Backends.calendar })
         // The list's quick views as the main window's (Mentions when there
         // are any, Drafts when there are any).
         w.hasMentions = Qt.binding(() => mentionsView.mentions.length > 0)
@@ -5320,7 +5361,15 @@ Window {
         visible: rail.current === "chat" && chatList.draftsOpen
         anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         drafts: chatBackend.draftsJson ? JSON.parse(chatBackend.draftsJson) : []
-        onOpenDraft: (id, name) => { chatList.draftsOpen = false; chatBackend.selectChat(id, name) }
+        // A channel reply's draft opens its post in its channel, as a
+        // message link does (its thread, whose box has the text), not as a
+        // chat of that key (TASK-1014).
+        onOpenDraft: (id, name) => {
+            chatList.draftsOpen = false
+            const link = DraftKeys.openLink(id)
+            if (link) window.openTeamsLink(link)
+            else Backends.chat.selectChat(id, name)
+        }
     }
     // (Read receipts come from the push: the open chat applies them as Teams
     // does, and reads no horizon on a timer; TASK-0907.)
@@ -5628,6 +5677,8 @@ Window {
     }
     Conversation {
         id: conversation
+        // (New chat's chats: you made them; TASK-1072.)
+        chatsMadeHere: newChatMessages.made
         // Esc on a message: the chat list's open row (Teams).
         onLeaveToList: chatList.focusCurrentRow()
         // (Squeezed to nothing while a thread with Copilot takes its place.)

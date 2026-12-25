@@ -25,7 +25,7 @@ Window {
     flags: Qt.Window | Qt.WindowDoesNotAcceptFocus
     Component.onCompleted: {
         // This device's screen is the call window's; any other is the room's.
-        const screens = Qt.application.screens
+        const screens = Application.screens
         const mine = call && call.screen ? call.screen : screens[0]
         let other = null
         for (let i = 0; i < screens.length; i++) if (screens[i].name !== mine.name) { other = screens[i]; break }
@@ -46,7 +46,7 @@ Window {
     Rectangle {
         x: parent.width - 360; width: 360; height: parent.height
         color: room.th.pane
-        Rectangle { width: 0.67; height: parent.height; color: room.th.hc("#E0E0E0", "#000000") }
+        Rectangle { width: room.th.tableBorder; height: parent.height; color: room.th.hc("#E0E0E0", "#000000") }
         PeoplePane {
             anchors.fill: parent
             display: true

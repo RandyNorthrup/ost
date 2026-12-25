@@ -911,7 +911,7 @@ Window {
             onLinkActivated: link => win.core.openExternal(link)
             HoverHandler { cursorShape: alertText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             Accessible.role: Accessible.AlertMessage
-            Accessible.name: alertText.text.replace(/<[^>]*>/g, "")
+            Accessible.name: win.th.plain(alertText.text)
         }
     }
     function alertBarForTest() { return alertBar }
@@ -1548,7 +1548,7 @@ Window {
                         }
                     }
                 }
-                Rectangle { visible: win.avatarsOffered; y: 45.3; width: parent.width; height: 0.67; color: theme.pick(Qt.rgba(0, 0, 0, 0.12), Qt.rgba(0, 0, 0, 0.24)) }
+                Rectangle { visible: win.avatarsOffered; y: 45.3; width: parent.width; height: win.th.tableBorder; color: theme.pick(Qt.rgba(0, 0, 0, 0.12), Qt.rgba(0, 0, 0, 0.24)) }
                 // Avatars: the notice, then your avatars (or Teams' "create
                 // your avatar"); with your camera on, Teams' tip.
                 Column {
@@ -1630,8 +1630,20 @@ Window {
                                 onBlurPicked: kind => win.fx.setBlur(kind)
                             }
                         }
+                        // Teams' Style my room entry, after Blur (TASK-0778);
+                        // the row keeps its six places until Teams' own
+                        // quick picker with the tile is measured.
+                        Cell {
+                            visible: win.fx.showStyleMyRoom
+                            EffectTile {
+                                objectName: "styleMyRoomTile"
+                                x: 4; y: 4; width: 74; height: 42
+                                kind: "decorate"; label: qsTr("Decorate", "calling:kap897t9e")
+                                onPicked: { win.effectsPaneKind = "effects"; effectsPane.styleMyRoomOpen = true; win.effectsPaneOpen = true }
+                            }
+                        }
                         Repeater {
-                            model: win.fx.quickImages(4)
+                            model: win.fx.quickImages(win.fx.showStyleMyRoom ? 3 : 4)
                             Cell {
                                 required property var modelData
                                 EffectTile {
@@ -1840,7 +1852,7 @@ Window {
                 }
                 Rectangle {
                     visible: phoneCard.selected
-                    x: 0.67; y: phoneHeader.height; width: parent.width - 1.33; height: 0.67; color: theme.dividerSoft
+                    x: 0.67; y: phoneHeader.height; width: parent.width - 1.33; height: win.th.tableBorder; color: theme.dividerSoft
                 }
                 Rectangle {
                     visible: phoneCard.selected
@@ -1914,7 +1926,7 @@ Window {
                 }
                 Rectangle {
                     visible: roomCard.selected
-                    x: 0.67; y: roomHeader.height; width: parent.width - 1.33; height: 0.67; color: theme.dividerSoft
+                    x: 0.67; y: roomHeader.height; width: parent.width - 1.33; height: win.th.tableBorder; color: theme.dividerSoft
                 }
                 Rectangle {
                     visible: roomCard.selected
@@ -1973,7 +1985,7 @@ Window {
                 }
                 Rectangle {
                     visible: noneCard.selected
-                    x: 0.67; y: noneHeader.height; width: parent.width - 1.33; height: 0.67; color: theme.dividerSoft
+                    x: 0.67; y: noneHeader.height; width: parent.width - 1.33; height: win.th.tableBorder; color: theme.dividerSoft
                 }
                 Rectangle {
                     visible: noneCard.selected
@@ -2156,7 +2168,7 @@ Window {
             anchors.fill: parent; radius: 4
             color: theme.surface
             border.color: fieldHover.hovered ? theme.strokeHover : theme.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus || roomList.opened ? 2 : 0.67; color: field.activeFocus || roomList.opened ? win.brand : theme.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus || roomList.opened ? 2 : theme.tableBorder; color: field.activeFocus || roomList.opened ? win.brand : theme.textSecondary }
             HoverHandler { id: fieldHover }
         }
         TextInput {
@@ -2355,7 +2367,7 @@ Window {
                 }
             }
         }
-        Rectangle { y: 54; width: parent.width; height: 0.67; color: win.th.dividerSoft }
+        Rectangle { y: 54; width: parent.width; height: win.th.tableBorder; color: win.th.dividerSoft }
         // Computer audio: the devices on one row.
         Item {
             visible: win.audio === "computer"
@@ -2472,6 +2484,7 @@ Window {
     }
     // Teams' "More video effects" pane before joining.
     VideoEffectsPane {
+        id: effectsPane
         visible: win.effectsPaneOpen && win.lobbyPaneW === 0
         anchors { top: titleRow.bottom; bottom: parent.bottom; right: parent.right }
         width: 360
@@ -2516,8 +2529,8 @@ Window {
             id: lpBanner
             y: 61; width: parent.width; height: lpBannerText.implicitHeight + 10 + 1.33
             color: theme.pick("#F0F0F0", "#2E2E2E", "#000000")
-            Rectangle { width: parent.width; height: 0.67; color: theme.divider }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+            Rectangle { width: parent.width; height: win.th.tableBorder; color: theme.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: win.th.tableBorder; color: theme.divider }
             Text {
                 id: lpBannerText
                 x: 16.7; y: 5.67; width: parent.width - 33.3

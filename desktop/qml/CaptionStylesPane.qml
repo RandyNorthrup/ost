@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 
@@ -66,7 +68,7 @@ Rectangle {
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Hide caption styles panel")
         }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: root.th.divider }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: root.th.tableBorder; color: root.th.divider }
     }
 
     component Label: Text {
@@ -94,19 +96,20 @@ Rectangle {
         Repeater {
             model: sw.names
             Rectangle {
+                id: swatch
                 required property string modelData
                 width: 32; height: 32; radius: 4
-                color: root.colors[modelData]
-                border.width: modelData === sw.selected ? 2 : 0.67
-                border.color: modelData === sw.selected ? sw.th.hc("#444791", "#1AEBFF") : sw.th.hc("#D1D1D1", "#FFFFFF")
+                color: root.colors[swatch.modelData]
+                border.width: swatch.modelData === sw.selected ? 2 : 0.67
+                border.color: swatch.modelData === sw.selected ? sw.th.hc("#444791", "#1AEBFF") : sw.th.hc("#D1D1D1", "#FFFFFF")
                 HoverHandler { id: swh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: sw.picked(modelData) }
+                TapHandler { onTapped: sw.picked(swatch.modelData) }
                 ToolTip.visible: swh.hovered
                 ToolTip.delay: 250
-                ToolTip.text: root.colorName(modelData)
+                ToolTip.text: root.colorName(swatch.modelData)
                 Accessible.role: Accessible.RadioButton
-                Accessible.name: sw.labelFormat.arg(root.colorName(modelData))
-                Accessible.checked: modelData === sw.selected
+                Accessible.name: sw.labelFormat.arg(root.colorName(swatch.modelData))
+                Accessible.checked: swatch.modelData === sw.selected
             }
         }
     }
