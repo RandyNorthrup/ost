@@ -4310,10 +4310,13 @@ impl qobject::CallBackend {
             );
             return;
         }
-        let callee = if thread_one_on_one {
-            Some(String::new())
-        } else {
-            outgoing::callee_mri_for_chat(&chat_id, &my_oid)
+        // (A 1:1 chat's own id names its other person: taken from there
+        // first, so the call needn't read the chat's members, which the
+        // chat service may refuse (HTTP 429) right when the call starts.)
+        let callee = match outgoing::callee_mri_for_chat(&chat_id, &my_oid) {
+            Some(callee) => Some(callee),
+            None if thread_one_on_one => Some(String::new()),
+            None => None,
         };
         let Some(callee) = callee else {
             core_status(QString::from(tr("Calls are available in 1:1 chats")));

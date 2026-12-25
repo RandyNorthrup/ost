@@ -4017,6 +4017,11 @@ pub fn callee_mri_for_chat(chat_id: &str, my_oid: &str) -> Option<String> {
         .strip_prefix("19:")?
         .strip_suffix("@unq.gbl.spaces")?;
     let (a, b) = inner.split_once('_')?;
+    // Exactly one other person: two ids, neither empty, not the same, one
+    // of them yours.
+    if my_oid.is_empty() || a.is_empty() || b.is_empty() || a.eq_ignore_ascii_case(b) {
+        return None;
+    }
     let other = if a.eq_ignore_ascii_case(my_oid) {
         b
     } else if b.eq_ignore_ascii_case(my_oid) {
@@ -5472,9 +5477,19 @@ pub async fn place_call(
     start(thread_id, Target::Person(callee_mri, video), cancel).await
 }
 
-/// The other person in a one-on-one chat whose id is a thread's.
+/// The other person in a one-on-one chat whose id is a thread's. A 1:1
+/// chat's own id (`19:<oid>_<oid>@unq.gbl.spaces`) names them, so it's
+/// read from there and the chat service isn't asked: a throttled member
+/// read (HTTP 429) mustn't end a call to a known person before it rings.
 pub async fn thread_callee(thread_id: &str) -> Result<String> {
     let client = crate::api::client::TeamsClient::new().await?;
+    let my_oid = client
+        .self_mri()
+        .and_then(|m| crate::identity::work_object_id(&m).map(str::to_string))
+        .unwrap_or_default();
+    if let Some(callee) = callee_mri_for_chat(thread_id, &my_oid) {
+        return Ok(callee);
+    }
     let others = crate::api::files::call_member_mris(&client, thread_id).await?;
     match others.as_slice() {
         [one] => Ok(one.clone()),
@@ -7973,6 +7988,21 @@ mod tests {
         );
         assert!(callee_mri_for_chat(chat, "cccc").is_none());
         assert!(callee_mri_for_chat("19:x@thread.v2", "aaaa-1").is_none());
+    }
+
+    #[test]
+    fn a_1to1_id_names_exactly_one_other_person_or_no_callee() {
+        // Yours twice, one id missing, or no signed-in id: no callee from
+        // the id (the chat's members are read instead, as before).
+        assert!(callee_mri_for_chat("19:aaaa-1_aaaa-1@unq.gbl.spaces", "aaaa-1").is_none());
+        assert!(callee_mri_for_chat("19:AAAA-1_aaaa-1@unq.gbl.spaces", "aaaa-1").is_none());
+        assert!(callee_mri_for_chat("19:_bbbb-2@unq.gbl.spaces", "").is_none());
+        assert!(callee_mri_for_chat("19:aaaa-1_@unq.gbl.spaces", "aaaa-1").is_none());
+        assert!(callee_mri_for_chat("19:aaaa-1_bbbb-2@unq.gbl.spaces", "").is_none());
+        assert_eq!(
+            callee_mri_for_chat("19:AAAA-1_bbbb-2@unq.gbl.spaces", "aaaa-1").as_deref(),
+            Some("8:orgid:bbbb-2")
+        );
     }
 
     #[test]
