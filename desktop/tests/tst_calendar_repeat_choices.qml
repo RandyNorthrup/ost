@@ -61,6 +61,19 @@ Item {
             }
             return null
         }
+        // An object of the form's that isn't a child item (a Popup: Set
+        // recurrence), by `test`.
+        function popup(item, test) {
+            const all = (item.data || [])
+            for (let i = 0; i < all.length; i++) {
+                if (test(all[i]))
+                    return all[i]
+                const found = all[i].data !== undefined ? popup(all[i], test) : null
+                if (found)
+                    return found
+            }
+            return null
+        }
         // A day choice's radio in the time panel, by its words (offscreen,
         // the form itself isn't shown: the radios are there, not visible).
         function radio(form, words) {
@@ -150,6 +163,83 @@ Item {
             compare(f.recurrenceKept, false, "a new rule, the form's")
             compare(f.recurrence.pattern.patternType, 4)
             compare(json(f.recurrence.pattern.relativeMonthly), json({ interval: 1, dayOfTheWeek: 4, dayOfTheWeekIndex: 4 }))
+        }
+
+        // A series read whose range starts before its first meeting (range
+        // Wed Dec 23, the meeting Thu Dec 24, as Outlook keeps a series made
+        // elsewhere): its day is the meeting's, Thursday, not the range's.
+        // Untouched it sends nothing; "last" is the last Thursday.
+        function test_a_range_before_the_first_meeting_keeps_the_meetings_day() {
+            const early = { pattern: fourthThursday.pattern, range: { type: "noEnd", startDate: "2026-12-23" } }
+            const form = open(early, "2026-12-24T18:00:00Z")
+            compare(form.recurrence.start.getDate(), 23, "the range's own start, as read")
+            verify(radio(form, "On the fourth Thursday") && radio(form, "On the fourth Thursday").on, "the fourth Thursday, picked")
+            verify(radio(form, "On day 24"), "by the meeting's date")
+            verify(!radio(form, "On the fourth Wednesday"), "not the range start's weekday")
+            compare(json(form.recurrence.relativeMonthly), json({ interval: 1, dayOfTheWeek: 4, dayOfTheWeekIndex: 3 }), "the rule as the form reads it")
+            compare(form.summary(form.recurrence).indexOf("Wednesday"), -1, form.summary(form.recurrence))
+            form.setSubject("Plan, moved")
+            compare(save(form).recurrenceChanged, false, "untouched: no new rule")
+            // (From a range in another week, Fri Dec 18, the third: the
+            // choices are still Thursday the 24th's, "last" among them.)
+            const third = open({ pattern: fourthThursday.pattern, range: { type: "noEnd", startDate: "2026-12-18" } }, "2026-12-24T18:00:00Z")
+            verify(radio(third, "On the last Thursday"), "the meeting's choices, last among them")
+            verify(!radio(third, "On the third Thursday"), "not the range's place")
+            // A new interval keeps the meeting's day, and Custom opens Set
+            // recurrence on it.
+            const every2 = open(early, "2026-12-24T18:00:00Z")
+            const r = every2.recurrence
+            every2.recurrence = every2.repeatTo(r.unit, 2, r.days, r.start, r.end)
+            compare(json(every2.recurrence.relativeMonthly), json({ interval: 2, dayOfTheWeek: 4, dayOfTheWeekIndex: 3 }), "every 2 months, still Thursday")
+            compare(every2.summary(every2.recurrence).indexOf("Wednesday"), -1, every2.summary(every2.recurrence))
+            every2.pickRepeat(6)
+            const dialog = popup(every2, it => it.openWith !== undefined && it.draft !== undefined)
+            compare(dialog.draft.day.getDate(), 24, "Set recurrence on the meeting's day")
+            verify(every2.choiceRows(dialog.draft, "dialog").some(row => row.text === "On the fourth Thursday" && row.on), "its fourth Thursday")
+            dialog.close()
+            const again = open(early, "2026-12-24T18:00:00Z")
+            again.pickChoice({ by: "relative", place: 4 })
+            compare(again.startAt.getDate(), 31, "the first last Thursday")
+            const f = save(again)
+            compare(f.recurrenceChanged, true)
+            compare(json(f.recurrence.pattern.relativeMonthly), json({ interval: 1, dayOfTheWeek: 4, dayOfTheWeekIndex: 4 }), "the last Thursday")
+        }
+
+        // The meeting moved onto its range's own start (Wed Dec 23): the
+        // series' day is the new one, its choice follows (the fourth
+        // Wednesday), as for any moved Start date.
+        function test_a_meeting_moved_to_its_ranges_start_takes_that_day() {
+            const early = { pattern: fourthThursday.pattern, range: { type: "noEnd", startDate: "2026-12-23" } }
+            const form = open(early, "2026-12-24T18:00:00Z")
+            const n = new Date(form.startAt)
+            n.setDate(23)
+            form.setStart(n)
+            compare(form.recurrence.day.getDate(), 23, "the series' day")
+            compare(json(form.recurrence.relativeMonthly), json({ interval: 1, dayOfTheWeek: 3, dayOfTheWeekIndex: 3 }), "the fourth Wednesday")
+            verify(radio(form, "On the fourth Wednesday") && radio(form, "On the fourth Wednesday").on, "picked")
+        }
+
+        // Set recurrence: "On the last Thursday" on a series from Dec 24
+        // that ends before Dec 31 moves its first day there, and the end
+        // with it, as a moved Start date moves it: the repeat can be saved,
+        // never ending before it starts.
+        function test_last_in_set_recurrence_moves_an_end_before_it() {
+            const ends = { pattern: fourthThursday.pattern, range: { type: "endDate", startDate: "2026-12-24", endDate: "2026-12-28" } }
+            const form = open(ends, "2026-12-24T18:00:00Z")
+            form.pickRepeat(6)
+            const dialog = popup(form, it => it.openWith !== undefined && it.draft !== undefined)
+            verify(dialog, "Set recurrence")
+            compare(dialog.unit, "month", "with the series")
+            compare(dialog.end.getDate(), 28, "and its end")
+            form.choicePicked({ c: { by: "relative", place: 4 }, where: "dialog" })
+            compare(dialog.start.getDate(), 31, "its first day: the last Thursday")
+            verify(dialog.end && dialog.end.getTime() >= dialog.start.getTime(), "its end not before it: " + dialog.end)
+            form.saveDialogRepeat()
+            const r = form.recurrence
+            verify(r.end.getTime() >= r.start.getTime(), "the repeat as saved ends after it starts")
+            const f = save(form)
+            compare(f.recurrenceChanged, true)
+            verify(f.recurrence.range.endDate >= f.recurrence.range.startDate, json(f.recurrence.range))
         }
 
         function test_a_yearly_series_has_no_count_and_stays_untouched() {
