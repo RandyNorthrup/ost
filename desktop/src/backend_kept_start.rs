@@ -178,6 +178,10 @@ pub(super) fn badge_after_read(ids: &[String], horizon: Option<u64>, before: i32
 pub(super) struct Kept {
     chats: Option<(u64, Value)>,
     feed: Option<(u64, Value)>,
+    /// The account the feed is of: the file's at a start, the reader's
+    /// after a read (none: not told). It is never kept nor read for
+    /// another, see [`Kept::drop_feed_not_of`].
+    feed_account: Option<String>,
     /// When the last write was taken (seconds).
     at: Option<u64>,
     /// The session a write is waiting for.
@@ -192,6 +196,7 @@ impl Kept {
         Self {
             chats: None,
             feed: None,
+            feed_account: None,
             at: None,
             queued: None,
         }
@@ -228,6 +233,9 @@ impl Kept {
 
     /// The feed's first page as read (`items_json`) and its read position;
     /// none without a known position (the one kept before stays).
+    /// (The tests' reads, of no account told.)
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub(super) fn keep_feed(
         &mut self,
         session: u64,
@@ -235,9 +243,39 @@ impl Kept {
         horizon: Option<u64>,
         now: u64,
     ) -> Option<u64> {
+        self.keep_feed_of(session, None, items_json, horizon, now)
+    }
+
+    /// [`Kept::keep_feed`], read for account `me`.
+    fn keep_feed_of(
+        &mut self,
+        session: u64,
+        me: Option<&str>,
+        items_json: &str,
+        horizon: Option<u64>,
+        now: u64,
+    ) -> Option<u64> {
+        if let Some(me) = me {
+            self.drop_feed_not_of(me);
+        }
         let feed = feed_for_keeping(items_json, self.seen_for(session, horizon)?)?;
         self.feed = Some((session, feed));
+        self.feed_account = me.map(str::to_ascii_lowercase);
         self.schedule(session, now)
+    }
+
+    /// A feed of another account than `me` goes: the start's, when the
+    /// sign-in turned out to be another's in the same session. Its read
+    /// position isn't `me`'s, nor written into `me`'s file.
+    fn drop_feed_not_of(&mut self, me: &str) {
+        if self
+            .feed_account
+            .as_deref()
+            .is_some_and(|a| !a.eq_ignore_ascii_case(me))
+        {
+            self.feed = None;
+            self.feed_account = None;
+        }
     }
 
     /// The kept feed of `session`, to change in place.
@@ -250,12 +288,29 @@ impl Kept {
 
     /// Activity opened: read up to `seen` (the badge goes).
     pub(super) fn set_seen(&mut self, session: u64, seen: u64, now: u64) -> Option<u64> {
-        let feed = self.feed_mut(session)?;
-        if feed["seen"].as_u64().is_some_and(|s| s >= seen) {
+        if !self.raise_seen(session, seen) {
             return None;
         }
-        feed["seen"] = json!(seen);
         self.schedule(session, now)
+    }
+
+    /// Activity opened before the account is known (the overview still
+    /// loads): the read position moves here only. The account's next write
+    /// (the overview's list) takes it; a write for another account drops
+    /// it (Codex on #976).
+    pub(super) fn hold_seen(&mut self, session: u64, seen: u64) {
+        self.raise_seen(session, seen);
+    }
+
+    fn raise_seen(&mut self, session: u64, seen: u64) -> bool {
+        let Some(feed) = self.feed_mut(session) else {
+            return false;
+        };
+        if feed["seen"].as_u64().is_some_and(|s| s >= seen) {
+            return false;
+        }
+        feed["seen"] = json!(seen);
+        true
     }
 
     /// An item marked read or unread.
@@ -304,12 +359,25 @@ impl Kept {
             && let Some(f) = body.get("feed")
         {
             self.feed = Some((session, f.clone()));
+            self.feed_account = body["me"].as_str().map(str::to_ascii_lowercase);
         }
         Some((chats, feed))
     }
 
     /// What the write waiting for `session` keeps: its list, with its feed
     /// (pieces of another session are left out); none without a list.
+    /// The write for account `me` (see [`Kept::take`]): never with
+    /// another account's feed.
+    pub(super) fn take_for(
+        &mut self,
+        session: u64,
+        me: &str,
+        now: u64,
+    ) -> Option<(Value, Option<Value>)> {
+        self.drop_feed_not_of(me);
+        self.take(session, now)
+    }
+
     pub(super) fn take(&mut self, session: u64, now: u64) -> Option<(Value, Option<Value>)> {
         if self.queued == Some(session) {
             self.queued = None;
@@ -333,6 +401,7 @@ impl Kept {
     pub(super) fn forget(&mut self) {
         self.chats = None;
         self.feed = None;
+        self.feed_account = None;
         self.queued = None;
     }
 }
@@ -403,7 +472,11 @@ fn keep_chats_in(kept: &'static Mutex<Kept>, o: Owner, chats: Value, now: u64) {
 
 /// A read's position for `session` (see [`Kept::seen_for`]).
 pub(super) fn seen_for(session: u64, horizon: Option<u64>) -> Option<u64> {
-    kept().seen_for(session, horizon)
+    let mut k = kept();
+    if let Some(me) = super::my_mri() {
+        k.drop_feed_not_of(&me);
+    }
+    k.seen_for(session, horizon)
 }
 
 /// The feed page read in `session` (begun then) with its read position.
@@ -420,15 +493,25 @@ fn keep_feed_in(
     horizon: Option<u64>,
     now: u64,
 ) {
-    let wait = lock(kept).keep_feed(o.session, items_json, horizon, now);
+    let wait = lock(kept).keep_feed_of(o.session, Some(&o.me), items_json, horizon, now);
     write_after(kept, o, wait);
 }
 
 /// Activity opened: read up to `seen`.
 pub(super) fn set_seen(seen: u64) {
-    let Some(o) = owner(session()) else { return };
-    let wait = kept().set_seen(o.session, seen, now_s());
-    write_after(&KEPT, o, wait);
+    let s = session();
+    set_seen_in(&KEPT, owner(s), s, seen, now_s());
+}
+
+/// [`set_seen`] in `kept`: before the account is known (`o` none, the
+/// overview still loading) the position is held for its next write.
+fn set_seen_in(kept: &'static Mutex<Kept>, o: Option<Owner>, session: u64, seen: u64, now: u64) {
+    let Some(o) = o else {
+        lock(kept).hold_seen(session, seen);
+        return;
+    };
+    let wait = lock(kept).set_seen(o.session, seen, now);
+    write_after(kept, o, wait);
 }
 
 /// An item marked read or unread.
@@ -522,7 +605,7 @@ fn write_after(kept: &'static Mutex<Kept>, o: Owner, wait: Option<u64>) {
         if wait > 0 {
             tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         }
-        let Some((chats, feed)) = lock(kept).take(o.session, now_s()) else {
+        let Some((chats, feed)) = lock(kept).take_for(o.session, &o.me, now_s()) else {
             return;
         };
         let b = body(&o.me, &chats, feed.as_ref());
@@ -728,6 +811,59 @@ mod tests {
         let ids = ["8".to_string(), "7".to_string(), "4".to_string()];
         assert_eq!(badge_after_read(&ids, None, 1), 1);
         assert_eq!(badge_after_read(&ids, Some(5), 1), 2);
+    }
+
+    /// Activity opened while the overview still loads (no owner yet): the
+    /// read position is held, the next read's badge counts from it rather
+    /// than from the server's older one, and the overview's first write for
+    /// the same account keeps it (Codex on #976).
+    #[test]
+    fn activity_opened_before_the_overview_keeps_its_read_position() {
+        static K: Mutex<Kept> = Mutex::new(Kept::new());
+        let feed = feed_for_keeping(&page(&[("9", true), ("7", true)]), 5).unwrap();
+        let file = body("8:orgid:me", &json!([{ "id": "a" }]), Some(&feed));
+        lock(&K).start_from(A, &file).expect("kept start");
+        set_seen_in(&K, None, A, 9, 100);
+        let mut k = lock(&K);
+        assert_eq!(
+            k.seen_for(A, Some(5)),
+            Some(9),
+            "the server's older position doesn't bring the badge back"
+        );
+        let ids = ["9".to_string(), "7".to_string()];
+        assert_eq!(badge_after_read(&ids, k.seen_for(A, Some(5)), 2), 0);
+        assert!(
+            k.keep_chats(A, json!([{ "id": "a" }]), 100).is_some(),
+            "the overview's list schedules the write"
+        );
+        let (_, kept) = k.take_for(A, "8:orgid:ME", 100).expect("the write");
+        assert_eq!(kept.expect("the feed")["seen"], 9);
+    }
+
+    /// The sign-in turned out to be another account's, in the same session:
+    /// the start's feed, with a read position held before the overview,
+    /// goes. It is neither written into that account's file nor its read
+    /// position.
+    #[test]
+    fn a_position_held_before_the_overview_never_goes_to_another_account() {
+        let feed = feed_for_keeping(&page(&[("9", true), ("7", true)]), 5).unwrap();
+        let file = body("8:orgid:a", &json!([{ "id": "a" }]), Some(&feed));
+        let mut k = Kept::new();
+        k.start_from(A, &file).expect("kept start");
+        k.hold_seen(A, 9);
+        k.keep_chats(A, json!([{ "id": "b" }]), 100);
+        let (chats, kept) = k.take_for(A, "8:orgid:b", 100).expect("B's write");
+        assert_eq!(chats, json!([{ "id": "b" }]));
+        assert_eq!(kept, None, "A's feed isn't written into B's file");
+        assert_eq!(k.seen_for(A, Some(5)), Some(5), "nor is A's position B's");
+        // B's own read before any write: counted from B's position.
+        let mut k = Kept::new();
+        k.start_from(A, &file).expect("kept start");
+        k.hold_seen(A, 9);
+        k.keep_chats(A, json!([{ "id": "b" }]), 100);
+        k.keep_feed_of(A, Some("8:orgid:b"), &page(&[("8", true)]), Some(5), 101);
+        let (_, kept) = k.take_for(A, "8:orgid:b", 102).expect("B's write");
+        assert_eq!(kept.expect("B's feed")["seen"], 5);
     }
 
     /// Opening Activity moves the kept read position (closing right after
