@@ -48,20 +48,67 @@ pub(super) fn unread_of(ids: impl IntoIterator<Item = impl AsRef<str>>, seen: u6
         .count() as i32
 }
 
-/// The file's body for `me`.
+/// The file's body for `me`. `masked`: what is in it is as the views
+/// showed it, each meeting's chat as its meeting allows
+/// ([`as_the_views_show`]); a file without it (an earlier build's, names in
+/// the clear) is never shown, and the next write replaces it.
 pub(super) fn body(me: &str, chats: &Value, feed: Option<&Value>) -> Value {
-    let mut b = json!({ "me": me.to_ascii_lowercase(), "chats": chats });
+    let mut b = json!({ "me": me.to_ascii_lowercase(), "masked": true, "chats": chats });
     if let Some(f) = feed {
         b["feed"] = f.clone();
     }
     b
 }
 
-/// The kept body at `path`, when it is `me`'s.
+/// The kept body at `path`, when it is `me`'s and kept as the views
+/// showed it (`masked`).
 pub(super) fn read(path: &std::path::Path, me: &str) -> Option<Value> {
     let v: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
     let owner = v["me"].as_str()?;
-    (!owner.is_empty() && owner.eq_ignore_ascii_case(me)).then_some(v)
+    (!owner.is_empty() && owner.eq_ignore_ascii_case(me) && v["masked"] == true).then_some(v)
+}
+
+/// Whether thread `id` can be a meeting's, whose masking can hide its
+/// people: a meeting's chat, or a channel (a channel meeting's).
+fn maybe_a_meetings(id: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    id.starts_with("19:meeting_") || id.contains("@thread.tacv2") || id.contains("@thread.skype")
+}
+
+/// A list across chats (`json`: the chat list, the feed) with only the
+/// entries whose chat (`chat_key`) can't be a meeting's: what is kept while
+/// the account's masks aren't known. An entry without a chat goes too (it
+/// can be a meeting's, and no masking can place it).
+pub(super) fn without_meetings(json: &str, chat_key: &str) -> String {
+    let Ok(mut list) = serde_json::from_str::<Vec<Value>>(json) else {
+        return "[]".into();
+    };
+    list.retain(|e| {
+        e[chat_key]
+            .as_str()
+            .is_some_and(|id| !id.is_empty() && !maybe_a_meetings(id))
+    });
+    serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+}
+
+/// A list as a view showed it (`shown`, through its meeting's masking),
+/// for keeping: as it is, or without any meeting's while the account's
+/// masks aren't known (Codex security review on #976).
+pub(super) fn kept_as_shown(shown: String, chat_key: &str) -> String {
+    if super::identity_mask::known() {
+        shown
+    } else {
+        without_meetings(&shown, chat_key)
+    }
+}
+
+/// A list across chats (`json`) as the views show it, for keeping (the
+/// feed's page: the list keeps what show_chats published).
+pub(super) fn as_the_views_show(json: &str, chat_key: &str, sender_key: Option<&str>) -> String {
+    kept_as_shown(
+        super::identity_mask::scrub_by_chat(json, chat_key, sender_key),
+        chat_key,
+    )
 }
 
 /// The kept chat list (the published JSON), when there is one.
@@ -760,6 +807,77 @@ mod tests {
             .collect();
         assert_eq!(ids, [json!("9"), json!("5")]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The file holds only what the views showed (`masked`): one an
+    /// earlier build wrote (names in the clear) is never shown.
+    #[test]
+    fn only_a_file_kept_as_the_views_showed_it_is_shown() {
+        let (path, dir) = temp_path();
+        std::fs::create_dir_all(&dir).unwrap();
+        let chats = json!([{ "id": "19:a@thread.v2" }]);
+        std::fs::write(
+            &path,
+            json!({ "me": "8:orgid:a", "chats": chats }).to_string(),
+        )
+        .unwrap();
+        assert!(
+            read(&path, "8:orgid:a").is_none(),
+            "an earlier build's file"
+        );
+        write(&path, &body("8:orgid:a", &chats, None));
+        assert!(read(&path, "8:orgid:a").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// While the account's meeting masks aren't known, what is kept leaves
+    /// out a meeting's chat, a channel (a channel meeting's) and an entry
+    /// without a chat (no masking can place it).
+    #[test]
+    fn without_known_masks_nothing_of_a_meeting_is_kept() {
+        let list = json!([
+            { "id": "19:meeting_abc@thread.v2", "thread_id": "19:meeting_abc@thread.v2" },
+            { "id": "19:x@thread.tacv2", "thread_id": "19:x@thread.tacv2" },
+            { "id": "19:old@thread.skype", "thread_id": "19:old@thread.skype" },
+            { "id": "19:a@thread.v2", "thread_id": "19:a@thread.v2" },
+            { "title": "no chat" },
+            { "id": "", "thread_id": "" },
+            { "id": "8:orgid:b", "thread_id": "8:orgid:b" }
+        ])
+        .to_string();
+        for key in ["id", "thread_id"] {
+            let left: Vec<Value> = serde_json::from_str(&without_meetings(&list, key)).unwrap();
+            assert_eq!(left.len(), 2, "{key}: {left:?}");
+            let ids: Vec<&str> = left.iter().filter_map(|e| e[key].as_str()).collect();
+            assert_eq!(ids, ["19:a@thread.v2", "8:orgid:b"], "{key}");
+        }
+    }
+
+    /// The start loads the account's meeting masks before it shows anything
+    /// kept, and shows a meeting's chat only when they are known; the list
+    /// and the feed are kept as the views show them (Codex security review
+    /// on #976).
+    #[test]
+    fn the_start_masks_what_it_kept_and_keeps_only_what_it_showed() {
+        let src = include_str!("backend_qobject.rs");
+        let r = &src[src.find("pub fn refresh(").unwrap()..];
+        let r = &r[..r.find("\n    }\n").unwrap()];
+        let load = r
+            .find("identity_mask::load_for_start(&me)")
+            .expect("the masks are loaded at start");
+        let list = r.find("chat::set_chats_json(").expect("the kept list");
+        let feed = r.find("show_kept_activity(").expect("the kept feed");
+        assert!(load < list && load < feed, "the masks come first");
+        assert!(r.contains("chat::set_chats_json(QString::from(shown(&chats, \"id\").as_str()));"));
+        assert!(r.contains("let items = shown(&items, \"thread_id\");"));
+        assert!(r.contains("kept_start::without_meetings(json, key)"));
+        let chat = include_str!("backend_chat.rs");
+        assert!(
+            chat.contains("let shown = self.as_mut().show_chats(&text);")
+                && chat.contains("super::kept_start::keep_chats(&super::kept_start::kept_as_shown(shown, \"id\"));"),
+            "the list is kept as show_chats published it"
+        );
+        assert!(chat.contains("let page = super::kept_start::as_the_views_show(&page, \"thread_id\", None);\n                        super::kept_start::keep_feed(session, &page, seen);"), "the feed is kept as shown");
     }
 
     /// A feed read begun under one sign-in whose answer comes after it

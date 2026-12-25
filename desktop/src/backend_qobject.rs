@@ -1890,8 +1890,21 @@ impl qobject::Backend {
             && let Some(kept) = kept_start::read(&path, &me)
             && let Some((chats, feed)) = kept_start::start_from(&kept)
         {
-            chat::set_chats_json(QString::from(chats.as_str()));
+            // This account's meeting masks first (the core doesn't know the
+            // account yet): what is kept of a meeting's chat shows as the
+            // meeting allows, and while they aren't known, not at all
+            // (Codex security review on #976).
+            let known = identity_mask::load_for_start(&me);
+            let shown = |json: &str, key: &str| {
+                if known {
+                    json.to_string()
+                } else {
+                    kept_start::without_meetings(json, key)
+                }
+            };
+            chat::set_chats_json(QString::from(shown(&chats, "id").as_str()));
             if let Some((items, seen)) = feed {
+                let items = shown(&items, "thread_id");
                 CHAT.with(|mut c| c.as_mut().show_kept_activity(&items, seen));
             }
         }
