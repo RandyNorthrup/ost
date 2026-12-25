@@ -3692,9 +3692,9 @@ pub(super) async fn prepare_push(
 /// The chat's roster read again after a pushed AddMember or DeleteMember,
 /// and its kept horizons' members set to it: true when there is a Seen
 /// rule to apply ([`api::messages::kept_seen_rule`]), false when the
-/// horizons aren't kept (TASK-0916). A roster that couldn't be read drops
-/// the kept horizons, true when there were some: no Seen then, never the
-/// old roster's (Codex on #980).
+/// horizons aren't kept (TASK-0916). A roster that couldn't be read takes
+/// the Seen back, always true: no Seen then, never the old roster's, also
+/// none a read on its way would have shown (Codex on #980).
 pub(super) async fn roster_after_push(chat_id: &str) -> bool {
     let members = match TeamsClient::new().await {
         Ok(client) => retry_throttled(|| api::thread_member_ids(&client, chat_id))
@@ -3704,7 +3704,12 @@ pub(super) async fn roster_after_push(chat_id: &str) -> bool {
     };
     match members {
         Some(members) => api::messages::seen_after_roster(chat_id, members).is_some(),
-        None => super::forget_seen(chat_id),
+        None => {
+            // (Applied to the open chat even when no horizons were kept: a
+            // Seen it shows from a read on its way goes too.)
+            super::forget_seen(chat_id);
+            true
+        }
     }
 }
 
@@ -3749,13 +3754,15 @@ async fn seen_from_new_roster(qt: cxx_qt::CxxQtThread<qobject::ChatBackend>, cha
         if this.rust().current_chat_id.to_string() != chat_id {
             return;
         }
-        // (None kept, the roster unread: no Seen.)
+        // (None kept, the roster unread: no Seen, also none shown already.)
         let rule = api::messages::kept_seen_rule(&chat_id).unwrap_or(None);
         if let Some(x) = open_extras().lock().unwrap().get_mut(&chat_id) {
             x.seen = rule;
         }
-        if let Some((true, _)) =
+        let taken_back = rule.is_none() && super::take_back_seen(&chat_id);
+        if let Some((changed, _)) =
             apply_pushed_to_open(&chat_id, &[], Some(rule), std::time::Instant::now())
+            && (changed || taken_back)
         {
             this.as_mut().publish_open_timeline();
         }
@@ -12025,6 +12032,9 @@ impl qobject::ChatBackend {
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
         crate::open_timing::mark("reload: spawn", 0.0, 0);
+        // (A Seen taken back from here on: the kept timeline, which has it
+        // right, is shown after this load's own; Codex on #980.)
+        let forgets = api::messages::seen_forgets(&chat_id);
         runtime().spawn(async move {
             let wanted = chat_id.clone();
             let result = load_messages(chat_id, tombstones, page_only).await;
@@ -12079,8 +12089,9 @@ impl qobject::ChatBackend {
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
                         this.as_mut().recover_direct_title(&wanted);
                         // (A message shown from a push after this load kept
-                        // its timeline is in the kept one, not in `json`.)
-                        if has_pushed(&wanted) {
+                        // its timeline is in the kept one, not in `json`;
+                        // so is a Seen taken back since the load began.)
+                        if has_pushed(&wanted) || api::messages::seen_forgets(&wanted) != forgets {
                             this.as_mut().publish_open_timeline();
                         }
                         this.as_mut().set_messages_cached(false);
