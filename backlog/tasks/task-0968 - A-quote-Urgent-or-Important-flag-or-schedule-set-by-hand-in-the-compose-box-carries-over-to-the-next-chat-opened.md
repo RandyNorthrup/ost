@@ -3,10 +3,11 @@ id: TASK-0968
 title: >-
   A quote, Urgent or Important flag, or schedule set by hand in the compose box
   carries over to the next chat opened
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx'
 created_date: '2026-12-22T03:02:00Z'
-updated_date: '2026-12-24T06:10:00Z'
+updated_date: '2026-12-25T19:45:00Z'
 labels:
   - compose
   - send
@@ -39,4 +40,6 @@ Teams 26334.1703.5459.7547 bundle (static read, ~/.cache/ost-agents/teams26334/x
 So OST should keep all three per chat with its draft (setDraftOptions for every draft, not only returned messages) and load them with the draft, clearing them when another chat's draft loads. A live look on Teams 26334 for the past-schedule case can wait for a slot after 0.6.1.
 
 Closing sweep 2026-12-24: #1 on main (59dbff5a2): HarnessMode_box_options_test.qml (--box-options-test, ok on 41656b3d0, PR #870). Not proven: #2, only a static read of Teams 26334's bundle, no live run; #3, no test sets each option in one chat, switches and sends in another (the harness checks box state only).
+
+Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #2 LIVE, not done: Teams desktop 26334 on testpc1 as OST Test 1, chat with OST Test 2: quote + Urgent + schedule next week, with and without text; open another chat, back, read quote card / Urgent / 'Select Send to deliver on'; restart Teams, read again; repeat with a passed schedule. Gap seen: options in a box with no text keep no draft (options_into_drafts None => nothing; keepOptions' warning dropped at Conversation.qml:1783). #3 NOT BUILT: no QML test switches chats and sends. #1's HarnessMode_box_options_test has no harness-no-account marker, so CI never runs it.
 <!-- SECTION:NOTES:END -->

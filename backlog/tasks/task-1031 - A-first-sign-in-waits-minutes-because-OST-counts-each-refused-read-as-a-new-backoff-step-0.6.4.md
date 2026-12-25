@@ -3,10 +3,11 @@ id: TASK-1031
 title: >-
   A first sign-in waits minutes because OST counts each refused read as a new
   backoff step (0.6.4)
-status: In Progress
-assignee: []
+status: Done
+assignee:
+  - '@meetx'
 created_date: '2026-12-23T14:14:00Z'
-updated_date: '2026-12-23T22:32:00Z'
+updated_date: '2026-12-25T19:43:00Z'
 labels:
   - 0.6.4
   - chat-service
@@ -37,4 +38,14 @@ Box run (2026-12-23): clippy --workspace --all-targets and -p ost-desktop --feat
 
 Live on 0.6.4 (0dd4bd0df), testpc1, 2026-12-23 22:25 UTC, OST Test 3 fresh sign-in, chat opened by its link 3 s after the list: four member reads refused together with Retry-After 8 s held the gate 8 s once; one 429 right after drew one backoff step of 3 s; longest hold 8 s (0.6.3: 9 s then 136-144 s). List shown about 7 s after its first request; the open chat's first read refused locally during the hold, its retry at +6.1 s loaded it (read mark about 9 s after opening). The names left were read again at the hold's end + 5 s (3.8 s after the chat's retry), 22 thread reads four at a time about 1.2 s apart in 7 s, no new 429. Not covered: a message arriving during the run. PR #902 comment 8011381155.
 On main (this merge-back): main's names design (TASK-0868) replaces AC #2/#3's pacing and re-read: named chats aren't read, untitled ones four at a time TITLE_READ_GAP apart, a long hold leaves the rest, the desktop's re-read is main's reload_chats_soon; the one step per hold (AC #1), teams-cli chats' and the TUI's read after a hold stay, on main's chat_names_left().
+
+Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #3 and #5 were met on v0.6.4 and their evidence is from there: they describe 0.6.4-0.6.7 (desktop/src/backend_chat.rs reload_chats_after_hold: one list read per hold, 5 s after it ends; src/api/chat.rs generated_titles one chunk of four a second; 7d7c4ebf2). Main does it differently since the merge-back of 0.6.4 (92881cff2, PR #936; main's names design, TASK-0868): when a list read leaves names (api::chat_names_left()), the desktop calls reload_chats_soon(false) (backend_chat.rs reload_chats, backend_qobject.rs start-up read); reload_chats() waits for the chat-service gate first and ListReadPlan (soon=false) puts the read at the later of the hold's end and 30 s after the last read began; names are paced TITLE_READ_GAP (500 ms) apart. The coordinator kept main's design (2026-12-25): no loss worth bringing the release's code back, and it avoids TASK-0849's read storms. The TUI's names_after_hold and teams-cli chats' read are on main as in 0.6.4. Main's desktop read is to be tested and checked live under TASK-0868.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A first sign-in no longer waits minutes: chat reads the service refuses together count as one backoff step (src/api/client.rs chat_gate::note; client_net_tests::reads_refused_together_are_one_step_of_the_backoff), and name reads stop while a hold is over 2 s, keeping the names so far and returning the list without waiting (src/api/chat.rs, main's TASK-0868 code; chat_net_tests::the_chat_list_as_teams_lists_it).
+
+#3 and #5 were met on v0.6.4 and their evidence is from there: they describe 0.6.4-0.6.7 (desktop/src/backend_chat.rs reload_chats_after_hold: one list read per hold, 5 s after it ends; src/api/chat.rs generated_titles one chunk of four a second; 7d7c4ebf2). Main does it differently since the merge-back of 0.6.4 (92881cff2, PR #936; main's names design, TASK-0868): when a list read leaves names (api::chat_names_left()), the desktop calls reload_chats_soon(false) (backend_chat.rs reload_chats, backend_qobject.rs start-up read); reload_chats() waits for the chat-service gate first and ListReadPlan (soon=false) puts the read at the later of the hold's end and 30 s after the last read began; names are paced TITLE_READ_GAP (500 ms) apart. The coordinator kept main's design (2026-12-25): no loss worth bringing the release's code back, and it avoids TASK-0849's read storms. The TUI's names_after_hold and teams-cli chats' read are on main as in 0.6.4. Main's desktop read is to be tested and checked live under TASK-0868.
+<!-- SECTION:FINAL_SUMMARY:END -->

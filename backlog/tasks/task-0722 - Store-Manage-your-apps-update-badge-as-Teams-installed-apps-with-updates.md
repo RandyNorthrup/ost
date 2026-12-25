@@ -1,10 +1,11 @@
 ---
 id: TASK-0722
 title: 'Store: Manage your apps update badge as Teams (installed apps with updates)'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx'
 created_date: '2026-12-12T01:52:00Z'
-updated_date: '2026-12-14T06:53:00Z'
+updated_date: '2026-12-25T19:45:00Z'
 labels:
   - parity
   - desktop

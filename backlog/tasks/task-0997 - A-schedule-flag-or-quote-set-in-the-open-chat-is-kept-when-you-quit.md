@@ -1,10 +1,11 @@
 ---
 id: TASK-0997
 title: A schedule, flag or quote set in the open chat is kept when you quit
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx'
 created_date: '2026-12-22T15:37:00Z'
-updated_date: '2026-12-24T06:10:00Z'
+updated_date: '2026-12-25T19:45:00Z'
 labels:
   - compose
   - 0.6.3
@@ -30,4 +31,6 @@ The open chat's draft saves (the 1 s timer) start only on text changes and updat
 
 <!-- SECTION:NOTES:BEGIN -->
 Closing sweep 2026-12-24: #1-#3 on main (c605b2f01): HarnessMode_quit_options_test.qml (set, set-later, cleared phases). Not proven: #4, the cleared phase passed with the change reverted (PR #880's table), so #3's test was never red.
+
+Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #4 open, NO TEST for #3: the cleared phase passed with the fix reverted (PR #880). Left: a drill with a draft that already carries a flag before the fix (clear it, quit within 1 s, restart: comes back when reverted). Also: HarnessMode_quit_options_test has no harness-no-account marker, so CI doesn't run it.
 <!-- SECTION:NOTES:END -->

@@ -3,10 +3,11 @@ id: TASK-0778
 title: >-
   Decorate (AI backgrounds) and organization meeting backgrounds with Teams
   Premium, as Teams 26334
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx'
 created_date: '2026-12-13T19:04:00Z'
-updated_date: '2026-12-25T11:37:00Z'
+updated_date: '2026-12-25T19:45:00Z'
 labels:
   - calls
   - video-effects
