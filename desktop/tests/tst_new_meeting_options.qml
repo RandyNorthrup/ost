@@ -128,6 +128,64 @@ Item {
             compare(scheduled(form).options, {})
         }
 
+        // No control in the Options pane does nothing (AC #4): every control
+        // shown in it, in a meeting's form and in a virtual appointment's,
+        // changes what Save sends to the schedule with each value it offers;
+        // one that wouldn't is hidden (a virtual appointment's Who can present
+        // and Meeting chat, which nothing sets yet; Teams' More options link,
+        // which would open options that don't exist before the meeting is
+        // made). The pane is walked, not listed, so a control added to it
+        // later is checked too; one the test can't drive (no value list) fails
+        // here until the test learns it.
+        function paneControls(form) {
+            const col = findChild(form, "lobbyBypassDropdown").parent
+            const found = []
+            const tappable = it => (it.data || []).some(d => /^QQuick(TapHandler|MouseArea)/.test(String(d)))
+                || /^QQuickMouseArea/.test(String(it)) || typeof it.clicked === "function"
+                // (A link in a text, as Teams' More options is: no handler of its own; every
+                // Text has linkActivated, so the link itself is the sign.)
+                || (typeof it.text === "string" && /<a\s/i.test(it.text))
+            const walk = it => {
+                for (const c of it.children || []) {
+                    if (typeof c.chosen === "function" && Array.isArray(c.options)) found.push({ item: c, drop: true })
+                    else if (tappable(c)) found.push({ item: c, drop: false })
+                    else walk(c)
+                }
+            }
+            walk(col)
+            return found
+        }
+        function openKind(kind) {
+            if (kind === "meeting") return newForm()
+            view.openVirtualAppointment()
+            const form = view.form
+            verify(form.virtualAppointment, "a virtual appointment")
+            form.setTimesForTest(new Date("2027-01-11T09:00:00"), new Date("2027-01-11T09:30:00"))
+            form.setSubject("Plan")
+            form.guests = [{ name: "Guest", email: "guest@example.com" }]
+            verify(form.primaryEnabled, "the virtual appointment can be sent")
+            return form
+        }
+        function test_no_control_in_the_options_pane_does_nothing() {
+            for (const kind of ["meeting", "virtual appointment"]) {
+                const base = JSON.stringify(scheduled(openKind(kind)))
+                const shown = paneControls(openKind(kind)).filter(c => c.item.visible)
+                verify(shown.length > 0, kind + ": the pane's controls")
+                for (let i = 0; i < shown.length; i++) {
+                    const c = shown[i]
+                    const name = c.item.accessible || c.item.objectName || String(c.item)
+                    verify(c.drop, kind + ": a control the test can't drive, shown in the pane: " + name)
+                    for (const [value] of c.item.options) {
+                        if (value === c.item.value) continue
+                        const form = openKind(kind)
+                        const again = paneControls(form).filter(x => x.item.visible)[i].item
+                        again.chosen(value)
+                        verify(JSON.stringify(scheduled(form)) !== base, kind + ": " + name + " = " + value + " changes nothing the save sends")
+                    }
+                }
+            }
+        }
+
         // A new meeting's options answer (its join link names the meeting).
         function answer(subject, failed, extra) {
             const picks = { AutoAdmittedUsers: "OrganizerOnly", AutoRecordAndTranscribeMode: "AutoRecordingAndTranscription" }
