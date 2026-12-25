@@ -2763,6 +2763,37 @@ async fn a_one_on_one_thread_names_its_other_member() {
     assert!(err_text(thread_callee(group).await).contains("Not a one-on-one chat"));
 }
 
+#[tokio::test]
+async fn a_1to1_chat_id_names_the_callee_while_the_chat_service_throttles() {
+    let server = MockServer::start();
+    server.sign_in();
+    let threads = "https://amer.ng.msg.teams.microsoft.com/v1/threads/";
+    server.json(
+        "GET",
+        threads,
+        429,
+        json!({ "errorCode": 429, "message": "API calls quota exceeded!" }),
+    );
+    // The chat's own id names the other person: no read, no 429.
+    let one = format!("19:{ME_OID}_bbbbbbbb-0000-4000-8000-000000000002@unq.gbl.spaces");
+    assert_eq!(
+        thread_callee(&one).await.unwrap(),
+        "8:orgid:bbbbbbbb-0000-4000-8000-000000000002"
+    );
+    assert_eq!(server.requests_to(threads).len(), 0);
+    // An id that doesn't name exactly one other person: the members are
+    // read, as before.
+    server.json(
+        "GET",
+        threads,
+        200,
+        json!({ "members": [ { "id": me_mri() }, { "id": "8:orgid:c" } ] }),
+    );
+    let twice = format!("19:{ME_OID}_{ME_OID}@unq.gbl.spaces");
+    assert_eq!(thread_callee(&twice).await.unwrap(), "8:orgid:c");
+    assert_eq!(server.requests_to(threads).len(), 1);
+}
+
 /// A signed-in user whose region names the conversation service.
 fn with_conversation_service(server: &MockServer) {
     let mut c = signed_in_config();
