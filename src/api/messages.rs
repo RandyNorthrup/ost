@@ -6410,19 +6410,52 @@ pub async fn mark_read(
     Ok(())
 }
 
-/// Whether Teams reads a chat's members' read horizons, as 26334's
-/// membersConsumptionHorizon resolver decides before it asks (TASK-0916):
-/// not for your notes, a chat being made or a preview thread; not for a chat
-/// of one, a 1:1 with a bot, or a group over [`MAX_ROSTER`]; and not when
-/// you've turned read receipts off (`receipts_on`; Teams takes an unset
-/// preference as on).
-pub fn reads_horizons(chat_id: &str, members: &[String], receipts_on: bool) -> bool {
-    if !receipts_on || chat_id == "48:notes" || chat_id == "newchat" || chat_id.contains("preview-")
-    {
-        return false;
+/// Why Teams reads no read horizons for the chat whatever its members, as
+/// 26334's membersConsumptionHorizon resolver decides before it asks
+/// (TASK-0916): you've turned read receipts off (`receipts_on`; Teams takes
+/// an unset preference as on); your notes, a chat being made, a preview
+/// thread; a channel (Teams shows no read receipts there). None:
+/// it depends on the members ([`not_read_for_members`]). Decided before any
+/// request, so none is made for it (Codex on #980).
+pub fn not_read_whatever_the_members(chat_id: &str, receipts_on: bool) -> Option<&'static str> {
+    if !receipts_on {
+        return Some("read receipts off");
     }
-    let bot_one_on_one = members.len() <= 2 && members.iter().any(|m| m.starts_with("28:"));
-    (2..=MAX_ROSTER).contains(&members.len()) && !bot_one_on_one
+    if chat_id == "48:notes" {
+        return Some("your notes");
+    }
+    if chat_id == "newchat" {
+        return Some("a chat being made");
+    }
+    if chat_id.contains("preview-") {
+        return Some("a preview thread");
+    }
+    if chat_id.ends_with("@thread.tacv2") {
+        return Some("a channel");
+    }
+    None
+}
+
+/// Why Teams reads no read horizons for a chat with these members: a chat
+/// of one, a 1:1 with a bot, a group over [`MAX_ROSTER`] (TASK-0916).
+pub fn not_read_for_members(members: &[String]) -> Option<&'static str> {
+    if members.len() < 2 {
+        return Some("a chat of one");
+    }
+    if members.len() <= 2 && members.iter().any(|m| m.starts_with("28:")) {
+        return Some("a 1:1 with a bot");
+    }
+    if members.len() > MAX_ROSTER {
+        return Some("over the roster limit");
+    }
+    None
+}
+
+/// Whether Teams reads a chat's members' read horizons
+/// ([`not_read_whatever_the_members`], [`not_read_for_members`]).
+pub fn reads_horizons(chat_id: &str, members: &[String], receipts_on: bool) -> bool {
+    not_read_whatever_the_members(chat_id, receipts_on).is_none()
+        && not_read_for_members(members).is_none()
 }
 
 /// Whether your read receipts are on, as last read or saved here (no
@@ -6438,7 +6471,9 @@ fn receipts_on_as_known(client: &TeamsClient) -> bool {
 /// `/threads/{id}/consumptionhorizons` and the chat's members). Teams only
 /// publishes horizons for members who have read receipts on, so a member
 /// without one means "not shared": `None`, as Teams has it. A chat Teams
-/// doesn't read them for ([`reads_horizons`]) is `None` with no request.
+/// doesn't read them for ([`reads_horizons`]) is `None` with no request,
+/// but when only its members decide it and they aren't known yet: then the
+/// roster and the horizons are asked together and the horizons dropped.
 pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Option<SeenRule>> {
     use super::missing::{What, known_missing};
     // (Refused once, "You don't have access to this", and not asked again
@@ -6446,21 +6481,36 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
     if known_missing(client, What::ReadHorizons(chat_id)) {
         return Ok(not_read(chat_id));
     }
-    let receipts_on = receipts_on_as_known(client);
+    // (Nothing about the members decides it: no horizons request, and the
+    // open waits for nothing; Codex on #980. The typing limit still gets
+    // the roster's count: as known, else, in a chat that can have one with
+    // only read receipts off, read alone in the background.)
+    if let Some(why) = not_read_whatever_the_members(chat_id, receipts_on_as_known(client)) {
+        match known_member_ids_now(client, chat_id) {
+            Some(members) => note_roster(chat_id, members.len()),
+            None if not_read_whatever_the_members(chat_id, true).is_none() => {
+                count_roster_in_background(client, chat_id);
+            }
+            None => {}
+        }
+        tracing::debug!(chat = chat_id, why, "read horizons not read, as Teams");
+        return Ok(not_read(chat_id));
+    }
     let changes = super::chat::roster_changes(chat_id);
     // (A Seen taken back while this read is on its way isn't kept again.)
     let forgets = seen_forgets(chat_id);
     // Members known (a 1:1's id, or kept): decided at once. Not yet known:
     // the roster and the horizons are asked together, as before, so an
-    // open's round takes no longer for it; the answer is used only where
-    // Teams would have asked.
+    // open's round takes no longer for it; the horizons are used only where
+    // the members let Teams ask.
     let (members, horizons) = match known_member_ids_now(client, chat_id) {
         Some(members) => {
-            if !reads_horizons(chat_id, &members, receipts_on) {
+            if let Some(why) = not_read_for_members(&members) {
                 note_roster(chat_id, members.len());
                 tracing::debug!(
                     chat = chat_id,
                     members = members.len(),
+                    why,
                     "read horizons not read, as Teams"
                 );
                 return Ok(not_read(chat_id));
@@ -6474,7 +6524,7 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
                 read_horizons(client, chat_id)
             );
             let members = members?;
-            if !reads_horizons(chat_id, &members, receipts_on) {
+            if not_read_for_members(&members).is_some() {
                 note_roster(chat_id, members.len());
                 return Ok(not_read(chat_id));
             }
@@ -6531,6 +6581,24 @@ fn known_member_ids_now(client: &TeamsClient, chat_id: &str) -> Option<Vec<Strin
         return Some(pair);
     }
     super::chat::known_member_ids(chat_id).filter(|m| !m.is_empty())
+}
+
+/// A chat's roster read in a task of its own, only for its count (the
+/// typing limit over [`MAX_ROSTER`]): noted unless the roster changed
+/// meanwhile; a failure is a debug line. The task's handle, for tests.
+fn count_roster_in_background(client: &TeamsClient, chat_id: &str) -> tokio::task::JoinHandle<()> {
+    let client = client.detached();
+    let chat = chat_id.to_string();
+    let changes = super::chat::roster_changes(&chat);
+    tokio::spawn(async move {
+        match chat_member_ids(&client, &chat).await {
+            Ok(m) if super::chat::roster_changes(&chat) == changes => note_roster(&chat, m.len()),
+            Ok(_) => {}
+            Err(e) => {
+                tracing::debug!(chat, error = %format!("{e:#}"), "roster for the typing limit not read")
+            }
+        }
+    })
 }
 
 fn note_roster(chat_id: &str, n: usize) {
