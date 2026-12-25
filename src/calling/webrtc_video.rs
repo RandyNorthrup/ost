@@ -4726,6 +4726,10 @@ mod sender_tests;
 mod depacketizer_tests;
 
 #[cfg(test)]
+#[path = "webrtc_video_more_tests.rs"]
+mod more_tests;
+
+#[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod overuse_tests {
     use super::*;
