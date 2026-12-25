@@ -1456,9 +1456,11 @@ pub mod qobject {
         /// click in the window would. True when that call is the one in
         /// the lobby: the window then keeps the switch as the join's mic
         /// too (a Rejoin starts with it; the admission mutes only a call
-        /// not muted already, so nothing is toggled twice).
+        /// not muted already, so nothing is toggled twice). "taken" then,
+        /// "held" for an unmute recording consent holds back (the switch
+        /// goes back off; TASK-1157), "" when it isn't that call's.
         #[qinvokable]
-        fn lobby_mic(self: Pin<&mut CallBackend>, join_url: &QString, muted: bool) -> bool;
+        fn lobby_mic(self: Pin<&mut CallBackend>, join_url: &QString, muted: bool) -> QString;
         /// Whether `join_url` names the meeting of the call joined last
         /// (as it was joined, or as its link reads once its chat is
         /// known): the lobby's screen is that call's.
@@ -10585,7 +10587,7 @@ impl qobject::CallBackend {
         JOIN_MUTED.store(muted, Ordering::SeqCst);
     }
 
-    pub fn lobby_mic(self: Pin<&mut Self>, join_url: &QString, muted: bool) -> bool {
+    pub fn lobby_mic(self: Pin<&mut Self>, join_url: &QString, muted: bool) -> QString {
         // The call started with the join's mic (TASK-1131): a change of the
         // lobby's switch is the call's own now, not something to wait for
         // its admission, which no longer looked (Codex on #979; 0.6.5 set it
@@ -10595,23 +10597,28 @@ impl qobject::CallBackend {
         let (started_as, asked) = lobby_join();
         let now = calling_logic::lobby_key(&self.rust().last_join.0.to_string());
         let current = asked.unwrap_or_else(calling::call_muted);
-        let step = calling_logic::lobby_mic_step(
-            &calling::call_state().to_string(),
-            &switch,
-            &[&started_as, &now],
-            current,
-            muted,
+        let step = calling_logic::lobby_mic_with_consent(
+            calling_logic::lobby_mic_step(
+                &calling::call_state().to_string(),
+                &switch,
+                &[&started_as, &now],
+                current,
+                muted,
+            ),
+            calling::call_recording_consent_required(),
         );
         tracing::info!(?step, "lobby mic");
-        match step {
-            calling_logic::LobbyMic::NotThisCall => false,
-            calling_logic::LobbyMic::AsIs => true,
+        QString::from(match step {
+            calling_logic::LobbyMic::NotThisCall => "",
+            calling_logic::LobbyMic::AsIs => "taken",
+            // Recording consent keeps the waiting call muted (TASK-1157).
+            calling_logic::LobbyMic::Held => "held",
             calling_logic::LobbyMic::Set(m) => {
                 set_lobby_mic_asked(m);
                 self.mute_to(m);
-                true
+                "taken"
             }
-        }
+        })
     }
 
     pub fn is_lobby_join(&self, join_url: &QString) -> bool {

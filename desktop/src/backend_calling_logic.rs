@@ -177,6 +177,19 @@ pub(crate) enum LobbyMic {
     /// The call in the lobby mutes (true) or unmutes (false) now, as a
     /// click in the window does, with its checks.
     Set(bool),
+    /// An unmute recording consent holds back (TASK-1157): the call stays
+    /// muted and the switch goes back off. The consent is asked in the
+    /// call's window, which the lobby doesn't have.
+    Held,
+}
+
+/// The lobby switch's `step` when the call's recording consent is
+/// required (`consent_required`): its unmute is held, all else as it was.
+pub(crate) fn lobby_mic_with_consent(step: LobbyMic, consent_required: bool) -> LobbyMic {
+    match step {
+        LobbyMic::Set(false) if consent_required => LobbyMic::Held,
+        step => step,
+    }
 }
 
 /// Whether the switch's meeting `switch` is the call's: one of its keys
@@ -477,6 +490,55 @@ mod tests {
         assert!(route.ask && !route.outgoing);
     }
 
+    // TASK-1157: recording consent required while waiting in the lobby
+    // keeps the call muted; the switch's unmute is held (the switch goes
+    // back off), its mute and every other step are as they were.
+    #[test]
+    fn recording_consent_holds_the_lobby_switchs_unmute() {
+        use LobbyMic::{AsIs, Held, NotThisCall, Set};
+        assert_eq!(lobby_mic_with_consent(Set(false), true), Held);
+        assert_eq!(lobby_mic_with_consent(Set(false), false), Set(false));
+        assert_eq!(lobby_mic_with_consent(Set(true), true), Set(true));
+        assert_eq!(lobby_mic_with_consent(AsIs, true), AsIs);
+        assert_eq!(lobby_mic_with_consent(NotThisCall, true), NotThisCall);
+
+        // The backend asks it of every step, with the call's own consent,
+        // and a held unmute sets nothing: no mute_to (whose consent prompt
+        // the lobby has no window for), no "asked" mic.
+        let calling = include_str!("backend_calling.rs");
+        let body = &calling[calling.find("    pub fn lobby_mic(").unwrap()..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        let with = body
+            .find("calling_logic::lobby_mic_with_consent(")
+            .expect("lobby_mic asks about consent");
+        let consent = body
+            .find("calling::call_recording_consent_required()")
+            .expect("with the call's consent");
+        let matched = body.find("match step {").unwrap();
+        assert!(with < matched && consent < matched, "{body}");
+        let held = &body[body
+            .find("calling_logic::LobbyMic::Held =>")
+            .expect("a held arm")..];
+        let held = &held[..held.find(",\n").unwrap()];
+        assert!(held.contains("\"held\""), "{held}");
+        assert!(
+            !held.contains("mute_to") && !held.contains("set_lobby_mic_asked"),
+            "{held}"
+        );
+
+        // The window puts the switch back off when the step is held, without
+        // asking again (its own change isn't a click).
+        let main = include_str!("../qml/Main.qml");
+        let f = &main[main.find("    function lobbyMicSwitched(p) {").unwrap()..];
+        let f = &f[..f.find("\n    }\n").unwrap()];
+        assert!(f.contains("step === \"held\""), "{f}");
+        let back = &f[f.find("step === \"held\"").unwrap()..];
+        assert!(
+            back.contains("lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false"),
+            "{f}"
+        );
+    }
+
     // TASK-1131 told a muted join again at its admission; after the lobby's
     // switch changed the mute, it is told as it is, unmuted too, else the
     // others could keep the join's "muted" (Codex on #979).
@@ -561,9 +623,11 @@ mod tests {
         let switched = &main[main.find("function lobbyMicSwitched(p)").unwrap()..];
         let switched = &switched[..switched.find("\n    }\n").unwrap()];
         assert!(
-            switched.contains(
-                "if (!lobbyMicTaking && window.calls.lobbyMic(p.joinUrl, !p.micOn)) window.muteOnJoin = !p.micOn"
-            ),
+            switched.contains("if (lobbyMicTaking) return"),
+            "{switched}"
+        );
+        assert!(
+            switched.contains("if (step === \"taken\") window.muteOnJoin = !p.micOn"),
             "{switched}"
         );
         // The admission mutes only a call not muted already, so a switch
