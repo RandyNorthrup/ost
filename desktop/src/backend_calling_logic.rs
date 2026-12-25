@@ -199,6 +199,14 @@ pub(crate) fn lobby_mic_with_consent(
     }
 }
 
+/// The lobby switch's last ask (`asked`) once recording consent became
+/// required and muted the call (`in_lobby`: the call waits in the lobby):
+/// muted, so a later "on" is an unmute with its checks again, also after
+/// the consent stopped being required (TASK-1157). Else as it was.
+pub(crate) fn lobby_ask_on_consent(asked: Option<bool>, in_lobby: bool) -> Option<bool> {
+    if in_lobby { Some(true) } else { asked }
+}
+
 /// Whether the switch's meeting `switch` is the call's: one of its keys
 /// (as it was joined, as its link reads now).
 pub(crate) fn same_lobby_meeting(switch: &str, call: &[&str]) -> bool {
@@ -552,6 +560,55 @@ mod tests {
             back.contains("lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false"),
             "{f}"
         );
+
+        // The chain by steps: the switch on (its ask: unmuted), the consent
+        // comes and mutes the call, the consent goes (recording stopped)
+        // while it still waits, the switch on again: an unmute, Set(false),
+        // with its checks; not the old ask's AsIs.
+        let ask = Some(false);
+        let ask = lobby_ask_on_consent(ask, true);
+        assert_eq!(ask, Some(true));
+        let step = lobby_mic_with_consent(
+            lobby_mic_step("lobby", "m", &["m"], ask.unwrap_or(true), false),
+            false,
+            false,
+        );
+        assert_eq!(step, Set(false));
+        // Not in the lobby: its ask is left as it was.
+        assert_eq!(lobby_ask_on_consent(Some(false), false), Some(false));
+        assert_eq!(lobby_ask_on_consent(None, false), None);
+
+        // The backend: when consent becomes required it mutes the call
+        // always (also when the window shows it muted: an unmute may be on
+        // its way; the mute is the newest turn), and the lobby's ask with it.
+        let shows = &calling[calling
+            .find("    pub(super) fn show_recording_consent(")
+            .unwrap()..];
+        let shows = &shows[..shows.find("\n    }\n").unwrap()];
+        let block = &shows[shows
+            .find("if required && !was {")
+            .expect("the consent's mute")..];
+        assert!(block.contains("self.as_mut().mute_to(true);"), "{block}");
+        assert!(!block.contains("if !calling::call_muted()"), "{block}");
+        assert!(
+            block.contains("calling_logic::lobby_ask_on_consent(asked, in_lobby)")
+                && block.contains("set_lobby_mic_asked(ask)"),
+            "{block}"
+        );
+        // An unmute's task asked before that mute is an older turn: it does
+        // nothing when it runs.
+        let backend = include_str!("backend.rs");
+        let mute_to = &calling[calling.find("    fn mute_to(").unwrap()..];
+        let mute_to = &mute_to[..mute_to.find("\n    }\n").unwrap()];
+        assert!(
+            mute_to.contains("let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;")
+                && mute_to
+                    .contains("if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {"),
+            "{mute_to}"
+        );
+        assert!(backend.contains(
+            "fn mute_turn_stands(mine: u64, latest: u64) -> bool {\n    mine == latest\n}"
+        ));
 
         // The other order: the consent comes while the switch is on. The
         // backend mutes the call (show_recording_consent); the lobby's switch
