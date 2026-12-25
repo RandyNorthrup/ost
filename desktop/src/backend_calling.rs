@@ -7881,6 +7881,9 @@ impl qobject::CallBackend {
                 slot.moved_from.as_ref().map(|c| c.is_server_muted()),
             );
             let ask = route.ask;
+            // Asked only with the meeting's unmute link (without it nothing
+            // is sent and nothing pends).
+            let can_ask = ask && slot.outgoing.as_ref().is_some_and(|c| c.can_ask_unmute());
             if route.moved_from
                 && let Some(call) = slot.moved_from.as_ref()
             {
@@ -7925,7 +7928,7 @@ impl qobject::CallBackend {
             let _ = qt.queue(move |mut this| {
                 if ask {
                     // Not if consent became required meanwhile.
-                    if !calling::call_recording_consent_required() {
+                    if unmute_pends(can_ask, calling::call_recording_consent_required()) {
                         this.as_mut().rust_mut().unmute_pending = true;
                     }
                 } else {
@@ -7938,6 +7941,14 @@ impl qobject::CallBackend {
                 && let Err(e) = publish.await
             {
                 tracing::warn!("mute state: {}", short_error(&e));
+                // An ask the meeting refused leaves nothing pending.
+                if ask {
+                    let _ = qt.queue(move |mut this| {
+                        if failed_ask_clears(true, turn, MUTE_TURNS.load(Ordering::SeqCst)) {
+                            this.as_mut().rust_mut().unmute_pending = false;
+                        }
+                    });
+                }
             }
         });
     }
@@ -11738,9 +11749,20 @@ pub(crate) async fn own_server_mute(
         } else if turn == MeetingMuteTurn::Unmute {
             this.as_mut().rust_mut().unmute_pending = false;
             calling::set_call_muted(false);
-            // Then our own endpoint state says unmuted too.
-            runtime().spawn(async {
-                let published = outgoing_request(|call| {
+            // Then our own endpoint state says unmuted too: unless, by the
+            // time the slot is ours, the meeting muted us again (its own
+            // update mutes the window) or a newer click came (it sets the
+            // mic and the window itself).
+            let decided = MUTE_TURNS.load(Ordering::SeqCst);
+            runtime().spawn(async move {
+                let published = outgoing_request(|call| -> Request<()> {
+                    if !meeting_unmute_stands(
+                        call.is_server_muted(),
+                        decided,
+                        MUTE_TURNS.load(Ordering::SeqCst),
+                    ) {
+                        return Box::pin(std::future::ready(Ok(())));
+                    }
                     call.set_muted(false);
                     call.publish_mute_request(false)
                 })

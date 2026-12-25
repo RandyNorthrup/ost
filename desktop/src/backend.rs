@@ -12334,6 +12334,17 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 tracing::info!(?cap, "meeting capability changed");
                 let _ = qt.queue(move |mut this| this.as_mut().show_capability(cap, true));
             }
+            // The meeting turned attendees' mics on or off: it gives or
+            // takes away the link that asks it to unmute us (TASK-1152).
+            let unmute = call_slot()
+                .lock()
+                .await
+                .outgoing
+                .as_mut()
+                .and_then(|call| call.apply_unmute_link(&v).then(|| call.can_ask_unmute()));
+            if let Some(can_ask) = unmute {
+                tracing::info!(can_ask, "the meeting's unmute link changed");
+            }
             // Interpreter turned on or off, or its language groups changed.
             let interp = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
                 call.apply_interpretation(&v)
@@ -13444,10 +13455,132 @@ fn alerts_muted_remotely(server_muted: bool, muted: bool, has_audio: bool) -> bo
     server_muted && !muted && has_audio
 }
 
+/// Whether an unmute click the meeting must allow is left pending (the
+/// mic opens once the roster says the meeting let us): only when the
+/// meeting could be asked (it gives an unmute link), and not once
+/// recording consent is required.
+fn unmute_pends(can_ask: bool, consent_required: bool) -> bool {
+    can_ask && !consent_required
+}
+
+/// Whether a failed ask to unmute leaves nothing pending: when click
+/// `mine` is still the newest (`latest`); a newer click set its own.
+/// Teams keeps its pending unmute after a failed ask (its mute state 3);
+/// OST drops it, as a mic that opens by itself much later, long after
+/// the ask was seen to fail, is worse than asking again.
+fn failed_ask_clears(failed: bool, mine: u64, latest: u64) -> bool {
+    failed && mute_turn_stands(mine, latest)
+}
+
+/// Whether the meeting's unmute, decided on the window's thread with
+/// click `decided` the newest then, still opens the mic: not once the
+/// meeting muted us again, nor after a newer click (which sets the mic
+/// and the window itself).
+fn meeting_unmute_stands(server_muted: bool, decided: u64, latest: u64) -> bool {
+    !server_muted && mute_turn_stands(decided, latest)
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod meeting_mute_turn_tests {
-    use super::{MeetingMuteTurn, alerts_muted_remotely, meeting_mute_turn};
+    use super::{
+        MeetingMuteTurn, alerts_muted_remotely, failed_ask_clears, meeting_mute_turn,
+        meeting_unmute_stands, unmute_pends,
+    };
+
+    // An unmute the meeting can't be asked for leaves nothing pending, so
+    // a later lift of its mute leaves the mic shut.
+    #[test]
+    fn meeting_unmute_pends_only_when_it_can_be_asked() {
+        // (can ask, consent required) -> pending
+        let rows = [
+            ((true, false), true),
+            ((false, false), false),
+            ((true, true), false),
+            ((false, true), false),
+        ];
+        for ((can_ask, consent), pends) in rows {
+            assert_eq!(unmute_pends(can_ask, consent), pends, "{can_ask} {consent}");
+        }
+        let pending = unmute_pends(false, false);
+        assert_eq!(
+            meeting_mute_turn(false, true, pending, false),
+            MeetingMuteTurn::Nothing
+        );
+    }
+
+    // A failed ask clears what the click left pending, unless a newer
+    // click came; then a lift leaves the mic shut.
+    #[test]
+    fn meeting_unmute_failed_ask_leaves_nothing_pending() {
+        // (failed, mine, latest) -> cleared
+        let rows = [
+            ((true, 4, 4), true),
+            ((true, 4, 5), false),
+            ((false, 4, 4), false),
+        ];
+        for ((failed, mine, latest), clears) in rows {
+            assert_eq!(
+                failed_ask_clears(failed, mine, latest),
+                clears,
+                "{failed} {mine} {latest}"
+            );
+        }
+        let pending = !failed_ask_clears(true, 4, 4);
+        assert_eq!(
+            meeting_mute_turn(false, true, pending, false),
+            MeetingMuteTurn::Nothing
+        );
+    }
+
+    // The window's turns use those decisions: the meeting's unmute checks
+    // again under the slot's lock before it opens the mic; an unmute
+    // click pends only as unmute_pends says, and a failed ask clears it.
+    #[test]
+    fn meeting_unmute_turns_check_before_they_act() {
+        let calling = include_str!("backend_calling.rs");
+        let unmute = &calling[calling.find("turn == MeetingMuteTurn::Unmute {").unwrap()..];
+        let check = unmute.find("if !meeting_unmute_stands(").unwrap();
+        let open = unmute.find("call.set_muted(false);").unwrap();
+        assert!(check < open, "the mic opens before the check");
+        let mute_to = &calling[calling.find("fn mute_to(").unwrap()..];
+        let mute_to = &mute_to[..mute_to.find("\n    }\n").unwrap()];
+        assert!(
+            mute_to
+                .contains("if unmute_pends(can_ask, calling::call_recording_consent_required()) {")
+        );
+        assert!(
+            mute_to
+                .contains("if failed_ask_clears(true, turn, MUTE_TURNS.load(Ordering::SeqCst)) {")
+        );
+        // Each conversation update refreshes the unmute link (split, so
+        // this check doesn't find itself).
+        let backend = include_str!("backend.rs");
+        assert!(backend.contains(concat!(
+            ".and_then(|call| call.apply_unmute_",
+            "link(&v).then(|| call.can_ask_unmute()));"
+        )));
+    }
+
+    // The meeting's unmute opens the mic only if it hasn't muted us again
+    // and no newer click came since it was decided.
+    #[test]
+    fn meeting_unmute_stands_only_as_decided() {
+        // (server muted now, decided, latest) -> opens
+        let rows = [
+            ((false, 7, 7), true),
+            ((true, 7, 7), false),
+            ((false, 7, 8), false),
+            ((true, 7, 8), false),
+        ];
+        for ((server_muted, decided, latest), opens) in rows {
+            assert_eq!(
+                meeting_unmute_stands(server_muted, decided, latest),
+                opens,
+                "{server_muted} {decided} {latest}"
+            );
+        }
+    }
 
     #[test]
     fn only_a_meeting_mute_of_an_unmuted_call_with_audio_alerts() {

@@ -329,6 +329,91 @@ async fn unmuting_after_the_meeting_muted_us_asks_the_meeting() {
     assert_eq!(server.requests_to(&l("updateEndpointState")).len(), 1);
 }
 
+// TASK-1152: with no unmute link (the meeting turned attendees' mics
+// off) an unmute while server-muted sends nothing at all: no ask, and no
+// endpoint state showing the others an unmuted mic that stays shut.
+#[tokio::test]
+async fn meeting_unmute_without_its_link_sends_nothing() {
+    let server = server();
+    let mut c = call();
+    c.set_server_muted(true);
+    c.unmute_link = None;
+    assert!(!c.can_ask_unmute());
+    c.publish_mute(false).await.unwrap();
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+    // Muting still goes in our endpoint state.
+    c.publish_mute(true).await.unwrap();
+    assert_eq!(server.requests_to(&l("updateEndpointState")).len(), 1);
+}
+
+// TASK-1152: the unmute link follows the conversation's updates, as in
+// Teams: joined while attendees' mics were off (no link), an update that
+// gives it lets a click ask; one that takes it away leaves a click asking
+// nothing; one without links (or another conversation's) leaves it.
+#[tokio::test]
+async fn meeting_unmute_link_follows_the_conversations_updates() {
+    let server = server();
+    let mut c = call();
+    c.unmute_link = None;
+    c.set_server_muted(true);
+    // A recorded conversationUpdate's shape (trimmed).
+    let update = |links: serde_json::Value| {
+        json!({ "callAgentPath": "conversation/conversationUpdate/", "body": {
+            "sequenceNumber": 12, "state": { "isMultiParty": true },
+            "links": links } })
+    };
+    c.publish_mute(false).await.unwrap();
+    assert!(server.requests().is_empty());
+    let allowed = update(json!({ "mute": l("mute"), "unmute": l("unmute"),
+        "updateEndpointState": l("updateEndpointState") }));
+    assert!(c.apply_unmute_link(&allowed));
+    assert!(c.can_ask_unmute());
+    c.publish_mute(false).await.unwrap();
+    assert_eq!(server.requests_to(&l("unmute")).len(), 1);
+    // No links object, or another conversation's update: kept.
+    let mut bare = update(json!({}));
+    bare["body"].as_object_mut().unwrap().remove("links");
+    assert!(!c.apply_unmute_link(&bare));
+    let mut watched = update(json!({ "mute": l("mute") }));
+    watched["callAgentPath"] = "subscription/conversationUpdate/".into();
+    assert!(!c.apply_unmute_link(&watched));
+    assert!(c.can_ask_unmute());
+    // Attendees' mics off again: no link, a click asks nothing.
+    assert!(c.apply_unmute_link(&update(json!({ "mute": l("mute") }))));
+    assert!(!c.can_ask_unmute());
+    c.publish_mute(false).await.unwrap();
+    assert_eq!(server.requests().len(), 1, "{:?}", server.requests());
+    // A link that isn't the service's counts as none (our token would go
+    // there): a click asks nothing.
+    let plain = l("unmute").replacen("https://", "http://", 1);
+    for link in ["https://example.com/unmute", plain.as_str(), ""] {
+        assert!(c.apply_unmute_link(&allowed), "{link}");
+        c.apply_unmute_link(&update(json!({ "unmute": link })));
+        assert!(!c.can_ask_unmute(), "{link}");
+        c.publish_mute(false).await.unwrap();
+        assert_eq!(
+            server.requests().len(),
+            1,
+            "{link}: {:?}",
+            server.requests()
+        );
+    }
+}
+
+// TASK-1152: the meeting refusing the ask is an error to the click (which
+// then leaves nothing pending), and tells no endpoint state either.
+#[tokio::test]
+async fn meeting_unmute_refused_fails_and_tells_nothing() {
+    let server = server();
+    server.json("POST", &l("unmute"), 403, json!({}));
+    let c = call();
+    c.set_server_muted(true);
+    assert!(c.can_ask_unmute());
+    assert!(c.publish_mute(false).await.is_err());
+    assert_eq!(server.requests_to(&l("unmute")).len(), 1);
+    assert!(server.requests_to(&l("updateEndpointState")).is_empty());
+}
+
 #[tokio::test]
 async fn without_an_endpoint_state_link_mute_stays_local() {
     let server = server();
