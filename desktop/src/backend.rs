@@ -5992,6 +5992,11 @@ mod superseded_call_tests {
             slot.transfer_hand_over(&AtomicBool::new(true)),
             "the click while the new call was placed was undone"
         );
+    }
+
+    /// The hand-over's rule on its own: either call's mute is kept.
+    #[test]
+    fn a_transfer_keeps_either_calls_mute() {
         assert!(transfer_mute(false, true), "an unmuted old call unmuted it");
         assert!(transfer_mute(true, false), "the old call's mute was lost");
         assert!(transfer_mute(true, true));
@@ -15145,9 +15150,18 @@ mod meeting_mute_turn_tests {
     #[test]
     fn meeting_unmute_turns_check_before_they_act() {
         let calling = include_str!("backend_calling.rs");
-        let unmute = &calling[calling.find("turn == MeetingMuteTurn::Unmute {").unwrap()..];
-        let check = unmute.find("|| !meeting_unmute_stands(").unwrap();
-        let open = unmute.find("call.set_muted(false);").unwrap();
+        // Each find stays in own_server_mute, from both ends.
+        let own = &calling[calling
+            .find("\npub(crate) async fn own_server_mute(")
+            .unwrap()..];
+        let own = &own[..own.find("\n}\n").unwrap()];
+        let unmute = &own[own.find("turn == MeetingMuteTurn::Unmute {").unwrap()..];
+        let check = unmute
+            .find("|| !meeting_unmute_stands(")
+            .expect("the meeting's unmute checks its turn");
+        let open = unmute
+            .find("call.set_muted(false);")
+            .expect("the meeting's unmute opens the mic");
         assert!(check < open, "the mic opens before the check");
         let mute_to = &calling[calling.find("fn mute_to(").unwrap()..];
         let mute_to = &mute_to[..mute_to.find("\n    }\n").unwrap()];
@@ -15162,10 +15176,17 @@ mod meeting_mute_turn_tests {
         // Each conversation update refreshes the unmute link (split, so
         // this check doesn't find itself).
         let backend = include_str!("backend.rs");
-        assert!(backend.contains(concat!(
-            ".and_then(|call| call.apply_unmute_",
-            "link(&v).then(|| call.can_ask_unmute()));"
-        )));
+        let event = &backend[backend
+            .find(concat!("\nasync fn on_call_", "event("))
+            .unwrap()..];
+        let event = &event[..event.find("\n}\n").unwrap()];
+        assert!(
+            event.contains(concat!(
+                ".and_then(|call| call.apply_unmute_",
+                "link(&v).then(|| call.can_ask_unmute()));"
+            )),
+            "a conversation update refreshes the unmute link"
+        );
     }
 
     // The meeting's unmute opens the mic only if it hasn't muted us again
@@ -15254,13 +15275,15 @@ mod meeting_mute_turn_tests {
         let calling = include_str!("backend_calling.rs");
         let end = &calling[calling.find("pub(super) fn end_call_ui(").unwrap()..];
         assert!(
-            end[..end.find("\n    }\n").unwrap()].contains(concat!("unmute_pending = ", "None;"))
+            end[..end.find("\n    }\n").unwrap()].contains(concat!("unmute_pending = ", "None;")),
+            "the call's end drops it"
         );
         let waiting = include_str!("call_waiting.rs");
         let accept = &waiting[waiting.find("pub fn accept_waiting_call(").unwrap()..];
         assert!(
             accept[..accept.find("\n    }\n").unwrap()]
-                .contains(concat!("unmute_pending = ", "None;"))
+                .contains(concat!("unmute_pending = ", "None;")),
+            "accepting a waiting call drops it"
         );
         let own = &calling[calling
             .find("pub(crate) async fn own_server_mute(")
