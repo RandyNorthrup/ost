@@ -9,6 +9,7 @@
 #        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
 #        over desktop/qml, against tools/lint/qmllint-baseline.json, then the
 #        keyboard and sub-pixel line baselines (qml_keyboard.py, qml_hairlines.py)
+#        and two checks without one (asi_paren.py, qml_format_date.py)
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
 #        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
@@ -89,7 +90,14 @@ lint_qml() {
   # its tests first).
   echo "== no line joins the one before it"
   python3 -m unittest tools/lint/test_asi_paren.py || return 1
-  python3 tools/lint/asi_paren.py desktop/qml
+  python3 tools/lint/asi_paren.py desktop/qml || return 1
+  # Qt.formatDate gives the UTC day for a time at exactly 00:00:00 UTC: a
+  # meeting at 4:00 PM Pacific got the next day's name (TASK-1160;
+  # tools/lint/qml_format_date.py, its tests first). theme.fmtDate instead;
+  # and Date.fromLocaleDateString gives UTC midnight: LocalDate.parse instead.
+  echo "== no Qt.formatDate or Date.fromLocaleDateString"
+  python3 -m unittest tools/lint/test_qml_format_date.py || return 1
+  python3 tools/lint/qml_format_date.py desktop/qml
 }
 
 # The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
