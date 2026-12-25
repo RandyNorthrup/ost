@@ -450,9 +450,9 @@ mod tests {
 
     #[test]
     fn teams_action_strategy() {
-        let list = vec!["Condor Cave".to_string()];
-        let wifi = |s: &str| Network::Wifi(s.into(), "f4:92:bf:78:c4:67".into());
-        assert_eq!(action_for(&wifi("Condor Cave"), &list), Action::Report);
+        let list = vec!["Office".to_string()];
+        let wifi = |s: &str| Network::Wifi(s.into(), "00:00:5e:00:53:01".into());
+        assert_eq!(action_for(&wifi("Office"), &list), Action::Report);
         assert_eq!(
             action_for(&wifi("Cafe"), &list),
             Action::CheckOut("SSID_MISMATCH")
@@ -463,13 +463,13 @@ mod tests {
         );
         assert_eq!(action_for(&Network::Offline, &list), Action::Skip);
         // An empty allow list: Teams unsubscribes (EMPTY_SSID_ALLOWLIST).
-        assert_eq!(action_for(&wifi("Condor Cave"), &[]), Action::Skip);
+        assert_eq!(action_for(&wifi("Office"), &[]), Action::Skip);
         assert_eq!(action_for(&Network::Wired, &[]), Action::Skip);
     }
 
     #[test]
     fn a_failed_network_change_is_tried_again() {
-        let wifi = (Mode::On, Network::Wifi("Condor Cave".into(), "b".into()));
+        let wifi = (Mode::On, Network::Wifi("Office".into(), "b".into()));
         let t0 = Instant::now();
         let mut seen = Seen::default();
         assert!(seen.due(&wifi, t0));
