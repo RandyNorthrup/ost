@@ -254,7 +254,9 @@ fn presenting_shows_and_stops() {
     assert_eq!(sharing_mode(Mode::NewsAnchor, true), Mode::NewsAnchor);
     assert_eq!(sharing_mode(Mode::NewsAnchor, false), Mode::ContentOnly);
 
+    p.kind = Some(teams_cli::calling::screencast::Source::Screen);
     assert!(stop_sharing(&mut p), "a presenter mode was published");
+    assert_eq!(p.kind, None, "nothing shared (TASK-1127)");
     assert_eq!(
         (p.mode, p.published, p.optimize),
         (Mode::ContentOnly, Mode::ContentOnly, false)
@@ -267,6 +269,33 @@ fn presenting_shows_and_stops() {
     p.control.state = "controlling".into();
     stop_sharing(&mut p);
     assert_eq!(p.control.state, "controlling");
+}
+
+/// Give control opens a remote-control session only for what we share,
+/// while we share (TASK-1127): not after the share ended, nor for a share
+/// that never started.
+#[test]
+fn give_control_has_no_session_while_nothing_is_shared() {
+    use teams_cli::calling::screencast::Source;
+    assert_eq!(
+        injector_source(true, Some(Source::Screen)),
+        Some(Source::Screen)
+    );
+    assert_eq!(
+        injector_source(false, Some(Source::Screen)),
+        None,
+        "share ended"
+    );
+    assert_eq!(injector_source(true, None), None, "content from camera");
+    assert_eq!(injector_source(false, None), None);
+    // A share ends: what it shared is gone with it, so a give afterwards
+    // (sharing shown again or not) has nothing to open a session on.
+    let mut p = Presenting {
+        kind: Some(Source::Screen),
+        ..Default::default()
+    };
+    stop_sharing(&mut p);
+    assert_eq!(injector_source(true, p.kind), None);
 }
 
 /// Give / take control's actions: a request and its cancel, release and
