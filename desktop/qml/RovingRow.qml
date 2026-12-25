@@ -19,6 +19,9 @@ Row {
     /// The item Tab lands on: the one the arrows left, or set it (a tab
     /// list's selected tab). None yet, or hidden or disabled, the first.
     property Item current: null
+    /// A tab list's selected item: Tab out and back in lands on it, not on
+    /// the item the arrows left (Teams' header tabs). None: the item left.
+    property Item selected: null
     /// (current's place, for when it's made anew.)
     property int lastIndex: -1
     onActiveFocusChanged: if (activeFocus) Roving.entered(group)
