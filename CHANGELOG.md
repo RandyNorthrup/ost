@@ -21,6 +21,25 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   threads, a pushed update, a search result, a scheduled message and a
   draft from another device. Nothing is fetched or linked for it
   (TASK-1139).
+- **A message without text gets a banner and a sound.** A message that is
+  only a picture, a GIF, a sticker, a video clip, a file, a voice message, a
+  location or a bot's card gave no banner and no sound. Now its banner
+  names what was sent, in Teams' words (for example "Sent a card" or
+  "Message has no preview"), and with message previews turned off it
+  still says what kind of message it is, as Teams does (TASK-1140).
+- **A mute you press while a call connects is kept.** In 0.6.6 and earlier
+  versions, if you answered a call and pressed mute (in the window or on a
+  headset) while it was still connecting, the call could start with your
+  microphone on. A call you were transferred to could likewise drop a mute
+  pressed while it was placed, when the call you were transferred from had
+  ended meanwhile. Both now keep the mute you pressed.
+- **Files in a message from New chat are no longer left out without a
+  word.** Since 0.4.0, on a personal account, a message from New chat to
+  someone with a work account could go without its attached files or
+  recorded clip, and nothing said so. In a chat you made in New chat they
+  now go along. Where the chat doesn't take files, the message stays in
+  the compose box with them, OST says why, and nothing is sent until you
+  remove them (TASK-1072).
 
 ## [0.6.6] - 2026-12-25
 
