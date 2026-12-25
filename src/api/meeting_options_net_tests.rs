@@ -1363,3 +1363,219 @@ async fn an_apply_names_the_option_the_service_refused() {
     assert_eq!(not, ["AllowMeetingChat"]);
     assert_eq!(saved.options.len(), 2);
 }
+
+// TASK-1091 (third review of #954): an Apply next to a new meeting's picks
+// kept for a later start. The first reads gave 404, so the picks were kept
+// with nothing seen; then the person applied another value in the
+// meeting's dialog. Unchanged, the next start posted the old pick over it
+// without a look.
+
+/// The run's settle while the service doesn't know the meeting yet (both
+/// reads 404): the picks kept, nothing seen. Then the meeting is known, as
+/// [`kept_options`] keeps it.
+async fn kept_after_404(
+    server: &MockServer,
+    client: &TeamsClient,
+    file: &std::path::Path,
+) -> std::sync::Arc<std::sync::Mutex<Value>> {
+    server.on("GET", &options_url(), |_| Reply::text(404, "not yet"));
+    let p = pending(&join_link(), "8:orgid:me");
+    let claim = held(pending_add(file, &p).unwrap());
+    let v = settle(client, &p, Some(file)).await;
+    drop(claim);
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]), "{v}");
+    let kept = pending_for(file, &join_link(), NOW).expect("kept for a later start");
+    assert!(kept.seen.is_empty(), "{kept:?}");
+    kept_options(server, 0)
+}
+
+/// An Apply in the meeting's dialog (or the call's), as the backend runs it.
+async fn apply_kept(
+    client: &TeamsClient,
+    file: &std::path::Path,
+    name: &'static str,
+    value: &'static str,
+) -> Result<(MeetingOptions, Vec<String>)> {
+    let changes = [(name, json!(value))];
+    applying(
+        Some(file),
+        &link_key(&join_link()),
+        &changes,
+        set_confirmed(client, TENANT, ME_OID, THREAD, "0", &changes),
+    )
+    .await
+}
+
+/// The next start: whatever is still kept for the account is set.
+async fn next_start(client: &TeamsClient, file: &std::path::Path) -> Vec<Value> {
+    let left = pending_claim(file, "8:orgid:me", NOW).to_set;
+    let mut answers = Vec::new();
+    for (p, claim) in left {
+        answers.push(settle(client, &p, Some(file)).await);
+        drop(claim);
+    }
+    answers
+}
+
+#[tokio::test]
+async fn an_apply_after_the_first_reads_failed_ends_the_pick_it_wrote() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("apply-ends-pick");
+    let state = kept_after_404(&server, &client, &file).await;
+    let (_, refused) = apply_kept(&client, &file, "AutoAdmittedUsers", "EveryoneInCompany")
+        .await
+        .unwrap();
+    assert!(refused.is_empty(), "{refused:?}");
+    assert!(
+        pending_for(&file, &join_link(), NOW).is_none(),
+        "the Apply wrote the only pick: nothing left to set"
+    );
+    let posted = posts(&server).len();
+    let answers = next_start(&client, &file).await;
+    assert!(answers.is_empty(), "{answers:?}");
+    assert_eq!(posts(&server).len(), posted, "the start posted again");
+    assert_eq!(
+        state.lock().unwrap()["AutoAdmittedUsers"],
+        "EveryoneInCompany",
+        "the Apply's value stays"
+    );
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[tokio::test]
+async fn an_apply_of_another_option_leaves_the_pick_set_at_the_next_start() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("apply-other-set");
+    let state = kept_after_404(&server, &client, &file).await;
+    apply_kept(&client, &file, "AllowMeetingChat", "Disabled")
+        .await
+        .unwrap();
+    let kept = pending_for(&file, &join_link(), NOW).expect("the lobby's pick stays");
+    assert_eq!(kept.picks["AutoAdmittedUsers"], "OrganizerOnly");
+    assert_eq!(
+        kept.seen,
+        *json!({"AutoAdmittedUsers": "Everyone"})
+            .as_object()
+            .unwrap()
+    );
+    let answers = next_start(&client, &file).await;
+    assert_eq!(answers.len(), 1);
+    assert_eq!(
+        answers[0]["set"],
+        json!(["AutoAdmittedUsers"]),
+        "{}",
+        answers[0]
+    );
+    let now = state.lock().unwrap().clone();
+    assert_eq!(now["AutoAdmittedUsers"], "OrganizerOnly", "the pick is set");
+    assert_eq!(
+        now["AllowMeetingChat"], "Disabled",
+        "over the Apply's option, kept"
+    );
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[tokio::test]
+async fn an_apply_of_another_option_leaves_the_pick_compared_with_the_meeting_now() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("apply-other-changed");
+    let state = kept_after_404(&server, &client, &file).await;
+    apply_kept(&client, &file, "AllowMeetingChat", "Disabled")
+        .await
+        .unwrap();
+    // Then someone sets the lobby in Teams.
+    state.lock().unwrap()["AutoAdmittedUsers"] = json!("EveryoneInCompany");
+    let posted = posts(&server).len();
+    let answers = next_start(&client, &file).await;
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0]["changed"], true, "{}", answers[0]);
+    assert_eq!(posts(&server).len(), posted, "posted over the change");
+    assert_eq!(
+        state.lock().unwrap()["AutoAdmittedUsers"],
+        "EveryoneInCompany"
+    );
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+#[tokio::test]
+async fn an_apply_the_service_refused_keeps_the_pick() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("apply-refused");
+    kept_after_404(&server, &client, &file).await;
+    // (The service says success and refuses the lobby: it stays as it was.)
+    server.on("POST", &options_url(), |r| {
+        let options: Vec<Value> = r.json()["options"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|o| match o["name"].as_str() {
+                Some("AutoAdmittedUsers") => json!({"name": "AutoAdmittedUsers", "currentValue": "Everyone", "success": false}),
+                _ => o.clone(),
+            })
+            .collect();
+        Reply::json(200, json!({"success": true, "options": options}))
+    });
+    let (_, refused) = apply_kept(&client, &file, "AutoAdmittedUsers", "EveryoneInCompany")
+        .await
+        .unwrap();
+    assert_eq!(refused, ["AutoAdmittedUsers"]);
+    let kept = pending_for(&file, &join_link(), NOW).expect("refused: the pick stays");
+    assert_eq!(kept.picks["AutoAdmittedUsers"], "OrganizerOnly");
+    assert_eq!(
+        kept.seen["AutoAdmittedUsers"], "Everyone",
+        "compared with the meeting now"
+    );
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// A change made in Teams itself, no Apply in OST: OST can't know it, the
+// picks stay kept as they were (nothing seen, as before this review).
+#[tokio::test]
+async fn a_change_made_in_teams_alone_leaves_the_pick_kept() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("teams-alone");
+    let state = kept_after_404(&server, &client, &file).await;
+    state.lock().unwrap()["AutoAdmittedUsers"] = json!("EveryoneInCompany");
+    let kept = pending_for(&file, &join_link(), NOW).expect("kept");
+    assert_eq!(kept.picks["AutoAdmittedUsers"], "OrganizerOnly");
+    assert!(kept.seen.is_empty());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}
+
+// A seen that doesn't name a pick (none read for it) never counts as
+// unchanged: nothing is posted over the meeting's value then.
+#[tokio::test]
+async fn a_pick_with_no_value_seen_is_not_posted_over() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let state = kept_options(&server, 0);
+    state.lock().unwrap()["AutoAdmittedUsers"] = json!("EveryoneInCompany");
+    let p = PendingOptions {
+        seen: json!({"AllowMeetingChat": "Enabled"})
+            .as_object()
+            .unwrap()
+            .clone(),
+        ..pending(&join_link(), "8:orgid:me")
+    };
+    let v = settle(&client, &p, None).await;
+    assert_eq!(v["changed"], true, "{v}");
+    assert!(
+        posts(&server).is_empty(),
+        "posted over a value nobody checked"
+    );
+    assert_eq!(
+        state.lock().unwrap()["AutoAdmittedUsers"],
+        "EveryoneInCompany"
+    );
+}

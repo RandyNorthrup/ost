@@ -643,9 +643,11 @@ pub async fn set_for_new_meeting_keeping(
         .map(|(n, _)| (n.to_string(), value_of(n)))
         .collect();
     if let Some(seen) = seen {
+        // (A pick with no value seen counts as changed, never as
+        // unchanged: nothing is posted over a value nobody checked.)
         let moved = changes.iter().any(|(n, want)| {
             let now = value_of(n);
-            seen.get(*n).is_some_and(|was| *was != now) && now != *want
+            seen.get(*n).is_none_or(|was| *was != now) && now != *want
         });
         if moved {
             let mut got =
@@ -960,6 +962,70 @@ fn pending_keep_seen(
             e.seen = read.clone();
         }
     })
+}
+
+/// What an Apply that went through (the event's dialog, the call's) means
+/// for a new meeting's picks still kept for it (TASK-1091): an option the
+/// Apply wrote and its answer confirms is the person's now, so its pick
+/// ends; picks it didn't write, or that were refused (`refused`), stay,
+/// and are compared from now on against the meeting's values after it
+/// (`after`, the answer's options), so a later start never posts over the
+/// Apply unseen. Call it holding the meeting ([`saving`]). `key`: the
+/// meeting's [`link_key`].
+pub fn pending_after_apply(
+    file: &std::path::Path,
+    key: &str,
+    changes: &[(&str, Value)],
+    refused: &[String],
+    after: &[Value],
+) -> Result<()> {
+    pending_change(file, |all| {
+        let Some(i) = all.iter().position(|o| link_key(&o.join_url) == key) else {
+            return;
+        };
+        let e = &mut all[i];
+        for (n, _) in changes {
+            if !refused.iter().any(|r| r == n) {
+                e.picks.remove(*n);
+            }
+        }
+        if e.picks.is_empty() {
+            all.remove(i);
+            return;
+        }
+        // (An option the answer doesn't list: seen as nothing, so a later
+        // start posts nothing over whatever it has then.)
+        let value_of = |name: &str| {
+            after
+                .iter()
+                .find(|o| o["name"].as_str() == Some(name))
+                .map(|o| o["currentValue"].clone())
+                .unwrap_or(Value::Null)
+        };
+        e.seen = e.picks.keys().map(|n| (n.clone(), value_of(n))).collect();
+    })
+}
+
+/// An Apply of a meeting's options (`save`: its post and the names its
+/// answer didn't confirm), held as every save of the meeting is
+/// ([`saving`]), and the kept picks of a new meeting brought in line with
+/// it while still held ([`pending_after_apply`]).
+pub async fn applying(
+    file: Option<&std::path::Path>,
+    key: &str,
+    changes: &[(&str, Value)],
+    save: impl std::future::Future<Output = Result<(MeetingOptions, Vec<String>)>>,
+) -> Result<(MeetingOptions, Vec<String>)> {
+    saving(file, key, SAVE_WAIT, async {
+        let (saved, refused) = save.await?;
+        if let Some(f) = file
+            && let Err(e) = pending_after_apply(f, key, changes, &refused, &saved.options)
+        {
+            tracing::warn!("pending meeting options: {e:#}");
+        }
+        Ok((saved, refused))
+    })
+    .await
 }
 
 /// The meeting's picks are answered for: not kept any more.
