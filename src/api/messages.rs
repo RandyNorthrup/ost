@@ -3670,9 +3670,12 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         (sized_lines(&m), p)
     };
     // Pictures stay where they were written (Teams keeps the order).
-    let (head, flow) = split_flow(&marked, &pic_tags, |tag| {
+    let (head, flow) = split_flow(&unknown_pic_marks_dropped(&marked), &pic_tags, |tag| {
         if is_loop_link(tag) {
             return attr(tag, "href").map(FlowRef::Loop);
+        }
+        if tag.starts_with("img") && !shown_as_picture(tag) {
+            return Some(FlowRef::Text(picture_as_text(tag)));
         }
         let src = attr(tag, "src")?;
         if tag.starts_with("video") {
@@ -4119,6 +4122,45 @@ pub fn sanitize_note_html(html: &str) -> String {
 /// `<img src="ost-pic:N">`, N counting from 0 in document order.
 const PIC_SRC: &str = "ost-pic:";
 
+/// The edit box's stand-in for a picture of your message it can't take
+/// (no AMS id, or not a Teams picture): an edit is refused while it is
+/// there, never saved without the picture unsaid.
+pub const KEPT_PIC_SRC: &str = "ost-kept:";
+
+/// sanitize_core's mark (edit form only) where a picture is shown as its
+/// alt text.
+const UNKNOWN_PIC: &str = "ost-unknown-pic:";
+
+/// `marked` without its [`UNKNOWN_PIC`] marks: what the message shows.
+fn unknown_pic_marks_dropped(marked: &str) -> String {
+    marked.replace(&format!("<!--{UNKNOWN_PIC}-->"), "")
+}
+
+/// `marked` with a stand-in ([`KEPT_PIC_SRC`]) before each picture shown
+/// only as its alt text.
+fn unknown_pics_kept(marked: &str) -> String {
+    let mark = format!("<!--{UNKNOWN_PIC}-->");
+    let mut out = String::with_capacity(marked.len());
+    for (n, part) in marked.split(&mark).enumerate() {
+        if n > 0 {
+            out.push_str(&kept_stand_in(1000 + n, 0, 0));
+        }
+        out.push_str(part);
+    }
+    out
+}
+
+/// A [`KEPT_PIC_SRC`] stand-in `n`, `w` x `h` fitted into 240 x 180, or
+/// 120 x 90 without a size (never a dot nobody sees).
+fn kept_stand_in(n: usize, w: u32, h: u32) -> String {
+    let (w, h) = if w == 0 || h == 0 {
+        (120, 90)
+    } else {
+        fit(w, h, 240, 180)
+    };
+    format!("<img src=\"{KEPT_PIC_SRC}{n}\" width=\"{w}\" height=\"{h}\">")
+}
+
 fn pic_marker(n: usize) -> String {
     format!("<img src=\"{PIC_SRC}{n}\">")
 }
@@ -4246,6 +4288,8 @@ fn sanitize_core(
                 if mark_pics {
                     out.push_str(&pic_marker(pics.len()));
                     pics.push(tag.to_string());
+                } else if !shown_as_picture(tag) {
+                    out.push_str(&picture_as_text(tag));
                 }
                 continue;
             }
@@ -4299,6 +4343,12 @@ fn sanitize_core(
                     escape(&attr(tag, "title").unwrap_or_default())
                 ));
                 continue;
+            }
+            // Any other picture shows as its alt text. For the edit form it
+            // is marked as well (an HTML comment, which nothing shows), so
+            // an edit can't save the message without it unsaid.
+            if mark_pics {
+                out.push_str(&format!("<!--{UNKNOWN_PIC}-->"));
             }
             if let Some(alt) = attr(tag, "alt") {
                 out.push_str(&escape(&alt));
@@ -4766,6 +4816,7 @@ fn split_flow(
                     loop_url: Some(url),
                     ..Default::default()
                 }),
+                Some(FlowRef::Text(html)) => flow.push(text_part(format!("<p>{html}</p>"))),
                 None => {}
             }
             rest = &at[end..];
@@ -4788,6 +4839,8 @@ enum FlowRef {
     Video(usize),
     /// A Loop link unfurled in place (its URL).
     Loop(String),
+    /// A picture the client can't show, as its text ([`picture_as_text`]).
+    Text(String),
 }
 
 /// A marked tag that is a FluidAutoEmbedLink (`sanitize_core`).
@@ -4848,7 +4901,7 @@ pub fn edit_form(
     pics: &[String],
     mentions: &[(String, String)],
 ) -> (String, Vec<ComposeMedia>) {
-    let tokens = mentions_as_tokens(marked, mentions);
+    let tokens = unknown_pics_kept(&mentions_as_tokens(marked, mentions));
     let marked = tokens.as_str();
     let mut media: Vec<ComposeMedia> = Vec::new();
     let mut add = |m: ComposeMedia| {
@@ -4901,6 +4954,7 @@ pub fn edit_form(
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
                 {
+                    out.push_str(&kept_stand_in(n, num("width"), num("height")));
                     continue;
                 }
                 format!("{IMAGE_SRC}{id}")
@@ -4930,6 +4984,11 @@ pub fn edit_form(
                 height: num("height"),
                 ..Default::default()
             });
+        } else if src.starts_with(KEPT_PIC_SRC) {
+            // A picture the edit box can't take (unknown_pics_kept): its
+            // stand-in, with nothing to send it as, so Done refuses the edit
+            // (lost_pictures) until it is deleted.
+            out.push_str(tag);
         } else if let Some(doc) = src.strip_prefix(CUSTOM_EMOJI_SRC) {
             out.push_str(tag);
             add(ComposeMedia {
@@ -5356,29 +5415,48 @@ fn inline_images(html: &str) -> Vec<InlineImage> {
         let end = rest[i..].find('>').map(|e| i + e).unwrap_or(rest.len());
         let tag = &rest[i..end];
         rest = &rest[end..];
-        if !tag.contains("AMSImage") {
-            continue;
-        }
-        let Some(url) = attr(tag, "src") else {
-            continue;
-        };
-        if !is_ams_url(&url) {
-            continue;
-        }
-        let id = attr(tag, "itemid").unwrap_or_default();
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            continue;
-        }
-        let num = |k: &str| attr(tag, k).and_then(|v| v.parse().ok()).unwrap_or(0);
-        out.push(InlineImage {
-            id,
-            url,
-            width: num("width"),
-            height: num("height"),
-            local_path: String::new(),
-        });
+        out.extend(inline_image(tag));
     }
     out
+}
+
+/// One `<img>` tag as an inline picture: an AMS picture with a usable id
+/// at an AMS address; None for any other tag.
+fn inline_image(tag: &str) -> Option<InlineImage> {
+    if !tag.contains("AMSImage") {
+        return None;
+    }
+    let url = attr(tag, "src").filter(|u| is_ams_url(u))?;
+    let id = attr(tag, "itemid").unwrap_or_default();
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let num = |k: &str| attr(tag, k).and_then(|v| v.parse().ok()).unwrap_or(0);
+    Some(InlineImage {
+        id,
+        url,
+        width: num("width"),
+        height: num("height"),
+        local_path: String::new(),
+    })
+}
+
+/// Whether the client shows this exact `<img>` tag from a message's
+/// `images` ([`inline_images`]) or `media` ([`message_media`]). One that
+/// looks like a picture but isn't (an AMS picture without a usable id or
+/// address) is shown as [`picture_as_text`] instead, never dropped
+/// (TASK-1139: a message of only that was hidden).
+fn shown_as_picture(tag: &str) -> bool {
+    media_kind(tag).is_some() || inline_image(tag).is_some()
+}
+
+/// A picture the client can't show, as text: its description, or "Image"
+/// without one; escaped, and nothing of its address or id (never fetched
+/// or linked).
+fn picture_as_text(tag: &str) -> String {
+    let alt = attr(tag, "alt").unwrap_or_default();
+    let alt = alt.split_whitespace().collect::<Vec<_>>().join(" ");
+    html_escape(if alt.is_empty() { "Image" } else { &alt })
 }
 
 /// Teams video clips: `<video itemtype="…/AMSVideo" src="https://*.asm.skype.com/v1/objects/{id}/views/video" data-duration="PT16.3S">`.
@@ -11286,6 +11364,10 @@ mod review_m9_tests {
 }
 
 #[cfg(test)]
+#[path = "messages_unshown_pic_tests.rs"]
+mod unshown_pic_tests;
+
+#[cfg(test)]
 #[path = "messages_net_tests.rs"]
 mod net_tests;
 
@@ -11385,3 +11467,7 @@ pub fn recovered_push_session(json: &str) -> Option<u64> {
         .ok()
         .and_then(|v| v.get(RECOVERED).and_then(|r| r.as_u64()))
 }
+
+#[cfg(test)]
+#[path = "messages_edit_keeps_tests.rs"]
+mod edit_keeps_tests;

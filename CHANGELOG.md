@@ -10,6 +10,91 @@ until a release assembles them here
 
 ## [Unreleased]
 
+## [0.6.7] - 2026-12-25
+
+A bug-fix release. Editing a message no longer silently loses its
+picture, a message that is only a picture OST can't show is no longer
+hidden, and a message without text gets its banner and sound. A mute you
+press while a call connects or is being transferred stays, the lobby's
+microphone switch takes effect at once, and "Don't use audio" keeps the
+microphone off until you turn audio on again; an unmute a meeting
+refuses stays refused. Joining a meeting with your microphone off no
+longer turns it on when you had asked an earlier meeting to unmute you
+and left before it answered. Further messages you write in New chat
+before the chat has been made keep their files. Everyone on 0.6.6 or
+earlier should upgrade.
+
+Known limit: if the connection's address changes in the same moment you
+enter or leave a breakout room, the notice 'OST isn't getting updates
+about this meeting' can stay on although updates arrive; the fix comes
+with the next feature release.
+
+Known issue: if an account's sign-in was refused by its organization or
+ran out, and someone then signs in with another account in the same OST
+window, notifications for the first account can still appear there for
+up to an hour. Close OST and open it again after signing in. Signing out
+from the menu isn't affected: OST restarts by itself then.
+
+Known issue: the AppImage and tarball carry Ubuntu 26.04's OpenSSL 3.5.5
+for systems without OpenSSL 3 of their own. It's affected by
+CVE-2026-95690 (low severity); Ubuntu has no fixed package yet. On systems
+with their own OpenSSL 3, OST uses that one.
+
+- **Editing a message no longer drops a picture without a word.** In 0.6.6
+  and 0.6.5, and probably in earlier versions, saving an edit of your own
+  message without touching its picture could save it without the picture,
+  when the picture came from somewhere other than Teams (for example a
+  message posted through Microsoft Graph) or had no picture id. The edit
+  box now shows such a picture as a placeholder, and the edit can't be
+  saved while the placeholder is there; delete it to save the edit without
+  the picture. This also covers editing a scheduled message.
+- **A message that is only a picture OST can't show is no longer hidden.**
+  A message whose only content is a Teams picture without a usable id now
+  shows the picture's description, or "Image", as text: in a chat, its
+  threads, a pushed update, a search result, a scheduled message and a
+  draft from another device. Nothing is fetched or linked for it
+  (TASK-1139).
+- **A message without text gets a banner and a sound.** A message that is
+  only a picture, a GIF, a sticker, a video clip, a file, a voice message, a
+  location or a bot's card gave no banner and no sound. Now its banner
+  names what was sent, in Teams' words (for example "Sent a card" or
+  "Message has no preview"), and with message previews turned off it
+  still says what kind of message it is, as Teams does (TASK-1140).
+- **A mute you press while a call connects is kept.** In 0.6.6 and earlier
+  versions, if you answered a call and pressed mute (in the window or on a
+  headset) while it was still connecting, the call could start with your
+  microphone on. A call you were transferred to could likewise drop a mute
+  pressed while it was placed, when the call you were transferred from had
+  ended meanwhile. Both now keep the mute you pressed.
+- **Files in a message from New chat are no longer left out without a
+  word.** Since 0.4.0, on a personal account, a further message you write
+  in New chat before the chat has been made, to someone with a work
+  account, could go without its attached files or recorded clip, and
+  nothing said so. In a chat you made in New chat they now go along. Where
+  the chat doesn't take files, the message stays in the compose box with
+  them, OST says why, and nothing is sent until you remove them
+  (TASK-1072).
+- **The lobby's microphone switch and "Don't use audio" do what they say
+  again.** In 0.6.6, if you joined a meeting with the microphone off and
+  turned it on while waiting in the lobby, you were let in muted, and in
+  Teams Rooms mode turning it off there left it on; the switch now changes
+  the call at once, with the same checks as the mute button. And in a call
+  answered without DTLS (SDES), "Don't use audio" could be undone by a
+  headset's unmute or a resume, turning the microphone back on; it now keeps
+  the microphone shut until you turn audio on again (TASK-1146).
+- **An unmute a meeting refuses stays refused.** In 0.6.6, in a meeting you
+  joined, unmuting while the organizer had microphones turned off could
+  switch your microphone on later without another click, and in a very
+  short moment an unmute could take effect after a mute you pressed later.
+  Now a refused unmute is dropped, and the last button you press is the one
+  that counts (TASK-1152).
+- Calls: when a call you had muted, put on hold or joined with "Don't
+  use audio" is transferred or replaced by another one, the new call now
+  starts with your microphone off.
+- Calls: joining a meeting with your microphone off no longer turns it
+  on when you had asked an earlier meeting to unmute you and left before
+  it answered.
+
 ## [0.6.6] - 2026-12-25
 
 A security and bug-fix release. The other side of a call can no longer

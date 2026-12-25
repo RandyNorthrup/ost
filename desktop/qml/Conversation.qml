@@ -1185,10 +1185,20 @@ Rectangle {
     /// compose box (Teams makes the chat as the first message goes).
     function adoptAndSend(p) {
         // (No files into a chat with someone on Teams free: Teams turns
-        // them off there, and their sharing would leave that person out.)
+        // them off there, and their sharing would leave that person out.
+        // A message with files or a clip that can't go here stays in the
+        // box with Teams' sentence for the chat, and nothing goes:
+        // TASK-1072. Before, it went without them.)
         const files = compose.filesAllowed
         compose.setDraftState({ text: p.text || "", html: p.html || "", media: p.media || [] })
         compose.importance = p.importance || ""
+        if (!files && ((p.files || []).length || (p.cloud || []).length || p.clip)) {
+            root.pendingFiles = p.files || []
+            cloudAttach.pending = p.cloud || []
+            compose.videoClip = p.clip ? Object.assign({}, p.clip, { uploading: false }) : null
+            root.filesRefused()
+            return
+        }
         root.pendingFiles = files ? (p.files || []) : []
         cloudAttach.pending = files ? (p.cloud || []) : []
         if (p.clip && files) {
@@ -1363,6 +1373,12 @@ Rectangle {
     /// An event's or meeting's group chat (Teams' backroom chat): "event", "meeting" or "".
     readonly property string backroom: chatEntry && chatEntry.backroom ? chatEntry.backroom : ""
     readonly property bool chatIsCreator: !!(chatEntry && chatEntry.isCreator)
+    /// Chats New chat made in this session (NewChatFirstMessages.made):
+    /// you made them, whatever their row says. (The row's isCreator is the
+    /// chat service's own thread property, which a new chat's row may not
+    /// carry; TASK-1072.)
+    property var chatsMadeHere: []
+    readonly property bool youMadeIt: root.chatIsCreator || root.chatsMadeHere.indexOf(root.chatId) >= 0
     /// The org's retention horizon (ms; 0 for none), TASK-0614.
     readonly property real chatRetention: chatEntry && chatEntry.retention ? chatEntry.retention : 0
     /// You hid this chat at this time (historyHiddenTime, ms): Teams keeps
@@ -4614,8 +4630,8 @@ Rectangle {
                     deliveryOptions: !msg.scheduledMsg
                     // (No files or clips in a chat with someone on Teams
                     // free, as in the main box.)
-                    filesAllowed: !root.externalChat || (root.personal && root.chatIsCreator)
-                    picturesAllowed: !root.externalChat || root.chatIsCreator
+                    filesAllowed: !root.externalChat || (root.personal && root.youMadeIt)
+                    picturesAllowed: !root.externalChat || root.youMadeIt
                     canRecordClip: root.canRecordClips && !msg.scheduledMsg && !root.externalChat
                     onRecordClipRequested: clips.recordFor(editBox)
                     onClipRemoved: root.dropClip(editBox)
@@ -7821,7 +7837,12 @@ Rectangle {
         chats: Backends.chat
         onSendText: text => root.send(text)
     }
+    /// Files or a clip in the box of a chat that doesn't take them (a
+    /// first message from New chat, TASK-1072): Teams' sentence for the
+    /// chat, said in the box; nothing goes until they're removed.
+    function filesRefused() { compose.showBanner(externalBanner.text, true, 8000) }
     function sendCompose() {
+        if (!compose.filesAllowed && (root.hasFiles || compose.videoClip)) { root.filesRefused(); return }
         if (root.threadRoot) {
             // A thread pane replies in its thread: in a Threads channel's
             // pane with its delivery option, Loop component, scheduled time
@@ -8176,10 +8197,10 @@ Rectangle {
         noteText: root.composeNote || (root.externalChat && !root.personal && !root.dismissedExternalNotes["compose|" + root.chatId] ? qsTr("Replying to external participants.", "compose:k8shwagz1") : "")
         noteDismissible: !root.composeNote && root.externalChat && !root.personal
         onNoteDismissed: { const d = Object.assign({}, root.dismissedExternalNotes); d["compose|" + root.chatId] = true; root.dismissedExternalNotes = d }
-        filesAllowed: !root.externalChat || (root.personal && root.chatIsCreator)
+        filesAllowed: !root.externalChat || (root.personal && root.youMadeIt)
         // ("Why are some features not available": no photos either way in a
         // chat the Teams free user started.)
-        picturesAllowed: !root.externalChat || root.chatIsCreator
+        picturesAllowed: !root.externalChat || root.youMadeIt
         textOnly: root.composeTextOnly
         noteMuted: root.composeNoteMuted
         enabled: !root.composeDisabled
