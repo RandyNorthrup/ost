@@ -3669,8 +3669,9 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         let (m, p) = sanitize_core(&content, &my_mentions, true, false);
         (sized_lines(&m), p)
     };
-    // Pictures stay where they were written (Teams keeps the order).
-    let (head, flow) = split_flow(&marked, &pic_tags, |tag| {
+    // Pictures stay where they were written (Teams keeps the order). (A
+    // picture shown as its alt text is marked for the edit form only.)
+    let (head, flow) = split_flow(&unknown_pic_marks_dropped(&marked), &pic_tags, |tag| {
         if is_loop_link(tag) {
             return attr(tag, "href").map(FlowRef::Loop);
         }
@@ -3703,7 +3704,13 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         flow_text(&head)
     };
     let (edit_html, edit_media) = if mine && !deleted {
-        edit_form(&marked, &pic_tags, &mention_list(&mentions))
+        let (html, mut media) = edit_form(&marked, &pic_tags, &mention_list(&mentions));
+        // (A kept picture goes back only into the message it came from.)
+        let id = s("/id");
+        for k in media.iter_mut().filter(|k| k.kind == "kept") {
+            k.id.clone_from(&id);
+        }
+        (html, media)
     } else {
         (String::new(), Vec::new())
     };
@@ -4119,6 +4126,11 @@ pub fn sanitize_note_html(html: &str) -> String {
 /// `<img src="ost-pic:N">`, N counting from 0 in document order.
 const PIC_SRC: &str = "ost-pic:";
 
+/// Where the sanitised HTML had a picture it shows only as its alt text
+/// (`<!--ost-unknown-pic:N-->` before that text, N numbered with the
+/// pictures): for edit_form, which keeps the picture.
+const UNKNOWN_PIC: &str = "ost-unknown-pic:";
+
 fn pic_marker(n: usize) -> String {
     format!("<img src=\"{PIC_SRC}{n}\">")
 }
@@ -4299,6 +4311,14 @@ fn sanitize_core(
                     escape(&attr(tag, "title").unwrap_or_default())
                 ));
                 continue;
+            }
+            // Any other picture shows as its alt text. For the edit form it
+            // is marked as well (an HTML comment, which nothing shows):
+            // edit_form keeps the picture itself, so an edit sends it back
+            // as it came instead of its text (TASK-1071).
+            if mark_pics {
+                out.push_str(&format!("<!--{UNKNOWN_PIC}{}-->", pics.len()));
+                pics.push(tag.to_string());
             }
             if let Some(alt) = attr(tag, "alt") {
                 out.push_str(&escape(&alt));
@@ -4837,6 +4857,104 @@ fn without_pic_markers(html: &str) -> String {
 /// off by the organization's policy), numbered as the message's pictures.
 pub const BLOCKED_GIF_SRC: &str = "ost-blocked-gif:";
 
+/// `marked` without its [`UNKNOWN_PIC`] comments: what the message shows.
+fn unknown_pic_marks_dropped(marked: &str) -> String {
+    let lead = format!("<!--{UNKNOWN_PIC}");
+    if !marked.contains(&lead) {
+        return marked.to_string();
+    }
+    let mut out = String::with_capacity(marked.len());
+    let mut rest = marked;
+    while let Some(i) = rest.find(&lead) {
+        out.push_str(&rest[..i]);
+        rest = rest[i..].find("-->").map_or("", |e| &rest[i + e + 3..]);
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `marked` with each picture shown only as its alt text (its
+/// [`UNKNOWN_PIC`] comment, then that text) back as the picture's marker,
+/// with a "kept" form: edit_form then keeps it as it came.
+fn unknown_pics_kept(marked: &str, pics: &[String]) -> String {
+    let lead = format!("<!--{UNKNOWN_PIC}");
+    let mut out = String::with_capacity(marked.len());
+    let mut rest = marked;
+    while let Some(i) = rest.find(&lead) {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + lead.len()..];
+        let Some(close) = after.find("-->") else {
+            rest = "";
+            break;
+        };
+        rest = &after[close + 3..];
+        let Some(n) = after[..close].parse::<usize>().ok() else {
+            continue;
+        };
+        // (Its alt text, as the sanitiser wrote it, goes: the picture is
+        // back in its place.)
+        let alt = pics
+            .get(n)
+            .and_then(|p| attr(p, "alt"))
+            .map(|a| escape(&a))
+            .unwrap_or_default();
+        if !alt.is_empty() && rest.starts_with(&alt) {
+            rest = &rest[alt.len()..];
+        }
+        out.push_str(&format!("<img src=\"{KEPT_PIC_SRC}{n}\">"));
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A kept picture's stand-in when the picture has no size of its own.
+const KEPT_W: u32 = 120;
+const KEPT_H: u32 = 90;
+
+/// A picture of your own message the edit box can't take as its own
+/// (`pic`: its tag as it came; None when the message has no picture `n`):
+/// its stand-in for the box and its "kept" item, which sends the tag back
+/// unchanged ([`KEPT_PIC_SRC`]). Without a tag the item can't be sent, so
+/// Done refuses the edit (lost_pictures) instead of taking it out unsaid.
+fn kept_pic(n: usize, pic: Option<&String>) -> (String, ComposeMedia) {
+    let num = |k: &str| {
+        pic.and_then(|p| attr(p, k))
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(0u32)
+    };
+    let shown = format!("{KEPT_PIC_SRC}{n}");
+    // (A picture without a size is a frame big enough to see, 120 x 90; with
+    // one side, the other in that ratio: never a dot nobody notices.)
+    let (w, h) = match (num("width"), num("height")) {
+        (0, 0) => (KEPT_W, KEPT_H),
+        (w, 0) => (
+            w,
+            (u64::from(w) * u64::from(KEPT_H) / u64::from(KEPT_W)).max(1) as u32,
+        ),
+        (0, h) => (
+            (u64::from(h) * u64::from(KEPT_W) / u64::from(KEPT_H)).max(1) as u32,
+            h,
+        ),
+        wh => wh,
+    };
+    let (w, h) = fit(w, h, 240, 180);
+    let title = pic.and_then(|p| attr(p, "alt")).unwrap_or_default();
+    (
+        format!(
+            "<img src=\"{shown}\" width=\"{w}\" height=\"{h}\" alt=\"{}\">",
+            escape(&title)
+        ),
+        ComposeMedia {
+            src: shown,
+            kind: "kept".into(),
+            title,
+            // (The sanitiser keeps a tag's inside: the tag is it in brackets.)
+            url: pic.map(|p| format!("<{}>", p.trim())).unwrap_or_default(),
+            ..Default::default()
+        },
+    )
+}
+
 /// A received message as the edit box takes it (Teams keeps every
 /// emoticon, custom emoji, GIF, sticker and picture when you edit): the
 /// marked HTML with each one as an `<img>` the box shows, and what each is,
@@ -4848,7 +4966,7 @@ pub fn edit_form(
     pics: &[String],
     mentions: &[(String, String)],
 ) -> (String, Vec<ComposeMedia>) {
-    let tokens = mentions_as_tokens(marked, mentions);
+    let tokens = unknown_pics_kept(&mentions_as_tokens(marked, mentions), pics);
     let marked = tokens.as_str();
     let mut media: Vec<ComposeMedia> = Vec::new();
     let mut add = |m: ComposeMedia| {
@@ -4869,15 +4987,28 @@ pub fn edit_form(
             .strip_prefix(PIC_SRC)
             .and_then(|n| n.parse::<usize>().ok())
         {
-            let Some(pic) = pics.get(n) else { continue };
+            // (A picture the message doesn't have can't be sent: its
+            // stand-in has no tag, so the edit is refused (lost_pictures)
+            // rather than going without it.)
+            let Some(pic) = pics.get(n) else {
+                let (shown, m) = kept_pic(n, None);
+                out.push_str(&shown);
+                add(m);
+                continue;
+            };
+            let num = |k: &str| attr(pic, k).and_then(|v| v.parse().ok()).unwrap_or(0u32);
             // A Loop link unfurled in the message: back to its link.
             if is_loop_link(pic) {
-                if let Some(href) = attr(pic, "href") {
-                    out.push_str(&format!("<a href=\"{0}\">{0}</a>", escape(&href)));
+                match attr(pic, "href") {
+                    Some(href) => out.push_str(&format!("<a href=\"{0}\">{0}</a>", escape(&href))),
+                    None => {
+                        let (shown, m) = kept_pic(n, Some(pic));
+                        out.push_str(&shown);
+                        add(m);
+                    }
                 }
                 continue;
             }
-            let num = |k: &str| attr(pic, k).and_then(|v| v.parse().ok()).unwrap_or(0u32);
             let title = attr(pic, "alt").unwrap_or_default();
             // A GIF or sticker keeps its address as QML may load it.
             let (kind, (w, h), url) = match media_kind(pic) {
@@ -4901,6 +5032,9 @@ pub fn edit_form(
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
                 {
+                    let (shown, m) = kept_pic(n, Some(pic));
+                    out.push_str(&shown);
+                    add(m);
                     continue;
                 }
                 format!("{IMAGE_SRC}{id}")
@@ -4930,6 +5064,15 @@ pub fn edit_form(
                 height: num("height"),
                 ..Default::default()
             });
+        } else if let Some(n) = src
+            .strip_prefix(KEPT_PIC_SRC)
+            .and_then(|n| n.parse::<usize>().ok())
+        {
+            // A picture shown only as its alt text (unknown_pics_kept):
+            // kept as it came.
+            let (shown, m) = kept_pic(n, pics.get(n));
+            out.push_str(&shown);
+            add(m);
         } else if let Some(doc) = src.strip_prefix(CUSTOM_EMOJI_SRC) {
             out.push_str(tag);
             add(ComposeMedia {
@@ -5182,6 +5325,20 @@ const SHARE_CONTACT_IDCARD_PNG: &str = include_str!("share_contact_idcard.b64");
 /// Where an AMS picture goes in the edit box until the client puts its
 /// cached file there.
 pub const IMAGE_SRC: &str = "ost-image:";
+
+/// A picture of your own message the edit box can't take as one of its
+/// own (no AMS object id, or an id with other characters, as a picture
+/// another app posted might have): shown as this stand-in, numbered as the
+/// message's pictures, and sent back exactly as it came (a "kept" item's
+/// `url` is its tag), so an edit never takes it out unsaid (TASK-1071).
+pub const KEPT_PIC_SRC: &str = "ost-kept:";
+
+/// A "kept" item's tag ([`KEPT_PIC_SRC`]) when it is one `<img>` and no
+/// more; None for anything else, which then can't be sent.
+fn kept_pic_tag(m: &ComposeMedia) -> Option<&str> {
+    let t = m.url.trim();
+    (m.kind == "kept" && crate::html_safe::is_one_img_tag(t)).then_some(t)
+}
 
 /// Where a custom emoji's picture goes in message HTML until the client
 /// puts its cached file there.
@@ -6948,6 +7105,83 @@ pub struct ComposeMedia {
     pub file_size: u64,
 }
 
+/// A picture side past this many pixels is no size at all, as a negative
+/// or non-numeric one is: nothing real was measured.
+const MAX_PICTURE_SIDE: f64 = 65_535.0;
+
+/// A compose box's pictures (QML's `JSON.stringify(media)`), read entry by
+/// entry: the entries that read, and how many didn't (TASK-1071). One entry
+/// that can't be read (not an object, `src` or `kind` missing or not text,
+/// another text field not text) never takes the others with it, as reading
+/// the list whole did. A size Qt gave as a fraction (an `@2x` file's 50.5)
+/// is rounded; a negative, absurd or non-numeric one is no size (0: the
+/// sends write none, never 0 x 0). An entry that didn't read leaves its
+/// `<img>` unnamed, so [`lost_pictures`] still counts that picture and the
+/// send keeps the message in its box.
+pub fn compose_media(json: &str) -> (Vec<ComposeMedia>, usize) {
+    let json = json.trim();
+    if json.is_empty() {
+        return (Vec::new(), 0);
+    }
+    match serde_json::from_str::<serde_json::Value>(json) {
+        Ok(serde_json::Value::Array(items)) => compose_media_values(&items),
+        _ => (Vec::new(), 1),
+    }
+}
+
+/// [`compose_media`] for a list already read as JSON values (a kept draft's
+/// or edit's pictures).
+pub fn compose_media_values(items: &[serde_json::Value]) -> (Vec<ComposeMedia>, usize) {
+    let mut read = Vec::with_capacity(items.len());
+    let mut unreadable = 0;
+    for item in items {
+        match compose_media_entry(item) {
+            Some(m) => read.push(m),
+            None => unreadable += 1,
+        }
+    }
+    (read, unreadable)
+}
+
+fn compose_media_entry(v: &serde_json::Value) -> Option<ComposeMedia> {
+    let o = v.as_object()?;
+    // (Absent or null is empty; anything else that isn't text can't be read.)
+    let text = |k: &str| match o.get(k) {
+        None | Some(serde_json::Value::Null) => Some(String::new()),
+        Some(serde_json::Value::String(s)) => Some(s.clone()),
+        Some(_) => None,
+    };
+    let side = |k: &str| {
+        o.get(k)
+            .and_then(serde_json::Value::as_f64)
+            .filter(|n| n.is_finite() && *n > 0.0 && *n <= MAX_PICTURE_SIDE)
+            .map_or(0, |n| (n.round() as u32).max(1))
+    };
+    if !matches!(o.get("src"), Some(serde_json::Value::String(_))) {
+        return None;
+    }
+    let kind = text("kind")?;
+    if kind.is_empty() {
+        return None;
+    }
+    Some(ComposeMedia {
+        src: text("src")?,
+        kind,
+        id: text("id")?,
+        title: text("title")?,
+        unicode: text("unicode")?,
+        url: text("url")?,
+        width: side("width"),
+        height: side("height"),
+        path: text("path")?,
+        file_size: o
+            .get("file_size")
+            .and_then(serde_json::Value::as_f64)
+            .filter(|n| n.is_finite() && *n >= 0.0)
+            .map_or(0, |n| n.round() as u64),
+    })
+}
+
 /// Teams' HTML for a picked emoticon, GIF or sticker (captured from Teams'
 /// own messages). Emoticons sit in the line; GIFs and stickers get their own
 /// block between empty paragraphs.
@@ -6961,9 +7195,9 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
         ),
         "gif" => {
             // Teams fits a GIF into 444 x 250 (480 x 270 went out as 444 x 250).
-            let (w, h) = fit(m.width, m.height, 444, 250);
+            let size = sized(m, 444, 250);
             format!(
-                "</p><p>&nbsp;</p>\n<img src=\"{}\" width=\"{w}\" height=\"{h}\" alt=\"{} (GIF Image)\" style=\"height:auto; margin-top:4px; max-width:100%\">\n<p>&nbsp;</p><p>",
+                "</p><p>&nbsp;</p>\n<img src=\"{}\"{size} alt=\"{} (GIF Image)\" style=\"height:auto; margin-top:4px; max-width:100%\">\n<p>&nbsp;</p><p>",
                 attr_escaped(&m.url),
                 attr_escaped(&m.title)
             )
@@ -6972,9 +7206,9 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
         // object's imgo view and `id` its object id, as Teams sends it (the
         // service prefixes the element id with "x_" itself).
         "image" => {
-            let (w, h) = fit(m.width, m.height, 240, 180);
+            let size = sized(m, 240, 180);
             format!(
-                "</p><p>&nbsp;</p>\n<img src=\"{u}\" width=\"{w}\" height=\"{h}\" itemscope=\"image/png\" itemtype=\"http://schema.skype.com/AMSImage\" alt=\"{t}\" id=\"{id}\" itemid=\"{id}\">\n<p>&nbsp;</p><p>",
+                "</p><p>&nbsp;</p>\n<img src=\"{u}\"{size} itemscope=\"image/png\" itemtype=\"http://schema.skype.com/AMSImage\" alt=\"{t}\" id=\"{id}\" itemid=\"{id}\">\n<p>&nbsp;</p><p>",
                 u = attr_escaped(&m.url),
                 t = attr_escaped(&m.title),
                 id = attr_escaped(&m.id),
@@ -6985,12 +7219,11 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
         // uploaded to AMS (`id` the object, `url` its imgo view), with
         // Teams' inline-image attributes and the file's size.
         "pasted" => format!(
-            "</p><p><img src=\"{u}\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" data-loading-state=\"success\" data-inline-image=\"true\" data-file-size=\"{size}\" width=\"{w}\" height=\"{h}\" alt=\"image\" aria-description=\"has context menu\" id=\"{id}\" itemid=\"{id}\" href=\"{u}\" target-src=\"{u}\"></p><p>",
+            "</p><p><img src=\"{u}\" itemtype=\"http://schema.skype.com/AMSImage\" itemscope=\"png\" data-loading-state=\"success\" data-inline-image=\"true\" data-file-size=\"{size}\"{sides} alt=\"image\" aria-description=\"has context menu\" id=\"{id}\" itemid=\"{id}\" href=\"{u}\" target-src=\"{u}\"></p><p>",
             u = attr_escaped(&m.url),
             id = attr_escaped(&m.id),
             size = m.file_size,
-            w = m.width,
-            h = m.height,
+            sides = sized(m, u32::MAX, u32::MAX),
         ),
         // A custom emoji (CustomEmojiSerializer): `id` "{name};{documentId}",
         // `url` its imgt2_anim view, `title` its name.
@@ -7000,6 +7233,9 @@ pub fn compose_media_html(m: &ComposeMedia) -> String {
             id = attr_escaped(&m.id),
             u = attr_escaped(&m.url),
         ),
+        // A picture of the message the edit box couldn't take as its own:
+        // its tag as it came ([`KEPT_PIC_SRC`]).
+        "kept" => kept_pic_tag(m).map(str::to_string).unwrap_or_default(),
         "sticker" => format!(
             "</p><p>&nbsp;</p>\n<img src=\"{}\" height=\"180\" alt=\"{}\" width=\"180\" itemtype=\"http://schema.skype.com/Sticker\">\n<p>&nbsp;</p><p>",
             attr_escaped(&m.url),
@@ -7041,6 +7277,17 @@ fn teams_text_style(style: &str) -> Option<String> {
         ));
     }
     (!out.is_empty()).then(|| out.join("; "))
+}
+
+/// A picked or pasted picture's ` width="…" height="…"`, fitted into
+/// `max_w` x `max_h`, or nothing when it has no size ([`compose_media`]):
+/// Teams then shows it at its own size, never at 0 x 0 or 1 x 1.
+fn sized(m: &ComposeMedia, max_w: u32, max_h: u32) -> String {
+    if m.width == 0 || m.height == 0 {
+        return String::new();
+    }
+    let (w, h) = fit(m.width, m.height, max_w, max_h);
+    format!(" width=\"{w}\" height=\"{h}\"")
 }
 
 /// `w` x `h` scaled down to fit `max_w` x `max_h`, rounded.
@@ -7626,7 +7873,8 @@ pub fn lost_pictures(qt: &str, media: &[ComposeMedia]) -> usize {
         let end = lower[i..].find('>').map_or(qt.len(), |e| i + e);
         let tag = &qt[i + 1..end];
         let kept = editor_attr(tag, "src").is_some_and(|src| {
-            named_media(&src, media).is_some() || ost_own_icon(&attr_unescaped(&src))
+            named_media(&src, media).is_some_and(|m| m.kind != "kept" || kept_pic_tag(m).is_some())
+                || ost_own_icon(&attr_unescaped(&src))
         });
         if !kept {
             lost += 1;

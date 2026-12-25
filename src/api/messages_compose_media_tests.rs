@@ -406,3 +406,92 @@ fn a_picture_list_the_backend_cant_read_refuses_its_message() {
     .unwrap();
     assert_eq!(lost_pictures(html, &media), 0);
 }
+
+/// A box's picture list is read entry by entry (TASK-1071): one entry that
+/// can't be read never takes the others with it (read whole, one bad entry
+/// emptied the list and every picture went missing or was refused), and
+/// its own picture still counts as lost, so the message stays in its box.
+#[test]
+fn one_unreadable_entry_among_three_takes_nothing_else() {
+    let json = serde_json::json!([
+        {"src": "file:///p/a.png", "kind": "pasted", "path": "file:///p/a.png", "title": "image", "width": 640, "height": 480},
+        {"src": "file:///p/b.png", "title": "image", "width": 10, "height": 10},
+        {"src": "file:///p/c.png", "kind": "pasted", "path": "file:///p/c.png", "title": "image", "width": 199.5, "height": 100.4}
+    ])
+    .to_string();
+    // (As it was read before: the whole list fails.)
+    assert!(serde_json::from_str::<Vec<ComposeMedia>>(&json).is_err());
+    let (media, unreadable) = compose_media(&json);
+    assert_eq!(unreadable, 1);
+    let got: Vec<_> = media
+        .iter()
+        .map(|m| (m.src.as_str(), m.width, m.height))
+        .collect();
+    assert_eq!(
+        got,
+        [("file:///p/a.png", 640, 480), ("file:///p/c.png", 200, 100)]
+    );
+    // The box shows all three: the unread one's picture is the one lost.
+    let qt = r#"<p>x <img src="file:///p/a.png" /><img src="file:///p/b.png" /><img src="file:///p/c.png" /></p>"#;
+    assert_eq!(lost_pictures(qt, &media), 1);
+    // Every other field that isn't text makes its entry unreadable too, and
+    // a list that isn't one reads as one unreadable entry; nothing at all
+    // is no pictures.
+    for bad in [
+        r#"[{"src": "s", "kind": "emoji", "title": 5}]"#,
+        r#"[{"src": 7, "kind": "emoji"}]"#,
+        r#"[{"src": "s", "kind": ""}]"#,
+        r#"["s"]"#,
+        r#"{"src": "s", "kind": "emoji"}"#,
+        "not json",
+    ] {
+        assert_eq!(compose_media(bad), (Vec::new(), 1), "{bad}");
+    }
+    assert_eq!(compose_media(""), (Vec::new(), 0));
+    assert_eq!(compose_media("[]"), (Vec::new(), 0));
+    // A null text field is empty, as a missing one is.
+    let (m, bad) = compose_media(r#"[{"src": "s", "kind": "emoji", "title": null}]"#);
+    assert_eq!((m.len(), bad, m[0].title.as_str()), (1, 0, ""));
+}
+
+/// A negative, absurd or non-numeric size is no size, never 0 x 0: the
+/// picture goes without one and Teams shows it at its own.
+#[test]
+fn a_picture_without_a_real_size_goes_without_one() {
+    for (w, h) in [
+        (serde_json::json!(-5), serde_json::json!(40)),
+        (serde_json::json!(1e9), serde_json::json!(40)),
+        (serde_json::json!("240"), serde_json::json!(40)),
+        (serde_json::Value::Null, serde_json::json!(40)),
+        (serde_json::json!(0), serde_json::json!(40)),
+    ] {
+        let json = serde_json::json!([{"src": "s", "kind": "pasted", "url": "https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo", "id": "0-wus-d1-abc", "width": w, "height": h}]).to_string();
+        let (m, bad) = compose_media(&json);
+        assert_eq!((bad, m[0].width), (0, 0), "{json}");
+        for kind in ["pasted", "gif", "image"] {
+            let html = compose_media_html(&ComposeMedia {
+                kind: kind.into(),
+                ..m[0].clone()
+            });
+            assert!(
+                !html.contains("width=") && !html.contains("height="),
+                "{kind}: {html}"
+            );
+        }
+    }
+    // A fractional one (Qt's size of an @2x file) is rounded, never cut
+    // to 0: 50.5 x 0.4 is 51 x 1.
+    let json = serde_json::json!([{"src": "s", "kind": "pasted", "width": 50.5, "height": 0.4}])
+        .to_string();
+    let (m, bad) = compose_media(&json);
+    assert_eq!((bad, m[0].width, m[0].height), (0, 51, 1), "{json}");
+    // A real one still goes, fitted as before.
+    let gif = compose_media_html(&ComposeMedia {
+        kind: "gif".into(),
+        url: "https://media.giphy.com/x.gif".into(),
+        width: 480,
+        height: 270,
+        ..Default::default()
+    });
+    assert!(gif.contains(r#"width="444" height="250""#), "{gif}");
+}
