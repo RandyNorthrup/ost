@@ -193,14 +193,18 @@ async fn a_background_is_downloaded_once_over_https_only() {
     assert_eq!(download(&e).await.unwrap(), path);
     assert_eq!(server.requests_to(&still).len(), 1);
 
-    let http = entry(
-        "Microsoft_3",
-        "http://statics.teams.cdn.office.net/bg/x.pgm",
-    );
+    // The same address over plain http: refused before anything is asked.
+    let plain = format!("{CDN}/bg/plain.pgm");
+    let http_src = plain.replacen("https", "http", 1);
+    assert!(http_src.starts_with("http://"), "{http_src}");
+    let http = entry("Microsoft_3", &http_src);
     assert_eq!(
         download(&http).await.unwrap_err().to_string(),
         "Backgrounds load over https only"
     );
+    assert!(server.requests_to(&plain).is_empty());
+    assert!(server.requests_to(&http_src).is_empty());
+    assert!(!dir().join("plain.pgm").exists());
     let unnamed = entry("Microsoft_4", &format!("{CDN}/bg/"));
     assert_eq!(
         download(&unnamed).await.unwrap_err().to_string(),
