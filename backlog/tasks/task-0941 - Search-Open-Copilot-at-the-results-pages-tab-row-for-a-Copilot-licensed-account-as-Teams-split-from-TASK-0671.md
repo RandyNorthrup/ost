@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-21T11:23:00Z'
+updated_date: '2026-12-25T19:37:00Z'
 labels:
   - search
   - copilot
@@ -30,3 +31,9 @@ Blocker: no test account has a Microsoft 365 Copilot licence, so Teams' licensed
 - [ ] #2 OST shows the button when and where Teams does, and it opens Copilot with the query as Teams' does
 - [ ] #3 For an account without Copilot, OST still shows no button (as TASK-0671 checked)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): stays To Do: main has no code for it; TASK-0671's commit a6c92ef06 only names it (AC #3 split there). It needs a Copilot-licensed test account (Randy).
+<!-- SECTION:NOTES:END -->
