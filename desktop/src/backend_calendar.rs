@@ -1127,7 +1127,13 @@ impl qobject::CalendarBackend {
                         Ok(json!({}))
                     }
                     "schedule" => {
-                        let form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;
+                        let mut form: api::calendar::MeetingForm = serde_json::from_value(args["form"].clone())?;
+                        // (The Options pane's picks go out in the create
+                        // itself, as Teams' do. A create refused with them
+                        // fails as any refused create does: the form stays
+                        // open with the server's words, the picks picked;
+                        // nothing is made again without them.)
+                        form.meeting_options = args["options"].as_object().cloned().unwrap_or_default();
                         let mut made = api::calendar::schedule(&client, &form, &me).await?;
                         // (A work account's reads name events by Graph's
                         // immutable id: the copy shown at once takes it too,
@@ -1138,12 +1144,14 @@ impl qobject::CalendarBackend {
                             api::calendar::with_immutable_id(&client, &mut made).await;
                         }
                         // The Options pane's picks (TASK-1091): the form
-                        // closes now that the meeting exists; they're set
-                        // right after, kept in a file until that's answered
-                        // (OST closed meanwhile: its next start reads the
-                        // meeting and says what isn't set), and
-                        // the answer comes as "newMeetingOptions".
-                        let picks = args["options"].as_object().cloned().unwrap_or_default();
+                        // closes now that the meeting exists; the create
+                        // carried them, and the meeting is read right after
+                        // to check: those it hasn't got are set then. They
+                        // are kept in a file until that's answered (OST
+                        // closed meanwhile: its next start reads the meeting
+                        // and says what isn't set), and the answer comes as
+                        // "newMeetingOptions".
+                        let picks = form.meeting_options.clone();
                         let now = teams_cli::clock::now_ms();
                         match api::calendar::picks_for_new(&made, &form, &picks, &me.mri, now) {
                             None => {}

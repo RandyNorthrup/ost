@@ -2075,6 +2075,91 @@ async fn scheduling_sends_teams_forms_event() {
     assert!(schedule(&client, &bad, &me()).await.is_err());
 }
 
+fn picked() -> serde_json::Map<String, serde_json::Value> {
+    json!({
+        "AutoAdmittedUsers": "OrganizerOnly",
+        "AutoRecordAndTranscribeMode": "AutoRecordingAndTranscription",
+        "SomeOtherOption": "x",
+    })
+    .as_object()
+    .unwrap()
+    .clone()
+}
+
+fn teams_meeting_made(server: &MockServer) {
+    server.json(
+        "POST",
+        &format!("{MT}/beta/me/calendarEvents/privateMeeting/schedulingService/create"),
+        200,
+        json!({"value": {"links": {"join": "https://teams.microsoft.com/l/meetup-join/x"}, "id": "SSE"}}),
+    );
+}
+
+// TASK-1091: a new meeting's Options pane picks go in the create itself, as
+// Teams 26334's form sends them ({calendarEvent, schedulingServiceEvent,
+// meetingOptions}): nobody is invited before they're given. Only the
+// options OST knows the type of; none for an event without Teams.
+#[tokio::test]
+async fn a_new_meetings_picks_go_in_its_create() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    teams_meeting_made(&server);
+    server.on("POST", &format!("{MT}/v2.0/"), |r| {
+        Reply::json(200, json!({"value": {"objectId": "OBJ", "echo": r.json()}}))
+    });
+    let events = format!("{MT}/v2.0/me/calendars/default/events");
+    let mut f = form("2026-12-01T10:00:00-08:00", "2026-12-01T10:30:00-08:00");
+    f.online = true;
+    f.meeting_options = picked();
+    schedule(&client, &f, &me()).await.unwrap();
+    let b = one(&server, "POST", &events).json();
+    assert_eq!(b["schedulingServiceEvent"]["id"], "SSE");
+    assert_eq!(
+        b["meetingOptions"],
+        json!([
+            {"name": "AutoAdmittedUsers", "type": "List", "currentValue": "OrganizerOnly"},
+            {"name": "AutoRecordAndTranscribeMode", "type": "List", "currentValue": "AutoRecordingAndTranscription"},
+        ])
+    );
+
+    // Nothing picked: no meetingOptions. No Teams meeting: none either.
+    f.meeting_options = Default::default();
+    schedule(&client, &f, &me()).await.unwrap();
+    f.meeting_options = picked();
+    f.online = false;
+    schedule(&client, &f, &me()).await.unwrap();
+    let sent = server.requests_to(&events);
+    assert_eq!(sent.len(), 3);
+    assert!(sent[1].json().get("meetingOptions").is_none());
+    assert!(sent[2].json().get("meetingOptions").is_none());
+}
+
+// A create refused with the picks in it fails as any refused create does,
+// with the server's words: it isn't made again without them (a meeting
+// more open than picked, its invitations out).
+#[tokio::test]
+async fn a_create_refused_with_picks_is_not_made_again_without_them() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    teams_meeting_made(&server);
+    server.on("POST", &format!("{MT}/v2.0/"), |_| {
+        Reply::text(400, "the options aren't accepted")
+    });
+    let events = format!("{MT}/v2.0/me/calendars/default/events");
+    let mut f = form("2026-12-01T10:00:00-08:00", "2026-12-01T10:30:00-08:00");
+    f.online = true;
+    f.meeting_options = picked();
+    let err = schedule(&client, &f, &me()).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("the options aren't accepted"),
+        "{err:#}"
+    );
+    let r = one(&server, "POST", &events);
+    assert!(r.json()["meetingOptions"].is_array());
+}
+
 #[tokio::test]
 async fn meet_now_and_new_personal_meetings() {
     let server = MockServer::start();

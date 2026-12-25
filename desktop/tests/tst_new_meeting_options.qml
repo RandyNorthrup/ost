@@ -168,6 +168,21 @@ Item {
             compare(view.optionsNotSet, [], "nothing said while they're being set")
         }
 
+        // A create refused with the picks in it (they go in the create, as
+        // Teams' do): the form stays open, the picks still picked, nothing
+        // said about options; a Save sends them again with the meeting.
+        function test_a_refused_create_keeps_the_form_and_its_picks() {
+            view.optionsNotSet = []
+            const form = newForm()
+            drop("lobbyBypassDropdown").chosen("Only organizers and co-organizers")
+            compare(scheduled(form).options, { AutoAdmittedUsers: "OrganizerOnly" })
+            view.actionDone("schedule", "", "400 Bad Request: refused")
+            verify(form.visible, "still open")
+            compare(form.optionPicks, { AutoAdmittedUsers: "OrganizerOnly" }, "still picked")
+            compare(view.optionsNotSet, [], "nothing said about options")
+            compare(scheduled(form).options, { AutoAdmittedUsers: "OrganizerOnly" }, "saved again: with the picks")
+        }
+
         function test_options_not_set_are_said_until_closed() {
             const notice = findChild(view, "optionsNotSetNotice")
             verify(notice, "the notice")
