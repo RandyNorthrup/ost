@@ -27,8 +27,9 @@ calls ring or use breakout rooms.
 
 Known limit: if the connection's address changes in the same moment you
 enter or leave a breakout room, the notice 'OST isn't getting updates
-about this meeting' can stay on although updates arrive. The fix
-announced for this release comes with the next one instead.
+about this meeting' can stay on although updates arrive. The fix is in
+the development version and comes with the next feature release, not
+with 0.6.7.
 
 Known issue: if you edit a sent or scheduled message that contains a
 picture placed there by another app, saving the edit can remove that
