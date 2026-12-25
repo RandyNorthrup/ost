@@ -614,9 +614,9 @@ fn kept_masks_are_each_accounts_and_outlast_a_restart() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("meeting-masks.json");
     // No file yet, or one that isn't ours to read: nothing kept.
-    assert!(load_kept(&path, "a").is_empty());
+    assert!(load_kept_known(&path, "a").0.is_empty());
     std::fs::write(&path, b"not json").unwrap();
-    assert!(load_kept(&path, "a").is_empty());
+    assert!(load_kept_known(&path, "a").0.is_empty());
     let _ = std::fs::remove_file(&path);
 
     let ours = HashMap::from([(THREAD.to_ascii_lowercase(), mask(true, "attendee"))]);
@@ -625,9 +625,9 @@ fn kept_masks_are_each_accounts_and_outlast_a_restart() {
     save_kept(&path, "b", &theirs);
     // Read back as a new start would: each account's own, the other's
     // untouched by its save.
-    assert_eq!(load_kept(&path, "a"), ours);
-    assert_eq!(load_kept(&path, "b"), theirs);
-    assert!(load_kept(&path, "c").is_empty());
+    assert_eq!(load_kept_known(&path, "a").0, ours);
+    assert_eq!(load_kept_known(&path, "b").0, theirs);
+    assert!(load_kept_known(&path, "c").0.is_empty());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -635,6 +635,76 @@ fn kept_masks_are_each_accounts_and_outlast_a_restart() {
         assert_eq!(mode & 0o077, 0, "only the user reads the kept masks");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The start's masks (TASK-0909, Codex security review on #976): known only
+/// when read for the account from a file that could be read. A missing file,
+/// or one without the account, gets the account's (empty) entry, so the next
+/// start knows them; an unreadable one is left as it is and never known.
+#[test]
+fn the_starts_masks_are_known_only_when_read_for_the_account() {
+    let dir =
+        std::env::temp_dir().join(format!("ost-mask-start-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    let ours = HashMap::from([(THREAD.to_ascii_lowercase(), mask(true, "attendee"))]);
+    // No file: not known; the account's entry is made.
+    assert_eq!(load_kept_known(&path, "a"), (HashMap::new(), false));
+    assert_eq!(load_kept_known(&path, "a"), (HashMap::new(), true));
+    // Another account's file: not known for this one, then known.
+    save_kept(&path, "b", &ours);
+    assert_eq!(load_kept_known(&path, "c"), (HashMap::new(), false));
+    assert_eq!(load_kept_known(&path, "c"), (HashMap::new(), true));
+    assert_eq!(load_kept_known(&path, "b"), (ours.clone(), true));
+    // A file that can't be read: never known, and left as it is.
+    std::fs::write(&path, b"not json").unwrap();
+    assert_eq!(load_kept_known(&path, "b"), (HashMap::new(), false));
+    assert_eq!(load_kept_known(&path, "b"), (HashMap::new(), false));
+    assert_eq!(std::fs::read(&path).unwrap(), b"not json");
+    // The owner taken with them (a start's load_for_start).
+    let _ = std::fs::remove_file(&path);
+    save_kept(&path, "a", &ours);
+    let mut s = State {
+        call: None,
+        kept: HashMap::new(),
+        owner: String::new(),
+        known: false,
+    };
+    own(&mut s, "a".into(), Some(&path));
+    assert!(s.known);
+    assert_eq!(s.kept, ours);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What the next start is kept from is what the views show: a masked
+/// meeting's chat row and feed item without the hidden person's name, and
+/// none of a meeting's while the masks aren't known.
+#[test]
+fn what_is_kept_is_what_the_views_show() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    STATE.lock().unwrap().known = true;
+    let row =
+        json!([{ "id": THREAD, "sender": "Ann Lee", "senderMri": ANN, "preview": "Ann Lee: hi" },
+        { "id": "19:a@thread.v2", "sender": "Cy", "preview": "hi" }])
+        .to_string();
+    let item = json!([{ "id": "1", "thread_id": THREAD, "actor_mri": ANN, "actor_name": "Ann Lee", "title": "Ann Lee", "preview": "Ann Lee replied" }])
+    .to_string();
+    let kept_row = crate::backend::kept_start::as_the_views_show(&row, "id", Some("sender"));
+    let kept_item = crate::backend::kept_start::as_the_views_show(&item, "thread_id", None);
+    for k in [&kept_row, &kept_item] {
+        assert!(!k.contains("Ann Lee") && !k.contains(ANN), "{k}");
+        assert!(k.contains(THREAD), "{k}");
+    }
+    assert!(kept_row.contains("\"Cy\""), "{kept_row}");
+    STATE.lock().unwrap().known = false;
+    let kept_row = crate::backend::kept_start::as_the_views_show(&row, "id", Some("sender"));
+    assert!(
+        !kept_row.contains(THREAD) && kept_row.contains("19:a@thread.v2"),
+        "{kept_row}"
+    );
+    forget();
 }
 
 /// Restoring a held call drops the other call's meeting capabilities

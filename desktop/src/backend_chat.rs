@@ -1492,7 +1492,9 @@ pub(crate) fn meeting_chat_settings_changed() {
     });
 }
 pub(crate) fn set_chats_json(v: QString) {
-    CHAT.with(|o| o.show_chats(&v.to_string()));
+    CHAT.with(|o| {
+        o.show_chats(&v.to_string());
+    });
 }
 /// The list's load failed with nothing to show (Teams' load error and
 /// Retry), or loaded again.
@@ -4770,9 +4772,11 @@ impl qobject::ChatBackend {
                             }
                         }
                         // (The page as read is kept for the next start,
-                        // with a known read position only.)
+                        // with a known read position only, as the view
+                        // shows it: never a name the meeting hides.)
                         let page = serde_json::to_string(&list[..items.len().min(list.len())])
                             .unwrap_or_else(|_| "[]".into());
+                        let page = super::kept_start::as_the_views_show(&page, "thread_id", None);
                         super::kept_start::keep_feed(session, &page, seen);
                         let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
                         // Count first, so anything reacting to the feed sees it.
@@ -5562,10 +5566,11 @@ impl qobject::ChatBackend {
             super::prefetch_photos(list.iter().take(40).filter_map(chat_picture_id).collect());
         }
         let text = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
-        self.as_mut().show_chats(&text);
-        // (Kept for the next start: written at most every 30 s.)
+        let shown = self.as_mut().show_chats(&text);
+        // (Kept for the next start, as the view shows it: written at most
+        // every 30 s.)
         if core_signed_in() && !list.is_empty() {
-            super::kept_start::keep_chats(&text);
+            super::kept_start::keep_chats(&super::kept_start::kept_as_shown(shown, "id"));
         }
         // Draft names come from the chat list.
         self.as_mut().publish_drafts();
@@ -7417,10 +7422,12 @@ impl qobject::ChatBackend {
     }
 
     /// The chat list (`json`) shown, a meeting's chat in it as that meeting
-    /// allows: its last sender and preview (TASK-0642).
-    pub(super) fn show_chats(self: Pin<&mut Self>, json: &str) {
+    /// allows: its last sender and preview (TASK-0642). What it published,
+    /// which is what the next start keeps.
+    pub(super) fn show_chats(self: Pin<&mut Self>, json: &str) -> String {
         let shown = identity_mask::scrub_by_chat(json, "id", Some("sender"));
         self.set_chats_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+        shown
     }
 
     /// Activity as an account signing out leaves it: no feed, no badge,
