@@ -900,6 +900,27 @@ mod tests {
         }
     }
 
+    /// A method's body, from its signature to its closing brace.
+    fn fn_body<'a>(src: &'a str, sig: &str) -> &'a str {
+        let b = &src[src.find(sig).unwrap_or_else(|| panic!("{sig}"))..];
+        &b[..b
+            .find("\n    }\n")
+            .unwrap_or_else(|| panic!("{sig}: its end"))]
+    }
+
+    /// From a line in a method to the next method in the file: that
+    /// method's own steps only (a step missing there isn't found in the
+    /// next one).
+    fn own_function<'a>(src: &'a str, at: &str) -> &'a str {
+        let i = src.find(at).unwrap_or_else(|| panic!("{at}"));
+        let end = ["\n    pub fn ", "\n    fn ", "\n    pub(super) fn "]
+            .iter()
+            .filter_map(|f| src[i..].find(f))
+            .min()
+            .unwrap_or_else(|| panic!("{at}: its method's end"));
+        &src[i..i + end]
+    }
+
     /// The start loads the account's meeting masks before it shows anything
     /// kept, and shows a meeting's chat only when they are known; the list
     /// and the feed are kept as the views show them (Codex security review
@@ -919,12 +940,17 @@ mod tests {
         assert!(r.contains("let items = shown(&items, \"thread_id\");"));
         assert!(r.contains("kept_start::without_meetings(json, key)"));
         let chat = include_str!("backend_chat.rs");
-        assert!(
-            chat.contains("let shown = self.as_mut().show_chats(&text);")
-                && chat.contains("super::kept_start::keep_chats(&super::kept_start::kept_as_shown(shown, \"id\"));"),
-            "the list is kept as show_chats published it"
-        );
-        assert!(chat.contains("let page = super::kept_start::as_the_views_show(&page, \"thread_id\", None);\n                        super::kept_start::keep_feed(session, &page, seen);"), "the feed is kept as shown");
+        let publish = fn_body(chat, "pub(super) fn publish_chats(");
+        let show = publish
+            .find("let shown = self.as_mut().show_chats(&text);")
+            .expect("publish_chats shows the list");
+        let keep = publish
+            .find(
+                "super::kept_start::keep_chats(&super::kept_start::kept_as_shown(shown, \"id\"));",
+            )
+            .expect("publish_chats keeps it");
+        assert!(show < keep, "the list is kept as show_chats published it");
+        assert!(fn_body(chat, "pub fn load_activity(").contains("let page = super::kept_start::as_the_views_show(&page, \"thread_id\", None);\n                        super::kept_start::keep_feed(session, &page, seen);"), "the feed is kept as shown");
     }
 
     /// A feed read begun under one sign-in whose answer comes after it
@@ -1086,10 +1112,15 @@ mod tests {
         ] {
             assert!(f.contains(piece), "forget_shown_account: {piece}");
         }
-        let refused = &src[src
+        // (Within refresh, which holds the refusal's answer: a window that
+        // ran on past its function would find another one's steps.)
+        let r = fn_body(src, "pub fn refresh(");
+        let refused = &r[r
             .find("the account's session ended: signing in again")
-            .unwrap()..];
-        let refused = &refused[..refused.find("begin_sign_in();").unwrap()];
+            .expect("the refusal, in refresh")..];
+        let refused = &refused[..refused
+            .find("begin_sign_in();")
+            .expect("the refusal signs in again")];
         assert!(refused.contains("forget_shown_account();"), "the refusal");
         // (Not sealed: the same account may sign in again, and the open box
         // leaving its chat keeps its draft, tst_refusal_keeps_the_box.qml.)
@@ -1101,8 +1132,6 @@ mod tests {
             out.contains("while_leaving(forget_shown_account);"),
             "the sign-out"
         );
-        let r = &src[src.find("pub fn refresh(").unwrap()..];
-        let r = &r[..r.find("\n    }\n").unwrap()];
         let check = r
             .find("views_of_another_go();")
             .expect("refresh checks the account");
@@ -1153,24 +1182,57 @@ mod tests {
                     .expect("unsealed")
         );
         // The overview opens them only so too (sealed at a sign-out, or for
-        // an account that wasn't known then).
+        // an account that wasn't known then): in its own answer, once it is
+        // known to be this sign-in's, before the list is shown.
         assert_eq!(src.matches("chat::unseal_drafts_signed_in();").count(), 1);
         assert_eq!(src.matches("open_this_accounts_drafts();").count(), 2);
+        let ov = &r[r
+            .find("tracing::info!(\"overview dropped: signed out while it read\");")
+            .expect("the overview's answer, in refresh")..];
+        let opened = ov
+            .find("open_this_accounts_drafts();")
+            .expect("the overview opens this account's drafts");
+        assert!(
+            opened
+                < ov.find("chat::set_chats_failed(false);")
+                    .expect("the overview's list")
+        );
         // At a sign-in, before that account's kept drafts go: a box saved
         // after them would write the account before's text back into the
         // profile (both sign-ins, the device code's and the browser's).
-        assert_eq!(
-            src.matches(
-                "views_of_another_go();\n                        forget_another_accounts_state();"
-            )
-            .count(),
-            2
-        );
+        for done in [
+            "tracing::info!(\"device sign-in complete\");",
+            "\"browser sign-in {}\",",
+        ] {
+            assert_eq!(
+                own_function(src, done)
+                    .matches(
+                        "views_of_another_go();\n                        forget_another_accounts_state();"
+                    )
+                    .count(),
+                1,
+                "{done}"
+            );
+        }
         assert_eq!(
             src.matches("forget_another_accounts_state();").count(),
             4,
             "and the start's, before any view, and the opening's"
         );
+        let start = fn_body(src, "pub fn start(");
+        let forget = start
+            .find("forget_another_accounts_state();")
+            .expect("the start's");
+        for view in [
+            "CHAT.with(|c| c.publish_drafts());",
+            "begin_sign_in();",
+            "self.refresh();",
+        ] {
+            assert!(
+                forget < start.find(view).expect(view),
+                "the start's forget comes before {view}"
+            );
+        }
         let chat = include_str!("backend_chat.rs");
         let show = &chat[chat.find("pub(super) fn show_kept_activity(").unwrap()..];
         assert!(show.contains("if super::kept_start::feed_shows(&self.rust().activity_raw)"));
