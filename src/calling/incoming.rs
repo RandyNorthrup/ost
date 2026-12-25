@@ -2264,6 +2264,24 @@ impl ActiveCall {
         self.has_audio() && !self.is_no_audio()
     }
 
+    /// Whether the mic is shut here by your own doing: your mute, "Don't use
+    /// audio", or (`hold_counts`) a hold of ours, never the other side's.
+    /// What a call that takes over from this one (a replacement, a
+    /// transfer's new call) starts with, so its mic doesn't open by itself;
+    /// `is_muted` stays your mute alone, for what the window shows and the
+    /// meeting is told (Codex on #981).
+    pub fn mic_shut(&self, hold_counts: bool) -> bool {
+        self.is_muted() || self.is_no_audio() || (hold_counts && self.held_by_us())
+    }
+
+    /// Whether we hold the call (its WebRTC media's hold, or the SDES
+    /// media's own), not the other side.
+    fn held_by_us(&self) -> bool {
+        self.is_held()
+            || (self.audio.is_some()
+                && self.sdes_mic.held.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
     /// The call is the one shown again (a held call's place): its audio as
     /// the window shows it, see [`OutgoingCall::shown_again`] (a 1:1
     /// call's resume is the service's, apart).

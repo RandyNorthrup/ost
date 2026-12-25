@@ -3622,3 +3622,43 @@ async fn a_missing_first_push_registers_the_callbacks_again_where_they_are() {
     c.notification_link = None;
     assert!(c.links_update_here().is_none());
 }
+
+/// Codex on #981: a placed call's "Don't use audio" without a mute of its
+/// own is no mute (is_muted), but the mic a call that takes over from it
+/// starts with (a replacement's answer, a transfer's new call) is shut, as
+/// with a hold of ours (not the other side's; not while a merge or consult
+/// of ours holds it). Muted only: as before; nothing: open.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_placed_calls_no_audio_hands_a_shut_mic_to_the_call_after_it() {
+    use super::super::webrtc_audio::session_tests as media;
+    let (la, lb) = (media::local(43, false).await, media::local(44, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (ours, _peer) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = call();
+    c.media = Some(ours);
+    // muted, no audio, held by us, held by them, hold counts, handed on shut
+    for (muted, no_audio, held, theirs, hold_counts, shut) in [
+        (false, true, false, false, true, true),
+        (true, false, false, false, true, true),
+        (true, true, false, false, true, true),
+        (false, false, false, false, true, false),
+        (false, false, true, false, true, true),
+        (false, false, false, true, true, false),
+        (false, false, true, false, false, false),
+        (true, false, true, false, false, true),
+    ] {
+        c.set_muted(muted);
+        c.set_no_audio(no_audio);
+        c.set_held(held);
+        c.media.as_ref().unwrap().set_held_by_peer(theirs);
+        assert_eq!(c.is_muted(), muted, "is_muted is your mute alone");
+        assert_eq!(
+            c.mic_shut(hold_counts),
+            shut,
+            "placed call (muted {muted}, no audio {no_audio}, held by us {held}, by them \
+             {theirs}, hold counts {hold_counts}): the mic handed on"
+        );
+    }
+}
