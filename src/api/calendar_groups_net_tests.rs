@@ -449,6 +449,27 @@ async fn the_weather_is_outlooks_forecast_for_the_first_place() {
         assert_eq!(weather(&off).await.unwrap(), Value::Null, "{off}");
     }
     assert!(server.requests_to(WEATHER).is_empty());
+    // Enabled by the view, but this run's gate shut or not read yet (a
+    // device's copy of the week from an earlier run): nothing asked either.
+    let open = WeatherGate {
+        flight: Some(true),
+        privacy: true,
+        roaming: false,
+        connected: true,
+    };
+    let on = json!({"enabled": true, "unit": 1, "locations": seattle});
+    for gate in [
+        None,
+        Some(WeatherGate {
+            connected: false,
+            ..open
+        }),
+    ] {
+        test_boot::GATE.with(|g| g.set(gate));
+        assert_eq!(weather(&on).await.unwrap(), Value::Null, "{gate:?}");
+    }
+    assert!(server.requests_to(WEATHER).is_empty());
+    test_boot::GATE.with(|g| g.set(Some(open)));
 
     server.json(
         "POST",
