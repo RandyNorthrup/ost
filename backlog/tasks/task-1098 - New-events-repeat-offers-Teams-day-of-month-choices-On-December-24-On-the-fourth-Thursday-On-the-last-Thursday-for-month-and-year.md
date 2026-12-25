@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T12:16:00Z'
-updated_date: '2026-12-25T07:54:00Z'
+updated_date: '2026-12-25T23:04:00Z'
 labels:
   - desktop
   - calendar
@@ -51,4 +51,15 @@ Also from cal62c's picture of the panel after the move (cal62b_r_wk_panel1.png):
 - A series moved by the Start date: a month's or year's whose day the form shows takes the new start's day (startSet), as Teams sends it (calrel2). A rule the form can't show ("the first weekday", no choice) keeps its rule as read and only its range moves. Teams SHOWS such a rule re-derived after a move (cal62c: "On the second Monday" for Feb 8); what it SENDS for it wasn't captured. OST sends it as read until that is measured.
 - Not in this change: askSuggestions still asks findTimes with absoluteMonthly/absoluteYearly for a relative rule, so the suggestions look at other days (as before; the shape Teams sends there isn't measured).
 - Not in this change: after "last" is picked on Dec 24 the Start is Dec 31 and "fourth" is no longer offered; rel1's step T notes what Teams' panel offers then.
+
+Built so far on task-1098-relative-repeat (#994): the day choices read from the rule and offered in the time panel and Set recurrence for your own events; the picked choice sent to Outlook (RelativeMonthly/RelativeYearly), a kept series as read while its choice stays; a moved start sends the place the form names on both kept paths; a new event's relative choices still off (relativeForNew).
+
+2026-12-25 (calendar agent), rel2 (22:00–22:45 UTC, testpc1, Test 1's own calendar, a harness build of task-1098-relative-repeat with the relative choices on for a new meeting; created through the middle tier, read back through Graph, deleted, gone on the server's word: 3 deleted, 0 left):
+- r1 the fourth Thursday from Dec 24: stored relativeMonthly interval 1 thursday fourth, range noEnd 2026-12-24; first two 2026-12-24, 2027-01-28: MATCH.
+- r2 last picked on Dec 24: the form moved the start to Dec 31; stored relativeMonthly thursday last, range from 2026-12-31; first two 2026-12-31, 2027-01-28: MATCH.
+- r3 the fourth Thursday of December, yearly: stored relativeYearly interval 1 thursday fourth month 12; first two 2026-12-24, 2027-12-23: MATCH.
+So the middle tier takes the form's numbers shape for a new relative series ({dayOfTheWeek, dayOfTheWeekIndex}, Sunday 0, First 0 … Last 4).
+- y1 yearly by date on Dec 24 was refused: 400 ErrorInvalidRequest, "Failed to execute Office365 backend request CreateEventRequest_User" (OST's yearly shape).
+- Not measured in Teams: what the kept paths do with Outlook's Day, Weekday and WeekendDay rules ("the first weekday") at a new start; OST keeps them as read.
+- Still open: a live read of what the time suggestions (findmeetingtimes) do with a relative pattern; the shape is in the code (suggestionPattern), not captured.
 <!-- SECTION:NOTES:END -->
