@@ -4,8 +4,10 @@ title: >-
   Calls: under a narrow uplink the estimate without transport-wide feedback
   stops near the link and says what bounds it
 status: To Do
-assignee: []
+assignee:
+  - '@th3noname'
 created_date: '2026-12-25T23:26:00Z'
+updated_date: '2026-12-25T23:54:00Z'
 labels:
   - calls
   - bug
@@ -26,7 +28,7 @@ From the review of #860 (send_bwe.rs and webrtc_video.rs at 99bc63826):
 - E: the last REMB bounds the estimate for the rest of the call, also after transport-wide feedback took over (estimate_bps).
 - F: with transport-wide feedback negotiated but never sent, probes go out that nothing measures (probe_due).
 
-B and A are the core. th3noname (the author of #860) gets first pick; start only if they don't want it by 2026-12-27.
+B and A are the core. th3noname takes it (#860, 2026-12-25); we run #3 live for them.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
