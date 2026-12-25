@@ -81,6 +81,17 @@ Item {
             compare(first.back, [["OST Test 2", "", "refused", true]])
             compare(first.sent, [])
         }
+        // The chats made here are kept as yours (Conversation.chatsMadeHere,
+        // TASK-1072): a chat's row may not say you made it. Not a refused
+        // or failed one.
+        function test_the_chats_made_here_are_known_as_yours() {
+            first.made = []
+            first.ask("8:live:test2", root.test2, "", root.msg("for test2"))
+            chats.answer("8:live:test2", "19:new2@thread.v2", "made")
+            first.ask("t1", root.test1, "", root.msg("for test1"))
+            chats.answer("t1", "", "refused")
+            compare(first.made, ["19:new2@thread.v2"])
+        }
         // Two new chats asked for at once: each message goes into its own.
         function test_overlapping_new_chats_each_get_their_own_message() {
             first.ask("t1,t2", root.test1.concat(root.test2), "OST TEST", root.msg("for the group"))
