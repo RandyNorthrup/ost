@@ -3304,6 +3304,16 @@ impl OutgoingCall {
         self.has_audio() && !self.is_no_audio()
     }
 
+    /// Whether the mic is shut here by your own doing: your mute, "Don't use
+    /// audio", or (`hold_counts`) a hold of ours, never the other side's.
+    /// What a call that takes over from this one (a replacement, a
+    /// transfer's new call) starts with, so its mic doesn't open by itself;
+    /// `is_muted` stays your mute alone, for what the window shows and the
+    /// meeting is told (Codex on #981).
+    pub fn mic_shut(&self, hold_counts: bool) -> bool {
+        self.is_muted() || self.is_no_audio() || (hold_counts && self.is_held())
+    }
+
     /// The call is the one shown again (back from a breakout room, from a
     /// move that failed, from a held call's place): its mute and its audio
     /// as the window shows them (the choices made last; None, not known:

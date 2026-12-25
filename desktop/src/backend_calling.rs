@@ -4525,7 +4525,11 @@ impl qobject::CallBackend {
         calling::set_call_video_offered(false);
         // The pre-join's mic (a channel's Meet now): the call starts so,
         // from its first frame, and a click while it starts reaches it.
-        let start_muted = JOIN_MUTED.load(Ordering::SeqCst);
+        // A replacement answered by joining its group chat's call starts as
+        // muted as the call it replaces, this start only: the pre-join's
+        // choice stays (Codex on #981).
+        let start_muted =
+            JOIN_MUTED.load(Ordering::SeqCst) || REPLACEMENT_START_MUTED.load(Ordering::SeqCst);
         calling::set_call_muted(start_muted);
         let mute = begin_mute(start_muted);
         calling::set_call_state(QString::from("connecting"));

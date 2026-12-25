@@ -1982,3 +1982,65 @@ async fn an_sdes_calls_no_audio_keeps_the_mic_shut_whatever_comes_after() {
     c.shown_again(Some(false), Some(true));
     assert!(sdes_sends(&c) && c.audio_on());
 }
+
+// Codex on #981: "Don't use audio" without a mute of your own is no mute
+// (is_muted), but what a call that takes over hands on (a replacement's
+// answer, a transfer's new call) is the mic as it is shut here: else the
+// new call's mic opened by itself. A hold of ours shuts it too, not the
+// other side's, and not while a merge or consult of ours holds the call
+// (`hold_counts` false). Muted only: as before; nothing: open.
+const MIC_HANDED_ON: [MicRow; 8] = [
+    // muted, no audio, held by us, held by them, hold counts, handed on shut
+    (false, true, false, false, true, true),
+    (true, false, false, false, true, true),
+    (true, true, false, false, true, true),
+    (false, false, false, false, true, false),
+    (false, false, true, false, true, true),
+    (false, false, false, true, true, false),
+    (false, false, true, false, false, false),
+    (true, false, true, false, false, true),
+];
+type MicRow = (bool, bool, bool, bool, bool, bool);
+
+#[tokio::test]
+async fn an_sdes_calls_no_audio_hands_a_shut_mic_to_the_call_after_it() {
+    // (An SDES call has no hold of the other side's to tell.)
+    for (muted, no_audio, held, _, hold_counts, shut) in MIC_HANDED_ON.into_iter().filter(|r| !r.3)
+    {
+        let c = sdes_call(muted).await;
+        c.set_no_audio(no_audio);
+        c.set_held(held);
+        assert_eq!(c.is_muted(), muted, "SDES: is_muted is your mute alone");
+        assert_eq!(
+            c.mic_shut(hold_counts),
+            shut,
+            "SDES call (muted {muted}, no audio {no_audio}, held {held}, hold counts \
+             {hold_counts}): the mic handed on"
+        );
+    }
+}
+
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_webrtc_calls_no_audio_hands_a_shut_mic_to_the_call_after_it() {
+    use crate::calling::webrtc_audio::session_tests as media;
+    let (la, lb) = (media::local(41, false).await, media::local(42, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&webrtc_audio::WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (_caller, ours) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = active(notification(legacy(None)), None);
+    c.webrtc = Some(ours);
+    for (muted, no_audio, held, theirs, hold_counts, shut) in MIC_HANDED_ON {
+        c.set_muted(muted);
+        c.set_no_audio(no_audio);
+        c.set_held(held);
+        c.webrtc.as_ref().unwrap().set_held_by_peer(theirs);
+        assert_eq!(c.is_muted(), muted, "WebRTC: is_muted is your mute alone");
+        assert_eq!(
+            c.mic_shut(hold_counts),
+            shut,
+            "WebRTC call (muted {muted}, no audio {no_audio}, held by us {held}, by them \
+             {theirs}, hold counts {hold_counts}): the mic handed on"
+        );
+    }
+}
