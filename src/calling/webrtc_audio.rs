@@ -1275,6 +1275,23 @@ pub struct LocalAudio {
     pub start_muted: bool,
     pub start_held: bool,
     pub start_no_audio: bool,
+    /// The call's mute, handed in by whoever starts the call (placed,
+    /// answered, joined, moved, transferred: [`with_call_mute`]): the
+    /// session's own mute is this same flag, so a click reaches the call
+    /// from before its request goes out (TASK-1131). None: its own, from
+    /// `start_muted`.
+    pub mute: Option<Arc<AtomicBool>>,
+}
+
+tokio::task_local! {
+    static CALL_MUTE: Arc<AtomicBool>;
+}
+
+/// Runs `f` (a call being placed, answered, joined or moved) with `mute`
+/// as the mute of the call it starts: the media prepared in it
+/// ([`LocalAudio::prepare`], in `f`'s own task) takes that flag as its own.
+pub async fn with_call_mute<F: std::future::Future>(mute: Arc<AtomicBool>, f: F) -> F::Output {
+    CALL_MUTE.scope(mute, f).await
 }
 
 impl LocalAudio {
@@ -1342,6 +1359,7 @@ impl LocalAudio {
             start_muted: false,
             start_held: false,
             start_no_audio: false,
+            mute: CALL_MUTE.try_with(Arc::clone).ok(),
         })
     }
 
@@ -2122,6 +2140,12 @@ impl WebRtcAudioSession {
 
     pub fn is_muted(&self) -> bool {
         self.muted.load(Ordering::Relaxed)
+    }
+
+    /// The session's own mute (the flag handed in when the call started,
+    /// if it was: TASK-1131).
+    pub fn mute_flag(&self) -> Arc<AtomicBool> {
+        self.muted.clone()
     }
 
     /// Put the call on hold (no audio either way) or resume it.
@@ -3677,7 +3701,16 @@ impl WebRtcAudioSession {
             }
         };
 
-        let muted = Arc::new(AtomicBool::new(local.start_muted));
+        // The caller's flag when it handed one in (a mute from before the
+        // call's request counts); started muted, it's muted (never unmuted
+        // here).
+        let muted = local
+            .mute
+            .clone()
+            .unwrap_or_else(|| Arc::new(AtomicBool::new(local.start_muted)));
+        if local.start_muted {
+            muted.store(true, Ordering::SeqCst);
+        }
         let (dtmf_tx, dtmf_rx) = mpsc::unbounded_channel::<u8>();
         let dtmf_tx = offer.dtmf_for_codec().map(|_| dtmf_tx);
         let codec = offer.codec();
@@ -5929,6 +5962,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 start_muted: false,
                 start_held: false,
                 start_no_audio: false,
+                mute: None,
                 candidates: vec![
                     candidate("192.0.2.1", 5000, ice::CandidateType::Host, None),
                     candidate(
@@ -5971,6 +6005,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
                 start_muted: false,
                 start_held: false,
                 start_no_audio: false,
+                mute: None,
                 candidates: vec![ice::IceCandidate {
                     foundation: "1".into(),
                     component: 1,

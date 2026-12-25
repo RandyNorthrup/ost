@@ -76,6 +76,7 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
         start_muted: false,
         start_held: false,
         start_no_audio: false,
+        mute: None,
         candidates: vec![ice::IceCandidate {
             foundation: "1".into(),
             component: 1,
@@ -1360,4 +1361,133 @@ async fn forwarded_video_is_sealed_sent_and_reported_each_second() {
         .await
         .unwrap()
         .unwrap();
+}
+
+/// TASK-1131: the call's mute handed in by whoever starts it is what the
+/// media prepared for it in that task takes (none handed in: its own).
+#[tokio::test]
+async fn the_media_prepared_for_a_call_takes_the_mute_handed_in() {
+    let m = Arc::new(AtomicBool::new(false));
+    let local = with_call_mute(m.clone(), LocalAudio::prepare())
+        .await
+        .unwrap();
+    assert!(
+        local.mute.as_ref().is_some_and(|l| Arc::ptr_eq(l, &m)),
+        "the media didn't take the call's mute"
+    );
+    assert!(LocalAudio::prepare().await.unwrap().mute.is_none());
+}
+
+/// A call (A offered: placed, joined, moved, transferred, a consult; B
+/// answered) whose `talker` side uses `mute` (set to `click` once both
+/// sides are prepared, before they connect: a click while it rings or
+/// connects), with a tone waiting in that side's mic before it connects.
+/// The talker's devices and session, then the listener's.
+#[cfg(feature = "audio")]
+async fn call_with_mute(
+    talker_answers: bool,
+    mute: Arc<AtomicBool>,
+    click: Option<bool>,
+    n: u32,
+) -> (WebRtcAudioSession, Devices, WebRtcAudioSession, Devices) {
+    let (da, db) = (give_devices(), give_devices());
+    let (mut la, mut lb) = (local(n, false).await, local(n + 1, false).await);
+    if talker_answers {
+        lb.mute = Some(mute.clone());
+    } else {
+        la.mute = Some(mute.clone());
+    }
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    if let Some(c) = click {
+        mute.store(c, Ordering::SeqCst);
+    }
+    let talker_mic = if talker_answers { &db.mic } else { &da.mic };
+    for i in 0..5 {
+        talker_mic.send(tone(i)).unwrap();
+    }
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    if talker_answers {
+        (b, db, a, da)
+    } else {
+        (a, da, b, db)
+    }
+}
+
+/// What the listener heard of the talker from the call's first packet on,
+/// over 25 more frames of tone (none drained before).
+#[cfg(feature = "audio")]
+async fn heard_from_the_start(talker: &Devices, listener: &Devices) -> Vec<f64> {
+    for i in 0..25 {
+        talker.mic.send(tone(i)).unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    listener.speaker.try_iter().map(|f| rms(&f)).collect()
+}
+
+/// TASK-1131: muted while the call starts (a 1:1 call muted while it
+/// rings, an answer muted while it connects), or started muted (a
+/// transfer from a muted call, a join with the pre-join's mic off, a move
+/// while muted): from its first packet on, nothing of the mic reaches the
+/// other side, and the call says muted as the window does.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_muted_as_it_starts_sends_nothing_from_its_first_packet() {
+    let mut n = 51;
+    for talker_answers in [false, true] {
+        for (start, click) in [(false, Some(true)), (true, None)] {
+            let mute = Arc::new(AtomicBool::new(start));
+            let (s, dt, _l, dl) = call_with_mute(talker_answers, mute, click, n).await;
+            n += 2;
+            assert!(
+                s.is_muted(),
+                "the call isn't muted (answers: {talker_answers}, start {start})"
+            );
+            let levels = heard_from_the_start(&dt, &dl).await;
+            assert!(
+                levels.iter().all(|&l| l < 500.0),
+                "heard while muted (answers: {talker_answers}, start {start}): {levels:?}"
+            );
+        }
+    }
+}
+
+/// TASK-1131: a click between the media coming up and the call reaching
+/// the window's slot (its acknowledgement still on its way) goes through
+/// the call's own mute: silent at once.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_click_after_the_media_is_up_silences_it_at_once() {
+    let mute = Arc::new(AtomicBool::new(false));
+    let (_s, dt, _l, dl) = call_with_mute(false, mute.clone(), None, 61).await;
+    hear_tone(&dt.mic, &dl.speaker).await;
+    mute.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    while dl.speaker.try_recv().is_ok() {}
+    let levels = heard_from_the_start(&dt, &dl).await;
+    assert!(
+        levels.iter().all(|&l| l < 500.0),
+        "heard after the click: {levels:?}"
+    );
+}
+
+/// TASK-1131: unmuted all along, the call is heard from its first packet
+/// (the tone waiting before it connected included): the fix silences no
+/// one who isn't muted.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_unmuted_as_it_starts_is_heard_from_its_first_packet() {
+    let mut n = 63;
+    for talker_answers in [false, true] {
+        let mute = Arc::new(AtomicBool::new(false));
+        let (s, dt, _l, dl) = call_with_mute(talker_answers, mute, None, n).await;
+        n += 2;
+        assert!(!s.is_muted());
+        let levels = heard_from_the_start(&dt, &dl).await;
+        let first = levels.iter().position(|&l| l > 1000.0);
+        assert!(
+            first.is_some_and(|i| i < 10),
+            "not heard from the start (answers: {talker_answers}): {levels:?}"
+        );
+    }
 }

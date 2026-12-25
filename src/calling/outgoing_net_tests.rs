@@ -446,6 +446,78 @@ async fn assert_audio_both_ways(
     assert!(media::hear_tone(&db.mic, &da.speaker).await > 1000.0);
 }
 
+/// Nothing of our mic reaches the other side (`what` says why it should
+/// have been silent), with a tone in our mic all along.
+#[cfg(feature = "audio")]
+async fn assert_mic_silent(
+    da: &super::super::webrtc_audio::session_tests::Devices,
+    db: &super::super::webrtc_audio::session_tests::Devices,
+    what: &str,
+) {
+    use super::super::webrtc_audio::session_tests as media;
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+    while db.speaker.try_recv().is_ok() {}
+    for n in 0..25 {
+        da.mic.send(media::tone(n)).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let at_b: Vec<f64> = db.speaker.try_iter().map(|f| media::rms(&f)).collect();
+    assert!(
+        at_b.iter().all(|&l| l < 500.0),
+        "{what}: the other side's levels {at_b:?}"
+    );
+}
+
+/// TASK-1131: a preheated join (how most meetings are joined) keeps a
+/// mute made while its join was on its way (a headset's): the call's own
+/// flag was set to the pre-join's mic before, and the join tells the
+/// meeting and sets nothing over it; nothing of the mic goes out once it's
+/// out of the preheat's hold.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_preheated_join_keeps_a_mute_made_while_it_was_on_its_way() {
+    use super::super::webrtc_audio::session_tests as media;
+    let server = server();
+    let (da, db) = (media::give_devices(), media::give_devices());
+    let (mut la, lb) = (media::local(71, false).await, media::local(72, false).await);
+    la.start_held = true; // preheated
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, _b) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = call();
+    c.media = Some(a);
+    c.preheated = true;
+    // The pre-join's mic on, then the click while the join goes out.
+    let flag = c.mute_flag().unwrap();
+    flag.store(false, std::sync::atomic::Ordering::SeqCst);
+    flag.store(true, std::sync::atomic::Ordering::SeqCst);
+    c.join_preheated_as_set(true, None).await.unwrap();
+    assert!(c.is_muted(), "the join set the mute over the click");
+    let state = only(&server, &l("updateEndpointState"));
+    assert_eq!(state.json(), preheat_join_body(&me(), true, 1));
+    assert_mic_silent(&da, &db, "joined, muted while the join was on its way").await;
+}
+
+/// TASK-1131 (iii): unmuted in the main meeting, into a room (the main
+/// meeting held, its own mute still off), muted in the room, back: the
+/// main meeting takes the window's mute before it's resumed, so nothing of
+/// our mic reaches it, and the call says muted as the window does.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn back_from_a_room_muted_there_the_meeting_is_muted() {
+    let _server = server();
+    let (c, da, db, _b) = joined_meeting(true).await;
+    assert!(!c.is_muted());
+    c.set_held(true);
+    c.shown_again(Some(true), Some(true), true);
+    assert!(!c.is_held());
+    assert!(c.is_muted(), "the window says muted, the call doesn't");
+    assert_mic_silent(&da, &db, "back from the room, muted there").await;
+    // Unmuted as the window then shows it: heard again.
+    c.set_muted(false);
+    assert_audio_both_ways(&da, &db).await;
+}
+
 /// Back from a breakout room (or a move that failed), the meeting takes the
 /// audio as the window shows it, the choice made last: without audio stays
 /// without, turned on in the room comes back with, and Don't use audio in
@@ -459,19 +531,19 @@ async fn a_meeting_shown_again_takes_the_audio_as_the_window_shows_it() {
     assert!(!c.audio_on());
     // Into a room (held here) and back, the room without audio.
     c.set_held(true);
-    c.shown_again(Some(false), true);
+    c.shown_again(None, Some(false), true);
     assert!(!c.audio_on() && !c.is_held());
     assert_no_audio_either_way(&da, &db, "back without audio").await;
     // The audio turned on in the room: back with it.
     c.set_held(true);
-    c.shown_again(Some(true), true);
+    c.shown_again(None, Some(true), true);
     assert!(c.audio_on() && !c.is_held());
     assert_audio_both_ways(&da, &db).await;
     // A meeting that had audio; Don't use audio chosen in the room.
     let (c, da, db, _b) = joined_meeting(true).await;
     assert!(c.audio_on());
     c.set_held(true);
-    c.shown_again(Some(false), true);
+    c.shown_again(None, Some(false), true);
     assert!(!c.audio_on());
     assert_no_audio_either_way(&da, &db, "the room's Don't use audio was lost").await;
 }
@@ -486,7 +558,7 @@ async fn a_meeting_shown_again_with_its_audio_unknown_stays_as_it_was() {
     for with_audio in [false, true] {
         let (c, da, db, _b) = joined_meeting(with_audio).await;
         c.set_held(true);
-        c.shown_again(None, true);
+        c.shown_again(None, None, true);
         assert!(!c.is_held());
         assert_eq!(c.audio_on(), with_audio);
         if with_audio {
@@ -509,7 +581,7 @@ async fn a_held_meeting_brought_back_keeps_its_audio_as_it_was() {
         c.set_held(true);
         // The second call's choice (the other one) didn't reach this one.
         c.set_no_audio(with_audio);
-        c.shown_again(Some(with_audio), false);
+        c.shown_again(None, Some(with_audio), false);
         assert!(c.is_held());
         assert_eq!(c.audio_on(), with_audio);
         let mut c = c;

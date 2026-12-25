@@ -402,6 +402,11 @@ impl OutgoingCall {
         self.media.as_ref().is_some_and(|m| m.is_muted())
     }
 
+    /// The call's own mute flag (its media's), if it has media.
+    pub fn mute_flag(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+        self.media.as_ref().map(|m| m.mute_flag())
+    }
+
     /// A call that takes over another (a transfer's new call): the
     /// microphone as the old call had it, set at once, and, when muted,
     /// the conversation told (Teams keeps your mute across a transfer, and
@@ -455,6 +460,33 @@ impl OutgoingCall {
         if !self.preheated {
             return Ok(());
         }
+        // Muted first (still held: nothing goes out).
+        self.set_muted(muted);
+        self.join_preheated_told(muted, with_audio, answers).await
+    }
+
+    /// [`Self::join_preheated_with`] with the mute as the call has it now
+    /// (set by the caller before: a click while the join is on its way
+    /// counts, TASK-1131), never set here.
+    pub async fn join_preheated_as_set(
+        &mut self,
+        with_audio: bool,
+        answers: Option<&super::join_checks::JoinAnswers>,
+    ) -> Result<()> {
+        let muted = self.is_muted();
+        self.join_preheated_told(muted, with_audio, answers).await
+    }
+
+    /// The preheated join, telling the meeting `muted`.
+    async fn join_preheated_told(
+        &mut self,
+        muted: bool,
+        with_audio: bool,
+        answers: Option<&super::join_checks::JoinAnswers>,
+    ) -> Result<()> {
+        if !self.preheated {
+            return Ok(());
+        }
         let (link, seq) = self
             .endpoint_state
             .as_ref()
@@ -496,10 +528,9 @@ impl OutgoingCall {
                 }
             });
         }
-        // Muted first, then without audio (or not), and only then out of
-        // the preheat's hold: not a frame of the mic in between.
+        // Muted (before the join), then without audio (or not), and only
+        // then out of the preheat's hold: not a frame of the mic in between.
         if let Some(m) = &self.media {
-            m.set_muted(muted);
             m.set_no_audio(!with_audio);
             m.set_held(false);
         }
@@ -3237,11 +3268,16 @@ impl OutgoingCall {
     }
 
     /// The call is the one shown again (back from a breakout room, from a
-    /// move that failed, from a held call's place): its audio as the
-    /// window shows it (`audio_on`, the choice made last; None, not known:
-    /// left as it is), set before it's resumed (`resume`) so not one frame
-    /// goes out or is played the other way.
-    pub fn shown_again(&self, audio_on: Option<bool>, resume: bool) {
+    /// move that failed, from a held call's place): its mute and its audio
+    /// as the window shows them (the choices made last; None, not known:
+    /// left as they are), set in that order before it's resumed (`resume`)
+    /// so not one frame goes out or is played the other way. (Unmuting
+    /// here is the caller's to allow: a mute by the meeting, the recording
+    /// consent.)
+    pub fn shown_again(&self, muted: Option<bool>, audio_on: Option<bool>, resume: bool) {
+        if let Some(m) = muted {
+            self.set_muted(m);
+        }
         if let Some(on) = audio_on {
             self.set_no_audio(!on);
         }
@@ -6049,6 +6085,13 @@ enum Target<'a> {
     Echo(tokio::task::JoinHandle<()>),
 }
 
+/// A join's media as it starts (before its first frame): held (preheated),
+/// without audio. (Its mute is the caller's flag: `with_call_mute`.)
+fn media_start(local: &mut super::webrtc_audio::LocalAudio, held: bool, no_audio: bool) {
+    local.start_held = held;
+    local.start_no_audio = no_audio;
+}
+
 async fn start(
     thread_id: &str,
     target: Target<'_>,
@@ -6583,8 +6626,7 @@ async fn start_tagged(
     // Preheated: held from the first frame (as set_held below). Joined
     // without audio: without it from the first frame (it isn't a hold: a
     // resume mustn't bring it back).
-    local.start_held = preheat;
-    local.start_no_audio = without_audio;
+    media_start(&mut local, preheat, without_audio);
     // Ok(None): a stream's watcher, which has no media of its own. An
     // error: the call's media didn't connect, and the call is ended below.
     let media = async {

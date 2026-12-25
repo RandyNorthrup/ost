@@ -2002,6 +2002,12 @@ impl ActiveCall {
             || self.webrtc.as_ref().is_some_and(|w| w.is_muted())
     }
 
+    /// The call's own mute flag (its WebRTC media's; none for the SDES
+    /// media, whose mute is apart).
+    pub fn mute_flag(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+        self.webrtc.as_ref().map(|w| w.mute_flag())
+    }
+
     /// Hold or resume the call with the call controller (the other person
     /// hears Teams' hold music), then stop or restart our own audio.
     pub async fn hold(&mut self, auth: &CallAuth, held: bool) -> Result<()> {
@@ -2153,7 +2159,10 @@ impl ActiveCall {
     /// call's resume is the service's, apart).
     ///
     /// [`OutgoingCall::shown_again`]: super::outgoing::OutgoingCall::shown_again
-    pub fn shown_again(&self, audio_on: Option<bool>) {
+    pub fn shown_again(&self, muted: Option<bool>, audio_on: Option<bool>) {
+        if let Some(m) = muted {
+            self.set_muted(m);
+        }
         if let Some(on) = audio_on {
             self.set_no_audio(!on);
         }
