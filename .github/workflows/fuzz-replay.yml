@@ -74,6 +74,7 @@ on:
       - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
+      - src/api/no_text.rs
       - src/api/outbox.rs
       - src/api/personal_files.rs
       - src/api/podcast.rs
@@ -295,6 +296,7 @@ on:
       - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
+      - src/api/no_text.rs
       - src/api/outbox.rs
       - src/api/personal_files.rs
       - src/api/podcast.rs
