@@ -48,6 +48,12 @@ described on their [GitHub release pages](https://github.com/RandyNorthrup/ost/r
   answered without DTLS (SDES), "Don't use audio" could be undone by a
   headset's unmute or a resume, turning the microphone back on; it now keeps
   the microphone shut until you turn audio on again (TASK-1146).
+- **An unmute a meeting refuses stays refused.** In 0.6.6, in a meeting you
+  joined, unmuting while the organizer had microphones turned off could
+  switch your microphone on later without another click, and in a very
+  short moment an unmute could take effect after a mute you pressed later.
+  Now a refused unmute is dropped, and the last button you press is the one
+  that counts (TASK-1152).
 
 ## [0.6.6] - 2026-12-25
 
