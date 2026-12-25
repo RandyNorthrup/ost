@@ -2047,11 +2047,39 @@ Item {
             "1440": qsTr("1 day before"), "10080": qsTr("1 week before") }[String(m)]
         return l || qsTr("%1 minutes before").arg(m)
     }
-    /// Series on a one-off event: weekly on its weekday, until the last
-    /// such weekday within six months (Outlook's default).
+    /// Series on a one-off event: weekly on its weekday, until Outlook's
+    /// default end where Teams opens Outlook's form (TASK-1147).
     function defaultSeries() {
-        const d = SeriesStart.defaultSeries(startAt)
+        const d = SeriesStart.defaultSeries(startAt, defaultEnds)
         return makeRecurrence(d.unit, 1, d.days, d.start, d.end)
+    }
+    /// Whether a new repeat gets an end of its own (TASK-1147): Teams 26334
+    /// opens Outlook's form for your own calendar's events, which gives a
+    /// series one; its own New meeting window (a channel meeting's) gives
+    /// none, and a team's calendar or a personal account's isn't measured.
+    readonly property bool defaultEnds: !channel && !channelForm && !personalAccount && !teamCalendarEvent
+    /// Outlook's words for the repeat in its time panel, without the times
+    /// ("Occurs every day", "Occurs every Wednesday").
+    function repeatPhrase(r) {
+        // (The day the rule names, as saved; a relative one by the week of
+        // the month in the words tl1 read for Teams' form, as a kept one.)
+        const k = RepeatChoices.ruleDay(r)
+        return r.unit === "day" ? (r.interval === 1 ? qsTr("Occurs every day") : qsTr("Occurs every %1 days").arg(r.interval))
+            : r.unit === "week" ? (r.interval === 1 ? qsTr("Occurs every %1").arg(daysText(r.days)) : qsTr("Occurs every %1 weeks on %2").arg(r.interval).arg(daysText(r.days)))
+            : r.unit === "month" ? (k.place !== undefined ? qsTr("Occurs every %1 %2", "the time line: the week of the month, then the weekday").arg(placeLabels[k.place]).arg(dayLabels[k.weekday])
+                                                          : qsTr("Occurs on day %1 of every month").arg(k.date))
+            : k.place !== undefined ? qsTr("Occurs every year on the %1 %2 of %3").arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(monthLabels[k.month - 1])
+            : qsTr("Occurs every %1 %2").arg(monthLabels[k.month - 1]).arg(k.date)
+    }
+    /// The repeat's own unit picked in Outlook's panel: anew from the Start
+    /// date with that unit's default end, as Outlook's form does; without
+    /// default ends only the unit changes.
+    function pickUnit(u) {
+        const r = recurrence
+        if (u === r.unit || !defaultEnds) { recurrence = repeatTo(u, r.interval, r.days, r.start, r.end); markDirty(); return }
+        const a = SeriesStart.afterUnit(u, r.interval, startAt, r.end, true)
+        recurrence = repeatTo(a.unit, a.interval, a.days, a.start, a.end)
+        markDirty()
     }
     MenuPopup {
         id: seriesMenu
@@ -3230,6 +3258,10 @@ Item {
             // The fields' card.
             FluentSurface {
                 id: formCard
+                // (Over the cards after it while the time panel, a surface of
+                // its own, reaches down over them: a series' repeat row,
+                // Until and Remove end date included, TASK-1147.)
+                z: root.timeOpen ? 1 : 0
                 width: parent.width; height: formRows.y + formRows.height + 12
                 depth: 2; radius: 8; color: root.pageCard; borderColor: "transparent"
                 Column {
@@ -4388,7 +4420,7 @@ Item {
     }
     function pickRepeat(i) {
         if (i === 0) { if (!seriesScoped) { recurrence = null; markDirty() } return }
-        const p = SeriesStart.preset(i, startAt, recurrence)
+        const p = SeriesStart.preset(i, startAt, recurrence, defaultEnds)
         if (p) recDialog.openWith(p.unit, p.interval, p.days, p.start, p.end, recurrence && recurrence.unit === p.unit ? recurrence.choice : undefined, p.day)
     }
 
@@ -4644,7 +4676,11 @@ Item {
                         items: [qsTr("Day"), qsTr("Week"), qsTr("Month"), qsTr("Year")].map(l => ({ label: l }))
                         onPicked: i => {
                             const u = ["day", "week", "month", "year"][i]
-                            if (u !== recDialog.unit) { recDialog.choice = undefined; if (u === "year") recDialog.interval = 1 }
+                            if (u !== recDialog.unit) {
+                                recDialog.choice = undefined; if (u === "year") recDialog.interval = 1
+                                // (A new unit's default end, from the Start date, TASK-1147.)
+                                if (root.defaultEnds) recDialog.end = SeriesStart.defaultEnd(u, recDialog.start)
+                            }
                             recDialog.unit = u
                         }
                     }
@@ -5955,16 +5991,7 @@ Item {
         // (Every 2 or more months or years: Outlook's words aren't measured,
         // so Teams' sentence, the repeat box's; "every month" would be false.)
         if (!keptHead && (r.unit === "month" || r.unit === "year") && r.interval !== 1) return summary(r)
-        // (The day the rule names, as saved; a relative one by the week of
-        // the month in the words tl1 read for Teams' form, as a kept one.)
-        const k = RepeatChoices.ruleDay(r)
-        const head = keptHead ? keptHead
-            : r.unit === "day" ? (r.interval === 1 ? qsTr("Occurs every day") : qsTr("Occurs every %1 days").arg(r.interval))
-            : r.unit === "week" ? (r.interval === 1 ? qsTr("Occurs every %1").arg(daysText(r.days)) : qsTr("Occurs every %1 weeks on %2").arg(r.interval).arg(daysText(r.days)))
-            : r.unit === "month" ? (k.place !== undefined ? qsTr("Occurs every %1 %2", "the time line: the week of the month, then the weekday").arg(placeLabels[k.place]).arg(dayLabels[k.weekday])
-                                                          : qsTr("Occurs on day %1 of every month").arg(k.date))
-            : k.place !== undefined ? qsTr("Occurs every year on the %1 %2 of %3").arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(monthLabels[k.month - 1])
-            : qsTr("Occurs every %1 %2").arg(monthLabels[k.month - 1]).arg(k.date)
+        const head = keptHead ? keptHead : repeatPhrase(r)
         const range = keptHead && rule.range ? rule.range : null
         const start = range && graphDay(range.startDate) || r.start
         const end = !range ? r.end : range.type === "numbered" ? graphDay(rule.last) : range.type === "endDate" ? graphDay(range.endDate) : null
@@ -6384,9 +6411,16 @@ Item {
         }
         // The repeat (a series, or a one-off made recurring).
         Item {
+            id: repeatRow
             visible: !!root.recurrence && !(root.seriesScoped && root.scope === "occurrence")
             y: otp.repeatY; width: parent.width; height: 35
             readonly property var r: root.recurrence
+            readonly property Theme th: root.th
+            // (Fluent's keyboard outline, strokeFocus2.)
+            readonly property color ring: repeatRow.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+            // (The repeat in Outlook's words and its end's date, for Until.)
+            readonly property string phrase: r ? root.repeatPhrase(r) : ""
+            readonly property string endText: r && r.end ? repeatRow.th.fmtDate(r.end, "MMM d, yyyy") : ""
             Text { x: 18.67; y: 4; height: 26; verticalAlignment: Text.AlignVCenter; text: qsTr("Repeat every"); font.family: theme.font; font.pixelSize: 12; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
             Rectangle {
                 id: everyBox
@@ -6414,7 +6448,7 @@ Item {
                     id: unitMenu2
                     y: unitBox2.height + 2
                     items: [qsTr("day"), qsTr("week"), qsTr("month"), qsTr("year")].map((l, i) => ({ label: l, checked: !!root.recurrence && root.recurrence.unit === ["day", "week", "month", "year"][i] }))
-                    onPicked: i => { const r = root.recurrence; root.recurrence = root.repeatTo(["day", "week", "month", "year"][i], r.interval, r.days, r.start, r.end); root.markDirty() }
+                    onPicked: i => root.pickUnit(["day", "week", "month", "year"][i])
                 }
             }
             Repeater {
@@ -6440,22 +6474,51 @@ Item {
                     Accessible.checked: wd.on
                 }
             }
-            Text { x: 542.11; y: 4; height: 27.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Until"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            // Until and its date; with no end Outlook's "Choose an end date"
+            // link in their place (T1, testpc2, 2026-12-25: 110 x 20, the
+            // brand's link colour, named for the repeat; TASK-1147).
+            Text { visible: !!parent.r && !!parent.r.end; x: 542.11; y: 4; height: 27.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Until"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            Item {
+                id: chooseEnd
+                visible: !!parent.r && !parent.r.end
+                x: 542.11; y: 3.67; width: 110; height: 20
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Choose an end date"); font.family: theme.font; font.pixelSize: 12; color: theme.brandLink }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: untilPicker.openPicker() }
+                // (A Tab stop, Enter and Space open it, Fluent's 2 px outline.)
+                activeFocusOnTab: true
+                Keys.onSpacePressed: untilPicker.openPicker()
+                Keys.onReturnPressed: untilPicker.openPicker()
+                Keys.onEnterPressed: untilPicker.openPicker()
+                Rectangle { visible: chooseEnd.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
+                Accessible.role: Accessible.Button
+                Accessible.name: parent.r ? qsTr("%1. Choose an end date.").arg(parent.phrase) : ""
+                Accessible.onPressAction: untilPicker.openPicker()
+            }
             Rectangle {
                 id: untilBox
+                visible: !!parent.r && !!parent.r.end
                 x: 573.03; y: -4; width: 99.01; height: 35.33; radius: 4; color: theme.inputFilled
-                Text { x: 6.67; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r && parent.parent.r.end ? theme.fmtDate(parent.parent.r.end, "MMM d, yyyy") : qsTr("Select date"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                Text { x: 6.67; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.endText; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                 FluentIcon { x: 77.35; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 10; color: theme.textSecondary }
                 TapHandler { onTapped: untilPicker.openPicker() }
-                DatePickerField {
-                    id: untilPicker
-                    bare: true; width: untilBox.width; height: untilBox.height
-                    date: root.recurrence && root.recurrence.end ? root.recurrence.end : root.startAt
-                    minDate: root.startAt
-                    onPicked: d => { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, r.interval, r.days, r.start, d); root.markDirty() }
-                }
+                activeFocusOnTab: true
+                Keys.onSpacePressed: untilPicker.openPicker()
+                Keys.onReturnPressed: untilPicker.openPicker()
+                Keys.onEnterPressed: untilPicker.openPicker()
+                Rectangle { visible: untilBox.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("End date")
+                Accessible.name: parent.endText ? qsTr("%1 until %2").arg(parent.phrase).arg(parent.endText) : ""
+                Accessible.onPressAction: untilPicker.openPicker()
+            }
+            // (The picker outside the box: the link opens it too.)
+            DatePickerField {
+                id: untilPicker
+                x: untilBox.x; y: untilBox.y
+                bare: true; width: untilBox.width; height: untilBox.height
+                date: root.recurrence && root.recurrence.end ? root.recurrence.end : root.startAt
+                minDate: root.startAt
+                onPicked: d => { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, r.interval, r.days, r.start, d); root.markDirty() }
             }
             Item {
                 visible: !!parent.r && !!parent.r.end
