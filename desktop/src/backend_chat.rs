@@ -1312,6 +1312,11 @@ pub mod qobject {
         /// with it, while the drafts are sealed.
         #[qsignal]
         fn account_gone(self: Pin<&mut ChatBackend>);
+        /// A refused sign-in, before its seal (Codex on #976): every box
+        /// saves what it holds now, its 400 ms save not waited for, as it is
+        /// still the same account's.
+        #[qsignal]
+        fn drafts_due(self: Pin<&mut ChatBackend>);
         /// A chat's suggested replies arrived (JSON SuggestionSet or "null").
         #[qsignal]
         fn smart_replies_ready(self: Pin<&mut ChatBackend>, chat_id: QString, json: QString);

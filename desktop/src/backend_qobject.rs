@@ -6342,6 +6342,9 @@ fn views_of_another_go() {
 /// (`open_this_accounts_drafts`); another account's load seals them again,
 /// which changes nothing, and drops them (`views_of_another_go`).
 fn a_refused_accounts_windows_go() {
+    // (What a box holds is still this account's: saved now, its 400 ms
+    // save not waited for.)
+    CHAT.with(|c| c.drafts_due());
     forget_shown_account();
     chat::seal_drafts_for_sign_in();
     while_leaving(|| {

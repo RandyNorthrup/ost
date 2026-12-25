@@ -364,8 +364,6 @@ impl Kept {
         Some((chats, feed))
     }
 
-    /// What the write waiting for `session` keeps: its list, with its feed
-    /// (pieces of another session are left out); none without a list.
     /// The write for account `me` (see [`Kept::take`]): never with
     /// another account's feed.
     pub(super) fn take_for(
@@ -378,6 +376,8 @@ impl Kept {
         self.take(session, now)
     }
 
+    /// What the write waiting for `session` keeps: its list, with its feed
+    /// (pieces of another session are left out); none without a list.
     pub(super) fn take(&mut self, session: u64, now: u64) -> Option<(Value, Option<Value>)> {
         if self.queued == Some(session) {
             self.queued = None;
@@ -1226,9 +1226,10 @@ mod tests {
     }
 
     /// A refused sign-in that needs the sign-in page (only after the silent
-    /// renewal failed too): the account's views go (its main box keeping its
-    /// draft), then its drafts are sealed and its windows close, all before
-    /// the sign-in page shows; its returned files stay (Codex on #976).
+    /// renewal failed too): every box saves what it holds, the account's
+    /// views go (its main box keeping its draft), then its drafts are sealed
+    /// and its windows close, all before the sign-in page shows; its
+    /// returned files stay (Codex on #976).
     #[test]
     fn a_refusal_closes_the_accounts_windows_before_the_sign_in_page() {
         let src = include_str!("backend_qobject.rs");
@@ -1236,6 +1237,9 @@ mod tests {
             .find("fn a_refused_accounts_windows_go() {")
             .expect("the function")..];
         let f = &f[..f.find("\n}\n").unwrap()];
+        let due = f
+            .find("CHAT.with(|c| c.drafts_due());")
+            .expect("the boxes save first");
         let views = f.find("forget_shown_account();").expect("the views go");
         let seal = f
             .find("chat::seal_drafts_for_sign_in();")
@@ -1245,7 +1249,9 @@ mod tests {
             + f[leaving..]
                 .find("CHAT.with(|c| c.account_gone());")
                 .expect("its windows close, its boxes leaving");
-        assert!(views < seal && seal < leaving && leaving < windows);
+        assert!(due < views && views < seal && seal < leaving && leaving < windows);
+        // (Only the refusal's way: another account's load saves nothing.)
+        assert_eq!(src.matches("c.drafts_due()").count(), 1);
         let r = fn_body(src, "pub fn refresh(");
         let at = r
             .find("the account's session ended: signing in again")
