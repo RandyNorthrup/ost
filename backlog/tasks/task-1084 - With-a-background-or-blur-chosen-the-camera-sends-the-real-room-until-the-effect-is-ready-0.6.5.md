@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-24T07:26:00Z'
-updated_date: '2026-12-24T15:48:00Z'
+updated_date: '2026-12-25T01:23:00Z'
 labels:
   - privacy
   - calling
@@ -72,4 +72,10 @@ Port to main (2026-12-24, branch task-1084-main-cover):
 - before (feb83d181, binary 6e39b5e006f5a29e): blur 19 of 909 frames showed the marker, the last 59 ms after the camera's first frame; picture 21 of 909, the last 69 ms after.
 - after (this branch, binary 163921852565e591): blur 0 of 909, picture 0 of 909.
 The camera was stopped after; nothing was saved or sent. Output: ~/.cache/ost-agents/meetx/vfxcover/meas-main-1224.txt and meas-mainafter-1224.txt.
+
+On 0.6.5:
+- Holes found besides the listed ones: Green Screen colour picking sent the raw frame to the call (seal() after the self-view copy); the fill path could resend a frame from before the choice; a mask that stops being renewed (MASK_STALE 2 s); an in-flight mask from another camera/size (epochs).
+- Coordinator review (2026-12-24): avatar switch (the camera sender runs on until set_camera(false) has the call lock) and video app results from before the choice added as #9 and #10.
+- AC #6: the clip recorder keeps its own ClipMask, which starts at 0 (all background) and stays so without a model, so it is covered already; changing the camera makes a new VideoSender with a new Processor.
+- AC #2: no existing notice fits (Teams has only "Video effects are unavailable while using advanced present layout."), so for 0.6.5 it is the log line; model_failed() is there for a later notice.
 <!-- SECTION:NOTES:END -->

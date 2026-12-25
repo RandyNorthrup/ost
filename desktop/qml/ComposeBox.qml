@@ -545,7 +545,9 @@ Item {
     property string previewUrl: ""
     /// Link previews are allowed here (the conversation decides).
     property bool previewsAllowed: true
-    readonly property bool previewShown: (!!urlPreview && urlPreview.enabled || appCardCollapsedShown) && previewsAllowed && !editing && cloudFiles.length === 0 && !videoClip
+    // (Not beside files, local ones too: a files message carries no
+    // preview, and 0.6.4 showed one it didn't send.)
+    readonly property bool previewShown: (!!urlPreview && urlPreview.enabled || appCardCollapsedShown) && previewsAllowed && !editing && cloudFiles.length === 0 && files.length === 0 && !videoClip
     // An app's link card (TASK-0168): a link to a site with a Teams app gets
     // that app's card (api::link_unfurl), which Collapse preview turns into
     // the plain preview (sent so) and X removes.
@@ -571,7 +573,10 @@ Item {
     /// The conversation the link's app is asked from.
     property string chatId: ""
     // (An app's compose action can put its card here too: `fromApp`.)
-    readonly property bool appCardShown: !!appCard && !appCard.removed && !appCard.collapsed && (previewsAllowed || appCard.fromApp === true) && !editing && cloudFiles.length === 0 && !videoClip
+    // (A link's card as its preview: not beside files or a clip. An app's
+    // own card shows whatever else the box holds: Send says when it can't
+    // go, with files.)
+    readonly property bool appCardShown: !!appCard && !appCard.removed && !appCard.collapsed && !editing && (appCard.fromApp === true || previewsAllowed && cloudFiles.length === 0 && files.length === 0 && !videoClip)
     readonly property bool appCardCollapsedShown: !!appCard && !appCard.removed && appCard.collapsed === true && !!appCard.preview
     readonly property var shownPreview: appCardCollapsedShown ? Object.assign({}, appCard.preview, { enabled: true }) : urlPreview
     /// A SharePoint or OneDrive file's address (its path, or a sharing
@@ -743,6 +748,9 @@ Item {
     property string replyPermission: ""
     property string replyPermissionAtStart: ""
     property bool crossPost: false
+    /// Other channels picked for this post (Schedule message is offered
+    /// only without them, TASK-1079).
+    readonly property bool otherChannelsPicked: post && crossPost && crossChannels.length > 0
     /// The post's other channels (ids), and those it had when the edit
     /// began (null until read).
     property var crossChannels: []
@@ -1306,10 +1314,22 @@ Item {
     }
     /// The box's own document (QTextDocument HTML), as Send reads it.
     function editorHtml() { return input.getFormattedText(0, input.length) }
-    // The picked items still in the text.
+    // The picked items still in the text (Qt's HTML escapes an address's
+    // "&" as "&amp;").
     function mediaInUse() {
         const html = input.getFormattedText(0, input.length)
-        return media.filter(m => html.indexOf(m.src) >= 0)
+        return media.filter(m => html.indexOf(m.src) >= 0 || html.indexOf(root.th.esc(m.src)) >= 0)
+    }
+    // A picture the box shows that lost its picture: more picture
+    // characters (U+FFFC) in the text than pictures in it, while one of
+    // the box's pictures is no longer in the text. Send refuses it (0.6.5's
+    // live check: such a message went without its picture, unsaid). The
+    // same character pasted as text, with no picture gone, is only text.
+    function picturesLost() {
+        const chars = (input.getText(0, input.length).match(/\ufffc/g) || []).length
+        if (!chars) return false
+        const pictures = (input.getFormattedText(0, input.length).match(/<img\b/gi) || []).length
+        return chars > pictures && mediaInUse().length < media.length
     }
     function focusEditor() { input.forceActiveFocus() }
     // Teams opens the post composer in its subject.
@@ -3475,11 +3495,24 @@ Item {
         const media = root.mediaInUse()
         const html = text || media.length ? root.formattedText() : ""
         const quote = root.quote ? JSON.stringify(root.quote) : ""
+        // Nor an app's card (its files message can't carry it).
+        if (files.length && root.appCard && root.appCard.fromApp && !root.appCard.removed) {
+            root.showBanner(qsTr("An app's card can't go with files yet. Remove the files or the card, then send."), false, 3000, false)
+            return false
+        }
         // Files can't go with a scheduled reply yet (with a clip too: its
         // files go after it, at once): said before anything goes, the box
         // keeps it all (0.6.4 sent it at once, without a word).
         if (files.length && root.scheduleAt > 0) {
             root.showBanner(qsTr("Files can't go with a scheduled message yet. Remove the files or the schedule, then send."), false, 3000, false)
+            return false
+        }
+        // Files can't go to the channel too yet (TASK-1079): their message
+        // reaches the thread only, so "thread and channel" would leave the
+        // channel without the reply. Said before anything goes (with a clip
+        // too: its files go after it, to the thread); the box keeps it all.
+        if (files.length && alsoChannel) {
+            root.showBanner(qsTr("Files can't go to the channel too yet. Send to the thread only, or remove the files, then send."), false, 3000, false)
             return false
         }
         // Asked before anything goes (0.6.2): refused, the box keeps it all,
@@ -3489,7 +3522,9 @@ Item {
         const loopJson = root.loopForSend()
         const plain = !files.length && !root.videoClip
         Backends.chat.setNextUrlPreview(plain ? root.previewForSend() : "")
-        Backends.chat.setNextAppCard(plain ? root.appCardForSend() : "")
+        // (An app's own card goes with a clip too, as the main window's
+        // clip message carries it; with files it was refused above.)
+        Backends.chat.setNextAppCard(plain || (!files.length && root.appCard && root.appCard.fromApp) ? root.appCardForSend() : "")
         Backends.chat.setNextImportance(root.importance)
         // (Files with one were refused above.)
         Backends.chat.setNextSchedule(root.scheduleAt > 0 ? String(Math.round(root.scheduleAt)) : "")
@@ -3563,6 +3598,7 @@ Item {
     /// backend's own check, the one its send paths make, asked before the
     /// box lets go of anything (0.6.2: a refusal after it cleared lost it).
     function sendRefusal(plan) {
+        if (root.picturesLost()) return root.pictureLostText
         const p = plan || (root.sendPlan ? root.sendPlan() : root.replyPlan())
         return Backends.chat.sendRefusal(p.kind, p.body || "", JSON.stringify(p.media || []), p.quote ? JSON.stringify(p.quote) : "", p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "", p.clip ? JSON.stringify(p.clip) : "")
     }
@@ -3587,6 +3623,9 @@ Item {
         root.insertMedia({ kind: "pasted", src: p.path, path: p.path, title: "image", width: p.width, height: p.height })
         return true
     }
+    /// What a refused Send says of a picture that wouldn't go (the
+    /// backend's compose_loss says the same).
+    readonly property string pictureLostText: qsTr("A picture in this message can't be sent. Remove it and add it again.")
     function pictureForTest(path, w, h) { root.insertMedia({ kind: "pasted", src: path, path: path, title: "image", width: w, height: h }) }
     function preSendCheck() {
         const text = root.plainText().replace(/[\u00a0\ufffc\ufdd0\ufdd1]/g, " ")
@@ -3765,7 +3804,9 @@ Item {
             { key: "delivery", label: qsTr("Set delivery options"), icon: "important-20" }
         ] : [
             { key: "loop", label: qsTr("Collaborate with Loop"), icon: "loop-page-20", hidden: !root.editing || !root.loopAllowed || !!root.loop || !!root.editLoop },
-            { key: "schedule", label: qsTr("Schedule message"), icon: "send-clock-20", hidden: !root.scheduleAllowed || root.editing },
+            // (Not once other channels are picked, as Teams 26334: a
+            // scheduled post can't go to them, TASK-1079.)
+            { key: "schedule", label: qsTr("Schedule message"), icon: "send-clock-20", hidden: !root.scheduleAllowed || root.editing || root.otherChannelsPicked },
             { key: "delivery", label: qsTr("Set delivery options"), icon: "important-20", hidden: !root.deliveryOptions },
             { key: "meeting", label: qsTr("Schedule meeting"), icon: "calendar-add-20", hidden: root.editing || root.post || root.meetNowInReply },
             { key: "clip", label: qsTr("Record video clip"), icon: "video-clip-20", hidden: !root.canRecordClip },
@@ -4030,6 +4071,7 @@ Item {
     function addSuggestedApp(app, anchor) {
         if (root.addingApp) return
         root.addingApp = app.id
+        root.addingIn = root.chatId
         root.addAnchor = anchor
         Backends.appHost.composeAppRequest("add", "compose-apps-add", JSON.stringify({ appId: app.id }))
     }
@@ -4044,6 +4086,7 @@ Item {
                 root.addingApp = ""
                 if (r.error) { root.showBanner(r.error, true, 3000); return }
                 root.pendingOpen = added
+                root.pendingOpenIn = root.addingIn
                 root.composeAppsLoading = false
                 root.loadComposeApps()
                 return
@@ -4052,13 +4095,19 @@ Item {
             root.composeAppsLoading = false
             if (r.apps) {
                 root.composeApps = r.apps
-                const open = root.pendingOpen ? r.apps.find(a => String(a.id).toLowerCase() === String(root.pendingOpen).toLowerCase()) : null
-                root.pendingOpen = ""
+                // (Only in the chat it was added from: the app's card would
+                // go into another chat's box, TASK-0956.)
+                const open = root.pendingOpen && root.pendingOpenIn === root.chatId
+                    ? r.apps.find(a => String(a.id).toLowerCase() === String(root.pendingOpen).toLowerCase()) : null
+                root.pendingOpen = ""; root.pendingOpenIn = ""
                 if (open) { plusFlyout.close(); root.openComposeApp(open, root.addAnchor) }
             }
         }
     }
     property string pendingOpen: ""
+    /// The chat an app being added (addingApp, pendingOpen) was asked from.
+    property string addingIn: ""
+    property string pendingOpenIn: ""
     function openComposeApp(app, anchor) {
         // Teams records the use where its "+" order comes from (the apps
         // usage it shares with this account's other devices).

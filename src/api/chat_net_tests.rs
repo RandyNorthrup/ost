@@ -814,6 +814,29 @@ async fn messages_are_sent_as_teams_sends_them() {
     assert!(e.to_string().contains("HTTP 403"), "{e}");
 }
 
+/// A message of several lines goes with its line breaks (TUI Ctrl+Enter,
+/// teams-cli send), escaped once, as the desktop sends it.
+#[tokio::test]
+async fn a_multi_line_message_keeps_its_line_breaks() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:send-lines1074@thread.v2";
+    let url = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}/messages",
+        super::super::path_segment(chat)
+    );
+    server.json("POST", &url, 201, json!({"OriginalArrivalTime": 1}));
+    send_message_with_client(&client, chat, "first line\nsecond <b>& more\nthird")
+        .await
+        .unwrap();
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0].json()["content"],
+        "<p>first line<br>second &lt;b&gt;&amp; more<br>third</p>"
+    );
+}
+
 #[tokio::test]
 async fn the_command_line_reads_and_sends_through_the_signed_in_profile() {
     let server = MockServer::start();

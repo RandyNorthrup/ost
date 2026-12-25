@@ -3727,6 +3727,7 @@ Window {
                 people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
                 me: ({ name: backend.userName, mail: backend.userMail, mri: backend.userMri })
                 onCalendarAction: (op, args) => calendarBackend.calendarAction(op, args)
+                keptRepeatSource: Backends.calendar
                 onSearchPeople: q => chatBackend.searchPeople(q)
                 // Join with an ID: Teams' meeting link for the ID and passcode.
                 onJoinWithId: (id, pass) => calendarBackend.calendarAction("joinById", JSON.stringify({ meetingId: id, passcode: pass }))
@@ -3891,7 +3892,8 @@ Window {
         if (open) { open.show(); open.raise(); open.requestActivate(); return open }
         const c = Qt.createComponent("CoreAppWindow.qml")
         if (c.status !== Component.Ready) { console.warn("CoreAppWindow", c.errorString()); return null }
-        const w = c.createObject(null, { app: key, appName: rail.coreLabels[key] || key, splitView: window.splitView })
+        const w = c.createObject(null, { app: key, appName: rail.coreLabels[key] || key, splitView: window.splitView,
+                                         keptRepeatSource: Backends.calendar })
         // The list's quick views as the main window's (Mentions when there
         // are any, Drafts when there are any).
         w.hasMentions = Qt.binding(() => mentionsView.mentions.length > 0)

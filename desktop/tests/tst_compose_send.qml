@@ -24,9 +24,11 @@ Item {
         // clip, when there is one).
         property var asked: []
         function rec(name, args) { calls = calls.concat([[name].concat(Array.from(args))]) }
+        // (kind, body) -> reason or "": a refusal by what is asked.
+        property var refuseIf: null
         function sendRefusal(kind, body, media, quote, schedule, clip) {
             asked = asked.concat([clip ? [kind, body, media, quote, schedule, clip] : [kind, body, media, quote, schedule]])
-            return refuse["*"] || refuse[kind] || ""
+            return refuse["*"] || refuse[kind] || (refuseIf ? refuseIf(kind, body) : "")
         }
         function setNextUrlPreview() { rec("setNextUrlPreview", arguments) }
         function setNextAppCard() { rec("setNextAppCard", arguments) }
@@ -43,6 +45,7 @@ Item {
         function sendRich() { rec("sendRich", arguments) }
         function sendRichMedia() { rec("sendRichMedia", arguments) }
         function sendChatWindowFiles() { rec("sendChatWindowFiles", arguments) }
+        function sendChatWindowFilesHtml() { rec("sendChatWindowFilesHtml", arguments) }
         function sendChatWindowMessage() { rec("sendChatWindowMessage", arguments) }
         // keepDraftOptions: [chat, options] kept; false when the chat has
         // no draft (`hasDraft`).
@@ -82,7 +85,7 @@ Item {
 
     TestCase {
         name: "ComposeSend"
-        function init() { chats.refuse = ({}); chats.clipGoes = true; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0; box.paths = [] }
+        function init() { chats.refuse = ({}); chats.refuseIf = null; chats.clipGoes = true; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0; box.paths = [] }
 
         // Refused: nothing sent or staged, the reason given back.
         function refusedKeepsAll(st, kind, why) {
@@ -126,6 +129,35 @@ Item {
             // A post's fields without files go with it as before.
             chats.calls = []
             box.st = boxState({ chatId: "19:p@thread.tacv2", postKept: Object.assign({}, post, { subject: "Plans" }), post: JSON.stringify(Object.assign({}, post, { subject: "Plans" })) })
+            compare(sender.sendFrom(box), "")
+            verify(chats.calls.some(c => c[0] === "setNextPost" && c[1].indexOf("Plans") >= 0), JSON.stringify(chats.calls))
+        }
+        // TASK-1079 (F7): a Threads channel's new message with a subject
+        // and files. The files message can't carry the subject (it takes
+        // no post fields), so it went without it, unannounced: Send says
+        // so before anything goes and the box keeps it all. A clip's
+        // message carries the subject; a blank subject, or no files, goes.
+        function test_files_with_a_threads_subject_are_refused_and_kept() {
+            const threads = subj => JSON.stringify({ threads: true, subject: subj })
+            const st = boxState({ chatId: "19:t@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", post: threads("Plans") })
+            box.st = st
+            compare(sender.sendFrom(box), sender.filesWithSubject)
+            compare(chats.calls, [])
+            compare(box.emptied, 0)
+            compare(box.st, st)
+            // A blank subject: the files go.
+            box.st = boxState({ chatId: "19:t@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", post: threads("  ") })
+            compare(sender.sendFrom(box), "")
+            verify(names().indexOf("sendFiles") >= 0, JSON.stringify(names()))
+            // A clip with files: its message takes the subject.
+            init()
+            box.st = Object.assign({}, st, { clip: { id: "c1", url: "https://x/c1", duration: 3000, width: 640, height: 360 } })
+            compare(sender.sendFrom(box), "")
+            verify(chats.calls.some(c => c[0] === "setNextPost" && c[1].indexOf("Plans") >= 0), JSON.stringify(chats.calls))
+            verify(names().indexOf("sendWithClip") >= 0, JSON.stringify(names()))
+            // No files: the subject goes with the message.
+            init()
+            box.st = boxState({ chatId: "19:t@thread.tacv2", post: threads("Plans") })
             compare(sender.sendFrom(box), "")
             verify(chats.calls.some(c => c[0] === "setNextPost" && c[1].indexOf("Plans") >= 0), JSON.stringify(chats.calls))
         }
@@ -214,8 +246,8 @@ Item {
         function test_a_chat_window_message_is_checked_and_kept_when_refused() {
             const st = boxState({ popout: true, quoting: root.quote, importance: "urgent" })
             refusedKeepsAll(st, "window", root.tooLarge)
-            // (Its quote isn't measured.)
-            compare(chats.asked, [["window", "<p>hello</p>", "[]", "", ""]])
+            // (Its quote is measured and checked, as it goes with it.)
+            compare(chats.asked, [["window", "<p>hello</p>", "[]", JSON.stringify(root.quote), ""]])
             chats.refuse = ({})
             compare(sender.sendFrom(box), "")
             compare(chats.calls.find(c => c[0] === "sendChatWindowMessage"), ["sendChatWindowMessage", "19:c@thread.v2", "<p>hello</p>", "[]", JSON.stringify(root.quote)])
@@ -298,6 +330,35 @@ Item {
             compare(sender.sendFrom(box), "")
             verify(names().indexOf("sendChatWindowMessage") >= 0)
         }
+        // TASK-1079: a post for other channels too can't be scheduled (a
+        // scheduled post would reach this channel alone, and Teams 26334
+        // offers no schedule then): Send says so, nothing goes, the box keeps
+        // it all; a kept draft from 0.6.4 holding both is caught the same way.
+        // Without the time, or without other channels, it goes.
+        function test_a_scheduled_post_for_other_channels_is_refused_and_kept() {
+            const at = Date.now() + 3600000
+            const post = { subject: "Plans", title: "", theme: "", image: "", imageWidth: 0, imageHeight: 0, replyPermission: "", crossPost: ["19:other0123456789abcdef0123456789@thread.tacv2"] }
+            const st = boxState({ chatId: "19:p@thread.tacv2", postKept: post, post: JSON.stringify(post), scheduleAt: at })
+            verify(sender.channelsSchedule.length > 0)
+            box.st = st
+            compare(sender.sendFrom(box), sender.channelsSchedule)
+            compare(chats.calls, [])
+            compare(chats.asked, [])
+            compare(box.emptied, 0)
+            compare(box.st, st)
+            // Now, not scheduled: it goes with its channels.
+            init()
+            box.st = Object.assign({}, st, { scheduleAt: 0 })
+            compare(sender.sendFrom(box), "")
+            verify(chats.calls.some(c => c[0] === "setNextPost" && c[1].indexOf("19:other") >= 0), JSON.stringify(chats.calls))
+            compare(box.emptied, 1)
+            // Scheduled for this channel alone: it goes with its time.
+            init()
+            const one = Object.assign({}, post, { crossPost: [] })
+            box.st = boxState({ chatId: "19:p@thread.tacv2", postKept: one, post: JSON.stringify(one), scheduleAt: at })
+            compare(sender.sendFrom(box), "")
+            verify(chats.calls.some(c => c[0] === "setNextSchedule" && c[1] === String(Math.round(at))), JSON.stringify(chats.calls))
+        }
         // plan() never turns a set schedule into "now": on every path it is
         // carried to the check and the send, or Send refuses it.
         function test_every_path_carries_a_set_schedule_or_refuses_it() {
@@ -374,6 +435,217 @@ Item {
             compare(chats.asked, [["html", st.formatted, "[]", "", String(Math.round(at)), JSON.stringify(st.clip)]])
             verify(chats.calls.some(c => c[0] === "setNextSchedule" && c[1] === String(Math.round(at))))
             compare(box.paths, ["clip"])
+        }
+        // F2: a box with files sends its pictures (emoticons, GIFs,
+        // stickers, pasted pictures: the backend uploads those first) and
+        // its quote with them, as HTML; plain text alone as before.
+        function test_files_go_with_the_boxs_pictures_and_quote() {
+            const pic = { kind: "pasted", src: "file:///tmp/p.png", path: "file:///tmp/p.png", title: "image" }
+            const withPic = "<p>hello <img src=\"file:///tmp/p.png\"></p>"
+            for (const [extra, body] of [[{ media: [pic], formatted: withPic }, withPic],
+                                         [{ media: [pic], text: "", formatted: "<p><img src=\"file:///tmp/p.png\"></p>" }, "<p><img src=\"file:///tmp/p.png\"></p>"],
+                                         [{ quoting: root.quote }, "<p>hello</p>"],
+                                         [{ quoting: root.quote, text: "", formatted: "" }, ""]]) {
+                init()
+                const st = boxState(Object.assign({ hasFiles: true, fileLines: "/tmp/a.txt" }, extra))
+                box.st = st
+                compare(sender.plan(st).path, "filesHtml", JSON.stringify(extra))
+                compare(sender.sendFrom(box), "")
+                compare(chats.calls.find(c => c[0] === "sendFilesHtml"), ["sendFilesHtml", "/tmp/a.txt", body, JSON.stringify(st.media)], JSON.stringify(extra))
+                compare(chats.calls.find(c => c[0] === "setReplyQuoteFromBox"), ["setReplyQuoteFromBox", st.quoting ? JSON.stringify(st.quoting) : ""])
+                verify(names().indexOf("setReplyQuoteFromBox") < names().indexOf("sendFilesHtml"))
+                compare(names().indexOf("sendFiles"), -1)
+            }
+            // Plain text alone: the plain-text files send, as before.
+            init()
+            box.st = boxState({ hasFiles: true, fileLines: "/tmp/a.txt" })
+            compare(sender.sendFrom(box), "")
+            compare(chats.calls.find(c => c[0] === "sendFiles"), ["sendFiles", "/tmp/a.txt", "hello"])
+        }
+        // F3: a chat window's files go with its formatting, mentions,
+        // pictures and quote (0.6.4: plain text only).
+        function test_a_chat_windows_files_go_with_all_its_box_shows() {
+            const pic = { kind: "pasted", src: "file:///tmp/p.png", path: "file:///tmp/p.png", title: "image" }
+            for (const extra of [{ formatted: "<p><b>hello</b></p>" },
+                                 { formatted: "<p>hi <a href=\"mention:8:orgid:a#p1\">Ay</a></p>" },
+                                 { media: [pic], formatted: "<p>hello <img src=\"file:///tmp/p.png\"></p>" },
+                                 { quoting: root.quote }]) {
+                init()
+                const st = boxState(Object.assign({ popout: true, hasFiles: true, fileLines: "/tmp/a.txt", importance: "high" }, extra))
+                box.st = st
+                compare(sender.sendFrom(box), "")
+                compare(chats.calls.find(c => c[0] === "sendChatWindowFilesHtml"),
+                        ["sendChatWindowFilesHtml", "19:c@thread.v2", "/tmp/a.txt", st.formatted, JSON.stringify(st.media), st.quoting ? JSON.stringify(st.quoting) : ""], JSON.stringify(extra))
+                compare(names().indexOf("sendChatWindowFiles"), -1)
+                verify(names().indexOf("setNextImportance") < names().indexOf("sendChatWindowFilesHtml"))
+            }
+            init()
+            box.st = boxState({ popout: true, hasFiles: true, fileLines: "/tmp/a.txt" })
+            compare(sender.sendFrom(box), "")
+            compare(chats.calls.find(c => c[0] === "sendChatWindowFiles"), ["sendChatWindowFiles", "19:c@thread.v2", "/tmp/a.txt", "hello"])
+        }
+        // Every thing the box shows (a quote, Important, a picture,
+        // formatting), on every path (main box and chat window, with and
+        // without files, with a clip): it goes with the send that Send
+        // makes, or Send says why not and nothing goes.
+        function test_every_thing_the_box_shows_goes_or_is_refused() {
+            const pic = { kind: "pasted", src: "file:///tmp/p.png", path: "file:///tmp/p.png", title: "image" }
+            const clip = { id: "c1", url: "u", duration: 3, width: 1, height: 1 }
+            const paths = {
+                message: {}, files: { hasFiles: true, fileLines: "/tmp/a.txt" }, clip: { clip: clip },
+                window: { popout: true }, windowFiles: { popout: true, hasFiles: true, fileLines: "/tmp/a.txt" }
+            }
+            const things = {
+                quote: { quoting: root.quote },
+                importance: { importance: "urgent" },
+                picture: { media: [pic], formatted: "<p>hello <img src=\"file:///tmp/p.png\"></p>" },
+                formatting: { formatted: "<p><b>hello</b></p>" }
+            }
+            const sends = ["sendWithClip", "sendFiles", "sendFilesHtml", "sendRich", "sendRichMedia", "sendChatWindowFiles", "sendChatWindowFilesHtml", "sendChatWindowMessage"]
+            for (const pk in paths) for (const tk in things) {
+                init()
+                const st = boxState(Object.assign({}, paths[pk], things[tk]))
+                box.st = st
+                const why = sender.sendFrom(box)
+                const where = pk + "/" + tk
+                if (why) { compare(chats.calls, [], where); compare(box.emptied, 0, where); continue }
+                const n = names()
+                const at = n.findIndex(x => sends.indexOf(x) >= 0)
+                verify(at >= 0 || sender.texts.length > 0, where + " " + JSON.stringify(n))
+                const send = at >= 0 ? chats.calls[at] : ["sendText"].concat(sender.texts)
+                // (A plain message goes last, through sendText.)
+                const before = at >= 0 ? chats.calls.slice(0, at) : chats.calls
+                const set = (name, v) => before.some(c => c[0] === name && c[1] === v)
+                const has = v => JSON.stringify(send).indexOf(JSON.stringify(v).slice(1, -1)) >= 0
+                if (tk === "quote") verify(set("setReplyQuoteFromBox", JSON.stringify(root.quote)) || has(JSON.stringify(root.quote)), where + " " + JSON.stringify(chats.calls))
+                if (tk === "importance") verify(set("setNextImportance", "urgent"), where + " " + JSON.stringify(chats.calls))
+                if (tk === "picture") verify(has(JSON.stringify(st.media)) && has(st.formatted), where + " " + JSON.stringify(send))
+                if (tk === "formatting") verify(has(st.formatted), where + " " + JSON.stringify(send))
+            }
+        }
+        // A picture the box shows that lost its picture (Conversation's
+        // composeState.picturesLost, ComposeBox.picturesLost: 0.6.5's live
+        // check, where such a message went without it, unsaid) is refused
+        // on every path before anything is asked or sent; the box keeps it.
+        function test_a_lost_picture_is_refused_on_every_path() {
+            const clip = { id: "c1", url: "u", duration: 3, width: 1, height: 1 }
+            const paths = {
+                message: {}, rich: { formatted: "<p><b>hello</b> \ufffc</p>" },
+                files: { hasFiles: true, fileLines: "/tmp/a.txt" }, clip: { clip: clip },
+                window: { popout: true }, windowFiles: { popout: true, hasFiles: true, fileLines: "/tmp/a.txt" }
+            }
+            for (const pk in paths) {
+                init()
+                const st = boxState(Object.assign({ text: "hello \ufffc", formatted: "<p>hello \ufffc</p>", media: [], picturesLost: true }, paths[pk]))
+                box.st = st
+                compare(sender.sendFrom(box), sender.pictureLost, pk)
+                compare(chats.asked, [], pk)
+                compare(chats.calls, [], pk)
+                compare(sender.texts, [], pk)
+                compare(box.emptied, 0, pk)
+                // (The same text with no picture lost goes.)
+                init()
+                box.st = boxState(Object.assign({ text: "hello \ufffc", formatted: "<p>hello \ufffc</p>", media: [], picturesLost: false }, paths[pk]))
+                compare(sender.sendFrom(box), "", pk)
+            }
+        }
+        // The document still shows a picture while the box's list of them
+        // is empty (0.6.5's live check: a message went with U+FFFC in its
+        // text and no picture): its HTML goes to the check on every path,
+        // never the plain text, and the check's refusal keeps it all.
+        function test_a_picture_with_no_item_goes_to_the_check_as_html() {
+            const clip = { id: "c1", url: "u", duration: 3, width: 1, height: 1 }
+            const html = '<p>hello <img src="file:///p.png" width="64" height="48"></p>'
+            const paths = {
+                message: {}, files: { hasFiles: true, fileLines: "/tmp/a.txt" }, clip: { clip: clip },
+                window: { popout: true }, windowFiles: { popout: true, hasFiles: true, fileLines: "/tmp/a.txt" }
+            }
+            for (const pk in paths) {
+                init()
+                // (What the backend's lost_pictures says of an <img> no item names.)
+                chats.refuseIf = (kind, body) => /<img\b/.test(body) ? "lost" : ""
+                box.st = boxState(Object.assign({ text: "hello \ufffc", formatted: html, media: [], picturesLost: false }, paths[pk]))
+                compare(sender.plan(box.st).body, html, pk)
+                compare(sender.sendFrom(box), "lost", pk)
+                verify(chats.asked.length > 0, pk)
+                compare(chats.calls.filter(c => c[0] !== "setReplyQuoteFromBox"), [], pk)
+                compare(sender.texts, [], pk)
+                compare(box.emptied, 0, pk)
+            }
+        }
+        // F1: an app's card alone (a poll, no text) goes, from the main
+        // box (rich, its card set first) and from a chat window.
+        function test_an_apps_card_alone_goes() {
+            for (const popout of [false, true]) {
+                init()
+                box.st = boxState({ popout: popout, text: "", formatted: "", appCardFromApp: true, appCard: "{\"appId\":\"polls\"}" })
+                compare(sender.sendFrom(box), "")
+                const n = names()
+                const send = popout ? "sendChatWindowMessage" : "sendRich"
+                verify(n.indexOf(send) >= 0, JSON.stringify(n))
+                compare(chats.calls.find(c => c[0] === "setNextAppCard"), ["setNextAppCard", "{\"appId\":\"polls\"}"])
+                verify(n.indexOf("setNextAppCard") < n.indexOf(send))
+            }
+        }
+        // F4: an app's own card beside files can't go (the files message
+        // can't carry it): Send says so and nothing goes; with a clip it
+        // goes with the clip's message (the box keeps the files).
+        function test_an_apps_card_beside_files_is_refused_and_kept() {
+            const card = "{\"appId\":\"polls\"}"
+            for (const popout of [false, true]) {
+                init()
+                const st = boxState({ popout: popout, hasFiles: true, fileLines: "/tmp/a.txt", appCardFromApp: true, appCard: card })
+                box.st = st
+                compare(sender.sendFrom(box), sender.filesWithAppCard)
+                compare(chats.calls, [])
+                compare(box.emptied, 0)
+                compare(box.st, st)
+            }
+            verify(sender.filesWithAppCard.length > 0)
+            init()
+            box.st = boxState({ hasFiles: true, fileLines: "/tmp/a.txt", appCardFromApp: true, appCard: card, clip: { id: "c1", url: "u", duration: 3, width: 1, height: 1 } })
+            compare(sender.sendFrom(box), "")
+            const n = names()
+            verify(n.indexOf("setNextAppCard") < n.indexOf("sendWithClip"))
+            compare(chats.calls.find(c => c[0] === "setNextAppCard"), ["setNextAppCard", card])
+        }
+        // F10: whatever go() set for its message and the send didn't take
+        // (a link preview, an app's card, a Loop component) is cleared
+        // after it on every path, so no later send (a smart reply, in this
+        // chat or another) takes it.
+        function test_what_a_send_didnt_take_is_cleared_after_it() {
+            const clip = { id: "c1", url: "u", duration: 3, width: 1, height: 1 }
+            const pic = { kind: "pasted", src: "file:///tmp/p.png", path: "file:///tmp/p.png", title: "image" }
+            const paths = {
+                message: {}, rich: { formatted: "<p><b>hello</b></p>" }, richMedia: { media: [pic] },
+                files: { hasFiles: true, fileLines: "/tmp/a.txt" }, filesHtml: { hasFiles: true, fileLines: "/tmp/a.txt", formatted: "<p><b>hello</b></p>" },
+                clip: { clip: clip }, window: { popout: true }, windowFiles: { popout: true, hasFiles: true, fileLines: "/tmp/a.txt" },
+                loopAfterFiles: { hasFiles: true, fileLines: "/tmp/a.txt", loop: true, loopJson: "{}" }
+            }
+            for (const k in paths) {
+                init()
+                // (With files a Threads subject is refused at Send, TASK-1079:
+                // those paths take a blank one.)
+                const post = paths[k].hasFiles ? "{\"threads\":true,\"subject\":\"\"}" : "{\"threads\":true,\"subject\":\"S\"}"
+                box.st = boxState(Object.assign({ preview: "fetch", appCard: "{\"url\":\"https://x\"}", quoting: root.quote, importance: "high", post: post }, paths[k]))
+                compare(sender.sendFrom(box), "", k)
+                for (const set of ["setNextUrlPreview", "setNextAppCard", "setNextLoop", "setReplyQuoteFromBox", "setNextImportance", "setNextSchedule", "setNextPost"]) {
+                    const last = chats.calls.filter(c => c[0] === set).pop()
+                    compare(last, [set, ""], k + " " + set)
+                    const n = names()
+                    verify(n.lastIndexOf(set) > Math.max(...["sendWithClip", "sendFiles", "sendFilesHtml", "sendRich", "sendRichMedia", "sendChatWindowFiles", "sendChatWindowFilesHtml", "sendChatWindowMessage"].map(x => n.lastIndexOf(x))), k + " " + set + " " + JSON.stringify(n))
+                }
+            }
+        }
+        // A clip message refused at its send: what go() set for it is
+        // cleared too (F7's subject among it), and the box keeps it all.
+        function test_a_clip_refused_at_its_send_leaves_nothing_set() {
+            chats.clipGoes = false
+            box.st = boxState({ clip: { id: "c1", url: "u", duration: 3, width: 1, height: 1 }, quoting: root.quote, importance: "high", post: "{\"threads\":true}", preview: "fetch" })
+            compare(sender.sendFrom(box), root.past)
+            for (const set of ["setNextUrlPreview", "setNextAppCard", "setNextLoop", "setReplyQuoteFromBox", "setNextImportance", "setNextSchedule", "setNextPost"])
+                compare(chats.calls.filter(c => c[0] === set).pop(), [set, ""], set)
+            compare(box.emptied, 0)
         }
         // What the autosave stores (Conversation.saveDraft) is all still
         // there after a refusal: text, HTML, pictures, quote, delivery
