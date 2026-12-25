@@ -2404,7 +2404,8 @@ fn a_held_call_asks_about_its_reduced_recorders_when_back() {
     assert!(backend.contains("c.note_reduced_bots(event);"));
     let calling = include_str!("backend_calling.rs");
     let at = calling.find("let reduced = main.reduced_bots();").unwrap();
-    let back = &calling[at..at + 1400];
+    let back = &calling[at..];
+    let back = &back[..back.find("\n    }\n").unwrap()];
     let shown = back.find("show_joined(view, false)").unwrap();
     assert!(back[shown..].contains("fetch_compliance_of_call(&qt, reduced, None)"));
 }
@@ -5991,7 +5992,9 @@ fn a_held_main_meetings_role_change_is_kept_and_never_overwritten() {
         "let mine = held_main_roster_self(delta, &crate::backend::user_mri_any_thread());"
     ));
     assert!(
-        src.contains("if listed_role.is_none() {\n            this.as_mut().apply_roster(mine);")
+        src.contains(
+            "if listed_role.is_none() {\n                this.as_mut().apply_roster(mine);"
+        )
     );
     // Its capability updates are kept with it too (TASK-0897): the way back
     // builds its view from the held call's capability.

@@ -3552,7 +3552,7 @@ impl JoinedView {
             recording_consent: call.recording_consent(),
             ai_indicator: call.shows_ai_indicator(),
             meet_now: call.is_meet_now(),
-            has_audio: call.has_audio(),
+            has_audio: call.audio_on(),
             can_dtmf: call.can_dtmf(),
             can_video: call.can_send_video(),
             can_share: call.can_share(),
@@ -3663,9 +3663,445 @@ pub(crate) fn take_pending_rename(op: &str) -> bool {
 
 /// The next meeting join is without the computer's audio (a pre-join's
 /// Don't use audio, the companion selection's Add this device): its media
-/// starts held.
+/// starts without audio.
 static JOIN_WITHOUT_AUDIO: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+
+/// Whether a meeting join is without audio: a move (into a breakout room
+/// or back, `moving`: the audio as the window showed it in the call left)
+/// takes the call it leaves along; any other join what was asked
+/// (`asked`, JOIN_WITHOUT_AUDIO).
+fn join_without_audio(asked: bool, moving: Option<bool>) -> bool {
+    moving.map_or(asked, |audio_on| !audio_on)
+}
+
+/// A move's audio (into a breakout room or back): the window's, armed in
+/// the queued step that starts the move's join, directly before it, and
+/// taken by that join first thing; never left for a later join (a move
+/// that goes no further arms nothing).
+#[derive(Default)]
+pub(super) struct MoveAudio(Option<bool>);
+
+impl MoveAudio {
+    fn arm(&mut self, audio_on: bool) {
+        self.0 = Some(audio_on);
+    }
+
+    fn take(&mut self) -> Option<bool> {
+        self.0.take()
+    }
+}
+
+/// The call window's audio choices (Don't use audio, Turn audio on),
+/// numbered on the Qt thread: each is set on the call in its own task, and
+/// only the last one made is (two quick ones may run in either order).
+static AUDIO_CHOICES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn next_audio_choice() -> u64 {
+    AUDIO_CHOICES.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1
+}
+
+/// Whether `choice` is still the last audio choice made.
+fn last_audio_choice(choice: u64) -> bool {
+    AUDIO_CHOICES.load(std::sync::atomic::Ordering::SeqCst) == choice
+}
+
+/// What the call window shows of the mic and the audio, kept as it's set
+/// (`calling::set_call_muted`, `set_call_has_audio`; a mute click as its
+/// call takes it) so a call shown in a task (back from a room, a failed
+/// move, a move's call answered: TASK-1131) takes it under the slot's lock,
+/// not as it was when the task began.
+static WINDOW_MUTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static WINDOW_AUDIO_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+pub(super) fn window_shows_muted(muted: bool) {
+    WINDOW_MUTED.store(muted, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub(super) fn window_shows_audio(audio_on: bool) {
+    WINDOW_AUDIO_ON.store(audio_on, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The mirrors' part of a window update queued from a task: none. The
+/// mirror has one writer, where the mute or audio is decided (a task under
+/// the slot's lock, or the Qt thread's own set_call_muted); the window only
+/// follows, so an older update running late can't write over a newer
+/// click (TASK-1131).
+pub(super) fn window_follows_muted(_muted: bool) {}
+
+/// As [`window_follows_muted`], for the audio.
+pub(super) fn window_follows_audio(_audio_on: bool) {}
+
+/// The window's mute as a call shown takes it: a mute only (unmuting asks
+/// what toggle_mute asks: the meeting's mute, the recording consent; see
+/// `unmute_as_shown`).
+fn shown_mute(window_muted: bool) -> Option<bool> {
+    window_muted.then_some(true)
+}
+
+/// A call shown (again: back from a room, a failed move; or a move's call
+/// answered, let in): the mute, then the audio as the window shows them,
+/// then resumed (`resume`), so not one frame goes out the other way.
+fn as_window_shows(call: &outgoing::OutgoingCall, resume: bool) {
+    call.shown_again(
+        shown_mute(WINDOW_MUTED.load(std::sync::atomic::Ordering::SeqCst)),
+        Some(WINDOW_AUDIO_ON.load(std::sync::atomic::Ordering::SeqCst)),
+        resume,
+    );
+}
+
+/// The mute of the call being started now (placed, answered, joined,
+/// moved, transferred, a consult): made with its start value on the Qt
+/// thread (or under the slot's lock) before its request goes out, so a
+/// mute click from then on reaches it (`toggle_mute`); the call's session
+/// takes this same flag (`with_call_mute`). Ended (`end_start`) under the
+/// slot's lock when the call is in the slot, failed or left (TASK-1131).
+static STARTING_MUTE: std::sync::Mutex<Option<std::sync::Weak<std::sync::atomic::AtomicBool>>> =
+    std::sync::Mutex::new(None);
+
+fn begin_mute(start: bool) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    let mute = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(start));
+    *STARTING_MUTE.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(std::sync::Arc::downgrade(&mute));
+    mute
+}
+
+/// [`begin_mute`] for a call whose media is up already (a preheated
+/// join's): its own flag, set to `start`, is the one a click reaches.
+fn begin_mute_of(
+    flag: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    start: bool,
+) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
+    flag.store(start, std::sync::atomic::Ordering::SeqCst);
+    *STARTING_MUTE.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(std::sync::Arc::downgrade(&flag));
+    flag
+}
+
+/// The mute of a call still starting, if any.
+fn starting_mute() -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+    STARTING_MUTE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(std::sync::Weak::upgrade)
+}
+
+/// `mute`'s call is started (or isn't): a later click goes to the slot's
+/// calls. (Another start since then keeps its own.)
+fn end_start(mute: &std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    let mut s = STARTING_MUTE.lock().unwrap_or_else(|e| e.into_inner());
+    if s.as_ref()
+        .and_then(std::sync::Weak::upgrade)
+        .is_some_and(|m| std::sync::Arc::ptr_eq(&m, mute))
+    {
+        *s = None;
+    }
+}
+
+/// A started call stored in the slot (under its lock): its own mute
+/// flag should be the one handed in (`mute`); if it isn't (a start whose
+/// scope is missing, the SDES media's own), it's set from that flag
+/// (warned once: the live run reads that it never appears). Then the start
+/// is over. The mute the window shows from here is returned (TASK-1131).
+fn settle_start(
+    mute: &std::sync::Arc<std::sync::atomic::AtomicBool>,
+    call_flag: Option<&std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    set_call: impl FnOnce(bool),
+) -> bool {
+    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let value = mute.load(std::sync::atomic::Ordering::SeqCst);
+    match call_flag {
+        Some(f) if std::sync::Arc::ptr_eq(f, mute) => {}
+        Some(_) => {
+            if !WARNED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                tracing::warn!(
+                    muted = value,
+                    "TASK-1131: a started call's mute isn't the flag handed in; set from it"
+                );
+            }
+            set_call(value);
+        }
+        // No WebRTC media (the SDES media's mute is apart): set from it.
+        None => set_call(value),
+    }
+    end_start(mute);
+    value
+}
+
+/// What a call shown takes of the window's mute once it's shown
+/// (`unmute_as_shown`), read under the slot's lock.
+#[derive(Debug, PartialEq, Eq)]
+enum AsShown {
+    /// The window shows the mic on: the call is unmuted (with the checks).
+    Unmute,
+    /// The meeting muted it, or consent is asked: the window shows muted.
+    ShowMuted,
+    /// A new call, muted: the meeting is told.
+    Tell,
+    Nothing,
+}
+
+fn as_shown_step(call_muted: bool, blocked: bool, tell: bool) -> AsShown {
+    let window_muted = WINDOW_MUTED.load(std::sync::atomic::Ordering::SeqCst);
+    if !window_muted && call_muted {
+        if blocked {
+            AsShown::ShowMuted
+        } else {
+            AsShown::Unmute
+        }
+    } else if tell && call_muted {
+        AsShown::Tell
+    } else {
+        AsShown::Nothing
+    }
+}
+
+/// The window shows `muted` (a started call's, as it's stored): its value
+/// for the tasks at once, the window queued while the slot is held.
+fn show_started_mute(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, muted: bool) {
+    window_shows_muted(muted);
+    let _ = qt.queue(move |_| calling::set_call_muted_shown(muted));
+}
+
+/// A transfer's replacement is answered muted (the call it replaces was),
+/// set for the length of its accept_call only (TASK-1131).
+static REPLACEMENT_START_MUTED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// The window's muteOnJoin (a pre-join's mic off, Preview as Attendee, the
+/// harness's joins): a join that isn't a move starts with it (TASK-1131).
+static JOIN_MUTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Mute clicks, numbered: a correction made for one (`unmute_as_shown`)
+/// stands only if none came after it.
+static MUTE_TURNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Which of the slot's calls a mute click sets (TASK-1131): the call shown
+/// (active, or outgoing unless the meeting muted it, which is asked), and
+/// during a move the call being left, which still sends until the next one
+/// answers (unmuted only if the meeting hasn't muted it).
+#[derive(Debug, PartialEq, Eq)]
+struct MuteRoute {
+    outgoing: bool,
+    moved_from: bool,
+    ask: bool,
+}
+
+fn mute_route(
+    muted: bool,
+    outgoing_server_muted: Option<bool>,
+    moved_from_server_muted: Option<bool>,
+) -> MuteRoute {
+    let ask = !muted && outgoing_server_muted == Some(true);
+    MuteRoute {
+        outgoing: outgoing_server_muted.is_some() && !ask,
+        moved_from: moved_from_server_muted.is_some_and(|server| muted || !server),
+        ask,
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod join_audio_tests {
+    use super::*;
+
+    // TASK-1131: a click during a move reaches the call being left, which
+    // still sends; an unmute never opens a mic the meeting muted.
+    #[test]
+    fn a_mute_during_a_move_reaches_the_call_being_left() {
+        let r = mute_route(true, None, Some(false));
+        assert!(r.moved_from, "the call being left kept its mic: {r:?}");
+        assert!(mute_route(true, None, Some(true)).moved_from);
+        assert!(mute_route(false, None, Some(false)).moved_from);
+        assert!(
+            !mute_route(false, None, Some(true)).moved_from,
+            "unmuted what the meeting muted"
+        );
+        assert_eq!(
+            mute_route(false, Some(true), None),
+            MuteRoute {
+                outgoing: false,
+                moved_from: false,
+                ask: true
+            }
+        );
+        assert_eq!(
+            mute_route(true, Some(false), None),
+            MuteRoute {
+                outgoing: true,
+                moved_from: false,
+                ask: false
+            }
+        );
+    }
+
+    /// The starting registry and the window's mirror are the process's:
+    /// the tests on them one at a time.
+    static SHARED: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    // TASK-1131: the call being started takes the flag a click sets, from
+    // its start on, until it's in the slot; another start doesn't end it.
+    #[test]
+    fn a_call_starting_is_reached_until_it_is_in_the_slot() {
+        let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        let m = begin_mute(false);
+        let s = starting_mute().expect("the call starting isn't reachable");
+        assert!(std::sync::Arc::ptr_eq(&s, &m));
+        s.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(m.load(std::sync::atomic::Ordering::SeqCst));
+        let other = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        end_start(&other);
+        assert!(
+            starting_mute().is_some(),
+            "another call's end ended this start"
+        );
+        end_start(&m);
+        assert!(starting_mute().is_none());
+        // A start that went (its flag dropped) is nobody's.
+        let gone = begin_mute(true);
+        drop(gone);
+        assert!(starting_mute().is_none());
+    }
+
+    // TASK-1131: a started call's store: its own flag is the one handed in
+    // (nothing to set), or a foreign one is set from it, muted or unmuted;
+    // a click before the store counts; after it the start is over (a
+    // click goes to the slot's call).
+    #[test]
+    fn a_started_call_is_stored_with_the_mute_its_start_had() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        let m = begin_mute(false);
+        starting_mute().unwrap().store(true, SeqCst); // a click while it rang
+        assert!(settle_start(&m, Some(&m), |_| panic!(
+            "its own flag was set again"
+        )));
+        assert!(
+            starting_mute().is_none(),
+            "the start isn't over after the store"
+        );
+        for start in [true, false] {
+            let m = begin_mute(start);
+            let foreign = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(!start));
+            let shown = settle_start(&m, Some(&foreign), |v| foreign.store(v, SeqCst));
+            assert_eq!(shown, start);
+            assert_eq!(
+                foreign.load(SeqCst),
+                start,
+                "a foreign flag wasn't set from the call's mute"
+            );
+        }
+        let m = begin_mute(true);
+        let mut set = None;
+        assert!(settle_start(&m, None, |v| set = Some(v)));
+        assert_eq!(set, Some(true));
+    }
+
+    // TASK-1131: what a call shown takes is read from the window as it is
+    // under the slot's lock: a click that muted it before (its task sets
+    // the mirror there) is never undone by an unmute.
+    #[test]
+    fn a_call_shown_after_a_mute_click_is_not_unmuted() {
+        let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        window_shows_muted(false);
+        window_shows_muted(true); // the click, under the lock
+        assert_eq!(
+            as_shown_step(true, false, true),
+            AsShown::Tell,
+            "a muted click was undone"
+        );
+        assert_eq!(as_shown_step(true, false, false), AsShown::Nothing);
+        window_shows_muted(false);
+        assert_eq!(as_shown_step(true, false, false), AsShown::Unmute);
+        assert_eq!(as_shown_step(true, true, false), AsShown::ShowMuted);
+        assert_eq!(as_shown_step(false, false, true), AsShown::Nothing);
+    }
+
+    // The mirror has one writer, where the mute is decided: a window update
+    // queued earlier (a store's "unmuted") that runs after a click's task
+    // mirrored "muted" leaves the mirror as the click set it, and the call
+    // isn't unmuted from it.
+    #[test]
+    fn an_older_window_update_leaves_the_mirror_as_a_click_set_it() {
+        let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        window_shows_muted(false); // a store, its window update queued
+        window_shows_muted(true); // the click's task, under the lock
+        window_follows_muted(false); // the store's update runs late
+        assert!(
+            WINDOW_MUTED.load(std::sync::atomic::Ordering::SeqCst),
+            "an older window update undid a click's mute"
+        );
+        assert_eq!(as_shown_step(true, false, false), AsShown::Nothing);
+        window_shows_muted(false);
+    }
+
+    // The same for the audio: an older window update ("with audio") that
+    // runs after an audio choice's task mirrored "without" leaves it so.
+    #[test]
+    fn an_older_window_update_leaves_the_audio_mirror_as_a_choice_set_it() {
+        let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        window_shows_audio(true);
+        window_shows_audio(false);
+        window_follows_audio(true);
+        assert!(
+            !WINDOW_AUDIO_ON.load(std::sync::atomic::Ordering::SeqCst),
+            "an older window update undid an audio choice"
+        );
+        window_shows_audio(true);
+    }
+
+    // A call shown (or answered in a move) takes the window's mute; an
+    // unmute isn't taken here (it goes through toggle_mute's checks).
+    #[test]
+    fn a_call_shown_takes_the_windows_mute_never_an_unmute() {
+        assert_eq!(
+            shown_mute(true),
+            Some(true),
+            "the window's mute wasn't taken"
+        );
+        assert_eq!(shown_mute(false), None);
+    }
+
+    // TASK-1126: a move between meetings keeps the audio as it was in the
+    // call left; a pre-join's choice counts only for a join that isn't one.
+    #[test]
+    fn a_move_takes_the_audio_of_the_call_it_leaves() {
+        assert!(
+            join_without_audio(false, Some(false)),
+            "a room without audio gets audio"
+        );
+        assert!(!join_without_audio(false, Some(true)));
+        assert!(
+            !join_without_audio(true, Some(true)),
+            "a stale pre-join choice took the move"
+        );
+        assert!(join_without_audio(true, None));
+        assert!(!join_without_audio(false, None));
+    }
+
+    // A move armed and joined, then a join asked without audio: the
+    // move's audio isn't left for it (it would join WITH audio).
+    #[test]
+    fn a_join_after_a_move_is_as_asked() {
+        let mut m = MoveAudio::default();
+        m.arm(true);
+        assert_eq!(m.take(), Some(true));
+        assert!(
+            join_without_audio(true, m.take()),
+            "the last move's audio took the join"
+        );
+        // Nothing armed (a move that went no further): as asked.
+        assert!(join_without_audio(true, MoveAudio::default().take()));
+    }
+
+    #[test]
+    fn only_the_last_audio_choice_is_set() {
+        let first = next_audio_choice();
+        let second = next_audio_choice();
+        assert!(!last_audio_choice(first) && last_audio_choice(second));
+    }
+}
 /// The call window's Notes were opened in this call (Teams then keeps
 /// acknowledging the notes election).
 static NOTES_OPEN: AtomicBool = AtomicBool::new(false);
@@ -12320,19 +12756,29 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 if let Some(r) = room {
                     runtime().spawn(leave_moved_from(r));
                 }
-                let view = JoinedView::of(&call);
                 let _ = qt.queue(move |mut this| {
                     if let Some(link) = outgoing::MeetingLink::parse(&url.to_string()) {
-                        this.as_mut().reset_meeting_view(&link, &url, &title);
+                        this.as_mut().reset_meeting_view(&link, &url, &title, true);
                     }
                     calling::set_call_breakout_json(QString::default());
                     calling::set_call_breakout_room_json(QString::default());
                     calling::set_call_state(QString::from("connecting"));
                 });
                 seed_roster(qt, &call);
-                call_slot().lock().await.outgoing = Some(call);
+                let id = call.call_id().to_string();
+                // The window's mute and audio (the room's) as it goes into
+                // the slot, in the same lock (TASK-1131).
+                let view = {
+                    let mut slot = call_slot().lock().await;
+                    as_window_shows(&call, false);
+                    let view = JoinedView::of(&call);
+                    window_shows_audio(call.audio_on());
+                    slot.outgoing = Some(call);
+                    view
+                };
                 let _ = qt.queue(move |mut this| {
                     this.as_mut().show_joined(view, false);
+                    this.as_mut().unmute_as_shown(id, true);
                     this.as_mut().breakout_returned();
                 });
             }
@@ -12896,17 +13342,28 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // The meeting's own facts come with the admission (the
                 // lobby's join answer had none): an event's, and Q&A.
                 let event = event_json(&call.event(), "", "");
+                // Muted: told again now we're in (told in the lobby, the
+                // meeting may not show it once we're let in: TASK-1131).
+                let tell = call.is_muted().then(|| call.publish_mute_request(true));
                 Some((
                     call.capability(),
                     call.can_send_video(),
                     call.can_share(),
                     event,
                     call.thread().to_string(),
+                    tell,
                 ))
             }
             _ => None,
         };
-        if let Some((cap, can_video, can_share, event, thread)) = admitted {
+        if let Some((cap, can_video, can_share, event, thread, tell)) = admitted {
+            if let Some(tell) = tell {
+                runtime().spawn(async move {
+                    if let Err(e) = tell.await {
+                        tracing::warn!("mute state after the admission: {}", short_error(&e));
+                    }
+                });
+            }
             let _ = qt.queue(move |mut this| {
                 // Joined by the meeting's ID while the lobby held us: its
                 // chat is known now.
@@ -13501,6 +13958,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 tracing::info!("left the call the replacement replaced");
             });
         }
+        let start_muted = slot.replacement_muted.is_some();
         let peer = call.caller_name();
         let peer_id = call.caller_id().unwrap_or_default();
         slot.ringing = Some(call);
@@ -13513,7 +13971,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             // Answered at once, with no ringing (Teams accepts a
             // replacement by itself).
             calling::set_call_state(QString::from("ringing"));
+            // (Its answer starts muted as the replaced call was: read by
+            // answer_rung, now, and never left for another answer.)
+            REPLACEMENT_START_MUTED.store(start_muted, std::sync::atomic::Ordering::SeqCst);
             this.as_mut().accept_call(false);
+            REPLACEMENT_START_MUTED.store(false, std::sync::atomic::Ordering::SeqCst);
         });
         return;
     }
@@ -13822,16 +14284,24 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             if let Some((call, url, title)) = call_end_logic::room_ended_to_lobby(&mut slot, &id) {
                 tracing::info!("the room ended; waiting in the main meeting's lobby");
                 drop(slot);
-                let view = JoinedView::of(&call);
                 let _ = qt.queue(move |mut this| {
                     if let Some(link) = outgoing::MeetingLink::parse(&url.to_string()) {
-                        this.as_mut().reset_meeting_view(&link, &url, &title);
+                        this.as_mut().reset_meeting_view(&link, &url, &title, true);
                     }
                     calling::set_call_breakout_json(QString::default());
                     calling::set_call_breakout_room_json(QString::default());
                 });
                 seed_roster(qt, &call);
-                call_slot().lock().await.outgoing = Some(call);
+                // The window's mute and audio (the room's) as it goes into
+                // the slot, in the same lock (TASK-1131).
+                let view = {
+                    let mut slot = call_slot().lock().await;
+                    as_window_shows(&call, false);
+                    let view = JoinedView::of(&call);
+                    window_shows_audio(call.audio_on());
+                    slot.outgoing = Some(call);
+                    view
+                };
                 let _ = qt.queue(move |mut this| {
                     this.as_mut().show_joined(view, true);
                     this.as_mut().breakout_returned();
@@ -14174,28 +14644,38 @@ fn held_main_roster_self(
 /// stale), then you as it knew you while it was held (your role: the one
 /// you left with, or a newer one it sent meanwhile, held_main_roster_self),
 /// unless the list itself gives your role (a newer one is never
-/// overwritten by the kept one; TASK-0904, Codex).
-async fn resume_roster(
+/// overwritten by the kept one; TASK-0904, Codex). Prepared from the call
+/// while the slot holds it (so the call is in the slot, its mute and audio
+/// reachable, while the roster is fetched: TASK-1131); its push address is
+/// watched at once (a resume may bring no push, so not its first push:
+/// TASK-0876).
+fn resume_roster_begin(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     call: &outgoing::OutgoingCall,
-) {
-    let people = call.participants().await.unwrap_or_else(|e| {
-        tracing::info!("participants: {}", short_error(&e));
-        Vec::new()
-    });
-    tracing::info!(count = people.len(), "resumed roster");
-    // Its push address watched (TASK-0876; a resume may bring no push, so
-    // not its first push).
+) -> impl std::future::Future<Output = ()> + Send + 'static + use<> {
+    let request = call.participants_request();
     watch_meeting_pushes(qt, call, roster_push_watch::PushWatch::resumed());
-    let _ = qt.queue(move |mut this| {
-        let me = core_user_mri();
-        let listed_role = resumed_role(&people, &me);
-        this.as_mut().apply_roster(people);
-        let mine = std::mem::take(&mut this.as_mut().rust_mut().held_self);
-        if listed_role.is_none() {
-            this.as_mut().apply_roster(mine);
+    let qt = qt.clone();
+    async move {
+        let people = match request {
+            Ok(r) => r.await,
+            Err(e) => Err(e),
         }
-    });
+        .unwrap_or_else(|e| {
+            tracing::info!("participants: {}", short_error(&e));
+            Vec::new()
+        });
+        tracing::info!(count = people.len(), "resumed roster");
+        let _ = qt.queue(move |mut this| {
+            let me = core_user_mri();
+            let listed_role = resumed_role(&people, &me);
+            this.as_mut().apply_roster(people);
+            let mine = std::mem::take(&mut this.as_mut().rust_mut().held_self);
+            if listed_role.is_none() {
+                this.as_mut().apply_roster(mine);
+            }
+        });
+    }
 }
 
 /// What the meeting's mute in a rosterUpdate does to our own.

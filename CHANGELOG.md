@@ -10,6 +10,126 @@ until a release assembles them here
 
 ## [Unreleased]
 
+## [0.6.6] - 2026-12-25
+
+A security and bug-fix release. The other side of a call can no longer
+make OST use up memory with a stream of packets or messages. Mute and
+"without audio" hold from the moment you choose them, also while your call
+rings, while you join a meeting or while OST moves you into another
+meeting, and a call without audio shows others' video and a shared screen.
+A new meeting is booked at the time you picked when your computer and your
+Outlook calendar are in different time zones. A sign-in renewal that never
+answers no longer leaves OST without renewing until you restart it. On
+Wayland, the sharing control bar no longer takes your typing as it
+appears, and a new meeting keeps the options picked in its form. Everyone
+on 0.6.5 or earlier should upgrade, especially if you mute while your
+calls ring or use breakout rooms.
+
+Known limit: if the connection's address changes in the same moment you
+enter or leave a breakout room, the notice 'OST isn't getting updates
+about this meeting' can stay on although updates arrive. The fix
+announced for this release comes with the next one instead.
+
+Known issue: if you edit a sent or scheduled message that contains a
+picture placed there by another app, saving the edit can remove that
+picture without a warning. Until this is fixed, edit such messages in
+Teams. A fix is coming in the next release.
+
+Known issue: OST doesn't show a picture that was stored without its usual
+ID. If a message is nothing but that picture, the whole message is missing
+from the chat in OST. A fix is coming in the next release.
+
+Known issue: OST shows no banner and plays no sound for a message without
+text, for example one that is only a picture, a GIF, a sticker or a video.
+The chat still turns bold in the chat list. A fix is coming in the next
+release.
+
+Known issue: the AppImage and tarball carry Ubuntu 26.04's OpenSSL 3.5.5
+for systems without OpenSSL 3 of their own. It's affected by
+CVE-2026-95690 (low severity); Ubuntu has no fixed package yet. On systems
+with their own OpenSSL 3, OST uses that one.
+
+- **The other side of a call can no longer make OST use up memory.** In
+  0.6.5 and earlier versions, OST kept some state for each stream and each
+  message of a call without an upper bound. Once a call was accepted, its
+  other side could make that state grow for as long as the call lasted,
+  until OST became slow or the system stopped it. In a one-to-one call
+  that is the other person; in a meeting it is Microsoft's media server,
+  and whether another participant could do this through it is not
+  established. Nothing could be read or changed this way, and nothing was
+  reachable while a call was still ringing. The records kept per stream,
+  the reports read from each control packet, the list of who may control a
+  shared screen, the call's unfinished data messages and its data
+  connections now each have a limit.
+- **Mute and "without audio" now hold from the moment you choose them.**
+  In 0.6.5, and probably in earlier versions, there were times when OST
+  showed you muted, or in a call without audio, while your microphone
+  was still being sent to the call:
+  - **A call that was ringing.** If you muted while a call you made was
+    still ringing, the call could start with your microphone on once it
+    was answered.
+  - **A move between meetings.** If you muted while OST was moving you
+    into another meeting, for example into a breakout room or back to
+    the main meeting, the mute could miss both the meeting you were
+    leaving and the one you were going to.
+  - **Other moments when a call starts.** From reading the code, the
+    same could happen if you muted while you were joining a meeting, or
+    if you muted in a breakout room and then went back to the main
+    meeting. We fixed those too. Our automatic tests cover them; we
+    haven't tried them on a live call.
+  - **Without audio.** If you joined without audio, chose "Don't use
+    audio" or had OST call your phone, the call's sound came back in
+    both directions after a hold ended: when you came back from
+    answering another call, came back from a breakout room, or resumed
+    a meeting. That happened without you turning the audio on. Without
+    audio, the video you receive, a shared screen and captions also
+    stopped, as if the call were on hold.
+
+  Now a mute made while your call rings, while you join a meeting, or
+  while OST moves you into another meeting, holds from that moment:
+  nothing more is sent, and the main meeting you come back to from a
+  breakout room is muted if you muted there. A call without audio stays
+  that way until you turn the audio on, and its video, shared screen and
+  captions go on as usual (TASK-1131, TASK-1126).
+- **A new meeting is booked at the time you picked, whatever the time zone
+  of your Outlook calendar.** When your computer's time zone differed from
+  the one set in your Outlook calendar, a new meeting you created in OST
+  was off by the difference between the two (for example three hours late
+  with the computer on New York time and the calendar on Pacific). In
+  British Columbia and Alberta, whose clocks stay on summer time all year
+  since 2026, meetings between early November and mid-March were an hour
+  off while the calendar was still set to Pacific or Mountain time
+  (TASK-1129).
+- **A sign-in renewal that never answers no longer stops OST renewing.**
+  After a network gap, a renewal in the background whose Microsoft page
+  didn't load or didn't answer waited for ever and was never tried again,
+  so OST stayed without renewing your sign-in until you restarted it. Now
+  it ends after the failed load, or after 60 s without an answer, you stay
+  signed in, and it is tried again at the next check, ten minutes later.
+  After a refused sign-in the window no longer keeps loading: it says
+  "Couldn't reach Microsoft to renew your sign-in. Trying again in a few
+  minutes." The default log says when a renewal starts in the background
+  and how it ended (TASK-1123, TASK-0838).
+- **On Wayland, the sharing control bar no longer takes your typing as it
+  appears.** On Hyprland (and for a moment on sway) the bar took the
+  keyboard from the window you were typing in each time you started
+  sharing, and kept it until you clicked elsewhere. The bar, the compact
+  call window, the suggestion to move a call to another screen and the
+  annotation window now appear without the keyboard; they take it when you
+  point at them and click, or tap them, as before, and give it back as
+  the pointer leaves them. On Hyprland and sway they still take the
+  keyboard while the pointer moves over them (TASK-1085).
+- **A new meeting keeps the options picked in its form, or says which it
+  didn't.** The scheduling form's Options pane ("Who can bypass the
+  lobby?" and "Record and transcribe automatically") did nothing: a new
+  meeting always got the organization's defaults, without a word. Now each
+  option you pick is set on the meeting once it's made. When one can't be
+  set, a notice says the meeting was created and names the options to
+  check in its Meeting options; it stays until you close it. The lists
+  open at "Organization default", which leaves that option as your
+  organization sets it, and a form without a Teams meeting offers no
+  options (TASK-1091).
+
 ## [0.6.5] - 2026-12-24
 
 A bug-fix release with a privacy fix: with a background or blur chosen,

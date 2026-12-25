@@ -5788,6 +5788,53 @@ pub async fn schedule(
         .unwrap_or_default())
 }
 
+/// A made event's Teams meeting link: the middle tier's
+/// `skypeTeamsMeetingUrl`, Graph's `onlineMeeting.joinUrl`.
+pub fn join_url_of(made: &serde_json::Value) -> Option<String> {
+    [
+        made.get("skypeTeamsMeetingUrl"),
+        made.pointer("/onlineMeeting/joinUrl"),
+        made.get("joinUrl"),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|u| u.as_str())
+    .find(|u| !u.is_empty())
+    .map(str::to_string)
+}
+
+/// [`schedule`], then the options picked in the form's Options pane set on
+/// the new meeting (TASK-1091): its answer gains `meetingOptions`
+/// ([`meeting_options::NewMeetingOptions`]) when any were picked. The
+/// event is made once; options that couldn't be set are named, never a
+/// reason to make it again.
+pub async fn schedule_with_options(
+    client: &TeamsClient,
+    form: &MeetingForm,
+    me: &Me,
+    options: &[(&str, serde_json::Value)],
+) -> Result<serde_json::Value> {
+    let mut made = schedule(client, form, me).await?;
+    if !options.is_empty() {
+        let got = match join_url_of(&made) {
+            Some(url) => super::meeting_options::set_for_new_meeting(client, &url, options).await,
+            None => super::meeting_options::NewMeetingOptions {
+                failed: options.iter().map(|(n, _)| n.to_string()).collect(),
+                error: "The new event has no Teams meeting".into(),
+                ..Default::default()
+            },
+        };
+        // (An answer without the event still carries what came of them.)
+        if !made.is_object() {
+            made = serde_json::json!({});
+        }
+        made["meetingOptions"] = serde_json::to_value(got).unwrap_or_default();
+        // (Its own subject: answers can come in any order.)
+        made["meetingOptions"]["subject"] = form.subject.trim().into();
+    }
+    Ok(made)
+}
+
 /// A personal account's new meeting, made as Teams for personal use makes
 /// it when its New meeting form's Meeting options open (captured
 /// 2026-11-29): `POST {mt}/beta/me/calendarEvents/privateMeeting/

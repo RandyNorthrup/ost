@@ -76,6 +76,8 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
         answered_pts: None,
         start_muted: false,
         start_held: false,
+        start_no_audio: false,
+        mute: None,
         candidates: vec![ice::IceCandidate {
             foundation: "1".into(),
             component: 1,
@@ -399,6 +401,80 @@ async fn a_call_started_muted_or_held_is_so_from_the_first_frame() {
     hear_tone(&dc.mic, &dd.speaker).await;
 }
 
+/// A call without audio stays without audio after a hold: resuming the hold
+/// (a call waiting, a breakout room) leaves it so, unmuted or not. Only
+/// turning the audio on brings both ways back.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_without_audio_stays_without_audio_after_a_hold() {
+    let (da, db) = (give_devices(), give_devices());
+    let (la, lb) = (local(21, false).await, local(22, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, _b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    hear_tone(&da.mic, &db.speaker).await;
+    hear_tone(&db.mic, &da.speaker).await;
+
+    // A without audio (not muted), then held and resumed.
+    a.set_no_audio(true);
+    a.set_held(true);
+    a.set_held(false);
+    assert!(a.is_no_audio() && !a.is_held() && !a.is_muted());
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    while db.speaker.try_recv().is_ok() {}
+    while da.speaker.try_recv().is_ok() {}
+    for n in 0..25 {
+        da.mic.send(tone(n)).unwrap();
+        db.mic.send(tone(n)).unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    // B gets only quiet from A, and nothing of B plays at A.
+    let at_b: Vec<f64> = db.speaker.try_iter().map(|f| rms(&f)).collect();
+    assert!(at_b.iter().all(|&l| l < 500.0), "{at_b:?}");
+    assert!(
+        da.speaker.try_recv().is_err(),
+        "a call without audio played"
+    );
+
+    // The audio turned on: both ways again.
+    a.set_no_audio(false);
+    assert!(!a.is_no_audio());
+    hear_tone(&da.mic, &db.speaker).await;
+    hear_tone(&db.mic, &da.speaker).await;
+}
+
+/// A call joined without audio is so from its first frame (even of a tone
+/// waiting in its microphone), not held, and a resume leaves it so.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_started_without_audio_is_so_from_the_first_frame() {
+    let (dc, dd) = (give_devices(), give_devices());
+    let (mut lc, ld) = (local(23, false).await, local(24, false).await);
+    lc.start_no_audio = true;
+    let offer_sdp = lc.offer_sdp();
+    let answer_sdp = ld.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    for n in 0..5 {
+        dc.mic.send(tone(n)).unwrap();
+    }
+    let (c, _d) = call(lc, ld, &offer_sdp, &answer_sdp).await;
+    assert!(c.is_no_audio() && !c.is_held() && !c.is_muted());
+    c.set_held(false);
+    for n in 0..25 {
+        dc.mic.send(tone(n)).unwrap();
+        dd.mic.send(tone(n)).unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let at_d: Vec<f64> = dd.speaker.try_iter().map(|f| rms(&f)).collect();
+    assert!(at_d.iter().all(|&l| l < 500.0), "{at_d:?}");
+    assert!(
+        dc.speaker.try_recv().is_err(),
+        "a call without audio played"
+    );
+    c.set_no_audio(false);
+    hear_tone(&dc.mic, &dd.speaker).await;
+    hear_tone(&dd.mic, &dc.speaker).await;
+}
+
 #[tokio::test]
 async fn an_audio_only_call_refuses_video_changes_and_answers_reoffers() {
     let (la, lb) = (local(3, false).await, local(4, false).await);
@@ -563,9 +639,16 @@ async fn a_one_to_one_call_takes_its_data_line_in_its_dtls_session() {
     assert!(a_answer.contains("a=x-ssrc-range:9001-9001"), "{a_answer}");
     assert!(b.send_real_time_text("hi"));
     assert!(a.send_real_time_text("hello"));
-    // Held and resumed with the channel open.
+    // Without audio, the data line isn't held: its words and give / take
+    // control go on. A hold holds it.
+    a.set_no_audio(true);
+    assert_eq!(a.data_held(), Some(false));
     a.set_held(true);
+    assert_eq!(a.data_held(), Some(true));
+    a.set_no_audio(false);
+    // Held and resumed with the channel open.
     a.set_held(false);
+    assert_eq!(a.data_held(), Some(false));
     // Asked again: answered the same, without a second channel.
     let again = b
         .answer_reoffer(&with_data_offer(&offer_sdp, true, 4000))
@@ -1090,6 +1173,7 @@ struct Rx {
     stats: Arc<Mutex<WebRtcStats>>,
     speaker: std_mpsc::Receiver<Vec<[i16; 2]>>,
     held: Arc<AtomicBool>,
+    no_audio: Arc<AtomicBool>,
     pending: ice::PendingChecks,
     /// The loop's ICE passwords (ours, the peer's), made up at run time.
     local_pwd: String,
@@ -1136,6 +1220,7 @@ async fn start_rx_with(twcc_id: u8) -> Rx {
     let (spk_tx, speaker) = std_mpsc::sync_channel(64);
     let stats = Arc::new(Mutex::new(WebRtcStats::default()));
     let held = Arc::new(AtomicBool::new(false));
+    let no_audio = Arc::new(AtomicBool::new(false));
     let pending = ice::PendingChecks::default();
     let twcc = (
         Arc::new(std::sync::Mutex::new(super::super::twcc::Recorder::new())),
@@ -1175,6 +1260,7 @@ async fn start_rx_with(twcc_id: u8) -> Rx {
         audio_ssrc: OUR_AUDIO,
         audio_clock: 8_000,
         held: held.clone(),
+        no_audio: no_audio.clone(),
         twcc: Some(twcc.clone()),
         twcc_id,
         bwe: Some(super::super::send_bwe::shared(twcc_id)),
@@ -1195,6 +1281,7 @@ async fn start_rx_with(twcc_id: u8) -> Rx {
         stats,
         speaker,
         held,
+        no_audio,
         pending,
         local_pwd,
         remote_pwd,
@@ -1402,6 +1489,38 @@ async fn the_receive_loop_demultiplexes_stun_dtls_rtcp_and_rtp() {
     rx.task.abort();
 }
 
+/// Without audio the peer's audio isn't played but its video goes on
+/// (camera and screen); a hold stops both, as before.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn without_audio_the_video_goes_on_and_a_hold_stops_it() {
+    let mut rx = start_rx().await;
+    rx.no_audio.store(true, Ordering::Relaxed);
+    rx.rtp(0, 1, &[0x80; 160]).await;
+    rx.stats_when(|s| s.packets_received == 1).await;
+    assert!(rx.speaker.try_recv().is_err(), "played without audio");
+    rx.rtp(PT_H264_OFFER, 2, &[0x65, 0x88, 0x84]).await;
+    rx.stats_when(|s| s.packets_received == 2).await;
+    assert_eq!(
+        rx.video.ssrc.load(Ordering::Relaxed),
+        PEER_SSRC,
+        "no video without audio"
+    );
+
+    // On hold: its video goes nowhere.
+    rx.video.ssrc.store(0, Ordering::Relaxed);
+    rx.no_audio.store(false, Ordering::Relaxed);
+    rx.held.store(true, Ordering::Relaxed);
+    rx.rtp(PT_H264_OFFER, 3, &[0x65, 0x88, 0x84]).await;
+    rx.stats_when(|s| s.packets_received == 3).await;
+    assert_eq!(
+        rx.video.ssrc.load(Ordering::Relaxed),
+        0,
+        "a held call's video passed on"
+    );
+    rx.task.abort();
+}
+
 #[tokio::test]
 async fn the_receive_loop_records_meeting_arrivals_and_speakers() {
     let mut rx = start_rx().await;
@@ -1528,6 +1647,7 @@ struct Tx {
     dtmf: mpsc::UnboundedSender<u8>,
     muted: Arc<AtomicBool>,
     held: Arc<AtomicBool>,
+    no_audio: Arc<AtomicBool>,
     stats: Arc<Mutex<WebRtcStats>>,
     task: tokio::task::JoinHandle<()>,
 }
@@ -1540,6 +1660,7 @@ async fn start_tx(bwe: bool) -> Tx {
     let (dtmf, dtmf_rx) = mpsc::unbounded_channel();
     let muted = Arc::new(AtomicBool::new(false));
     let held = Arc::new(AtomicBool::new(false));
+    let no_audio = Arc::new(AtomicBool::new(false));
     let stats = Arc::new(Mutex::new(WebRtcStats::default()));
     let task = tokio::spawn(send_loop(SendCtx {
         socket: Arc::new(MediaSocket::from(socket)),
@@ -1552,6 +1673,7 @@ async fn start_tx(bwe: bool) -> Tx {
         mic_rx: Some(mic_rx),
         muted: muted.clone(),
         held: held.clone(),
+        no_audio: no_audio.clone(),
         dtmf: Some((101, dtmf_rx)),
         encoder: super::super::audio_codec::Encoder::new(super::super::audio_codec::Codec::Pcmu),
         bwe: bwe.then(|| super::super::send_bwe::shared(super::super::twcc::EXTENSION_ID)),
@@ -1563,6 +1685,7 @@ async fn start_tx(bwe: bool) -> Tx {
         dtmf,
         muted,
         held,
+        no_audio,
         stats,
         task,
     }
@@ -1638,7 +1761,7 @@ async fn the_send_loop_sends_pcmu_and_dial_pad_tones_by_rfc4733() {
     );
 
     // A microphone frame goes out as PCMU (downsampled from the call
-    // rate); muted or held, silence goes out instead.
+    // rate); muted, held or without audio, silence goes out instead.
     let loud = vec![6000i16; super::super::audio_codec::FRAME];
     let mut voiced = false;
     for _ in 0..50 {
@@ -1650,7 +1773,7 @@ async fn the_send_loop_sends_pcmu_and_dial_pad_tones_by_rfc4733() {
         }
     }
     assert!(voiced, "the microphone never went out");
-    for flag in [tx.muted.clone(), tx.held.clone()] {
+    for flag in [tx.muted.clone(), tx.held.clone(), tx.no_audio.clone()] {
         flag.store(true, Ordering::Relaxed);
         // Packets already on their way may still carry the tone.
         let mut silent = 0;
@@ -1722,6 +1845,27 @@ fn report_blocks_are_found_in_compound_rtcp() {
     // A block cut short ends the search.
     assert_eq!(report_block(&compound[..compound.len() - 4], 60), None);
     assert_eq!(report_timings(&[0x81, 201, 0, 7, 0, 0, 0, 1]), vec![]);
+}
+
+#[test]
+fn a_report_reads_its_blocks_only_within_itself() {
+    // 60 receiver reports of 8 bytes, each claiming 31 blocks: the blocks
+    // it claims are the reports after it, not its own.
+    let one = [0x9f, 201, 0, 1, 0, 0, 0, 1];
+    let packet: Vec<u8> = one.repeat(60);
+    assert_eq!(report_timings(&packet), vec![]);
+    assert_eq!(report_block(&packet, 0x9fc9_0001), None);
+    // A real report after them is read, once.
+    let mut real = receiver_report(1, 50, 10, 2, 99);
+    let compound: Vec<u8> = [packet.clone(), real.clone()].concat();
+    assert_eq!(report_timings(&compound).len(), 1);
+    assert_eq!(report_block(&compound, 50), Some((10, 2, 1234, 99)));
+    // However many blocks the reports claim, no more are read than the
+    // packet has room for, each once.
+    real[0] = 0x9f;
+    let claimed: Vec<u8> = [real.clone(), one.repeat(40), real].concat();
+    assert!(report_timings(&claimed).len() <= claimed.len() / 24);
+    assert_eq!(report_timings(&claimed).len(), 2);
 }
 
 #[test]
@@ -2246,4 +2390,133 @@ async fn our_offers_data_line_opens_when_the_answer_takes_it() {
     a.open_answered_data_line(&ours, &taken);
     assert!(a.send_real_time_text("hello"));
     assert!(b.send_real_time_text("hi"));
+}
+
+/// TASK-1131: the call's mute handed in by whoever starts it is what the
+/// media prepared for it in that task takes (none handed in: its own).
+#[tokio::test]
+async fn the_media_prepared_for_a_call_takes_the_mute_handed_in() {
+    let m = Arc::new(AtomicBool::new(false));
+    let local = with_call_mute(m.clone(), LocalAudio::prepare())
+        .await
+        .unwrap();
+    assert!(
+        local.mute.as_ref().is_some_and(|l| Arc::ptr_eq(l, &m)),
+        "the media didn't take the call's mute"
+    );
+    assert!(LocalAudio::prepare().await.unwrap().mute.is_none());
+}
+
+/// A call (A offered: placed, joined, moved, transferred, a consult; B
+/// answered) whose `talker` side uses `mute` (set to `click` once both
+/// sides are prepared, before they connect: a click while it rings or
+/// connects), with a tone waiting in that side's mic before it connects.
+/// The talker's devices and session, then the listener's.
+#[cfg(feature = "audio")]
+async fn call_with_mute(
+    talker_answers: bool,
+    mute: Arc<AtomicBool>,
+    click: Option<bool>,
+    n: u32,
+) -> (WebRtcAudioSession, Devices, WebRtcAudioSession, Devices) {
+    let (da, db) = (give_devices(), give_devices());
+    let (mut la, mut lb) = (local(n, false).await, local(n + 1, false).await);
+    if talker_answers {
+        lb.mute = Some(mute.clone());
+    } else {
+        la.mute = Some(mute.clone());
+    }
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    if let Some(c) = click {
+        mute.store(c, Ordering::SeqCst);
+    }
+    let talker_mic = if talker_answers { &db.mic } else { &da.mic };
+    for i in 0..5 {
+        talker_mic.send(tone(i)).unwrap();
+    }
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    if talker_answers {
+        (b, db, a, da)
+    } else {
+        (a, da, b, db)
+    }
+}
+
+/// What the listener heard of the talker from the call's first packet on,
+/// over 25 more frames of tone (none drained before).
+#[cfg(feature = "audio")]
+async fn heard_from_the_start(talker: &Devices, listener: &Devices) -> Vec<f64> {
+    for i in 0..25 {
+        talker.mic.send(tone(i)).unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    listener.speaker.try_iter().map(|f| rms(&f)).collect()
+}
+
+/// TASK-1131: muted while the call starts (a 1:1 call muted while it
+/// rings, an answer muted while it connects), or started muted (a
+/// transfer from a muted call, a join with the pre-join's mic off, a move
+/// while muted): from its first packet on, nothing of the mic reaches the
+/// other side, and the call says muted as the window does.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_muted_as_it_starts_sends_nothing_from_its_first_packet() {
+    let mut n = 51;
+    for talker_answers in [false, true] {
+        for (start, click) in [(false, Some(true)), (true, None)] {
+            let mute = Arc::new(AtomicBool::new(start));
+            let (s, dt, _l, dl) = call_with_mute(talker_answers, mute, click, n).await;
+            n += 2;
+            assert!(
+                s.is_muted(),
+                "the call isn't muted (answers: {talker_answers}, start {start})"
+            );
+            let levels = heard_from_the_start(&dt, &dl).await;
+            assert!(
+                levels.iter().all(|&l| l < 500.0),
+                "heard while muted (answers: {talker_answers}, start {start}): {levels:?}"
+            );
+        }
+    }
+}
+
+/// TASK-1131: a click between the media coming up and the call reaching
+/// the window's slot (its acknowledgement still on its way) goes through
+/// the call's own mute: silent at once.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_click_after_the_media_is_up_silences_it_at_once() {
+    let mute = Arc::new(AtomicBool::new(false));
+    let (_s, dt, _l, dl) = call_with_mute(false, mute.clone(), None, 61).await;
+    hear_tone(&dt.mic, &dl.speaker).await;
+    mute.store(true, Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    while dl.speaker.try_recv().is_ok() {}
+    let levels = heard_from_the_start(&dt, &dl).await;
+    assert!(
+        levels.iter().all(|&l| l < 500.0),
+        "heard after the click: {levels:?}"
+    );
+}
+
+/// TASK-1131: unmuted all along, the call is heard from its first packet
+/// (the tone waiting before it connected included): the fix silences no
+/// one who isn't muted.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_unmuted_as_it_starts_is_heard_from_its_first_packet() {
+    let mut n = 63;
+    for talker_answers in [false, true] {
+        let mute = Arc::new(AtomicBool::new(false));
+        let (s, dt, _l, dl) = call_with_mute(talker_answers, mute, None, n).await;
+        n += 2;
+        assert!(!s.is_muted());
+        let levels = heard_from_the_start(&dt, &dl).await;
+        let first = levels.iter().position(|&l| l > 1000.0);
+        assert!(
+            first.is_some_and(|i| i < 10),
+            "not heard from the start (answers: {talker_answers}): {levels:?}"
+        );
+    }
 }
