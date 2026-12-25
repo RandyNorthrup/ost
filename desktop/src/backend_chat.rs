@@ -1605,6 +1605,12 @@ pub(crate) fn seal_signed_out_drafts() {
         o.as_mut().rust_mut().returned_files.clear();
     });
 }
+/// A refused sign-in that needs the sign-in page: the drafts in memory go
+/// and none are written until the next sign-in tells whose (`seal_drafts`).
+/// The account's files, and its messages' returned files, stay for it.
+pub(crate) fn seal_drafts_for_sign_in() {
+    CHAT.with(|mut o| seal_drafts(&mut o.as_mut().rust_mut().drafts));
+}
 /// Signed in: drafts written again (`unseal_drafts`), and this account's
 /// shown.
 pub(crate) fn unseal_drafts_signed_in() {
