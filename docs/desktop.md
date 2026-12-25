@@ -153,6 +153,13 @@ Microsoft branding.
   once, queued and timed as Teams does; hovering holds one. On X11 OST
   places the window itself; on Wayland it is a layer-shell surface through
   KDE's LayerShellQt (KDE, Hyprland, sway and other wlroots desktops).
+  A banner takes the keyboard only when asked: a click in Send a quick
+  reply, or Ctrl+Alt+T (TASK-0802). Limit: a banner that appears under a
+  pointer that isn't moving gets the pointer only with the pointer's next
+  event, so a click without moving first goes to the window below; a
+  small move first (1 px is enough) and the click reaches the banner and
+  gives it the keyboard. Measured on sway 1.11 (wlroots 0.19.2) on
+  2026-12-25 UTC; not measured on Hyprland and KWin.
   On GNOME's Wayland, which has no layer shell, (or with
   OST_SYSTEM_NOTIFICATIONS=1) the desktop's own notifications are used
   instead. Channel posts notify only when they mention you.
