@@ -11,6 +11,7 @@ import "collab_pane.mjs" as CollabPane
 import "title_nav.mjs" as TitleNav
 import "activity_menu.mjs" as ActivityMenu
 import "activity_meeting.mjs" as ActivityMeeting
+import "options_not_saved.mjs" as OptionsNotSaved
 import "lifecycle.mjs" as Lifecycle
 import "draft_keys.mjs" as DraftKeys
 
@@ -1147,6 +1148,8 @@ Window {
         // runs as it completes, can still change what is shown, e.g. the
         // sign-in once credentials are found.)
         Component.onCompleted: Qt.callLater(() => { if (shown) active = true })
+        /// The view if it has been made, else null (never makes it).
+        function made() { return item }
         /// The view, made now if it isn't yet.
         function get() {
             if (!item) {
@@ -1895,7 +1898,7 @@ Window {
         target: callBackend
         function onMeetingReaction(mri, name, tone) { needCallWindow().showReaction(mri, name, tone) }
         function onMeetingActionFailed(action) { needCallWindow().meetingActionFailed(action) }
-        function onMeetingOptionsNotSaved(title) { window.needCallWindow().meetingOptionsNotSaved(title) }
+        function onMeetingOptionsNotSaved(title) { window.meetingOptionsNotSaved(title) }
     }
     // Settings ▸ Calls ▸ Viewing incoming calls (Teams 26304's callViewMode,
     // its calling service's shouldEnableMinimizedViewForCalls): a 1:1 or
@@ -2498,6 +2501,17 @@ Window {
     function gotoPick(item) {
         if (item.kind === "person") { if (item.chat) titleBar.openChat(item.chat, item.plain_name || item.name); else titleBar.openPerson(item.oid, item.plain_name || item.name) }
         else if (item.kind === "chat" || item.kind === "channel" || item.kind === "team") titleBar.openChat(item.thread, item.title || "")
+    }
+    // A Meeting options save that failed after the call moved on or ended
+    // (TASK-1134), told where you are: the call window's notice while it's
+    // visible, else this window's error toast, in the same words and for as
+    // long (10 s), with the meeting's title when known.
+    function meetingOptionsNotSaved(title) {
+        const w = callWindowHolder.made()
+        if (OptionsNotSaved.place(w) === "call") { w.meetingOptionsNotSaved(title); return }
+        showToast({ intent: "error", duration: 10000,
+                    text: qsTr("Some of the meeting options failed to save. Try again later."),
+                    body: title ? qsTr("Meeting: %1").arg(title) : "" })
     }
     function showToast(d) {
         toast.toastData = d
