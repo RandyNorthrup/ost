@@ -92,7 +92,7 @@ async fn a_post_for_other_channels_is_never_scheduled() {
     let err = schedule(&client, &o, 1_794_326_400_000).await.unwrap_err();
     assert!(err.to_string().contains("other channels"), "{err}");
     assert!(
-        edit(&client, "1794321304556", &o, 1_794_326_400_000)
+        edit(&client, "1794321304556", &o, 1_794_326_400_000, None)
             .await
             .is_err()
     );
@@ -118,9 +118,15 @@ async fn edit_and_cancel_address_the_draft() {
     let url = format!("{DRAFTS}/1794321304556");
     server.on("PUT", &url, |_| Reply::status(200));
     server.on("DELETE", &url, |_| Reply::status(200));
-    edit(&client, "1794321304556", &outgoing(), 1_794_326_400_000)
-        .await
-        .unwrap();
+    edit(
+        &client,
+        "1794321304556",
+        &outgoing(),
+        1_794_326_400_000,
+        None,
+    )
+    .await
+    .unwrap();
     cancel(&client, "1794321304556").await.unwrap();
     let sent = server.requests_to(&url);
     assert_eq!(sent[0].method, "PUT");
@@ -129,6 +135,8 @@ async fn edit_and_cancel_address_the_draft() {
     assert_eq!(b["message"]["id"], "1794321304556");
     assert_eq!(b["message"]["properties"]["draftId"], "1794321304556");
     assert!(b["message"]["properties"]["edittime"].as_i64().unwrap() > 1_794_000_000_000);
+    // (No files kept: the body's own, none.)
+    assert_eq!(b["message"]["properties"]["files"], "[]");
     assert_eq!(sent[1].method, "DELETE");
     assert_eq!(
         sent[1].header("authentication"),
@@ -136,7 +144,7 @@ async fn edit_and_cancel_address_the_draft() {
     );
 
     // Not a draft id: nothing sent.
-    assert!(edit(&client, "1/x", &outgoing(), 1).await.is_err());
+    assert!(edit(&client, "1/x", &outgoing(), 1, None).await.is_err());
     assert!(cancel(&client, "").await.is_err());
     assert_eq!(server.requests().len(), 2);
     server.on("DELETE", &url, |_| Reply::status(404));
@@ -209,4 +217,34 @@ fn kept_parts_edge_cases() {
     assert_eq!(object(Some(&json!("not json"))), serde_json::Value::Null);
     assert_eq!(send_at(&json!({"sendAt": "12"})), Some(12));
     assert_eq!(send_at(&json!({"sendAt": true})), None);
+}
+
+/// A scheduled message Teams made with a file (TASK-1165): its edit's PUT
+/// carries the draft's files over byte for byte, in the form it holds them.
+#[tokio::test]
+async fn an_edit_keeps_the_drafts_files_as_they_are() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let url = format!("{DRAFTS}/1794321304557");
+    server.on("PUT", &url, |_| Reply::status(200));
+    let as_string = r#"[{"@type":"http://schema.skype.com/File","version":2,"id":"7a1c","baseUrl":"https://contoso-my.sharepoint.com/personal/a/","type":"txt","title":"plan.txt","state":"active","objectUrl":"https://contoso-my.sharepoint.com/personal/a/Documents/Microsoft%20Teams%20Chat%20Files/plan.txt","providerData":"","itemid":"7a1c","fileName":"plan.txt","fileType":"txt","fileInfo":{"itemId":null,"fileUrl":"https://contoso-my.sharepoint.com/personal/a/Documents/Microsoft%20Teams%20Chat%20Files/plan.txt","siteUrl":"https://contoso-my.sharepoint.com/personal/a/","serverRelativeUrl":"","shareUrl":"","shareId":""},"fileChicletState":{"serviceName":"p2p","state":"active"}}]"#;
+    let draft = json!({"id": "1794321304557", "content": "<p>with a file</p>",
+        "properties": {"files": as_string, "draftId": "1794321304557"}});
+    let files = kept_files(&draft);
+    edit(
+        &client,
+        "1794321304557",
+        &outgoing(),
+        1_794_326_400_000,
+        files.as_ref(),
+    )
+    .await
+    .unwrap();
+    let b = server.requests_to(&url)[0].json();
+    assert_eq!(
+        b["message"]["properties"]["files"],
+        json!(as_string),
+        "the same string, byte for byte"
+    );
+    assert_eq!(b["message"]["content"], outgoing().content, "the new text");
 }
