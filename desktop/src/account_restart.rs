@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
 //! Another account signed in within one run (TASK-1153).
 //!
 //! The push socket and its event loop start once per process (start_push)
