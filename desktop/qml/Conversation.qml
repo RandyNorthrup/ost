@@ -4290,6 +4290,7 @@ Rectangle {
                     chatTitle: root.chatTopic || root.chatName
                     editTeamId: root.teamId; editTeamName: root.teamName
                     deliveryOptions: !msg.scheduledMsg
+                    scheduledEdit: msg.scheduledMsg
                     // (No files or clips in a chat with someone on Teams
                     // free, as in the main box.)
                     filesAllowed: !root.externalChat || (root.personal && root.youMadeIt)

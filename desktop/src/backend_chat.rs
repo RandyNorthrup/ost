@@ -8480,10 +8480,13 @@ impl qobject::ChatBackend {
             let result = async {
                 let client = TeamsClient::new().await?;
                 let page = api::drafts::page(&client).await?;
-                if let Some(d) = page["drafts"]
+                let draft = page["drafts"]
                     .as_array()
-                    .and_then(|a| a.iter().find(|m| m["id"].as_str() == Some(id.as_str())))
-                {
+                    .and_then(|a| a.iter().find(|m| m["id"].as_str() == Some(id.as_str())));
+                // Its files as the draft holds them (a message Teams
+                // scheduled with a file), carried over unchanged: TASK-1165.
+                let files = draft.and_then(api::scheduled::kept_files);
+                if let Some(d) = draft {
                     let (clips, refs, kept_loop) =
                         api::scheduled::kept_parts(d, keep_clips, keep_loop);
                     if !clips.is_empty() {
@@ -8505,7 +8508,7 @@ impl qobject::ChatBackend {
                         o.loop_component = kept_loop;
                     }
                 }
-                api::scheduled::edit(&client, &id, &o, at_ms).await
+                api::scheduled::edit(&client, &id, &o, at_ms, files.as_ref()).await
             }
             .await;
             let _ = qt.queue(move |mut this| {
