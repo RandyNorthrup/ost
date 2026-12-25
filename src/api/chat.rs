@@ -1068,7 +1068,9 @@ pub fn list_preview(
         Kind::Voice => own(tr_id("🎙 Audio message", "messaging:k71ajif3e")),
         Kind::Location => own(tr_id("📍 Location", "messaging:k9murfeyx")),
         _ if loop_card(properties) => own(tr_id("Loop component", "messaging:kdnv8u7ph")),
-        _ => (text, false),
+        // Nothing to name and only spaces (an &nbsp;): no preview, as Teams'
+        // list ("").
+        _ => (String::new(), false),
     }
 }
 
