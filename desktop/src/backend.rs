@@ -1944,18 +1944,39 @@ enum Incoming {
     /// An invitation already announced, delivered again after its call
     /// (TASK-1135): not announced twice.
     Repeated,
+    /// A second call while busy that call waiting can't ring (another call
+    /// rings or waits, a consult, a breakout room, the lobby, three held):
+    /// noted as unanswered, as before, and not marked as announced, so the
+    /// same invitation delivered again once the slot is free rings.
+    Busy,
 }
 
 /// What `call` (its invitation's `key`: [`delivered::call_key`]) does
-/// with the slot as it is. The key is asked and marked only where it rings
-/// (or call waiting rings), so a delivery stopped before that lets its
-/// redelivery through.
+/// with the slot as it is. The key is marked only where it rings: a free
+/// slot, or call waiting once [`call_waiting::can_ring_over`] says yes. The
+/// caller holds the slot's lock from here through `call_waiting::ring`,
+/// whose own can_wait check then sees the same slot, so a call marked here
+/// rings. A delivery stopped before that lets its redelivery through.
 fn incoming_action(
     slot: &mut CallSlot,
     call: &IncomingCall,
     key: Option<&str>,
     seen: &mut delivered::Delivered,
     now: std::time::Instant,
+) -> Incoming {
+    incoming_action_when(slot, call, key, seen, now, call_waiting::can_ring_over)
+}
+
+/// [`incoming_action`] with the call-waiting check given (the tests' stand-in
+/// for a slot state a unit test can't build: a live call, a consult, a
+/// breakout room, the lobby, held calls).
+fn incoming_action_when(
+    slot: &mut CallSlot,
+    call: &IncomingCall,
+    key: Option<&str>,
+    seen: &mut delivered::Delivered,
+    now: std::time::Instant,
+    can_wait: fn(&CallSlot) -> bool,
 ) -> Incoming {
     if slot.busy() {
         let id = call.call_id();
@@ -1970,6 +1991,11 @@ fn incoming_action(
         return if again {
             slot.note_unanswered(id);
             Incoming::Again
+        } else if seen.announced(key, now) {
+            Incoming::Repeated
+        } else if !can_wait(slot) {
+            slot.note_unanswered(id);
+            Incoming::Busy
         } else if seen.first_of(key, now) {
             slot.note_unanswered(id);
             Incoming::Waits
@@ -14148,6 +14174,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 return;
             }
             Incoming::Again => return,
+            Incoming::Busy => {
+                tracing::info!("second incoming call while busy: call waiting can't ring it");
+                return;
+            }
             Incoming::Repeated => {
                 delivered::note_again("call");
                 return;

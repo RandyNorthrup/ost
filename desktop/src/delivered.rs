@@ -41,14 +41,7 @@ impl Delivered {
     /// Whether `key` is announced for the first time (within [`MAX_AGE`],
     /// among the newest [`MAX_KEYS`]); if so it's remembered from `now`.
     pub(crate) fn first(&mut self, key: &str, now: Instant) -> bool {
-        while let Some((at, _)) = self.order.front() {
-            if now.saturating_duration_since(*at) < MAX_AGE {
-                break;
-            }
-            if let Some((_, k)) = self.order.pop_front() {
-                self.keys.remove(&k);
-            }
-        }
+        self.prune(now);
         if self.keys.contains_key(key) {
             return false;
         }
@@ -77,6 +70,25 @@ impl Delivered {
         };
         self.keys.retain(|k, _| !of_call(k));
         self.order.retain(|(_, k)| !of_call(k));
+    }
+
+    /// Drops what is older than [`MAX_AGE`].
+    fn prune(&mut self, now: Instant) {
+        while let Some((at, _)) = self.order.front() {
+            if now.saturating_duration_since(*at) < MAX_AGE {
+                break;
+            }
+            if let Some((_, k)) = self.order.pop_front() {
+                self.keys.remove(&k);
+            }
+        }
+    }
+
+    /// Whether `key` was announced (within [`MAX_AGE`]), without marking
+    /// it. None (no account, no id) never was.
+    pub(crate) fn announced(&mut self, key: Option<&str>, now: Instant) -> bool {
+        self.prune(now);
+        key.is_some_and(|k| self.keys.contains_key(k))
     }
 
     /// Asked with an optional key: none (no account, no id) always goes
