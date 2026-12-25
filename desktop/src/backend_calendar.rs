@@ -709,6 +709,8 @@ impl qobject::CalendarBackend {
         // the event a change names, TASK-0768.)
         let made_form = args["form"].clone();
         let change_args = args.clone();
+        // (A failure names its meeting too: TASK-1091.)
+        let failed = calendar_logic::failed_answer(&op, &args);
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
             let result: anyhow::Result<serde_json::Value> = async {
@@ -1316,7 +1318,7 @@ impl qobject::CalendarBackend {
                     Ok(v) => (v.to_string(), String::new()),
                     Err(e) => {
                         tracing::warn!(op = %op2, "calendar action failed: {}", short_error(&e));
-                        (String::new(), short_error(&e))
+                        (failed, short_error(&e))
                     }
                 };
                 if calendar_logic::changes_events(&op2) {

@@ -36,6 +36,9 @@ Item {
         anchors.fill: parent
     }
 
+    // (A personal account's event page, on its own: its options answers.)
+    Ost.PersonalEventPage { id: personal; visible: false; width: 600; height: 400 }
+
     SignalSpy {
         id: actions
         target: view
@@ -376,7 +379,7 @@ Item {
         function test_a_failed_read_after_a_failed_save_says_shown_as_picked() {
             const [form, dialog, said] = openBeingSet()
             view.actionDone("newMeetingOptions", JSON.stringify({ joinUrl: dlgLink, picks: lobbyPick }), "Meeting options: 503")
-            form.actionDone("eventOptions", {}, "Meeting options: 500")
+            form.actionDone("eventOptions", { joinUrl: dlgLink }, "Meeting options: 500")
             compare(said.text, pickedLine)
             compare(dialog.value("AutoAdmittedUsers"), "OrganizerOnly")
         }
@@ -591,7 +594,7 @@ Item {
             const form = dlgForm()
             const [dialog, said] = parts()
             form.optionsWanted = true
-            form.actionDone("eventOptions", {}, "Meeting options: 500")
+            form.actionDone("eventOptions", { joinUrl: dlgLink }, "Meeting options: 500")
             form.actionDone("eventOptions", read("OrganizerOnly"), "")
             wait(50)
             verify(!dialog.visible, "a later read opens nothing")
@@ -611,6 +614,45 @@ Item {
             form.actionDone("eventOptions", read("OrganizerOnly"), "")
             tryCompare(dialog, "visible", true)
             compare(dialog.value("AutoAdmittedUsers"), "OrganizerOnly")
+        }
+
+        // (Third review of #954.) A read for meeting A still running when
+        // Options is asked for meeting B: A's late failure leaves B's ask,
+        // and B's answer opens the dialog.
+        function test_another_meetings_late_failure_leaves_options_wanted() {
+            const form = dlgForm()
+            const [dialog, said] = parts()
+            form.optionsWanted = true
+            form.actionDone("eventOptions", { joinUrl: otherLink }, "Meeting options: 500")
+            verify(form.optionsWanted, "still wanted here")
+            form.actionDone("eventOptions", read("OrganizerOnly"), "")
+            tryCompare(dialog, "visible", true)
+            compare(dialog.value("AutoAdmittedUsers"), "OrganizerOnly")
+        }
+
+        // Another meeting's Facilitator answer: not taken as this one's.
+        function test_another_meetings_facilitator_answer_is_left_alone() {
+            const form = dlgForm()
+            form.facilitatorOn = false
+            form.actionDone("eventFacilitator", { facilitator: true, joinUrl: otherLink }, "")
+            verify(!form.facilitatorOn, "another meeting's")
+            form.actionDone("eventFacilitator", { facilitator: true, joinUrl: dlgLink }, "")
+            verify(form.facilitatorOn, "its own")
+        }
+
+        // A personal account's event page: another event's late failure
+        // leaves its Options asked for, its own answer opens it.
+        function test_another_personal_meetings_late_failure_leaves_options_wanted() {
+            const mine = "https://teams.live.com/meet/9311111111111"
+            personal.event = ({ id: "p1", join_url: mine })
+            personal.openOptions()
+            verify(personal.optionsWanted)
+            personal.actionDone("personalMeetingOptions", { draft: null, meeting: { links: { join: "https://teams.live.com/meet/9322222222222" } } }, "Meeting options: 500")
+            verify(personal.optionsWanted, "another meeting's failure")
+            personal.actionDone("personalMeetingOptions", { meeting: { links: { join: mine } }, options: [], translations: {} }, "")
+            verify(!personal.optionsWanted, "its own answer opened it")
+            personal.actionDone("personalMeetingOptions", { draft: null, meeting: { links: { join: mine } } }, "Meeting options: 500")
+            verify(!personal.optionsWanted)
         }
     }
 }

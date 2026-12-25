@@ -514,6 +514,9 @@ Item {
     function openOptions() { optionsWanted = true; root.calendarCall("personalMeetingOptions", { meeting: { links: { join: root.joinUrl } } }) }
     function actionDone(op, r, error) {
         if (op !== "personalMeetingOptions" && op !== "setPersonalMeetingOptions") return
+        // (Another event's meeting, a page opened before this one: its
+        // answer or failure changes nothing here, TASK-1091.)
+        if (((r.meeting && r.meeting.links && r.meeting.links.join) || "") !== (root.joinUrl || "")) return
         if (error) { optionsWanted = false; return }
         const byName = {}
         for (const o of r.options || []) byName[o.name] = o

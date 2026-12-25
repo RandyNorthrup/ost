@@ -5623,10 +5623,12 @@ Item {
         // values nor its Facilitator are this meeting's, and its Apply
         // would write here. A failed read or Apply changes nothing: what
         // the dialog shows and says stays.)
+        // (A failure names its meeting too: another meeting's, opened
+        // before this one, changes nothing here.)
+        else if ((op === "eventOptions" || op === "setEventOptions" || op === "eventFacilitator") && (r.joinUrl || "") !== (event.join_url || "")) return
         // (A failed read: Options, if asked for, isn't opened by a later
         // answer nobody asked for.)
         else if (op === "eventOptions" && error) optionsWanted = false
-        else if ((op === "eventOptions" || op === "setEventOptions") && (r.joinUrl || "") !== (event.join_url || "")) return
         else if ((op === "eventOptions" || op === "setEventOptions") && !error) {
             if (r.facilitator !== undefined && r.facilitator !== null) facilitatorOn = r.facilitator
             // (The dialog takes the options by name.)
