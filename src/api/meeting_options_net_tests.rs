@@ -2126,3 +2126,146 @@ async fn a_404_at_a_start_after_a_read_is_gone() {
     assert!(pending_for(&file, &join_link(), NOW).is_none(), "let go");
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
+
+/// The meeting's options as `state` has them, read and posted as the
+/// service does; each request first calls `seen` (the test's look at the
+/// kept file at that moment).
+fn options_seen_by(
+    server: &MockServer,
+    state: std::sync::Arc<std::sync::Mutex<Value>>,
+    seen: std::sync::Arc<dyn Fn(&str) + Send + Sync>,
+) {
+    let (s, look) = (state.clone(), seen.clone());
+    server.on("GET", &options_url(), move |_| {
+        look("GET");
+        let now = s.lock().unwrap().clone();
+        Reply::json(
+            200,
+            json!({"options": [
+                {"name": "AutoAdmittedUsers", "type": "List", "currentValue": now["AutoAdmittedUsers"]},
+                {"name": "AllowMeetingChat", "type": "List", "currentValue": now["AllowMeetingChat"]},
+            ]}),
+        )
+    });
+    server.on("POST", &options_url(), move |r| {
+        seen("POST");
+        let body = r.json();
+        let mut now = state.lock().unwrap();
+        for o in body["options"].as_array().into_iter().flatten() {
+            now[o["name"].as_str().unwrap_or_default()] = o["currentValue"].clone();
+        }
+        Reply::json(200, json!({"success": true, "options": body["options"]}))
+    });
+}
+
+// Codex on #954: a Try again's picks are being set again while it runs:
+// a dialog opened meanwhile lays them over as being set, and a start after
+// OST ended mid-retry takes the entry as a run that died setting it. With
+// the snapshot the retry took (its read, kept before its post) that start
+// finishes it, compared with it; without one (OST ended before the read)
+// it posts nothing and says the pick again, as the click that confirmed it
+// is gone.
+#[tokio::test]
+async fn a_try_again_is_being_set_while_it_runs_and_a_start_after_it_died_finishes_it_only_from_a_snapshot()
+ {
+    use std::sync::{Arc, Mutex};
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("retry-being-set");
+    let state = kept_after_404(&server, &client, &file).await;
+    assert!(being_set(&file, &join_link(), NOW).is_none(), "answered");
+    // What the kept file says at the retry's read and at its post, and a
+    // copy of it then: OST ending there.
+    let dir = file.parent().unwrap().to_path_buf();
+    let looks: Arc<Mutex<Vec<(String, bool)>>> = Default::default();
+    let watching = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let (f, l, w, d) = (file.clone(), looks.clone(), watching.clone(), dir.clone());
+    options_seen_by(
+        &server,
+        state.clone(),
+        Arc::new(move |what: &str| {
+            if w.load(std::sync::atomic::Ordering::SeqCst) {
+                let set = being_set(&f, &join_link(), NOW).is_some();
+                l.lock().unwrap().push((what.to_string(), set));
+                // (Once each: the first read, then the post; the read that
+                // confirms the post comes after.)
+                let to = d.join(format!("died-at-{what}.json"));
+                if !to.exists() {
+                    std::fs::copy(&f, to).unwrap();
+                }
+            }
+        }),
+    );
+    let v = try_again(&client, &file, &join_link(), "8:orgid:me", NOW)
+        .await
+        .unwrap();
+    watching.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(v["set"], json!(["AutoAdmittedUsers"]), "{v}");
+    assert_eq!(
+        looks.lock().unwrap()[..2],
+        [("GET".to_string(), true), ("POST".to_string(), true)],
+        "the retry's picks weren't being set while it ran"
+    );
+    assert!(being_set(&file, &join_link(), NOW).is_none(), "set: let go");
+
+    // OST ended at the retry's post (its snapshot kept): the next start
+    // finishes it, compared with the snapshot.
+    state.lock().unwrap()["AutoAdmittedUsers"] = json!("Everyone");
+    let posted = posts(&server).len();
+    let died = dir.join("died-at-POST.json");
+    let answers = next_start(&client, &died).await;
+    assert_eq!(answers.len(), 1);
+    assert_eq!(
+        answers[0]["set"],
+        json!(["AutoAdmittedUsers"]),
+        "{}",
+        answers[0]
+    );
+    assert_eq!(
+        posts(&server).len(),
+        posted + 1,
+        "a retry that died with its snapshot"
+    );
+    assert_eq!(state.lock().unwrap()["AutoAdmittedUsers"], "OrganizerOnly");
+
+    // OST ended before the retry's read (no snapshot): said again, nothing
+    // posted.
+    state.lock().unwrap()["AutoAdmittedUsers"] = json!("Everyone");
+    let posted = posts(&server).len();
+    let died = dir.join("died-at-GET.json");
+    let answers = next_start(&client, &died).await;
+    assert_eq!(answers.len(), 1);
+    assert_eq!(
+        answers[0]["failed"],
+        json!(["AutoAdmittedUsers"]),
+        "{}",
+        answers[0]
+    );
+    assert_eq!(posts(&server).len(), posted, "posted without a snapshot");
+    assert!(
+        pending_for(&died, &join_link(), NOW).is_some_and(|k| k.answered),
+        "said again: kept, answered"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+// A Try again that fails is answered again: kept with its failure, not
+// laid over the dialog as being set.
+#[tokio::test]
+async fn a_try_again_that_fails_is_answered_again() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let file = pending_file("retry-fails");
+    let _state = kept_after_404(&server, &client, &file).await;
+    server.on("POST", &options_url(), |_| Reply::text(500, "down"));
+    let v = try_again(&client, &file, &join_link(), "8:orgid:me", NOW)
+        .await
+        .unwrap();
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]), "{v}");
+    let kept = pending_for(&file, &join_link(), NOW).expect("kept for another try");
+    assert!(kept.answered, "{kept:?}");
+    assert!(being_set(&file, &join_link(), NOW).is_none());
+    let _ = std::fs::remove_dir_all(file.parent().unwrap());
+}

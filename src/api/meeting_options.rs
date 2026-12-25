@@ -984,6 +984,21 @@ fn pending_keep_seen(
     })
 }
 
+/// A Try again takes `p`'s kept entry back as being set (not answered
+/// while its set runs; [`pending_answered`] says what it came to). Call it
+/// holding the meeting.
+fn pending_retrying(file: &std::path::Path, p: &PendingOptions) -> Result<()> {
+    let key = link_key(&p.join_url);
+    pending_change(file, |all| {
+        if let Some(e) = all
+            .iter_mut()
+            .find(|o| link_key(&o.join_url) == key && o.picks == p.picks)
+        {
+            e.answered = false;
+        }
+    })
+}
+
 /// What an Apply that went through (the event's dialog, the call's) means
 /// for a new meeting's picks still kept for it (TASK-1091): an option the
 /// Apply wrote and its answer confirms is the person's now, so its pick
@@ -1111,7 +1126,18 @@ pub async fn try_again(
     };
     let kept = pending_for(file, join_url, now).filter(|p| p.account == account);
     let mut v = match kept {
-        Some(p) => settle(client, &p, Some(file)).await,
+        Some(p) => {
+            // Being set again from now, under the hold, before its first
+            // read or post: a dialog opened meanwhile lays the picks over
+            // as being set, and a start after OST ended mid-retry takes it
+            // as a run that died setting it (settle_resumed: set from its
+            // snapshot, never posted without one). settle's answer, on
+            // every way out, says what it came to (Codex on #954).
+            if let Err(e) = pending_retrying(file, &p) {
+                tracing::warn!("pending meeting options: {e:#}");
+            }
+            settle(client, &p, Some(file)).await
+        }
         None => json!({ "joinUrl": join_url, "nothingLeft": true, "failed": [] }),
     };
     v["retry"] = true.into();

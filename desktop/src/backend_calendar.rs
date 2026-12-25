@@ -840,10 +840,18 @@ impl qobject::CalendarBackend {
                         }
                         let (people, organizer_person) = picker_people(&o, &tenant, &organizer).await;
                         let facilitator = o.options.iter().find(|x| x["name"] == "IsGroupCopilotEnabled").and_then(|x| x["currentValue"].as_bool());
+                        // (An Apply's answer names the options it sent: the
+                        // dialog reads each answer with its own, as a second
+                        // Apply may go before the first answers, Codex on #954.)
+                        let applied: Vec<String> = if op == "setEventOptions" {
+                            args["changes"].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default()
+                        } else {
+                            Vec::new()
+                        };
                         Ok(json!({
                             "options": o.options, "invitees": o.invitees, "people": people, "organizer": organizer_person,
                             "tenantId": tenant, "translations": o.translations, "facilitator": facilitator, "joinUrl": s("joinUrl"),
-                            "beingSet": being_set, "unconfirmed": unconfirmed,
+                            "beingSet": being_set, "unconfirmed": unconfirmed, "applied": applied,
                         }))
                     }
                     // Attach ▸ OneDrive (Share link) and Upload and share:
