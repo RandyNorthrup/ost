@@ -1056,6 +1056,10 @@ Item {
         // (editExtras() writes importance, removedFiles and files always,
         // and the rest only when set: a key it left out is "none".)
         root.importance = x.importance === "high" || x.importance === "urgent" ? x.importance : ""
+        // A scheduled message's: its time as Done had it (TASK-1001), while
+        // that's still ahead; one passed since keeps the message's own, so
+        // a second Done never sends it at once.
+        if (x.scheduleAt > Date.now()) root.scheduleAt = x.scheduleAt
         const removedFiles = x.removedFiles || []
         root.editFiles = root.editFiles.filter(f => removedFiles.indexOf(f.key) < 0)
         root.editLocalFiles = String(x.files || "").split("\n").filter(l => l && !l.startsWith("cloud:"))

@@ -229,7 +229,8 @@ pub async fn page(client: &TeamsClient) -> Result<serde_json::Value> {
     let resp = match client.chat_get(&url).await {
         Ok(r) => r,
         Err(e) if e.to_string().contains("HTTP 404") => {
-            return Ok(serde_json::json!({ "drafts": [] }));
+            // ("missing": no list to judge a draft gone by: TASK-1001.)
+            return Ok(serde_json::json!({ "drafts": [], "missing": true }));
         }
         Err(e) => return Err(e),
     };
