@@ -3,10 +3,11 @@ id: TASK-1073
 title: >-
   An app card or link preview goes with its own message: with files, with no
   text, never on a later one
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-24T06:27:00Z'
-updated_date: '2026-12-24T06:48:00Z'
+updated_date: '2026-12-25T19:41:00Z'
 labels:
   - compose
   - files
@@ -33,4 +34,6 @@ Found in the send-path audit (2026-12-24, at 14861816f). F1 and F10 confirmed in
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far (compose, branch local-065-send on b3663b65a, not pushed; after the coordinator's review; tests written, QML drills red, Rust drills and GitHub runs pending, 2026-12-24): F1 52e3aa8d4, F4 and F10 652314118.
+
+2026-12-25 check: the code is on main and released: 1178dabce (an app's card with no text is sent), 3e778a2bf (a preview or card only with its own message), b5a100c78 (test guard), Released in v0.6.5 (#939, merged into main by #960). Criteria not ticked: the per-path tests and drill verdicts are not recorded here yet (the note of 2026-12-24 says the Rust drills and GitHub runs were pending).
 <!-- SECTION:NOTES:END -->

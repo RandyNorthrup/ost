@@ -1,10 +1,11 @@
 ---
 id: TASK-0988
 title: An edit in progress is kept with its chat (main)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-22T12:29:00Z'
-updated_date: '2026-12-22T18:54:00Z'
+updated_date: '2026-12-25T20:03:00Z'
 labels:
   - compose
   - main
@@ -34,4 +35,6 @@ Teams 26334 saves a post edit as its editor closes (saveDraftIfEditing on unmoun
 
 <!-- SECTION:NOTES:BEGIN -->
 - Harness bo9 (0.6.2 base, be233173c), 2026-12-22: every BOXOPT step passes except "A edit after it changed elsewhere". When the edit box is made again, it takes the open box's edit and banner (editKeep) but doesn't compare the edit's base stamp with the message as it now is. So an edit of a message changed on another device meanwhile comes back over the newer text with no banner. To fix in the rebase onto main: after editRestore from the open box, run the same stamp check editBackInto does.
+
+Built so far: branch parked/task-0988-kept-edit (in ~/coding/ost), three commits on main of 2026-12-22: the kept edit in progress brought back (revert of its removal from 0.6.2), an open edit handed to its rebuilt edit box, the edit box made again takes the open box's edit. Missing: a rebase onto today's main, the --box-options-test edit steps and their BOXOPT verdict, the unit tests and drills of #4. Found again 2026-12-25: an edit in progress in a chat's own window is kept nowhere when the window closes.
 <!-- SECTION:NOTES:END -->

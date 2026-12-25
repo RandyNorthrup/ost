@@ -3,10 +3,11 @@ id: TASK-1077
 title: >-
   A message with files keeps its pictures, formatting, mentions and quote, in
   the main box and in a pop-out
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-24T06:34:00Z'
-updated_date: '2026-12-24T09:07:00Z'
+updated_date: '2026-12-25T19:43:00Z'
 labels:
   - compose
   - files
@@ -34,4 +35,6 @@ Found in the send-path audit and the closing sweep (2026-12-24, at 14861816f). C
 
 <!-- SECTION:NOTES:BEGIN -->
 F2 and F3 confirmed in the code (coordinator, 2026-12-24). Built so far (compose, branch local-065-send on b3663b65a, not pushed; after the coordinator's review; tests written, QML drills red, Rust drills and GitHub runs pending, 2026-12-24): fd0000404 (with the quote).
+
+2026-12-25 check: 15355a4f2 (files messages keep pictures, emoji, quote and formatting, main window and chat window; the session at Send carried through the upload) is on main, Released in v0.6.5 (#939, merged into main by #960). Not ticked: the tests and drill verdicts per criterion are not recorded here; #5 (mock-server tests of the files send and the clip message on main) is open.
 <!-- SECTION:NOTES:END -->

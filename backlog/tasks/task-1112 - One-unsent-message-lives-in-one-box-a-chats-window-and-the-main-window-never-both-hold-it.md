@@ -3,9 +3,11 @@ id: TASK-1112
 title: >-
   One unsent message lives in one box: a chat's window and the main window never
   both hold it
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-24T16:40:00Z'
+updated_date: '2026-12-25T20:03:00Z'
 labels:
   - compose
   - drafts
@@ -27,3 +29,9 @@ Rule: a chat's draft belongs to one box at a time. While the chat's window is op
 - [ ] #2 What Teams desktop does with the same chat in a pop-out and in the main window is checked in a Teams slot and the behaviour matches it (one box at a time, or both kept in step)
 - [ ] #3 Sending from either box puts the message out once; a QML test covers the window-open case
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far: branch parked/task-1112-local (in ~/coding/ost), one commit on main of 2026-12-24, 613e18cec: a red test, desktop/tests/tst_chat_draft_one_box.qml (with a chat's window open, the main window's box holds the window's message too). Missing: the fix, the Teams slot (#2), the send-once case (#3), drills.
+<!-- SECTION:NOTES:END -->
