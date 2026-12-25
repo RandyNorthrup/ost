@@ -564,6 +564,15 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 120 target/debug/ost-desktop --harness-modes-check 2>&1) || rc=$?
           echo "$out" | grep -E "HARNESS-MODES|HarnessMode_" || true
           echo "$out" | grep -q "HARNESS-MODES ok " && [ "$rc" = 0 ] || { echo "::error::a harness mode file didn't load (exit $rc; above)"; exit 1; }
+          # And a broken one fails it by its exit status, not only its FAILED line (TASK-1136): a copy
+          # of the QML with one mode file's import broken, loaded through OST_QML_DIR.
+          q=$(mktemp -d); cp -r desktop/qml "$q/qml"; m=$(ls "$q"/qml/HarnessMode_*.qml | head -n 1)
+          sed -i '0,/^import /s//import NoSuchModuleForTheCheck 1.0\nimport /' "$m"
+          rc=0
+          out=$(HOME="$home" XDG_CONFIG_HOME="$home/c2" XDG_CACHE_HOME="$home/k2" XDG_DATA_HOME="$home/d2" XDG_STATE_HOME="$home/s2" XDG_RUNTIME_DIR="$home/run" OST_QML_DIR="$q/qml" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 120 target/debug/ost-desktop --harness-modes-check 2>&1) || rc=$?
+          echo "$out" | grep -E "HARNESS-MODES" || true
+          echo "$out" | grep -q "HARNESS-MODES FAILED .*$(basename "$m")" && [ "$rc" = 1 ] || { echo "::error::a broken $(basename "$m") didn't fail the check with exit 1 (exit $rc)"; exit 1; }
       # The harness modes that need no account (TASK-0942): each mode
       # file with a "// harness-no-account:" line runs as it says, offscreen
       # in a never-signed-in home of its own, against this build, and fails
