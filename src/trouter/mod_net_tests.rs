@@ -545,9 +545,12 @@ async fn a_work_session_registers_reports_activity_and_handles_pushes() {
         better_together: true,
         ..QUIET
     };
-    let ended = tokio::time::timeout(Duration::from_secs(20), connect_and_run_inner(opts, &never))
-        .await
-        .expect("the session ends");
+    let ended = tokio::time::timeout(
+        Duration::from_secs(20),
+        connect_and_run_inner(opts, &Timing::TEAMS, &never),
+    )
+    .await
+    .expect("the session ends");
     let err = ended_with(ended);
     assert!(
         format!("{err:#}").contains("WebSocket closed by server"),
@@ -844,7 +847,7 @@ async fn failed_sessions_are_retried_until_shutdown() {
 async fn a_session_needs_a_live_skype_token() {
     let server = MockServer::start();
     server.sign_in_with(Config::default());
-    let err = ended_with(connect_and_run_inner(QUIET, &never).await);
+    let err = ended_with(connect_and_run_inner(QUIET, &Timing::TEAMS, &never).await);
     assert!(
         format!("{err:#}").contains("No skype token found"),
         "{err:#}"
@@ -852,12 +855,12 @@ async fn a_session_needs_a_live_skype_token() {
     let mut lapsed = Config::default();
     lapsed.set_skype_token("old".into(), Some(60));
     server.sign_in_with(lapsed);
-    let err = ended_with(connect_and_run_inner(QUIET, &never).await);
+    let err = ended_with(connect_and_run_inner(QUIET, &Timing::TEAMS, &never).await);
     assert!(
         format!("{err:#}").contains("Skype token expired"),
         "{err:#}"
     );
-    let err = ended_with(calling_session(QUIET, &never).await);
+    let err = ended_with(calling_session(QUIET, &Timing::TEAMS, &never).await);
     assert!(
         format!("{err:#}").contains("No usable Skype token for the calling socket"),
         "{err:#}"
@@ -879,7 +882,7 @@ async fn a_failed_token_renewal_ends_the_attempt() {
             json!({"error": "temporarily_unavailable", "error_description": "try later"}),
         )
     });
-    let err = ended_with(connect_and_run_inner(QUIET, &never).await);
+    let err = ended_with(connect_and_run_inner(QUIET, &Timing::TEAMS, &never).await);
     assert!(
         format!("{err:#}").contains("Token refresh failed"),
         "{err:#}"
@@ -937,7 +940,7 @@ async fn sessions_that_break_end_with_their_error() {
     let run = || async {
         tokio::time::timeout(
             Duration::from_secs(20),
-            connect_and_run_inner(QUIET, &never),
+            connect_and_run_inner(QUIET, &Timing::TEAMS, &never),
         )
         .await
         .expect("the session ends")
@@ -1027,7 +1030,7 @@ async fn a_message_loss_is_told_once_and_acknowledged() {
     let mut events = crate::event_hub::subscribe();
     let ended = tokio::time::timeout(
         Duration::from_secs(20),
-        connect_and_run_inner(QUIET, &never),
+        connect_and_run_inner(QUIET, &Timing::TEAMS, &never),
     )
     .await
     .expect("the session ends");
@@ -1170,7 +1173,7 @@ async fn a_v4c_session_connects_as_teams_and_the_next_one_comes_back() {
     let mut events = crate::event_hub::subscribe();
     let first = tokio::time::timeout(
         Duration::from_secs(20),
-        connect_and_run_inner(QUIET, &never),
+        connect_and_run_inner(QUIET, &Timing::TEAMS, &never),
     )
     .await
     .expect("the session ends");
@@ -1262,7 +1265,7 @@ async fn a_v4c_session_connects_as_teams_and_the_next_one_comes_back() {
     // connection parameters it was given.
     let second = tokio::time::timeout(
         Duration::from_secs(20),
-        connect_and_run_inner(QUIET, &never),
+        connect_and_run_inner(QUIET, &Timing::TEAMS, &never),
     )
     .await
     .expect("the session ends");
@@ -1327,7 +1330,7 @@ async fn a_refused_check_falls_back_to_socketio_with_pushes_working() {
     })
     .await;
     for _ in 0..v4c::CHECK_FAILURES_RETRIED {
-        let e = ended_with(connect_and_run_inner(QUIET, &never).await);
+        let e = ended_with(connect_and_run_inner(QUIET, &Timing::TEAMS, &never).await);
         assert!(
             format!("{e:#}").contains("Trouter check answered 503"),
             "{e:#}"
@@ -1337,7 +1340,7 @@ async fn a_refused_check_falls_back_to_socketio_with_pushes_working() {
     let mut events = crate::event_hub::subscribe();
     let fourth = tokio::time::timeout(
         Duration::from_secs(20),
-        connect_and_run_inner(QUIET, &never),
+        connect_and_run_inner(QUIET, &Timing::TEAMS, &never),
     )
     .await
     .expect("the session ends");
