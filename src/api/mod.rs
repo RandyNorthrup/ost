@@ -77,6 +77,7 @@ pub mod meeting_wake;
 pub mod messages;
 pub mod missing;
 pub mod msgactions;
+pub mod no_text;
 pub mod office_open;
 pub mod outbox;
 pub mod personal_files;
