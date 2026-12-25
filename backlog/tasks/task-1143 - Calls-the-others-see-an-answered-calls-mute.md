@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-25T12:06:00Z'
-updated_date: '2026-12-25T23:47:00Z'
+updated_date: '2026-12-25T23:54:00Z'
 labels:
   - calls
   - parity
@@ -27,6 +27,14 @@ Steps: find, from Teams' code and from OST's own answered calls, where the answe
 - [ ] #2 An answered call tells its mute and unmute as a placed call does, and a mute clicked while the call connected is told once it is up; net tests show each request
 - [ ] #3 Live with Teams on the other side: mute, unmute, and a mute clicked before the answer went out each show on the other side's tile as in a Teams-to-Teams call
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Name where an answered call's endpoint state goes (the attach's conversation link updateEndpointState), from Teams' code and an answered call's acknowledgement.
+2. One teller per answered call sends the latest mute, one request at a time, also for a mute clicked while it connected (src/calling/endpoint_state.rs, incoming.rs); net tests for each request.
+3. Live on the head that gets merged (after the stack's rebase): leg C clicked from the next turn after "connecting", plus mute and unmute after connect, each on the caller's tile.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
