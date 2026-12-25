@@ -224,6 +224,43 @@ Item {
             compare(json(f.recurrence.pattern.relativeMonthly), json({ interval: 1, dayOfTheWeek: 3, dayOfTheWeekIndex: 3 }))
         }
 
+        // A series kept with a new start (TASK-1098): the place goes out as
+        // the form works it out and its radio shows it, in the form's own
+        // pattern, which the save sends as named (Rust's kept paths take
+        // it, never recompute it). cal59: the fourth Thursday series moved
+        // to Dec 31 (a fifth week) is the last Thursday, to Jan 28, 2027
+        // (the fourth and last) the fourth, as Teams' panel. Codex's case:
+        // a last Thursday series read from Wed Jan 27, the meeting Thu Jan
+        // 28, Monthly picked again: still the last.
+        function test_a_new_start_sends_the_place_the_form_shows_data() {
+            const lastFrom27 = { pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: ["thursday"], index: "last" },
+                                 range: { type: "noEnd", startDate: "2027-01-27" } }
+            return [
+                { tag: "cal59: moved to Dec 31", rule: fourthThursday, start: "2026-12-24T18:00:00Z", to: [2026, 11, 31], radio: "On the last Thursday", place: 4, day: "2026-12-31" },
+                { tag: "moved to Jan 28", rule: fourthThursday, start: "2026-12-24T18:00:00Z", to: [2027, 0, 28], radio: "On the fourth Thursday", place: 3, day: "2027-01-28" },
+                { tag: "Codex: Monthly picked on a last Thursday's 28th", rule: lastFrom27, start: "2027-01-28T18:00:00Z", radio: "On the last Thursday", place: 4, day: "2027-01-28" },
+            ]
+        }
+        function test_a_new_start_sends_the_place_the_form_shows(data) {
+            const form = open(data.rule, data.start)
+            if (data.to) {
+                const on = new Date(form.startAt)
+                on.setFullYear(data.to[0], data.to[1], data.to[2])
+                form.setStart(on)
+            } else {
+                form.pickRepeat(4)
+                form.saveDialogRepeat()
+            }
+            verify(radio(form, data.radio) && radio(form, data.radio).on, data.radio)
+            const f = save(form)
+            compare(f.recurrenceChanged, true)
+            compare(f.recurrenceKept, true, "the rule as read")
+            compare(f.recurrenceStartSet, true, "a new start")
+            compare(f.recurrence.pattern.patternType, 4)
+            compare(json(f.recurrence.pattern.relativeMonthly), json({ interval: 1, dayOfTheWeek: 4, dayOfTheWeekIndex: data.place }), "the place the radio shows")
+            compare(String(f.recurrence.range.startDate).slice(0, 10), data.day)
+        }
+
         // Set recurrence: "On the last Thursday" on a series from Dec 24
         // that ends before Dec 31 moves its first day there, and the end
         // with it, as a moved Start date moves it: the repeat can be saved,
