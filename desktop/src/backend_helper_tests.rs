@@ -2014,6 +2014,101 @@ fn another_accounts_load_keeps_what_is_typed_before_its_overview() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Codex on #976: a refused sign-in (the sign-in page) seals A's drafts as
+/// its windows close; a closing box writes nothing. A signing in again
+/// finds its drafts as they were kept.
+#[test]
+fn a_refused_account_signing_in_again_finds_its_drafts() {
+    use teams_cli::identity::AccountIdentity;
+    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("ost-drafts-refused-a-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("drafts.json");
+    let a = AccountIdentity::work(
+        "0a0a0a0a-0000-4000-8000-00000000000a",
+        Some("t".into()),
+        None,
+        None,
+    );
+    let draft = |text: &str| Draft {
+        text: text.into(),
+        time: 7,
+        ..Default::default()
+    };
+    assert!(!forget_another_accounts_files_in(&dir, None, &a, &[]));
+    let mut drafts = Some(HashMap::from([(
+        "19:a@thread.v2".to_string(),
+        draft("A's text"),
+    )]));
+    save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap();
+    // The refusal: sealed; a closing window's box writes nothing.
+    seal_drafts(&mut drafts);
+    save_drafts_at(
+        &path,
+        &HashMap::from([("19:a@thread.v2".to_string(), draft("closing box"))]),
+    )
+    .unwrap();
+    // A signs in again: nothing of A's goes, and its drafts are read again.
+    assert!(!forget_another_accounts_files_in(&dir, None, &a, &[]));
+    assert!(unseal_drafts(&mut drafts));
+    assert!(drafts.is_none(), "read again from A's file");
+    let kept = parse_drafts(&std::fs::read_to_string(&path).unwrap());
+    assert_eq!(kept["19:a@thread.v2"].text, "A's text");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Codex on #976: after a refusal sealed A's drafts, B's load seals them
+/// again (nothing changes, nothing is lost) and drops them: B never sees
+/// A's drafts.
+#[test]
+fn a_refused_accounts_drafts_never_reach_the_next_account() {
+    use teams_cli::identity::AccountIdentity;
+    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("ost-drafts-refused-b-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("drafts.json");
+    let a = AccountIdentity::work(
+        "0a0a0a0a-0000-4000-8000-00000000000a",
+        Some("t".into()),
+        None,
+        None,
+    );
+    let b = AccountIdentity::work(
+        "0b0b0b0b-0000-4000-8000-00000000000b",
+        Some("t".into()),
+        None,
+        None,
+    );
+    let draft = |text: &str| Draft {
+        text: text.into(),
+        time: 7,
+        ..Default::default()
+    };
+    assert!(!forget_another_accounts_files_in(&dir, None, &a, &[]));
+    let mut drafts = Some(HashMap::from([(
+        "19:a@thread.v2".to_string(),
+        draft("A's text"),
+    )]));
+    save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap();
+    // The refusal seals; B's load seals again: still sealed, A's file as it was.
+    seal_drafts(&mut drafts);
+    seal_drafts(&mut drafts);
+    assert!(drafts_sealed(), "sealed twice is sealed");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("A's text"));
+    // A's kept state goes, then B's own drafts are opened.
+    assert!(forget_another_accounts_files_in(&dir, None, &b, &[]));
+    assert!(!path.exists(), "A's drafts file went");
+    assert!(unseal_drafts(&mut drafts));
+    assert!(drafts.is_none(), "read again from B's own file");
+    assert!(
+        !std::fs::read_to_string(&path).is_ok_and(|f| f.contains("A's")),
+        "B finds nothing of A's"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Codex on #976: the overview can come in for an account not known yet
 /// (a work token without a GUID `oid`: identity.rs's work identity is
 /// None, so config's self_mri is too, and load_overview doesn't need it),

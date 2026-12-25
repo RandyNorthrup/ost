@@ -2150,10 +2150,10 @@ impl qobject::Backend {
                             this.as_mut().set_has_credentials(false);
                             // (Nothing of the account is shown behind the
                             // sign-in, kept or read: the list, the feed and
-                            // its badge go together. The next may be another
-                            // account; the same one's start shows its kept
-                            // list and feed again.)
-                            forget_shown_account();
+                            // its badge go together, and its windows close.
+                            // The next may be another account; the same
+                            // one's start shows its kept list and feed again.)
+                            a_refused_accounts_windows_go();
                             this.as_mut().begin_sign_in();
                             return;
                         }
@@ -6317,6 +6317,23 @@ fn views_of_another_go() {
     open_this_accounts_drafts();
     // (Its drafts' list: this account's, or none while sealed.)
     CHAT.with(|c| c.publish_drafts());
+}
+
+/// A refused sign-in that needs the sign-in page (the silent renewal
+/// failed too): nothing of the account stays behind the page (Codex on
+/// #976). Its views go first, its main box leaving its chat keeping its
+/// draft for it; then its drafts are sealed, and every window holding one
+/// of its conversations closes (a chat's, a channel's, a thread's, the new
+/// message window; calls and meetings aren't among them). The same account
+/// signing in again has them opened by its overview
+/// (`open_this_accounts_drafts`); another account's load seals them again,
+/// which changes nothing, and drops them (`views_of_another_go`).
+fn a_refused_accounts_windows_go() {
+    forget_shown_account();
+    chat::seal_drafts_for_sign_in();
+    while_leaving(|| {
+        CHAT.with(|c| c.account_gone());
+    });
 }
 
 /// Sealed drafts opened for the signed-in account once it is known:
