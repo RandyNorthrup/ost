@@ -77,6 +77,28 @@ impl Pending {
     }
 }
 
+/// The notifications shown and not closed yet, oldest first, each with
+/// whether it is a call's (at most MAX_PENDING); and the generation: raised
+/// when they are forgotten (another account, or OST quitting), so a
+/// notification asked for before it gets no handler when its id comes in
+/// after (Notifier::show_at).
+#[derive(Default)]
+struct Shown {
+    list: VecDeque<(u32, bool)>,
+    /// Raised at every forgetting.
+    generation: u64,
+    /// Raised only when OST quits (a call's goes too).
+    quits: u64,
+}
+
+/// When a notification was asked for: [`Shown`]'s generation and quits
+/// then.
+#[derive(Clone, Copy)]
+struct Stamp {
+    generation: u64,
+    quits: u64,
+}
+
 /// A connection to the notification server, made when asked.
 type Connect = Box<
     dyn Fn() -> futures::future::BoxFuture<'static, zbus::Result<zbus::Connection>> + Send + Sync,
@@ -93,6 +115,9 @@ struct Notifier {
     spawn: Box<dyn Fn(futures::future::BoxFuture<'static, ()>) + Send + Sync>,
     slot: tokio::sync::Mutex<Option<zbus::Connection>>,
     pending: Mutex<Pending>,
+    /// The notifications shown and not closed yet, and the generation they
+    /// belong to (taken with `pending` inside it, as one).
+    shown: Mutex<Shown>,
     markup: tokio::sync::OnceCell<bool>,
 }
 
@@ -106,6 +131,7 @@ impl Notifier {
             spawn,
             slot: tokio::sync::Mutex::const_new(None),
             pending: Mutex::new(Pending::default()),
+            shown: Mutex::new(Shown::default()),
             markup: tokio::sync::OnceCell::const_new(),
         }
     }
@@ -149,7 +175,14 @@ impl Notifier {
                     Err(_) => continue,
                 },
                 "NotificationClosed" => match msg.body().deserialize::<(u32, u32)>() {
-                    Ok((id, _reason)) => (id, None),
+                    Ok((id, _reason)) => {
+                        self.shown
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .list
+                            .retain(|(i, _)| *i != id);
+                        (id, None)
+                    }
                     Err(_) => continue,
                 },
                 _ => continue,
@@ -182,8 +215,37 @@ impl Notifier {
     }
 
     /// Show `toast`; `on_action` runs (once, on the listener's task) when one
-    /// of its actions is clicked.
-    async fn show(&'static self, toast: Toast, on_action: Option<OnAction>) -> zbus::Result<u32> {
+    /// of its actions is clicked. Stamped now, when it is asked for, not
+    /// when the returned future first runs.
+    fn show(
+        &'static self,
+        toast: Toast,
+        on_action: Option<OnAction>,
+    ) -> impl std::future::Future<Output = zbus::Result<u32>> + Send + 'static {
+        let stamp = self.stamp();
+        self.show_at(stamp, toast, on_action)
+    }
+
+    /// The generation now (see [`Shown`]).
+    fn stamp(&self) -> Stamp {
+        let shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
+        Stamp {
+            generation: shown.generation,
+            quits: shown.quits,
+        }
+    }
+
+    /// [`Notifier::show`] for a notification asked for at `stamp`. Its id
+    /// comes in after a forgetting since (Codex on #976: A's message left on
+    /// the desktop of B's OST, its click and reply working): it gets no
+    /// handler and is closed at once; but a call's, when only another
+    /// account came since, stays as the calls shown then do.
+    async fn show_at(
+        &'static self,
+        stamp: Stamp,
+        toast: Toast,
+        on_action: Option<OnAction>,
+    ) -> zbus::Result<u32> {
         let conn = self.bus().await?;
         let markup = self.body_markup(&conn).await;
         let body = crate::backend::notify_body_for(&toast.body, markup);
@@ -218,20 +280,89 @@ impl Notifier {
             )
             .await?;
         let id: u32 = reply.body().deserialize()?;
-        if let Some(f) = on_action {
-            self.pending
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(id, f);
+        let call = toast.category == Some("call");
+        let kept = {
+            let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
+            let kept = shown.generation == stamp.generation || (call && shown.quits == stamp.quits);
+            if kept {
+                shown.list.push_back((id, call));
+                while shown.list.len() > MAX_PENDING {
+                    shown.list.pop_front();
+                }
+                if let Some(f) = on_action {
+                    self.pending
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(id, f);
+                }
+            }
+            kept
+        };
+        if !kept
+            && let Err(e) = conn
+                .call_method(Some(DEST), PATH, Some(DEST), "CloseNotification", &(id,))
+                .await
+        {
+            tracing::warn!("notification not closed: {e}");
         }
         Ok(id)
+    }
+
+    /// Every notification shown but a call's: forgotten at once (a click
+    /// or a reply on one of them later does nothing), their ids returned.
+    fn forget_all_but_calls(&self) -> Vec<u32> {
+        let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
+        shown.generation += 1;
+        let gone: Vec<u32> = shown
+            .list
+            .iter()
+            .filter(|(_, call)| !call)
+            .map(|(i, _)| *i)
+            .collect();
+        shown.list.retain(|(_, call)| *call);
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        for id in &gone {
+            pending.take(*id);
+        }
+        gone
+    }
+
+    /// Every notification shown, a call's too: forgotten, their ids
+    /// returned (OST quitting: nothing is left to act on a click).
+    fn forget_all(&self) -> Vec<u32> {
+        let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
+        shown.generation += 1;
+        shown.quits += 1;
+        let gone: Vec<u32> = shown.list.drain(..).map(|(i, _)| i).collect();
+        let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+        for id in &gone {
+            pending.take(*id);
+        }
+        gone
+    }
+
+    /// The server takes these notifications away (CloseNotification).
+    async fn close(&'static self, ids: Vec<u32>) {
+        let Ok(conn) = self.bus().await else {
+            return;
+        };
+        for id in ids {
+            if let Err(e) = conn
+                .call_method(Some(DEST), PATH, Some(DEST), "CloseNotification", &(id,))
+                .await
+            {
+                tracing::warn!("notification not closed: {e}");
+            }
+        }
     }
 }
 
 /// The app's notifications, on the session bus.
+static DESKTOP: std::sync::OnceLock<Notifier> = std::sync::OnceLock::new();
+
+/// [`DESKTOP`], made on first use.
 fn desktop() -> &'static Notifier {
-    static N: std::sync::OnceLock<Notifier> = std::sync::OnceLock::new();
-    N.get_or_init(|| {
+    DESKTOP.get_or_init(|| {
         Notifier::new(
             Box::new(|| futures::FutureExt::boxed(zbus::Connection::session())),
             Box::new(|f: futures::future::BoxFuture<'static, ()>| {
@@ -274,10 +405,39 @@ impl Toast {
 
 /// [`Notifier::show`] on the engine's runtime, logging a failure.
 pub fn spawn_show(toast: Toast, on_action: Option<OnAction>) {
+    let shown = desktop().show(toast, on_action);
     crate::backend::runtime().spawn(async move {
-        if let Err(e) = desktop().show(toast, on_action).await {
+        if let Err(e) = shown.await {
             tracing::warn!("notification failed: {e}");
         }
+    });
+}
+
+/// Another account, or a refused sign-in (Codex security review on #976):
+/// the desktop's notifications of the account before, but a call's, go
+/// from the notification centre, and their clicks and replies are
+/// forgotten now: none acts in the next account's OST.
+pub fn close_all_but_calls() {
+    let ids = desktop().forget_all_but_calls();
+    if ids.is_empty() {
+        return;
+    }
+    crate::backend::runtime().spawn(desktop().close(ids));
+}
+
+/// OST quitting: every notification it still shows, a call's too, goes
+/// from the notification centre, waited for at most a second (none is left
+/// whose click or reply would find no OST, or start one).
+pub fn close_all_at_quit() {
+    let Some(n) = DESKTOP.get() else {
+        return;
+    };
+    let ids = n.forget_all();
+    if ids.is_empty() {
+        return;
+    }
+    let _ = crate::backend::runtime().block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(1), n.close(ids)).await
     });
 }
 

@@ -1250,6 +1250,11 @@ mod tests {
                 .find("CHAT.with(|c| c.account_gone());")
                 .expect("its windows close, its boxes leaving");
         assert!(due < views && views < seal && seal < leaving && leaving < windows);
+        // (The desktop's notifications too, but a call's.)
+        let notes = f
+            .find("crate::notify_bus::close_all_but_calls();")
+            .expect("its notifications go");
+        assert!(windows < notes);
         // (Only the refusal's way: another account's load saves nothing.)
         assert_eq!(src.matches("c.drafts_due()").count(), 1);
         let r = fn_body(src, "pub fn refresh(");
@@ -1358,6 +1363,10 @@ mod tests {
             .find("open_this_accounts_drafts();")
             .expect("opened again");
         assert!(seal < gone && gone < open);
+        let notes = f
+            .find("crate::notify_bus::close_all_but_calls();")
+            .expect("its notifications go");
+        assert!(gone < notes && notes < open);
         let o = &src[src
             .find("fn open_this_accounts_drafts() {")
             .expect("the opening")..];

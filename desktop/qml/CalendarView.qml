@@ -6296,8 +6296,9 @@ Item {
             }
             Connections { target: form; function onClosed() { if (form.poppedOut) fw.close() } }
             // Another account (accountGone): the account before's event
-            // form closes with its window, not back into the calendar.
-            Connections { target: Backends.chat; function onAccountGone() { fw.close(); root.closeForm() } }
+            // form closes with its window and goes, not kept in the
+            // calendar (its edits and its Discard question with it).
+            Connections { target: Backends.chat; function onAccountGone() { fw.close(); root.closeForm(); formLoader.active = false } }
         }
     }
     // Make sure the form never covers a calendar it didn't start from.
