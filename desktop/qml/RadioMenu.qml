@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
@@ -78,7 +79,7 @@ Popup {
                     Item {
                         visible: root.dividerAfterFirst && entry.index === 0
                         width: parent.width; height: visible ? 10.67 : 0
-                        Rectangle { y: 6; x: -root.padding; width: root.width; height: 0.67; color: root.th.divider }
+                        Rectangle { y: 6; x: -root.padding; width: root.width; height: root.th.tableBorder; color: root.th.divider }
                     }
                 }
             }

@@ -79,6 +79,193 @@ fn feedback_on_what_was_sent_updates_the_estimate() {
     assert_eq!(s.history.len(), 1);
 }
 
+/// A call's own estimate: the start rate until feedback comes, then what
+/// the feedback says; settled SETTLE after the first.
+#[test]
+fn a_calls_estimate_settles_after_its_first_feedback() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    assert_eq!(s.bps(), START_BPS as u64);
+    assert!(!s.settled(t0 + SETTLE * 2), "no feedback yet");
+    for i in 0..4u64 {
+        let mut p = rtp();
+        s.stamp(&mut p, t0 + Duration::from_millis(i * 10));
+    }
+    let at = t0 + Duration::from_millis(50);
+    let est = s
+        .on_rtcp(&feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]), at)
+        .expect("an estimate");
+    assert_eq!(s.bps(), est as u64);
+    assert!(!s.settled(at + SETTLE / 2));
+    assert!(s.settled(at + SETTLE));
+}
+
+/// Feedback that reports only losses cuts the estimate the senders read
+/// at once, not only at the next packet that arrived.
+#[test]
+fn feedback_of_losses_only_cuts_the_estimate_at_once() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    for i in 0..24u64 {
+        let mut p = rtp();
+        s.stamp(&mut p, t0 + Duration::from_millis(i * 10));
+    }
+    let at = t0 + Duration::from_millis(300);
+    s.on_rtcp(&feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]), at)
+        .expect("an estimate");
+    let before = s.bps();
+    // The next 20 all lost: no packet to match, the loss controller cuts.
+    assert_eq!(
+        s.on_rtcp(&feedback(5, 20, &[20], &[]), at + Duration::from_secs(2)),
+        None
+    );
+    assert!(s.bps() < before * 3 / 4, "{} after {before}", s.bps());
+    assert_eq!(
+        s.estimate(at + Duration::from_secs(2)).map(|e| e.0),
+        Some(s.bps())
+    );
+}
+
+/// A peer that agreed to transport-wide feedback but sends none: SETTLE
+/// after the first packet the call has no estimate; feedback brings it
+/// back.
+#[test]
+fn an_estimate_without_feedback_is_none() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    assert_eq!(
+        s.estimate(t0 + SETTLE * 2),
+        Some((START_BPS as u64, false)),
+        "nothing sent yet"
+    );
+    for i in 0..4u64 {
+        let mut p = rtp();
+        s.stamp(&mut p, t0 + Duration::from_millis(i * 10));
+    }
+    assert_eq!(s.estimate(t0 + SETTLE / 2), Some((START_BPS as u64, false)));
+    assert_eq!(s.estimate(t0 + SETTLE), None);
+    let at = t0 + SETTLE * 2;
+    let est = s
+        .on_rtcp(&feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]), at)
+        .expect("an estimate");
+    assert_eq!(s.estimate(at), Some((est as u64, false)));
+    assert_eq!(s.estimate(at + SETTLE), Some((est as u64, true)));
+}
+
+/// Four packets sent and reported on, then the same report 10,000 times
+/// more: each packet counts once, for its arrival and its loss alike, and
+/// the estimate doesn't move.
+#[test]
+fn a_report_repeated_counts_each_packet_once() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    for i in 0..4u64 {
+        s.stamp(&mut rtp(), t0 + Duration::from_millis(i * 10));
+    }
+    let report = feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]);
+    let at = t0 + Duration::from_millis(50);
+    s.on_rtcp(&report, at).expect("an estimate");
+    let before = s.bps();
+    assert_eq!(s.estimator.acked.len(), 4);
+    for i in 0..10_000u64 {
+        assert_eq!(s.on_rtcp(&report, at + Duration::from_micros(i)), None);
+    }
+    assert_eq!(s.estimator.acked.len(), 4);
+    assert_eq!(s.estimator.lost_window, (4, 4));
+    assert_eq!(s.bps(), before);
+}
+
+/// Two of four packets reported lost, then reported again as arrived:
+/// their arrivals count (once), their loss as the first report had it.
+#[test]
+fn a_packet_reported_lost_then_arrived_counts_once() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    for i in 0..4u64 {
+        s.stamp(&mut rtp(), t0 + Duration::from_millis(i * 10));
+    }
+    let at = t0 + Duration::from_millis(50);
+    // Two arrived (run-length, symbol 1), two not (symbol 0).
+    s.on_rtcp(&feedback(1, 4, &[(1 << 13) | 2, 2], &[40, 40]), at)
+        .expect("an estimate");
+    assert_eq!(s.estimator.acked.len(), 2);
+    s.on_rtcp(
+        &feedback(3, 2, &[(1 << 13) | 2], &[4, 4]),
+        at + Duration::from_millis(20),
+    )
+    .expect("an estimate");
+    assert_eq!(s.estimator.acked.len(), 4);
+    s.on_rtcp(
+        &feedback(3, 2, &[(1 << 13) | 2], &[4, 4]),
+        at + Duration::from_millis(40),
+    );
+    assert_eq!(s.estimator.acked.len(), 4);
+    assert_eq!(s.estimator.lost_window, (2, 4));
+}
+
+/// Arrivals the peer reports running backwards (so the one-second span of
+/// arrivals is never passed) for 60 s of sending: the window still keeps
+/// only what was sent within the send history.
+#[test]
+fn arrivals_running_backwards_keep_the_window_bounded() {
+    let mut e = Estimator::new(START_BPS);
+    let t0 = Instant::now();
+    for i in 0..6_000u64 {
+        let sent = t0 + Duration::from_millis(i * 10);
+        e.update(
+            &[PacketResult {
+                send: sent,
+                size: 1200,
+                arrival_us: 1_000_000_000 - i as i64 * 1000,
+            }],
+            sent,
+        );
+    }
+    let kept = (HISTORY.as_millis() / 10) as usize + 1;
+    assert_eq!(e.acked.len(), kept);
+}
+
+/// Sixty reports in one compound, each claiming 65,535 packets (half with
+/// statuses that read: all lost in run-lengths; half without): none is
+/// read and loss visits nothing. A real report on the hundred sent, sixty
+/// times over, visits each of them once; sixty in one compound are read up
+/// to the hundred in all. (Work counted, not timed.)
+#[test]
+fn reports_claiming_more_than_was_sent_cost_no_work() {
+    let mut s = SendSide::default();
+    let t0 = Instant::now();
+    for i in 0..100u64 {
+        s.stamp(&mut rtp(), t0 + Duration::from_millis(i * 10));
+    }
+    let mut compound = Vec::new();
+    for i in 0..60 {
+        if i % 2 == 0 {
+            let mut chunks = vec![8191u16; 8];
+            chunks.push(7);
+            compound.extend(feedback(1, u16::MAX, &chunks, &[]));
+        } else {
+            compound.extend(feedback(1, u16::MAX, &[(1 << 13) | 8191], &[]));
+        }
+    }
+    let at = t0 + Duration::from_secs(1);
+    PARSED.with(|n| n.set(0));
+    VISITED.with(|v| v.set(0));
+    assert_eq!(s.on_rtcp(&compound, at), None);
+    assert_eq!(PARSED.with(std::cell::Cell::get), 0);
+    assert_eq!(VISITED.with(std::cell::Cell::get), 0);
+    assert_eq!(s.estimator.lost_window, (0, 0));
+    let all = feedback(1, 100, &[100], &[]);
+    for i in 0..60u64 {
+        s.on_rtcp(&all, at + Duration::from_millis(i));
+    }
+    assert_eq!(VISITED.with(std::cell::Cell::get), 100);
+    // Sixty real-sized reports in one compound: read up to the hundred
+    // sent, in all.
+    PARSED.with(|n| n.set(0));
+    s.on_rtcp(&all.repeat(60), at + Duration::from_millis(100));
+    assert_eq!(PARSED.with(std::cell::Cell::get), 100);
+}
+
 /// Both on one id: the sequence number goes on, abs-send-time does not
 /// (one id never names two elements).
 #[test]
@@ -106,8 +293,12 @@ fn abs_send_time_is_stamped_without_transport_wide() {
     assert!(s.history.is_empty());
     // The payload is where it was after the extension.
     assert_eq!(&p[p.len() - 2..], &[0xAA, 0xBB]);
-    // No transport-wide feedback expected: nothing to estimate from yet.
-    assert_eq!(s.bps(), 0);
+    // No transport-wide feedback expected: the start rate until a REMB or a
+    // report, and no estimate once SETTLE has passed without either.
+    assert_eq!(s.bps(), START_BPS as u64);
+    let first = s.epoch + Duration::from_millis(500);
+    assert!(s.estimate(first + SETTLE / 2).is_some());
+    assert_eq!(s.estimate(first + SETTLE), None);
 }
 
 /// Both extensions in one header: the sequence number still feeds the
@@ -180,15 +371,18 @@ fn the_peers_remb_is_the_estimate() {
         )
         .unwrap();
     assert_eq!(est, MAX_BPS);
-    assert!(s.estimate_now().is_some());
+    assert!(
+        s.estimate(t0 + Duration::from_secs(3))
+            .is_some_and(|(_, settled)| !settled)
+    );
     // The last one still bounds it a minute on: a congested link must not
     // go back to full rate because the REMBs stopped.
-    assert_eq!(s.estimate_now(), Some(MAX_BPS));
+    assert_eq!(s.estimate_bps(), MAX_BPS);
     s.on_rtcp(
         &crate::calling::remb::build(5, 300_000, &[9]),
         t0 + Duration::from_secs(4),
     );
-    let late = s.estimate_now().unwrap();
+    let late = s.estimate_bps();
     assert!((late - 300_000.0).abs() < 8.0, "{late}");
     assert!(s.bps() > 0);
 }
@@ -200,7 +394,7 @@ fn remb_bounds_the_transport_wide_estimate() {
     let mut s = SendSide::with(Some(3), Some(1), true);
     let t0 = Instant::now();
     // Nothing yet but the start rate.
-    assert_eq!(s.estimate_now(), Some(START_BPS));
+    assert_eq!(s.estimate_bps(), START_BPS);
     let est = s
         .on_rtcp(&crate::calling::remb::build(5, 300_000, &[9]), t0)
         .unwrap();
@@ -219,7 +413,7 @@ fn remb_bounds_the_transport_wide_estimate() {
         &crate::calling::remb::build(5, 300_000, &[9]),
         t0 + Duration::from_secs(2),
     );
-    let later = s.estimate_now().unwrap();
+    let later = s.estimate_bps();
     assert!((later - 300_000.0).abs() < 8.0, "{later}");
 }
 
@@ -244,7 +438,7 @@ fn remb_is_ignored_when_not_negotiated() {
         ),
         None
     );
-    assert_eq!(s.estimate_now(), Some(START_BPS));
+    assert_eq!(s.estimate_bps(), START_BPS);
 }
 
 fn report(fraction: u8) -> Vec<u8> {
@@ -256,14 +450,15 @@ fn report(fraction: u8) -> Vec<u8> {
 }
 
 /// The peer's receiver reports, in a call without transport-wide
-/// feedback: heavy loss cuts, a clean link lets it grow back; without
-/// REMB or loss there's no estimate at all.
+/// feedback: heavy loss cuts, a clean link lets it grow back; a report is
+/// feedback even without loss (the start rate, and the call has an
+/// estimate past SETTLE).
 #[test]
 fn loss_in_receiver_reports_caps_the_estimate() {
     let mut s = SendSide::with(None, Some(1), true);
     let t0 = Instant::now();
-    assert_eq!(s.on_rtcp(&report(0), t0), None);
-    assert_eq!(s.bps(), 0, "no loss, nothing known");
+    assert_eq!(s.on_rtcp(&report(0), t0), Some(START_BPS));
+    assert!(s.estimate(t0 + SETTLE).is_some(), "a report is feedback");
     // 30 % lost, nothing else known: from the start rate.
     let est = s.on_rtcp(&report(77), t0 + Duration::from_secs(1)).unwrap();
     assert!(
@@ -325,7 +520,7 @@ fn the_worst_loss_on_our_streams_caps_the_estimate() {
     let mut s = SendSide::with(None, Some(1), true);
     s.set_ssrcs(&[AUDIO, VIDEO]);
     let t0 = Instant::now();
-    assert_eq!(s.on_rtcp(&report_of(&[(AUDIO, 0)]), t0), None);
+    assert_eq!(s.on_rtcp(&report_of(&[(AUDIO, 0)]), t0), Some(START_BPS));
     s.on_rtcp(&report_of(&[(VIDEO, 51)]), t0 + Duration::from_millis(100));
     let est = s
         .on_rtcp(&report_of(&[(AUDIO, 0)]), t0 + Duration::from_secs(1))
@@ -341,7 +536,10 @@ fn the_worst_loss_on_our_streams_caps_the_estimate() {
     let mut s = SendSide::with(None, Some(1), true);
     s.set_ssrcs(&[AUDIO, VIDEO]);
     assert_eq!(s.on_rtcp(&report_of(&[(99, 200)]), t0), None);
-    assert_eq!(s.bps(), 0);
+    assert_eq!(s.bps(), START_BPS as u64);
+    let mut p = rtp();
+    s.stamp(&mut p, t0);
+    assert_eq!(s.estimate(t0 + SETTLE), None, "not feedback on our streams");
 }
 
 /// An abs-send-time id the one-byte form can't hold must not take the
@@ -379,5 +577,5 @@ fn receiver_reports_do_not_cut_a_call_with_transport_wide_feedback() {
     let mut s = SendSide::with(Some(3), Some(1), true);
     let t0 = Instant::now();
     assert_eq!(s.on_rtcp(&report(200), t0), None);
-    assert_eq!(s.estimate_now(), Some(START_BPS));
+    assert_eq!(s.estimate_bps(), START_BPS);
 }

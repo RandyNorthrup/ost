@@ -1,11 +1,11 @@
 ---
 id: TASK-0938
 title: A QML or JS file in desktop/qml that build.rs does not list fails the build
-status: In Progress
+status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-21T08:10:00Z'
-updated_date: '2026-12-21T08:43:00Z'
+updated_date: '2026-12-24T03:09:00Z'
 labels:
   - ci
   - desktop
@@ -44,4 +44,15 @@ desktop/build.rs builds in only the .qml and .js files its lists name. For one i
   Before this change the same file was a cargo warning and the build went on.
 - main at 4f28ab243 has no unlisted file (863 .qml/.js files), so nothing on main breaks.
 - coverage.yml leaves qml_list.rs out as test code, as it does qml_cache_key.rs (lint.sh cov).
+
+- 2026-12-24 (test-infra, closing check on main c086318e5): qml_list.rs, its use in build.rs and qml_list_tests are on main.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A .qml or .js file in desktop/qml that desktop/build.rs doesn't list now stops the build, naming the file and the list to add it to, instead of a cargo warning and a component missing at run time.
+
+- desktop/src/qml_list.rs (shared by build.rs and the tests): unlisted() and error().
+- Tests: qml_list_tests in main.rs; ghbuild harness-tests run 50757991642. Red drill: run 50761493353 with an unlisted RedDrillUnlisted.qml fails at the build script with the error.
+<!-- SECTION:FINAL_SUMMARY:END -->

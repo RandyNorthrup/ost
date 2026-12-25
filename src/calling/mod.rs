@@ -94,6 +94,7 @@ pub mod relays;
 pub mod remb;
 #[cfg(feature = "screencast")]
 pub mod remote_input;
+pub mod reoffer_pace;
 #[cfg(feature = "audio")]
 pub mod ringtone;
 pub mod room_devices;
@@ -102,6 +103,7 @@ pub mod roster;
 pub mod rtcp;
 pub mod rtp;
 pub mod rtt;
+pub mod rtx;
 pub mod screen_control;
 #[cfg(feature = "screencast")]
 pub mod screencast;
@@ -122,6 +124,14 @@ pub mod transcript;
 pub mod turn;
 pub mod twcc;
 pub mod ubar;
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub mod vaapi;
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub mod vaapi_h264;
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub mod vaapi_h264_dec;
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub mod vaapi_jpeg;
 pub mod video;
 pub mod voice_isolation;
 pub mod webrtc_audio;

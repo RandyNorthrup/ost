@@ -4,6 +4,7 @@ title: 'Calls: keyframes only when asked, as Teams does, not every 2 s'
 status: To Do
 assignee: []
 created_date: '2026-12-20T17:19:00Z'
+updated_date: '2026-12-21T06:54:00Z'
 labels:
   - calls
   - video
@@ -27,4 +28,5 @@ Cases that must keep working without the interval: a meeting's new viewer (the m
 - [ ] #1 The camera and screen encoders make keyframes at the start, on a request (PLI, FIR, a meeting's keyframe request) and on a new encoder (size or rate change), and otherwise at most at a long safety interval chosen from measurement; tests cover no keyframe over a long stretch without a request, a request still giving one at once, and the screen's still-picture repeat
 - [ ] #2 Meetings: a new viewer still gets a picture at once (the processor's keyframe request answered), checked live in a Teams meeting with a second participant joining after our camera is on
 - [ ] #3 Live, Teams desktop 1:1 on testpc2 Wi-Fi: OST's keyframes per leg come down to about the requests (as Teams'), no freeze longer than with the 2 s interval, and the encoder's picture quality at the same bitrate (QP or PSNR) better than with it
+- [ ] #4 Size or rate (from TASK-0921): on a lossy link with RTX and pacing off, 960x540 at 15 fps against 640x360 at 30 fps, two legs each (OST_TEST_VIDEO_SEND), shows which one drives the loss
 <!-- AC:END -->

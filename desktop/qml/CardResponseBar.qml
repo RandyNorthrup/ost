@@ -26,7 +26,7 @@ Item {
         color: root.th.pick("#E6E6E6", "#2E2E2E", "#000000")
         bottomLeftRadius: 6; bottomRightRadius: 6
     }
-    Rectangle { width: parent.width; height: 0.67; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
+    Rectangle { width: parent.width; height: root.th.tableBorder; color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
     BusyIndicator {
         visible: root.busy
         running: root.busy

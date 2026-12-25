@@ -28,6 +28,7 @@ fn with_teams_share(offer: &str, line: &str, range: &str, bundled: bool) -> Stri
         "appsharing_3",
         "sendonly",
         "actpass",
+        None,
     );
     let theirs = theirs
         .lines()

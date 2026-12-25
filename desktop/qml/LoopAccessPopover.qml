@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 
 // "See who has access" on a Loop page or component (Loop's header
@@ -29,10 +30,10 @@ Popup {
         parent = item
         x = item.width - width; y = item.height + 4
         open()
-        backend.eventsRequest("loopAccess", tag + "a", JSON.stringify({ url: url }))
+        Backends.core.eventsRequest("loopAccess", tag + "a", JSON.stringify({ url: url }))
     }
     Connections {
-        target: backend
+        target: Backends.core
         function onEventsReply(id, json) {
             if (id.indexOf(pop.tag) !== 0) return
             let v = {}
@@ -91,7 +92,7 @@ Popup {
                     text: qsTr("%1 groups giving access").arg(pop.access ? pop.access.groups.length : 0)
                     font.family: pop.th.font; font.pixelSize: 12; color: pop.th.textSecondary
                 }
-                Rectangle { width: pop.availableWidth; height: 0.67; color: pop.th.divider }
+                Rectangle { width: pop.availableWidth; height: pop.th.tableBorder; color: pop.th.divider }
                 Text {
                     width: pop.availableWidth; wrapMode: Text.Wrap
                     visible: pop.access !== null

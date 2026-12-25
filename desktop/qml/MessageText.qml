@@ -3,6 +3,7 @@
 
 import QtQuick
 
+import com.ost.desktop
 // A message's text, as the chat draws it (the engine's safe HTML).
 Text {
     id: root
@@ -29,7 +30,7 @@ Text {
     // reply's on Discover, measured 2026-11-28, as a chat's.)
     color: root.th.text
     linkColor: root.th.link
-    onLinkActivated: link => backend.openExternal(link)
+    onLinkActivated: link => Backends.core.openExternal(link)
     HoverHandler { cursorShape: parent && parent.hoveredLink ? Qt.PointingHandCursor : Qt.IBeamCursor }
     Accessible.name: message ? message.text : ""
 }

@@ -44,9 +44,11 @@ Rectangle {
     }
     component Step: Rectangle {
         id: st
-        /// The window's theme, typed: read it as st.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        /// The box's theme (its root's), typed: read it as st.th.<token>.
+        required property Theme th
         property bool up: true
+        /// Tapped: the box steps its value (one up, or one down).
+        signal stepped()
         x: 46; y: up ? 0 : 21.33
         width: 24; height: 16
         radius: 4
@@ -58,12 +60,12 @@ Rectangle {
             color: st.th.onFill(st, st.th.textSecondary)
         }
         HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.set(root.value + (st.up ? 1 : -1)) }
+        TapHandler { onTapped: st.stepped() }
         Accessible.role: Accessible.Button
         Accessible.name: st.up ? qsTr("Increment value") : qsTr("Decrement value")
     }
-    Step { up: true }
-    Step { up: false }
+    Step { th: root.th; up: true; onStepped: root.set(root.value + 1) }
+    Step { th: root.th; up: false; onStepped: root.set(root.value - 1) }
     ToolTip.visible: hov.hovered
     ToolTip.delay: 500
     ToolTip.text: root.tip
