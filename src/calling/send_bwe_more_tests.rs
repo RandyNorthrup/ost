@@ -743,3 +743,33 @@ fn a_loss_cap_grown_back_stays_at_the_ceiling() {
     }
     assert_eq!(last, MAX_BPS);
 }
+
+/// A steady REMB with heavy loss in the peer's reports (Codex's case): the
+/// loss cap under the REMB bounds the estimate, and that measurement holds
+/// as the REMB alone would, so a 1:1 camera follows it down.
+#[test]
+fn a_loss_cap_under_a_steady_remb_holds_too() {
+    let secs = |s: f64| Duration::from_secs_f64(s);
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    let mut seq = 0u16;
+    let mut held = false;
+    for tick in 0..100u64 {
+        let at = t0 + secs(tick as f64 / 10.0);
+        if tick % 10 == 0 {
+            s.on_rtcp(&crate::calling::remb::build(5, 300_000, &[9]), at);
+            // 20 % lost on our stream, each second.
+            s.on_rtcp(&report_of(&[(10, 51)]), at);
+        }
+        // 600 kbit/s: 75 kB a second, ten 750-byte packets each 100 ms.
+        for _ in 0..10 {
+            let mut p = crate::calling::rtp::encode(96, seq, 0, 1, &[0; 738]);
+            seq = seq.wrapping_add(1);
+            s.stamp(&mut p, at);
+        }
+        held |= s.remb_holds(at);
+    }
+    assert!(s.estimate_bps() < 300_000.0, "{}", s.estimate_bps());
+    assert!(held, "the loss-bound estimate is a measurement too");
+}

@@ -359,7 +359,8 @@ impl SendSide {
 
     /// Whether the estimate is the peer's measurement of a slow link, for
     /// a 1:1 sender to follow below its own rate (`EstimateCap`): the
-    /// peer's REMB bounds it, and its REMBs haven't risen for REMB_STEADY
+    /// peer's REMB (or the loss cap from its reports, when lower) bounds
+    /// it, and its REMBs haven't risen for REMB_STEADY
     /// of our sending at least REMB_PUSH of it. A REMB still ramping up
     /// from the peer's start isn't one: a sender held to it would send too
     /// little for it to ever rise. Nor is one under what we haven't sent
@@ -373,7 +374,14 @@ impl SendSide {
         let Some(pushed) = pushed else {
             return false;
         };
-        remb.clamp(MIN_BPS, MAX_BPS) <= est
+        // The peer's measurement bounds the estimate: its REMB, or the loss
+        // cap from its reports where that is lower (a lossy slow link),
+        // not the transport-wide estimate.
+        let measured = self
+            .report_loss_cap
+            .filter(|_| !self.twcc_heard)
+            .map_or(remb, |cap| cap.min(remb));
+        measured.clamp(MIN_BPS, MAX_BPS) <= est
             && now.saturating_duration_since(since.max(pushed)) >= REMB_STEADY
     }
 
