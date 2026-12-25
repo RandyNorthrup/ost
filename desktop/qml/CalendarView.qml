@@ -3555,7 +3555,12 @@ Item {
         if (formHost) { closingHosted = true; hostedFormClosed(); closingHosted = false }
     }
     onEventsChanged: {
-        moved = ({})
+        // (Only when something was moved: the view's first read of
+        // movedEvents (the "+N" chips' Repeater, while the view is being
+        // made) makes `events` and `moved` take their first values, and a
+        // write to `moved` then would land inside movedEvents' own
+        // evaluation, a binding loop on Qt 6.10.)
+        if (Object.keys(moved || {}).length) moved = ({})
         if (pendingMeeting) {
             const p = pendingMeeting
             const e = root.events.find(x => (p.joinUrl && x.join_url === p.joinUrl) || (p.icalUid && x.ical_uid === p.icalUid))
