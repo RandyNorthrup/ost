@@ -6,7 +6,7 @@ title: >-
 status: Done
 assignee: []
 created_date: '2026-12-24T13:58:00Z'
-updated_date: '2026-12-24T15:20:00Z'
+updated_date: '2026-12-25T04:13:00Z'
 labels:
   - performance
   - desktop
@@ -23,8 +23,6 @@ Measured 2026-12-24 13:21-13:54 UTC on winpc's WSL (Ubuntu 26.04 under WSLg, no 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Where the time between the chat list read and the window goes is measured on a machine without a GPU (QSG_INFO=1, QT_LOGGING_RULES for qt.scenegraph.* and qt.rhi.*, a stack sample of the main thread every second): drivers failing one after another, or drawing with llvmpipe
-- [ ] #2 The same start is measured with QT_QUICK_BACKEND=software and with LIBGL_ALWAYS_SOFTWARE=1
-- [ ] #3 If it is the driver search: OST notices in under a second that there is no usable GPU and takes the software way at once; what Teams' web client and Chrome do on such a machine is noted
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -33,6 +31,8 @@ Measured 2026-12-24 13:21-13:54 UTC on winpc's WSL (Ubuntu 26.04 under WSLg, no 
 - Priority: medium; high if it is more than 5 s on any ordinary VM (coordinator, 2026-12-24).
 
 - 2026-12-24 15:15-15:18 UTC, winpc WSL (no usable GPU), 0.6.3 release, signed out, 3 starts with nothing set and 1 with QML_DISABLE_DISK_CACHE=1 (QSG_INFO=1, QT_LOGGING_RULES qt.scenegraph.*/qt.rhi.*, Qt's process time in each message): the 16 s were the measuring setup, not the GPU. QML_DISABLE_DISK_CACHE=1 makes Qt compile every QML file from source at each start (the brief has said not to use it since 2026-12-22; linuxlt: 18.7 s against 2.7 s). The QML was loaded (its first backend call) 1.48, 1.13 and 1.05 s after exec with nothing set, and 18.77 s with the variable. With nothing set the main window was created, its OpenGL context made on llvmpipe within 0.1 s (Mesa 26.0.8; Vulkan's only device is llvmpipe too), and it was exposed 0.5-0.6 s after the scene graph's render loop started; the libEGL and ZINK lines (10 per start) cost no measurable time. So no slow driver search: AC #2 (QT_QUICK_BACKEND=software, LIBGL_ALWAYS_SOFTWARE=1) and #3 weren't run, as agreed with the coordinator for a clean start under 3 s.
+
+- 2026-12-25 (test-infra, backlog collection): AC #2 (QT_QUICK_BACKEND=software, LIBGL_ALWAYS_SOFTWARE=1) and #3 (noticing a missing GPU in under a second) removed: the 16 s gap was the measuring setup (QML_DISABLE_DISK_CACHE=1), not a driver search, so there is nothing for them to measure or change (see the final summary).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
