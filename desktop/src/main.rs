@@ -13,6 +13,7 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 mod account_files;
+mod account_restart;
 mod avatars;
 mod backend;
 mod better_together;
@@ -1256,6 +1257,10 @@ fn restart_command(
             .filter(|a| Some(a.as_str()) != link && a.as_str() != AUTOSTART_FLAG),
     );
     qt_env::restore(&mut cmd, kept);
+    // The restart for another account (TASK-1153) tells its sign-in screen.
+    if account_restart::restarting() {
+        cmd.env(account_restart::RESTARTED_ENV, "1");
+    }
     cmd
 }
 
@@ -1269,6 +1274,8 @@ fn main() {
     // at the system's Qt, which crashed it at start; their values go back
     // to the programs OST starts. Before any thread exists (qt_env.rs).
     qt_env::shield();
+    // (The restart for another account, TASK-1153: its one-shot mark.)
+    account_restart::take_restarted_env();
     // The allocator's limits, before any thread exists (TASK-0492).
     mem_trim::tune();
     // Sign-in errors in the desktop app's words: it signs in in its own
