@@ -292,8 +292,12 @@ impl Kept {
 
 static KEPT: Mutex<Kept> = Mutex::new(Kept::new());
 
+fn lock(kept: &Mutex<Kept>) -> std::sync::MutexGuard<'_, Kept> {
+    kept.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 fn kept() -> std::sync::MutexGuard<'static, Kept> {
-    KEPT.lock().unwrap_or_else(|e| e.into_inner())
+    lock(&KEPT)
 }
 
 fn now_s() -> u64 {
@@ -308,14 +312,46 @@ pub(super) fn session() -> u64 {
     teams_cli::auth::session()
 }
 
+/// Whose file a write is and where it goes, taken where the change is
+/// made and carried into the write.
+#[derive(Clone)]
+pub(super) struct Owner {
+    pub(super) session: u64,
+    pub(super) me: String,
+    pub(super) path: std::path::PathBuf,
+}
+
+/// The signed-in account of `session`, none when signed out. Every
+/// keep_*/set_* below is called on the Qt thread (the chat list's publish
+/// and the Activity feed's reads and changes), and must be: the signed-in
+/// state and the account's id are the core's, which answers there only
+/// (off it, never signed in). A keep before both are known is dropped:
+/// the first list is published after both are set (the overview's
+/// answer sets them first), so it is kept.
+fn owner(session: u64) -> Option<Owner> {
+    if !super::core_signed_in() {
+        return None;
+    }
+    Some(Owner {
+        session,
+        me: super::my_mri()?,
+        path: teams_cli::config::kept_chat_list_path()?,
+    })
+}
+
 /// The published chat list, kept for the next start.
 pub(super) fn keep_chats(chats_json: &str) {
     let Ok(chats) = serde_json::from_str::<Value>(chats_json) else {
         return;
     };
-    let s = session();
-    let wait = kept().keep_chats(s, chats, now_s());
-    write_after(s, wait);
+    if let Some(o) = owner(session()) {
+        keep_chats_in(&KEPT, o, chats, now_s());
+    }
+}
+
+fn keep_chats_in(kept: &'static Mutex<Kept>, o: Owner, chats: Value, now: u64) {
+    let wait = lock(kept).keep_chats(o.session, chats, now);
+    write_after(kept, o, wait);
 }
 
 /// A read's position for `session` (see [`Kept::seen_for`]).
@@ -325,29 +361,41 @@ pub(super) fn seen_for(session: u64, horizon: Option<u64>) -> Option<u64> {
 
 /// The feed page read in `session` (begun then) with its read position.
 pub(super) fn keep_feed(session: u64, items_json: &str, horizon: Option<u64>) {
-    let wait = kept().keep_feed(session, items_json, horizon, now_s());
-    write_after(session, wait);
+    if let Some(o) = owner(session) {
+        keep_feed_in(&KEPT, o, items_json, horizon, now_s());
+    }
+}
+
+fn keep_feed_in(
+    kept: &'static Mutex<Kept>,
+    o: Owner,
+    items_json: &str,
+    horizon: Option<u64>,
+    now: u64,
+) {
+    let wait = lock(kept).keep_feed(o.session, items_json, horizon, now);
+    write_after(kept, o, wait);
 }
 
 /// Activity opened: read up to `seen`.
 pub(super) fn set_seen(seen: u64) {
-    let s = session();
-    let wait = kept().set_seen(s, seen, now_s());
-    write_after(s, wait);
+    let Some(o) = owner(session()) else { return };
+    let wait = kept().set_seen(o.session, seen, now_s());
+    write_after(&KEPT, o, wait);
 }
 
 /// An item marked read or unread.
 pub(super) fn set_item_unread(id: &str, unread: bool) {
-    let s = session();
-    let wait = kept().set_item_unread(s, id, unread, now_s());
-    write_after(s, wait);
+    let Some(o) = owner(session()) else { return };
+    let wait = kept().set_item_unread(o.session, id, unread, now_s());
+    write_after(&KEPT, o, wait);
 }
 
 /// An item removed.
 pub(super) fn remove_item(id: &str) {
-    let s = session();
-    let wait = kept().remove_item(s, id, now_s());
-    write_after(s, wait);
+    let Some(o) = owner(session()) else { return };
+    let wait = kept().remove_item(o.session, id, now_s());
+    write_after(&KEPT, o, wait);
 }
 
 /// The start: the kept list and feed to show (see [`Kept::start_from`]).
@@ -372,29 +420,23 @@ pub(super) fn forget() {
     kept().forget();
 }
 
-/// Write for `session` after `wait` seconds, when one is due.
-fn write_after(session: u64, wait: Option<u64>) {
+/// Write `o`'s file after `wait` seconds, when one is due. (On the
+/// runtime: everything it needs of the account came with `o`.)
+fn write_after(kept: &'static Mutex<Kept>, o: Owner, wait: Option<u64>) {
     let Some(wait) = wait else { return };
     super::runtime().spawn(async move {
         if wait > 0 {
             tokio::time::sleep(std::time::Duration::from_secs(wait)).await;
         }
-        let Some((chats, feed)) = kept().take(session, now_s()) else {
+        let Some((chats, feed)) = lock(kept).take(o.session, now_s()) else {
             return;
         };
-        if !super::core_signed_in() {
-            return;
-        }
-        let (Some(me), Some(path)) = (super::my_mri(), teams_cli::config::kept_chat_list_path())
-        else {
-            return;
-        };
-        let b = body(&me, &chats, feed.as_ref());
+        let b = body(&o.me, &chats, feed.as_ref());
         // (Written only if this session is still the signed-in one: a
         // sign-out removes the file, and nothing begun before it may write
         // it back.)
         let _ = tokio::task::spawn_blocking(move || {
-            teams_cli::auth::save_in_session(session, || write(&path, &b))
+            teams_cli::auth::save_in_session(o.session, || write(&o.path, &b))
         })
         .await;
     });
@@ -668,6 +710,56 @@ mod tests {
         assert!(s.has_read());
         assert_eq!(s.read(&k(&["d", "c", "a", "b"])), k(&["d"]));
         assert_eq!(s.read(&k(&["d", "c", "a", "b"])), k(&[]));
+    }
+
+    /// The way from a keep to the file, as the app goes it: the list and
+    /// the feed kept from a thread that isn't the runtime's, written on the
+    /// runtime for the owner taken at the call (none of it read there).
+    #[test]
+    fn the_list_and_the_feed_reach_the_file() {
+        let (path, dir) = temp_path();
+        std::fs::create_dir_all(&dir).unwrap();
+        let kept: &'static Mutex<Kept> = Box::leak(Box::new(Mutex::new(Kept::new())));
+        let o = Owner {
+            session: session(),
+            me: "8:orgid:A".into(),
+            path: path.clone(),
+        };
+        let written = |done: &dyn Fn(&Value) -> bool| {
+            for _ in 0..200 {
+                if let Some(b) = read(&path, "8:orgid:a")
+                    && done(&b)
+                {
+                    return Some(b);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+            None
+        };
+        let o1 = o.clone();
+        std::thread::spawn(move || keep_chats_in(kept, o1, json!([{ "id": "a" }]), now_s()))
+            .join()
+            .unwrap();
+        let b = written(&|b| b["chats"][0]["id"] == "a").expect("the list is written");
+        assert_eq!(b["me"], "8:orgid:a");
+        assert!(feed_of(&b).is_none());
+        // The feed read after the write's wait (its clock passed in).
+        let o2 = o.clone();
+        let feed = page(&[("9", true), ("5", false)]);
+        std::thread::spawn(move || keep_feed_in(kept, o2, &feed, Some(7), now_s() + EVERY_S))
+            .join()
+            .unwrap();
+        let b = written(&|b| b.get("feed").is_some()).expect("the feed is written");
+        assert_eq!(chats_of(&b).as_deref(), Some(r#"[{"id":"a"}]"#));
+        let (items, seen) = feed_of(&b).unwrap();
+        assert_eq!(seen, 7);
+        let ids: Vec<Value> = serde_json::from_str::<Vec<Value>>(&items)
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].clone())
+            .collect();
+        assert_eq!(ids, [json!("9"), json!("5")]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A feed read begun under one sign-in whose answer comes after it
