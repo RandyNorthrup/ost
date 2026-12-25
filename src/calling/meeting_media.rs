@@ -1539,6 +1539,120 @@ m=x-data 3478 RTP/SAVP 127 126\r\na=x-source-streamid:639\r\na=mid:12\r\n";
         settle(&links, &mut hub, &mut seen).await;
         assert!(!seen[before..].iter().any(changed(json!(VIEWER), false)));
 
+        // The call's own Hold. First the gap: the call is held, its end
+        // isn't through yet (the controller is still the controller), and
+        // only the hold drops the input, also from a client that keeps
+        // sending.
+        let before = seen.len();
+        lock(&sharer.state).held = true;
+        viewer.screen_control(ControlCommand::Input(key(b'C', false)));
+        forged(VIEWER, INPUT_DATA_ID, &key(b'C', false), sharer_link);
+        settle(&links, &mut hub, &mut seen).await;
+        assert!(
+            !seen[before..].iter().any(changed(json!(VIEWER), false)),
+            "the gap: still in control"
+        );
+        assert!(
+            !seen[before..].iter().any(input_from(VIEWER)),
+            "input while held, before the end"
+        );
+        // Then the hold ends control (as Take back does): input while held
+        // goes nowhere, and the resume gives nothing back until the sharer
+        // gives control again.
+        let held_from = seen.len();
+        sharer.set_held(true);
+        settle(&links, &mut hub, &mut seen).await;
+        viewer.screen_control(ControlCommand::Input(key(b'D', false)));
+        forged(VIEWER, INPUT_DATA_ID, &key(b'D', false), sharer_link);
+        settle(&links, &mut hub, &mut seen).await;
+        assert!(
+            !seen[held_from..].iter().any(input_from(VIEWER)),
+            "input while held"
+        );
+        sharer.set_held(false);
+        let before = seen.len();
+        viewer.screen_control(ControlCommand::Input(key(b'E', false)));
+        forged(VIEWER, INPUT_DATA_ID, &key(b'E', false), sharer_link);
+        settle(&links, &mut hub, &mut seen).await;
+        assert!(
+            !seen[before..].iter().any(input_from(VIEWER)),
+            "input after the resume, without a new give"
+        );
+        let held_end = ended(json!(VIEWER), reason::SHARER_TERMINATED);
+        let viewer_end = ended(Value::Null, reason::SHARER_TERMINATED);
+        assert!(
+            seen[held_from..].iter().any(held_end) && seen[held_from..].iter().any(viewer_end),
+            "the hold ended control on both sides"
+        );
+        assert!(
+            !seen[before..].iter().any(changed(json!(VIEWER), true)),
+            "control back after the resume, without a new give"
+        );
+        sharer.screen_control(ControlCommand::Give(VIEWER));
+        until(
+            &links,
+            &mut hub,
+            &mut seen,
+            "given after the resume",
+            changed(Value::Null, true),
+        )
+        .await;
+        until(
+            &links,
+            &mut hub,
+            &mut seen,
+            "sharer given after the resume",
+            changed(json!(VIEWER), true),
+        )
+        .await;
+
+        // Stop share mid-control: the sharer is out at once, and the
+        // viewer's input (it still thinks it controls) or a forged one
+        // goes nowhere. Then sharing and control again for what follows.
+        let before = seen.len();
+        sharer.screen_control(ControlCommand::Sharing {
+            on: false,
+            enabled: true,
+        });
+        let stopped = ended(json!(VIEWER), reason::SHARER_TERMINATED);
+        until(&links, &mut hub, &mut seen, "stopped: sharer out", stopped).await;
+        viewer.screen_control(ControlCommand::Input(key(b'F', false)));
+        forged(VIEWER, INPUT_DATA_ID, &key(b'F', false), sharer_link);
+        settle(&links, &mut hub, &mut seen).await;
+        assert!(
+            !seen[before..].iter().any(input_from(VIEWER)),
+            "input after stop share"
+        );
+        viewer.screen_control(ControlCommand::Viewing(None));
+        sharer.screen_control(ControlCommand::Sharing {
+            on: true,
+            enabled: true,
+        });
+        viewer.screen_control(ControlCommand::Viewing(Some(SHARER)));
+        sharer.screen_control(ControlCommand::Roster(vec![SHARER, VIEWER, STRANGER]));
+        until(&links, &mut hub, &mut seen, "controllable again", |e| {
+            control(e)
+                .is_some_and(|b| b["type"] == "controllable" && b["sources"] == json!([VIEWER]))
+        })
+        .await;
+        sharer.screen_control(ControlCommand::Give(VIEWER));
+        until(
+            &links,
+            &mut hub,
+            &mut seen,
+            "given after sharing again",
+            changed(Value::Null, true),
+        )
+        .await;
+        until(
+            &links,
+            &mut hub,
+            &mut seen,
+            "sharer given after sharing again",
+            changed(json!(VIEWER), true),
+        )
+        .await;
+
         // The channel drops mid-control: the sharer stops taking input
         // (its injector ends), the viewer's control ends.
         sharer_link.events.send(DataEvent::Closed).unwrap();
