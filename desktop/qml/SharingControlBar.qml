@@ -51,6 +51,7 @@ Window {
     // Teams grows the window under the bar while a menu is open (230 for
     // Layout, 248 for Give control).
     height: (expanded ? (layoutMenu.visible ? 230 : menus.open ? 248 : 56) : 36) + (alertShown ? 100 : 0)
+            + (annotationAlertShown ? annotationAlert.height + 8 : 0)
     // A control request (or "… has control.") while the meeting window is
     // minimized: Teams' alert window shows it; here it hangs under the bar.
     readonly property bool alertShown: !!call && !!call.controlAlert && (call.controlAlert.kind === "request" || call.controlAlert.kind === "has")
@@ -62,6 +63,21 @@ Window {
         onGive: { bar.call.screenControl("accept", bar.call.controlAlert && bar.call.controlAlert.mri || ""); bar.call.controlAlert = null }
         onDeny: { bar.call.screenControl("deny", bar.call.controlAlert && bar.call.controlAlert.mri || ""); bar.call.controlAlert = null }
         onTakeBack: { bar.call.screenControl("takeBack", ""); bar.call.controlAlert = null }
+    }
+    // Annotate's board couldn't load (TASK-1151): Annotate was pressed
+    // here and the call window is likely minimized, so Teams' content
+    // error hangs under the bar too, the bar expanded, until dismissed.
+    readonly property bool annotationAlertShown: !!call && !!call.annotationFailedNotice
+    onAnnotationAlertShownChanged: if (annotationAlertShown) expanded = true
+    CallAlert {
+        id: annotationAlert
+        visible: bar.annotationAlertShown
+        x: (bar.width - width) / 2
+        y: (bar.expanded ? 56 : 36) + 4 + (bar.alertShown ? 100 : 0)
+        icon: "warning-20-filled"
+        title: qsTr("Can’t display content", "calling:kdqhvf1v2")
+        text: qsTr("There was a problem displaying the content.", "calling:k8vrojtc5")
+        onDismissed: bar.call.annotationFailedNotice = false
     }
     // Where you dragged it (from the centre, 8 from the top otherwise).
     property real dragX: -1
@@ -90,7 +106,7 @@ Window {
     Timer {
         id: minimizeTimer
         interval: 4000
-        running: bar.visible && bar.expanded && !bar.pinned && !bar.hovering && !menus.open
+        running: bar.visible && bar.expanded && !bar.pinned && !bar.hovering && !menus.open && !bar.annotationAlertShown
         onTriggered: bar.expanded = false
     }
     QtObject {

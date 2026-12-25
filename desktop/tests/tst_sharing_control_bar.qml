@@ -36,6 +36,7 @@ Item {
         property bool shareIncludeSound: false
         property bool annotating: false
         property bool annotationBusy: false
+        property bool annotationFailedNotice: false
         property string controlAlert: ""
         property int seconds: 5
         property var modes: []
@@ -135,6 +136,33 @@ Item {
             compare(root.bar.dragX, -1)
             mouseDrag(d[0], d[0].width / 2, d[0].height / 2, 40, 0)
             tryVerify(() => root.bar.dragX >= 0, 2000, "dragged")
+        }
+
+        // Annotate's board couldn't load (TASK-1151): Teams' content error
+        // hangs under the bar, where Annotate was pressed, the bar expanded
+        // and its window taller, until dismissed.
+        function texts(item, out) {
+            if (!item || item.visible === false) return out
+            if (typeof item.text === "string" && item.text !== "") out.push(item.text)
+            for (let i = 0; i < item.children.length; i++) texts(item.children[i], out)
+            return out
+        }
+        function test_annotates_error_hangs_under_the_bar() {
+            root.bar.expanded = false
+            const before = root.bar.height
+            verify(texts(root.bar.contentItem, []).indexOf("Can’t display content") < 0)
+            fakeCall.annotationFailedNotice = true
+            verify(root.bar.expanded, "expanded to show it")
+            const shown = texts(root.bar.contentItem, [])
+            verify(shown.indexOf("Can’t display content") >= 0, JSON.stringify(shown))
+            verify(shown.indexOf("There was a problem displaying the content.") >= 0)
+            verify(root.bar.height >= 56 + 41, "the window grows under the bar: " + root.bar.height)
+            const dismiss = find(root.bar.contentItem, it => it.visible && it.Accessible && it.Accessible.name === "Dismiss", [])
+            verify(dismiss.length > 0, "its Dismiss")
+            mouseClick(dismiss[dismiss.length - 1])
+            tryCompare(fakeCall, "annotationFailedNotice", false)
+            compare(root.bar.height, 56)
+            verify(before <= 56)
         }
     }
 }
