@@ -1103,6 +1103,9 @@ struct Rx {
     video: VideoStream,
     #[cfg(feature = "video")]
     keyframe: Arc<AtomicBool>,
+    /// Our camera's retransmission (RTX negotiated): where NACKs go.
+    #[cfg(feature = "video")]
+    resend: Arc<super::super::rtx::Resender>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -1150,6 +1153,10 @@ async fn start_rx_with(twcc_id: u8) -> Rx {
     let keyframe = Arc::new(AtomicBool::new(false));
     #[cfg(feature = "video")]
     let slot: KeyframeSlot = Arc::new(std::sync::Mutex::new(Some(keyframe.clone())));
+    #[cfg(feature = "video")]
+    let resend = super::super::rtx::Resender::new(OUR_VIDEO);
+    #[cfg(feature = "video")]
+    resend.set_payload_type(PT_H264_OFFER, Some(PT_RTX_OFFER));
     let task = tokio::spawn(recv_loop(RecvCtx {
         health: Default::default(),
         socket: Arc::new(MediaSocket::from(socket)),
@@ -1176,6 +1183,8 @@ async fn start_rx_with(twcc_id: u8) -> Rx {
         video: vec![video.clone()],
         #[cfg(feature = "video")]
         keyframe_req: vec![(OUR_VIDEO, slot)],
+        #[cfg(feature = "video")]
+        resend: vec![(OUR_VIDEO, resend.clone())],
     }));
     Rx {
         peer,
@@ -1195,6 +1204,8 @@ async fn start_rx_with(twcc_id: u8) -> Rx {
         video,
         #[cfg(feature = "video")]
         keyframe,
+        #[cfg(feature = "video")]
+        resend,
         task,
     }
 }
@@ -1322,6 +1333,36 @@ async fn the_receive_loop_demultiplexes_stun_dtls_rtcp_and_rtp() {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
         assert!(rx.keyframe.load(Ordering::Relaxed));
+
+        // A NACK on our camera reaches its retransmission (TASK-0921): the
+        // packet the peer lost is resent from what the camera sent.
+        let sent = rtp::encode(PT_H264_OFFER, 4321, 90_000, OUR_VIDEO, &[7; 400]);
+        for seq in 4300..4321 {
+            let filler = rtp::encode(PT_H264_OFFER, seq, 90_000, OUR_VIDEO, &[1; 400]);
+            rx.resend.record(&filler, std::time::Instant::now());
+        }
+        rx.resend.record(&sent, std::time::Instant::now());
+        let nack = super::super::rtx::nack(PEER_SSRC, OUR_VIDEO, &[4321]);
+        let sealed = rx.peer_srtp.protect_rtcp(&nack).unwrap();
+        rx.send(&sealed).await;
+        tokio::time::timeout(Duration::from_secs(5), rx.resend.asked())
+            .await
+            .expect("the NACK reached our camera's retransmission");
+        let again = rx
+            .resend
+            .take(std::time::Instant::now(), super::super::rtx::RESEND_GAP);
+        assert_eq!(again.len(), 1);
+        assert_eq!(u16::from_be_bytes([again[0][12], again[0][13]]), 4321);
+        // One naming another stream goes nowhere.
+        let other = super::super::rtx::nack(PEER_SSRC, OUR_VIDEO + 7, &[4320]);
+        let sealed = rx.peer_srtp.protect_rtcp(&other).unwrap();
+        rx.send(&sealed).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(
+            rx.resend
+                .take(std::time::Instant::now(), super::super::rtx::RESEND_GAP)
+                .is_empty()
+        );
     }
 
     // RTP that doesn't decrypt is counted as such.
@@ -1729,6 +1770,7 @@ async fn forwarded_video_is_sealed_sent_and_reported_each_second() {
             super::super::twcc::EXTENSION_ID,
         )),
         None,
+        None,
     ));
     let mut buf = [0u8; 1500];
     let mut got_rtp = 0;
@@ -1826,6 +1868,7 @@ async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
             super::super::twcc::EXTENSION_ID,
         )),
         Some(line.clone()),
+        None,
     ));
     // A frame's first packet (no marker): no probe after it.
     let first = line.take_seq();
@@ -1865,6 +1908,83 @@ async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
         .unwrap();
 }
 
+/// On a line that resends (RTX negotiated), a probe's padding goes on the
+/// RTX stream, not numbered as media: the media numbering stays without
+/// gaps, so a receiver has nothing to ask for that was never kept. A media
+/// processor asked for such numbers about 290 times a second after a 1:1
+/// moved to it, none of which could be resent (cb860 K4, 2026-12-22).
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_resending_lines_probe_pads_on_the_rtx_stream() {
+    let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (ours, theirs) = (material(21), material(22));
+    let srtp = Arc::new(Mutex::new(Some(
+        srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
+    )));
+    let mut peer_srtp = srtp::SrtpStreams::new(&theirs, &ours).unwrap();
+    let line = super::super::webrtc_video::RtpLine::new(OUR_VIDEO);
+    let resend = super::super::rtx::Resender::new(OUR_VIDEO);
+    resend.set_payload_type(PT_H264_OFFER, Some(PT_RTX_OFFER));
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let fwd = tokio::spawn(forward_video(
+        rx,
+        Arc::new(MediaSocket::from(socket)),
+        peer.local_addr().unwrap().into(),
+        srtp,
+        super::super::call_health::Kind::VideoSend,
+        OUR_VIDEO,
+        Some(super::super::send_bwe::shared(
+            super::super::twcc::EXTENSION_ID,
+        )),
+        Some(line.clone()),
+        Some(resend.clone()),
+    ));
+    // A one-packet frame: the probe follows it.
+    let first = line.take_seq();
+    let mut frame = rtp::encode(PT_H264_OFFER, first, 90_000, OUR_VIDEO, &[0x7c; 50]);
+    frame[1] |= 0x80;
+    tx.send(frame).unwrap();
+    let mut buf = [0u8; 1500];
+    let (mut media, mut padding) = (Vec::new(), Vec::new());
+    while let Ok(Ok((n, _))) =
+        tokio::time::timeout(Duration::from_millis(400), peer.recv_from(&mut buf)).await
+    {
+        let data = &buf[..n];
+        if data[1] == 200 {
+            continue;
+        }
+        let p = rtp::decode(&peer_srtp.unprotect(data).unwrap()).unwrap();
+        assert!(p.extension, "stamped for feedback");
+        if p.padding {
+            assert!(p.payload.is_empty(), "padding only");
+            padding.push((p.ssrc, p.payload_type, p.sequence_number));
+        } else {
+            media.push((p.ssrc, p.sequence_number));
+        }
+    }
+    assert_eq!(media, vec![(OUR_VIDEO, first)]);
+    assert!(padding.len() >= 5, "probe packets {}", padding.len());
+    assert!(
+        padding
+            .iter()
+            .all(|&(ssrc, pt, _)| (ssrc, pt) == (resend.ssrc(), PT_RTX_OFFER)),
+        "on the RTX stream: {padding:?}"
+    );
+    let seqs: Vec<u16> = padding.iter().map(|p| p.2).collect();
+    let want: Vec<u16> = (0..seqs.len() as u16)
+        .map(|i| seqs[0].wrapping_add(i))
+        .collect();
+    assert_eq!(seqs, want, "numbered on the RTX stream");
+    // The camera's next packet follows its last with no number between.
+    assert_eq!(line.take_seq(), first.wrapping_add(1));
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
 /// The camera's packets are paced (TASK-0921): a large keyframe's first
 /// 20 kB leave at once and the rest spread at 2.5 times the line's
 /// target, not as one burst, while a small frame after it goes out at
@@ -1892,6 +2012,7 @@ async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
         OUR_VIDEO,
         None,
         Some(line.clone()),
+        None,
     ));
     // A 33 kB keyframe: 30 packets of 1100 bytes, handed over at once.
     for i in 0..30 {
@@ -1972,4 +2093,157 @@ async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
         .await
         .unwrap()
         .unwrap();
+}
+
+/// A NACK for a packet the camera sent brings it again on the line's RTX
+/// stream (TASK-0921): the RTX SSRC and payload type, the original
+/// sequence number first in its payload, the original payload after it.
+/// A NACK for one never sent brings nothing.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_nacked_packet_goes_again_on_the_rtx_stream() {
+    let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (ours, theirs) = (material(11), material(12));
+    let srtp = Arc::new(Mutex::new(Some(
+        srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
+    )));
+    let mut peer_srtp = srtp::SrtpStreams::new(&theirs, &ours).unwrap();
+    let line = super::super::webrtc_video::RtpLine::new(OUR_VIDEO);
+    let resend = super::super::rtx::Resender::new(OUR_VIDEO);
+    resend.set_payload_type(PT_H264_OFFER, Some(PT_RTX_OFFER));
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let fwd = tokio::spawn(forward_video(
+        rx,
+        Arc::new(MediaSocket::from(socket)),
+        peer.local_addr().unwrap().into(),
+        srtp,
+        super::super::call_health::Kind::VideoSend,
+        OUR_VIDEO,
+        Some(super::super::send_bwe::shared(
+            super::super::twcc::EXTENSION_ID,
+        )),
+        Some(line.clone()),
+        Some(resend.clone()),
+    ));
+    let mut buf = [0u8; 1500];
+    // Ten packets of a frame; the peer takes them all in.
+    let mut sent = Vec::new();
+    for i in 0..10u8 {
+        let seq = line.take_seq();
+        sent.push(seq);
+        tx.send(rtp::encode(
+            PT_H264_OFFER,
+            seq,
+            90_000,
+            OUR_VIDEO,
+            &[i; 500],
+        ))
+        .unwrap();
+    }
+    let mut media = 0;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while media < 10 {
+        let (n, _) = tokio::time::timeout_at(deadline, peer.recv_from(&mut buf))
+            .await
+            .expect("the frame arrives")
+            .unwrap();
+        if buf[1] != 200 && rtp::decode(&peer_srtp.unprotect(&buf[..n]).unwrap()).is_ok() {
+            media += 1;
+        }
+    }
+    // The peer lost the fourth: its NACK reaches the line.
+    resend.ask(&[sent[3], sent[3].wrapping_sub(500)]);
+    // One deadline for it all: sender reports keep coming every second.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    let rtx = loop {
+        let (n, _) = tokio::time::timeout_at(deadline, peer.recv_from(&mut buf))
+            .await
+            .expect("the retransmission")
+            .unwrap();
+        if buf[1] == 200 {
+            continue;
+        }
+        let p = rtp::decode(&peer_srtp.unprotect(&buf[..n]).unwrap()).unwrap();
+        if p.ssrc == OUR_VIDEO {
+            continue;
+        }
+        break p;
+    };
+    assert_eq!(rtx.ssrc, OUR_VIDEO + 1);
+    assert_eq!(rtx.payload_type, PT_RTX_OFFER);
+    assert!(rtx.extension, "stamped for feedback, as media is");
+    assert_eq!(
+        u16::from_be_bytes([rtx.payload[0], rtx.payload[1]]),
+        sent[3]
+    );
+    assert_eq!(rtx.payload[2..], [3u8; 500]);
+    // Only the one kept: nothing else comes.
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), async {
+            loop {
+                let (n, _) = peer.recv_from(&mut buf).await.unwrap();
+                if buf[1] != 200 {
+                    break n;
+                }
+            }
+        })
+        .await
+        .is_err()
+    );
+    let c = resend.counts();
+    assert_eq!((c.asked, c.resent, c.missing), (2, 1, 1));
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+/// TASK-1007: a new offer that moves a 1:1 call to a new session carries
+/// the re-offers paced so far, as Teams counts its storm per call leg:
+/// the new session holds the storm's next answer back as the old one did.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_new_session_takes_the_reoffer_pace_of_the_one_it_replaces() {
+    let (a, b) = video_pair().await;
+    let storm = b.reoffer(Reoffer::Camera(true)).unwrap();
+    b.take_reoffer_answer(&a.answer_reoffer(&storm).unwrap())
+        .unwrap();
+    let (paced_from, _) = super::super::reoffer_pace::PACE[0];
+    for n in 1..=u64::from(paced_from) {
+        a.answer_reoffer(&version_plus(&storm, n)).unwrap();
+    }
+    let next = version_plus(&storm, 100);
+    assert!(!a.reoffer_hold(&next).is_zero());
+    let (mut fresh, _other) = video_pair().await;
+    assert!(fresh.reoffer_hold(&next).is_zero());
+    fresh.take_reoffer_pace(&a);
+    assert_eq!(fresh.reoffer_hold(&next), a.reoffer_hold(&next));
+}
+
+/// Our 1:1 offer with a data line: an answer that takes it bundled opens
+/// the channel in the call's DTLS session; an answer turning it down, or
+/// an offer of ours without one, opens nothing.
+#[tokio::test]
+async fn our_offers_data_line_opens_when_the_answer_takes_it() {
+    let (la, lb) = (local(15, false).await, local(16, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    let ours = with_data_offer(&offer_sdp, true, 4000);
+    // Turned down (outside BUNDLE, so answered with port 0).
+    let refused = b
+        .answer_reoffer(&with_data_offer(&offer_sdp, false, 4000))
+        .unwrap();
+    a.open_answered_data_line(&ours, &refused);
+    assert!(!a.send_real_time_text("hi"));
+    // Taken, but for a data line we never offered.
+    let taken = b.answer_reoffer(&ours).unwrap();
+    a.open_answered_data_line(&offer_sdp, &taken);
+    assert!(!a.send_real_time_text("hi"));
+    // Taken: both ends of the channel are open.
+    a.open_answered_data_line(&ours, &taken);
+    assert!(a.send_real_time_text("hello"));
+    assert!(b.send_real_time_text("hi"));
 }
