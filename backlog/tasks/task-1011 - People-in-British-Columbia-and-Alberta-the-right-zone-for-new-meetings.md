@@ -5,10 +5,10 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-22T21:04:00Z'
-updated_date: '2026-12-24T23:41:00Z'
+updated_date: '2026-12-25T19:46:00Z'
 labels:
   - calendar
-  - timezone
+  - timezones
 dependencies: []
 priority: medium
 ---
@@ -46,4 +46,6 @@ Measured 2026-12-24 23:17 UTC on testpc1 (S8 step V, read only): Teams desktop 2
 - For OST's own fix: we don't copy Teams where it's wrong; the instants have to be right first. This decides the later question of which zone name OST sends.
 
 Later, not now (2026-12-24): a nicer zone name for a new meeting from a system zone without its own key (Vancouver, Edmonton): the mailbox's key when it keeps the time, else one of the same country (zone.tab), as the release line's key_keeping does; main takes TASK-1011's keeps_same_time_from (Yukon's; for Edmonton Central America's Etc zone). Instants are the same either way.
+
+z2 (calendar agent, 2026-12-25 19:15 UTC, testpc1, read only: Windows, Teams 26334.1708.5530.6563's package, Graph as test1; log calendar/z2/audit/z2/run.log). Windows 10 Pro 26H2 26300.10251, tzversion 7ea0006: British Columbia Standard Time is in tzutil /l as (UTC-07:00) Pacific Time (British Columbia) and Alberta Standard Time as (UTC-06:00) Mountain Time (Alberta), each at -7 / -6 on all six days read (2026-10-15 to 2027-11-15), agreeing with tzdata 2026d's America/Vancouver and America/Edmonton. Teams' package (its en-us calendar locale, 140 zone labels, and its IANA-to-Windows map, 130 ids) has neither zone: it maps America/Vancouver to Pacific Standard Time and America/Edmonton to Mountain Standard Time, which differ from tzdata on 2026-12-28, 2027-01-15 and 2027-11-15. Graph lists both new zones (supportedTimeZones Windows: 143, Iana: 553; British Columbia Standard Time as (UTC-07:00) Pacific Time (British Columbia), Alberta Standard Time as (UTC-06:00) Mountain Time (Alberta)); test1's mailbox zone is Pacific Standard Time. So for #2 Outlook offers the zone OST should send; #2 stays open until a weekly event made in it is read back keeping its time (a write leg with the clean-up path proven, not in this read-only slot).
 <!-- SECTION:NOTES:END -->

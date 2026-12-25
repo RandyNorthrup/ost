@@ -4,9 +4,10 @@ title: >-
   New ▸ Channel meeting: Teams' New meeting form in its own window, as Teams
   26334
 status: In Progress
-assignee: []
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-12T08:17:00Z'
-updated_date: '2026-12-23T05:56:00Z'
+updated_date: '2026-12-25T19:41:00Z'
 labels:
   - calendar
   - event-form
@@ -37,4 +38,6 @@ Live (2026-12-15 23:26-23:28 UTC / 15:26-15:28 PT, this branch's build cal34, te
 
 Audit (calendar agent, 2026-12-23, against main 2b0b7cbe9): on main, New ▸ Channel meeting opens Teams' New meeting form in a window of its own (formPopout, 1225 x 712, 'New meeting', Save only). Its bar has Show as ▾, 'Category: None ▾' and …, with no Facilitator row without Copilot. AC #1 stays ticked (cal34).
 Left (live, Teams and OST, OST Test 2, nothing saved): the New meeting window opened in both and closed unsaved. Measure the bar, the rows and the Options pane beside Teams' (AC #2), in Light, Dark and High contrast (AC #3). Code only for what differs.
+
+Task check 2026-12-25 (calendar): In Progress is true, assignee set: the code is on main (22b2640ce, 558a0bf8e), #1 ticked; #2 (the form's bar, rows and Options pane against Teams') and #3 (side by side in Light, Dark and High contrast) need a slot with Teams open.
 <!-- SECTION:NOTES:END -->

@@ -5,6 +5,7 @@ status: To Do
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T14:59:00Z'
+updated_date: '2026-12-25T16:34:00Z'
 labels:
   - calendar
 dependencies: []
@@ -22,3 +23,13 @@ In Outlook's form (an event on your own calendar) the time line under the date r
 - [ ] #1 Outlook's time line says a kept series as Teams 26334's Outlook form says it (measured: a relative monthly, a relative yearly and a numbered series), never the form's lossy reading
 - [ ] #2 A QML test reads the time line for a kept relative series, red with the lossy words back
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-25 (calendar agent): no code before Teams' words are measured. Known so far:
+- OST's "Occurs day %1 of every month" (MeetingForm timeLine, TASK-0271) is OST's own guess: TASK-0271 measured Teams' Outlook form with a weekly series only (winpc 2026-11-24).
+- Outlook's locale bundle (owa.consolidated.hostedcalendar.runtime, en) holds only: 'on day {0} of every month', 'on day {0} of every other month', 'on day {0} of every {1} months', 'Occurs {0}', 'Occurs {0}.', 'Occurs {0} until {1}', 'Occurs {0} until', 'Occurs {0} {1} {2}', 'Occurs {0}. Choose an end date.'; nothing for a relative day or a count.
+- Teams' time line for relative series, read in cal62c (testpc1, Teams 26334, 2026-12-24): 'Occurs every first from 9:00 AM to 9:30 AM effective Mon 2/1/2027' (a set of weekdays) and 'Occurs every second Monday from 9:00 AM to 9:30 AM effective Mon 2/8/2027'.
+- To read (slot tl1, a Teams slot of the calendar agent): the fourth Thursday, the last Thursday, the fourth Thursday of January yearly, day 28 monthly, the fourth Thursday 12 times; each the Edit series time line and the repeat panel's sentence.
+<!-- SECTION:NOTES:END -->

@@ -4,12 +4,11 @@ title: >-
   Add an agenda on an invitation's page beside Activity, as Teams 26334 draws it
   and what it does there
 status: In Progress
-assignee: []
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-21T05:48:00Z'
-updated_date: '2026-12-23T05:57:00Z'
+updated_date: '2026-12-25T19:41:00Z'
 labels:
-  - desktop
-  - parity
   - calendar
 dependencies:
   - TASK-0913
@@ -101,4 +100,6 @@ Left for AC #4:
 - Loop's text inset (24 px in Teams, 40 px in OST). It has its own task, from cal50.
 - The card's hover glow side by side. OST's focus glow was pictured in cal50; Teams' hover glow in cal48 and cal49. Live: hover over OST's card, which the harness doesn't do yet; that needs a small harness step.
 - Code: the harness hover step.
+
+Task check 2026-12-25 (calendar): In Progress is true (#1-#3 ticked, the code on main), assignee set. Not a duplicate of TASK-0932: that one is the changed-place banner on the same page, this one Add an agenda.
 <!-- SECTION:NOTES:END -->

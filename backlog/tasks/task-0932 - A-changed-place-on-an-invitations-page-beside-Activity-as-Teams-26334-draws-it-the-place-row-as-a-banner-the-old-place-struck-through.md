@@ -6,10 +6,8 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-20T23:33:00Z'
-updated_date: '2026-12-23T05:57:00Z'
+updated_date: '2026-12-25T20:47:00Z'
 labels:
-  - desktop
-  - parity
   - calendar
 dependencies:
   - TASK-0913
@@ -38,4 +36,6 @@ Audit (calendar agent, 2026-12-23, against main 2b0b7cbe9): nothing built yet (t
 Left:
 - Live (Teams and Graph): AC #1. test3 moves a meeting with test2 to another place, with nothing else changed. Then in test2's Teams, read the Activity item and its calendar link's context (as --activity-calendar-test logs it), to find where the old place comes from.
 - Code: the banner, once the data is known (AC #2), then AC #3.
+
+Task check 2026-12-25 (calendar): To Do is true, nothing built. Not a duplicate of the later Add an agenda task on the same page: that one is the agenda, this one the changed-place banner.
 <!-- SECTION:NOTES:END -->
