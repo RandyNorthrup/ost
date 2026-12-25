@@ -211,13 +211,6 @@ pub(crate) fn lobby_mic_step(
     }
 }
 
-/// The meeting a call's Meeting options answer is for: its chat thread and
-/// message, as its join link names them (a breakout room is a meeting of
-/// its own, and so is each of a channel's meetings, in one thread).
-pub(crate) fn options_meeting(link: &teams_cli::calling::outgoing::MeetingLink) -> String {
-    format!("{}/{}", link.thread_id, link.message_id)
-}
-
 /// Whether the call is still in the meeting `asked` a Meeting options answer
 /// is for (`call_now`: the meeting the call's join link names now, if any;
 /// `in_call`: whether there is a call at all). A call that has ended keeps
@@ -701,13 +694,19 @@ mod tests {
             tenant_id: Some("tenant".to_string()),
             meeting_data: None,
         };
-        let a = options_meeting(&link("19:meeting_a@thread.v2", "0"));
-        let b = options_meeting(&link("19:meeting_b@thread.v2", "0"));
+        let a = teams_cli::api::meeting_options::meeting_key(&link("19:meeting_a@thread.v2", "0"));
+        let b = teams_cli::api::meeting_options::meeting_key(&link("19:meeting_b@thread.v2", "0"));
         assert_ne!(a, b);
         // A channel's meetings share its thread: each is its own.
         assert_ne!(
-            options_meeting(&link("19:channel@thread.tacv2", "1700000000001")),
-            options_meeting(&link("19:channel@thread.tacv2", "1700000000002"))
+            teams_cli::api::meeting_options::meeting_key(&link(
+                "19:channel@thread.tacv2",
+                "1700000000001"
+            )),
+            teams_cli::api::meeting_options::meeting_key(&link(
+                "19:channel@thread.tacv2",
+                "1700000000002"
+            ))
         );
         // What the call shows: an answer sets it only when it's for the call's meeting.
         fn arrives(shown: &mut String, asked: &str, now: Option<&str>, answer: &str) {
