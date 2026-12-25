@@ -16,7 +16,8 @@
 use super::*;
 use serde_json::json;
 
-/// The form as MeetingForm.qml sends it for that series with only its Start
+/// The form as MeetingForm.qml sends it (its repeat's pattern made by
+/// repeat_choices.mjs's rule) for that series with only its Start
 /// date moved a week later: its times on the new day, and its repeat as the
 /// form reads it (an absolute monthly or yearly on that day, no count),
 /// changed, and marked as only moved.

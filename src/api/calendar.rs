@@ -634,8 +634,6 @@ fn personal_update_body(
                 p,
                 o.get("eventRecurrencePattern")
                     .unwrap_or(&serde_json::Value::Null),
-                o.get("eventRecurrenceRange")
-                    .unwrap_or(&serde_json::Value::Null),
                 form.recurrence_interval_set,
                 form.recurrence_start_set,
             )?;
@@ -5232,7 +5230,8 @@ pub fn graph_event_from_form(form: &MeetingForm, zone: &str) -> Result<serde_jso
     Ok(body)
 }
 
-/// The scheduling form's fields (as MeetingForm.qml sends them).
+/// The scheduling form's fields (as MeetingForm.qml sends them; the
+/// repeat's pattern as repeat_choices.mjs's rule makes it).
 #[derive(Debug, Clone, Default, serde::Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct MeetingForm {
@@ -6908,6 +6907,9 @@ fn ews_kept_recurrence(
             .map(str::to_string)
     };
     let interval = kept.interval.or_else(|| n("interval")).unwrap_or(1).max(1);
+    // (A new start of a rule on one weekday: the weekday and place the
+    // form's own pattern names; none named is refused, never recomputed.)
+    let moved = kept.start_set && days.len() == 1;
     let kind = |t: &str| (format!("{t}:#Exchange"), t.to_string());
     let pattern = match s(p, "type").to_ascii_lowercase().as_str() {
         "daily" => {
@@ -6931,12 +6933,14 @@ fn ews_kept_recurrence(
             };
             serde_json::json!({ "__type": ty, "__typename": name, "DayOfMonth": day, "Interval": interval })
         }
-        // (A new start: the weekday and its place in the month are the new
-        // start's, as Teams' panel recomputes them: cal59's "every last
-        // Thursday" for December 31.)
-        "relativemonthly" if kept.start_set => {
+        // (A new start: the weekday and place the form's own pattern names,
+        // as its radio shows them (RepeatChoices.follow works them out from
+        // the new start, as Teams' panel does: cal59's "every last Thursday"
+        // for December 31). One on Outlook's Day, Weekday or WeekendDay
+        // stays as read; a form that names no place is refused.)
+        "relativemonthly" if moved => {
             let (ty, name) = kind("RelativeMonthlyRecurrence");
-            let (day, place, _) = relative_place(&date(form_range, "startDate")?)?;
+            let (day, place, _) = kept.relative?;
             serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": day, "DayOfWeekIndex": place, "Interval": interval })
         }
         "relativemonthly" => {
@@ -6956,9 +6960,10 @@ fn ews_kept_recurrence(
             };
             serde_json::json!({ "__type": ty, "__typename": name, "DayOfMonth": day, "Month": month })
         }
-        "relativeyearly" if kept.start_set => {
+        "relativeyearly" if moved => {
             let (ty, name) = kind("RelativeYearlyRecurrence");
-            let (day, place, m) = relative_place(&date(form_range, "startDate")?)?;
+            let (day, place, m) = kept.relative?;
+            let m = m?;
             serde_json::json!({ "__type": ty, "__typename": name, "DaysOfWeek": day, "DayOfWeekIndex": place, "Month": MONTHS[m as usize - 1] })
         }
         "relativeyearly" => {
@@ -7017,6 +7022,7 @@ fn kept_ews(
         range_set,
         start_set,
         date: p.and_then(form_pattern_date),
+        relative: p.and_then(form_pattern_relative),
     };
     ews_kept_recurrence(read, form.get("range")?, kept)
 }
@@ -7200,6 +7206,9 @@ struct Kept {
     /// month and month (MeetingForm's monthly or yearly pattern).
     start_set: bool,
     date: Option<(u64, Option<u64>)>,
+    /// A relative series' new start: the weekday, place and month (a
+    /// yearly one's) the form's own pattern names ([`form_pattern_relative`]).
+    relative: Option<(&'static str, &'static str, Option<u64>)>,
 }
 
 /// The day of the month, and the month for a yearly one, of the form's
@@ -7218,6 +7227,41 @@ fn form_pattern_date(p: &serde_json::Value) -> Option<(u64, Option<u64>)> {
             .filter(|m| (1..=12).contains(m));
         Some((day, month))
     })
+}
+
+/// The weekday, its place in the month and the month (a yearly one's) of
+/// the form's relative pattern, as Outlook names them ("Thursday", "Last",
+/// 12): MeetingForm's makeRecurrence (RepeatChoices.rule) `relativeMonthly:
+/// {dayOfTheWeek, dayOfTheWeekIndex}`, `relativeYearly: {month, …}`, Sunday
+/// 0 and First 0 … Last 4. The form works the place out (a new start's as
+/// Teams' panel does, RepeatChoices.follow); the save takes it as named.
+fn form_pattern_relative(
+    p: &serde_json::Value,
+) -> Option<(&'static str, &'static str, Option<u64>)> {
+    const DAYS: [&str; 7] = [
+        "Sunday",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+    ];
+    const PLACES: [&str; 5] = ["First", "Second", "Third", "Fourth", "Last"];
+    let (part, yearly) = match (p.get("relativeMonthly"), p.get("relativeYearly")) {
+        (Some(m), _) if m.is_object() => (m, false),
+        (_, Some(y)) if y.is_object() => (y, true),
+        _ => return None,
+    };
+    let num = |k: &str| part.get(k).and_then(|v| v.as_u64());
+    let day = DAYS.get(num("dayOfTheWeek")? as usize)?;
+    let place = PLACES.get(num("dayOfTheWeekIndex")? as usize)?;
+    let month = if yearly {
+        Some(num("month").filter(|m| (1..=12).contains(m))?)
+    } else {
+        None
+    };
+    Some((day, place, month))
 }
 
 /// The count (Repeat every) of the form's pattern (MeetingForm's
@@ -7283,33 +7327,6 @@ fn mt_relative(p: &serde_json::Value) -> Option<bool> {
     (yearly || monthly).then_some(yearly)
 }
 
-/// A date's weekday and its place in its month as Outlook names them
-/// (`"Thursday"`, `"Fourth"`), and its month (1-12): a relative series' rule
-/// from a new start (TASK-1065). Days 1-28 are the First to Fourth such day
-/// and only 29-31 (a fifth week) the `"Last"`, as Teams sends it: measured
-/// 2026-12-24 (Teams desktop, a fourth Thursday series), a new start on Thu
-/// Jan 28 2027, the month's fourth and last Thursday, went as Fourth, and
-/// Thu Dec 31 2026 as Last.
-fn relative_place(day: &str) -> Option<(&'static str, &'static str, i8)> {
-    const DAYS: [&str; 7] = [
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-        "Sunday",
-    ];
-    const PLACES: [&str; 4] = ["First", "Second", "Third", "Fourth"];
-    let d = crate::clock::parse_date(day, "%Y-%m-%d")?;
-    let weekday = DAYS[d.weekday().to_monday_zero_offset() as usize];
-    let place = PLACES
-        .get(((d.day() - 1) / 7) as usize)
-        .copied()
-        .unwrap_or("Last");
-    Some((weekday, place, d.month()))
-}
-
 /// A new rule's pattern as the middle tier takes it (TASK-1133): a yearly
 /// one by date as Teams' own form builds it (its bundle, 2026-12-25:
 /// `{patternType: 5, yearly: {dayOfTheMonth, month}}`, no count), since
@@ -7369,13 +7386,13 @@ fn mt_new_pattern(
 /// The middle tier's pattern as read, kept (TASK-1065): as it was, with the
 /// form's count when that was changed (`interval_set`), and for a series by
 /// date whose start was changed (`start_set`) the form's day of the month
-/// (and month, yearly), each written where the read pattern holds its own
+/// (and month, yearly), for a relative one the form's weekday and place (and
+/// month), each written where the read pattern holds its own
 /// ([`mt_write_held`]). A pattern that holds none of what changed is refused
 /// rather than sent with the change lost.
 fn mt_kept_pattern(
     read: &serde_json::Value,
     form: &serde_json::Value,
-    form_range: &serde_json::Value,
     interval_set: bool,
     start_set: bool,
 ) -> Result<serde_json::Value> {
@@ -7395,16 +7412,19 @@ fn mt_kept_pattern(
         if yearly && !mt_write_held(&mut p, "month", month.ok_or_else(refused)?.into()) {
             return Err(refused());
         }
-    } else if start_set && let Some(yearly) = mt_relative(read) {
-        // (Relative, a new start: the new start's weekday and place, where
-        // the pattern holds them as Graph names them; any other shape is
-        // refused rather than guessed.)
-        let start = form_range
-            .get("startDate")
-            .and_then(|d| d.as_str())
-            .and_then(|d| d.get(..10))
-            .ok_or_else(refused)?;
-        let (day, place, month) = relative_place(start).ok_or_else(refused)?;
+    } else if start_set
+        && let Some(yearly) = mt_relative(read)
+        && read
+            .get("daysOfWeek")
+            .and_then(|d| d.as_array())
+            .is_none_or(|d| d.len() == 1)
+    {
+        // (Relative, a new start: the weekday, place and month the form's
+        // own pattern names (RepeatChoices.follow, as Teams' panel), where
+        // the pattern holds them as Graph names them; a form that names no
+        // place, or any other shape, is refused rather than guessed. One on
+        // several weekdays stays as read.)
+        let (day, place, month) = form_pattern_relative(form).ok_or_else(refused)?;
         let Some(o) = p
             .as_object_mut()
             .filter(|o| o.contains_key("daysOfWeek") && o.contains_key("index"))
@@ -7426,9 +7446,9 @@ fn mt_kept_pattern(
         );
         o.insert("index".into(), spelled(read_place.as_ref(), place).into());
         if yearly {
-            if !o.contains_key("month") {
+            let Some(month) = month.filter(|_| o.contains_key("month")) else {
                 return Err(refused());
-            }
+            };
             o.insert("month".into(), month.into());
         }
     }
@@ -7857,7 +7877,6 @@ fn team_event_changes(
                 ev["eventRecurrencePattern"] = mt_kept_pattern(
                     &p,
                     &changes["eventRecurrencePattern"],
-                    &changes["eventRecurrenceRange"],
                     form.recurrence_interval_set,
                     form.recurrence_start_set,
                 )?;

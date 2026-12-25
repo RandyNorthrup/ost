@@ -36,8 +36,9 @@ fn master(recurrence: serde_json::Value) -> serde_json::Value {
     })
 }
 
-/// The repeat as MeetingForm.qml leaves it (the form reads the first
-/// Monday as "every month on day 4"): every `interval` months, until `end`.
+/// A repeat by date as MeetingForm.qml sends it (its pattern made by
+/// repeat_choices.mjs's rule): every `interval` months on day 4, until
+/// `end`. A kept save takes only its count and end (the rule as read stays).
 fn form_repeat(interval: u64, end: Option<&str>) -> serde_json::Value {
     json!({"pattern": {"patternType": 3, "monthly": {"interval": interval, "dayOfMonth": 4}},
            "range": {"startDate": "2027-01-04T00:00:00-08:00", "endDate": end}})
@@ -548,11 +549,11 @@ fn a_series_by_date_takes_its_new_starts_day_and_keeps_its_count() {
         json!({"__type": "AbsoluteYearlyRecurrence:#Exchange", "__typename": "AbsoluteYearlyRecurrence",
                "DayOfMonth": 5, "Month": "January"})
     );
-    // A relative series takes the new start's weekday and place, as Teams'
-    // panel does (cal59: "every last Thursday" for December 31); its count
-    // as read. Monday January 11, 2027: the second Monday.
+    // A relative series takes the weekday and place the form's own pattern
+    // names (MeetingForm's relativeMonthly, Sunday 0, First 0 ... Last 4);
+    // its count as read. Monday January 11, 2027: the second Monday.
     let f = form(
-        json!({"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 11}}),
+        json!({"patternType": 4, "relativeMonthly": {"interval": 1, "dayOfTheWeek": 1, "dayOfTheWeekIndex": 1}}),
         "2027-01-11T00:00:00-08:00",
         (false, true),
         "series",
@@ -577,22 +578,24 @@ fn a_series_by_date_takes_its_new_starts_day_and_keeps_its_count() {
     // Thursday December 31 (a fifth week) the last Thursday, Thursday
     // January 28, 2027, the fourth and last, the Fourth; the panel's text
     // for January 14 the second Thursday. February 28, 2027 (a 28-day
-    // February): the fourth Sunday, the last too.
+    // February): the fourth Sunday, the last too. The form works these out
+    // (RepeatChoices.follow, repeat_choices.test.mjs) and names them in its
+    // pattern; the save sends them as named.
     let fourth = json!({
         "pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth",
                     "firstDayOfWeek": "sunday", "month": 0, "dayOfMonth": 0},
         "range": {"type": "numbered", "startDate": "2026-12-24", "endDate": "0001-01-01",
                   "numberOfOccurrences": 12, "recurrenceTimeZone": "Pacific Standard Time"}
     });
-    for (start, day, place) in [
-        ("2026-12-18", "Friday", "Third"),
-        ("2026-12-31", "Thursday", "Last"),
-        ("2027-01-14", "Thursday", "Second"),
-        ("2027-01-28", "Thursday", "Fourth"),
-        ("2027-02-28", "Sunday", "Fourth"),
+    for (start, (day, d), (place, i)) in [
+        ("2026-12-18", ("Friday", 5), ("Third", 2)),
+        ("2026-12-31", ("Thursday", 4), ("Last", 4)),
+        ("2027-01-14", ("Thursday", 4), ("Second", 1)),
+        ("2027-01-28", ("Thursday", 4), ("Fourth", 3)),
+        ("2027-02-28", ("Sunday", 0), ("Fourth", 3)),
     ] {
         let f = form(
-            json!({"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 1}}),
+            json!({"patternType": 4, "relativeMonthly": {"interval": 1, "dayOfTheWeek": d, "dayOfTheWeekIndex": i}}),
             &format!("{start}T00:00:00-08:00"),
             (false, true),
             "series",
@@ -609,7 +612,8 @@ fn a_series_by_date_takes_its_new_starts_day_and_keeps_its_count() {
 
 /// The same through the middle tier: the form's day (and month) where the
 /// pattern holds its own, the count as read; a by-date pattern that holds
-/// no day is refused; a relative one is left as read.
+/// no day is refused; a relative one takes the form's weekday and place, and
+/// is refused when the form names none.
 #[test]
 fn a_middle_tier_series_by_date_takes_its_new_starts_day() {
     let numbered = json!({"type": "Numbered", "startDate": "2026-12-24T00:00:00-08:00", "numberOfOccurrences": 12});
@@ -660,13 +664,15 @@ fn a_middle_tier_series_by_date_takes_its_new_starts_day() {
     let e = team_event_changes(&mut ev, &changes(to26.clone()), &form, "team@example.test")
         .unwrap_err();
     assert_eq!(e.to_string(), KEPT_REPEAT_REFUSED);
-    // Relative: the new start's weekday and place (Saturday December 26,
-    // 2026: the fourth Saturday, the last too, which Teams sends as the
-    // Fourth), where the pattern holds them as Graph names them; a shape
-    // that doesn't is refused.
+    // Relative: the weekday and place the form's pattern names (Saturday
+    // December 26, 2026: the fourth Saturday, the last too, which Teams
+    // sends as the Fourth), where the pattern holds them as Graph names
+    // them; a shape that doesn't is refused, and so is a form that names no
+    // place (its by-date pattern).
+    let sat4 = json!({"patternType": 4, "relativeMonthly": {"interval": 1, "dayOfTheWeek": 6, "dayOfTheWeekIndex": 3}});
     let relative = json!({"type": "RelativeMonthly", "interval": 1, "daysOfWeek": ["Monday"], "index": "First", "dayOfMonth": 0});
-    let mut ev = series(relative);
-    team_event_changes(&mut ev, &changes(to26.clone()), &form, "team@example.test").unwrap();
+    let mut ev = series(relative.clone());
+    team_event_changes(&mut ev, &changes(sat4.clone()), &form, "team@example.test").unwrap();
     assert_eq!(
         ev["eventRecurrencePattern"],
         json!({"type": "RelativeMonthly", "interval": 1, "daysOfWeek": ["Saturday"], "index": "Fourth", "dayOfMonth": 0})
@@ -675,7 +681,7 @@ fn a_middle_tier_series_by_date_takes_its_new_starts_day() {
     let mut ev = series(
         json!({"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["monday"], "index": "first", "dayOfMonth": 0}),
     );
-    team_event_changes(&mut ev, &changes(to26.clone()), &form, "team@example.test").unwrap();
+    team_event_changes(&mut ev, &changes(sat4.clone()), &form, "team@example.test").unwrap();
     assert_eq!(
         ev["eventRecurrencePattern"],
         json!({"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["saturday"], "index": "fourth", "dayOfMonth": 0})
@@ -683,6 +689,9 @@ fn a_middle_tier_series_by_date_takes_its_new_starts_day() {
     let mut ev = series(
         json!({"patternType": 4, "relativeMonthly": {"interval": 1, "daysOfTheWeek": [1], "weekOfMonth": 1}}),
     );
+    let e = team_event_changes(&mut ev, &changes(sat4), &form, "team@example.test").unwrap_err();
+    assert_eq!(e.to_string(), KEPT_REPEAT_REFUSED);
+    let mut ev = series(relative);
     let e = team_event_changes(&mut ev, &changes(to26), &form, "team@example.test").unwrap_err();
     assert_eq!(e.to_string(), KEPT_REPEAT_REFUSED);
 }
@@ -724,11 +733,13 @@ fn the_form_says_the_rule_its_save_sends() {
             json!({"type": "endDate", "endDate": "2027-06-07"})
         )
     );
-    let mut later = form_repeat(1, None);
-    later["range"]["startDate"] = json!("2027-01-11T00:00:00-08:00");
-    later["pattern"]["monthly"]["dayOfMonth"] = json!(11);
-    // (A new start moves a relative rule with it: January 11 is the second
-    // Monday.)
+    // (A new start moves a relative rule with it, to the weekday and place
+    // the form's pattern names: January 11 is the second Monday.)
+    let relative = |from: &str, day: u64, place: u64| {
+        json!({"pattern": {"patternType": 4, "relativeMonthly": {"interval": 1, "dayOfTheWeek": day, "dayOfTheWeekIndex": place}},
+               "range": {"startDate": from, "endDate": null}})
+    };
+    let later = relative("2027-01-11T00:00:00-08:00", 1, 1);
     assert_eq!(
         words(&rel, later, [false, false, true]),
         said(
@@ -743,15 +754,14 @@ fn the_form_says_the_rule_its_save_sends() {
                     "firstDayOfWeek": "sunday", "month": 0, "dayOfMonth": 0},
         "range": {"type": "numbered", "startDate": "2026-12-24", "endDate": "0001-01-01", "numberOfOccurrences": 12}
     });
-    for (from, day, place) in [
-        ("2026-12-18T00:00:00-08:00", "friday", "third"),
-        ("2026-12-31T00:00:00-08:00", "thursday", "last"),
-        ("2027-01-14T00:00:00-08:00", "thursday", "second"),
-        ("2027-01-28T00:00:00-08:00", "thursday", "fourth"),
-        ("2027-02-28T00:00:00-08:00", "sunday", "fourth"),
+    for (from, (day, d), (place, i)) in [
+        ("2026-12-18T00:00:00-08:00", ("friday", 5), ("third", 2)),
+        ("2026-12-31T00:00:00-08:00", ("thursday", 4), ("last", 4)),
+        ("2027-01-14T00:00:00-08:00", ("thursday", 4), ("second", 1)),
+        ("2027-01-28T00:00:00-08:00", ("thursday", 4), ("fourth", 3)),
+        ("2027-02-28T00:00:00-08:00", ("sunday", 0), ("fourth", 3)),
     ] {
-        let mut moved = form_repeat(1, None);
-        moved["range"]["startDate"] = json!(from);
+        let moved = relative(from, d, i);
         assert_eq!(
             words(&fourth_thursday, moved, [false, false, true]),
             said(
@@ -1060,4 +1070,123 @@ fn a_series_moved_by_its_start_date_sends_the_day_the_form_shows() {
     assert_eq!(r["RecurrencePattern"]["DayOfMonth"], 26);
     assert_eq!(r["RecurrenceRange"]["StartDate"], "2026-12-26");
     assert_eq!(r["RecurrenceRange"]["NumberOfOccurrences"], 12);
+}
+
+/// A relative series moved by its start, on both save paths (Outlook's
+/// UpdateCalendarEvent and the middle tier), sends the weekday, place and
+/// month the form's own pattern names, never one worked out again from the
+/// start: a "last Thursday" series (Codex's case) moved to Thursday January
+/// 28, 2027, the fourth and last, goes as the Last when the form names the
+/// Last and as the Fourth when it names the Fourth; December 31, 2026 (a
+/// fifth week) as the Last; yearly likewise, in the form's month.
+#[test]
+fn a_moved_relative_series_sends_the_place_its_form_names() {
+    let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+    // (Monthly or yearly, the start, the form's place (First 0 ... Last 4)
+    // and the word for it, the month (yearly) as a number and as Outlook
+    // names it.)
+    let rows = [
+        (false, "2027-01-28", 3, "Fourth", 1, "January"),
+        (false, "2027-01-28", 4, "Last", 1, "January"),
+        (false, "2026-12-31", 4, "Last", 12, "December"),
+        (true, "2027-01-28", 3, "Fourth", 1, "January"),
+        (true, "2027-01-28", 4, "Last", 1, "January"),
+        (true, "2026-12-31", 4, "Last", 12, "December"),
+    ];
+    for (yearly, start, place, word, month, month_name) in rows {
+        let case = format!("{start} {word} yearly={yearly}");
+        let pattern = if yearly {
+            json!({"patternType": 6, "relativeYearly": {"interval": 1, "dayOfTheWeek": 4, "dayOfTheWeekIndex": place, "month": month}})
+        } else {
+            json!({"patternType": 4, "relativeMonthly": {"interval": 1, "dayOfTheWeek": 4, "dayOfTheWeekIndex": place}})
+        };
+        let from = format!("{start}T00:00:00-08:00");
+        // Outlook's path: a last Thursday series (of November, yearly) as
+        // Graph reads it.
+        let read = if yearly {
+            json!({"pattern": {"type": "relativeYearly", "interval": 1, "daysOfWeek": ["thursday"], "index": "last",
+                               "month": 11, "firstDayOfWeek": "sunday", "dayOfMonth": 0},
+                   "range": {"type": "noEnd", "startDate": "2026-11-26", "endDate": "0001-01-01",
+                             "recurrenceTimeZone": "Pacific Standard Time", "numberOfOccurrences": 0}})
+        } else {
+            json!({"pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "last",
+                               "firstDayOfWeek": "sunday", "month": 0, "dayOfMonth": 0},
+                   "range": {"type": "numbered", "startDate": "2026-11-26", "endDate": "0001-01-01",
+                             "recurrenceTimeZone": "Pacific Standard Time", "numberOfOccurrences": 12}})
+        };
+        let form = MeetingForm {
+            subject: "Plan".into(),
+            start: format!("{start}T10:00:00-08:00"),
+            end: format!("{start}T10:30:00-08:00"),
+            show_as: "Busy".into(),
+            recurrence: Some(json!({"pattern": pattern, "range": {"startDate": from}})),
+            recurrence_changed: true,
+            recurrence_kept: true,
+            recurrence_start_set: true,
+            scope: "series".into(),
+            ..Default::default()
+        };
+        let r = sent_recurrence(
+            &update_event_request(
+                "M/1=",
+                &master(read.clone()),
+                &form,
+                "Pacific Standard Time",
+            )
+            .unwrap(),
+        );
+        let want = if yearly {
+            json!({"__type": "RelativeYearlyRecurrence:#Exchange", "__typename": "RelativeYearlyRecurrence",
+                   "DaysOfWeek": "Thursday", "DayOfWeekIndex": word, "Month": month_name})
+        } else {
+            json!({"__type": "RelativeMonthlyRecurrence:#Exchange", "__typename": "RelativeMonthlyRecurrence",
+                   "DaysOfWeek": "Thursday", "DayOfWeekIndex": word, "Interval": 1})
+        };
+        assert_eq!(r["RecurrencePattern"], want, "Outlook {case}");
+        assert_eq!(r["RecurrenceRange"]["StartDate"], start, "Outlook {case}");
+        // (The form's words say the same rule.)
+        let at: jiff::Timestamp = format!("{start}T18:00:00Z").parse().unwrap();
+        let mut said = read.clone();
+        said["pattern"]["index"] = json!(word.to_ascii_lowercase());
+        if yearly {
+            said["pattern"]["month"] = json!(month);
+        }
+        said["range"]["startDate"] = json!(start);
+        assert_eq!(
+            kept_repeat_text(
+                &read,
+                form.recurrence.as_ref().unwrap(),
+                [false, false, true],
+                at,
+                &pst
+            ),
+            crate::calling::meeting_info::recurrence_text(&said, at, &pst),
+            "words {case}"
+        );
+        // The middle tier's path: the same series as it reads it.
+        let mt = if yearly {
+            json!({"type": "RelativeYearly", "interval": 1, "daysOfWeek": ["Thursday"], "index": "Last", "month": 11, "dayOfMonth": 0})
+        } else {
+            json!({"type": "RelativeMonthly", "interval": 1, "daysOfWeek": ["Thursday"], "index": "Last", "dayOfMonth": 0})
+        };
+        let mut ev = json!({"subject": "Plan", "location": "Microsoft Teams Meeting", "attendees": [],
+                            "eventType": "RecurringMaster", "eventRecurrencePattern": mt,
+                            "eventRecurrenceRange": {"type": "Numbered", "startDate": "2026-11-26T00:00:00-08:00", "numberOfOccurrences": 12}});
+        let changes = json!({
+            "subject": "Plan", "startTime": format!("{start}T10:00:00-08:00"), "endTime": format!("{start}T10:30:00-08:00"),
+            "eventRecurrencePattern": form.recurrence.as_ref().unwrap()["pattern"],
+            "eventRecurrenceRange": {"startDate": from}, "attendees": [],
+        });
+        let online = MeetingForm {
+            online: true,
+            ..form.clone()
+        };
+        team_event_changes(&mut ev, &changes, &online, "team@example.test").unwrap();
+        let mut want = json!({"type": if yearly { "RelativeYearly" } else { "RelativeMonthly" }, "interval": 1,
+                              "daysOfWeek": ["Thursday"], "index": word, "dayOfMonth": 0});
+        if yearly {
+            want["month"] = json!(month);
+        }
+        assert_eq!(ev["eventRecurrencePattern"], want, "middle tier {case}");
+    }
 }
