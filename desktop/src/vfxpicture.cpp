@@ -96,7 +96,7 @@ extern "C" bool ost_still_to_jpeg(const unsigned char *rgba, int width, int heig
     const QImage image(rgba, width, height, qsizetype(width) * 4, QImage::Format_RGBA8888);
     const QImage scaled = image.scaled(out_w, out_h, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
     const QImage cut = scaled.copy((scaled.width() - out_w) / 2, (scaled.height() - out_h) / 2, out_w, out_h)
-                           .convertToFormat(QImage::Format_RGB888);
+                               .convertToFormat(QImage::Format_RGB888);
     QByteArray bytes;
     QBuffer buffer(&bytes);
     if (!buffer.open(QIODevice::WriteOnly) || !cut.save(&buffer, "JPEG", quality))
