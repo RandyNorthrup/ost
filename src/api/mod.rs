@@ -129,7 +129,7 @@ use anyhow::Result;
 // Re-export data types for TUI integration
 pub use chat::{
     ChatInfo, ChatRefused, MeetingChatCard, MessageInfo, RsvpMode, RsvpSettings, bot_chat,
-    cfet_threads, is_chat_refused, known_one_on_one_thread, meeting_chat_card,
+    cfet_threads, is_chat_refused, known_bot_chat, known_one_on_one_thread, meeting_chat_card,
     meeting_chat_card_json, meeting_chat_muted_in, note_chat_opened, rsvp_mode, rsvp_settings,
     rsvp_settings_changed_since_list, rsvp_settings_json, set_messaging_disabled,
 };
@@ -158,6 +158,9 @@ pub use chat::{
     start_external_chat, strip_html, thread_live_call, thread_meeting, thread_member_ids,
     thread_picture, user_display_name,
 };
+// (Tests elsewhere in the crate set what the chat list would have noted.)
+#[cfg(test)]
+pub(crate) use chat::{note_bot_chat, remember_members};
 pub use me::whoami_data;
 pub use presence::get_presence_data;
 pub use teams::{list_teams_data, tui_teams};

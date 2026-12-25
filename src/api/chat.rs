@@ -225,6 +225,29 @@ pub fn known_one_on_one_thread(chat_id: &str) -> bool {
         .is_some_and(|s| s.contains(chat_id))
 }
 
+/// One-on-one chats the chat list knows as a bot's ([`ChatInfo::bot`]):
+/// their id has the same shape as a person's 1:1 (`19:{you}_{bot's app
+/// id}@unq.gbl.spaces`), so a call can't take its callee from the id.
+static BOT_CHATS: std::sync::RwLock<Option<std::collections::HashSet<String>>> =
+    std::sync::RwLock::new(None);
+
+/// Whether the chat list knows `chat_id` as a one-on-one chat with a bot.
+pub fn known_bot_chat(chat_id: &str) -> bool {
+    BOT_CHATS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|s| s.contains(chat_id))
+}
+
+pub(crate) fn note_bot_chat(chat_id: &str) {
+    BOT_CHATS
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(chat_id.to_string());
+}
+
 /// What a chat's `alerts` property says of its mute, as Teams reads it
 /// (module 141703's tp): "false" muted, "true" not, anything else nothing.
 fn alerts_muted(alerts: Option<&str>) -> Option<bool> {
@@ -4876,6 +4899,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         let untitled_chat = untitled_ids.contains(id.as_str());
         let member_title = titles.get(&id).cloned().unwrap_or_default();
         let bot = bot_one_on_one(&id, conv);
+        if bot {
+            note_bot_chat(&id);
+        }
         let peer_oid = own_oid.as_deref().and_then(|me| other_member_oid(&id, me));
         let mut name_unresolved = false;
         let mut name = if let Some(other) = peer_oid.filter(|_| !is_group && !has_topic(conv)) {
