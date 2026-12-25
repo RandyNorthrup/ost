@@ -164,9 +164,11 @@ Item {
     /// each value picked is set on the new meeting once it's made; going
     /// back to "Organization default" takes the pick away.
     property var optionPicks: ({})
+    /// Whether the signed-in account is a personal one.
+    readonly property bool personalAccount: backend.personalAccount
     /// The options a new meeting can have set: a Teams meeting's (a
     /// channel's and a personal account's always are).
-    readonly property bool meetingOptionsOffered: !!channel || backend.personalAccount || online
+    readonly property bool meetingOptionsOffered: !!channel || root.personalAccount || online
     /// A virtual appointment's Who can present and Meeting chat: not set
     /// on the meeting yet, so not offered (TASK-1091).
     readonly property bool vaOptionsSettable: false
@@ -209,7 +211,7 @@ Item {
         return tabOrder.filter(k => keys.indexOf(k) >= 0).map(k => stored[keys.indexOf(k)])
             .concat(stored.filter(n => tabOrder.indexOf(n[0]) < 0))
     }
-    readonly property var storedTabNames: (backend.personalAccount ? [["Details", qsTr("Details")]]
+    readonly property var storedTabNames: (root.personalAccount ? [["Details", qsTr("Details")]]
         : !existing ? [["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]]
         : meetingTabs && readOnly ? [["Chat", qsTr("Chat")], ["Details", qsTr("Details")], ["Recap", qsTr("Recap")], ["Meeting Whiteboard", qsTr("Meeting Whiteboard")], ["Q&A", qsTr("Q&A")]]
         : [["Chat", qsTr("Chat")], ["Details", qsTr("Details")], ["Scheduling Assistant", qsTr("Scheduling Assistant")]]

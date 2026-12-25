@@ -1392,7 +1392,7 @@ Item {
     // 2026-11-23) is Teams' "contrast" palette for the frame: days and
     // past days #000000, lines #5C5C5C, dashes #141414; the mini month
     // keeps dark's range #383966 and a #4F52B2 today.
-    readonly property color calDay: theme.pick("#FFFFFF", "#292929", "#000000")
+    readonly property color calDay: root.th.pick("#FFFFFF", "#292929", "#000000")
     readonly property color calOff: theme.pick("#FAFAFA", "#242424", "#000000")
     readonly property color calLine: theme.pick("#D1D1D1", "#5C5C5C", "#5C5C5C")
     readonly property color calDash: theme.pick("#EBEBEB", "#141414", "#141414")
@@ -5485,6 +5485,8 @@ Item {
         }
     }
 
+    /// The theme, read through the root (the options notice below, calDay).
+    readonly property var th: theme
     // A new meeting's options that weren't confirmed as set (TASK-1091):
     // the meeting exists; one line per meeting, each naming its options,
     // kept until Close (a later answer only adds). The meeting's subject
@@ -5504,8 +5506,8 @@ Item {
         z: 9
         anchors { top: parent.top; left: parent.left; right: parent.right; topMargin: 8; leftMargin: 8; rightMargin: root.copilotWidth + 8 }
         height: visible ? Math.max(40, optionsNoticeLines.implicitHeight + 16) : 0
-        radius: 4; color: theme.surface; border.width: 1; border.color: theme.danger
-        FluentIcon { x: 10; y: 10; name: "warning-20"; size: 20; color: theme.danger }
+        radius: 4; color: root.th.surface; border.width: 1; border.color: root.th.danger
+        FluentIcon { x: 10; y: 10; name: "warning-20"; size: 20; color: root.th.danger }
         Column {
             id: optionsNoticeLines
             x: 40; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40 - 48
@@ -5518,7 +5520,7 @@ Item {
                     wrapMode: Text.Wrap; textFormat: Text.PlainText
                     text: qsTr("\u201c%1\u201d was created, but these options weren't confirmed as set: %2. Check them in the meeting's Meeting options.")
                         .arg(modelData.subject || qsTr("(No title)")).arg(modelData.options)
-                    font.family: theme.font; font.pixelSize: 14; color: theme.text
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                     Accessible.role: Accessible.AlertMessage; Accessible.name: text
                 }
             }
