@@ -184,20 +184,12 @@ pub(crate) fn scheduled_gone(
     was_at_ms: i64,
     now_ms: i64,
 ) -> bool {
-    if page["missing"].as_bool() == Some(true) {
-        return false;
-    }
-    let Some(drafts) = page["drafts"].as_array() else {
-        return false;
-    };
-    if let Some(m) = drafts.iter().find(|m| m["id"].as_str() == Some(id)) {
-        return m["content"].as_str().unwrap_or_default().is_empty()
-            || m["properties"].get("deletetime").is_some();
-    }
-    drafts.len() < DRAFTS_PAGE_SIZE && was_at_ms > 0 && was_at_ms <= now_ms
+    // (The same rule as the edit's own: api::scheduled::edit_onto.)
+    matches!(
+        teams_cli::api::scheduled::edit_onto(page, id, was_at_ms, now_ms),
+        teams_cli::api::scheduled::EditOnto::Gone
+    )
 }
-/// api::drafts::page asks `pageSize=200`.
-const DRAFTS_PAGE_SIZE: usize = 200;
 
 /// What a refused edit of a scheduled message held (TASK-1001), to come
 /// back in its edit box: its time too, in `extras` (`scheduleAt`, ms), as

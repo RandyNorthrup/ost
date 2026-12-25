@@ -92,9 +92,15 @@ async fn a_post_for_other_channels_is_never_scheduled() {
     let err = schedule(&client, &o, 1_794_326_400_000).await.unwrap_err();
     assert!(err.to_string().contains("other channels"), "{err}");
     assert!(
-        edit(&client, "1794321304556", &o, 1_794_326_400_000, None)
-            .await
-            .is_err()
+        edit(
+            &client,
+            "1794321304556",
+            &o,
+            1_794_326_400_000,
+            &Kept::default()
+        )
+        .await
+        .is_err()
     );
     assert!(server.requests_to(DRAFTS).is_empty());
     assert!(
@@ -123,7 +129,7 @@ async fn edit_and_cancel_address_the_draft() {
         "1794321304556",
         &outgoing(),
         1_794_326_400_000,
-        None,
+        &Kept::default(),
     )
     .await
     .unwrap();
@@ -144,7 +150,11 @@ async fn edit_and_cancel_address_the_draft() {
     );
 
     // Not a draft id: nothing sent.
-    assert!(edit(&client, "1/x", &outgoing(), 1, None).await.is_err());
+    assert!(
+        edit(&client, "1/x", &outgoing(), 1, &Kept::default())
+            .await
+            .is_err()
+    );
     assert!(cancel(&client, "").await.is_err());
     assert_eq!(server.requests().len(), 2);
     server.on("DELETE", &url, |_| Reply::status(404));
@@ -230,16 +240,11 @@ async fn an_edit_keeps_the_drafts_files_as_they_are() {
     let as_string = r#"[{"@type":"http://schema.skype.com/File","version":2,"id":"7a1c","baseUrl":"https://contoso-my.sharepoint.com/personal/a/","type":"txt","title":"plan.txt","state":"active","objectUrl":"https://contoso-my.sharepoint.com/personal/a/Documents/Microsoft%20Teams%20Chat%20Files/plan.txt","providerData":"","itemid":"7a1c","fileName":"plan.txt","fileType":"txt","fileInfo":{"itemId":null,"fileUrl":"https://contoso-my.sharepoint.com/personal/a/Documents/Microsoft%20Teams%20Chat%20Files/plan.txt","siteUrl":"https://contoso-my.sharepoint.com/personal/a/","serverRelativeUrl":"","shareUrl":"","shareId":""},"fileChicletState":{"serviceName":"p2p","state":"active"}}]"#;
     let draft = json!({"id": "1794321304557", "content": "<p>with a file</p>",
         "properties": {"files": as_string, "draftId": "1794321304557"}});
-    let files = kept_files(&draft);
-    edit(
-        &client,
-        "1794321304557",
-        &outgoing(),
-        1_794_326_400_000,
-        files.as_ref(),
-    )
-    .await
-    .unwrap();
+    let mut o = outgoing();
+    let kept = onto_draft(&mut o, &draft, true, true);
+    edit(&client, "1794321304557", &o, 1_794_326_400_000, &kept)
+        .await
+        .unwrap();
     let b = server.requests_to(&url)[0].json();
     assert_eq!(
         b["message"]["properties"]["files"],
@@ -247,4 +252,68 @@ async fn an_edit_keeps_the_drafts_files_as_they_are() {
         "the same string, byte for byte"
     );
     assert_eq!(b["message"]["content"], outgoing().content, "the new text");
+}
+
+/// An edit goes only onto its draft still waiting (TASK-1165): the
+/// drafts list is read first; sent or cancelled (a tombstone, or missing
+/// once its time has passed) or not found, no PUT at all.
+#[tokio::test]
+async fn an_edit_is_put_only_onto_its_waiting_draft() {
+    let now = crate::clock::now_ms();
+    let (past, future) = (now - 60_000, now + 3_600_000);
+    let waiting = json!({"id": "1794321304559", "content": "<p>at two</p>",
+        "properties": {"files": "[{\"title\":\"plan.txt\"}]", "subject": "Plans"}});
+    let tomb = json!({"id": "1794321304559", "content": "", "properties": {"deletetime": 1}});
+    let other = json!({"id": "1794321304560", "content": "<p>other</p>"});
+    for (name, page, at, made) in [
+        ("waiting", json!({"drafts": [waiting]}), future, Ok(())),
+        ("tombstone", json!({"drafts": [tomb]}), future, Err(true)),
+        (
+            "missing, its time passed",
+            json!({"drafts": [other.clone()]}),
+            past,
+            Err(true),
+        ),
+        ("missing", json!({"drafts": [other]}), future, Err(false)),
+    ] {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let url = format!("{DRAFTS}/1794321304559");
+        let p = page.clone();
+        server.on("GET", DRAFTS, move |_| Reply::json(200, p.clone()));
+        server.on("PUT", &url, |_| Reply::status(200));
+        let mut o = outgoing();
+        let r = edit_draft(&client, "1794321304559", &mut o, future, at, true, true).await;
+        let puts = server.requests_to(&url);
+        match made {
+            Ok(()) => {
+                r.unwrap();
+                assert_eq!(puts.len(), 1, "{name}");
+                let b = puts[0].json();
+                assert_eq!(
+                    b["message"]["properties"]["files"],
+                    "[{\"title\":\"plan.txt\"}]"
+                );
+                assert_eq!(b["message"]["properties"]["subject"], "Plans");
+            }
+            Err(gone) => {
+                let e = r.unwrap_err();
+                assert_eq!(
+                    e.downcast_ref::<NotWaiting>(),
+                    Some(&NotWaiting { gone }),
+                    "{name}"
+                );
+                assert!(puts.is_empty(), "{name}: no PUT");
+            }
+        }
+        assert_eq!(
+            server
+                .requests_to(DRAFTS)
+                .iter()
+                .filter(|r| r.method == "GET")
+                .count(),
+            1,
+            "{name}: the list read once"
+        );
+    }
 }
