@@ -251,10 +251,117 @@ pub(crate) fn options_answer(still: bool, apply: bool, failed: bool) -> OptionsA
     }
 }
 
+/// A new call's roster: none of an earlier call's (TASK-1125). A meeting's
+/// roster outlived the meeting into the next call placed or answered: give
+/// control named the person's data source in the meeting instead of the new
+/// call's, and invite refused anyone who had been active in it. Empties
+/// `roster` and returns the window's roster JSON for it.
+pub(super) fn fresh_call_roster(
+    roster: &mut Vec<teams_cli::calling::roster::Participant>,
+) -> &'static str {
+    roster.clear();
+    "[]"
+}
+
+/// Whether inviting `mri` into the call adds nothing: they're among the
+/// invites shown already, or active in the call's roster.
+pub(super) fn invite_adds_nothing(
+    invites: &[Value],
+    roster: &[teams_cli::calling::roster::Participant],
+    mri: &str,
+) -> bool {
+    let here = |m: &str| m.eq_ignore_ascii_case(mri);
+    invites.iter().any(|i| i["id"].as_str().is_some_and(here))
+        || roster.iter().any(|p| p.active && here(&p.id))
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A call that rings after a meeting: its roster starts empty when it
+    /// rings, and what its pushes say from then on is kept through the
+    /// answer (TASK-1125). A group call is answered by joining its
+    /// conversation, which starts empty again and fills from the join's
+    /// pushes; a room invited into a meeting hears who's there while it
+    /// rings, and the answer adds to that (nothing clears it there).
+    #[test]
+    fn a_rung_calls_roster_starts_when_it_rings_and_outlives_the_answer() {
+        use teams_cli::calling::roster::{apply, roster_delta};
+        let push = |people: serde_json::Value| {
+            roster_delta(
+                &serde_json::json!({"callAgentPath": "conversation/rosterUpdate/",
+                    "body": {"participants": people}})
+                .to_string(),
+            )
+            .unwrap()
+        };
+        let active = serde_json::json!({"state": "active"});
+        let ids = |r: &[teams_cli::calling::roster::Participant]| {
+            let mut v: Vec<String> = r.iter().map(|p| p.id.clone()).collect();
+            v.sort();
+            v
+        };
+        // The meeting just left.
+        let mut window = push(serde_json::json!({
+            "8:orgid:ann": active, "8:orgid:bob": active}));
+        // A group call rings: none of the meeting's people are in it.
+        assert_eq!(fresh_call_roster(&mut window), "[]");
+        assert!(!invite_adds_nothing(&[], &window, "8:orgid:ann"));
+        // Answered: its conversation is joined (empty again), and the
+        // join's pushes say who's there.
+        fresh_call_roster(&mut window);
+        apply(
+            &mut window,
+            push(serde_json::json!({
+            "8:orgid:carl": active, "8:orgid:dan": active})),
+        );
+        assert_eq!(ids(&window), ["8:orgid:carl", "8:orgid:dan"]);
+        assert!(invite_adds_nothing(&[], &window, "8:orgid:carl"));
+        assert!(!invite_adds_nothing(&[], &window, "8:orgid:bob"));
+        // A room's meeting invitation: who's there comes while it rings,
+        // and later pushes (only the changes) add to it.
+        fresh_call_roster(&mut window);
+        apply(
+            &mut window,
+            push(serde_json::json!({"8:orgid:eve": active})),
+        );
+        apply(
+            &mut window,
+            push(serde_json::json!({"8:orgid:fay": active})),
+        );
+        assert_eq!(ids(&window), ["8:orgid:eve", "8:orgid:fay"]);
+    }
+
+    /// Someone active in the last meeting can be invited into the next
+    /// call: its roster starts empty (TASK-1125). Already invited, or active
+    /// in this call's roster: nothing to add.
+    #[test]
+    fn inviting_someone_from_the_last_meeting_isnt_refused() {
+        let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": {
+            "8:orgid:ann": {"state": "active"},
+            "8:orgid:bob": {"state": "inLobby"},
+        }}});
+        let mut roster = teams_cli::calling::roster::roster_delta(&ev.to_string()).unwrap();
+        assert!(
+            invite_adds_nothing(&[], &roster, "8:orgid:ANN"),
+            "active here"
+        );
+        assert!(
+            !invite_adds_nothing(&[], &roster, "8:orgid:bob"),
+            "not active"
+        );
+        assert_eq!(fresh_call_roster(&mut roster), "[]");
+        assert!(roster.is_empty());
+        assert!(!invite_adds_nothing(&[], &roster, "8:orgid:ann"));
+        let invites = [serde_json::json!({"id": "8:orgid:Ann", "name": "Ann"})];
+        assert!(
+            invite_adds_nothing(&invites, &roster, "8:orgid:ann"),
+            "invited already"
+        );
+        assert!(!invite_adds_nothing(&invites, &roster, "8:orgid:carl"));
+    }
 
     #[test]
     fn a_refused_camera_leaves_sharing_alone() {

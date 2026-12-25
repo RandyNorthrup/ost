@@ -3986,6 +3986,8 @@ impl qobject::CallBackend {
         // isVideoAllowedByPolicy, TASK-0642.)
         let with_video = with_video && !video_policy_off();
         // Nor an earlier call's meeting capability or compliance recorders.
+        // (Its roster went when it rang, `start_call_roster`: what came for
+        // this call since is kept for the answer.)
         reset_meeting_policy_state();
         // A new call (a transfer's replacement too, in the same window)
         // starts peer to peer: its camera is the "remote" frame.
@@ -4652,6 +4654,22 @@ impl qobject::CallBackend {
         });
     }
 
+    /// A new call starts with an empty roster, its raised hand with it:
+    /// nothing of an earlier call's (a meeting left just before) is anyone's
+    /// in this one (TASK-1125). Placed: when it's placed, after the meeting
+    /// policy state is reset. Rung: when it rings, not when it's answered
+    /// (a room's meeting says who's there while it rings, kept for the
+    /// answer). A transfer's replacement, answered at once without a ring:
+    /// before its answer. A second call while one runs (call waiting)
+    /// clears it at its answer instead, and the held call's roster is its
+    /// own and comes back with it (`held_roster`).
+    pub(super) fn start_call_roster(mut self: Pin<&mut Self>) {
+        let json = calling_logic::fresh_call_roster(&mut self.as_mut().rust_mut().roster);
+        calling::set_call_roster_json(QString::from(json));
+        self.as_mut().rust_mut().hand_pending = None;
+        self.as_mut().rust_mut().roster_hand = false;
+    }
+
     /// Place a 1:1 call (or an unpark) and show it as Teams does.
     pub(super) fn place_and_show(
         mut self: Pin<&mut Self>,
@@ -4665,8 +4683,9 @@ impl qobject::CallBackend {
             matches!(placement, Placement::Person { video: true, .. }) && !video_policy_off();
         calling::set_call_continues(matches!(placement, Placement::Unpark(_)));
         // (A new call: no earlier call's meeting capability or compliance
-        // recorders.)
+        // recorders, nor its roster.)
         reset_meeting_policy_state();
+        self.as_mut().start_call_roster();
         calling::set_call_voicemail(matches!(placement, Placement::Voicemail));
         calling::set_call_attendant_test(matches!(placement, Placement::Attendant));
         let unnamed = peer.to_string().trim().is_empty();
@@ -9441,9 +9460,7 @@ impl qobject::CallBackend {
         let here = |m: &str| m.eq_ignore_ascii_case(&mri);
         // Retry on a row that says why they weren't added: rung again.
         invites.retain(|i| !(i["id"].as_str().is_some_and(here) && i.get("failed").is_some()));
-        if invites.iter().any(|i| i["id"].as_str().is_some_and(here))
-            || self.rust().roster.iter().any(|p| p.active && here(&p.id))
-        {
+        if calling_logic::invite_adds_nothing(&invites, &self.rust().roster, &mri) {
             return;
         }
         invites.push(serde_json::json!({ "id": mri, "name": name }));
@@ -12377,7 +12394,7 @@ pub(crate) async fn room_incoming(
         calling::set_call_meet_now(false);
         calling::set_call_adhoc_meeting(false);
         calling::set_call_group(false);
-        this.as_mut().rust_mut().roster.clear();
+        this.as_mut().start_call_roster();
         this.as_mut().rust_mut().room_auto_exit = auto_exit;
         with_core(|b| b.set_room_meeting_end(QString::from(meeting_end.as_str())));
         // The meeting's chat: its calendar entry (end time) for Teams Rooms'
