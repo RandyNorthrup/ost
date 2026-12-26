@@ -11,10 +11,11 @@
 //!     [--streams 9] [--secs 20] [--size 720|360] [--kbps N] [--h264 file.h264]
 //! ```
 //!
-//! The clip (I420 y4m, 1280x720) is encoded once (scaled to 640x360 first
-//! with `--size 360`) with the app's realtime encoder, or `--h264` loads an
-//! Annex B stream instead (e.g. from `ffmpeg -c:v libx264`; `clip.y4m` is
-//! then not needed). Its access units are packetized as a peer's would be
+//! The clip (I420 y4m, 1280x720) is encoded (scaled to 640x360 first
+//! with `--size 360`) with the app's realtime encoder, repeated until its
+//! loop holds 10 s or the run, so a picture's number comes again no
+//! sooner; or `--h264` loads an Annex B stream instead (e.g. from
+//! `ffmpeg -c:v libx264`; `clip.y4m` is then not needed). Its access units are packetized as a peer's would be
 //! (`VideoPacketizer`: PACSI and prefix NAL units, FU-A) and pushed into
 //! every receiver in a loop, the streams' starts staggered over one frame
 //! interval.
@@ -50,7 +51,8 @@ mod bench {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
     use teams_cli::bench::{
-        Pending, STAMP_MIN, latency_text, read_picture_number, stamp_fits, stamp_picture_number,
+        Pending, STAMP_MIN, latency_text, loop_copies, read_picture_number, stamp_fits,
+        stamp_picture_number, unseen_line,
     };
     use teams_cli::calling::codec::H264Encoder;
     use teams_cli::calling::video::VideoPacketizer;
@@ -68,13 +70,15 @@ mod bench {
         lat_us: Mutex<Vec<u32>>,
     }
 
-    fn cpu_seconds() -> f64 {
-        let s = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
-        let rest = s.rsplit(')').next().unwrap_or("");
+    /// The process's CPU time; None where /proc can't say (the report
+    /// then says so rather than 0 %).
+    fn cpu_seconds() -> Option<f64> {
+        let s = std::fs::read_to_string("/proc/self/stat").ok()?;
+        let rest = s.rsplit(')').next()?;
         let f: Vec<&str> = rest.split_whitespace().collect();
         // After the command name: state is field 0, utime 11, stime 12.
-        let t = |i: usize| f.get(i).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
-        (t(11) + t(12)) / 100.0
+        let t = |i: usize| f.get(i).and_then(|v| v.parse::<f64>().ok());
+        Some((t(11)? + t(12)?) / 100.0)
     }
 
     fn read_y4m(path: &str, half: bool) -> (u32, u32, Vec<Vec<u8>>) {
@@ -214,6 +218,11 @@ mod bench {
         };
         let streams: usize = opt("--streams").and_then(|v| v.parse().ok()).unwrap_or(9);
         let secs: u64 = opt("--secs").and_then(|v| v.parse().ok()).unwrap_or(20);
+        if secs == 0 {
+            // (No run: every figure would be 0 or not a number.)
+            eprintln!("receive_bench: --secs is at least 1");
+            std::process::exit(2);
+        }
         let size = opt("--size").unwrap_or_else(|| "720".into());
         let small = size == "360";
         let kbps: u32 = opt("--kbps")
@@ -227,7 +236,7 @@ mod bench {
                 .iter()
                 .find(|a| a.ends_with(".y4m"))
                 .expect("usage: receive_bench clip.y4m [--streams N] [--secs S] [--size 720|360]");
-            let (w, h, mut frames) = read_y4m(clip, small);
+            let (w, h, frames) = read_y4m(clip, small);
             // Each picture carries its number in the loop through the
             // encoder and decoder, so its latency is its own access unit's
             // (issue #739).
@@ -240,24 +249,30 @@ mod bench {
                 );
                 std::process::exit(2);
             }
-            if frames.len() > usize::from(u16::MAX) + 1 {
-                eprintln!("receive_bench: at most 65536 frames in the clip");
+            // The loop is the clip over and over, each picture its own
+            // number, for 10 s (or the run): a number comes again no sooner
+            // (Codex on #1018: a short clip's lap was matched to another's).
+            let copies = loop_copies(frames.len(), secs as usize * 30).unwrap_or_else(|e| {
+                eprintln!("receive_bench: {e}");
                 std::process::exit(2);
-            }
-            for (i, f) in frames.iter_mut().enumerate() {
-                let (w, h) = (w as usize, h as usize);
-                stamp_picture_number(&mut f[..w * h], w, w, h, i as u16);
-            }
+            });
             let mut enc =
                 H264Encoder::new_realtime(w, h, 30.0, kbps, 60, u32::MAX).expect("encoder");
             eprintln!(
-                "encoding {} frames at {w}x{h}, {kbps} kbps ({})",
+                "encoding {} frames ({} of the clip's {}) at {w}x{h}, {kbps} kbps ({})",
+                frames.len() * copies,
+                copies,
                 frames.len(),
                 if enc.is_hardware() { "GPU" } else { "OpenH264" }
             );
-            frames
-                .iter()
-                .map(|f| enc.encode(f).expect("encode"))
+            let (wu, hu) = (w as usize, h as usize);
+            let mut picture = Vec::new();
+            (0..frames.len() * copies)
+                .map(|i| {
+                    picture.clone_from(&frames[i % frames.len()]);
+                    stamp_picture_number(&mut picture[..wu * hu], wu, wu, hu, i as u16);
+                    enc.encode(&picture).expect("encode")
+                })
                 .collect()
         };
         let one_loop = packetize(&aus);
@@ -327,7 +342,7 @@ mod bench {
                 s.lat_us
                     .lock()
                     .unwrap()
-                    .push(now.duration_since(t).as_micros() as u32);
+                    .push(u32::try_from(now.duration_since(t).as_micros()).unwrap_or(u32::MAX));
             }
             s.published.fetch_add(1, Ordering::Relaxed);
         });
@@ -359,7 +374,13 @@ mod bench {
             let au = &one_loop[(n % loop_frames as u64) as usize];
             for p in au {
                 if p.marker {
-                    state[i].pending.lock().unwrap().pushed(n, Instant::now());
+                    // (Numbered: a push a whole loop old is retired.)
+                    let period = if numbered { u64::from(loop_frames) } else { 0 };
+                    state[i]
+                        .pending
+                        .lock()
+                        .unwrap()
+                        .pushed(n, period, Instant::now());
                 }
                 receivers[i].push(VideoPacket {
                     ssrc: 0,
@@ -376,26 +397,31 @@ mod bench {
             next[i] += interval;
         }
         let wall = begin.elapsed().as_secs_f64();
-        let cpu = cpu_seconds() - cpu0;
+        let cpu = cpu_seconds().zip(cpu0).map(|(b, a)| b - a);
         std::thread::sleep(Duration::from_millis(300));
 
         let mut all: Vec<u32> = Vec::new();
         let (mut total_pub, mut total_pushed) = (0u64, 0u64);
-        let (mut never, mut unread) = (0u64, 0u64);
+        let (mut never, mut unread, mut unseen, mut unmatched) = (0u64, 0u64, 0u64, 0u64);
         for (i, s) in state.iter().enumerate() {
             total_pub += s.published.load(Ordering::Relaxed);
             total_pushed += pushed[i];
             let pending = s.pending.lock().unwrap();
             never += pending.never_published();
             unread += pending.unread();
+            unseen += pending.unseen_for_a_loop();
+            unmatched += pending.unmatched();
             drop(pending);
             all.extend(s.lat_us.lock().unwrap().iter());
         }
         let fps = total_pub as f64 / streams as f64 / wall;
         println!(
             "{streams} streams, {size}p, {kbps_real:.0} kbps each, {wall:.1} s: \
-             CPU {:.0}% of a core | {fps:.1} fps/stream | {} | not published {} of {total_pushed}",
-            cpu / wall * 100.0,
+             {} | {fps:.1} fps/stream | {} | not published {} of {total_pushed}",
+            cpu.map_or("CPU not measured".into(), |c| format!(
+                "CPU {:.0}% of a core",
+                c / wall * 100.0
+            )),
             latency_text(&all, interval),
             if numbered {
                 never
@@ -415,6 +441,15 @@ mod bench {
                 "latency not matched: {} pictures weren't published, and --h264's pictures carry no number",
                 total_pushed - total_pub
             );
+        }
+        if numbered && unmatched > 0 {
+            println!(
+                "{unmatched} published pictures matched no push waiting (shown over a loop late, or misread): \
+                 their latency isn't counted, and their pushes count as not published"
+            );
+        }
+        if numbered && let Some(line) = unseen_line(unseen, u64::from(loop_frames)) {
+            println!("{line}");
         }
         drop(receivers);
     }

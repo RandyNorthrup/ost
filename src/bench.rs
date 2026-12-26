@@ -109,6 +109,41 @@ pub fn read_picture_number(y: &[u8], stride: usize, width: usize, height: usize)
     Some((1..17).fold(0u16, |n, b| n << 1 | u16::from(light(b))))
 }
 
+/// The pictures a benchmark's loop has at least, unless the run is
+/// shorter: 10 s at 30 fps, so a picture's number comes again no sooner
+/// (Codex on #1018: with a short clip one lap's access unit was matched to
+/// another's picture).
+pub const LOOP_MIN: usize = 300;
+
+/// How many times a clip of `clip` pictures is repeated in a benchmark's
+/// loop: enough for [`LOOP_MIN`] pictures, or for the run's `run`
+/// pictures if fewer; each picture numbered, at most 65536.
+pub fn loop_copies(clip: usize, run: usize) -> Result<usize, String> {
+    if clip == 0 {
+        return Err("the clip has no pictures".into());
+    }
+    let copies = LOOP_MIN.min(run).div_ceil(clip).max(1);
+    if clip * copies > usize::from(u16::MAX) + 1 {
+        return Err(format!(
+            "a loop of {} pictures; their numbers go to 65536",
+            clip * copies
+        ));
+    }
+    Ok(copies)
+}
+
+/// What a benchmark says when access units were retired a whole loop
+/// (`loop_pictures`) old with no unread picture to explain them
+/// ([`Pending::unseen_for_a_loop`]); nothing when there were none.
+pub fn unseen_line(unseen: u64, loop_pictures: u64) -> Option<String> {
+    (unseen > 0).then(|| {
+        format!(
+            "{unseen} pictures weren't seen within a whole loop ({loop_pictures} pictures): \
+             one shown that late is matched to a later push, so the latencies may be too low"
+        )
+    })
+}
+
 /// The median, 95th percentile and worst of `v` (sorted here); None when
 /// nothing was measured, so a benchmark says so rather than printing 0 ms
 /// as if it were fast (Codex on #1018).
@@ -144,11 +179,24 @@ pub fn latency_text(samples_us: &[u32], interval: Duration) -> String {
 /// time): a published picture is matched to its own access unit by
 /// number, not taken as the oldest's (issue #739: one dropped picture
 /// shifted every later latency by a frame).
+///
+/// A number is only a picture's place in its loop, so an access unit
+/// waiting a whole loop can't be told from the next lap's: it is retired
+/// as not published when the next lap's is pushed (Codex on #1018), and at
+/// most one access unit per number is ever waiting.
 #[derive(Debug)]
 pub struct Pending<T> {
     waiting: VecDeque<(u64, T)>,
     never: u64,
     unread: u64,
+    /// Pictures published unread since the last one matched (pictures come
+    /// in order: theirs are the access units waiting before the next).
+    unread_open: u64,
+    /// Access units retired a whole loop old that no unread picture
+    /// explains.
+    unseen_for_a_loop: u64,
+    /// Pictures published whose number no access unit waiting had.
+    unmatched: u64,
 }
 
 impl<T> Default for Pending<T> {
@@ -157,14 +205,41 @@ impl<T> Default for Pending<T> {
             waiting: VecDeque::new(),
             never: 0,
             unread: 0,
+            unread_open: 0,
+            unseen_for_a_loop: 0,
+            unmatched: 0,
         }
     }
 }
 
 impl<T> Pending<T> {
-    /// Access unit `n` was pushed.
-    pub fn pushed(&mut self, n: u64, kept: T) {
+    /// Access unit `n` was pushed, its pictures numbered modulo `period`
+    /// (0: not numbered, nothing retired): those waiting since `n - period`
+    /// or before are retired first, as not published.
+    pub fn pushed(&mut self, n: u64, period: u64, kept: T) {
+        while period > 0
+            && self
+                .waiting
+                .front()
+                .is_some_and(|&(m, _)| m.saturating_add(period) <= n)
+        {
+            self.waiting.pop_front();
+            self.never += 1;
+            if self.unread_open > 0 {
+                self.unread_open -= 1;
+            } else {
+                self.unseen_for_a_loop += 1;
+            }
+        }
         self.waiting.push_back((n, kept));
+    }
+
+    /// The access units retired a whole loop old that no unread picture
+    /// explains: a picture shown that late would be matched to the next
+    /// lap's access unit and look fast, so a benchmark says the latencies
+    /// may be too low.
+    pub fn unseen_for_a_loop(&self) -> u64 {
+        self.unseen_for_a_loop
     }
 
     /// A picture was published that reads `seen`, a number taken modulo
@@ -173,12 +248,17 @@ impl<T> Pending<T> {
     /// before it were never published, and are counted so. None (and
     /// nothing retired) for a number that no access unit waiting has.
     pub fn published(&mut self, seen: u64, period: u64) -> Option<T> {
-        let i = self
+        let Some(i) = self
             .waiting
             .iter()
-            .position(|(n, _)| period > 0 && n % period == seen)?;
+            .position(|(n, _)| period > 0 && n % period == seen)
+        else {
+            self.unmatched += 1;
+            return None;
+        };
         self.never += i as u64;
         self.waiting.drain(..i);
+        self.unread_open = 0;
         self.waiting.pop_front().map(|(_, kept)| kept)
     }
 
@@ -195,6 +275,14 @@ impl<T> Pending<T> {
     /// in [`Pending::never_published`].
     pub fn published_unread(&mut self) {
         self.unread += 1;
+        self.unread_open += 1;
+    }
+
+    /// The pictures published whose number no access unit waiting had
+    /// (shown a whole loop late, or misread): no latency of theirs is
+    /// known, so a benchmark says how many there were.
+    pub fn unmatched(&self) -> u64 {
+        self.unmatched
     }
 
     /// The pictures published whose number couldn't be read.
