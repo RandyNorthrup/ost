@@ -107,8 +107,9 @@ line figure.
 workflow: a measured figure at least 0.2 lower, rounded down to the 0.1
 step, so an unrelated change doesn't fail it by noise (79.3%, from 79.58%
 on PR #1057's Coverage run 51956244825 with `desktop/src/hfp_calls.rs`
-counted). As with the line floor, raise it as coverage grows and never
-lower it to make a run pass.
+counted). TASK-0657's owner raises it, by the same rule, after a nightly
+that reads 0.3 or more above it; as with the line floor, never lower it
+to make a run pass.
 
 First measured on 2026-12-10, with test code counted (the Coverage run
 48456006372 of PR #366, on main 860e977): **72.02%** of branches with the files below left out (7,104
