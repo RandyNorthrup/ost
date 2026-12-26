@@ -1534,6 +1534,9 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "headset_teams_button",
     "headset_transfer_prompt",
     "height_changed",
+    // A held message's own id, and "box", "draft" or "" (TASK-1083).
+    "held_files_back",
+    "held_files_sent",
     "hubble_results",
     "loop_host_reply",
     "meeting_action_failed",

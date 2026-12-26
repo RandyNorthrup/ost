@@ -18,9 +18,8 @@
 //! Nothing here sends: after a restart every item is held until you press
 //! Send on it in its chat's box. A text or clip message then goes through
 //! the outbox under the item's own id as its client message id
-//! (`preset_client_message_id`): the outbox entry is written before the
-//! item is deleted, and at start an item whose id the outbox holds is
-//! dropped, so it never comes back to go twice.
+//! (`preset_client_message_id`), and at start an item whose id the outbox
+//! holds is dropped, so it never comes back to go twice.
 
 use std::sync::Mutex;
 

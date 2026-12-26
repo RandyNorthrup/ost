@@ -3472,8 +3472,6 @@ Window {
                 // A chat picked from the typed suggestions: Teams opens it.
                 onOpenChat: (id, name) => { window.composing = false; chatBackend.selectChat(id, name) }
                 onCancelled: window.composing = false
-                // A held message deleted there: no longer held (TASK-1083).
-                onHeldDeleted: id => heldMessages.remove(id)
             }
         }
     }
@@ -3483,6 +3481,7 @@ Window {
     // given back to the New chat form (TASK-0952).
     NewChatFirstMessages {
         id: newChatMessages
+        heldStore: heldMessages
         chats: chatBackend
         onSend: message => window.sendFirstMessages(message)
         // Refused (Teams free's "Failed to send.", as teams.live.com shows
@@ -3496,6 +3495,8 @@ Window {
             Qt.callLater(() => window.needNewChat().showRefused(people, topic, kept))
         }
     }
+    // A held message deleted in the New chat form: no longer held.
+    Connections { target: window.newChat; function onHeldDeleted(id) { heldMessages.remove(id) } }
     // Messages you pressed Send on that hadn't gone (TASK-1083): what waits
     // now is kept in the account's held file on every change; after a
     // restart they come back held, never sent by themselves.
@@ -3507,38 +3508,42 @@ Window {
         // topic, its message held there, unsent; no chat is made by itself.
         // Shown before the form's open below asks for one.)
         onGivenBack: (people, topic, message, held) => {
-            Qt.callLater(() => needNewChat().showRefused(people, topic, message, held))
+            Qt.callLater(() => window.needNewChat().showRefused(people, topic, message, held))
             rail.current = "chat"
             window.composing = true
         }
     }
     Connections {
         target: backend
-        function onSignedInChanged() { if (backend.signedIn) heldMessages.load(); else heldMessages.forget() }
-        function onUserMriChanged() { if (backend.signedIn) heldMessages.load() }
+        function onSignedInChanged() { if (backend.signedIn) window.loadHeld(); else heldMessages.forget() }
+        function onUserMriChanged() { if (backend.signedIn) window.loadHeld() }
     }
-    QtObject { Component.onCompleted: if (backend.signedIn) heldMessages.load() }
+    QtObject { Component.onCompleted: if (backend.signedIn) window.loadHeld() }
+    /// The account's held messages, read; another account's first messages
+    /// still waiting in this window are never sent as this one.
+    function loadHeld() {
+        if (!backend.userMri) return
+        firstMessages.queues = heldMessages.ownQueues(firstMessages.queues)
+        heldMessages.load(window.heldLive())
+    }
     // (New chat opened: a held message for a chat not made yet is shown in
     // it, if the form holds no other. Closing the form keeps it held, and
     // nothing opens by itself.)
-    onComposingChanged: if (composing) Qt.callLater(() => { if (window.composing) heldMessages.offerTo(needNewChat()) })
+    onComposingChanged: if (window.composing) Qt.callLater(() => { if (window.composing) heldMessages.offerTo(window.needNewChat()) })
     /// What waits in this run, as held items: Main's queue, New chat's
     /// messages waiting for their chat, and those waiting for a clip.
     function heldLive() {
-        const me = String(backend.userMri || "")
         const out = []
         for (const chat in firstMessages.queues)
             for (const p of firstMessages.queues[chat])
-                out.push({ id: p.heldId, account: me, chat: chat, message: p })
-        const forms = newChatMessages.waiting.concat(newChatMessages.held)
-        forms.forEach((r, n) => {
-            if (!r.message) return
-            let msgs = []
-            try { const m = JSON.parse(r.message); msgs = Array.isArray(m) ? m : [m] } catch (e) { msgs = [] }
-            // (One held since a restart keeps its id: it's let go from the
-            // held ones in the same write.)
-            msgs.forEach((m, k) => out.push({ id: m.heldId || ("new-" + n + "-" + k + "-" + String(r.asked)), account: me, chat: "", people: r.people || [], topic: r.topic || "", message: m }))
-        })
+                out.push({ id: p.heldId, account: p.heldBy, chat: chat, message: p })
+        // (One held since a restart keeps its id: it's let go from the held
+        // ones in the same write.)
+        for (const r of newChatMessages.waiting.concat(newChatMessages.held)) {
+            const m = r.message ? JSON.parse(r.message) : []
+            for (const p of Array.isArray(m) ? m : [m])
+                out.push({ id: p.heldId, account: p.heldBy, chat: "", people: r.people || [], topic: r.topic || "", message: p })
+        }
         return out.concat(conversation.heldLiveItems()).filter(i => !!i.id)
     }
     Timer { id: heldLiveSave; interval: 0; onTriggered: heldMessages.setLive(window.heldLive()) }
@@ -3553,10 +3558,10 @@ Window {
     /// of them (the messages a refused try kept), in order, from the open
     /// chat's compose box.
     function sendFirstMessages(json) {
-        const m = JSON.parse(json)
         // (Each with its id in the held file: kept there while it waits,
         // and taken by its message when it goes, TASK-1083.)
-        const list = (Array.isArray(m) ? m : [m]).map(p => Object.assign({}, p, { heldId: p.heldId || heldMessages.newId() }))
+        const m = JSON.parse(heldMessages.withIds(json))
+        const list = Array.isArray(m) ? m : [m]
         if (!list.length) return
         const id = conversation.chatId
         // The first goes at once, as the form's message always has (the

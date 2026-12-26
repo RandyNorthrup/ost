@@ -2129,6 +2129,43 @@ fn signing_out_with_a_draft_open_doesnt_write_drafts_again() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Signed out, the account's held messages (TASK-1083) are neither read nor
+/// written again: the window's last change after the file went (the queue
+/// emptied, a box leaving its chat) leaves none of their text behind.
+#[test]
+fn after_a_sign_out_no_held_message_is_written() {
+    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    // (Dropped before the turn, a failed assert included: the seal left on
+    // would redden the tests after it.)
+    struct Unseal;
+    impl Drop for Unseal {
+        fn drop(&mut self) {
+            unseal_drafts(&mut None);
+        }
+    }
+    let _unseal = Unseal;
+    let dir = std::env::temp_dir().join(format!("ost-held-sealed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("held.json");
+    let item = r#"[{"id":"1","message":{"text":"not sent yet"}}]"#;
+    assert_eq!(held_json_at(&path, &[]), "[]");
+    assert!(set_held_at(&path, item));
+    assert!(held_json_at(&path, &[]).contains("not sent yet"));
+    // Sign out: the state files go, then the seal.
+    remove_state_files_in(&dir, None);
+    assert!(!path.exists(), "left by the sign-out");
+    let mut drafts = None;
+    seal_drafts(&mut drafts);
+    assert!(!set_held_at(&path, item), "kept after the sign-out");
+    assert!(!path.exists(), "written after the sign-out");
+    assert_eq!(held_json_at(&path, &[]), "[]");
+    // The next sign-in keeps its own again.
+    unseal_drafts(&mut drafts);
+    assert!(set_held_at(&path, item));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Codex on #976: another account's load (views_of_another_go) seals the
 /// drafts while A's box leaves its chat, then A's kept state goes and B's
 /// own drafts are opened at once: what B types before its overview is in
@@ -2345,7 +2382,12 @@ fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
     let a = AccountIdentity::work(a_oid, Some("t".into()), None, None);
     let b = AccountIdentity::work(b_oid, Some("t".into()), None, None);
     let keep = |dir: &std::path::Path| {
-        for n in ["outbox.json", "drafts.json", "chat-requests.json"] {
+        for n in [
+            "outbox.json",
+            "drafts.json",
+            "held.json",
+            "chat-requests.json",
+        ] {
             std::fs::write(
                 dir.join(n),
                 b"{\"19:x@thread.v2\":{\"text\":\"A's\",\"time\":1}}",
@@ -2366,6 +2408,7 @@ fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
         "account.json",
         "chat-requests.json",
         "drafts.json",
+        "held.json",
         "outbox.json",
     ];
     // A signed in (state from before 0.6.1: no account recorded, A's queue).
@@ -2418,7 +2461,12 @@ fn another_accounts_kept_state_goes_at_sign_in_and_the_same_accounts_stays() {
     ));
     assert_eq!(
         kept(&dir),
-        ["chat-requests.json", "drafts.json", "outbox.json"],
+        [
+            "chat-requests.json",
+            "drafts.json",
+            "held.json",
+            "outbox.json"
+        ],
         "kept, unrecorded"
     );
     // A personal account: its queue under its Skype ID while this sign-in

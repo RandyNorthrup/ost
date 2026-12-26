@@ -1382,10 +1382,11 @@ Rectangle {
         return true
     }
     // ---- Held messages after a restart (TASK-1083) ----
-    /// A held message went from the box (`path`, ComposeSend.plan's): one
-    /// through the outbox (it has it under its id) is let go now; files go
-    /// without the outbox, so it's let go once they're posted
-    /// (heldFilesSent), and isn't put in a box again meanwhile.
+    /// A held message went from the box (`path`, ComposeSend.plan's): let
+    /// go, as any message sent from the box is the outbox's (one with
+    /// pictures once they're uploaded). Files go without the outbox: it's
+    /// let go once they're posted (heldFilesSent), and isn't put in a box
+    /// again meanwhile.
     function heldWent(id, path) {
         if (!root.heldStore || !root.heldStore.item(id)) return
         if (path === "files" || path === "filesHtml") root.heldStore.update(id, { inBox: false, posting: true })
@@ -1418,7 +1419,9 @@ Rectangle {
     /// that isn't its own (another device's, roamed in since) stays the
     /// chat's, and the held one waits behind it. Its files, cloud lines and
     /// clip come from the item. A file or a recording no longer there is
-    /// named, and the rest comes back.
+    /// named, and the rest comes back. Back in the chat in the same run,
+    /// the box has it as you left it: nothing is taken from the item (a
+    /// file you removed stays removed).
     function putHeldInBox(i) {
         const m = i.message || {}
         const draft = Backends.chat.draftJson(root.draftChat) || ""
@@ -1427,6 +1430,11 @@ Rectangle {
         if (i.inBox && draft && draftText !== i.draftText) {
             root.heldStore.update(i.id, { inBox: false })
             return
+        }
+        if (i.inBox && root.heldStore.placed[i.id]) {
+            // (Its text sent or cleared meanwhile in the chat's own window.)
+            if (i.draftText && !draft) { root.heldStore.remove(i.id); return }
+            if (!root.boxEmpty()) { root.heldInBox(i); return }
         }
         if (!(i.inBox && draft)) {
             compose.setDraftState({ qtHtml: false, html: m.html || "", text: m.text || "", media: m.media || [] })
@@ -1445,25 +1453,32 @@ Rectangle {
             // the box's Send waits for it.)
             if (clip.id && clip.url) compose.videoClip = Object.assign({}, clip, { uploading: false, rendering: false })
             else {
-                compose.videoClip = Object.assign({}, clip, { uploading: true, id: "", url: "", rendering: false, error: "" })
+                compose.videoClip = Object.assign({}, clip, { uploading: true, id: "", url: "", rendering: !!clip.spec && !clip.path, error: "" })
                 clips.clipWaitingFor(compose)
-                Backends.chat.videoClipUpload(root.clipChat, clip.path, clip.thumb || "")
+                // (An edited one that wasn't rendered yet: rendered first.)
+                if (compose.videoClip.rendering) Backends.core.renderClip(JSON.stringify(clip.spec))
+                else Backends.chat.videoClipUpload(root.clipChat, clip.path, clip.thumb || "")
             }
         }
         const names = gone.filter(p => p !== (clip ? clip.path : "")).map(p => String(p).split("/").pop())
         if (clipGone) compose.showBanner(qsTr("This message's video clip is no longer on this device."), true, 8000, true)
         else if (names.length) compose.showBanner(qsTr("No longer on this device: %1").arg(names.join(", ")), true, 8000, true)
+        root.heldInBox(i)
+        // (Not written as the chat's draft here: the chat's own draft, one
+        // that arrives later included, is never written over by it. What you
+        // type into it is kept as the draft as any typing is, and after a
+        // crash it comes back once, with that last typing.)
+    }
+    // `i` is what the box holds.
+    function heldInBox(i) {
         root.boxHeldId = i.id
+        root.heldStore.placed[i.id] = true
         // (Let go when you empty the box: only one that made it into the
         // box, so one whose files are all gone, say a drive not mounted
         // yet, stays held.)
         root.heldFilled = !root.boxEmpty()
         root.heldShownKey = root.draftKey(compose.draftState())
         if (!i.inBox) root.heldStore.update(i.id, { inBox: true })
-        // (Not written as the chat's draft here: the chat's own draft, one
-        // that arrives later included, is never written over by it. What you
-        // type into it is kept as the draft as any typing is, and after a
-        // crash it comes back once, with that last typing.)
     }
     property bool heldFilled: false
     property string heldShownKey: ""
@@ -1490,21 +1505,21 @@ Rectangle {
             else if (root.heldFilled && !root.sendAfterClip) { root.boxHeldId = ""; root.heldStore.remove(here.id) }
             return
         }
+        const drafted = !!Backends.chat.draftJson(root.draftChat)
         const back = items.find(i => i.inBox)
-        if (back) { root.putHeldInBox(back); return }
-        if (root.sendAfterClip || !root.boxEmpty() || Backends.chat.draftJson(root.draftChat)) return
+        // (In a box with something in it that isn't the chat's draft yet,
+        // just typed: looked at again once it's saved.)
+        if (back) { if (drafted || root.boxEmpty() || root.heldStore.placed[back.id]) root.putHeldInBox(back); return }
+        if (root.sendAfterClip || !root.boxEmpty() || drafted) return
         root.putHeldInBox(items[0])
     }
     // A held message's files that couldn't go, back in this box (their
     // chat open): it's in the box again, to send.
     Connections {
         target: Backends.chat
-        function onComposeReturned(chatId, draftJson) {
-            if (!root.heldStore || chatId !== root.chatId || root.popout) return
-            const i = root.heldStore.forChat(chatId).find(x => x.posting)
-            if (!i) return
-            root.boxHeldId = i.id
-            root.heldStore.update(i.id, { posting: false, inBox: true })
+        function onHeldFilesBack(id, place) {
+            const i = place === "box" && root.heldStore && !root.popout ? root.heldStore.item(id) : null
+            if (i && i.chat === root.chatId) root.heldInBox(i)
         }
     }
     function clipRecorderForTest() { return clips.makeRecorder() }

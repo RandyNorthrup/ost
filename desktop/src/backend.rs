@@ -20097,14 +20097,18 @@ static HELD_WRITABLE: AtomicBool = AtomicBool::new(true);
 /// held file, without those the outbox already has under their id (handed
 /// over before a quit or a crash). "[]" for none, or while signed out.
 fn held_json() -> String {
+    state_file(HELD_STEM).map_or_else(
+        || "[]".into(),
+        |path| held_json_at(&path, &outbox().client_message_ids()),
+    )
+}
+
+/// `held_json` of the file at `path`; `sent`: the outbox's ids.
+fn held_json_at(path: &std::path::Path, sent: &[String]) -> String {
     if DRAFTS_SEALED.load(Ordering::SeqCst) {
         return "[]".into();
     }
-    let Some(path) = state_file(HELD_STEM) else {
-        return "[]".into();
-    };
-    let items =
-        crate::held::read_for_sign_in(&path, &outbox().client_message_ids(), &HELD_WRITABLE);
+    let items = crate::held::read_for_sign_in(path, sent, &HELD_WRITABLE);
     serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
 }
 
@@ -20113,13 +20117,13 @@ fn held_json() -> String {
 /// signed out (the drafts' seal) or when this sign-in's file couldn't be
 /// read. Whether it was kept.
 fn set_held(json: &str) -> bool {
-    if DRAFTS_SEALED.load(Ordering::SeqCst) {
-        return false;
-    }
-    let Some(path) = state_file(HELD_STEM) else {
-        return false;
-    };
-    crate::held::write_for_sign_in(&path, json, &HELD_WRITABLE)
+    state_file(HELD_STEM).is_some_and(|path| set_held_at(&path, json))
+}
+
+/// `set_held` to the file at `path`.
+fn set_held_at(path: &std::path::Path, json: &str) -> bool {
+    !DRAFTS_SEALED.load(Ordering::SeqCst)
+        && crate::held::write_for_sign_in(path, json, &HELD_WRITABLE)
 }
 
 /// App settings (theme and the like): $XDG_CONFIG_HOME/ost/desktop.json,

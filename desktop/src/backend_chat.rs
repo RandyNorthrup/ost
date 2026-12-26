@@ -373,6 +373,12 @@ pub mod qobject {
         /// outbox, so its item is let go once they're posted).
         #[qsignal]
         fn held_files_sent(self: Pin<&mut ChatBackend>, id: QString);
+        /// A held message's files couldn't go (TASK-1083): `place` is where
+        /// its message is now (give_back_to), "box" (a box showing its chat
+        /// took it), "draft" (its chat's kept draft) or "" (nowhere: another
+        /// sign-in; it stays held).
+        #[qsignal]
+        fn held_files_back(self: Pin<&mut ChatBackend>, id: QString, place: QString);
         /// The edit draft kept for a message shown here whose edit wasn't
         /// saved (TASK-1012): {html, quote, media, importance}, or "" for
         /// none. (By the message's chat, as the edit found it.)
@@ -3562,6 +3568,20 @@ pub(super) fn back_goes(
         (false, _) => BackGoes::Nowhere,
         (true, true) => BackGoes::File,
         (true, false) => BackGoes::Here,
+    }
+}
+
+impl Returned {
+    /// As `held_files_back` says it (HeldMessages.qml, TASK-1083). In the
+    /// drafts file only: held as before, its files too, which that draft
+    /// has only while this process runs (the drafts are sealed then, and
+    /// with them the held file: it isn't written until the restart).
+    pub(super) fn place(self) -> &'static str {
+        match self {
+            Self::File | Self::Nowhere => "",
+            Self::Box => "box",
+            Self::Kept => "draft",
+        }
     }
 }
 
@@ -17553,6 +17573,10 @@ impl qobject::ChatBackend {
                     draft,
                     loop_as_link: false,
                 });
+                if let Some(id) = held_id {
+                    this.as_mut()
+                        .held_files_back(QString::from(id.as_str()), QString::from(to.place()));
+                }
                 let maybe_sent = files_may_have_gone(&e, posted);
                 // (A lost answer: if it went after all, it shows.)
                 if maybe_sent {

@@ -21,12 +21,13 @@ import QtQuick
 // the outbox then has it, and it's never held again), account (userMri),
 // writtenMs (when it was first kept), chat ("" for a chat not made yet),
 // people, topic, message (a NewChat.message() object: text, html, media,
-// importance, files, cloud, clip, heldId; a clip's held message also
+// importance, files, cloud, clip, heldId, heldBy; a clip's held message also
 // richExport, quote, scheduleAt), inBox (in its chat's box now: its text is
 // that chat's draft as you type)}.
 QtObject {
     id: root
-    // chatBackend: heldJson(), setHeld(json), newHeldId(), heldFilesSent(id)
+    // chatBackend: currentChatId, heldJson(), setHeld(json), newHeldId(),
+    // heldFilesSent(id), heldFilesBack(id, place)
     required property var chats
     // backend: signedIn, userMri
     required property var account
@@ -40,26 +41,54 @@ QtObject {
     property string loadedFor: ""
     readonly property bool loaded: root.loadedFor !== "" && root.loadedFor === root.mine()
     // When each item was first kept (by id): a save doesn't move it.
-    property var firstKept: ({})
+    property var firstKept: Object.create(null)
+
+    // The ids put in their box in this run: back in their chat, the box has
+    // their files and clip as you left them (Conversation.putHeldInBox).
+    property var placed: Object.create(null)
 
     // A new item's id.
     function newId() { return String(root.chats.newHeldId() || "") }
+    // `json` (a first message, NewChat.message(), or a JSON list of them; ""
+    // for none) with its id and the account that wrote it on each: it waits,
+    // goes and is held under that id, and for that account only.
+    function withIds(json) {
+        let m = null
+        try { m = JSON.parse(json || "null") } catch (e) { m = null }
+        if (!m) return json || ""
+        const one = x => Object.assign({}, x, { heldId: x.heldId || root.newId(), heldBy: x.heldBy || root.mine() })
+        return JSON.stringify(Array.isArray(m) ? m.map(one) : one(m))
+    }
+    // First messages by chat (`queues`, Main's) without another account's:
+    // they're not this one's to send.
+    function ownQueues(queues) {
+        const out = {}
+        for (const chat in queues) {
+            const q = queues[chat].filter(m => !m.heldBy || m.heldBy === root.mine())
+            if (q.length) out[chat] = q
+        }
+        return out
+    }
     function mine() { return String(root.account.userMri || "") }
 
     // Signed in (or another account in this window): this account's held
     // messages, read once. Another account's items (none should be there:
-    // the file goes with the state files) are left out.
-    function load() {
+    // the file goes with the state files) are left out, and so is one that
+    // waits in this run (`waiting`, as `live`): signed in again after the
+    // sign-in expired, the file has it, and it goes by itself still.
+    function load(waiting) {
         if (!root.account.signedIn || !root.mine()) return
         if (root.loadedFor === root.mine()) return
         if (root.loadedFor) root.forget()
+        if (waiting) root.live = waiting
+        const ids = root.live.map(i => i.id)
         let all = []
         try { all = JSON.parse(root.chats.heldJson() || "[]") } catch (e) { all = [] }
         // (One whose files were being posted when OST closed: held, in its
         // box, never sent by itself.)
-        root.restored = all.filter(i => i && i.id && (!i.account || i.account === root.mine()))
+        root.restored = all.filter(i => i && i.id && ids.indexOf(i.id) < 0 && (!i.account || i.account === root.mine()))
             .map(i => i.posting ? Object.assign({}, i, { posting: false, inBox: true }) : i)
-        const kept = {}
+        const kept = Object.create(null)
         for (const i of root.restored) kept[i.id] = i.writtenMs || Date.now()
         root.firstKept = kept
         root.loadedFor = root.mine()
@@ -75,7 +104,8 @@ QtObject {
         root.loadedFor = ""
         root.restored = []
         root.live = []
-        root.firstKept = ({})
+        root.firstKept = Object.create(null)
+        root.placed = Object.create(null)
     }
     function stamped(i) {
         if (!root.firstKept[i.id]) root.firstKept[i.id] = i.writtenMs || Date.now()
@@ -86,7 +116,7 @@ QtObject {
         const me = root.mine()
         // (One id once: a held one handed back to the form while this run's
         // copy is still listed is written once.)
-        const seen = {}
+        const seen = Object.create(null)
         const items = root.restored.concat(root.live).filter(i => (!i.account || i.account === me) && !seen[i.id] && (seen[i.id] = true))
         root.chats.setHeld(JSON.stringify(items.map(i => root.stamped(i))))
     }
@@ -135,7 +165,7 @@ QtObject {
     function giveBackNext() {
         const i = root.loaded ? root.restored.find(x => !x.chat) : null
         if (!i) return false
-        const m = Object.assign({}, i.message || {}, { heldId: i.id })
+        const m = Object.assign({}, i.message || {}, { heldId: i.id, heldBy: root.mine() })
         root.givenBack(i.people || [], i.topic || "", JSON.stringify(m), !i.refused)
         return true
     }
@@ -149,20 +179,31 @@ QtObject {
     // the first time gets one now: Send was pressed and it didn't go).
     // The same JSON with their ids, for the form.
     function holdGivenBack(people, topic, message) {
-        let list = []
-        try { const m = JSON.parse(message || "[]"); list = Array.isArray(m) ? m : [m] } catch (e) { list = [] }
-        list = list.map(m => Object.assign({}, m, { heldId: m.heldId || root.newId() }))
-        if (root.loaded) {
-            const ids = list.map(m => m.heldId)
-            const items = list.map(m => ({ id: m.heldId, account: root.mine(), chat: "", people: people || [], topic: topic || "", refused: true, message: m }))
+        const kept = root.withIds(message)
+        const m = kept ? JSON.parse(kept) : []
+        const list = (Array.isArray(m) ? m : [m]).filter(x => x.heldBy === root.mine())
+        if (root.loaded && list.length) {
+            const ids = list.map(x => x.heldId)
+            const items = list.map(x => ({ id: x.heldId, account: x.heldBy, chat: "", people: people || [], topic: topic || "", refused: true, message: x }))
             root.restored = root.restored.filter(i => ids.indexOf(i.id) < 0).concat(items)
             root.save()
         }
-        return JSON.stringify(list.length === 1 ? list[0] : list)
+        return kept
     }
 
+    // A held message's files were posted: let go. They couldn't be: back in
+    // the open chat's box (`place` "box": Conversation takes it up there),
+    // or in its chat's kept draft or a chat window's box: that draft's now,
+    // as any message that didn't go. Nowhere (""): held as before.
     property Connections files: Connections {
         target: root.chats
         function onHeldFilesSent(id) { root.remove(id) }
+        function onHeldFilesBack(id, place) {
+            const i = root.item(id)
+            if (!i) return
+            if (!place) root.update(id, { posting: false, inBox: false })
+            else if (place === "box" && i.chat === root.chats.currentChatId) root.update(id, { posting: false, inBox: true })
+            else root.remove(id)
+        }
     }
 }

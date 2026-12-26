@@ -154,3 +154,53 @@ fn an_unreadable_file_stops_its_own_writes_only() {
     assert!(read_for_sign_in(&b, &["2".to_string()], &writable).is_empty());
     assert!(!b.exists());
 }
+
+/// A tracing writer into a shared buffer.
+#[derive(Clone, Default)]
+struct Lines(std::sync::Arc<Mutex<Vec<u8>>>);
+
+impl std::io::Write for Lines {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+// What a held file says never reaches the log, whatever goes wrong with it:
+// one that can't be read, and one that can't be written (a folder in its
+// place), at every level.
+#[test]
+fn a_held_messages_text_never_reaches_the_log() {
+    use std::sync::atomic::AtomicBool;
+    let d = dir("log");
+    let secret = "meet me at the harbour";
+    let bad = d.join("held-bad.json");
+    std::fs::write(&bad, format!("[{{\"id\":\"1\",\"text\":\"{secret}\"")).unwrap();
+    let folder = d.join("held-folder.json");
+    std::fs::create_dir_all(folder.join("x")).unwrap();
+    let good = d.join("held.json");
+    let items = format!(r#"[{{"id":"1","text":"{secret}"}},{{"id":"2","text":"{secret}"}}]"#);
+    let out = Lines::default();
+    let sink = out.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::new("trace"))
+        .with_writer(move || sink.clone())
+        .with_ansi(false)
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        let writable = AtomicBool::new(true);
+        assert!(read_for_sign_in(&bad, &[], &writable).is_empty());
+        writable.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(!write_for_sign_in(&folder, &items, &writable));
+        assert!(write_for_sign_in(&good, &items, &writable));
+        assert_eq!(read_for_sign_in(&good, &["1".into()], &writable).len(), 1);
+    });
+    let log = String::from_utf8_lossy(&out.0.lock().unwrap()).to_string();
+    assert!(log.contains("held messages file can't be read"), "{log}");
+    assert!(log.contains("couldn't save the held messages"), "{log}");
+    assert!(!log.contains("harbour"), "{log}");
+    let _ = std::fs::remove_dir_all(&d);
+}

@@ -69,6 +69,7 @@ folder is made 0700 by whichever write gets there first.
 | `drafts.json` | Unsent drafts (HTML) per chat | 0600 (`desktop/src/backend.rs` `save_drafts`) | Until sent or cleared; deleted at sign-out (`desktop/src/backend.rs` `forget_signed_out_account_state`) |
 | `draft-deletes.json` | Synced drafts sent or cleared here whose delete Teams hasn't answered: draft id, chat id, the account, the time and a digest of the text, not the text | 0600 (`desktop/src/draft_deletes.rs` `save`) | Until answered, 30 days at most; deleted at sign-out and when another account signs in |
 | `outbox.json` | Queued messages: conversation id, HTML, display name, sender id (`src/api/outbox.rs:32-49`) | 0600, atomic, saves in order (`src/api/outbox.rs` `save_and_notify`); an unreadable file is kept as `outbox.json.bad` | Delivered entries are dropped 10 minutes later, when the outbox next opens; failed ones are kept until sign-out, which empties it in memory and deletes the file (`src/api/outbox.rs` `clear`) |
+| `held.json` | Messages Send was pressed on that hadn't gone: text and HTML, file paths, the chat id or the new chat's people (ids and names) and topic, the writer's id | 0600, atomic (`desktop/src/held.rs` `save`); an unreadable file is kept as it is | Until sent or deleted by the user; deleted at sign-out (`desktop/src/backend.rs` `forget_signed_out_account_state`) |
 | `chat-requests.json` | Chat ids and the user's answers to chat requests | 0600 (`desktop/src/backend.rs` `remember_request_answer`) | Until sign-out |
 | `event-forms.json` | A webinar or town hall form not saved when a sign-in was refused: its title, description, times and the people picked or typed, with the account it is for | 0600 (`desktop/src/event_forms_kept.rs` `keep`) | Until that account signs in again (given back once); deleted at sign-out and when another account signs in |
 | `downloads.json` | Names and paths of files downloaded with OST | 0600 (`src/api/downloads.rs`) | The last 200 (`src/api/downloads.rs:32,65`) |
@@ -192,9 +193,9 @@ model (TB1).
     logout`;
   - the account's web profile, before WebEngine next starts
     (`desktop/src/backend.rs:13356-13416`, `9003-9022`);
-  - the account's `drafts.json`, `outbox.json`, `chat-requests.json`
-    and `draft-deletes.json`, and its kept timelines, also with
-    `teams-cli logout` (`desktop/src/backend.rs`
+  - the account's `drafts.json`, `outbox.json`, `held.json`,
+    `chat-requests.json` and `draft-deletes.json`, and its kept
+    timelines, also with `teams-cli logout` (`desktop/src/backend.rs`
     `forget_signed_out_account_state`, `src/auth/oauth.rs`
     `remove_desktop_account_files`);
   - its `event-forms.json`, in the same two ways.

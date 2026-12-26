@@ -1247,3 +1247,29 @@ fn the_main_boxs_leaving_doesnt_undo_a_post_kept_beside() {
         both.text
     );
 }
+
+// A held message's files that couldn't go (TASK-1083): the held messages
+// are told where its message is now, under its id, once it's back there; and
+// that they went when they did. (HeldMessages.qml's onHeldFilesBack.)
+#[test]
+fn a_held_messages_files_say_where_it_went() {
+    assert_eq!(
+        [
+            Returned::Box,
+            Returned::Kept,
+            Returned::File,
+            Returned::Nowhere
+        ]
+        .map(Returned::place),
+        ["box", "draft", "", ""]
+    );
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("fn send_files_in(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    let back = body.find(".give_back_to(").expect("given back");
+    let told = body
+        .find("held_files_back(QString::from(id.as_str()), QString::from(to.place()))")
+        .expect("told where");
+    assert!(back < told, "told before it's back");
+    assert!(body.contains("held_files_sent(QString::from(id.as_str()))"));
+}
