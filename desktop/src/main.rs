@@ -1534,6 +1534,16 @@ fn main() {
     if !app.is_null() && !unsafe { ost_quit_on_signals() } {
         tracing::warn!("quit on SIGTERM: no pipe; a signal ends OST without its teardown");
     }
+    // --quit-signal-stuck-test: the main thread stuck outside the event
+    // loop for good (as in Qt's PipeWire device list, TASK-1202), so a
+    // SIGTERM can be checked to end OST anyway (tools/ci/quit-signal-guard-test.sh).
+    #[cfg(feature = "test-harness")]
+    if args.iter().any(|a| a == "--quit-signal-stuck-test") {
+        eprintln!("quit-signal-stuck-test: the main thread is stuck from now on");
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    }
     // Wayland compositors match windows to io.github.RandyNorthrup.ost.desktop
     // by app id, which is how the window gets the OST icon.
     QGuiApplication::set_desktop_file_name(&QString::from("io.github.RandyNorthrup.ost"));
@@ -1748,6 +1758,14 @@ fn main() {
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // --quit-signal-slow-test (with --quit-signal-test): a quit that takes
+    // 12 s after the event loop took it (a hang-up, held cancels, drafts on
+    // their way), which the stuck-quit guard must not cut off (TASK-1202).
+    #[cfg(feature = "test-harness")]
+    if args.iter().any(|a| a == "--quit-signal-slow-test") {
+        eprintln!("quit-signal-slow-test: the quit takes 12 s");
+        std::thread::sleep(std::time::Duration::from_secs(12));
+    }
     // A harness run whose QML didn't load (its top-level file, or its own
     // mode file: HarnessTimers.qml's loadModes) is the run's exit status,
     // whichever way it ends below (TASK-1136).
@@ -2116,6 +2134,8 @@ mod tests {
             (&["--cal-test", "--cal-page-steps=cv.x()"], "--cal-test"),
             (&["--loop-test"], "--loop-test"),
             (&["--quit-signal-test"], "--quit-signal-test"),
+            (&["--quit-signal-stuck-test"], "--quit-signal-stuck-test"),
+            (&["--quit-signal-slow-test"], "--quit-signal-slow-test"),
             (&["/tmp/shot.png"], "/tmp/shot.png"),
             (&["--room", "--shots=/tmp"], "--shots=/tmp"),
             (&["--tray"], "--tray"),
