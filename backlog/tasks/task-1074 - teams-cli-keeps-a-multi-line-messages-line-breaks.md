@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-24T06:29:00Z'
-updated_date: '2026-12-25T22:31:00Z'
+updated_date: '2026-12-26T01:09:00Z'
 labels:
   - cli
   - 0.6.5
@@ -22,7 +22,7 @@ Found in the send-path audit (2026-12-24, at 14861816f). The TUI offers Ctrl+Ent
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 A multi-line message from the TUI and from teams-cli send arrives with its line breaks, as the desktop sends it
-- [ ] #2 A test of the HTML sent for a three-line message, red without the fix
+- [x] #2 A test of the HTML sent for a three-line message, red without the fix
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -36,4 +36,6 @@ A code trace (send-path audit, 2026-12-24); not yet confirmed or reproduced.
 - Not verified in that run: Teams desktop's own view of the shares (the checking tool, tdsee.mjs, exited 0 on NOT SEEN, its screenshots were blank, and the channel check failed at its navigation). A Teams-side recheck is planned for the 20:47 UTC window.
 
 Task check 2026-12-25: status was To Do, but the fix is on main (5d78e7c67, "teams-cli: a multi-line message keeps its line breaks", in 0.6.5). So In Progress until the drill is read. The drill runs on main's tree: base1074 (the tests as they are) and d1074 (src/api/chat.rs sending format!("<p>{}</p>", html_escape(message)) again). #2 is ticked only on a red d1074 next to a green base. #1 also needs a send from the TUI and from teams-cli send that arrives with its line breaks.
+
+Built so far on main (5d78e7c67): send_message_with_client builds the body with outbox::plain_html (one <p>, a <br> per line break): the TUI's send (Ctrl+Enter's new lines too), teams-cli send and the desktop's first message in a new chat. Test a_multi_line_message_keeps_its_line_breaks (src/api/chat_net_tests.rs). #2 ticked: base run 51838372741 BASE OK, drill d1074 run 51841179276 RED at that test (accepted by the coordinator). #1: teams-cli's three-line message read back as <p>line one<br />line two<br />line three</p> (12-24 16:45 UTC); the TUI's own send isn't measured yet, so it stays In Progress.
 <!-- SECTION:NOTES:END -->
