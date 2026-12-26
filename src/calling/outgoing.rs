@@ -3917,29 +3917,46 @@ impl OutgoingCall {
         // The leg and end links come in the callee's answer; our Skype
         // token goes only to Teams' services.
         let service = |l: &&String| super::incoming::is_service_link(l);
-        if let Some(leg) = self.call_leg.as_ref().filter(service) {
+        let leg = self.call_leg.as_ref().filter(service).cloned();
+        let end_url = self.end_url.as_ref().filter(service).cloned();
+        // Both go only with a Skype token, asked once: without one (it
+        // couldn't be renewed, or another account signed in) neither is
+        // sent, and the leave below, which can go with the call's IC3
+        // token, still ends the call (Codex on #1052).
+        let token = match leg.is_some() || end_url.is_some() {
+            true => self.key.skype_token().await,
+            false => None,
+        };
+        if token.is_none() && (leg.is_some() || end_url.is_some()) {
+            tracing::info!(tag = %self.call_tag, "no Skype token for the call's leg or end link: leaving its conversation instead");
+        }
+        if let (Some(token), Some(leg)) = (token.as_deref(), leg) {
             let body = serde_json::json!({
                 "callEnd": { "code": 0, "subCode": 0, "phrase": "CallEndReasonLocalUserInitiated" }
             });
-            let resp = self
+            let sent = self
                 .http
-                .delete(leg)
-                .header("X-Skypetoken", &self.key.token_or_err().await?)
+                .delete(&leg)
+                .header("X-Skypetoken", token)
                 .json(&body)
                 .send()
-                .await
-                .context("Call end failed to send")?;
-            if resp.status().is_success() {
-                tracing::info!(tag = %self.call_tag, status = %resp.status(), "hung up the call leg");
-                return Ok(());
+                .await;
+            match sent {
+                Ok(resp) if resp.status().is_success() => {
+                    tracing::info!(tag = %self.call_tag, status = %resp.status(), "hung up the call leg");
+                    return Ok(());
+                }
+                Ok(resp) => {
+                    tracing::info!("callLeg end returned {}, trying end link", resp.status())
+                }
+                Err(e) => tracing::info!("callLeg end failed to send ({e}), trying end link"),
             }
-            tracing::info!("callLeg end returned {}, trying end link", resp.status());
         }
-        if let Some(url) = self.end_url.as_ref().filter(service).cloned() {
+        if let (Some(token), Some(url)) = (token.as_deref(), end_url) {
             let sent = self
                 .http
                 .post(&url)
-                .header("X-Skypetoken", &self.key.token_or_err().await?)
+                .header("X-Skypetoken", token)
                 .json(&serde_json::json!({}))
                 .send()
                 .await;

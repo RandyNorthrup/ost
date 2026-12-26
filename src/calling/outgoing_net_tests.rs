@@ -17,6 +17,8 @@ use std::sync::atomic::AtomicU64;
 use super::test_call::{CALL_ID, CONV, EP, LEG, SURL, call, cb, l, leg, me, me_mri};
 
 const NOT_TEAMS: &str = "https://evil.example.com/conv/c1/x/";
+/// Azure AD's token endpoint (a renewal).
+const LOGIN: &str = "https://login.microsoftonline.com/";
 
 /// A server with a signed-in user whose conversation links all answer
 /// 200 `{}`.
@@ -674,6 +676,64 @@ async fn a_refused_leg_end_tries_the_end_link_then_leaves() {
     call().hang_up().await.unwrap();
     let leave = only(&server, &l("leave"));
     assert_eq!(leave.json(), leave_body(&me()));
+}
+
+/// A work call whose Skype tokens (stored and its own) have ended, their
+/// renewal refused, its IC3 token good: the leg and end link, which take
+/// only a Skype token, aren't tried, and the call ends by leaving its
+/// conversation with its own account's IC3 token (Codex on #1052).
+#[tokio::test]
+async fn a_hang_up_without_a_skype_token_leaves_with_the_calls_ic3_token() {
+    let _one = crate::auth::oauth::net_tests::ONE_AT_A_TIME.lock().await;
+    let server = server();
+    let mut ended = signed_in_config();
+    ended.set_skype_token("ended-skype".into(), Some(0));
+    server.sign_in_with(ended);
+    server.json("POST", LOGIN, 500, json!({}));
+    let mut c = call();
+    c.key = crate::calling::call_account::CallKey::of_store()
+        .with_own(crate::auth::StoredToken::new("ended-own".into(), Some(0)));
+    c.hang_up().await.unwrap();
+    let leave = only(&server, &l("leave"));
+    assert_ic3(&leave);
+    assert_eq!(leave.json(), leave_body(&me()));
+    assert!(
+        server.requests_to(LEG).is_empty(),
+        "{:?}",
+        server.requests_to(LEG)
+    );
+    assert!(!server.requests_to(LOGIN).is_empty(), "a renewal was asked");
+}
+
+/// With no live token of either kind (renewal refused): nothing is sent,
+/// and the hang-up says why (its media was stopped first).
+#[tokio::test]
+async fn a_hang_up_without_any_token_sends_nothing_and_says_why() {
+    let _one = crate::auth::oauth::net_tests::ONE_AT_A_TIME.lock().await;
+    let server = server();
+    let mut ended = signed_in_config();
+    ended.set_skype_token("ended-skype".into(), Some(0));
+    ended.set_ic3_token("ended-ic3".into(), Some(0));
+    server.sign_in_with(ended);
+    server.json("POST", LOGIN, 500, json!({}));
+    let mut c = call();
+    c.key = crate::calling::call_account::CallKey::of_store()
+        .with_own(crate::auth::StoredToken::new("ended-own".into(), Some(0)));
+    let e = err_text(c.hang_up().await);
+    assert!(
+        e.contains("The call's sign-in couldn't be renewed: not sent"),
+        "{e}"
+    );
+    assert!(
+        server.requests_to(LEG).is_empty(),
+        "{:?}",
+        server.requests_to(LEG)
+    );
+    assert!(
+        server.requests_to(CONV).is_empty(),
+        "{:?}",
+        server.requests_to(CONV)
+    );
 }
 
 #[tokio::test]
