@@ -226,7 +226,9 @@ async fn personal_event_delete(client: &TeamsClient, id: &str) -> Result<()> {
         .await?;
     let status = r.status();
     if !status.is_success() {
-        bail!("The meeting wasn't cancelled ({status})");
+        return Err(
+            refused_answer(r, |_| format!("The meeting wasn't cancelled ({status})")).await,
+        );
     }
     Ok(())
 }
@@ -250,7 +252,7 @@ pub async fn personal_remove_from_calendar(client: &TeamsClient, id: &str) -> Re
         .await?;
     let status = r.status();
     if !status.is_success() {
-        bail!("The event wasn't removed ({status})");
+        return Err(refused_answer(r, |_| format!("The event wasn't removed ({status})")).await);
     }
     Ok(())
 }
@@ -383,7 +385,7 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
         .await?;
     let status = r.status();
     if !status.is_success() {
-        bail!("The event wasn't updated ({status})");
+        return Err(refused_answer(r, |_| format!("The event wasn't updated ({status})")).await);
     }
     Ok(())
 }
@@ -415,7 +417,7 @@ async fn personal_event_patch(
         .await?;
     let status = r.status();
     if !status.is_success() {
-        bail!("The event wasn't updated ({status})");
+        return Err(refused_answer(r, |_| format!("The event wasn't updated ({status})")).await);
     }
     Ok(())
 }
@@ -1631,13 +1633,13 @@ async fn outlook_rest_post(path: &str, body: &serde_json::Value) -> Result<serde
         .await
         .context("Outlook didn't answer")?;
     let status = resp.status();
-    let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        bail!(
-            "Outlook said {status}: {}",
-            text.chars().take(200).collect::<String>()
-        );
+        return Err(refused_answer(resp, |t| {
+            format!("Outlook said {status}: {}", answer_start(t, 200))
+        })
+        .await);
     }
+    let text = resp.text().await.unwrap_or_default();
     Ok(serde_json::from_str(&text).unwrap_or_default())
 }
 
@@ -2716,6 +2718,10 @@ pub async fn propose_new_time(
     .await
     {
         Ok(()) => Ok(()),
+        // (Outlook may have sent it: a gateway's 408, 502 or 504, or no
+        // answer after sending. Graph sending it again would mail the
+        // organizer a second proposal: the error stands, TASK-1174.)
+        Err(err) if outcome_open(&err) => Err(err),
         // Outlook didn't take it: Graph's tentativelyAccept / decline with
         // `proposedNewTime` sends the same proposal.
         Err(err) => {
@@ -2815,7 +2821,10 @@ async fn respond_with_time(
                     tracing::info!(response, "answered through Teams' calendar service");
                     return Ok(());
                 }
-                Ok(MtAnswer::Refused(why) | MtAnswer::NotSent(why)) => tracing::warn!(
+                Ok(MtAnswer::Refused(why)) => tracing::warn!(
+                    "Teams' calendar service didn't take the answer ({why}); answering through Outlook"
+                ),
+                Ok(MtAnswer::NotSent(why)) => tracing::warn!(
                     "Teams' calendar service didn't take the answer ({why}); answering through Outlook"
                 ),
                 Err(err) => {
@@ -2896,14 +2905,13 @@ async fn personal_respond(
     if !status.is_success() {
         // (Outlook.com's reason, e.g. a suspended account's
         // ErrorAccountSuspend, is in the answer.)
-        let why: String = r
-            .text()
-            .await
-            .unwrap_or_default()
-            .chars()
-            .take(300)
-            .collect();
-        bail!("Your response wasn't sent ({status}): {why}");
+        return Err(refused_answer(r, |t| {
+            format!(
+                "Your response wasn't sent ({status}): {}",
+                answer_start(t, 300)
+            )
+        })
+        .await);
     }
     Ok(())
 }
@@ -2971,19 +2979,46 @@ async fn respond_mt(
 ) -> Result<()> {
     match respond_mt_outcome(client, ev, response, send_response, note).await? {
         MtAnswer::Taken => Ok(()),
-        MtAnswer::Refused(why) | MtAnswer::NotSent(why) => bail!("{why}"),
+        MtAnswer::Refused(e) => Err(e),
+        MtAnswer::NotSent(why) => bail!("{why}"),
     }
 }
 
 /// How Teams' calendar service took an answer: taken; refused with an HTTP
 /// error status (its status and reason); or not sent at all (no token for
-/// it). A request that got no answer is the `Err` of
-/// [`respond_mt_outcome`].
-#[derive(Debug, PartialEq, Eq)]
+/// it). A request that got no answer, or a 408, 502 or 504 (it may have
+/// been taken), is the `Err` of [`respond_mt_outcome`]. (A refusal is its
+/// HttpError, under the words it always had, TASK-1174.)
+#[derive(Debug)]
 enum MtAnswer {
     Taken,
-    Refused(String),
+    Refused(anyhow::Error),
     NotSent(String),
+}
+
+/// A status after which a write's outcome is open (TASK-1174): a gateway's
+/// 502 or 504, or a 408, may come after the service took the request. A 503
+/// (with or without Retry-After) is the service refusing before the work,
+/// as any other status: a definite no.
+pub fn open_outcome_status(status: u16) -> bool {
+    matches!(status, 408 | 502 | 504)
+}
+
+/// Whether a write that failed with `e` may still have been made: an
+/// answer whose status is [`open_outcome_status`], or a request that got no
+/// answer after it was sent (a timeout or a cut connection; one that never
+/// connected sent nothing). Another way of sending it then could send it
+/// twice.
+pub fn outcome_open(e: &anyhow::Error) -> bool {
+    if let Some(h) = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<crate::api::client::HttpError>())
+    {
+        return open_outcome_status(h.status);
+    }
+    e.chain()
+        .find_map(|c| c.downcast_ref::<reqwest::Error>())
+        .is_some_and(|r| !r.is_connect())
 }
 
 /// Whether the event's own answer (Graph's responseStatus) is `response`,
@@ -3067,15 +3102,14 @@ async fn respond_mt_outcome(
         .await?;
     let status = r.status();
     if !status.is_success() {
-        return Ok(MtAnswer::Refused(format!(
-            "{status}: {}",
-            r.text()
-                .await
-                .unwrap_or_default()
-                .chars()
-                .take(300)
-                .collect::<String>()
-        )));
+        let e = refused_answer(r, |t| format!("{status}: {}", answer_start(t, 300))).await;
+        // (A gateway's 502 or 504, or a 408: the answer may have been taken,
+        // as with no answer at all; Outlook answering again would send the
+        // organizer a second response. The caller asks the event.)
+        if open_outcome_status(status.as_u16()) {
+            return Err(e);
+        }
+        return Ok(MtAnswer::Refused(e));
     }
     Ok(MtAnswer::Taken)
 }
@@ -4232,6 +4266,8 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_string();
+    let url = resp.url().to_string();
+    let retry_after = crate::api::client::retry_after(resp.headers());
     let text = resp.text().await.unwrap_or_default();
     let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
     let class = v
@@ -4254,6 +4290,19 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
             .and_then(|c| c.as_str())
             .map(str::to_string)
             .unwrap_or_else(|| format!("{err} {}", text.chars().take(300).collect::<String>()));
+        // (A bad status as the other calls' HttpError, under the words it
+        // always had: a 502 or 504 may come after Outlook took the action,
+        // and the desktop says so instead of "try again", Codex on #1063.
+        // A 200 whose class is Error is Outlook's own definite no.)
+        if !status.is_success() {
+            return Err(anyhow::Error::new(crate::api::client::HttpError {
+                status: status.as_u16(),
+                url,
+                body: text,
+                retry_after,
+            })
+            .context(format!("{action}: {status} {msg}")));
+        }
         bail!("{action}: {status} {msg}");
     }
     Ok(v)
@@ -4348,13 +4397,13 @@ pub async fn ows(
         .await
         .with_context(|| format!("{method} {path} failed"))?;
     let status = resp.status();
-    let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        bail!(
-            "{method} {path}: {status} {}",
-            text.chars().take(300).collect::<String>()
-        );
+        return Err(refused_answer(resp, |t| {
+            format!("{method} {path}: {status} {}", answer_start(t, 300))
+        })
+        .await);
     }
+    let text = resp.text().await.unwrap_or_default();
     Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
 }
 
@@ -6317,15 +6366,7 @@ pub async fn update_meeting(
         .await?;
     let status = r.status();
     if !status.is_success() {
-        bail!(
-            "{status}: {}",
-            r.text()
-                .await
-                .unwrap_or_default()
-                .chars()
-                .take(300)
-                .collect::<String>()
-        );
+        return Err(refused_answer(r, |t| format!("{status}: {}", answer_start(t, 300))).await);
     }
     Ok(())
 }
@@ -6885,6 +6926,35 @@ impl std::error::Error for ForThePerson {}
 /// [`ForThePerson`] as an error.
 pub fn for_the_person(text: impl Into<String>) -> anyhow::Error {
     anyhow::Error::new(ForThePerson(text.into()))
+}
+
+/// A write's refused answer as the other calls' HttpError (TASK-1174, Codex
+/// on #1063): its status, address, answer and Retry-After, under `what`, the
+/// words this call always said (its callers, its tests and teams-cli's output
+/// read them). So the desktop's refusal_words tells an open outcome (408, 502,
+/// 504: maybe saved) from a refusal, and the log gets the answer.
+pub(crate) async fn refused_answer(
+    r: reqwest::Response,
+    what: impl FnOnce(&str) -> String,
+) -> anyhow::Error {
+    let status = r.status().as_u16();
+    let url = r.url().to_string();
+    let retry_after = crate::api::client::retry_after(r.headers());
+    let body = r.text().await.unwrap_or_default();
+    let words = what(&body);
+    anyhow::Error::new(crate::api::client::HttpError {
+        status,
+        url,
+        body,
+        retry_after,
+    })
+    .context(words)
+}
+
+/// The first `n` characters of a refused answer, as the old error texts
+/// carried them.
+fn answer_start(body: &str, n: usize) -> String {
+    body.chars().take(n).collect()
 }
 /// A series whose own rule stays while its Start date moves (TASK-1015) or
 /// its count, dates or end change (TASK-1065), but which can't be sent as it
@@ -7763,15 +7833,13 @@ pub async fn forward_meeting(
         .await?;
     let status = r.status();
     if !status.is_success() {
-        bail!(
-            "Couldn't forward the meeting ({status}): {}",
-            r.text()
-                .await
-                .unwrap_or_default()
-                .chars()
-                .take(300)
-                .collect::<String>()
-        );
+        return Err(refused_answer(r, |t| {
+            format!(
+                "Couldn't forward the meeting ({status}): {}",
+                answer_start(t, 300)
+            )
+        })
+        .await);
     }
     Ok(())
 }
@@ -7881,15 +7949,7 @@ pub async fn update_team_meeting(
         .await?;
     let status = r.status();
     if !status.is_success() {
-        bail!(
-            "{status}: {}",
-            r.text()
-                .await
-                .unwrap_or_default()
-                .chars()
-                .take(300)
-                .collect::<String>()
-        );
+        return Err(refused_answer(r, |t| format!("{status}: {}", answer_start(t, 300))).await);
     }
     Ok(())
 }

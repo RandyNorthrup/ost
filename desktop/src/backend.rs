@@ -1478,6 +1478,9 @@ mod app_host;
 mod calendar;
 #[path = "backend_calendar_logic.rs"]
 mod calendar_logic;
+#[cfg(test)]
+#[path = "calendar_open_outcome_net_tests.rs"]
+mod calendar_open_outcome_net_tests;
 #[path = "backend_calling.rs"]
 pub(crate) mod calling;
 #[path = "backend_calling_logic.rs"]

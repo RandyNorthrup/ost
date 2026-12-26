@@ -215,7 +215,9 @@ pub(crate) fn refusal_detail(e: &anyhow::Error) -> String {
 /// - words OST wrote for the person (api::calendar::ForThePerson, such as
 ///   KEPT_REPEAT_REFUSED: trying again never helps) as they are;
 /// - None when the request may have been made with no answer back (timed
-///   out or cut off after it was sent, or a gateway's 502 or 504): the caller
+///   out or cut off after it was sent, a gateway's 502 or 504, or a 408),
+///   from any service (Outlook's actions, the answers and proposed times
+///   sent through it, the middle tier, Graph): the caller
 ///   keeps today's words for that ("The connection timed out"), since "try
 ///   again" could make a second meeting: OST's create doesn't send the
 ///   same TransactionId again, which Teams' does;
@@ -235,7 +237,9 @@ pub(crate) fn refusal_words(e: &anyhow::Error, refused: String) -> Option<String
         return Some(p.0.clone());
     }
     if let Some(h) = e.chain().find_map(|c| c.downcast_ref::<HttpError>()) {
-        if matches!(h.status, 502 | 504) {
+        // (408, 502, 504: maybe saved. A 503, with a Retry-After or not, is
+        // the service refusing before the work: a refusal like the others.)
+        if teams_cli::api::calendar::open_outcome_status(h.status) {
             return None;
         }
         if service_code(&h.body).as_deref() == Some("ApplicationThrottled") {
@@ -264,14 +268,14 @@ pub(crate) fn failed_write_shown(e: &anyhow::Error, refused: String) -> (String,
 }
 
 /// An open outcome's words: today's (display_error's), never a status
-/// code: a gateway's 502 says what display_error says for a 504 ("The
-/// service didn't answer in time"), not "(HTTP 502)".
+/// code: a gateway's 502 (and a 408) says what display_error says for a 504
+/// ("The service didn't answer in time"), not "(HTTP 502)".
 fn open_outcome_words(e: &anyhow::Error) -> String {
     use teams_cli::api::client::{HttpError, display_error};
     let gateway = e
         .chain()
         .filter_map(|c| c.downcast_ref::<HttpError>())
-        .any(|h| matches!(h.status, 502 | 504));
+        .any(|h| teams_cli::api::calendar::open_outcome_status(h.status));
     if gateway {
         let slow = HttpError {
             status: 504,
@@ -907,6 +911,13 @@ mod tests {
         // (A gateway's 502 or 504: the same.)
         assert_eq!(refusal_words(&refused_http(504, ""), refused.clone()), None);
         assert_eq!(refusal_words(&refused_http(502, ""), refused.clone()), None);
+        // (A 408 too; a 503, with a Retry-After or not, is a refusal before
+        // the work.)
+        assert_eq!(refusal_words(&refused_http(408, ""), refused.clone()), None);
+        assert_eq!(
+            refusal_words(&refused_http(503, ""), refused.clone()),
+            Some(refused.clone())
+        );
         // What the screen finally shows for them: no status code, no "try
         // again".
         for (what, e) in [
