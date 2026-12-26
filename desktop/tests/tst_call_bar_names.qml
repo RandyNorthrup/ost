@@ -71,7 +71,10 @@ Item {
             w.cameraOn = false
             w.state = "connected"; callBackend.callCameraPending = true
             verify(w.cameraPending, "the camera is turning on")
-            compare(cam.Accessible.name, "Turn camera off", "turning on: it says what a press now does")
+            // (Teams 26334 while it turns on: still "Turn camera on", and
+            // disabled, until the camera is on; cb1226v.)
+            compare(cam.Accessible.name, "Turn camera on", "turning on: Teams' name until it's on")
+            verify(!cam.usable, "turning on: the button is disabled")
             callBackend.callCameraPending = false
             verify(names(cam).indexOf("Open video options") >= 0, "the chevron keeps its name: " + JSON.stringify(names(cam)))
             cam.destroy()

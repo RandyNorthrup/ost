@@ -8441,7 +8441,12 @@ Window {
             label: qsTr("Camera"); strong: !host.newControls
             // Its name says what it does, disabled too (Teams 26334's
             // video-button: "Turn camera on", camera off and disabled).
-            accessibleName: on ? qsTr("Turn camera off") : qsTr("Turn camera on")
+            // While it turns on, Teams keeps "Turn camera on" and the
+            // button disabled until the camera is on (cb1226v, testpc2,
+            // read every 100 ms after the press: about 130 ms); here the
+            // main part is disabled then too (disabledTipFor's "Turning on
+            // camera…").
+            accessibleName: host.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
             // Teams' disabled reasons, first match wins (§3).
             readonly property string disabledReason: host.cameraReasonText(host.ubar.cameraReason || "")
             tip: host.cameraPending ? qsTr("Turning on camera…") : host.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
