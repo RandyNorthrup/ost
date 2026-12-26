@@ -1324,9 +1324,16 @@ pub mod qobject {
         /// with it, while the drafts are sealed.
         #[qsignal]
         fn account_gone(self: Pin<&mut ChatBackend>);
+        /// A refused sign-in, first (Codex on #976): a chat's box saves
+        /// what it holds whole now, its draft and its options, as leaving
+        /// its chat does, before the boxes kept beside a draft (draftsDue),
+        /// so nothing replaces those after them.
+        #[qsignal]
+        fn boxes_save_due(self: Pin<&mut ChatBackend>);
         /// A refused sign-in, before its seal (Codex on #976): every box
-        /// saves what it holds now, its 400 ms save not waited for, as it is
-        /// still the same account's.
+        /// that keeps its text beside a draft (a post's reply box, a
+        /// channel's window's new post) keeps it now, after boxesSaveDue,
+        /// as it is still the same account's.
         #[qsignal]
         fn drafts_due(self: Pin<&mut ChatBackend>);
         /// A chat's suggested replies arrived (JSON SuggestionSet or "null").

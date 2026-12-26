@@ -1064,3 +1064,110 @@ fn options_the_kept_draft_lacks_come_from_the_box() {
         );
     }
 }
+
+/// A refused sign-in's writes, replayed in the order
+/// a_refused_accounts_windows_go makes them (Codex on #976): the main
+/// window's box open on a channel (`main_post`: its post composer's fields,
+/// None when closed) and the channel's own window's new post
+/// (`window_post`, its title alone). What the channel's draft holds after.
+fn refusal_in_source_order(
+    kept: Option<super::Draft>,
+    main_post: Option<serde_json::Value>,
+    window_post: &serde_json::Value,
+) -> Option<super::Draft> {
+    let src = include_str!("backend_qobject.rs");
+    let f = &src[src
+        .find("fn a_refused_accounts_windows_go() {")
+        .expect("the refusal")..];
+    let f = &f[..f.find("\n}\n").unwrap()];
+    let mut steps: Vec<(usize, &str)> = [
+        "c.boxes_save_due()",
+        "c.drafts_due()",
+        "seal_drafts_for_sign_in()",
+        "forget_shown_account()",
+    ]
+    .iter()
+    .filter_map(|s| f.find(s).map(|at| (at, *s)))
+    .collect();
+    steps.sort();
+    const CHANNEL: &str = "19:general@thread.tacv2";
+    let mut drafts: HashMap<String, super::Draft> =
+        kept.map(|d| (CHANNEL.to_string(), d)).into_iter().collect();
+    let mut sealed = false;
+    // The main box saving as its leaving does (Conversation's saveDraft and
+    // keepOptions): its options replace the draft's. It showed the
+    // channel's draft and its text is unchanged, so no text is saved.
+    let main_saves = |drafts: &mut HashMap<String, super::Draft>| {
+        let options =
+            json!({ "quote": null, "importance": "", "scheduleAt": 0, "post": main_post });
+        super::box_options_into_drafts(drafts, CHANNEL, &options);
+        super::options_into_drafts(drafts, CHANNEL, &options, 1_798_000_000_000);
+    };
+    for (_, step) in steps {
+        match step {
+            "c.boxes_save_due()" if !sealed => main_saves(&mut drafts),
+            "c.drafts_due()" if !sealed => {
+                // The channel's window's post (DraftKeys.keepPost).
+                let mut back = held("", "");
+                back["html"] = json!("");
+                back["post"] = window_post.clone();
+                if let Some((d, _)) = box_beside_kept(back, drafts.get(CHANNEL).cloned()) {
+                    drafts.insert(CHANNEL.to_string(), d);
+                }
+            }
+            "seal_drafts_for_sign_in()" => sealed = true,
+            // The open chat goes: the main box leaves it.
+            "forget_shown_account()" if !sealed => main_saves(&mut drafts),
+            _ => {}
+        }
+    }
+    drafts.remove(CHANNEL)
+}
+
+/// A channel's window's new post with its title alone, kept beside the
+/// channel's draft at a refused sign-in, while the main window shows the
+/// channel with its post composer closed: the title is still in the draft
+/// once the main box has left the channel, whether the channel held a
+/// draft or not. With the main composer open on another title, both
+/// titles are kept (box_beside_kept). Codex on #976: the main box's leaving
+/// came after the post was kept and replaced its fields.
+#[test]
+fn the_main_boxs_leaving_doesnt_undo_a_post_kept_beside() {
+    let post = |subject: &str| json!({ "subject": subject, "title": "", "theme": "", "image": "", "replyPermission": "", "crossPost": [] });
+    let title = refusal_in_source_order(None, None, &post("From the window"))
+        .expect("the window's title alone is kept");
+    assert_eq!(
+        title.post.as_ref().map(|p| p["subject"].clone()),
+        Some(json!("From the window")),
+        "the window's title, the main composer closed"
+    );
+    let own = super::Draft {
+        text: "the channel's own".into(),
+        html: "<p>the channel's own</p>".into(),
+        ..Default::default()
+    };
+    let beside = refusal_in_source_order(Some(own), None, &post("From the window"))
+        .expect("the channel's draft");
+    assert_eq!(beside.text, "the channel's own");
+    assert_eq!(
+        beside.post.as_ref().map(|p| p["subject"].clone()),
+        Some(json!("From the window")),
+        "the window's title beside the channel's draft"
+    );
+    let both = refusal_in_source_order(
+        None,
+        Some(post("From the main box")),
+        &post("From the window"),
+    )
+    .expect("both posts");
+    assert_eq!(
+        both.post.as_ref().map(|p| p["subject"].clone()),
+        Some(json!("From the main box")),
+        "the main composer's title"
+    );
+    assert!(
+        both.text.contains("From the window"),
+        "the window's title too: {:?}",
+        both.text
+    );
+}

@@ -1935,11 +1935,20 @@ Rectangle {
         interval: 400
         onTriggered: if (root.draftChat) root.saveDraft(root.draftChat)
     }
-    // A refused sign-in, before the seal (Codex on #976): what the box
-    // holds is still this account's, so a save on its way is made now.
+    // A refused sign-in, first (Codex on #976): what the box holds is still
+    // this account's. Saved now, whole, as leaving its chat saves it (its
+    // draft and options), before the boxes that keep theirs beside a draft
+    // (draftsDue, next), and its leaving once sealed writes nothing. A
+    // chat's own window saves a save on its way.
     Connections {
         target: Backends.chat
-        function onDraftsDue() { if (draftSave.running) { draftSave.stop(); if (root.draftChat) root.saveDraft(root.draftChat) } }
+        function onBoxesSaveDue() {
+            const due = draftSave.running
+            draftSave.stop()
+            if (!root.draftChat || (root.popout && !due)) return
+            root.saveDraft(root.draftChat)
+            if (!root.popout) composeSend.keepOptions(root.draftChat, root.composeState())
+        }
     }
     /// Your own notes chat: Teams drops the call and people buttons and
     /// shows only the Chat, Shared and Storyline tabs.

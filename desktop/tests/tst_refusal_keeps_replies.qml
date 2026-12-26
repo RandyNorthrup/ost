@@ -6,8 +6,8 @@ import QtTest
 import com.ost.desktop
 import "../qml" as Ost
 
-// A refused sign-in (a_refused_accounts_windows_go: draftsDue, the views
-// go, the drafts sealed, accountGone) while a reply is being written in a
+// A refused sign-in (a_refused_accounts_windows_go: the chats' boxes saved,
+// draftsDue, the drafts sealed, the views go, accountGone) while a reply is being written in a
 // posts channel's boxes, which keep no draft of their own (Codex on #976):
 // at draftsDue each keeps what it holds under its post's key
 // ("{channel};messageid={post}"), its quote and delivery option with it,

@@ -1197,6 +1197,7 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     // Another account's load: the account before's windows close (#976).
     "account_gone",
     // A refused sign-in: the boxes save before the seal (#976).
+    "boxes_save_due",
     "drafts_due",
     "activate_requested",
     "activity_item_requested",
