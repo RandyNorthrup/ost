@@ -1849,6 +1849,10 @@ pub(crate) struct PrejoinMasking {
     /// The step [`Self::apply`] queued last: the same again isn't queued
     /// (a big lobby's every coming and going changes nothing kept).
     last: Option<PrejoinMaskStep>,
+    /// While the meeting's whole participant list is asked for (as a
+    /// joined call's seed_roster asks): who the updates named since, whom
+    /// the older answer mustn't undo.
+    since: Option<std::collections::HashSet<String>>,
 }
 
 /// What [`PrejoinMasking`] asks for now.
@@ -1885,12 +1889,16 @@ impl PrejoinMasking {
             named,
             roster,
             last: None,
+            since: None,
         }
     }
 
-    /// A call event of the preheated meeting (`v`, its text `json`): true
-    /// when it named the masking anew or changed the roster.
-    pub(crate) fn note(&mut self, v: &serde_json::Value, json: &str) -> bool {
+    /// A call event of the preheated meeting (`v`, its text `json`) for
+    /// you (`me`): true when it named the masking anew or changed the
+    /// roster. Demoted from organizer or presenter to attendee, the real
+    /// names given you while you were go, through the joined call's own
+    /// rule (roster::drop_unmasked_if_demoted; Codex).
+    pub(crate) fn note(&mut self, v: &serde_json::Value, json: &str, me: &str) -> bool {
         let mut changed = false;
         if let Some(named) = teams_cli::calling::meeting_options::masking_named(v)
             && self.named != Some(named)
@@ -1899,10 +1907,65 @@ impl PrejoinMasking {
             changed = true;
         }
         if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
-            teams_cli::calling::roster::apply(&mut self.roster, delta);
+            if let Some(since) = self.since.as_mut() {
+                since.extend(delta.iter().map(|p| p.id.to_ascii_lowercase()));
+            }
+            self.apply_roster(delta, me);
             changed = true;
         }
         changed
+    }
+
+    /// `delta` applied to the roster as a joined call's roster handler
+    /// applies it: then, demoted, the real names shown before go.
+    fn apply_roster(&mut self, delta: Vec<teams_cli::calling::roster::Participant>, me: &str) {
+        use teams_cli::calling::roster;
+        let before = roster::role_of(&self.roster, me);
+        roster::apply(&mut self.roster, delta);
+        if roster::drop_unmasked_if_demoted(&before, &mut self.roster, me) {
+            tracing::info!("pre-join: no longer a presenter; the real names shown go");
+        }
+    }
+
+    /// The meeting's whole participant list is being asked for (from
+    /// now on the updates' people are noted, so its answer can't undo
+    /// them).
+    pub(crate) fn asked(&mut self) {
+        self.since = Some(std::collections::HashSet::new());
+    }
+
+    /// The participant list asked for ([`Self::asked`]), for you (`me`):
+    /// everyone in it whom no update named since, applied as an update
+    /// would be (a joined call's seed_roster does the same). True when it
+    /// changed the roster.
+    pub(crate) fn answered(
+        &mut self,
+        list: Vec<teams_cli::calling::roster::Participant>,
+        me: &str,
+    ) -> bool {
+        let since = self.since.take().unwrap_or_default();
+        let fresh: Vec<_> = list
+            .into_iter()
+            .filter(|p| !since.contains(&p.id.to_ascii_lowercase()))
+            .collect();
+        if fresh.is_empty() {
+            return false;
+        }
+        self.apply_roster(fresh, me);
+        true
+    }
+
+    /// Updates may have been lost (the event hub lagged, pushes were lost,
+    /// or more came while it was placed than are kept): a word on the
+    /// masking not had yet is taken as the strict one, that it hides names
+    /// (Codex security review). True when that changed it.
+    pub(crate) fn lost(&mut self) -> bool {
+        if self.named.is_some() {
+            return false;
+        }
+        tracing::info!("pre-join: updates were lost before the meeting named its masking; masked");
+        self.named = Some(true);
+        true
     }
 
     /// What to do now for you (`me`). (Only a word on the masking either way
@@ -1954,6 +2017,74 @@ impl PrejoinMasking {
             }
             None => {}
         }
+    }
+}
+
+/// How many of a preheated call's updates are kept while it is placed
+/// ([`PrejoinMaskFeed`]); beyond that the oldest go, and the masking takes
+/// it that updates were lost ([`PrejoinMasking::lost`]).
+const PREJOIN_EARLY_UPDATES: usize = 256;
+
+/// A preheated meeting's updates as they reach its masking (TASK-0901,
+/// Codex security review): every update tagged for the call, kept in the
+/// order it came while the call is still being placed (there is no
+/// masking to note it on yet), then, once placed, each of them noted
+/// through the same [`Self::event`] as a live one, before the masking is
+/// first applied.
+#[derive(Default)]
+pub(crate) struct PrejoinMaskFeed {
+    masking: Option<PrejoinMasking>,
+    early: Vec<(serde_json::Value, String)>,
+    /// Updates were lost while it was placed.
+    lost: bool,
+}
+
+impl PrejoinMaskFeed {
+    /// An update tagged for the preheated call (`v`, its text `json`), for
+    /// you (`me`): noted on the masking (true when it changed), or kept
+    /// until the call is placed.
+    pub(crate) fn event(&mut self, v: serde_json::Value, json: &str, me: &str) -> bool {
+        match self.masking.as_mut() {
+            Some(m) => m.note(&v, json, me),
+            None => {
+                if self.early.len() >= PREJOIN_EARLY_UPDATES {
+                    self.early.remove(0);
+                    self.lost = true;
+                }
+                self.early.push((v, json.to_string()));
+                false
+            }
+        }
+    }
+
+    /// The call placed, its masking as answered (`m`): the updates kept
+    /// meanwhile noted on it in their order, as live ones are.
+    pub(crate) fn placed(&mut self, m: PrejoinMasking, me: &str) {
+        self.masking = Some(m);
+        for (v, json) in std::mem::take(&mut self.early) {
+            self.event(v, &json, me);
+        }
+        if std::mem::take(&mut self.lost) {
+            self.lost();
+        }
+    }
+
+    /// Updates may have been lost: before the call is placed, noted for
+    /// then; after, the masking takes the strict side
+    /// ([`PrejoinMasking::lost`]). True when the masking changed.
+    pub(crate) fn lost(&mut self) -> bool {
+        match self.masking.as_mut() {
+            Some(m) => m.lost(),
+            None => {
+                self.lost = true;
+                false
+            }
+        }
+    }
+
+    /// The masking, once the call is placed.
+    pub(crate) fn masking(&mut self) -> Option<&mut PrejoinMasking> {
+        self.masking.as_mut()
     }
 }
 

@@ -4549,8 +4549,14 @@ async fn preheat_for_prejoin(
     let mut expires: Option<tokio::time::Instant> = None;
     // The meeting's masking as the preheat learns it (TASK-0901): from the
     // join answer, then each update that names the masking or changes the
-    // roster (your role among them; Codex).
-    let mut masking: Option<calling::PrejoinMasking> = None;
+    // roster (your role among them; Codex), those that came while it was
+    // placed first, in their order (calling::PrejoinMaskFeed; Codex
+    // security review).
+    let mut feed = calling::PrejoinMaskFeed::default();
+    // The meeting's whole participant list while it is asked for (once
+    // placed, as a joined call's seed_roster asks, and again when updates
+    // were lost).
+    let mut asking = None;
     let fallback_at = opened + PSTN_CAPABILITIES_TIMEOUT;
     loop {
         tokio::select! {
@@ -4666,8 +4672,14 @@ async fn preheat_for_prejoin(
                         // later updates name the masking or change the
                         // roster (calling::PrejoinMasking).
                         let mut m = calling::PrejoinMasking::of(&call);
-                        m.apply(&qt, request.id());
-                        masking = Some(m);
+                        if let Ok(list) = call.participants_request() {
+                            m.asked();
+                            asking = Some(Box::pin(list));
+                        }
+                        feed.placed(m, &user_mri_any_thread());
+                        if let Some(m) = feed.masking() {
+                            m.apply(&qt, request.id());
+                        }
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
                             // What came while it was being placed (the
@@ -4709,11 +4721,55 @@ async fn preheat_for_prejoin(
                     return;
                 }
             }
+            list = async {
+                match asking.as_mut() {
+                    Some(list) => list.await,
+                    None => std::future::pending().await,
+                }
+            }, if asking.is_some() => {
+                asking = None;
+                match list {
+                    Ok(list) => {
+                        if let Some(m) = feed.masking()
+                            && m.answered(list, &user_mri_any_thread())
+                        {
+                            m.apply(&qt, request.id());
+                        }
+                    }
+                    Err(e) => tracing::info!("pre-join: participants: {}", short_error(&e)),
+                }
+            }
             ev = events.recv() => {
                 let ev = match ev {
-                    Ok(ev) => ev,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Ok(ev) if ev.kind != teams_cli::event_hub::EventKind::MessageLoss => Some(ev),
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
                     Err(_) => return,
+                };
+                // Updates may have been lost (the hub lagged, or pushes were
+                // lost while away): the masking takes the strict side, and
+                // the participant list is read anew (Codex security review).
+                let Some(ev) = ev else {
+                    tracing::info!("pre-join: call updates may have been lost");
+                    if feed.lost()
+                        && let Some(m) = feed.masking()
+                    {
+                        m.apply(&qt, request.id());
+                    }
+                    let again = call_slot()
+                        .lock()
+                        .await
+                        .preheat
+                        .as_ref()
+                        .filter(|p| p.tag == tag)
+                        .and_then(|p| p.call.as_ref())
+                        .and_then(|c| c.participants_request().ok());
+                    if let Some(list) = again
+                        && let Some(m) = feed.masking()
+                    {
+                        m.asked();
+                        asking = Some(Box::pin(list));
+                    }
+                    continue;
                 };
                 if ev.kind != teams_cli::event_hub::EventKind::Call {
                     continue;
@@ -4723,9 +4779,10 @@ async fn preheat_for_prejoin(
                     continue;
                 }
                 // (A capability or your role that the join answer left out
-                // and an update brings: the chat is masked from then on.)
-                if let Some(m) = masking.as_mut()
-                    && m.note(&v, &ev.json)
+                // and an update brings: the chat is masked from then on.
+                // One that comes while the call is placed is kept for it.)
+                if feed.event(v.clone(), &ev.json, &user_mri_any_thread())
+                    && let Some(m) = feed.masking()
                 {
                     m.apply(&qt, request.id());
                 }

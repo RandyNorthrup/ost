@@ -1654,7 +1654,10 @@ fn key_post_order(key: &str) -> u64 {
 /// Two meetings' masks for one chat, as strict as either: anyone either
 /// hides is hidden, a name either takes out of the text is taken out, a
 /// name is shown as it is only when both show it, and you're an attendee
-/// when either says so. (Too much masking is the safe side.)
+/// when either says so. (Too much masking is the safe side.) Someone
+/// hidden in one whose real name the other gave you (`revealed`): that
+/// name is taken out of the text too, and isn't one shown as it is, as
+/// [`learned`] does (Codex).
 fn union(mut a: Mask, b: Mask) -> Mask {
     a.active |= b.active;
     a.viewer_attendee |= b.viewer_attendee;
@@ -1681,8 +1684,31 @@ fn union(mut a: Mask, b: Mask) -> Mask {
         }
     }
     a.named.retain(|n| b.named.contains(n));
+    // (Either's real name for someone, both if they differ.)
+    let mut real: Vec<(String, String)> = a
+        .revealed
+        .iter()
+        .map(|(id, n)| (id.clone(), n.clone()))
+        .collect();
     for (id, n) in b.revealed {
+        real.push((id.clone(), n.clone()));
         a.revealed.entry(id).or_insert(n);
+    }
+    for (id, n) in real {
+        let hidden = matches!(
+            a.people.get(&id),
+            Some(Some(Masked {
+                identity_shown: false,
+                ..
+            }))
+        );
+        if hidden {
+            if !a.hidden_names.contains(&n) {
+                a.hidden_names.push(n.clone());
+            }
+            let f = fold(&n);
+            a.named.retain(|x| *x != f);
+        }
     }
     a.post.clear();
     a
