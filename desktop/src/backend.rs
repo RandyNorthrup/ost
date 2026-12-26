@@ -6530,6 +6530,12 @@ async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result
         None
     };
     let _press = HOLD_PRESS.lock().await;
+    // A Resume still out at the press had the call held then; once it has
+    // answered (it let our media go), the press holds it now.
+    let pressed = match pressed {
+        None if held => hold_media_at_press(expected).await,
+        p => p,
+    };
     // Our share ends first; its re-offer goes before the hold, which waits
     // for it [`HOLD_SHARE_WAIT`] at most (offline or a slow answer never
     // holds up Hold), and then goes past it.

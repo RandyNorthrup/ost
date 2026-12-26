@@ -195,6 +195,11 @@ fn a_hold_press_holds_our_media_before_anything_is_awaited() {
         1
     );
     assert!(press[..p("call.set_held(true)")].contains("call_slot().lock().await"));
+    // Pressed while a Resume was out (the call still held): looked at once
+    // more when the Resume has answered, before the share's end.
+    let again =
+        set[pos("HOLD_PRESS.lock()")..].find("None if held => hold_media_at_press(expected).await");
+    assert!(again.is_some_and(|i| pos("HOLD_PRESS.lock()") + i < pos("end_share_for_hold(")));
     // Refused or failed: what the press held goes again.
     assert!(pos("put_back_hold(press).await") > pos("media_op("));
     assert!(set.contains("if result.is_err()"));
