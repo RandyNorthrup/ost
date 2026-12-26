@@ -5,7 +5,11 @@ status: To Do
 assignee:
   - '@shell-agent'
 created_date: '2026-12-26T05:03:00Z'
-labels: []
+updated_date: '2026-12-26T05:04:00Z'
+labels:
+  - auth
+  - bug
+  - personal-accounts
 dependencies: []
 priority: medium
 ---
