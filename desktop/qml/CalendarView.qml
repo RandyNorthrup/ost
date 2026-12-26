@@ -11,6 +11,7 @@ import "meet_now.js" as MeetNow
 import "local_date.mjs" as LocalDate
 import "html_text.mjs" as HtmlText
 import "new_meeting_options.mjs" as PaneOptions
+import "section_cycle.mjs" as SectionCycle
 
 // The Calendar app, laid out as Teams' calendar (its Outlook-hosted
 // calendar, measured in Teams on the web as ost-test1, 2026-11-17, at 1x;
@@ -984,6 +985,30 @@ Item {
         if (monthView) out.push([monthArea, root.enterMonth])
         else out.push([gridArea, root.enterGrid])
         return out
+    }
+    /// Ctrl+F6 and Ctrl+Shift+F6 inside the calendar (TASK-1111; Teams
+    /// 26334's calendar, calorder6 2026-12-26): its own sections round,
+    /// grid → date selector → toolbar and back, without leaving the
+    /// calendar. F6 and Shift+F6 stay the window's (sections() in its
+    /// cycle), so the keyboard always has a way out. Anywhere else, or with
+    /// an event's form open, Ctrl+F6 is the window's too.
+    function ownSections() {
+        if (formLayer.visible) return []
+        const s = sections()
+        return s.slice(-1).concat(s.slice(0, -1))
+    }
+    function ownSectionKey(e) {
+        if (e.key !== Qt.Key_F6 || !(e.modifiers & Qt.ControlModifier) || (e.modifiers & Qt.AltModifier)) return false
+        const s = ownSections(), f = Window.activeFocusItem
+        return s.length > 1 && !SectionCycle.inPopup(f) && s.some(x => SectionCycle.within(f, x[0]))
+    }
+    // (The window's Ctrl+F6 shortcut gives way while the keyboard is in a
+    // section of the calendar's own: the key comes here instead.)
+    Keys.onShortcutOverride: e => { if (ownSectionKey(e)) e.accepted = true }
+    Keys.onPressed: e => {
+        if (!ownSectionKey(e)) return
+        SectionCycle.cycle(ownSections(), () => Window.activeFocusItem, (e.modifiers & Qt.ShiftModifier) ? -1 : 1)
+        e.accepted = true
     }
     function enterForm() { const f = needForm(); if (f) f.forceActiveFocus(Qt.TabFocusReason) }
     function enterPane() { paneFlick.forceActiveFocus(Qt.TabFocusReason) }

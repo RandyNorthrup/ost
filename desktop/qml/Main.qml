@@ -294,7 +294,9 @@ Window {
     // Teams' section keys: Ctrl+F6 / F6 move focus to the next section
     // (Search, the app bar, the list, the conversation's header, the
     // compose box, round again), Ctrl+Shift+F6 / Shift+F6 back (measured
-    // on testpc2 2026-12-09); Alt+/ opens Keyboard shortcuts.
+    // on testpc2 2026-12-09); Alt+/ opens Keyboard shortcuts. (Inside the
+    // calendar its Ctrl+F6 goes round the calendar's own sections:
+    // CalendarView ownSections, TASK-1111; F6 stays this window's.)
     Shortcut { sequences: ["Ctrl+F6", "F6"]; onActivated: window.cycleSection(1) }
     Shortcut { sequences: ["Ctrl+Shift+F6", "Shift+F6"]; onActivated: window.cycleSection(-1) }
     // The calendar's Ctrl+Shift+Tab (a calendar key): the section before.

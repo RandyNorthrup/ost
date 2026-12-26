@@ -118,6 +118,8 @@ Window {
     // Teams' section keys in this window too, as in Main.qml (TASK-1111):
     // F6 / Ctrl+F6 the next section, Shift+F6 / Ctrl+Shift+F6 the one
     // before; the calendar's Ctrl+Shift+Tab comes as its sectionStep.
+    // (Inside the calendar its Ctrl+F6 goes round the calendar's own
+    // sections: CalendarView ownSections; F6 stays this window's.)
     Shortcut { sequences: ["Ctrl+F6", "F6"]; onActivated: win.cycleSection(1) }
     Shortcut { sequences: ["Ctrl+Shift+F6", "Shift+F6"]; onActivated: win.cycleSection(-1) }
     Connections {
