@@ -60,11 +60,16 @@ Item {
             return conv
         }
         function away(conv) { conv.chatId = top.b; conv.chatId = top.a }
-        function cleanup() { chatBackend.mockReturns = ({}) }
+        // The backend's answers every test starts with: a kept quote shown
+        // as it was kept (no meeting masking).
+        function base() { return { shownQuote: (chat, q) => q } }
+        function init() { chatBackend.mockReturns = base() }
+        function cleanup() { chatBackend.mockReturns = base() }
         // Chat A's draft as another view of it (a call's chat pane) left it.
         function draftOfA(d) {
-            chatBackend.mockReturns = ({ draftJson: k => k === top.a ? JSON.stringify(d) : "" })
+            chatBackend.mockReturns = Object.assign(base(), { draftJson: k => k === top.a ? JSON.stringify(d) : "" })
         }
+        function calls(name) { return chatBackend.mockCalls.filter(c => c[0] === name) }
 
         function test_files_and_a_time_come_back_together_and_send_refuses_them() {
             const conv = opened()
@@ -197,13 +202,82 @@ Item {
             box.scheduleAt = at
             draftOfA({ text: "the plan", quote: null, importance: "", scheduleAt: at })
             conv.chatId = top.b
-            chatBackend.mockReturns = ({})
+            chatBackend.mockReturns = base()
             conv.chatId = top.a
             compare(conv.pendingFiles, ["/tmp/ost-time-plan.pdf"])
             compare(box.scheduleAt, at, "the time is back with the files")
             const before = chatBackend.mockCalls.length
             conv.sendCompose()
             compare(top.sends(before), [], "nothing goes at once")
+        }
+
+        // Files and a time with no text, back with them, THEN another
+        // device's draft (its text alone) arrives while the chat is open:
+        // the box's own time and quote stay, and Send refuses (Codex on
+        // #1010: they were taken for a draft's and cleared with it).
+        function test_a_draft_arriving_after_the_return_keeps_the_boxs_time() {
+            const conv = opened()
+            const box = conv.composeForTest()
+            const at = Date.now() + 3600 * 1000
+            conv.pendingFiles = ["/tmp/ost-time-plan.pdf"]
+            box.scheduleAt = at
+            conv.quoting = top.quote
+            away(conv)
+            compare(box.scheduleAt, at)
+            draftOfA({ text: "from the phone" })
+            chatBackend.draftArrived(top.a)
+            compare(box.draftState().text, "from the phone", "the draft came in")
+            compare(box.scheduleAt, at, "the box's time stays")
+            compare(conv.quoting, top.quote, "and its quote")
+            const before = chatBackend.mockCalls.length
+            conv.sendCompose()
+            compare(top.sends(before), [], "nothing goes at once")
+        }
+
+        // A text-only draft there on return (the box's options go into it at
+        // once, so the next one from there keeps them), then another one
+        // arriving: the time and quote stay.
+        function test_a_second_draft_arriving_keeps_the_boxs_time() {
+            const conv = opened()
+            const box = conv.composeForTest()
+            const at = Date.now() + 3600 * 1000
+            conv.pendingFiles = ["/tmp/ost-time-plan.pdf"]
+            box.scheduleAt = at
+            conv.quoting = top.quote
+            conv.chatId = top.b
+            draftOfA({ text: "from the phone" })
+            chatBackend.mockCalls = []
+            conv.chatId = top.a
+            const kept = calls("keepDraftOptions").filter(c => c[1] === top.a)
+            verify(kept.length > 0, "the box's options go into the draft")
+            compare(JSON.parse(kept[kept.length - 1][2]).scheduleAt, at)
+            draftOfA({ text: "from the phone, again" })
+            chatBackend.draftArrived(top.a)
+            compare(box.draftState().text, "from the phone, again")
+            compare(box.scheduleAt, at, "the box's time stays")
+            compare(conv.quoting, top.quote)
+            const before = chatBackend.mockCalls.length
+            conv.sendCompose()
+            compare(top.sends(before), [], "nothing goes at once")
+        }
+
+        // The kept quote comes back as the chat's meeting allows now (the
+        // masking may have begun while away): arriveBox asks the backend.
+        function test_the_kept_quote_comes_back_as_the_chat_allows_now() {
+            const conv = opened()
+            conv.pendingFiles = ["/tmp/ost-time-plan.pdf"]
+            conv.quoting = top.quote
+            conv.chatId = top.b
+            const masked = { message_id: top.quote.message_id, sender_mri: "", sender_name: "Attendee", preview: "" }
+            chatBackend.mockReturns = Object.assign(base(), { shownQuote: (chat, q) => chat === top.a ? JSON.stringify(masked) : q })
+            chatBackend.mockCalls = []
+            conv.chatId = top.a
+            const asked = calls("shownQuote")
+            compare(asked.length, 1)
+            compare(asked[0][1], top.a)
+            compare(JSON.parse(asked[0][2]).sender_name, "Ay", "it asks with the quote as kept")
+            compare(conv.quoting.sender_name, "Attendee")
+            compare(conv.quoting.message_id, top.quote.message_id, "Send rebuilds it by its id")
         }
 
         // Nothing kept (no files, card or cloud file): no time comes back

@@ -2126,6 +2126,19 @@ pub(crate) fn shown_quote(chat_id: &str, quote: &Value) -> Value {
     q
 }
 
+/// A kept compose box's quote (`quote_json`, as the box held it when its
+/// chat was left: Conversation's keptBoxes) back in that box, as chat
+/// `chat_id`'s meeting allows now (shown_quote): the masking may have
+/// begun since it was kept. JSON in, JSON out; what isn't a quote comes
+/// back as null, so the box shows nothing it can't mask.
+pub(crate) fn shown_quote_json(chat_id: &str, quote_json: &str) -> String {
+    let quote = serde_json::from_str::<Value>(quote_json)
+        .ok()
+        .filter(Value::is_object)
+        .unwrap_or(Value::Null);
+    shown_quote(chat_id, &quote).to_string()
+}
+
 /// A message's box `draft` (draft_json's form) handed back to its box in
 /// `chat_id` (compose_returned): its quote as the meeting chat allows; the
 /// rest as it is.

@@ -875,6 +875,11 @@ pub mod qobject {
         /// {text, editHtml, editMedia, time}).
         #[qinvokable]
         fn draft_json(self: Pin<&mut ChatBackend>, chat_id: &QString) -> QString;
+        /// A kept compose box's quote (JSON) back in its box, as the chat's
+        /// meeting allows now (identity_mask::shown_quote_json); null for
+        /// what isn't a quote.
+        #[qinvokable]
+        fn shown_quote(self: &ChatBackend, chat_id: &QString, quote_json: &QString) -> QString;
         /// Another device's draft for this chat (Teams' "Saved draft"):
         /// `use_it` puts it in place of this one, else it is discarded.
         #[qinvokable]
@@ -8015,6 +8020,13 @@ impl qobject::ChatBackend {
         self.message_action(&at, move |client, chat| {
             Box::pin(async move { api::messages::undelete_message(&client, &chat, &id).await })
         });
+    }
+
+    pub fn shown_quote(&self, chat_id: &QString, quote_json: &QString) -> QString {
+        // identity_mask: shown_quote_json masks it as the chat is now
+        QString::from(
+            identity_mask::shown_quote_json(&chat_id.to_string(), &quote_json.to_string()).as_str(),
+        )
     }
 
     pub fn edit_draft_json(&self, message_id: &QString) -> QString {

@@ -7508,7 +7508,25 @@ Rectangle {
         root.filesChat = root.chatId
         const k = keptBoxes.take(chat)
         if (k) BoxCard.arrive(compose, k.card)
-        if (k && k.options && !(k.optionsInDraft && hasDraft)) root.restoreSendOptions(k.options, true)
+        if (k && k.options && !(k.optionsInDraft && hasDraft)) {
+            // Its quote as the chat's meeting allows now: the masking may
+            // have begun since it was kept (Codex on #1010).
+            const o = Object.assign({}, k.options)
+            if (o.quote) {
+                const q = Backends.chat.shownQuote(chat, JSON.stringify(o.quote))
+                o.quote = q ? JSON.parse(q) : null
+            }
+            // The box's own, not a draft's: a later loadDraft of this chat
+            // (another device's draft arriving) must not clear them; only a
+            // draft's own go with it (Codex on #1010).
+            const fromDraft = root.sendOptionsFromDraft
+            root.restoreSendOptions(o, true)
+            root.sendOptionsFromDraft = fromDraft
+            // A draft there now that didn't hold them (another device's,
+            // its text alone) takes them, so the next draft of this chat
+            // from there keeps them (taken_draft, TASK-1034).
+            if (hasDraft) composeSend.keepOptions(chat, root.composeState())
+        }
         if (!k || !k.files.length) { root.fileConflicts = ({}); root.reshared = ({}); root.keptCopies = ({}); root.uploaded = ({}); root.nextConflict() }
         else {
             root.fileConflicts = k.conflicts; root.reshared = k.reshared; root.keptCopies = k.keptCopies
