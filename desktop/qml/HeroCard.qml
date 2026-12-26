@@ -95,7 +95,7 @@ Rectangle {
                 fillMode: Image.PreserveAspectCrop
                 asynchronous: true
                 clip: true
-                TapHandler { enabled: !!(card.image && card.image.tap); onTapped: card.act(card.image.tap) }
+                TapHandler { enabled: !!(card.image && card.image.tap); gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.act(card.image.tap) }
                 Accessible.role: Accessible.Graphic
                 Accessible.name: card.image ? (card.image.alt || "") : ""
             }
@@ -134,7 +134,7 @@ Rectangle {
                     font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: card.th.onFill(btn, card.th.brand)
                 }
                 HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: card.act(btn.modelData) }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.act(btn.modelData) }
                 ToolTip {
                     visible: btnHover.hovered; delay: 500
                     y: -height - 4; padding: 8

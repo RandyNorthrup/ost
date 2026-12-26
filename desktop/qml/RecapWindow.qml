@@ -898,7 +898,7 @@ Window {
                                         color: moreHover.hovered ? win.th.menuHover : "transparent"
                                         FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: win.th.onFill(moreBtn, win.th.textStrong) }
                                         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: win.openTemplateMenu(moreBtn, card.modelData) }
+                                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: win.openTemplateMenu(moreBtn, card.modelData) }
                                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Actions")
                                     }
                                 }
