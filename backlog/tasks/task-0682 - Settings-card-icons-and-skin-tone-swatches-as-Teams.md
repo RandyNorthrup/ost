@@ -4,7 +4,7 @@ title: Settings card icons and skin tone swatches as Teams
 status: To Do
 assignee: []
 created_date: '2026-12-11T23:57:00Z'
-updated_date: '2026-12-25T19:55:00Z'
+updated_date: '2026-12-26T05:35:00Z'
 labels:
   - parity
   - desktop
@@ -33,4 +33,6 @@ OST shows a keyboard, an eye, sort arrows, a sparkle chat, a filled DND circle a
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far (2026-12-25 clean-up): branch parked/task-0682-card-icons in ~/coding/ost (12-11, 82 lines): nine Fluent 20 px regular icons added and matched to Teams' cards by path data (SettingsView.qml), the skin tone swatches as six SVGs in Teams' colours; live 12-12 on testpc1 the Appearance, Chats, General, Notifications, Accessibility and Calls icons and the swatches matched Teams; Recognition's icons left to TASK-0677. Missing: a rebase on main (SettingsView.qml 42 commits since), the icons in Dark and High contrast (#1 says every theme), and the side-by-side record (#3). Start from the branch.
+
+Task state (2026-12-26, calendar agent): no criterion is met on main. The work in the note above is only on the local branch parked/task-0682-card-icons: not rebased, not in a PR, none of it on origin/main. So nothing is ticked and the status stays To Do until that branch is taken up again. What's missing is listed in the note above.
 <!-- SECTION:NOTES:END -->
