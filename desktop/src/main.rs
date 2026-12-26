@@ -1024,16 +1024,15 @@ enum Instance {
 /// A line the instance couldn't take (it was leaving) is tried again until
 /// the lock frees or `wait` runs out.
 fn claim_instance(path: &std::path::Path, line: &str, wait: std::time::Duration) -> Instance {
-    use std::io::Write;
     use std::os::unix::net::{UnixListener, UnixStream};
     use teams_cli::private_fs::{FileLock, TryLock};
     let deadline = std::time::Instant::now() + wait;
     loop {
-        if let Ok(mut s) = UnixStream::connect(path) {
-            match s.write_all(line.as_bytes()).and_then(|()| s.flush()) {
-                Ok(()) => return Instance::HandedOver,
-                Err(e) => tracing::warn!("the running OST didn't take the launch: {e}"),
-            }
+        match send_instance_line(path, line) {
+            Ok(()) => return Instance::HandedOver,
+            // (Nobody listening: the lock decides below.)
+            Err(e) if no_listener(&e) => {}
+            Err(e) => tracing::warn!("the running OST didn't take the launch: {e}"),
         }
         let lock = match FileLock::try_exclusive(path) {
             TryLock::Locked(l) => Some(l),
@@ -1068,6 +1067,67 @@ fn claim_instance(path: &std::path::Path, line: &str, wait: std::time::Duration)
             return Instance::Alone;
         }
         return Instance::Primary(listener, lock);
+    }
+}
+
+/// One line to the instance listening at `path`, on a connection of its
+/// own (the protocol's one line per connection).
+fn send_instance_line(path: &std::path::Path, line: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut s = std::os::unix::net::UnixStream::connect(path)?;
+    s.write_all(line.as_bytes())?;
+    s.flush()
+}
+
+/// Whether `send_instance_line` failed because nobody listens at the path.
+fn no_listener(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+    )
+}
+
+/// `lines` to the instance at `path`, in order, each on its own connection,
+/// each tried once more after 100 ms; how many couldn't be sent.
+fn send_instance_lines(path: &std::path::Path, lines: &[String]) -> usize {
+    lines
+        .iter()
+        .filter(|l| {
+            send_instance_line(path, l).is_err() && {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                send_instance_line(path, l).is_err()
+            }
+        })
+        .count()
+}
+
+/// This start handed its own launch to an OST that took the instance
+/// before it (a launch that waited for the lock while the start before
+/// this one started OST again, TASK-1202): the lines other launches had
+/// handed to that start go to the running OST too, after this start's own,
+/// as the replay would have taken them, so the latest still wins. Not
+/// through `claim_instance`, which could make this start the instance half
+/// way (Codex on #1070).
+fn pass_on_handed_over(lines: &[String]) {
+    if lines.is_empty() {
+        return;
+    }
+    let Some(path) = instance_socket() else {
+        tracing::warn!(
+            "audio start: {} launch(es) handed over before the restart couldn't be passed on: no instance socket",
+            lines.len()
+        );
+        return;
+    };
+    match send_instance_lines(&path, lines) {
+        0 => tracing::info!(
+            "audio start: {} launch(es) handed over before the restart passed on to the running OST",
+            lines.len()
+        ),
+        lost => tracing::warn!(
+            "audio start: {lost} of {} launch(es) handed over before the restart couldn't be passed on to the running OST",
+            lines.len()
+        ),
     }
 }
 
@@ -1231,8 +1291,16 @@ fn drain_instance_lines(limit: std::time::Duration) -> Vec<String> {
         limit,
     );
     if !quiet {
+        // (A launch still writing its line, or not yet read, when the
+        // drain gives up is lost with this process: said, with how many.)
         tracing::warn!(
-            "audio start: launches still being handed over at the restart; those taken go along"
+            "audio start: {} launch(es) still being read{} at the restart: lost; those taken go along",
+            INSTANCE_BUSY.load(std::sync::atomic::Ordering::SeqCst),
+            if fd.is_some_and(backlog_waiting) {
+                ", more waiting"
+            } else {
+                ""
+            }
         );
     }
     early_lines().lines.clone()
@@ -1947,6 +2015,7 @@ fn main() {
     // A plain launch (no test arguments) keeps one instance; a link goes
     // to the window already running.
     if single && hand_over_to_running_instance(link.as_deref()) {
+        pass_on_handed_over(&audio_start.handed_over);
         return;
     }
     // Opened once the window is up and signed in.
@@ -2829,6 +2898,50 @@ mod tests {
         assert!(t.elapsed() < Duration::from_secs(2));
         drop(listener);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A start that lost the instance to a launch waiting for the lock
+    /// (TASK-1202): its own line first, then the lines the start before it
+    /// had kept, in order, each on a connection of its own; with nobody
+    /// listening, how many couldn't be sent (Codex on #1070).
+    #[test]
+    fn kept_launches_follow_the_own_one_to_the_running_ost() {
+        use std::io::Read;
+        let dir = std::env::temp_dir().join(format!("ost-pass-on-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let own = "link\tmsteams:/l/chat/19:own@thread.v2/x\n";
+        let kept = vec![
+            "link\tmsteams:/l/chat/19:a@thread.v2/x\n".to_string(),
+            "activate\n".to_string(),
+        ];
+        send_instance_line(&path, own).unwrap();
+        assert_eq!(send_instance_lines(&path, &kept), 0);
+        let got: Vec<String> = (0..3)
+            .map(|_| {
+                let (mut c, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                c.read_to_string(&mut line).unwrap();
+                line
+            })
+            .collect();
+        assert_eq!(got, [own, kept[0].as_str(), kept[1].as_str()]);
+        drop(listener);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(send_instance_lines(&path, &kept), 2);
+        assert!(no_listener(&send_instance_line(&path, own).unwrap_err()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // main passes them on right where its own launch was handed over.
+        let src = include_str!("main.rs");
+        let at = src
+            .find("    if single && hand_over_to_running_instance(link.as_deref()) {\n")
+            .unwrap();
+        assert!(
+            src[at..].lines().nth(1).unwrap().trim()
+                == "pass_on_handed_over(&audio_start.handed_over);"
+        );
     }
 
     #[test]

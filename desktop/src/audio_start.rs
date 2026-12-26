@@ -180,6 +180,20 @@ impl Start {
 /// many whole lines as fit in [`HANDED_OVER_MAX`]; none: unchanged.
 pub fn with_handed_over(mut cmd: std::process::Command, lines: &[String]) -> std::process::Command {
     if let Some(v) = handed_over_value(lines) {
+        let sent = v.matches('\n').count();
+        let all = lines
+            .iter()
+            .filter(|l| {
+                let l = l.trim_end_matches(['\n', '\r']);
+                !l.is_empty() && !l.contains('\0')
+            })
+            .count();
+        if sent < all {
+            tracing::warn!(
+                "audio start: {} of {all} launch line(s) past {HANDED_OVER_MAX} bytes: not passed to the restart",
+                all - sent
+            );
+        }
         cmd.env(HANDED_OVER, v);
     }
     cmd
