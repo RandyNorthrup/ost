@@ -239,9 +239,10 @@ Item {
                 color: tg.on ? (tg.usable ? tg.th.hc("white", "#000000") : tg.th.disabled) : (!tg.usable ? tg.th.disabled : th.hovered ? tg.th.text : tg.th.textSecondary)
                 Behavior on x { NumberAnimation { duration: 100 } }
             }
-            HoverHandler { id: th; cursorShape: tg.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-            TapHandler { enabled: tg.usable; onTapped: tg.toggled(!tg.on) }
         }
+        // The hit area includes the On/Off text, not just the track.
+        HoverHandler { id: th; cursorShape: tg.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+        TapHandler { enabled: tg.usable; onTapped: tg.toggled(!tg.on) }
         Accessible.role: Accessible.CheckBox
         Accessible.name: accessibleName
         Accessible.checked: on
@@ -272,7 +273,14 @@ Item {
             id: labelCol
             // Teams' text column stops 10 short of the On/Off label.
             y: 8; width: parent.width - toggle.width - toggle.anchors.rightMargin - 15
-            Text { width: parent.width; textFormat: Text.PlainText; text: sr.label; wrapMode: Text.Wrap; font.family: sr.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: sr.usable ? sr.th.text : sr.th.disabled }
+            Text {
+                width: parent.width; textFormat: Text.PlainText; text: sr.label; wrapMode: Text.Wrap
+                font.family: sr.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                color: sr.usable ? sr.th.text : sr.th.disabled
+                HoverHandler { cursorShape: sr.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                // keyboard: the switch owns focus and Space. Keep links in the sublabel separate.
+                TapHandler { enabled: sr.usable; onTapped: sr.toggled(!sr.on) }
+            }
             Text {
                 visible: !!sr.sublabel; width: parent.width
                 textFormat: sr.link ? Text.StyledText : Text.PlainText
