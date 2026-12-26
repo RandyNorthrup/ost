@@ -6338,7 +6338,11 @@ fn views_of_another_go() {
 /// The open popups go with the account (Codex on #976): what they show or
 /// hold is the account before's. After draftsDue (the boxes have kept their
 /// text) and accountGone; a call's windows, the sign-in page and the
-/// sign-in's own keep theirs (ost_close_popups_for_account).
+/// sign-in's own keep theirs (ost_close_popups_for_account). A popup's
+/// onClosed still runs: one that acts on a backend (sends, saves, asks)
+/// must find at accountGone that it was the account before's and do
+/// nothing, as PersonalFilesTab's "This file already exists" and the work
+/// location dialog do; look at a new one's.
 fn popups_of_the_account_go() {
     // SAFETY: on the Qt thread (the account's views go there); the function
     // only reads the windows' objects and calls close.

@@ -416,7 +416,15 @@ Window {
     property var newChatWin: null
     // Another account signed in here (Codex on #976): the people and chats
     // the new message's window offers are the account before's; it closes.
-    Connections { target: chatBackend; function onAccountGone() { if (window.newChatWin) window.newChatWin.close() } }
+    // The work location banner is the account before's too.
+    Connections {
+        target: chatBackend
+        function onAccountGone() {
+            if (window.newChatWin) window.newChatWin.close()
+            wlBannerTimer.stop()
+            window.wlBanner = null
+        }
+    }
     property string popOutChatName: ""
     /// A new message, in place or (`inWindow`, Teams' "New message in new
     /// window", Ctrl+Shift+N) in a window of its own.
@@ -2977,7 +2985,6 @@ Window {
             window.setWlDeviceHomeState({ dismissalAction: "OPEN_SETTINGS" })
             window.launchSettings("privacy_device_home_building_settings", b.placeId ? { suggestedBuildingId: b.placeId } : {})
         } else {
-            wlLearnMore.answered = false
             wlLearnMore.open()
         }
     }
@@ -2995,10 +3002,9 @@ Window {
     // "Tell me more": Teams' dialog as from the banner (the switch is off).
     AutoLocationDialog {
         id: wlLearnMore
-        property bool answered: false
         settingOn: false
-        onTurnOn: { answered = true; window.wlOptIn() }
-        onClosed: Qt.callLater(() => { if (!wlLearnMore.answered) { wlLearnMore.answered = true; window.wlFirstEngagement() } })
+        onTurnOn: window.wlOptIn()
+        onDismissed: window.wlFirstEngagement()
     }
     Rectangle {
         id: appBanner
