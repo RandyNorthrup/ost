@@ -93,6 +93,12 @@ Rectangle {
     // by its 48:mentions push, which bumps quickViewsVersion (below).)
     property var feedMentions: null
     function newMentionInFeed(feed) {
+        // (An empty feed is none read yet: the one an account change
+        // publishes, in either order with accountGone.)
+        if (!(feed || []).length) {
+            root.feedMentions = null
+            return false
+        }
         const ids = (feed || []).filter(i => i.kind === "mention").map(i => i.id)
         const before = root.feedMentions
         root.feedMentions = ids
@@ -106,6 +112,18 @@ Rectangle {
             let feed = []
             try { feed = JSON.parse(Backends.chat.activityJson || "[]") } catch (e) {}
             if (root.newMentionInFeed(feed)) reload.restart()
+        }
+        // Another account (its load, or a refused sign-in): nothing read
+        // for the account before stays, its feed's mentions included (the
+        // next account's first feed isn't news), and this account's are
+        // read (Codex on #976).
+        function onAccountGone() {
+            reload.stop()
+            root.records = []
+            root.loaded = false
+            root.feedMentions = null
+            root.selectedId = ""
+            root.load()
         }
     }
     Timer { id: reload; interval: 1500; onTriggered: root.load() }
