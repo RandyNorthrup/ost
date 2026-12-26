@@ -7,7 +7,7 @@ status: To Do
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-25T22:25:00Z'
-updated_date: '2026-12-26T10:32:00Z'
+updated_date: '2026-12-26T10:33:00Z'
 labels:
   - compose
   - rich-text
@@ -54,4 +54,6 @@ Criteria corrected 2026-12-26 (coordinator) from compose5's readings of Teams 26
 - The way out of a list for keyboard users is F6 / Ctrl+F6 (Shift+F6 back). Compose5 read F6 from a list item going to Search. OST has it: Main.qml's and CoreAppWindow.qml's section shortcuts, and the box is the last section. Ctrl+Tab does nothing in Teams' box (measured empty, testpc1 2026-12-25), and OST's box does the same (ComposeBox.qml's onTabPressed).
 - #3 stands.
 - The plan above changes in step 3: Shift+Tab at depth 1 applies "outdent" to a paragraph and stays in the box, and Escape takes no part (no "Escape then Tab"). The prepared tst_compose_list_tab.qml cases for "Shift+Tab at depth 1 leaves" and "Escape then Tab leaves" are rewritten to the new #1 and #2.
+
+Prepared tests rewritten to the corrected criteria (2026-12-26, local on ost-1173, not pushed until TASK-1171 is on main): tst_compose_list_tab.qml, 15 cases. #1's 6 are red on main (Tab nests at depth 1/2/3; Shift+Tab takes back at depth 2/3; Shift+Tab at depth 1 makes a paragraph and stays). #2's 5 pass already: Escape, Ctrl+Tab and Ctrl+Shift+Tab do nothing at depth 1/2/3, and F6, Ctrl+F6, Shift+F6 and Ctrl+Shift+F6 reach the sections at depth 1/3. Tab in a first item, of a list or of a nested list, leaves (2 pass).
 <!-- SECTION:NOTES:END -->
