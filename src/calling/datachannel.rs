@@ -29,7 +29,9 @@ const RECV_BUF: usize = 65536;
 /// The largest message a peer's fragments are put back together into
 /// (WebRTC's usual 64 KiB; the media control plane's messages are small),
 /// and all that waits to be put back together at once: past these the
-/// fragments are refused, not buffered.
+/// fragments are refused, not buffered. [`MAX_REASSEMBLY`] is each
+/// association's (five at most, so 5 MiB in all) and stays at 1 MiB, because
+/// the library announces the same setting to the peer as our receive window.
 const MAX_MESSAGE: u32 = 64 * 1024;
 const MAX_REASSEMBLY: u32 = 1024 * 1024;
 
@@ -38,6 +40,18 @@ const MAX_REASSEMBLY: u32 = 1024 * 1024;
 /// After the last, new ones are refused before anything is kept for them
 /// (the library's own limit is 100,000 and can't be lowered).
 const MAX_PEER_ASSOCIATIONS: usize = 4;
+
+/// The streams a peer may open on one association. Teams opens one, its
+/// "main-channel"; the library keeps something for every stream a peer
+/// names and has no limit of its own. One more ends the channel, not the
+/// call: its audio and video don't run through here.
+const MAX_PEER_STREAMS: usize = 16;
+
+/// Whether the peer opened more streams than it may, of an association's
+/// `open` ones; `ours` isn't one of the peer's.
+fn too_many_streams(open: &[u16], ours: u16) -> bool {
+    open.iter().filter(|id| **id != ours).count() > MAX_PEER_STREAMS
+}
 
 /// Counts the associations the peer opened, and refuses new ones once
 /// it has opened [`MAX_PEER_ASSOCIATIONS`].
@@ -238,6 +252,12 @@ fn run<T: Datagrams>(
                 }
                 None => {}
             }
+            if assocs
+                .values()
+                .any(|a| too_many_streams(&a.stream_ids(), stream_id))
+            {
+                anyhow::bail!("the peer opened more than {MAX_PEER_STREAMS} streams");
+            }
         }
         let now = Instant::now();
         for a in assocs.values_mut() {
@@ -386,7 +406,7 @@ pub const RECV_WAIT: Duration = Duration::from_millis(20);
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
-mod tests {
+pub(in crate::calling) mod tests {
     use super::*;
 
     /// One end of an in-memory datagram pipe.
@@ -411,6 +431,137 @@ mod tests {
             let _ = self.tx.send(packet.to_vec());
             Ok(())
         }
+    }
+
+    /// One stream more than a peer may open.
+    pub(in crate::calling) const TOO_MANY_STREAMS: usize = MAX_PEER_STREAMS + 1;
+
+    /// A peer on `pipe` that takes our association and opens `streams`
+    /// channels on it (odd ones, as the DTLS server), its number on each;
+    /// a message of ours is answered with "got:" and its stream. Ends with
+    /// `pipe`.
+    pub(in crate::calling) fn peer_opening_streams<T: Datagrams>(mut pipe: T, streams: usize) {
+        let remote = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 5000);
+        let mut config = EndpointConfig::new();
+        config.max_payload_size(SCTP_MTU);
+        let mut ep = Endpoint::new(Arc::new(config), Some(Arc::new(server_config())));
+        let mut assoc: Option<(AssociationHandle, Association)> = None;
+        let mut buf = vec![0u8; RECV_BUF];
+        while let Ok(record) = pipe.recv(&mut buf) {
+            let now = Instant::now();
+            if let Some(n) = record {
+                let packet = Bytes::copy_from_slice(&buf[..n]);
+                match ep.handle(now, remote, None, None, packet) {
+                    Some((h, DatagramEvent::NewAssociation(a))) => assoc = Some((h, a)),
+                    Some((_, DatagramEvent::AssociationEvent(ev))) => {
+                        if let Some((_, a)) = assoc.as_mut() {
+                            a.handle_event(ev);
+                        }
+                    }
+                    None => {}
+                }
+            }
+            let Some((h, a)) = assoc.as_mut() else {
+                continue;
+            };
+            if a.poll_timeout().is_some_and(|t| t <= now) {
+                a.handle_timeout(now);
+            }
+            while let Some(ev) = a.poll() {
+                match ev {
+                    Event::Connected => {
+                        for i in 0..streams {
+                            let id = 2 * i as u16 + 1;
+                            a.open_stream(id, PayloadProtocolIdentifier::Binary)
+                                .unwrap()
+                                .write_sctp(
+                                    &Bytes::from(vec![i as u8]),
+                                    PayloadProtocolIdentifier::Binary,
+                                )
+                                .unwrap();
+                        }
+                    }
+                    Event::Stream(StreamEvent::Readable { id }) => {
+                        let mut s = a.stream(id).unwrap();
+                        while let Some(c) = s.read_sctp().unwrap() {
+                            if c.ppi != PayloadProtocolIdentifier::Dcep {
+                                s.write_sctp(
+                                    &Bytes::from(format!("got:{id}").into_bytes()),
+                                    PayloadProtocolIdentifier::Binary,
+                                )
+                                .unwrap();
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            while a.accept_stream().is_some() {}
+            if flush(a, &mut pipe, *h, &mut ep).is_err() {
+                return;
+            }
+        }
+    }
+
+    /// The channel against [`peer_opening_streams`].
+    fn open_to_a_peer_opening(
+        streams: usize,
+    ) -> (DataSender, tokio::sync::mpsc::UnboundedReceiver<DataEvent>) {
+        let (a_tx, b_rx) = std::sync::mpsc::channel();
+        let (b_tx, a_rx) = std::sync::mpsc::channel();
+        let theirs = Pipe { rx: b_rx, tx: b_tx };
+        std::thread::spawn(move || peer_opening_streams(theirs, streams));
+        open(Pipe { rx: a_rx, tx: a_tx }, "main-channel", 0)
+    }
+
+    async fn next(e: &mut tokio::sync::mpsc::UnboundedReceiver<DataEvent>) -> Option<DataEvent> {
+        tokio::time::timeout(Duration::from_secs(5), e.recv())
+            .await
+            .expect("an event in time")
+    }
+
+    #[tokio::test]
+    async fn a_peers_streams_up_to_the_limit_are_read_and_ours_goes_on() {
+        let (sender, mut events) = open_to_a_peer_opening(MAX_PEER_STREAMS);
+        assert_eq!(next(&mut events).await, Some(DataEvent::Open));
+        let mut read = Vec::new();
+        for _ in 0..MAX_PEER_STREAMS {
+            match next(&mut events).await {
+                Some(DataEvent::Message(m)) => read.extend(m),
+                other => panic!("{other:?} after {} messages", read.len()),
+            }
+        }
+        read.sort_unstable();
+        assert_eq!(read, (0..MAX_PEER_STREAMS as u8).collect::<Vec<_>>());
+        assert!(sender.send(b"ours".to_vec()));
+        assert_eq!(
+            next(&mut events).await,
+            Some(DataEvent::Message(b"got:0".to_vec()))
+        );
+    }
+
+    #[tokio::test]
+    async fn one_stream_more_than_the_limit_ends_the_channel() {
+        let (_sender, mut events) = open_to_a_peer_opening(TOO_MANY_STREAMS);
+        let mut read = 0;
+        loop {
+            match next(&mut events).await {
+                Some(DataEvent::Open) => {}
+                Some(DataEvent::Message(_)) => read += 1,
+                Some(DataEvent::Closed) => break,
+                None => panic!("ended without saying so"),
+            }
+            assert!(read <= MAX_PEER_STREAMS, "a stream past the limit is read");
+        }
+        assert_eq!(next(&mut events).await, None, "nothing comes after it");
+    }
+
+    #[test]
+    fn our_own_stream_is_not_one_of_the_peers() {
+        let theirs: Vec<u16> = (1..=MAX_PEER_STREAMS as u16).collect();
+        let with_ours = [&[0][..], &theirs[..]].concat();
+        assert!(!too_many_streams(&with_ours, 0));
+        assert!(too_many_streams(&with_ours, 99));
     }
 
     /// However many associations a peer opens, past the limit the

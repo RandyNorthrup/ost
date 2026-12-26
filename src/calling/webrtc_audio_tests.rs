@@ -789,6 +789,42 @@ async fn a_one_to_one_calls_senders_keep_their_rate_while_the_estimate_is_at_its
     assert_eq!(meeting.apply(600, 608_000), 462);
 }
 
+/// A peer that opens too many streams loses the data channel, and only
+/// that: the call goes on, and the channel isn't opened again.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_call_goes_on_without_the_data_channel_a_peer_lost() {
+    use super::super::datachannel::{RECV_WAIT, tests};
+    let (da, db) = (give_devices(), give_devices());
+    let (la, lb) = (local(51, false).await, local(52, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    // A's end of the DTLS session is the test's.
+    let mut dtls = a.p2p_dtls.lock().unwrap().take().unwrap();
+    dtls.get_mut().wait = RECV_WAIT;
+    std::thread::spawn(move || tests::peer_opening_streams(dtls, tests::TOO_MANY_STREAMS));
+    let offer = with_data_offer(&offer_sdp, true, 4000);
+    let first = b.answer_reoffer(&offer).unwrap();
+    assert!(first.contains("a=x-data-protocol:sctp"), "{first}");
+    let ended = |s: &WebRtcAudioSession| s.with_data(|v| v.ended());
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    while ended(&b) != Some(true) {
+        assert!(std::time::Instant::now() < deadline, "the channel stays");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+
+    // Both ways, after the channel ended.
+    while db.speaker.try_recv().is_ok() {}
+    while da.speaker.try_recv().is_ok() {}
+    hear_tone(&da.mic, &db.speaker).await;
+    hear_tone(&db.mic, &da.speaker).await;
+    // Offered again: answered with the same line, and no second channel.
+    let again = b.answer_reoffer(&offer).unwrap();
+    assert!(again.contains("a=x-data-protocol:sctp"), "{again}");
+    assert_eq!(ended(&b), Some(true));
+}
+
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn a_video_call_negotiates_camera_and_share_changes_by_reoffer() {

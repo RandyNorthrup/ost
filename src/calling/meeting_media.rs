@@ -380,6 +380,13 @@ impl MeetingVideo {
         }
     }
 
+    /// The data channel ended, and what ran on it.
+    #[cfg(all(test, feature = "audio"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(crate) fn ended(&self) -> bool {
+        self.task.is_finished()
+    }
+
     fn changed(&self) {
         let _ = self.commands.send(Command::Resend);
     }
