@@ -2067,8 +2067,11 @@ Item {
     /// own words, read in tl1 and cal62b). Any other count (every 2 months,
     /// every 3 weeks on two days, every 2 years) says the summary's words,
     /// which name it, in the repeat row and the time line alike; "Occurs on
-    /// day 28 of every month" for every 2 months would be false.
-    function phraseProven(r) { return !!r && r.interval === 1 }
+    /// day 28 of every month" for every 2 months would be false. So does a
+    /// series' rule kept as read that the form can't show (no day choice:
+    /// day 31 read from April 30): the summary says the rule a save keeps,
+    /// not the form's "day 30".
+    function phraseProven(r) { return !!r && r.interval === 1 && !(r.choice === null && SeriesKept.keptArgs(r)) }
     /// Outlook's words for the repeat in its time panel, without the times
     /// ("Occurs every day", "Occurs every Wednesday").
     function repeatPhrase(r) {

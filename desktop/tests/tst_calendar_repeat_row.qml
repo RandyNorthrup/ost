@@ -24,6 +24,16 @@ Item {
         anchors.fill: parent
     }
 
+    // The words for a series' rule kept as read (CalendarView's part, from
+    // the backend's kept_repeat_text): here the rule a save keeps, named.
+    QtObject {
+        id: savedWords
+        function keptRepeatText(kept, r, start) {
+            const p = kept.read.pattern
+            return "the saved rule: " + p.type + " on day " + p.dayOfMonth + (p.month ? " of month " + p.month : "")
+        }
+    }
+
     TestCase {
         name: "CalendarRepeatRow"
         when: windowShown
@@ -79,6 +89,7 @@ Item {
 
         function cleanup() {
             const form = view.needForm()
+            form.keptRepeatSource = view
             const dlg = dialogOf(form)
             if (dlg && dlg.opened) dlg.close()
             form.timeOpen = false
@@ -127,6 +138,38 @@ Item {
             verify(line.indexOf(d.words) >= 0, line)
             tryVerify(() => named(form, line) !== null, 2000, "the row says the time line's words: " + line)
             verify(named(form, line).Accessible.role === Accessible.Button, "the end date's box")
+        }
+
+        // A series' rule kept as read that the form can't show (no day
+        // choice): day 31 opened from its April 30 meeting, February 29 from
+        // February 28. Until's name and the time line say the rule a save
+        // keeps, not the form's "day 30" or "day 28".
+        function test_a_kept_rule_the_form_cant_show_is_said_as_saved_data() {
+            return [
+                { tag: "day 31 from April 30", at: new Date(2027, 3, 30, 12, 0), wrong: "day 30",
+                  graph: { pattern: { type: "absoluteMonthly", interval: 1, dayOfMonth: 31 },
+                           range: { type: "endDate", startDate: "2027-01-31", endDate: "2027-12-31" } },
+                  saved: "the saved rule: absoluteMonthly on day 31" },
+                { tag: "February 29 from February 28", at: new Date(2027, 1, 28, 12, 0), wrong: "28",
+                  graph: { pattern: { type: "absoluteYearly", interval: 1, dayOfMonth: 29, month: 2 },
+                           range: { type: "endDate", startDate: "2024-02-29", endDate: "2032-02-29" } },
+                  saved: "the saved rule: absoluteYearly on day 29 of month 2" }
+            ]
+        }
+        function test_a_kept_rule_the_form_cant_show_is_said_as_saved(d) {
+            const form = view.needForm()
+            weekly(form)
+            form.keptRepeatSource = savedWords
+            form.startAt = d.at
+            form.recurrence = form.fromGraph(d.graph, d.at)
+            compare(form.recurrence.choice, null, "a rule the form can't show")
+            verify(!!form.recurrence.end, "with an end, so Until shows")
+            let until = null
+            tryVerify(() => (until = named(form, d.saved)) !== null, 2000, "Until is named for the rule as saved")
+            compare(until.Accessible.role, Accessible.Button, "the end date's box")
+            verify(form.repeatPhrase(form.recurrence).indexOf(d.wrong) < 0, form.repeatPhrase(form.recurrence))
+            const line = form.timeLine()
+            verify(line.indexOf(d.saved) === 0, line)
         }
 
         // The pane open: the row on two lines, every control inside the
