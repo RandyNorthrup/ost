@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-26T03:08:00Z'
+updated_date: '2026-12-26T03:22:00Z'
 labels:
   - calls
 dependencies: []
@@ -23,3 +24,12 @@ Teams desktop 26334, a 1:1 audio call between two work accounts (cb1226s leg A, 
 - [ ] #2 Each row does what Teams' does in a 1:1 call (recording and transcription, live captions, RTT, Call health), or is shown as Teams shows it when OST can't (named in the notes)
 - [ ] #3 A unit test for the 1:1 rules and a red drill by name
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Also on Teams 26334's 1:1 call window (cb1226s leg A, 2026-12-26 02:40 UTC), not compared with OST yet:
+- Copilot: ai-control-ubar-indicator at the top, on testpc1 (OST Test 1) only; its menu has one checkbox item, "Copilot". OST: MeetingCollabButton shows in a 1:1 call only with copilot_calls (src/calling/ubar.rs).
+- Encryption: e2ee-status at the top left, a button that opens a dialog; the dialog wasn't opened. OST: E2EEncryptionIndicator.
+- No microphone: callingAlertDismissButton_NoAvailableMic, an alert with a dismiss button on testpc2, which has no microphone (Device settings: "No microphone was found"); its text wasn't read. OST: NoMicAlert.qml.
+<!-- SECTION:NOTES:END -->
