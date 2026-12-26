@@ -2338,6 +2338,15 @@ fn kept_from(bytes: &[u8]) -> Result<KeptFile, serde_json::Error> {
 
 /// Put `owner`'s kept masks in the file at `path` (other accounts' stay).
 fn save_kept(path: &std::path::Path, owner: &str, kept: &HashMap<String, Mask>) {
+    #[cfg(test)]
+    if PANIC_WRITING
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_deref()
+        == Some(path)
+    {
+        panic!("a test's write that fails");
+    }
     let mut file = read_kept(path);
     file.by_owner.insert(owner.to_string(), kept.clone());
     if let Ok(bytes) = serde_json::to_vec(&file)
@@ -2403,9 +2412,21 @@ fn write_kept(writes: Vec<KeptWrite>) {
     #[cfg(test)]
     let _held = WRITER_HELD.lock().unwrap_or_else(|e| e.into_inner());
     for (path, owner, kept) in latest_writes(writes.into_iter()) {
-        save_kept(&path, &owner, &kept);
+        // (A write that panics loses only itself: the writer thread goes
+        // on, the writes after it are done, and whoever waits for them is
+        // answered, not left waiting for good.)
+        let wrote = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            save_kept(&path, &owner, &kept);
+        }));
+        if wrote.is_err() {
+            tracing::warn!("couldn't keep the meetings' name masking: its write failed");
+        }
     }
 }
+
+/// The file whose write a test makes fail (a panic in it).
+#[cfg(test)]
+static PANIC_WRITING: Mutex<Option<std::path::PathBuf>> = Mutex::new(None);
 
 /// Held by a test to keep the writer from writing (a slow disk).
 #[cfg(test)]

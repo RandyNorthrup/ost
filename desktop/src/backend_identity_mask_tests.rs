@@ -744,6 +744,48 @@ fn masks_asked_faster_than_the_disk_writes_wait_as_one_copy() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A kept-masks write that panics loses only itself: the writes after it
+/// are done, and the writer thread goes on answering who waits for it
+/// (flush_kept would otherwise wait for good). What it lost is written
+/// with the next change to what is kept (every write is the owner's whole
+/// set), not retried before.
+#[test]
+fn a_kept_masks_write_that_fails_loses_only_itself() {
+    let dir = std::env::temp_dir().join(format!("ost-mask-fails-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (bad, good) = (dir.join("bad.json"), dir.join("good.json"));
+    let kept = HashMap::from([(THREAD.to_string(), mask(true, "attendee"))]);
+    *PANIC_WRITING.lock().unwrap_or_else(|e| e.into_inner()) = Some(bad.clone());
+    let went_on = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        write_kept(vec![
+            (bad.clone(), "a".into(), kept.clone()),
+            (good.clone(), "a".into(), kept.clone()),
+        ]);
+    }));
+    *PANIC_WRITING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    assert!(
+        went_on.is_ok(),
+        "the writer goes on after a write that fails"
+    );
+    assert_eq!(load_kept_known(&good, "a").0, kept, "the write after it");
+    assert!(load_kept_known(&bad, "a").0.is_empty());
+    save_kept_later(good.clone(), "b".into(), kept.clone());
+    assert!(flush_kept(None));
+    assert_eq!(load_kept_known(&good, "b").0, kept);
+    // The next change to what is kept writes the whole set again, the lost
+    // one's meeting included: the file catches up then, not later.
+    let mut more = kept.clone();
+    more.insert("19:meeting_more@thread.v2".into(), mask(true, "attendee"));
+    save_kept_later(bad.clone(), "a".into(), more.clone());
+    assert!(flush_kept(None));
+    assert_eq!(
+        load_kept_known(&bad, "a").0,
+        more,
+        "the next change writes it"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn of_the_writes_waiting_the_last_per_file_and_owner_goes_in_first_order() {
     let at = |p: &str| std::path::PathBuf::from(p);
