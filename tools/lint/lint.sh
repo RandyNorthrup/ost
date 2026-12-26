@@ -8,9 +8,9 @@
 #   qml  the harness's modes in files of their own (tools/harness/harness_modes.py
 #        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
 #        over desktop/qml, against tools/lint/qmllint-baseline.json, then the
-#        keyboard and sub-pixel line baselines (qml_keyboard.py, qml_hairlines.py)
-#        and three checks without one (asi_paren.py, qml_format_date.py,
-#        qml_checkable.py)
+#        keyboard, nested-tap and sub-pixel line baselines (qml_keyboard.py,
+#        qml_nested_taps.py, qml_hairlines.py) and three checks without one
+#        (asi_paren.py, qml_format_date.py, qml_checkable.py)
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
 #        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
@@ -108,6 +108,13 @@ lint_qml() {
   echo "== an on/off item says it can be on"
   python3 -m unittest tools/lint/test_qml_checkable.py || return 1
   python3 tools/lint/qml_checkable.py desktop/qml || return 1
+  # An inner TapHandler keeping the default DragThreshold policy inside an
+  # ancestor TapHandler for the same buttons runs both on one click; the count
+  # per file may only shrink (TASK-1217; tools/lint/qml_nested_taps.py, its
+  # tests first).
+  echo "== nested TapHandlers that act twice"
+  python3 -m unittest tools/lint/test_qml_nested_taps.py || return 1
+  python3 tools/lint/qml_nested_taps.py || return 1
 }
 
 # The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
