@@ -8,11 +8,13 @@
 //! with that account's registrations. When that account's sign-in is
 //! refused or ends, and another account signs in in the same window, the
 //! account before's pushes (notifications with their sender and preview)
-//! would show in the next one's window. So:
+//! would show in the next one's window, and what the window still holds
+//! of it (the calendar, calls, people, files) would stay. So:
 //! - from a policy refusal until the same account signs in again, the
 //!   running socket's pushes are dropped, but for a call that is up;
-//! - a sign-in that isn't the socket's own account (both known and the
-//!   same) restarts OST, once, after the account before's state is gone.
+//! - a sign-in that isn't the account the window was last loaded for (both
+//!   known and the same) restarts OST, once, after the account before's
+//!   state is gone: whether its push socket started or not.
 //!
 //! The account is its object ID (a work or guest account's `oid` in the
 //! tenant signed in to, a personal account's `oid`), which stays the same
@@ -22,9 +24,9 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The account the push socket was started for: None before it starts;
-/// then its object ID, None when it wasn't known.
-static PUSH_FOR: Mutex<Option<Option<String>>> = Mutex::new(None);
+/// The account the window's views were last loaded for (refresh): None
+/// before the first load; then its object ID, None when it wasn't known.
+static SHOWN_FOR: Mutex<Option<Option<String>>> = Mutex::new(None);
 /// Set from a policy refusal until the same account signs in again.
 static PUSHES_DROPPED: AtomicBool = AtomicBool::new(false);
 /// The restart is under way (once per process).
@@ -34,16 +36,17 @@ static RESTARTING: AtomicBool = AtomicBool::new(false);
 /// again (a sign-in kept in memory only is gone).
 pub(crate) const RESTARTED_ENV: &str = "OST_RESTARTED_FOR_ANOTHER_ACCOUNT";
 
-/// start_push: the socket starts for `oid` ("" when not known).
-pub(crate) fn push_started_for(oid: &str) {
+/// refresh: a load begins for `oid` ("" when not known), the window's
+/// views its from now on.
+pub(crate) fn shown_for(oid: &str) {
     let oid = Some(oid.trim().to_ascii_lowercase()).filter(|o| !o.is_empty());
-    *PUSH_FOR.lock().unwrap_or_else(|e| e.into_inner()) = Some(oid);
+    *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = Some(oid);
 }
 
-/// Whether a sign-in as `now` restarts OST, the socket having started for
-/// `push_for`: unless both are known and the same account.
-pub(crate) fn restart_for(push_for: Option<Option<&str>>, now: Option<&str>) -> bool {
-    match push_for {
+/// Whether a sign-in as `now` restarts OST, the window having last been
+/// loaded for `shown`: unless both are known and the same account.
+pub(crate) fn restart_for(shown: Option<Option<&str>>, now: Option<&str>) -> bool {
+    match shown {
         None => false,
         Some(was) => {
             !matches!((was, now), (Some(a), Some(b)) if a.trim().eq_ignore_ascii_case(b.trim()))
@@ -54,7 +57,7 @@ pub(crate) fn restart_for(push_for: Option<Option<&str>>, now: Option<&str>) -> 
 /// What a completed sign-in does ([`after_sign_in`]).
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum AfterSignIn {
-    /// Not the socket's account: OST restarts.
+    /// Not the account shown: OST restarts.
     Restart,
     /// It goes on; `resumed`: the pushes dropped since a refusal flow again.
     Go { resumed: bool },
@@ -62,8 +65,8 @@ pub(crate) enum AfterSignIn {
 
 /// A sign-in completed as `now` (its object ID).
 pub(crate) fn after_sign_in(now: Option<&str>) -> AfterSignIn {
-    let push_for = PUSH_FOR.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    if restart_for(push_for.as_ref().map(|p| p.as_deref()), now) {
+    let shown = SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if restart_for(shown.as_ref().map(|p| p.as_deref()), now) {
         return AfterSignIn::Restart;
     }
     AfterSignIn::Go {

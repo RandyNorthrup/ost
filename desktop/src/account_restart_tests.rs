@@ -95,13 +95,13 @@ fn the_same_account_signing_in_again_is_known_and_the_same_on_both_sides() {
             first.is_some() && again.is_some(),
             "{account}: known on both sides"
         );
-        let mut push_for = Some(first.clone());
-        // (as push_started_for keeps it)
-        if let Some(Some(o)) = &mut push_for {
+        let mut shown = Some(first.clone());
+        // (as shown_for keeps it)
+        if let Some(Some(o)) = &mut shown {
             *o = o.to_ascii_lowercase();
         }
         assert!(
-            !restart_for(push_for.as_ref().map(|p| p.as_deref()), again.as_deref()),
+            !restart_for(shown.as_ref().map(|p| p.as_deref()), again.as_deref()),
             "{account}: the same account never restarts"
         );
     }
@@ -121,11 +121,12 @@ fn the_same_account_signing_in_again_is_known_and_the_same_on_both_sides() {
     );
 }
 
-/// (what, the socket's account, the one signing in, a restart)
+/// (what, the account the window was loaded for, the one signing in, a
+/// restart)
 type RestartRow<'a> = (&'a str, Option<Option<&'a str>>, Option<&'a str>, bool);
 
 #[test]
-fn another_or_an_unknown_account_restarts_and_nothing_before_the_socket() {
+fn another_or_an_unknown_account_restarts_and_nothing_before_a_load() {
     let a = work(&format!(r#"{{"oid":"{A_OID}","tid":"{HOME}"}}"#));
     let b = work(&format!(r#"{{"oid":"{B_OID}","tid":"{HOME}"}}"#));
     // A work token without an object ID that is a GUID: not known.
@@ -134,8 +135,13 @@ fn another_or_an_unknown_account_restarts_and_nothing_before_the_socket() {
     let guest_home = work(&format!(r#"{{"oid":"{B_OID}","tid":"{HOME}"}}"#));
     let guest_there = work(&format!(r#"{{"oid":"{A_OID}","tid":"{RESOURCE}"}}"#));
     let rows: [RestartRow; 8] = [
-        ("no socket yet, another account", None, b.as_deref(), false),
-        ("no socket yet, unknown", None, None, false),
+        (
+            "nothing loaded yet, another account",
+            None,
+            b.as_deref(),
+            false,
+        ),
+        ("nothing loaded yet, unknown", None, None, false),
         ("A, then B", Some(a.as_deref()), b.as_deref(), true),
         ("A, then unknown", Some(a.as_deref()), None, true),
         ("unknown, then A", Some(None), a.as_deref(), true),
@@ -148,15 +154,15 @@ fn another_or_an_unknown_account_restarts_and_nothing_before_the_socket() {
         ),
         ("A, then A", Some(a.as_deref()), a.as_deref(), false),
     ];
-    for (row, push_for, now, restarts) in rows {
-        assert_eq!(restart_for(push_for, now), restarts, "{row}");
+    for (row, shown, now, restarts) in rows {
+        assert_eq!(restart_for(shown, now), restarts, "{row}");
     }
 }
 
 #[test]
 fn a_policy_refusal_drops_the_sockets_pushes_until_the_same_account_signs_in() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    push_started_for(&A_OID.to_ascii_uppercase());
+    shown_for(&A_OID.to_ascii_uppercase());
     PUSHES_DROPPED.store(false, Ordering::SeqCst);
     assert!(!pushes_dropped());
     // Refused by the organization's policy: nobody is signed in.
@@ -177,7 +183,7 @@ fn a_policy_refusal_drops_the_sockets_pushes_until_the_same_account_signs_in() {
         after_sign_in(Some(A_OID)),
         AfterSignIn::Go { resumed: false }
     );
-    *PUSH_FOR.lock().unwrap() = None;
+    *SHOWN_FOR.lock().unwrap() = None;
 }
 
 #[test]
@@ -277,24 +283,28 @@ fn the_restart_comes_after_the_forgetting_and_before_the_load() {
     let restart = f.find("RESTART.store(true").expect("restart");
     let quit = f.find("quit_application()").expect("quit");
     assert!(once < hang && hang < restart && restart < quit);
-    // The socket's account: where the socket starts (alongside the list's
-    // load or once it's shown), the sign-in stored then, before it connects.
-    let socket = socket_start(src);
-    let started = socket.find("STARTED.swap(true").unwrap();
-    let read = socket
+    // The account shown: where a load begins (refresh), once the policy
+    // has let it in and the views of another have gone, the sign-in stored
+    // then, before anything loads; never where the push socket starts.
+    let load = load_start(src);
+    let policy = load.find("refuse_by_policy()").expect("the policy first");
+    let views = load.find("views_of_another_go();").expect("the views");
+    let read = load
         .find("teams_cli::config::Config::load()")
         .expect("the sign-in stored now");
-    let noted = socket
-        .find("crate::account_restart::push_started_for(&oid);")
+    let noted = load
+        .find("crate::account_restart::shown_for(&oid);")
         .expect("its account");
-    let connects = socket.find("runtime().spawn(").expect("it connects");
-    assert!(started < read && read < noted && noted < connects);
+    let loads = load
+        .find("self.as_mut().set_busy(true);")
+        .expect("the load");
+    assert!(policy < views && views < read && read < noted && noted < loads);
     assert_eq!(
-        src.matches("crate::account_restart::push_started_for(")
-            .count(),
+        src.matches("crate::account_restart::shown_for(").count(),
         1,
         "recorded there only"
     );
+    assert!(!socket_start(src).contains("account_restart::"));
     // The policy refusal's drop.
     let push = &src[src.find("pub(super) fn start_push(").unwrap()..];
     let dropped = push
@@ -376,41 +386,49 @@ fn socket_start(src: &str) -> &str {
     &f[..f.find("\n}\n").unwrap()]
 }
 
-/// The socket connects alongside the chat list's load (TASK-0944), and a
-/// sign-in can complete before that list is shown: its account is known
-/// from the connect on, so another account signing in there restarts.
-/// Each row runs the start's steps as the backend has them: the socket's
-/// start records its account only where its source does.
+/// `refresh`, where a load begins: its first lines, up to the load.
+fn load_start(src: &str) -> &str {
+    let f = &src[src.find("    pub fn refresh(").expect("refresh")..];
+    &f[..f.find("self.as_mut().set_busy(true);").expect("the load") + 40]
+}
+
+/// The account shown decides, not the push socket: a load begun for A
+/// (refresh) and another account signing in restarts OST, whether the
+/// socket started early with the list's load (TASK-0944), only once the
+/// list was shown, or never (its policy, or a sign-in before it). Each row
+/// runs the steps as the backend has them: the load records its account
+/// only where refresh's source does.
 #[test]
-fn a_sign_in_between_the_early_connect_and_the_shown_list() {
+fn the_account_shown_decides_whether_the_push_socket_started_or_not() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let src = include_str!("backend_qobject.rs");
-    let early = &src[src.find("pub(super) fn start_push_early(").unwrap()..];
-    let early = &early[..early.find("\n    }\n").unwrap()];
-    assert!(early.contains("start_push_socket()"), "the early connect");
-    let records = socket_start(src).contains("crate::account_restart::push_started_for(");
-    // (what, the account signing in between, what it does)
+    let records = load_start(src).contains("crate::account_restart::shown_for(");
+    // (what, the account signing in after A's load began, what it does)
     let rows = [
+        (
+            "the push socket never started, another account signs in",
+            B_OID,
+            AfterSignIn::Restart,
+        ),
         (
             "another account signs in between the early connect and the shown list",
             B_OID,
             AfterSignIn::Restart,
         ),
         (
-            "the same account signs in there",
+            "the same account signs in again",
             A_OID,
             AfterSignIn::Go { resumed: false },
         ),
     ];
     for (row, now, does) in rows {
-        *PUSH_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
         PUSHES_DROPPED.store(false, Ordering::SeqCst);
-        // The early connect, A signed in (start_push_early).
+        // A load begins for A (refresh).
         if records {
-            push_started_for(A_OID);
+            shown_for(A_OID);
         }
-        // The sign-in completes before the list is shown.
         assert_eq!(after_sign_in(Some(now)), does, "{row}");
     }
-    *PUSH_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }

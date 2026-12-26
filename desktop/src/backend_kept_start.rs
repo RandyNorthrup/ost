@@ -1594,6 +1594,77 @@ mod tests {
         }
     }
 
+    /// What the main window still holds of the account before after its
+    /// views went (the sweep of 12-26 at c272898ed): rows from feeds the
+    /// backend doesn't empty, and boxes a handler mustn't empty, as the
+    /// same account's refused sign-in says accountGone too and would lose
+    /// that person's half-written text. Another account never sees them:
+    /// OST restarts first (TASK-1153), which tells the two apart. Each is
+    /// listed with that reason, and the list holds only while the restart
+    /// is in both sign-in completions.
+    #[test]
+    fn what_the_main_window_keeps_goes_with_the_restart() {
+        const RESTART: &str = "OST restarts before another account's views (TASK-1153)";
+        let gaps: &[(&str, &str)] = &[
+            ("NewChat.qml", "the new chat in place: To, name, box"),
+            ("ClipBoxes.qml", "a clip being recorded in the main box"),
+            ("VideoClipRecorder.qml", "a clip being recorded"),
+            ("MeetingForm.qml", "the calendar's form in place"),
+            ("CalendarView.qml", "the calendar"),
+            (
+                "ChatList.qml",
+                "teams, channels, folders, communities, reminders, the filter",
+            ),
+            ("TitleBar.qml", "search text, suggestions, history"),
+            ("SearchView.qml", "the query, filters, results"),
+            ("SettingsView.qml", "settings and the out-of-office edits"),
+            ("OofPage.qml", "the out-of-office edits"),
+            ("YourTeams.qml", "the teams"),
+            ("JoinTeamPage.qml", "the teams to join"),
+            ("ManageTeam.qml", "a team's members, channels, tags"),
+            ("ManageChannel.qml", "a channel's settings"),
+            ("StoreView.qml", "the app store"),
+            ("ManageAppsView.qml", "the apps"),
+            ("AppRail.qml", "the apps pinned"),
+            ("PeopleView.qml", "people"),
+            ("PersonalPeopleView.qml", "contacts"),
+            ("CallsView.qml", "calls, history, voicemail"),
+            ("CallsDialPane.qml", "the dial pad's number"),
+            ("PaPane.qml", "the parked calls"),
+            ("MeetView.qml", "meetings"),
+            ("MeetingRecapsView.qml", "recaps"),
+            ("EventsView.qml", "events"),
+            ("EventPeoplePicker.qml", "an event's people"),
+            ("OneDriveView.qml", "files"),
+            ("DetailsPane.qml", "a file's details"),
+            ("FilePreview.qml", "a file's preview"),
+            ("DownloadsFlyout.qml", "downloads"),
+            ("DiscoverView.qml", "posts, a reply typed"),
+            ("ActivityView.qml", "the typed filter"),
+            (
+                "WebApp.qml",
+                "a web app's page, loaded as the account before",
+            ),
+        ];
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
+        for (file, what) in gaps {
+            assert!(
+                dir.join(file).is_file(),
+                "{file} ({what}): not in the QML any more"
+            );
+        }
+        let mut seen = std::collections::HashSet::new();
+        assert!(gaps.iter().all(|(f, _)| seen.insert(*f)), "each once");
+        // The reason holds only with the restart in both completions.
+        let src = include_str!("backend_qobject.rs");
+        assert_eq!(
+            src.matches("if this.as_mut().restart_for_another_account() {")
+                .count(),
+            2,
+            "{RESTART}"
+        );
+    }
+
     /// The open popups go with the account (Codex on #976), but a call
     /// window's, the sign-in page's and the sign-in's own: what the others
     /// show or hold is the account before's. No popup holds a box that
