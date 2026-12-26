@@ -5033,7 +5033,10 @@ async fn recv_loop(ctx: RecvCtx) {
                 if rtcp_plain.is_some() && !consent_seen {
                     note_alive(std::time::Instant::now());
                 }
-                // The peer's sender reports: our blocks' LSR and DLSR.
+                // The peer's sender reports: our blocks' LSR and DLSR. (From
+                // any authenticated address: LSR and DLSR only go back to
+                // that sender; the peer-address rule below is the send
+                // estimate's own.)
                 if let Some(p) = &rtcp_plain {
                     let reports: Vec<(u32, u64)> = super::rtcp::parse_rtcp(p)
                         .into_iter()

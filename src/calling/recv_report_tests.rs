@@ -374,6 +374,12 @@ fn our_sender_report_carries_the_lines_blocks_and_stands_for_a_receiver_report()
     assert_eq!((sr[0], sr[1]), (0x81, 200));
     assert_eq!(&sr[28..32], &7u32.to_be_bytes());
     assert_eq!(&sr[32..36], &[63, 0, 0, 1]);
+    // The block in our SR is read as a receiver report's would be by the
+    // send estimate (remb::report_losses, an SR's blocks from byte 28).
+    assert_eq!(
+        crate::calling::remb::report_losses(&sr),
+        vec![(7, 63.0 / 256.0)]
+    );
     // While our sender reports carry the line, no receiver report on it.
     let mut r = reports.lock().unwrap();
     assert!(!r.receiver_report_due(Line::Audio, Instant::now() + Duration::from_secs(9)));
