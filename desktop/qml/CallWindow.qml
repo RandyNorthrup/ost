@@ -2015,6 +2015,9 @@ Window {
         pptViewing: pptViewed && myRole !== "attendee",
         appTabs: meetingAppTabs.length,
         personal: Backends.core.personalAccount,
+        // ECS' calling.enableCallHealthForMeetings (Call health's switch;
+        // null when ECS doesn't set it: on for work, off for personal).
+        callHealthFlag: ({ "true": true, "false": false })[mainApi.ecsSetting("calling", "enableCallHealthForMeetings")] ?? null,
         // Teams' forceDisabledReason states: the call over (OST keeps the
         // lobby on the pre-join). Not the other side's hold: held by OST
         // Test 1, Teams desktop kept every control usable (testpc2,
