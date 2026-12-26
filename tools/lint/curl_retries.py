@@ -5,9 +5,14 @@
 
 `--retry` alone retries only timeouts and HTTP 408, 429 and 5xx: a reset
 connection failed a build at once (#1009's first build, a release rebuild's
-AppImage step). So every curl command carries `--retry-all-errors`, and
-writes with -o/-O (--output, --remote-name): curl takes back what a failed
-try wrote to its output file, but not what it wrote to stdout or a pipe.
+AppImage step). So every curl command carries `--retry <n>` with a literal
+n of 1 or more (`--retry=<n>` too) and `--retry-all-errors`, which retries
+nothing without it; and it writes to a file: -o/--output with a file name
+(not -, /dev/stdout or no value at all), -O, --remote-name or
+--remote-name-all. --output-dir alone only says where such a file goes.
+curl takes back what a failed try wrote to its output file, but not what
+it wrote to stdout or a pipe. The value of every option that takes one is
+read as that option's, so `-H "-o x"` names no file.
 
 Read: workflows and every *.sh, Justfile and Dockerfile in the tree, but
 tools/perf (measuring scripts run by hand). A curl counts at the start of a
@@ -100,13 +105,77 @@ def words(command):
     return re.findall(r"""(?:'[^']*'|"(?:\\.|[^"\\])*"|[^\s'"])+""", command)
 
 
-def writes_a_file(ws):
-    for w in ws[1:]:
-        if w in ("--output", "--remote-name", "--remote-name-all", "--output-dir") or w.startswith("--output="):
-            return True
-        if re.fullmatch(r"-[A-Za-z]*[oO][^\s]*", w) and not w.startswith("--"):
-            return True
-    return False
+# Short options that take a value (curl --help all); in a cluster such
+# as -fsSLo the rest of the word, or else the next word, is the value.
+SHORT_VALUE = set("AbcCdDeEFHKmoPQrtTuUwxXyYz")
+# Long options that take a value, as far as this check needs to skip them.
+LONG_VALUE = {
+    "--output", "--output-dir", "--retry", "--retry-delay", "--retry-max-time",
+    "--connect-timeout", "--max-time", "--header", "--data", "--data-raw",
+    "--data-binary", "--data-urlencode", "--form", "--user", "--request",
+    "--proto", "--proto-redir", "--user-agent", "--write-out", "--cacert",
+    "--capath", "--cert", "--key", "--config", "--cookie", "--cookie-jar",
+    "--referer", "--range", "--upload-file", "--proxy", "--resolve",
+    "--connect-to", "--dump-header", "--limit-rate", "--max-filesize",
+    "--speed-limit", "--speed-time", "--interface", "--netrc-file",
+}
+STDOUT = {"-", "/dev/stdout", "/dev/fd/1", "/proc/self/fd/1"}
+
+
+QUOTED = re.compile(r"'([^']*)'|\"((?:\\.|[^\"\\])*)\"")
+
+
+def unquote(w):
+    return QUOTED.sub(lambda m: m.group(1) if m.group(1) is not None else m.group(2), w)
+
+
+def options(ws):
+    """(option, value) for each option of the command; value None if it takes none."""
+    out, i = [], 1
+    while i < len(ws):
+        w = unquote(ws[i])
+        i += 1
+        if w.startswith("--"):
+            name, eq, val = w.partition("=")
+            if eq:
+                out.append((name, val))
+            elif name in LONG_VALUE:
+                out.append((name, unquote(ws[i]) if i < len(ws) else None))
+                i += 1
+            else:
+                out.append((name, None))
+        elif w.startswith("-") and len(w) > 1:
+            for k, c in enumerate(w[1:], 1):
+                if c in SHORT_VALUE:
+                    if k + 1 < len(w):
+                        out.append(("-" + c, w[k + 1:]))
+                    else:
+                        out.append(("-" + c, unquote(ws[i]) if i < len(ws) else None))
+                        i += 1
+                    break
+                out.append(("-" + c, None))
+    return out
+
+
+def problems(ws):
+    opts = options(ws)
+    found = []
+    retries = [v for o, v in opts if o == "--retry"]
+    count = retries[-1] if retries else None
+    if count is None or not count.isdigit() or int(count) < 1:
+        found.append("no --retry <n> with a literal n of 1 or more" if count is None
+                     else f"--retry {count}: not a literal count of 1 or more")
+    if "--retry-all-errors" not in (o for o, _ in opts):
+        found.append("no --retry-all-errors")
+    to_file = False
+    for o, v in opts:
+        if o in ("-O", "--remote-name", "--remote-name-all"):
+            to_file = True
+        elif o in ("-o", "--output"):
+            to_file = v is not None and v != "" and v not in STDOUT
+    if not to_file:
+        found.append("writes to stdout (use -o <file>)")
+    return found
 
 
 def findings(path, text):
@@ -114,12 +183,7 @@ def findings(path, text):
     for n, line in logical_lines(text):
         for m in START.finditer(line):
             cmd = command_at(line, m.end() - len("curl"))
-            ws = words(cmd)
-            missing = []
-            if "--retry-all-errors" not in ws:
-                missing.append("no --retry-all-errors")
-            if not writes_a_file(ws):
-                missing.append("writes to stdout (use -o <file>)")
+            missing = problems(words(cmd))
             if missing:
                 out.append(f"{path}:{n}: {'; '.join(missing)}: {cmd.strip()[:120]}")
     return out

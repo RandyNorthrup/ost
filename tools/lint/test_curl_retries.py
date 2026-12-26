@@ -71,6 +71,54 @@ class Findings(unittest.TestCase):
         self.assertEqual(lines("a.sh", src), [])
 
 
+class RetryCount(unittest.TestCase):
+    """--retry-all-errors retries nothing without a count of 1 or more."""
+
+    def problems(self, args):
+        return curl_retries.findings("a.sh", f"curl -fsSL {args} -o out u\n")
+
+    def test_a_literal_count_passes_in_either_form(self):
+        self.assertEqual(self.problems("--retry 5 --retry-all-errors"), [])
+        self.assertEqual(self.problems("--retry=5 --retry-all-errors"), [])
+        self.assertEqual(self.problems("--retry '3' --retry-all-errors"), [])
+
+    def test_no_count_zero_or_a_variable_is_a_finding(self):
+        for args in ("--retry-all-errors", "--retry 0 --retry-all-errors",
+                     "--retry=0 --retry-all-errors", '--retry "$N" --retry-all-errors',
+                     "--retry-all-errors --retry"):
+            with self.subTest(args=args):
+                found = self.problems(args)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("--retry", found[0].split(": ")[1])
+
+    def test_the_last_count_is_the_one_curl_uses(self):
+        self.assertEqual(len(self.problems("--retry 5 --retry 0 --retry-all-errors")), 1)
+        self.assertEqual(self.problems("--retry 0 --retry 5 --retry-all-errors"), [])
+
+
+class OutputFile(unittest.TestCase):
+    """The output option's value decides, not the option's name."""
+
+    def problems(self, args):
+        return curl_retries.findings("a.sh", f"{GOOD} {args}\n")
+
+    def test_a_named_file_or_a_remote_name_passes(self):
+        for args in ('-o "$f" u', "-oout u", "-fsSLo out u", "--output out u", "--output=out u",
+                     "-O u", "--remote-name u", "--remote-name-all u", "--output-dir d -O u",
+                     '-H "X: y" -o out u'):
+            with self.subTest(args=args):
+                self.assertEqual(self.problems(args), [])
+
+    def test_stdout_by_any_name_is_a_finding(self):
+        for args in ("-o - u", "--output - u", "--output=- u", "-o- u", "-o /dev/stdout u",
+                     "--output /dev/fd/1 u", "-o '-' u", "--output-dir d u", "u -o",
+                     "--output= u", '-H "-o x" u', "-o out -o - u"):
+            with self.subTest(args=args):
+                found = self.problems(args)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn("writes to stdout", found[0])
+
+
 class Files(unittest.TestCase):
     def tree(self, files):
         d = tempfile.mkdtemp()
