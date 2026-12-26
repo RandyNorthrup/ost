@@ -122,3 +122,192 @@ fn frame_sizes_are_worked_out_without_wrapping() {
     assert_eq!(i420_len(65536, 65536), Some(65536 * 65536 * 3 / 2));
     assert_eq!(i420_len(0, 48), Some(0));
 }
+
+// A busy picture (TASK-1176): what a snowy camera gives an encoder.
+const SW: u32 = 640;
+const SH: u32 = 360;
+const SNOW_FRAMES: usize = 90;
+const SNOW_KBPS: u32 = 1125;
+const SNOW_EVERY: u32 = 60;
+
+/// A snowy frame, as GStreamer's "snow" test pattern: every pixel's luma
+/// random in every frame (xorshift from `seed`), chroma grey.
+fn snow(seed: &mut u64) -> Vec<u8> {
+    let (w, h) = (SW as usize, SH as usize);
+    let mut data = vec![128u8; w * h * 3 / 2];
+    for p in &mut data[..w * h] {
+        *seed ^= *seed << 13;
+        *seed ^= *seed >> 7;
+        *seed ^= *seed << 17;
+        *p = (*seed >> 24) as u8;
+    }
+    data
+}
+
+/// The frames of the snowy clip an encoder made keyframes (an IDR slice),
+/// each frame's bytes, and the frames `force` asked one for first.
+fn snow_keyframes(enc: &mut H264Encoder, force: &[usize]) -> (Vec<usize>, Vec<usize>) {
+    let mut seed = 0x1176_u64;
+    let (mut keys, mut sizes) = (Vec::new(), Vec::new());
+    for i in 0..SNOW_FRAMES {
+        if force.contains(&i) {
+            enc.force_keyframe();
+        }
+        let nals = enc.encode(&snow(&mut seed)).unwrap();
+        if nal_types(&nals).contains(&5) {
+            keys.push(i);
+        }
+        sizes.push(nals.iter().map(Vec::len).sum());
+    }
+    (keys, sizes)
+}
+
+fn soft(scene_change_detect: bool) -> H264Encoder {
+    H264Encoder {
+        backend: Backend::Soft(Box::new(
+            soft_encoder(30.0, SNOW_KBPS, SNOW_EVERY, scene_change_detect).unwrap(),
+        )),
+        width: SW,
+        height: SH,
+        realtime: Some((30.0, SNOW_KBPS, SNOW_EVERY)),
+    }
+}
+
+/// kbit/s of frames `from..` of a 30 fps clip.
+fn kbps_from(sizes: &[usize], from: usize) -> f64 {
+    let bits = sizes[from..].iter().sum::<usize>() * 8;
+    bits as f64 / 1000.0 / ((sizes.len() - from) as f64 / 30.0)
+}
+
+#[test]
+fn scene_change_detection_makes_keyframes_of_a_snowy_picture() {
+    let (on, on_sizes) = snow_keyframes(&mut soft(true), &[]);
+    let (off, off_sizes) = snow_keyframes(&mut soft(false), &[]);
+    let largest = |sizes: &[usize]| sizes.iter().max().copied().unwrap_or(0) / 1000;
+    eprintln!(
+        "snow {SW}x{SH}, {SNOW_FRAMES} frames, period {SNOW_EVERY}, {SNOW_KBPS} kbit/s: \
+         detection on: {} IDRs at {on:?}, largest frame {} kB, {:.0} kbit/s from frame 30; \
+         off: {} IDRs at {off:?}, largest frame {} kB, {:.0} kbit/s from frame 30",
+        on.len(),
+        largest(&on_sizes),
+        kbps_from(&on_sizes, 30),
+        off.len(),
+        largest(&off_sizes),
+        kbps_from(&off_sizes, 30),
+    );
+    // On, the encoder makes keyframes of its own between the period's.
+    assert!(on.len() > 2, "detection on: {on:?}");
+    assert_eq!(off, [0, 60], "detection off");
+}
+
+/// The camera clip's cut: off the period (60), so no keyframe of the
+/// period's lands on it.
+const CUT: usize = 45;
+
+/// A calm camera picture (drawn: soft gradients, a few shapes, one moving
+/// slowly, a sensor's +-3 noise in luma), cut to another one at `CUT`.
+fn webcam(i: usize, seed: &mut u64) -> Vec<u8> {
+    let (w, h) = (SW as usize, SH as usize);
+    let mut d = vec![128u8; w * h * 3 / 2];
+    let other = i >= CUT;
+    let (cx, cy) = (200 + i * 2, 180);
+    for y in 0..h {
+        for x in 0..w {
+            let mut v = if other {
+                60 + (x * 120 / w) as i32
+            } else {
+                90 + (y * 100 / h) as i32
+            };
+            let (dx, dy) = (x as i32 - cx as i32, y as i32 - cy);
+            if dx * dx + dy * dy < 60 * 60 {
+                v = if other { 210 } else { 180 };
+            }
+            if !other && x > 420 && x < 560 && y > 60 && y < 300 {
+                v = 50 + ((y / 20) % 2) as i32 * 40;
+            }
+            if other && x > 40 && x < 200 && y > 200 && y < 340 {
+                v = 30;
+            }
+            *seed ^= *seed << 13;
+            *seed ^= *seed >> 7;
+            *seed ^= *seed << 17;
+            v += ((*seed >> 24) % 7) as i32 - 3;
+            d[y * w + x] = v.clamp(0, 255) as u8;
+        }
+    }
+    let (cw, ch) = (w / 2, h / 2);
+    for y in 0..ch {
+        for x in 0..cw {
+            d[w * h + y * cw + x] = if other {
+                110
+            } else {
+                120 + (x * 20 / cw) as u8
+            };
+            d[w * h + cw * ch + y * cw + x] = if other { 150 } else { 135 };
+        }
+    }
+    d
+}
+
+/// PSNR of the luma of `got` against `want`, in dB.
+fn luma_psnr(got: &[u8], want: &[u8]) -> f64 {
+    let n = (SW * SH) as usize;
+    let mse = got[..n]
+        .iter()
+        .zip(&want[..n])
+        .map(|(&a, &b)| (f64::from(a) - f64::from(b)).powi(2))
+        .sum::<f64>()
+        / n as f64;
+    if mse == 0.0 {
+        99.0
+    } else {
+        10.0 * (255.0f64 * 255.0 / mse).log10()
+    }
+}
+
+#[test]
+fn a_call_encoder_holds_its_rate_on_a_camera_picture_and_a_cut_reads_without_a_keyframe() {
+    let mut enc = H264Encoder::new_realtime(SW, SH, 30.0, SNOW_KBPS, SNOW_EVERY, u32::MAX).unwrap();
+    let mut dec = H264Decoder::new().unwrap();
+    let mut seed = 0x1176_u64;
+    let (mut keys, mut sizes, mut psnr) = (Vec::new(), Vec::new(), Vec::new());
+    for i in 0..SNOW_FRAMES {
+        let want = webcam(i, &mut seed);
+        let nals = enc.encode(&want).unwrap();
+        if nal_types(&nals).contains(&5) {
+            keys.push(i);
+        }
+        sizes.push(nals.iter().map(Vec::len).sum::<usize>());
+        let got = decode_all(&mut dec, &nals).expect("a decoded frame");
+        psnr.push(luma_psnr(&got.data, &want));
+    }
+    let kbps = kbps_from(&sizes, 30);
+    eprintln!(
+        "a camera picture at {SNOW_KBPS} kbit/s: {kbps:.0} kbit/s from frame 30, keyframes at {keys:?}; \
+         luma PSNR at the cut (frame {CUT}) {:.1} dB, five frames on {:.1}",
+        psnr[CUT],
+        psnr[CUT + 5]
+    );
+    // No keyframe of the encoder's own at the cut: the period's only.
+    assert_eq!(keys, [0, 60]);
+    // Measured on linuxlt 2026-12-26: 0.99x the target, the cut 42.8 dB
+    // and 41.8 five frames on (the clip's +-3 noise holds any PSNR near 42).
+    assert!(
+        kbps <= f64::from(SNOW_KBPS) * 1.2,
+        "{kbps:.0} kbit/s against {SNOW_KBPS}"
+    );
+    assert!(psnr[CUT] >= 34.0, "the cut: {:.1} dB", psnr[CUT]);
+    assert!(
+        psnr[CUT + 5] >= 38.0,
+        "five frames on: {:.1} dB",
+        psnr[CUT + 5]
+    );
+}
+
+#[test]
+fn a_call_encoder_makes_keyframes_of_a_snowy_picture_only_at_its_period_or_when_asked() {
+    let mut enc = H264Encoder::new_realtime(SW, SH, 30.0, SNOW_KBPS, SNOW_EVERY, u32::MAX).unwrap();
+    assert!(!enc.is_hardware());
+    let (keys, _) = snow_keyframes(&mut enc, &[75]);
+    assert_eq!(keys, [0, 60, 75], "the period's and the one asked for");
+}
