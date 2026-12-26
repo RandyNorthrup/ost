@@ -275,9 +275,11 @@ async fn failures_come_back_as_errors() {
     ));
     assert!(
         !server
-            .requests_to("https://teams.microsoft.com/api/csa/")
+            .requests_to(
+                "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats"
+            )
             .is_empty(),
-        "the lists are read from Teams' chat list"
+        "the chat list is read from the chat service"
     );
 }
 

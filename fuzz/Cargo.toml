@@ -126,6 +126,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "p2p_video_sub"
+path = "fuzz_targets/p2p_video_sub.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "h264_fua"
 path = "fuzz_targets/h264_fua.rs"
 test = false

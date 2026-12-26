@@ -4653,50 +4653,18 @@ pub(crate) fn forget_older_in_run() {
 }
 
 pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<ChatInfo>> {
-    // Strategy 1: CSA AFD endpoint with Bearer auth
-    let csa_url = format!(
-        "https://teams.microsoft.com/api/csa/api/v1/teams/users/ME/conversations?view=mychats&pageSize={}",
+    // The chat service's list, for a work account and a personal one alike
+    // (a personal account's chat service is Teams free's front door). CSA
+    // and the aggregator have no such list: asked with the Skype token they
+    // answer 401, with their own AAD token 404 (TASK-1010's probe of every
+    // path and credential, 2026-12-23), and every start fell through both
+    // first, 0.3-0.6 s before the list (TASK-0944's measurements).
+    let url = format!(
+        "{}/v1/users/ME/conversations?view=mychats&pageSize={}",
+        client.chat_service_url(),
         limit
     );
-    tracing::debug!("Trying CSA endpoint: {}", csa_url);
-    // A personal account's chats are on Teams free's chat service (its
-    // front door); the work CSA and aggregator don't know the account.
-    let first = if client.is_personal() {
-        let url = format!(
-            "{}/v1/users/ME/conversations?view=mychats&pageSize={}",
-            client.chat_service_url(),
-            limit
-        );
-        Ok(client.chat_get(&url).await?)
-    } else {
-        client.csa_get(&csa_url).await
-    };
-    let resp = match first {
-        Ok(r) => r,
-        Err(e) => {
-            tracing::debug!("CSA endpoint failed: {:#}, trying chatsvcagg", e);
-            // Strategy 2: chatsvcagg with skypetoken auth
-            let base = client.chatsvcagg_url();
-            let url = format!(
-                "{}/api/v2/users/ME/conversations?view=mychats&pageSize={}",
-                base, limit
-            );
-            tracing::debug!("Trying chatsvcagg: {}", url);
-            match client.chat_get(&url).await {
-                Ok(r) => r,
-                Err(e2) => {
-                    tracing::debug!("chatsvcagg failed: {:#}, trying chat service", e2);
-                    // Strategy 3: chat service (amer.ng.msg) with skypetoken auth
-                    let base = client.chat_service_url();
-                    let url = format!(
-                        "{}/v1/users/ME/conversations?view=mychats&pageSize={}",
-                        base, limit
-                    );
-                    client.chat_get(&url).await?
-                }
-            }
-        }
-    };
+    let resp = client.chat_get(&url).await?;
 
     let mut raw: serde_json::Value = resp
         .json()

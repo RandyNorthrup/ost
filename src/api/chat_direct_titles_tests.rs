@@ -26,7 +26,7 @@ async fn an_outgoing_message_does_not_name_a_direct_chat_after_you() {
     };
     server.json(
         "GET",
-        "https://teams.microsoft.com/api/csa/api/v1/teams/users/ME/conversations",
+        "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
         200,
         json!({"conversations": [
             direct(known, ME_OID, "Test User"),

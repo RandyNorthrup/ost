@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-22T00:32:00Z'
-updated_date: '2026-12-26T05:36:00Z'
+updated_date: '2026-12-26T20:44:00Z'
 labels:
   - calls
   - video
@@ -30,9 +30,9 @@ Live evidence (cb652, 2026-12-22): both sides exchanged the capability and the a
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Both capability messages: OST answers a peer's p2p-capability with p2p-capability-ack and sends its own p2p-capability when the 1:1 data channel opens, so Teams doesn't fall back to a re-offer
-- [ ] #2 A peer's p2p-video-sub caps OST's camera (max-fs, max-mbps, max-fps) within the first second and on every change, never above the negotiated level or OST's own ceiling; 30 fps where max-fps allows
-- [ ] #3 Input checked: a capped message length, missing, zero or absurd values rejected, stale or repeated sequence numbers ignored, unknown types ignored; tests for each, red drill
+- [x] #1 Both capability messages: OST answers a peer's p2p-capability with p2p-capability-ack and sends its own p2p-capability when the 1:1 data channel opens, so Teams doesn't fall back to a re-offer
+- [x] #2 A peer's p2p-video-sub caps OST's camera (max-fs, max-mbps, max-fps) within the first second and on every change, never above the negotiated level or OST's own ceiling; 30 fps where max-fps allows
+- [x] #3 Input checked: a capped message length, missing, zero or absurd values rejected, stale or repeated sequence numbers ignored, unknown types ignored; tests for each, red drill
 - [ ] #4 Live, OST with Teams desktop and with Teams web on one link, window and test pattern: size, fps and bitrate each way against Teams desktop to Teams desktop, and no re-offer fallback in OST's log
 <!-- AC:END -->
 
@@ -47,7 +47,11 @@ Live evidence (cb652, 2026-12-22): both sides exchanged the capability and the a
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-- 2026-12-25: code on branch task-0949-p2p-video-sub (c3c9a2f8f, c78519dbf, 8b7ea30e4), not on main; it still needs its live check against Teams. Its PR comes after the answered-call mute stack and the VA-API gap fix (branch task-vaapi-gap).
-
-2026-12-26: still nothing of it on main: the code is on the local branch task-0949-p2p-video-sub (c3c9a2f8f, c78519dbf, 8b7ea30e4). Missing: its PR (after the answered-call mute stack and the busy-picture keyframes fix), its drills on main, and the live check (#4). (The description's "Built so far" lists what OST had before this task.)
+Built so far (on main 147b9ce3d, 2026-12-26):
+- #1: a_one_to_one_peers_video_subscription_reaches_the_camera (meeting_media_flow_tests.rs: ours goes as the channel opens, the peer's capability is answered) and the_capability_messages_name_the_protocol (p2p_video_sub_tests.rs). Drills red: no ack, no capability on open.
+- #2: the same flow test (each newer, checked subscription reaches the camera; a meeting's session takes none), a_subscription_names_the_tiles_size_and_rate and max_fps_is_in_hundredths_as_teams_sends_it (Teams web's own message, word for word), a_peers_subscription_never_lifts_the_negotiated_level. Every change is applied within 250 ms and the last of a burst always goes: requests_are_paced_and_the_last_one_goes and a_peers_burst_of_subscriptions_is_paced_and_its_last_holds. A subscription goes with its channel and with a move to a media processor: a_peers_subscription_goes_with_its_channel, a_channel_up_again_takes_the_peers_numbering_from_the_start, a_peers_subscription_is_released_and_ends_with_a_move. Drills red: max-fps read as frames a second, pacing off, the last of a burst dropped, kept after the channel closes, numbering kept over a reopen, a release that drops a processor's request, a subscription taken after the move.
+- #3: a_bad_subscription_is_refused (long, not JSON, unknown type, missing, zero, negative, fractional or absurd values, no sequence number) and stale_subscriptions_are_ignored; a peer's messages are logged at info at most once a second (a_chatty_peer_is_logged_at_info_now_and_then). Fuzz target p2p_video_sub with seeds from the tests; fuzz-replay.yml's path lists name src/calling/p2p_video_sub.rs. Drills red: length cap off, range unchecked, a repeat taken.
+- Runs: Clippy clean and the full tests green (6081 run) on the head before the burst test was sent all at once; the calling tests green on this head; each drill red as predicted.
+- #4: the live check against Teams desktop and Teams web is still to run.
+- The receiving half, OST asking for its own tile's size on the channel, is a task of its own.
 <!-- SECTION:NOTES:END -->

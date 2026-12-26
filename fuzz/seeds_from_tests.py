@@ -74,6 +74,10 @@ TARGETS = {
          "desktop/src/link_gate.rs"],
         lambda t: "%" in t and "\n" not in t,
     ),
+    "p2p_video_sub": (
+        ["src/calling/p2p_video_sub_tests.rs", "src/calling/meeting_media_flow_tests.rs"],
+        lambda t: '"type"' in t and "p2p-" in t,
+    ),
     "teams_link": (
         ["desktop/src/teams_link.rs", "desktop/src/link_gate.rs", "src/calling/outgoing.rs"],
         lambda t: ":" in t and "\n" not in t,
@@ -195,7 +199,9 @@ def json_macros(src, lits):
 def fixtures(path):
     with open(os.path.join(ROOT, path), encoding="utf-8") as f:
         src = f.read()
-    at = src.find("#[cfg(test)]")
+    # A module's own tests: after its #[cfg(test)]; a file of tests
+    # (`*_tests.rs`): all of it.
+    at = 0 if path.endswith("_tests.rs") else src.find("#[cfg(test)]")
     if at < 0:
         return []
     src = src[at:]

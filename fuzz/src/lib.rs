@@ -843,6 +843,47 @@ pub fn data_packets(data: &[u8]) {
     }
 }
 
+/// A 1:1 peer's P2P video subscription messages (TASK-0949: JSON on the
+/// data channel, from somebody else's client): the input as one message,
+/// then each line of it as the next in a row, 10 ms apart. Nothing longer
+/// than MAX_LEN is read; a subscription read names a size and rate in
+/// range; only a newer one is taken, and what it asks goes to the camera
+/// at once or waits at most APPLY_EVERY.
+pub fn p2p_video_sub(data: &[u8]) {
+    use calling::p2p_video_sub::{self as sub, Message, Subscriptions};
+    let start = Instant::now();
+    let mut subs = Subscriptions::default();
+    let whole = std::iter::once(data);
+    for (i, m) in whole
+        .chain(data.split(|b| *b == b'\n'))
+        .take(256)
+        .enumerate()
+    {
+        let now = start + Duration::from_millis(10 * i as u64);
+        let read = sub::parse(m);
+        assert!(
+            read.is_none() || m.len() <= sub::MAX_LEN,
+            "read past MAX_LEN"
+        );
+        if let Some(Message::Subscription { seq, request }) = read {
+            assert!((1..=36_864).contains(&request.max_fs), "{request:?}");
+            assert!((1..=30).contains(&request.max_fps), "{request:?}");
+            if subs.accept(seq) {
+                assert!(!subs.accept(seq), "taken twice");
+                if let Some(r) = subs.offer(request, now) {
+                    assert_eq!(r, request);
+                }
+            }
+        }
+        if let Some(due) = subs.due() {
+            assert!(due <= now + sub::APPLY_EVERY, "waits past its turn");
+        }
+        if let Some(r) = subs.take_due(now) {
+            assert!((1..=36_864).contains(&r.max_fs));
+        }
+    }
+}
+
 /// A target's name and body.
 pub type Target = (&'static str, fn(&[u8]));
 
@@ -870,6 +911,7 @@ const TARGETS: &[Target] = &[
     ("remb", remb),
     ("abs_send_time", abs_send_time),
     ("data_packets", data_packets),
+    ("p2p_video_sub", p2p_video_sub),
     ("h264_fua", h264_fua),
     ("call_signaling", call_signaling),
     ("trouter_frame", trouter_frame),

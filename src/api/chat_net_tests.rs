@@ -1787,24 +1787,27 @@ async fn the_chat_list_as_teams_lists_it() {
     std::fs::create_dir_all(&dir).unwrap();
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = Some(dir.clone()));
 
-    // 1. Every endpoint fails: an error.
+    // 1. The chat service fails: an error (the window keeps the list it
+    // shows and reads again); CSA and the aggregator, which have no list
+    // (TASK-1010), aren't asked instead.
     {
         let server = MockServer::start();
         let client = server.sign_in();
-        server.json("GET", CSA, 500, json!({}));
-        server.json("GET", AGG, 503, json!({}));
+        // (Were they asked, they would answer.)
+        server.json("GET", CSA, 200, first_page(None));
+        server.json("GET", AGG, 200, first_page(None));
         server.json("GET", SVC_LIST, 502, json!({}));
         let e = list_chats_data(&client, 30).await.err().unwrap();
         assert!(format!("{e:#}").contains("HTTP 502"), "{e:#}");
+        assert!(server.requests_to(CSA).is_empty());
+        assert!(server.requests_to(AGG).is_empty());
     }
 
-    // 2. CSA and the aggregator fail: the chat service answers; an older
-    // slice that fails isn't kept.
+    // 2. The chat service answers, asked first and alone; an older slice
+    // that fails isn't kept.
     {
         let server = MockServer::start();
         let client = server.sign_in();
-        server.json("GET", CSA, 500, json!({}));
-        server.json("GET", AGG, 503, json!({}));
         server.json(
             "GET",
             SVC_LIST,
@@ -1817,31 +1820,27 @@ async fn the_chat_list_as_teams_lists_it() {
         assert_eq!(chats.len(), 1);
         assert_eq!(chats[0].name, "Fallback");
         assert!(chats[0].named && chats[0].is_group);
-        let csa = server.requests_to(CSA);
-        assert_eq!(csa[0].query("pageSize").as_deref(), Some("30"));
-        assert_eq!(csa[0].header("authorization"), Some("Bearer test-skype"));
+        let list = server.requests_to(SVC_LIST);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].query("pageSize").as_deref(), Some("30"));
+        assert_eq!(list[0].query("view").as_deref(), Some("mychats"));
         assert_eq!(
-            csa[0].header("x-ms-client-version"),
-            Some("1416/1.0.0.2024050301")
-        );
-        let agg = server.requests_to(AGG);
-        assert_eq!(
-            agg[0].header("authentication"),
+            list[0].header("authentication"),
             Some("skypetoken=test-skype")
         );
-        assert_eq!(agg[0].query("view").as_deref(), Some("mychats"));
-        assert_eq!(server.requests_to(SVC_LIST).len(), 1);
+        assert!(server.requests_to(CSA).is_empty());
+        assert!(server.requests_to(AGG).is_empty());
         let older = server.requests_to(OLDER_FAILS);
         assert_eq!(older.len(), 1);
         assert_eq!(older[0].query("pageSize").as_deref(), Some("200"));
     }
 
-    // 3. The full list from CSA with its older slices.
+    // 3. The full list from the chat service with its older slices.
     {
         let server = MockServer::start();
         let client = server.sign_in();
         mock_aad(&server, "test-mt");
-        server.json("GET", CSA, 200, first_page(Some(OLDER1)));
+        server.json("GET", SVC_LIST, 200, first_page(Some(OLDER1)));
         server.json(
             "GET",
             OLDER1,
@@ -1890,10 +1889,10 @@ async fn the_chat_list_as_teams_lists_it() {
         let session = crate::auth::session();
         let chats = list_chats_data(&client, 50).await.unwrap();
 
-        // The pages: CSA, then the older slices (one given with its own
-        // page size).
-        assert_eq!(server.requests_to(CSA).len(), 1);
-        assert!(server.requests_to(AGG).is_empty());
+        // The pages: the chat service's first, then the older slices (one
+        // given with its own page size).
+        assert_eq!(server.requests_to(SVC_LIST).len(), 1);
+        assert!(server.requests_to(CSA).is_empty());
         assert_eq!(
             server.requests_to(OLDER1)[0].query("pageSize").as_deref(),
             Some("200")
@@ -2050,7 +2049,7 @@ async fn the_chat_list_as_teams_lists_it() {
         mock_aad(&server, "test-mt");
         server.json(
             "GET",
-            CSA,
+            SVC_LIST,
             200,
             json!({"conversations": [
                 {"id": OLD1, "threadProperties": {"topic": "Old chat renamed"}},
@@ -2068,7 +2067,7 @@ async fn the_chat_list_as_teams_lists_it() {
 
         list_chats(7).await.unwrap();
         assert_eq!(
-            server.requests_to(CSA)[1].query("pageSize").as_deref(),
+            server.requests_to(SVC_LIST)[1].query("pageSize").as_deref(),
             Some("7")
         );
     }
@@ -2147,7 +2146,7 @@ async fn the_chat_list_as_teams_lists_it() {
             .collect();
         server.json(
             "GET",
-            CSA,
+            SVC_LIST,
             200,
             json!({"conversations": ids.iter().map(|id| json!({"id": id,
                 "threadProperties": {"threadType": "chat", "rosterVersion": "1"}})).collect::<Vec<_>>()}),
@@ -2237,7 +2236,7 @@ async fn the_chat_list_as_teams_lists_it() {
                 json!({"id": id, "threadProperties": {"threadType": "chat", "topic": format!("Cold {i}"), "rosterVersion": "1"}})
             }))
             .collect();
-        server.json("GET", CSA, 200, json!({ "conversations": rows }));
+        server.json("GET", SVC_LIST, 200, json!({ "conversations": rows }));
         let asked: Arc<Mutex<Vec<(String, std::time::Instant)>>> = Default::default();
         for id in untitled.iter().chain(&named) {
             let (asked, id2) = (asked.clone(), id.clone());
@@ -2303,7 +2302,7 @@ async fn the_chat_list_as_teams_lists_it() {
             .iter()
             .map(|id| json!({"id": id, "threadProperties": {"threadType": "chat", "rosterVersion": "1"}}))
             .collect();
-        server.json("GET", CSA, 200, json!({ "conversations": rows }));
+        server.json("GET", SVC_LIST, 200, json!({ "conversations": rows }));
         for (i, id) in later.iter().enumerate() {
             if i == 4 {
                 server.on("GET", &thread_url(id), |_| {
@@ -2351,7 +2350,7 @@ async fn the_chat_list_as_teams_lists_it() {
         let failing = "19:none-failing-net0880@thread.v2";
         let roster = Arc::new(Mutex::new("1".to_string()));
         let rows_roster = roster.clone();
-        server.on("GET", CSA, move |_| {
+        server.on("GET", SVC_LIST, move |_| {
             let empty_roster = rows_roster.lock().unwrap().clone();
             Reply::json(
                 200,
@@ -2448,7 +2447,7 @@ async fn the_chat_list_as_teams_lists_it() {
         // their text.)
         let untitled_roster = Arc::new(Mutex::new(7u64));
         let rows_roster = untitled_roster.clone();
-        server.on("GET", CSA, move |_| {
+        server.on("GET", SVC_LIST, move |_| {
             let r = *rows_roster.lock().unwrap();
             Reply::json(
                 200,
@@ -2501,7 +2500,7 @@ async fn the_chat_list_as_teams_lists_it() {
         for id in &ids {
             assert_eq!(find(&chats, id).name, "Ann and Ben");
         }
-        assert_eq!(server.requests_to(CSA).len(), 2, "one more list read");
+        assert_eq!(server.requests_to(SVC_LIST).len(), 2, "one more list read");
         assert!(!chat_names_left());
     }
     {
@@ -2518,7 +2517,7 @@ async fn the_chat_list_as_teams_lists_it() {
             started.elapsed()
         );
         assert!(left, "the stderr line");
-        assert_eq!(server.requests_to(CSA).len(), 1);
+        assert_eq!(server.requests_to(SVC_LIST).len(), 1);
         assert_ne!(find(&chats, &ids[4]).name, "Ann and Ben");
     }
     {
@@ -2530,7 +2529,7 @@ async fn the_chat_list_as_teams_lists_it() {
             .unwrap();
         assert!(!left);
         assert_eq!(find(&chats, &ids[0]).name, "Ann and Ben");
-        assert_eq!(server.requests_to(CSA).len(), 1);
+        assert_eq!(server.requests_to(SVC_LIST).len(), 1);
         assert!(!chat_names_left());
     }
     // 13. The list read again fails: the first list comes back, names
@@ -2543,7 +2542,7 @@ async fn the_chat_list_as_teams_lists_it() {
             .await
             .expect("the first list");
         assert!(left, "the stderr line");
-        assert!(server.requests_to(CSA).len() >= 2, "read again");
+        assert!(server.requests_to(SVC_LIST).len() >= 2, "read again");
         assert_eq!(find(&chats, &ids[0]).name, "Ann and Ben");
         assert_ne!(find(&chats, &ids[4]).name, "Ann and Ben");
         // (Cleared, not left to other tests' list reads.)
@@ -2565,7 +2564,7 @@ async fn the_chat_list_as_teams_lists_it() {
             assert_eq!(find(&chats, id).name, "Ann and Ben");
         }
         assert!(started.elapsed() > budget, "{:?}", started.elapsed());
-        assert_eq!(server.requests_to(CSA).len(), 2);
+        assert_eq!(server.requests_to(SVC_LIST).len(), 2);
     }
 
     // 15. Names a list read left are that sign-in's (TASK-1031): after a
@@ -2613,7 +2612,7 @@ async fn older_slices_are_kept_for_the_next_start_of_the_same_account() {
         list.extend(old);
         json!({"conversations": list, "_metadata": {"backwardLink": OLDER_A}})
     };
-    server.json("GET", CSA, 200, first(None));
+    server.json("GET", SVC_LIST, 200, first(None));
     server.json(
         "GET",
         OLDER_A,
@@ -2657,7 +2656,7 @@ async fn older_slices_are_kept_for_the_next_start_of_the_same_account() {
     super::forget_older_in_run();
     server.json(
         "GET",
-        CSA,
+        SVC_LIST,
         200,
         first(Some(
             json!({"id": OLD, "version": 6, "threadProperties": {"topic": "Old chat, renamed"}}),
@@ -2668,7 +2667,7 @@ async fn older_slices_are_kept_for_the_next_start_of_the_same_account() {
     assert_eq!(older_reads(), 1);
     // ... and the kept slices were brought up to date on disk too.
     super::forget_older_in_run();
-    server.json("GET", CSA, 200, first(None));
+    server.json("GET", SVC_LIST, 200, first(None));
     let chats = list_chats_data(&client, 30).await.unwrap();
     assert_eq!(named(&chats, OLD), ["Old chat, renamed"]);
     assert_eq!(older_reads(), 1);
@@ -2748,7 +2747,7 @@ fn hold_list(
     if list_fails_again {
         lists.push(Reply::status(500));
     }
-    server.sequence("GET", CSA, lists);
+    server.sequence("GET", SVC_LIST, lists);
     let members = json!({"members": [{"id": me_mri()}, {"id": ANN}, {"id": BEN}]});
     for (i, id) in ids.iter().enumerate() {
         match hold {

@@ -1,7 +1,7 @@
 [
  {
   "method": "GET",
-  "prefix": "https://teams.microsoft.com/api/csa/api/v1/teams/users/ME/conversations?view=mychats",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
   "json": {
    "conversations": [
     {
@@ -44,12 +44,15 @@
      },
      "lastMessage": {}
     }
-   ]
+   ],
+   "_metadata": {
+    "syncState": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=flow-chat-cold"
+   }
   }
  },
  {
   "method": "GET",
-  "prefix": "https://teams.microsoft.com/api/csa/api/v1/teams/users/ME/conversations?view=mychats",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
   "phase": "away",
   "json": {
    "conversations": [
@@ -106,7 +109,10 @@
      },
      "lastMessage": {}
     }
-   ]
+   ],
+   "_metadata": {
+    "syncState": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=flow-chat-cold-away"
+   }
   }
  },
  {

@@ -120,6 +120,9 @@ pub enum Incoming {
         source: u32,
         message: super::screen_control::Message,
     },
+    /// A 1:1 peer's P2P video subscription message (Teams' data id 32,
+    /// checked: see `p2p_video_sub::parse`).
+    VideoSubscription(super::p2p_video_sub::Message),
     /// Give / take control: the controller's mouse or keyboard event.
     ControlInput {
         source: u32,
@@ -154,6 +157,8 @@ pub struct Session {
     sign_seq: u16,
     /// Give / take control's packet sequences (protocol, input).
     control_seq: (u16, u16),
+    /// The P2P video subscription's packet sequence.
+    p2p_seq: u16,
     packets: Depacketizer,
     /// Source requests are numbered across the call (Teams keeps one
     /// counter for all of its video control messages).
@@ -177,6 +182,7 @@ impl Session {
             rtt_seq: 0,
             sign_seq: 0,
             control_seq: (0, 0),
+            p2p_seq: 0,
             packets: Depacketizer::new(),
             request_seq: 0,
             peer: false,
@@ -191,6 +197,24 @@ impl Session {
     /// Our data source id, once the processor named it.
     pub fn source_id(&self) -> Option<u32> {
         self.is_up().then_some(self.id as u32)
+    }
+
+    /// A P2P video subscription message (`p2p_video_sub`) to a 1:1 peer;
+    /// None in a meeting, or before the session is up.
+    pub fn video_subscription(&mut self, payload: &[u8]) -> Option<Vec<u8>> {
+        if !self.peer {
+            return None;
+        }
+        let source = self.source_id()?;
+        let packet = datapacket::packetize(
+            super::p2p_video_sub::DATA_ID,
+            self.p2p_seq,
+            source,
+            &[],
+            payload,
+        );
+        self.p2p_seq = self.p2p_seq.wrapping_add(1);
+        Some(packet)
     }
 
     /// What we typed for real-time text since the last (Teams' `{s}`),
@@ -297,6 +321,7 @@ impl Session {
         self.rtt_seq = 0;
         self.sign_seq = 0;
         self.control_seq = (0, 0);
+        self.p2p_seq = 0;
         self.packets = Depacketizer::new();
         self.peer = false;
     }
@@ -420,6 +445,21 @@ impl Session {
                     source: m.source_id,
                     bytes: m.payload,
                 }];
+            }
+            // Only a 1:1 peer runs it (a media processor never does).
+            super::p2p_video_sub::DATA_ID if self.peer => {
+                // parse() reads nothing longer than its MAX_LEN; what it
+                // reads is logged where it's taken (meeting_media), by its
+                // numbers only.
+                return super::p2p_video_sub::parse(&m.payload)
+                    .map(|message| vec![Incoming::VideoSubscription(message)])
+                    .unwrap_or_else(|| {
+                        tracing::debug!(
+                            len = m.payload.len(),
+                            "P2P video subscription message not read"
+                        );
+                        Vec::new()
+                    });
             }
             _ => {}
         }
