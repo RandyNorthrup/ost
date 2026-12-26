@@ -1807,6 +1807,15 @@ mod delivered_call_tests;
 #[cfg_attr(ost_coverage, coverage(off))]
 #[path = "dropped_push_tests.rs"]
 mod dropped_push_tests;
+
+/// A new call (TASK-1153: never for a refused account): an invitation, as
+/// on_call_event rings by, but a transfer replacing ours; or a call on
+/// the account's other devices (their banner).
+fn is_new_call(json: &str) -> bool {
+    (IncomingCall::parse(json).is_some()
+        && teams_cli::calling::incoming::replacement_invitation(json).is_none())
+        || api::active_calls::is_user_call_push(json)
+}
 /// A call's callbacks registered again at a new push address (TASK-0914).
 #[path = "links_update.rs"]
 mod links_update;
@@ -2051,44 +2060,13 @@ impl CallSlot {
         }
     }
 
-    /// What a call push (`json`) is to our calls, for the push loop while
-    /// pushes are dropped (TASK-1153): an invitation by the test
-    /// on_call_event rings by (`IncomingCall::parse`), a transfer
-    /// replacing ours as ours; else by its callback tag (one this run gave
-    /// out: ours), or by its call id (the call ringing, answered, placed or
-    /// held).
-    fn push_of(&self, json: &str) -> crate::account_restart::CallPush {
-        use crate::account_restart::CallPush;
-        if teams_cli::calling::incoming::replacement_invitation(json).is_some() {
-            return CallPush::OfOurs;
-        }
-        if IncomingCall::parse(json).is_some() {
-            return CallPush::Invitation;
-        }
-        if let Some(tag) = event_call_tag(json) {
-            return if teams_cli::calling::outgoing::call_tag_issued(&tag) {
-                CallPush::OfOurs
-            } else {
-                CallPush::OfAnother
-            };
-        }
-        let v = serde_json::from_str::<serde_json::Value>(json).unwrap_or_default();
-        let Some(id) = call_waiting::pushed_call_id(&v) else {
-            return CallPush::Unnamed;
-        };
-        let ours = self.is_current_call(id)
-            || self.outgoing.as_ref().is_some_and(|c| c.call_id() == id)
-            || call_waiting::held_ids(self).iter().any(|h| h == id);
-        if ours {
-            CallPush::OfOurs
-        } else {
-            CallPush::OfAnother
-        }
-    }
-
-    /// A call on, placed, ringing or held (whose end must come).
+    /// A call we have (on, placed, answering, ringing, waiting or held):
+    /// while pushes are dropped (TASK-1153) its events still come.
     fn has_call(&self) -> bool {
-        self.busy() || call_waiting::held_count(self) > 0
+        self.busy()
+            || self.answering.is_some()
+            || self.waiting.is_some()
+            || call_waiting::held_count(self) > 0
     }
 
     /// Whether `id` is the call ringing or answered now (an invitation can

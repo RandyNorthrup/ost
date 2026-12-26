@@ -93,12 +93,6 @@ pub(super) fn compliance_answer_for_held(
 }
 
 /// The held calls' ids (the other-device banner isn't for them).
-/// A call push's call id (`debugContent.callId`), as the held calls' own
-/// events are told by it.
-pub(super) fn pushed_call_id(v: &serde_json::Value) -> Option<&str> {
-    logic::event_call_id(v)
-}
-
 pub(super) fn held_ids(slot: &CallSlot) -> Vec<String> {
     held_calls(slot).filter_map(Held::call_id).collect()
 }
