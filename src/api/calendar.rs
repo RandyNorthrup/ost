@@ -570,7 +570,7 @@ fn personal_update_body(
     me: &Me,
     cur: &serde_json::Value,
 ) -> Result<serde_json::Value> {
-    let mut ev = mt_event(form, me, None)?;
+    let mut ev = mt_update_event(form, me, None)?;
     if let Some(o) = ev.as_object_mut() {
         o.remove("clientOptimisticEventId");
         o.remove("meetingTemplateId");
@@ -5381,6 +5381,18 @@ fn mt_event(form: &MeetingForm, me: &Me, group_mail: Option<&str>) -> Result<ser
     mt_event_in(form, me, group_mail, &crate::clock::local_zone())
 }
 
+/// [`mt_event`] for an update of an event that exists: its repeat is a new
+/// rule only where the form changed it and doesn't keep the series' own
+/// (an edit that leaves the repeat alone still carries the form's reading
+/// of it, which the update then replaces with the event's as read).
+fn mt_update_event(
+    form: &MeetingForm,
+    me: &Me,
+    group_mail: Option<&str>,
+) -> Result<serde_json::Value> {
+    mt_event_with(form, me, group_mail, &crate::clock::local_zone(), true)
+}
+
 /// A new event's form with its zone as the middle tier reads it: the form's
 /// times are the system's wall-clock times with the system's offset, but the
 /// middle tier reads them as wall-clock times in the form's `eventTimeZone`
@@ -5525,6 +5537,17 @@ fn mt_event_in(
     group_mail: Option<&str>,
     system: &jiff::tz::TimeZone,
 ) -> Result<serde_json::Value> {
+    mt_event_with(form, me, group_mail, system, false)
+}
+
+/// [`mt_event_in`]; `update`: for an event that exists ([`mt_update_event`]).
+fn mt_event_with(
+    form: &MeetingForm,
+    me: &Me,
+    group_mail: Option<&str>,
+    system: &jiff::tz::TimeZone,
+    update: bool,
+) -> Result<serde_json::Value> {
     let start = crate::clock::parse_rfc3339(&form.start)
         .with_context(|| format!("Not a time: {}", form.start))?;
     crate::clock::parse_rfc3339(&form.end).with_context(|| format!("Not a time: {}", form.end))?;
@@ -5648,7 +5671,13 @@ fn mt_event_in(
         "utcOffset": utc_offset,
     });
     if let Some(r) = &form.recurrence {
-        ev["eventRecurrencePattern"] = r.get("pattern").cloned().unwrap_or_default();
+        // (Every few years is refused only for a new rule: a new event's
+        // repeat, which may come unmarked, or an update's the form changed.
+        // An update's left alone still goes in Teams' shape: a channel
+        // meeting's update (update_meeting) sends it as built.)
+        let refuse = !update || form.recurrence_changed;
+        ev["eventRecurrencePattern"] =
+            mt_new_pattern(r.get("pattern"), form.recurrence_kept, refuse)?;
         ev["eventRecurrenceRange"] = r.get("range").cloned().unwrap_or_default();
     }
     if let Some(c) = &form.channel {
@@ -6235,7 +6264,7 @@ pub async fn update_meeting(
 ) -> Result<()> {
     let object_id = rest_id(client, id).await?;
     let me = &organizer(client, me).await;
-    let mut ev = mt_event(form, me, None)?;
+    let mut ev = mt_update_event(form, me, None)?;
     ev["objectId"] = serde_json::json!(object_id);
     // The meeting's chat (Teams sends it in skypeTeamsData; without it the
     // service answers "Conversation id cannot be null").
@@ -6775,6 +6804,11 @@ const MONTHS: [&str; 12] = [
     "December",
 ];
 
+/// A new yearly repeat other than every year: Teams' middle tier has no
+/// count for one (TASK-1133), so nothing is sent, and the form stays open
+/// with this.
+pub const YEARLY_COUNT_REFUSED: &str = "Teams can only repeat a meeting every year, not every few years. Choose Every 1 year, or another kind of repeat. Nothing was sent.";
+
 /// A series whose own rule stays while its Start date moves (TASK-1015) or
 /// its count, dates or end change (TASK-1065), but which can't be sent as it
 /// was read: nothing is sent, and the form stays open with this.
@@ -6977,6 +7011,100 @@ pub fn kept_repeat_text(
     crate::calling::meeting_info::recurrence_text(sent.as_ref().unwrap_or(read), start, tz)
 }
 
+/// The rule a save sends for a kept repeat, for Outlook's time line
+/// (TASK-1159): Graph's `{pattern, range}` from the same inputs as
+/// `kept_repeat_text` (the rule as read where the save refuses), and for a
+/// numbered one on one weekday by its place in the month, `last`: its last
+/// meeting's day, which Outlook's line says as "until" (measured in Teams
+/// 26334: "… effective Thu 1/28/2027 until Thu 12/23/2027", the fourth
+/// Thursday 12 times).
+pub fn kept_series_rule(
+    read: &serde_json::Value,
+    form: &serde_json::Value,
+    marks: [bool; 3],
+) -> serde_json::Value {
+    let mut rule = kept_ews(read, form, marks)
+        .and_then(|r| ews_as_graph(&r))
+        .unwrap_or_else(|| read.clone());
+    if let Some(last) = numbered_relative_last(&rule) {
+        rule["last"] = last.to_string().into();
+    }
+    rule
+}
+
+/// The day of a numbered relative rule's last meeting (monthly or yearly,
+/// one weekday, "first" to "fourth" or "last" of the month): counted from
+/// the range's start day, every `interval` months or years. None for any
+/// other rule.
+fn numbered_relative_last(rule: &serde_json::Value) -> Option<jiff::civil::Date> {
+    use jiff::civil::Weekday;
+    let p = rule.get("pattern")?;
+    let r = rule.get("range")?;
+    if r.get("type")?.as_str()? != "numbered" {
+        return None;
+    }
+    let count = r
+        .get("numberOfOccurrences")?
+        .as_u64()
+        .filter(|n| (1..=999).contains(n))?;
+    let start: jiff::civil::Date = r.get("startDate")?.as_str()?.get(..10)?.parse().ok()?;
+    let yearly = match p.get("type")?.as_str()? {
+        "relativeMonthly" => false,
+        "relativeYearly" => true,
+        _ => return None,
+    };
+    let days = p.get("daysOfWeek")?.as_array()?;
+    let [day] = days.as_slice() else { return None };
+    let weekday = match day.as_str()?.to_ascii_lowercase().as_str() {
+        "sunday" => Weekday::Sunday,
+        "monday" => Weekday::Monday,
+        "tuesday" => Weekday::Tuesday,
+        "wednesday" => Weekday::Wednesday,
+        "thursday" => Weekday::Thursday,
+        "friday" => Weekday::Friday,
+        "saturday" => Weekday::Saturday,
+        _ => return None,
+    };
+    let nth: i8 = match p.get("index").and_then(|i| i.as_str()).unwrap_or("first") {
+        "first" => 1,
+        "second" => 2,
+        "third" => 3,
+        "fourth" => 4,
+        "last" => -1,
+        _ => return None,
+    };
+    let interval = p
+        .get("interval")
+        .and_then(|i| i.as_i64())
+        .filter(|i| (1..=99).contains(i))
+        .unwrap_or(1);
+    let month = if yearly {
+        i8::try_from(p.get("month")?.as_u64().filter(|m| (1..=12).contains(m))?).ok()?
+    } else {
+        start.month()
+    };
+    let mut first = jiff::civil::date(start.year(), month, 1);
+    let step = if yearly {
+        jiff::Span::new().years(interval)
+    } else {
+        jiff::Span::new().months(interval)
+    };
+    let mut seen = 0;
+    // (A year's or a month's place counted from the start's; at most 999
+    // meetings, each in its own month or year.)
+    for _ in 0..2000 {
+        let day = first.nth_weekday_of_month(nth, weekday).ok()?;
+        if day >= start {
+            seen += 1;
+            if seen == count {
+                return Some(day);
+            }
+        }
+        first = first.checked_add(step).ok()?;
+    }
+    None
+}
+
 /// Outlook's `RecurrenceType` (as `ews_kept_recurrence` makes it) back in
 /// Graph's words (`{pattern, range}`), for meeting_info's sentences.
 fn ews_as_graph(r: &serde_json::Value) -> Option<serde_json::Value> {
@@ -7156,6 +7284,62 @@ fn relative_place(day: &str) -> Option<(&'static str, &'static str, i8)> {
         .copied()
         .unwrap_or("Last");
     Some((weekday, place, d.month()))
+}
+
+/// A new rule's pattern as the middle tier takes it (TASK-1133): a yearly
+/// one by date as Teams' own form builds it (its bundle, 2026-12-25:
+/// `{patternType: 5, yearly: {dayOfTheMonth, month}}`, no count), since
+/// MeetingForm's `{interval, month, dayOfMonth}` was refused with 400
+/// ErrorInvalidRequest (rel2 y1, 2026-12-25). Every few years can't be
+/// made there: refused before anything is sent where it is a new rule
+/// (`refuse`), and otherwise (an update's repeat left alone, which the
+/// update replaces with the event's own) goes as the form has it. A kept
+/// series' pattern goes as the form has it: the kept paths read its day and
+/// count from it (mt_kept_pattern). Any other pattern as the form sends it
+/// (a monthly one is `{dayOfMonth, interval}` in Teams' bundle too). A
+/// relative yearly one goes without a count, as Teams' has none.
+fn mt_new_pattern(
+    p: Option<&serde_json::Value>,
+    kept: bool,
+    refuse: bool,
+) -> Result<serde_json::Value> {
+    let mut p = p.cloned().unwrap_or_default();
+    let kind = p.get("patternType").and_then(|t| t.as_u64());
+    if kept || !matches!(kind, Some(5 | 6)) {
+        return Ok(p);
+    }
+    let part = if kind == Some(6) {
+        "relativeYearly"
+    } else {
+        "yearly"
+    };
+    if p[part]
+        .get("interval")
+        .and_then(|n| n.as_u64())
+        .unwrap_or(1)
+        > 1
+    {
+        if refuse {
+            bail!(YEARLY_COUNT_REFUSED);
+        }
+        return Ok(p);
+    }
+    // (A relative yearly one, `{month, dayOfTheWeek, dayOfTheWeekIndex}` in
+    // Teams' bundle: as the form sends it, without a count of its own.)
+    if kind == Some(6) {
+        if let Some(y) = p.get_mut("relativeYearly").and_then(|y| y.as_object_mut()) {
+            y.remove("interval");
+        }
+        return Ok(p);
+    }
+    let y = &p["yearly"];
+    let day = y
+        .get("dayOfTheMonth")
+        .or_else(|| y.get("dayOfMonth"))
+        .cloned();
+    Ok(
+        serde_json::json!({"patternType": 5, "yearly": {"dayOfTheMonth": day, "month": y.get("month").cloned()}}),
+    )
 }
 
 /// The middle tier's pattern as read, kept (TASK-1065): as it was, with the
@@ -7547,7 +7731,7 @@ pub async fn update_team_meeting(
     } else {
         form
     };
-    let changes = mt_event(form, me, Some(&mail))?;
+    let changes = mt_update_event(form, me, Some(&mail))?;
     team_event_changes(&mut ev, &changes, form, &mail)?;
     let kind = team_event_kind(event_type);
     let online = if form.online { "true" } else { "false" };
@@ -9426,6 +9610,206 @@ mod tests {
                 .contains("19:c@thread.tacv2")
         );
         assert_eq!(c["eventRecurrencePattern"]["patternType"], 2);
+    }
+
+    /// A new repeat's pattern as the middle tier takes it (TASK-1133): a
+    /// yearly one by date as Teams' form builds it (`yearly: {dayOfTheMonth,
+    /// month}`, no count; MeetingForm's `{interval, month, dayOfMonth}` was
+    /// refused with 400, rel2 y1), for a personal, an online and a channel
+    /// meeting and a series changed to yearly; a monthly one and a relative
+    /// yearly one as the form sends them; every 2 years refused before
+    /// anything is sent; a kept series' as the form has it (its own goes).
+    #[test]
+    fn a_new_yearly_repeat_goes_as_teams_form_builds_it() {
+        let me = super::Me {
+            name: "OST Test 1".into(),
+            mail: "t1@x.com".into(),
+            mri: "8:orgid:1".into(),
+        };
+        let with = |pattern: serde_json::Value, online: bool, channel: bool, kept: bool| {
+            let mut f: super::MeetingForm = serde_json::from_value(serde_json::json!({
+                "subject": "Plan", "start": "2026-12-24T10:00:00-08:00", "end": "2026-12-24T10:30:00-08:00",
+                "online": online, "timeZone": "PacificSt", "recurrenceChanged": true, "recurrenceKept": kept,
+                "recurrence": {"pattern": pattern, "range": {"startDate": "2026-12-24T00:00:00-08:00", "endDate": null}}
+            }))
+            .unwrap();
+            if channel {
+                f.channel = Some(super::FormChannel {
+                    channel_id: "19:c@thread.tacv2".into(),
+                    ..Default::default()
+                });
+            }
+            f
+        };
+        let yearly = serde_json::json!({"patternType": 5, "yearly": {"interval": 1, "month": 12, "dayOfMonth": 24}});
+        let teams =
+            serde_json::json!({"patternType": 5, "yearly": {"dayOfTheMonth": 24, "month": 12}});
+        for (online, channel) in [(false, false), (true, false), (true, true)] {
+            let f = with(yearly.clone(), online, channel, false);
+            let e = super::mt_event(&f, &me, channel.then_some("Team@x.com")).unwrap();
+            assert_eq!(
+                e["eventRecurrencePattern"], teams,
+                "online {online} channel {channel}"
+            );
+        }
+        // February 29 goes as the 29th of month 2.
+        let leap = serde_json::json!({"patternType": 5, "yearly": {"interval": 1, "month": 2, "dayOfMonth": 29}});
+        let e = super::mt_event(&with(leap, false, false, false), &me, None).unwrap();
+        assert_eq!(
+            e["eventRecurrencePattern"],
+            serde_json::json!({"patternType": 5, "yearly": {"dayOfTheMonth": 29, "month": 2}})
+        );
+        // Monthly by date and relative yearly: as the form sends them.
+        for p in [
+            serde_json::json!({"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 24}}),
+            serde_json::json!({"patternType": 6, "relativeYearly": {"month": 12, "dayOfTheWeek": 4, "dayOfTheWeekIndex": 3}}),
+        ] {
+            let e = super::mt_event(&with(p.clone(), false, false, false), &me, None).unwrap();
+            assert_eq!(e["eventRecurrencePattern"], p);
+        }
+        // A relative yearly one with a count of 1 from the form: no count
+        // sent; every 2 years refused.
+        let rel = |n: u64| serde_json::json!({"patternType": 6, "relativeYearly": {"month": 12, "dayOfTheWeek": 4, "dayOfTheWeekIndex": 3, "interval": n}});
+        let e = super::mt_event(&with(rel(1), false, false, false), &me, None).unwrap();
+        assert_eq!(
+            e["eventRecurrencePattern"],
+            serde_json::json!({"patternType": 6, "relativeYearly": {"month": 12, "dayOfTheWeek": 4, "dayOfTheWeekIndex": 3}})
+        );
+        let err = super::mt_event(&with(rel(2), false, false, false), &me, None).unwrap_err();
+        assert_eq!(err.to_string(), super::YEARLY_COUNT_REFUSED);
+        // Every 2 years: refused, nothing made.
+        let every2 = serde_json::json!({"patternType": 5, "yearly": {"interval": 2, "month": 12, "dayOfMonth": 24}});
+        let err =
+            super::mt_event(&with(every2.clone(), false, false, false), &me, None).unwrap_err();
+        assert_eq!(err.to_string(), super::YEARLY_COUNT_REFUSED);
+        // A kept series: the form's pattern, which the kept paths read.
+        let e = super::mt_event(&with(every2.clone(), false, false, true), &me, None).unwrap();
+        assert_eq!(e["eventRecurrencePattern"], every2);
+        // A team series changed to yearly (a new rule): the update sends
+        // Teams' shape.
+        let mut ev = serde_json::json!({"subject": "Plan", "location": "Microsoft Teams Meeting", "attendees": [],
+            "eventType": "RecurringMaster", "eventRecurrencePattern": {"type": "Weekly", "interval": 1, "daysOfWeek": ["Thursday"]},
+            "eventRecurrenceRange": {"type": "NoEnd", "startDate": "2026-12-24T00:00:00-08:00"}});
+        let f = with(yearly, true, true, false);
+        let changes = super::mt_update_event(&f, &me, Some("Team@x.com")).unwrap();
+        super::team_event_changes(&mut ev, &changes, &f, "team@example.test").unwrap();
+        assert_eq!(ev["eventRecurrencePattern"], teams);
+    }
+
+    /// A yearly repeat goes in Teams' shape, or is refused every few years,
+    /// only where the rule is new (TASK-1133, Codex on #1004): a new event's
+    /// (also one that comes with recurrenceChanged false), or an update's
+    /// the form changed and doesn't keep. A series read every 2 years whose
+    /// title alone changes goes out, its repeat as read.
+    #[test]
+    fn a_yearly_repeat_is_converted_only_where_the_rule_is_new() {
+        let me = super::Me {
+            name: "OST Test 1".into(),
+            mail: "t1@x.com".into(),
+            mri: "8:orgid:1".into(),
+        };
+        // The form's reading of a series every 2 years on December 24.
+        let every2 = serde_json::json!({"patternType": 5, "yearly": {"interval": 2, "month": 12, "dayOfMonth": 24}});
+        let form = |changed: bool, online: bool, channel: bool| {
+            let mut f: super::MeetingForm = serde_json::from_value(serde_json::json!({
+                "subject": "Plan, moved", "start": "2026-12-24T10:00:00-08:00", "end": "2026-12-24T10:30:00-08:00",
+                "online": online, "timeZone": "PacificSt", "recurrenceChanged": changed, "recurrenceKept": false,
+                "recurrence": {"pattern": every2, "range": {"startDate": "2026-12-24T00:00:00-08:00", "endDate": null}}
+            }))
+            .unwrap();
+            if channel {
+                f.channel = Some(super::FormChannel {
+                    channel_id: "19:c@thread.tacv2".into(),
+                    ..Default::default()
+                });
+            }
+            f
+        };
+        // The series as the middle tier reads it.
+        let read_pattern = serde_json::json!({"type": "AbsoluteYearly", "interval": 2, "month": 12, "dayOfMonth": 24});
+        let read = serde_json::json!({"subject": "Plan", "location": "Microsoft Teams Meeting", "attendees": [],
+            "eventType": "RecurringMaster", "eventRecurrencePattern": read_pattern,
+            "eventRecurrenceRange": {"type": "NoEnd", "startDate": "2026-12-24T00:00:00-08:00"}});
+        // 1. The title alone: goes out, the repeat as read.
+        let f = form(false, false, false);
+        let body = super::personal_update_body(&f, &me, &read).unwrap();
+        let sent = &body["updatedCalendarEvent"];
+        assert_eq!(
+            sent["eventRecurrencePattern"], read_pattern,
+            "personal, title only"
+        );
+        assert_eq!(sent["subject"], "Plan, moved");
+        let t = form(false, true, true);
+        let changes = super::mt_update_event(&t, &me, Some("Team@x.com")).unwrap();
+        let mut ev = read.clone();
+        super::team_event_changes(&mut ev, &changes, &t, "team@example.test").unwrap();
+        assert_eq!(
+            ev["eventRecurrencePattern"], read_pattern,
+            "team, title only"
+        );
+        assert_eq!(ev["subject"], "Plan, moved");
+        // 2. A new rule every 2 years on it: refused before anything is sent.
+        let f = form(true, false, false);
+        let err = super::personal_update_body(&f, &me, &read).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            super::YEARLY_COUNT_REFUSED,
+            "personal, a new rule"
+        );
+        let t = form(true, true, true);
+        let err = super::mt_update_event(&t, &me, Some("Team@x.com")).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            super::YEARLY_COUNT_REFUSED,
+            "team, a new rule"
+        );
+        // 4. Left alone every year: Teams' shape all the same (a channel
+        // meeting's update sends it as built); every 2 years: as it was.
+        let mut alone = form(false, true, true);
+        alone.recurrence = Some(
+            serde_json::json!({"pattern": {"patternType": 5, "yearly": {"interval": 1, "month": 12, "dayOfMonth": 24}},
+                                                   "range": {"startDate": "2026-12-24T00:00:00-08:00", "endDate": null}}),
+        );
+        let e = super::mt_update_event(&alone, &me, Some("Team@x.com")).unwrap();
+        assert_eq!(
+            e["eventRecurrencePattern"],
+            serde_json::json!({"patternType": 5, "yearly": {"dayOfTheMonth": 24, "month": 12}}),
+            "left alone, every year"
+        );
+        alone.recurrence = Some(
+            serde_json::json!({"pattern": {"patternType": 6, "relativeYearly": {"interval": 1, "month": 12, "dayOfTheWeek": 4, "dayOfTheWeekIndex": 3}},
+                                                   "range": {"startDate": "2026-12-24T00:00:00-08:00", "endDate": null}}),
+        );
+        let e = super::mt_update_event(&alone, &me, Some("Team@x.com")).unwrap();
+        assert_eq!(
+            e["eventRecurrencePattern"],
+            serde_json::json!({"patternType": 6, "relativeYearly": {"month": 12, "dayOfTheWeek": 4, "dayOfTheWeekIndex": 3}}),
+            "left alone, relative, every year"
+        );
+        let e = super::mt_update_event(&form(false, true, true), &me, Some("Team@x.com")).unwrap();
+        assert_eq!(
+            e["eventRecurrencePattern"], every2,
+            "left alone, every 2 years"
+        );
+        // 3. A new event with recurrenceChanged false: Teams' shape, and
+        // every 2 years refused.
+        let err = super::mt_event(&form(false, false, false), &me, None).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            super::YEARLY_COUNT_REFUSED,
+            "a new event, unmarked, every 2 years"
+        );
+        let mut new = form(false, false, false);
+        new.recurrence = Some(
+            serde_json::json!({"pattern": {"patternType": 5, "yearly": {"interval": 1, "month": 12, "dayOfMonth": 24}},
+                                                 "range": {"startDate": "2026-12-24T00:00:00-08:00", "endDate": null}}),
+        );
+        let e = super::mt_event(&new, &me, None).unwrap();
+        assert_eq!(
+            e["eventRecurrencePattern"],
+            serde_json::json!({"patternType": 5, "yearly": {"dayOfTheMonth": 24, "month": 12}}),
+            "a new event, unmarked"
+        );
     }
 
     #[test]

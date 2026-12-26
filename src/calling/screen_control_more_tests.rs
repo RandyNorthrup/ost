@@ -431,6 +431,51 @@ fn control_moves_from_one_person_to_another() {
     assert!(s.stop_sharing().is_empty(), "not sharing");
 }
 
+/// A controller acked before the share stopped takes no input after it,
+/// and its late Ack (or a give) while nothing is shared grants nothing
+/// (TASK-1127).
+#[test]
+fn nothing_shared_means_nobody_controls_our_screen() {
+    let now = Instant::now();
+    let mut s = Session::new();
+    s.start_sharing(true);
+    s.give(5, now);
+    s.receive(5, &msg(action::ACK, reason::NONE), now);
+    assert!(s.takes_input_from(5));
+    let out = s.stop_sharing();
+    assert!(out.contains(&Out::ControlChanged {
+        in_control: false,
+        controller: Some(5),
+        reason: reason::SHARER_TERMINATED
+    }));
+    assert!(!s.takes_input_from(5), "the share stopped");
+    assert_eq!(s.controller(), None);
+    // Its Ack again, late: nothing.
+    assert!(
+        s.receive(5, &msg(action::ACK, reason::NONE), now)
+            .is_empty()
+    );
+    assert!(!s.takes_input_from(5));
+    // A give while nothing is shared sends nothing, and an Ack after it
+    // grants nothing.
+    assert!(s.give(7, now).is_empty());
+    assert!(
+        s.receive(7, &msg(action::ACK, reason::NONE), now)
+            .is_empty()
+    );
+    assert!(!s.takes_input_from(7));
+    assert_eq!(s.state(), State::None);
+    // Never shared at all: the same.
+    let mut fresh = Session::new();
+    assert!(fresh.give(7, now).is_empty());
+    assert!(
+        fresh
+            .receive(7, &msg(action::ACK, reason::NONE), now)
+            .is_empty()
+    );
+    assert!(!fresh.takes_input_from(7));
+}
+
 /// The viewer's Stop control and the sharer's Take back with nobody in
 /// control do nothing.
 #[test]

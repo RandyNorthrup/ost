@@ -3,9 +3,9 @@ id: TASK-0991
 title: 'Build: why the release branches'' Qt build is killed for memory'
 status: Done
 assignee:
-  - '@test-infra'
+  - '@test-infra-agent'
 created_date: '2026-12-22T00:00:00Z'
-updated_date: '2026-12-25T19:59:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - build
   - ci

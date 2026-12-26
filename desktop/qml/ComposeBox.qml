@@ -2930,7 +2930,11 @@ Item {
                     // adds a row, as Teams' editor does) and Shift+Tab back.
                     // Elsewhere they leave the message, as Teams' do (Tab to the
                     // toolbar; TASK-0857), and no tab character goes in.
+                    // Ctrl+Tab and Ctrl+Shift+Tab do nothing here, as in Teams'
+                    // box (measured empty, testpc1 2026-12-25): no focus move,
+                    // nothing typed.
                     Keys.onTabPressed: event => {
+                        if (event.modifiers & Qt.ControlModifier) return
                         // (Shift+Tab that comes as Tab with Shift, not Backtab.)
                         if (event.modifiers & Qt.ShiftModifier) { root.backtabInEditor(); return }
                         if (emojiSuggest.opened) { emojiSuggest.pick(); return }
@@ -2943,7 +2947,7 @@ Item {
                         }
                         root.leaveEditor(true)
                     }
-                    Keys.onBacktabPressed: root.backtabInEditor()
+                    Keys.onBacktabPressed: event => { if (!(event.modifiers & Qt.ControlModifier)) root.backtabInEditor() }
                     Keys.onUpPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(-1); else if (slashSuggest.opened) slashSuggest.move(-1); else if (mentionPicker.opened) mentionPicker.move(-1); else event.accepted = false }
                     Keys.onDownPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(1); else if (slashSuggest.opened) slashSuggest.move(1); else if (mentionPicker.opened) mentionPicker.move(1); else event.accepted = false }
                     Keys.onEscapePressed: event => { if (emojiSuggest.opened) root.closeEmoji(); else if (slashSuggest.opened) root.closeSlash(); else if (mentionPicker.opened) mentionPicker.close(); else event.accepted = false }

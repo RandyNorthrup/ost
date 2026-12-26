@@ -1,0 +1,40 @@
+---
+id: TASK-1175
+title: >-
+  Calls: under a narrow uplink the estimate without transport-wide feedback
+  stops near the link and says what bounds it
+status: To Do
+assignee:
+  - '@th3noname'
+created_date: '2026-12-25T23:26:00Z'
+updated_date: '2026-12-25T23:54:00Z'
+labels:
+  - calls
+  - bug
+dependencies: []
+priority: high
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+In a 1:1 call with Teams desktop (REMB, no transport-wide feedback), PR #860's send-side estimate is min(Teams' REMB, a cap from receiver-report loss). Live on 2026-12-25 (OST sending a busy 960x540 picture, the uplink limited to 1500 kbit/s): the estimate fell 4000 -> ~85 kbit/s (the 80 kbit/s floor) within 15 s and climbed back at 5 % per report, so video stayed at 320x180 for over a minute on a 1500 kbit/s link (medians 434 and 142 kbit/s over 90 s). That is worse than Teams.
+
+From the review of #860 (send_bwe.rs and webrtc_video.rs at 99bc63826):
+- A: nothing logs the REMB value, the report cap, or which of them bounds the estimate.
+- B: the report-loss cuts compound: each lossy report (one per 0.9 s) cuts from the estimate that already holds the last cut, while the queue still drains what was sent at the old rate (send_bwe.rs report_loss).
+- C: a 1:1 sender, once it follows the estimate, follows every later one too, also a REMB that doesn't hold (EstimateCap::follows); against Teams desktop that is within 5 s of the answer, so remb_holds decides nothing after that.
+- D: a falling REMB doesn't start a new REMB run, so a ramp after a drop counts as steady (note_remb).
+- E: the last REMB bounds the estimate for the rest of the call, also after transport-wide feedback took over (estimate_bps).
+- F: with transport-wide feedback negotiated but never sent, probes go out that nothing measures (probe_due).
+
+B and A are the core. th3noname takes it (#860, 2026-12-25); we run #3 live for them.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A report-loss cut waits until the one before it has taken effect (or cuts from the rate actually sent); a test with a synthetic loss burst behind a 1500 kbit/s link shows the cap stopping above about 700 kbit/s
+- [ ] #2 A debug line on each change of the estimate names the REMB, the report cap and which of them bounds it
+- [ ] #3 Live, the same runner (a 1:1 call to Teams desktop, OST's uplink limited to 1500 kbit/s): the estimate stays above about 700 kbit/s and is back near the link within 15 s
+- [ ] #4 C to F of the description each fixed with a test, or answered in the notes with the reason it stays
+<!-- AC:END -->

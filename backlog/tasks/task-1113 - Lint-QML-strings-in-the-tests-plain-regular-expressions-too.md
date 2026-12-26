@@ -3,9 +3,9 @@ id: TASK-1113
 title: 'Lint: QML strings in the tests'' plain regular expressions too'
 status: In Progress
 assignee:
-  - '@ci'
+  - '@ci-agent'
 created_date: '2026-12-24T16:54:00Z'
-updated_date: '2026-12-25T20:08:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - lint
   - ci

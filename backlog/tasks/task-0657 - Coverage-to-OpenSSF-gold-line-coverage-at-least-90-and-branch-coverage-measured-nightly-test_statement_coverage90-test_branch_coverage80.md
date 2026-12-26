@@ -5,9 +5,9 @@ title: >-
   measured nightly (test_statement_coverage90, test_branch_coverage80)
 status: In Progress
 assignee:
-  - '@claude-coverage'
+  - '@coverage-agent'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-25T19:42:00Z'
+updated_date: '2026-12-25T22:28:00Z'
 labels:
   - testing
   - openssf

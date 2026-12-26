@@ -5,9 +5,9 @@ title: >-
   recordings folder
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-22T06:41:00Z'
-updated_date: '2026-12-25T19:45:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - compose
   - clips

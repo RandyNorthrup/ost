@@ -5,9 +5,9 @@ title: >-
   presenter role limits and hidden attendee names
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-25T20:37:00Z'
+updated_date: '2026-12-25T22:28:00Z'
 labels:
   - parity
   - desktop

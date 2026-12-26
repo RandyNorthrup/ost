@@ -5,9 +5,9 @@ title: >-
   carousels, Copilot button
 status: Done
 assignee:
-  - '@test-infra'
+  - '@test-infra-agent'
 created_date: '2026-12-11T23:54:00Z'
-updated_date: '2026-12-25T19:36:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - parity
   - desktop

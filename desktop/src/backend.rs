@@ -14172,6 +14172,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             calling::set_call_peer_id(QString::from(peer_id.as_str()));
             // The call carries on in the same window: keep the clock.
             calling::set_call_continues(true);
+            // A new call all the same: none of the replaced call's people
+            // (a group call or meeting it had become), TASK-1125.
+            this.as_mut().start_call_roster();
             // Answered at once, with no ringing (Teams accepts a
             // replacement by itself).
             calling::set_call_state(QString::from("ringing"));
@@ -14238,7 +14241,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 video,
             ));
         } else {
-            let _ = qt.queue(move |_| {
+            let _ = qt.queue(move |mut this| {
+                // (No earlier call's roster: TASK-1125.)
+                this.as_mut().start_call_roster();
                 calling::set_call_peer(QString::from(peer.as_str()));
                 calling::set_call_peer_id(QString::from(peer_id.as_str()));
                 calling::set_call_toast_json(QString::from(toast.as_str()));

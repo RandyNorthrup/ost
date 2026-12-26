@@ -5,9 +5,9 @@ title: >-
   start
 status: Done
 assignee:
-  - '@claude'
+  - '@coverage-agent'
 created_date: '2026-12-23T13:04:00Z'
-updated_date: '2026-12-24T00:54:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - auth
   - reliability
@@ -42,3 +42,9 @@ The file keeps naming the keyring when the save is for the same account (tenant 
 
 Coordinator review (2026-12-24): the card's text no longer says the keyring is locked, since KeyringLocked also covers a keyring failing otherwise; the card moved to TokenStoreCard.qml (a pure move) and got tst_token_store_card.qml (shown with title and text and no switch when the save was refused, hidden with the keyring, the switch in memory; three drills red). A refusal of held tokens after another run signed out and in again as the same account would clear that run's keyring sign-in (filed as its own task).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A token save the locked keyring refuses no longer signs the account out at the next start (#928). When the save is for the same account (tenant and object id) the config file names, the file keeps naming the keyring, so the next start signs in with the keyring's earlier copy (a refused copy renews silently, TASK-0492); in the same run the newer tokens held in memory are used, and the next save after the keyring is unlocked puts them there. Another account or an unknown identity signing in, and every sign-out, still un-name the keyring, and another run's sign-out lets this run's memory copy go at its next load. Settings says OST couldn't save the latest sign-in to the keyring and, if it is locked, to unlock it (TokenStoreCard.qml). Tested against the device fixtures' Secret Service stand-in, the FakeStore unit tests and tst_token_store_card.qml, each change red-drilled.
+<!-- SECTION:FINAL_SUMMARY:END -->

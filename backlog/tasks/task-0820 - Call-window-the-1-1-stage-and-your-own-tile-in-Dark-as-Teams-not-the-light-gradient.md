@@ -5,9 +5,9 @@ title: >-
   gradient
 status: To Do
 assignee:
-  - '@claude'
+  - '@callbar-agent'
 created_date: '2026-12-15T05:39:00Z'
-updated_date: '2026-12-25T17:28:00Z'
+updated_date: '2026-12-25T22:38:00Z'
 labels:
   - calls
   - theme

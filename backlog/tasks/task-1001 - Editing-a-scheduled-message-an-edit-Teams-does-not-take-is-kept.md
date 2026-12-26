@@ -1,10 +1,11 @@
 ---
 id: TASK-1001
 title: 'Editing a scheduled message: an edit Teams does not take is kept'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-22T16:42:00Z'
-updated_date: '2026-12-24T06:09:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - compose
 dependencies: []
@@ -28,4 +29,10 @@ Saving the edit of a scheduled message sends it to Teams' drafts. When that requ
 
 <!-- SECTION:NOTES:BEGIN -->
 Closing sweep 2026-12-24: not on main or release/0.6.4: a refused edit only sets "Failed to edit scheduled message" (backend_chat.rs:8472-8474); the edit is lost. No test.
+
+Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #1 NOT BUILT: edit_scheduled's Err arm only sets a status; the edit box closes at Done; edit_drafts.rs EditBack (the kept-edit work) isn't used for scheduled edits. #2 NO TEST (one PUT, fe743c259); live: OST Test 1 edits a scheduled message offline, OST and Teams web still show the old text and time. #3 NOT BUILT.
+
+meetx, 2026-12-25: found on v0.6.0 to 0.6.7. A refused, throttled or offline scheduled edit closed its box at Done and left only the status line 'Failed to edit scheduled message', so the words were gone. Fixed for 0.6.8 on rel068-0978 (6a47ac42d). The edit is kept in edit_drafts.rs as an EditBack, by its row id 'scheduled:<id>' with its conversation. Edit brings it back, the kept time only while it's still ahead. The toast uses Teams' title. If the message goes first, the words go back to the chat's box with the delivery option and no time; 'gone' means emptied in the drafts list, or a whole list lacks it after its own time, and a 404 decides nothing. Deleting the message in OST drops the kept edit. Rust tests in edit_drafts_tests, QML tests in tst_compose_edit_draft. Red drills r1-r8, d5 and d6. Known limit: an answer lost after the service saved the edit (a timeout) leaves the edit kept even though it was saved; nothing is sent twice by itself. Open: a file added in a scheduled edit is silently not sent, and a scheduled message Teams made with files would lose them in any OST edit (edit PUTs a whole body without properties.files). Asked the coordinator.
+
+Backlog collection 2026-12-25 (meetx): not a duplicate of TASK-0999 (the first schedule send failing); this one is an edit of an already scheduled message. Both stay.
 <!-- SECTION:NOTES:END -->

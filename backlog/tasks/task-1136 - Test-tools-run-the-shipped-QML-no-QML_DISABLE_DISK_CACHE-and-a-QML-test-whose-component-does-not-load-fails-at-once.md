@@ -5,9 +5,9 @@ title: >-
   whose component does not load fails at once
 status: In Progress
 assignee:
-  - '@test-infra'
+  - '@test-infra-agent'
 created_date: '2026-12-25T04:52:00Z'
-updated_date: '2026-12-25T18:55:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - testing
   - ci

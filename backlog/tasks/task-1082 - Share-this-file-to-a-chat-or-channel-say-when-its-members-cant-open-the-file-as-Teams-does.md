@@ -5,9 +5,9 @@ title: >-
   file, as Teams does
 status: To Do
 assignee:
-  - '@callbar'
+  - '@callbar-agent'
 created_date: '2026-12-24T06:57:00Z'
-updated_date: '2026-12-25T17:28:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - parity
   - desktop

@@ -3,9 +3,9 @@ id: TASK-0620
 title: 'Call shortcuts as Teams: OS-wide call keys and the remaining in-call shortcuts'
 status: In Progress
 assignee:
-  - '@claude-callbar'
+  - '@callbar-agent'
 created_date: '2026-12-09T01:03:00Z'
-updated_date: '2026-12-24T04:40:00Z'
+updated_date: '2026-12-25T22:28:00Z'
 labels:
   - parity
   - desktop

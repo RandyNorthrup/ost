@@ -7043,6 +7043,9 @@ async fn start_tagged(
     let surl = format!("{}/x{call_tag}/", surl.trim_end_matches('/'));
 
     let mut local = LocalAudio::prepare().await?;
+    // abs-send-time and REMB only for a call to a person (with or without
+    // video built in).
+    local.one_to_one = matches!(target, Target::Person(..) | Target::PersonWith(..));
     let offer = if let (Target::Person(_, video), true) = (&target, cfg!(feature = "video")) {
         local.receive_video = true;
         local.camera_on = *video;
@@ -7332,7 +7335,12 @@ async fn start_tagged(
     }
     // What we keep of our offer for re-answers: without the transport-wide
     // extension when the answer dropped it.
-    let kept_offer = super::webrtc_audio::offer_to_keep(&offer, local.twcc);
+    let kept_offer = super::webrtc_audio::offer_to_keep(
+        &offer,
+        local.twcc,
+        local.abs_id().is_some(),
+        local.remb_on(),
+    );
     // Preheated: held from the first frame (as set_held below). Joined
     // without audio: without it from the first frame (it isn't a hold: a
     // resume mustn't bring it back).

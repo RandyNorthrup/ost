@@ -5,9 +5,9 @@ title: >-
   first chat
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@compose-agent'
 created_date: '2026-12-24T06:21:00Z'
-updated_date: '2026-12-25T19:45:00Z'
+updated_date: '2026-12-25T23:20:00Z'
 labels:
   - files
   - sharing
@@ -50,4 +50,6 @@ Confirmed in the code (coordinator, 2026-12-24); not yet reproduced live.
 Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): Evidence check: the commit the notes name, e3e135a10, isn't on main; main has e61f90391 (also v0.6.5/v0.6.6). The unit test is backend_files_logic.rs tests::a_chat_is_shared_to_by_itself (not 'share_targets_refused'). Open questions for #1: the dialog prevents a mix by not offering a chat (canPick/single, tested by tst_share_file_dialog test_a_chat_is_offered_only_while_nothing_is_picked and test_nothing_more_once_a_chat_is_picked) but says no word; the backend's 'A chat or channel can only be shared to by itself' is asserted by no test. #3's 'two chats' has no test of its own (a second chat is never offered). Not set Done: the coordinator decides on 'with a word'. Also open: the sh070 run's OneDrive files not yet proven deleted (tidy0845).
 
 coordinator, 2026-12-25: AC #1 and #3 unticked. A silent block is no word, and 'two chats' has no test. Still to do: check whether the sh070 files are gone from OneDrive. Own Test account only, read first, and delete only files the run itself made.
+
+Built so far on main (#939): #2 (tst_share_file_dialog.qml test_a_failed_share_stays_open_and_says_so); #1 and #3 in part (no chat is offered once anything is picked: test_a_chat_is_offered_only_while_nothing_is_picked, test_nothing_more_once_a_chat_is_picked; the backend refuses a chat with more: backend_files_logic.rs a_chat_is_shared_to_by_itself). Missing: #1 a word in the dialog when a mix is blocked, and a test of the backend's refusal message; #3 a two-chats test.
 <!-- SECTION:NOTES:END -->

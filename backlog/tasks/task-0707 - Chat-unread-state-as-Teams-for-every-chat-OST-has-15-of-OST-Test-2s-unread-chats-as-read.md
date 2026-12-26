@@ -5,9 +5,9 @@ title: >-
   chats as read)
 status: In Progress
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-12T00:47:00Z'
-updated_date: '2026-12-25T19:43:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - parity
   - desktop
