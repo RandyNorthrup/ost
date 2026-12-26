@@ -1260,10 +1260,11 @@ mod tests {
     }
 
     /// A refused sign-in that needs the sign-in page (only after the silent
-    /// renewal failed too): every box saves what it holds, the account's
-    /// views go (its main box keeping its draft), then its drafts are sealed
-    /// and its windows close, all before the sign-in page shows; its
-    /// returned files stay (Codex on #976).
+    /// renewal failed too): every chat's box saves what it holds whole, then
+    /// the boxes kept beside a draft keep theirs, then its drafts are sealed,
+    /// and only then do the account's views go and its windows close (its
+    /// main box leaving its chat writes nothing), all before the sign-in
+    /// page shows; its returned files stay (Codex on #976).
     #[test]
     fn a_refusal_closes_the_accounts_windows_before_the_sign_in_page() {
         let src = include_str!("backend_qobject.rs");
@@ -1271,19 +1272,26 @@ mod tests {
             .find("fn a_refused_accounts_windows_go() {")
             .expect("the function")..];
         let f = &f[..f.find("\n}\n").unwrap()];
+        let whole = f
+            .find("CHAT.with(|c| c.boxes_save_due());")
+            .expect("the chats' boxes save first, whole");
         let due = f
             .find("CHAT.with(|c| c.drafts_due());")
-            .expect("the boxes save first");
-        let views = f.find("forget_shown_account();").expect("the views go");
+            .expect("then the boxes kept beside a draft");
         let seal = f
             .find("chat::seal_drafts_for_sign_in();")
             .expect("the drafts sealed");
         let leaving = f.find("while_leaving(|| {").expect("its boxes leaving");
+        let views = leaving
+            + f[leaving..]
+                .find("forget_shown_account();")
+                .expect("the views go, its boxes leaving");
         let windows = leaving
             + f[leaving..]
                 .find("CHAT.with(|c| c.account_gone());")
                 .expect("its windows close, its boxes leaving");
-        assert!(due < views && views < seal && seal < leaving && leaving < windows);
+        assert!(whole < due && due < seal && seal < leaving && leaving < views && views < windows);
+        assert_eq!(f.matches("forget_shown_account();").count(), 1);
         // (Its open popups too, after the boxes kept their text.)
         let popups = f
             .find("popups_of_the_account_go();")
@@ -1296,6 +1304,7 @@ mod tests {
         assert!(windows < notes);
         // (Only the refusal's way: another account's load saves nothing.)
         assert_eq!(src.matches("c.drafts_due()").count(), 1);
+        assert_eq!(src.matches("c.boxes_save_due()").count(), 1);
         let r = fn_body(src, "pub fn refresh(");
         let at = r
             .find("the account's session ended: signing in again")
@@ -1359,8 +1368,8 @@ mod tests {
             refused.contains("a_refused_accounts_windows_go();"),
             "the refusal"
         );
-        // (The views go unsealed: the open box leaving its chat keeps its
-        // draft for the same account, tst_refusal_keeps_the_box.qml.)
+        // (It seals nothing itself: the refusal has sealed the drafts once
+        // the boxes kept theirs, tst_refusal_keeps_the_box.qml.)
         assert!(!f.contains("seal"));
         assert!(!refused.contains("set_chats_json"), "not the list alone");
         let out = &src[src.find("pub fn sign_out(").unwrap()..];

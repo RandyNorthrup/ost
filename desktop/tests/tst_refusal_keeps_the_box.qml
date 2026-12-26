@@ -6,13 +6,16 @@ import QtTest
 import com.ost.desktop
 import "../qml" as Ost
 
-// A refused sign-in takes what the window shows of the account
-// (forget_shown_account, Codex on #976): among it the open chat, whose id
-// goes to "" as the chat backend's does. The pane leaving its chat keeps its
-// box as that chat's draft (Conversation's onChatIdChanged): the same account
-// signing in again finds its text, picture, quote and schedule back in that
-// chat's box. The chat backend's drafts are a small store here, kept as
-// ChatBackend keeps them (text, HTML, pictures; quote, flag, schedule).
+// A refused sign-in (a_refused_accounts_windows_go, Codex on #976): the
+// chats' boxes save what they hold whole first (boxesSaveDue), then the boxes
+// kept beside a draft (draftsDue), then the drafts are sealed, and only then
+// does what the window shows of the account go (forget_shown_account): among
+// it the open chat, whose id goes to "" as the chat backend's does. The pane
+// kept its box as that chat's draft at boxesSaveDue, and leaving its chat
+// sealed writes nothing: the same account signing in again finds its text,
+// picture, quote and schedule back in that chat's box. The chat backend's
+// drafts are a small store here, kept as ChatBackend keeps them (text, HTML,
+// pictures; quote, flag, schedule), keeping nothing while sealed.
 // Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
@@ -43,7 +46,9 @@ Item {
     }
 
     property var drafts: ({})
+    property bool sealed: false
     function keep(chat, d) {
+        if (sealed) return
         const all = Object.assign({}, drafts)
         all[chat] = Object.assign({}, all[chat] || {}, d)
         drafts = all
@@ -95,7 +100,11 @@ Item {
             compose.scheduleAt = top.at
             compare(compose.mediaInUse().length, 1, "the picture is in the box")
 
-            // The refusal: the open chat goes (forget_shown_account).
+            // The refusal: the box saves whole, the drafts are sealed, then
+            // the open chat goes (forget_shown_account).
+            chatBackend.boxesSaveDue()
+            chatBackend.draftsDue()
+            top.sealed = true
             chatBackend.currentChatId = ""
             const kept = top.drafts[top.chat]
             verify(kept, "the box is kept as its chat's draft")
@@ -108,6 +117,7 @@ Item {
             compare(compose.scheduleAt, 0)
 
             // The same account signed in again, the chat opened.
+            top.sealed = false
             chatBackend.currentChatId = top.chat
             verify(compose.plainText().indexOf("still here") >= 0, "the text is back")
             compare(compose.mediaInUse().length, 1, "the picture is back")

@@ -6361,11 +6361,16 @@ fn popups_of_the_account_go() {
 /// which changes nothing, and drops them (`views_of_another_go`).
 fn a_refused_accounts_windows_go() {
     // (What a box holds is still this account's: saved now, its 400 ms
-    // save not waited for.)
+    // save not waited for.) The writes that replace come first: a chat's
+    // box, its draft and options whole. Then those kept beside a draft (a
+    // channel's window's new post, a post's reply), and nothing after them:
+    // sealed, the main box leaving its chat as the views go writes nothing,
+    // and isn't told its options weren't kept (Codex on #976).
+    CHAT.with(|c| c.boxes_save_due());
     CHAT.with(|c| c.drafts_due());
-    forget_shown_account();
     chat::seal_drafts_for_sign_in();
     while_leaving(|| {
+        forget_shown_account();
         CHAT.with(|c| c.account_gone());
         popups_of_the_account_go();
     });

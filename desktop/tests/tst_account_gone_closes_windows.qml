@@ -6,7 +6,7 @@ import QtTest
 import com.ost.desktop
 import "../qml" as Ost
 
-// A refused sign-in saves what a chat's window holds first (draftsDue), as
+// A refused sign-in saves what a chat's window holds first (boxesSaveDue), as
 // it is still the same account's. Another account's load or sign-in
 // (views_of_another_go, Codex on #976)
 // seals the drafts, says accountGone, takes the main window's views, then
@@ -140,9 +140,10 @@ Item {
             box.setDraftState({ text: "A's words" })
             compare(top.kept, [], "not saved yet: its 400 ms save is on its way")
 
+            chatBackend.boxesSaveDue()
             chatBackend.draftsDue()
-            chatBackend.threadWindowsJson = "{}"
             top.sealed = true
+            chatBackend.threadWindowsJson = "{}"
             chatBackend.accountGone()
             verify(closed, "the window closed before the sign-in page")
             compare(top.kept, [[top.chat, "A's words"]], "saved before the seal, once")
@@ -151,8 +152,8 @@ Item {
             compare(top.kept, [[top.chat, "A's words"]])
         }
 
-        // A refused sign-in (a_refused_accounts_windows_go): draftsDue, the
-        // views go, sealed, accountGone. What was typed in a chat's own
+        // A refused sign-in (a_refused_accounts_windows_go): boxesSaveDue,
+        // draftsDue, sealed, the views go, accountGone. What was typed in a chat's own
         // window just before (its 400 ms save still on its way) is the same
         // account's: kept, once, for A signing in again.
         function test_a_refusal_keeps_what_was_typed_in_a_chat_window() {
@@ -168,11 +169,12 @@ Item {
             box.setDraftState({ text: "A's words" })
             compare(top.kept, [], "not saved yet: its 400 ms save is on its way")
 
+            chatBackend.boxesSaveDue()
             chatBackend.draftsDue()
-            // (forget_shown_account: what the windows showed, published
-            // again empty, before the seal and accountGone.)
-            chatBackend.threadWindowsJson = "{}"
             top.sealed = true
+            // (forget_shown_account: what the windows showed, published
+            // again empty, after the seal and before accountGone.)
+            chatBackend.threadWindowsJson = "{}"
             chatBackend.accountGone()
             verify(closed, "the window closed before the sign-in page")
             compare(top.kept, [[top.chat, "A's words"]], "saved before the seal")
