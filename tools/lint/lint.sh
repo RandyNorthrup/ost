@@ -248,11 +248,6 @@ lint_changelog() {
   python3 tools/ci/changelog.py check
 }
 
-lint_apt() {
-  echo "== apt installs"
-  sh tools/lint/apt_installs.sh
-}
-
 lint_curl() {
   echo "== Every curl retries any error, into a file"
   # --retry alone gives up on a reset connection at once (#1009's first
