@@ -1392,18 +1392,14 @@ impl qobject::Backend {
                     Err(RecvError::Closed) => return,
                 };
                 // Nobody signed in after a policy refusal: they are the
-                // account before's (TASK-1153), but for our calls' events
-                // (their end, roster, mute): never a new call's invitation,
+                // account before's (TASK-1153), but for a call we have,
+                // whose end, roster and mute still come: never a new call,
                 // which rings on the account's other devices alone.
                 if crate::account_restart::pushes_dropped() {
                     let is_call = ev.kind == EventKind::Call;
-                    let (push, have_call) = if is_call {
-                        let slot = call_slot().lock().await;
-                        (slot.push_of(&ev.json), slot.has_call())
-                    } else {
-                        (crate::account_restart::CallPush::Unnamed, false)
-                    };
-                    if !crate::account_restart::passes(true, is_call, push, have_call) {
+                    let have_call = is_call && call_slot().lock().await.has_call();
+                    let new_call = is_call && is_new_call(&ev.json);
+                    if !crate::account_restart::passes(true, is_call, new_call, have_call) {
                         continue;
                     }
                 }
