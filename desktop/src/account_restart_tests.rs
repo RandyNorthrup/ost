@@ -191,35 +191,75 @@ fn a_policy_refusal_drops_the_sockets_pushes_until_the_same_account_signs_in() {
 }
 
 #[test]
-fn while_dropped_only_a_running_calls_events_go_on() {
-    // (dropped, a call's event, a call up) -> taken
+fn while_dropped_only_our_calls_events_go_on() {
+    use CallPush::*;
+    // (dropped, a call's event, what it is to our calls, a call we have)
+    // -> taken
     let rows = [
         (
-            "a refusal with a call up: its end, roster and mute",
-            (true, true, true),
+            "a refusal with a call up: a new call's invitation",
+            (true, true, Invitation, true),
+            false,
+        ),
+        (
+            "a refusal with a call up: its end, roster or mute",
+            (true, true, OfOurs, true),
             true,
         ),
         (
-            "a refusal with a call up: a chat push",
-            (true, false, true),
+            "a refusal with only a held call: its end",
+            (true, true, OfOurs, true),
+            true,
+        ),
+        (
+            "a refusal with a call up: another call's end",
+            (true, true, OfAnother, true),
+            false,
+        ),
+        (
+            "a refusal with a call up: an event naming no call",
+            (true, true, Unnamed, true),
+            true,
+        ),
+        (
+            "a refusal without a call: an event naming no call",
+            (true, true, Unnamed, false),
             false,
         ),
         (
             "a refusal without a call: no ring",
-            (true, true, false),
+            (true, true, Invitation, false),
+            false,
+        ),
+        (
+            "a refusal with a call up: a chat push",
+            (true, false, Unnamed, true),
             false,
         ),
         (
             "a refusal without a call: no chat push",
-            (true, false, false),
+            (true, false, Unnamed, false),
             false,
         ),
         // An ended session drops nothing: as in 0.6.6.
-        ("not dropped: a call's event", (false, true, false), true),
-        ("not dropped: a chat push", (false, false, false), true),
+        (
+            "no refusal: an invitation rings",
+            (false, true, Invitation, false),
+            true,
+        ),
+        (
+            "no refusal: an invitation over a call",
+            (false, true, Invitation, true),
+            true,
+        ),
+        (
+            "no refusal: a chat push",
+            (false, false, Unnamed, false),
+            true,
+        ),
     ];
-    for (row, (dropped, is_call, call_up), taken) in rows {
-        assert_eq!(passes(dropped, is_call, call_up), taken, "{row}");
+    for (row, (dropped, is_call, push, have_call), taken) in rows {
+        assert_eq!(passes(dropped, is_call, push, have_call), taken, "{row}");
     }
 }
 
@@ -329,9 +369,9 @@ fn the_restart_comes_after_the_forgetting_and_before_the_load() {
     assert!(closed < dropped && dropped < first_use);
     let check = &push[dropped..first_use];
     assert!(
-        check.contains("slot.active.is_some() || slot.outgoing.is_some()")
-            && check.contains("passes(true, ev.kind == EventKind::Call, call_up)"),
-        "a call that is up keeps its events: {check}"
+        check.contains("(slot.push_of(&ev.json), slot.has_call())")
+            && check.contains("passes(true, is_call, push, have_call)"),
+        "our calls keep their events, by what each event is: {check}"
     );
     let fn_body = |name: &str| {
         let r = &src[src.find(name).unwrap()..];

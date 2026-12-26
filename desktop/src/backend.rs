@@ -1803,6 +1803,10 @@ mod delivered;
 #[cfg_attr(ost_coverage, coverage(off))]
 #[path = "delivered_call_tests.rs"]
 mod delivered_call_tests;
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "dropped_push_tests.rs"]
+mod dropped_push_tests;
 /// A call's callbacks registered again at a new push address (TASK-0914).
 #[path = "links_update.rs"]
 mod links_update;
@@ -2045,6 +2049,46 @@ impl CallSlot {
             }
             self.early_rosters.push((now, tag, json.to_string()));
         }
+    }
+
+    /// What a call push (`json`) is to our calls, for the push loop while
+    /// pushes are dropped (TASK-1153): an invitation by the test
+    /// on_call_event rings by (`IncomingCall::parse`), a transfer
+    /// replacing ours as ours; else by its callback tag (one this run gave
+    /// out: ours), or by its call id (the call ringing, answered, placed or
+    /// held).
+    fn push_of(&self, json: &str) -> crate::account_restart::CallPush {
+        use crate::account_restart::CallPush;
+        if teams_cli::calling::incoming::replacement_invitation(json).is_some() {
+            return CallPush::OfOurs;
+        }
+        if IncomingCall::parse(json).is_some() {
+            return CallPush::Invitation;
+        }
+        if let Some(tag) = event_call_tag(json) {
+            return if teams_cli::calling::outgoing::call_tag_issued(&tag) {
+                CallPush::OfOurs
+            } else {
+                CallPush::OfAnother
+            };
+        }
+        let v = serde_json::from_str::<serde_json::Value>(json).unwrap_or_default();
+        let Some(id) = call_waiting::pushed_call_id(&v) else {
+            return CallPush::Unnamed;
+        };
+        let ours = self.is_current_call(id)
+            || self.outgoing.as_ref().is_some_and(|c| c.call_id() == id)
+            || call_waiting::held_ids(self).iter().any(|h| h == id);
+        if ours {
+            CallPush::OfOurs
+        } else {
+            CallPush::OfAnother
+        }
+    }
+
+    /// A call on, placed, ringing or held (whose end must come).
+    fn has_call(&self) -> bool {
+        self.busy() || call_waiting::held_count(self) > 0
     }
 
     /// Whether `id` is the call ringing or answered now (an invitation can
