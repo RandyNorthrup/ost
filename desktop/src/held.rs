@@ -1,0 +1,213 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! Messages you pressed Send on that hadn't gone when OST closed
+//! (TASK-1083): a New chat form's first messages waiting for their chat or
+//! for the chat's box, and a first message waiting for its clip. Kept in
+//! the account's own `held.json` (`state_file`), beside drafts.json and
+//! not in it: drafts.json is read as chat id -> draft, and an entry of
+//! another shape would fail an older version's whole read on a downgrade.
+//! The file is written whole on every change (owner-only, atomic), not only
+//! at quit, so a crash keeps what waited too.
+//!
+//! An item is the QML side's own JSON object (HeldMessages.qml): its `id`,
+//! what was written, files, cloud lines, a clip, when it was written, the
+//! account that held it and where it goes (a chat id, or the people and
+//! topic of a chat not made yet). Rust checks only that each has an id.
+//!
+//! Nothing here sends: after a restart every item is held until you press
+//! Send on it in its chat's box. A text or clip message then goes through
+//! the outbox under the item's own id as its client message id
+//! (`preset_client_message_id`): the outbox entry is written before the
+//! item is deleted, and at start an item whose id the outbox holds is
+//! dropped, so it never comes back to go twice.
+
+use std::sync::Mutex;
+
+/// The items in a held file's text, each an object with a non-empty `id`
+/// (others are left out). None when the text isn't a list: such a file is
+/// kept as it is, never written over (`HeldStore::load`).
+pub(crate) fn parse(text: &str) -> Option<Vec<serde_json::Value>> {
+    let v: serde_json::Value = serde_json::from_str(text).ok()?;
+    let list = v.as_array()?;
+    Some(
+        list.iter()
+            .filter(|i| id_of(i).is_some())
+            .cloned()
+            .collect(),
+    )
+}
+
+/// An item's id.
+pub(crate) fn id_of(item: &serde_json::Value) -> Option<&str> {
+    item.get("id")
+        .and_then(|i| i.as_str())
+        .filter(|i| !i.trim().is_empty())
+}
+
+/// The items whose id the outbox doesn't hold (`sent`: the outbox's client
+/// message ids): one handed over to the outbox before a crash or a quit is
+/// on its way there, and isn't held again.
+pub(crate) fn not_handed_over(
+    items: Vec<serde_json::Value>,
+    sent: &[String],
+) -> Vec<serde_json::Value> {
+    items
+        .into_iter()
+        .filter(|i| id_of(i).is_none_or(|id| !sent.iter().any(|s| s == id)))
+        .collect()
+}
+
+/// Of `paths` (a held message's local files and recording), those no
+/// longer there: a "file://" URL is read as its path; empty ones are left
+/// out.
+pub(crate) fn missing(paths: &[String]) -> Vec<String> {
+    paths
+        .iter()
+        .filter(|p| !p.trim().is_empty())
+        .filter(|p| {
+            let path = p.strip_prefix("file://").unwrap_or(p);
+            std::fs::symlink_metadata(path).is_err()
+        })
+        .cloned()
+        .collect()
+}
+
+/// What the account's held file says, read once per sign-in.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Loaded {
+    /// No file, or an empty list.
+    Nothing,
+    Items(Vec<serde_json::Value>),
+    /// There and not readable as a list: kept as it is, and nothing is
+    /// written over it this run (an older or newer version's file, or a
+    /// damaged one, isn't lost to the next save).
+    Unreadable,
+}
+
+/// Read `path`.
+pub(crate) fn load(path: &std::path::Path) -> Loaded {
+    match std::fs::read_to_string(path) {
+        Ok(t) => match parse(&t) {
+            Some(items) if items.is_empty() => Loaded::Nothing,
+            Some(items) => Loaded::Items(items),
+            None => Loaded::Unreadable,
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Loaded::Nothing,
+        Err(_) => Loaded::Unreadable,
+    }
+}
+
+/// Write `items` to `path` whole (owner-only, atomic); an empty list
+/// removes the file.
+pub(crate) fn save(path: &std::path::Path, items: &[serde_json::Value]) -> std::io::Result<()> {
+    if items.is_empty() {
+        return match std::fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    }
+    if let Some(dir) = path.parent() {
+        teams_cli::private_fs::create_private_dir(dir)?;
+    }
+    let text = serde_json::to_string(items).map_err(std::io::Error::other)?;
+    teams_cli::private_fs::write_private(path, text.as_bytes())
+}
+
+/// The client message id the next message sent into a conversation takes
+/// (a held item's id: `preset_client_message_id`), with that conversation.
+static NEXT_ID: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+/// A held item goes from `conversation`'s box now: the message it sends
+/// takes `id` as its client message id. Empty `id`: none (set right after
+/// the send, so it never reaches a later one).
+pub(crate) fn preset_client_message_id(conversation: &str, id: &str) {
+    let mut n = NEXT_ID.lock().unwrap_or_else(|e| e.into_inner());
+    *n = (!id.trim().is_empty() && !conversation.is_empty())
+        .then(|| (conversation.to_string(), id.trim().to_string()));
+}
+
+/// The id preset for a message into `conversation`, taken once: only the
+/// first message of that send gets it. Another conversation's stays.
+pub(crate) fn take_client_message_id(conversation: &str) -> Option<String> {
+    let mut n = NEXT_ID.lock().unwrap_or_else(|e| e.into_inner());
+    match n.as_ref() {
+        Some((c, _)) if c == conversation => n.take().map(|(_, id)| id),
+        _ => None,
+    }
+}
+
+/// An account's held file read at sign-in (`path`), without what the outbox
+/// already has (`sent`: handed over before a quit or a crash; written back
+/// without them). `writable` says whether this sign-in may write it: false
+/// while its file can't be read (kept as it is, never written over), true
+/// otherwise, also after another account's unreadable one.
+pub(crate) fn read_for_sign_in(
+    path: &std::path::Path,
+    sent: &[String],
+    writable: &std::sync::atomic::AtomicBool,
+) -> Vec<serde_json::Value> {
+    use std::sync::atomic::Ordering::SeqCst;
+    match load(path) {
+        Loaded::Nothing => {
+            writable.store(true, SeqCst);
+            Vec::new()
+        }
+        Loaded::Unreadable => {
+            tracing::warn!("held messages file can't be read: kept as it is, not written this run");
+            writable.store(false, SeqCst);
+            Vec::new()
+        }
+        Loaded::Items(items) => {
+            writable.store(true, SeqCst);
+            let n = items.len();
+            let kept = not_handed_over(items, sent);
+            if kept.len() != n
+                && let Err(e) = save(path, &kept)
+            {
+                tracing::warn!("couldn't save the held messages: {e}");
+            }
+            kept
+        }
+    }
+}
+
+/// `json` (a JSON list of held messages) as the held file at `path`, whole,
+/// when this sign-in may write it (`writable`, [`read_for_sign_in`]).
+/// Whether it was kept.
+pub(crate) fn write_for_sign_in(
+    path: &std::path::Path,
+    json: &str,
+    writable: &std::sync::atomic::AtomicBool,
+) -> bool {
+    if !writable.load(std::sync::atomic::Ordering::SeqCst) {
+        return false;
+    }
+    let Some(items) = parse(json) else {
+        return false;
+    };
+    match save(path, &items) {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!("couldn't save the held messages: {e}");
+            false
+        }
+    }
+}
+
+/// `send` under the held id `held` (its conversation and id, taken before
+/// an upload): set for its message, and cleared after, so that one never
+/// carries over to the next message whether `send` took it or not.
+pub(crate) fn send_as<R>(held: Option<&(String, String)>, send: impl FnOnce() -> R) -> R {
+    let Some((conversation, id)) = held else {
+        return send();
+    };
+    preset_client_message_id(conversation, id);
+    let r = send();
+    preset_client_message_id("", "");
+    r
+}
+
+#[cfg(test)]
+#[path = "held_tests.rs"]
+mod tests;

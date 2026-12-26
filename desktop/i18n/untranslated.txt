@@ -79,6 +79,7 @@
 "A chat or channel can only be shared to by itself"		ShareFileDialog.qml:171 backend_files_logic.rs:114	
 "A change that was waiting wasn't saved: another account signed in."		user_actions.rs:1073	
 "A message is waiting to be sent"		Conversation.qml:6056	
+"A message wasn't sent before OST closed"		Conversation.qml:6208	
 "About to leave meeting ..."		RoomAutoExit.qml:94	
 "Accept the proposed time"		CalendarView.qml:1884	
 "Accessibility checker"		OutlookFormPane.qml:43	
@@ -390,6 +391,7 @@
 "No file chosen"		TeamAppsView.qml:236	
 "No icon"		CalendarView.qml:263 CalendarView.qml:2914	
 "No issues were found"		OutlookFormPane.qml:470	
+"No longer on this device: %1"		Conversation.qml:1302	
 "No matches yet"		TitleBar.qml:264	
 "No preview available"		PreviewBody.qml:168	
 "No shortcuts match"		KeyboardShortcuts.qml:324	
@@ -528,6 +530,8 @@
 "Stop consulting and resume"		CallWindow.qml:5630	
 "This call can't take your answer, so your mic, camera and sharing stay off."		RecordingConsent.qml:265	
 "Stroke menu."		ClipEditOverlay.qml:309	
+"This message wasn't sent before OST closed."		NewChat.qml:510	
+"This message's video clip is no longer on this device."		Conversation.qml:1301	
 "This wasn't sent: a chat's window can't write to this conversation. Open it in the main window."		backend_chat.rs:2739	
 "This wasn't sent: its post can't be found."		backend_chat.rs:11270	
 "This wasn't sent: its video clip can't be read. Remove it and record it again."		backend_chat.rs:2745	

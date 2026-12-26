@@ -27,7 +27,7 @@ import "html_text.mjs" as HtmlText
 QtObject {
     id: root
     // chatBackend: videoClipUpload(chat, path, thumb), sendWithClipTo(chat,
-    // clipJson, html, mediaJson, optionsJson), keepDraftOptions(chat,
+    // clipJson, html, mediaJson, optionsJson), sendNextAs(chat, id), keepDraftOptions(chat,
     // optionsJson), draftJson(chat), setDraft(chat, text),
     // videoClipUploaded(path, json), chatLeft(chat)
     required property var chats
@@ -40,7 +40,9 @@ QtObject {
     // Messages held for their chats while you're elsewhere, by chat id:
     // {send (a first message, sent once its clip is stored), clip, html,
     // media, quote, importance, scheduleAt, draft (its chat's draft as saved
-    // when you left, draftJson's form), account (userMri)}.
+    // when you left, draftJson's form), account (userMri), heldId (a first
+    // message's id in the held file, which its message takes when it goes:
+    // TASK-1083)}.
     property var held: ({})
 
     // A first message with a clip waits in `chat`'s box.
@@ -127,7 +129,7 @@ QtObject {
     // chat's box: one back there after its send was refused or its upload
     // failed, too. Only a first message waiting for its clip (`send`) goes
     // by itself once stored; any other is back in its box when you return.
-    function leaving(chat, box, quote) {
+    function leaving(chat, box, quote, heldId) {
         const clip = box.videoClip
         if (!chat || !clip) return false
         const send = root.waitingIn === chat
@@ -141,7 +143,8 @@ QtObject {
             // (RichText's export, as the box sends it: TASK-1020.)
             clip: clip, html: box.formattedText(), richExport: true, media: box.mediaInUse(),
             quote: quote || null, importance: box.importance || "", scheduleAt: box.scheduleAt || 0,
-            draft: root.chats.draftJson(chat) || "", account: String(root.renderer.userMri || "")
+            draft: root.chats.draftJson(chat) || "", account: String(root.renderer.userMri || ""),
+            heldId: send ? (heldId || "") : ""
         })
         if (send) root.waitingIn = ""
         return true
@@ -186,8 +189,8 @@ QtObject {
     }
     // OST quits (its box's text already saved as its draft): the held
     // clips' recordings go, except a first message's you pressed Send on
-    // (its recording stays for the next start: TASK-0973); their text
-    // stays in their chats' drafts.
+    // (its recording stays for the next start: TASK-0973; it's in the held
+    // file, TASK-1083); their text stays in their chats' drafts.
     function discardAll() {
         for (const chat in root.held) if (root.held[chat].apart) root.intoDraft(chat)
         for (const chat in root.held) if (!root.held[chat].send) root.removeRecordings(root.held[chat].clip)
@@ -223,8 +226,11 @@ QtObject {
         const m = root.heldFor(chat)
         const c = Object.assign({}, m.clip, { uploading: false, id: r.id, url: r.url })
         const options = { quote: m.quote, importance: m.importance, scheduleAt: m.scheduleAt }
-        // (Only as the account that held it.)
+        // (Only as the account that held it; under its held id, so it's
+        // held no more once the outbox has it: TASK-1083.)
+        if (m.heldId) root.chats.sendNextAs(root.chatOfKey(chat), m.heldId)
         const sent = root.signedInAs(m.account) && root.chats.sendWithClipTo(root.chatOfKey(chat), JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), m.html, JSON.stringify(m.media), JSON.stringify(options))
+        if (m.heldId) root.chats.sendNextAs(root.chatOfKey(chat), "")
         // (Refused: held, its clip stored, for its box.)
         if (!sent) { root.hold(chat, Object.assign({}, m, { clip: c })); if (m.apart) root.isBack(chat); return }
         root.hold(chat, null)

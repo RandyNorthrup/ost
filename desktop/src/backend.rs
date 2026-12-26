@@ -10847,6 +10847,9 @@ pub(crate) async fn cancel_client(account: &str) -> anyhow::Result<TeamsClient> 
     Ok(client)
 }
 
+/// Messages you pressed Send on that hadn't gone when OST closed
+/// (`held`, TASK-1083).
+const HELD_STEM: &str = "held";
 const PROFILE_STATE_STEMS: &[&str] = &[
     OUTBOX_STEM,
     crate::event_forms_kept::STEM,
@@ -10857,6 +10860,7 @@ const PROFILE_STATE_STEMS: &[&str] = &[
     CANCELS_STEM,
     DRAFT_DELETES_STEM,
     MISSED_CHANNELS_STEM,
+    HELD_STEM,
 ];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
@@ -13006,7 +13010,9 @@ pub(crate) fn clean_up_account_files() -> Option<std::path::PathBuf> {
         return None;
     };
     let profile = teams_cli::config::profile();
-    let own = [OUTBOX_STEM, DRAFTS_STEM].map(|s| profile_state_path(&state, s, profile.as_deref()));
+    // (A held message's recording is named in its held file: kept.)
+    let own = [OUTBOX_STEM, DRAFTS_STEM, HELD_STEM]
+        .map(|s| profile_state_path(&state, s, profile.as_deref()));
     let downloads = download_dir();
     let moved = crate::account_files::clean_up_at_start(
         &state,
@@ -20081,6 +20087,39 @@ fn while_leaving(f: impl FnOnce()) {
 /// it) is told its options weren't kept, never left to lose them unsaid.
 fn sealed_options_kept() -> bool {
     LEAVING.load(Ordering::SeqCst)
+}
+
+/// The held file could be read as a list this sign-in (or wasn't there):
+/// false keeps an unreadable one as it is, never written over (`held`).
+static HELD_WRITABLE: AtomicBool = AtomicBool::new(true);
+
+/// The account's held messages (TASK-1083), as a JSON list: read from its
+/// held file, without those the outbox already has under their id (handed
+/// over before a quit or a crash). "[]" for none, or while signed out.
+fn held_json() -> String {
+    if DRAFTS_SEALED.load(Ordering::SeqCst) {
+        return "[]".into();
+    }
+    let Some(path) = state_file(HELD_STEM) else {
+        return "[]".into();
+    };
+    let items =
+        crate::held::read_for_sign_in(&path, &outbox().client_message_ids(), &HELD_WRITABLE);
+    serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())
+}
+
+/// Keep `json` (a JSON list of held messages, each with an id) as the
+/// account's held file, whole; an empty list removes it. Nothing while
+/// signed out (the drafts' seal) or when this sign-in's file couldn't be
+/// read. Whether it was kept.
+fn set_held(json: &str) -> bool {
+    if DRAFTS_SEALED.load(Ordering::SeqCst) {
+        return false;
+    }
+    let Some(path) = state_file(HELD_STEM) else {
+        return false;
+    };
+    crate::held::write_for_sign_in(&path, json, &HELD_WRITABLE)
 }
 
 /// App settings (theme and the like): $XDG_CONFIG_HOME/ost/desktop.json,

@@ -2010,6 +2010,8 @@ fn sign_out_removes_only_this_profiles_state_files() {
         "outbox-test2.json",
         "drafts-test2.json",
         "chat-requests-test2.json",
+        "held.json",
+        "held-test2.json",
         "desktop.json",
     ];
     for n in names {
@@ -2027,6 +2029,7 @@ fn sign_out_removes_only_this_profiles_state_files() {
             "chat-requests-test2.json",
             "desktop.json",
             "drafts-test2.json",
+            "held-test2.json",
             "outbox-test2.json"
         ]
     );

@@ -369,6 +369,10 @@ pub mod qobject {
         /// kept as that message's edit draft (`edit_draft_json`).
         #[qsignal]
         fn edit_not_saved(self: Pin<&mut ChatBackend>, chat_id: QString, message_id: QString);
+        /// A held message's files went (TASK-1083: files go without the
+        /// outbox, so its item is let go once they're posted).
+        #[qsignal]
+        fn held_files_sent(self: Pin<&mut ChatBackend>, id: QString);
         /// The edit draft kept for a message shown here whose edit wasn't
         /// saved (TASK-1012): {html, quote, media, importance}, or "" for
         /// none. (By the message's chat, as the edit found it.)
@@ -915,6 +919,29 @@ pub mod qobject {
         /// what isn't a quote.
         #[qinvokable]
         fn shown_quote(self: &ChatBackend, chat_id: &QString, quote_json: &QString) -> QString;
+        /// Messages you pressed Send on that hadn't gone when OST closed
+        /// (TASK-1083): the account's held file as a JSON list, without
+        /// those the outbox already has under their id. "[]" for none.
+        #[qinvokable]
+        fn held_json(self: Pin<&mut ChatBackend>) -> QString;
+        /// Keep the account's held messages (a JSON list, each with an
+        /// id), whole; "[]" removes the file. False when not kept (signed
+        /// out, or this sign-in's file couldn't be read and stays as it is).
+        #[qinvokable]
+        fn set_held(self: Pin<&mut ChatBackend>, json: &QString) -> bool;
+        /// A new held message's id: a client message id, which the message
+        /// takes when it goes (`send_next_as`).
+        #[qinvokable]
+        fn new_held_id(self: Pin<&mut ChatBackend>) -> QString;
+        /// The next message sent into `chat_id` takes `id` (a held
+        /// message's) as its client message id; "" clears it. Set right
+        /// before a held message's Send and cleared right after.
+        #[qinvokable]
+        fn send_next_as(self: Pin<&mut ChatBackend>, chat_id: &QString, id: &QString);
+        /// Of `paths_json` (a JSON list of local paths, a held message's
+        /// files and recording), those no longer there, as a JSON list.
+        #[qinvokable]
+        fn missing_files(self: Pin<&mut ChatBackend>, paths_json: &QString) -> QString;
         /// Another device's draft for this chat (Teams' "Saved draft"):
         /// `use_it` puts it in place of this one, else it is discarded.
         #[qinvokable]
@@ -2588,9 +2615,14 @@ pub(super) fn new_outgoing(
             .map_or(conversation.as_str(), |(c, _)| c);
         chat_logic::is_channel_conversation(thread, || teams_value(teams))
     };
+    // (A held message sent from its box goes under its own id, so it's
+    // never held again once the outbox has it: TASK-1083.)
+    let client_message_id = crate::held::take_client_message_id(&chat_id)
+        .or_else(|| crate::held::take_client_message_id(&conversation))
+        .unwrap_or_else(api::outbox::new_client_message_id);
     api::outbox::Outgoing {
         conversation_id: conversation,
-        client_message_id: api::outbox::new_client_message_id(),
+        client_message_id,
         content,
         display_name: core_user_name(),
         sender_mri: my_mri().unwrap_or_default(),
@@ -14670,6 +14702,27 @@ impl qobject::ChatBackend {
         QString::from(text.as_str())
     }
 
+    pub fn held_json(self: Pin<&mut Self>) -> QString {
+        QString::from(held_json().as_str())
+    }
+
+    pub fn set_held(self: Pin<&mut Self>, json: &QString) -> bool {
+        set_held(&json.to_string())
+    }
+
+    pub fn new_held_id(self: Pin<&mut Self>) -> QString {
+        QString::from(api::outbox::new_client_message_id().as_str())
+    }
+
+    pub fn send_next_as(self: Pin<&mut Self>, chat_id: &QString, id: &QString) {
+        crate::held::preset_client_message_id(&chat_id.to_string(), &id.to_string());
+    }
+
+    pub fn missing_files(self: Pin<&mut Self>, paths_json: &QString) -> QString {
+        let paths: Vec<String> = serde_json::from_str(&paths_json.to_string()).unwrap_or_default();
+        QString::from(json!(crate::held::missing(&paths)).to_string().as_str())
+    }
+
     pub fn draft_json(mut self: Pin<&mut Self>, chat_id: &QString) -> QString {
         let id = chat_id.to_string();
         let json = self
@@ -17260,6 +17313,10 @@ impl qobject::ChatBackend {
         with: FilesWith,
     ) {
         let text = text.to_string();
+        // (A held message's id, set for its Send: its item goes once the
+        // files are posted, TASK-1083.)
+        let held_id = crate::held::take_client_message_id(&chat_id)
+            .or_else(|| crate::held::take_client_message_id(&conversation));
         // Formatted text (the compose box's HTML) goes as Teams HTML, with
         // its mentions and the delivery option set for this message (the
         // caller's: taken at Send, 0.6.1).
@@ -17459,6 +17516,9 @@ impl qobject::ChatBackend {
                         core_status(QString::default());
                         Self::remove_uploaded_pictures(&pictures);
                         this.as_mut().files_message_shown(&message, &sent_to);
+                        if let Some(id) = held_id {
+                            this.as_mut().held_files_sent(QString::from(id.as_str()));
+                        }
                         // Teams' toast after sending a cloud file.
                         if let Some(name) = shared.first() {
                             core_toast(&tr("You've shared %1").replace("%1", name), "success");
@@ -17572,6 +17632,9 @@ impl qobject::ChatBackend {
         if !pictures_to_upload(&media) {
             return false;
         }
+        // (A held message's id, set for its Send: the message goes once the
+        // pictures are up, under that id still, TASK-1083.)
+        let held_id = crate::held::take_client_message_id(&chat_id).map(|id| (chat_id.clone(), id));
         // A picture whose file is gone (removed since it was pasted): the
         // message is back whole with why, before anything goes.
         if let Some(why) = unreadable_picture(&media) {
@@ -17639,7 +17702,8 @@ impl qobject::ChatBackend {
                             this.as_mut().rust_mut().next_ams_refs = refs;
                             this.as_mut().rust_mut().next_blur_hash = hashes;
                         }
-                        then(this, media);
+                        // (Taken by its message, or refused: never the next's.)
+                        crate::held::send_as(held_id.as_ref(), || then(this, media));
                     }
                     Err(e) => {
                         // Its stage and code only: never the picture's file or

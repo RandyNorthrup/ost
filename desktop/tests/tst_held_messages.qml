@@ -1,0 +1,406 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+import QtQuick
+import QtTest
+import com.ost.desktop
+import "../qml" as Ost
+
+// Messages you pressed Send on that hadn't gone when OST closed (TASK-1083
+// #2, #4-#6): kept in the account's held file (HeldMessages.qml, ChatBackend
+// held_json / set_held), and after a restart held: never sent by themselves.
+// A chat's go into its box one at a time when the box is empty, and go only
+// at Send, under their own id; a chat's own draft is never touched; one in
+// the box when OST closed comes back once, with your last typing; one for a
+// chat not made yet goes back to the New chat form. Offscreen
+// (tools/ci/qml-tests.sh).
+Item {
+    id: top
+    width: 1000
+    height: 760
+
+    Ost.Theme { id: theme }
+    Backend {
+        id: backend
+        signedIn: true
+        userMri: "8:orgid:me"
+        mockReturns: ({ regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy", shortDateNoYear: "M/d", longDate: "dddd, MMMM d, yyyy", longDateNoYear: "dddd, MMMM d" }) })
+    }
+    ChatBackend { id: chatBackend }
+    CallBackend { id: callBackend }
+    SettingsBackend { id: settingsBackend }
+    FilesBackend { id: filesBackend }
+    AppHostBackend { id: appHostBackend }
+    // (What it still reads from Main.qml's context.)
+    QtObject { id: chatStore; property var list: []; property var byId: ({}) }
+    QtObject { id: window; property bool slackShortcuts: false }
+    Component.onCompleted: {
+        Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend
+        Backends.settings = settingsBackend; Backends.files = filesBackend; Backends.appHost = appHostBackend
+    }
+
+    readonly property string chat: "19:held@thread.v2"
+    function m(text) { return { text: text, html: "", media: [], importance: "", files: [], cloud: [], clip: null } }
+    function item(id, text, extra) { return Object.assign({ id: id, account: "8:orgid:me", chat: top.chat, writtenMs: 1, message: top.m(text) }, extra || {}) }
+    // One waiting in this run (Main's heldLive: no writtenMs of its own).
+    function liveItem(id, text) { const i = top.item(id, text); delete i.writtenMs; return i }
+
+    Component {
+        id: heldComponent
+        Ost.HeldMessages { chats: chatBackend; account: backend }
+    }
+
+    TestCase {
+        name: "HeldMessages"
+        when: windowShown
+
+        // The held file as `items`, and the chat's draft `draft` (draftJson's
+        // form, "" none).
+        function restart(items, draft) {
+            chatBackend.mockCalls = []
+            chatBackend.mockReturns = ({ heldJson: JSON.stringify(items), draftJson: () => draft || "", missingFiles: "[]", newHeldId: "77" })
+            const held = createTemporaryObject(heldComponent, top)
+            verify(held)
+            held.load()
+            return held
+        }
+        function conversation(held) {
+            const c = Qt.createComponent(Qt.resolvedUrl("../qml/Conversation.qml"))
+            compare(c.status, Component.Ready, c.errorString())
+            const conv = createTemporaryObject(c, top, { width: 1000, height: 760, chatId: top.chat, chatName: "Held", isGroup: true, messages: [], heldStore: held })
+            verify(conv)
+            waitForRendering(conv)
+            return conv
+        }
+        function sends() {
+            return chatBackend.mockCalls.filter(c => /^send(Message|Rich|RichMedia|Files|FilesHtml|WithClip|WithClipTo|Compose)/.test(c[0]))
+        }
+        function text(conv) { return conv.plainText().replace(/\uFFFC/g, "").trim() }
+
+        // #6: a restart with a held message for the open chat and an empty
+        // box: it's in the box, and nothing goes until Send.
+        function test_after_a_restart_nothing_goes_without_send() {
+            const held = restart([top.item("h1", "held one"), top.item("h2", "held two")], "")
+            const conv = conversation(held)
+            tryCompare(conv, "boxHeldId", "h1")
+            compare(text(conv), "held one")
+            compare(conv.waitingLineForTest().text, "A message wasn't sent before OST closed")
+            compare(conv.waitingLineForTest().visible, true)
+            wait(1500)
+            compare(sends().length, 0, "nothing sent without Send")
+            compare(conv.boxHeldId, "h1", "one at a time")
+            verify(held.item("h1").inBox, "marked as in the box")
+            // Send: under its own id (the outbox has it, so it's never held
+            // again), then the next comes when the box is empty.
+            chatBackend.mockCalls = []
+            conv.sendCompose()
+            const names = chatBackend.mockCalls.map(c => c[0])
+            const set = names.indexOf("sendNextAs")
+            verify(set >= 0, JSON.stringify(names))
+            compare(chatBackend.mockCalls[set].slice(1), [top.chat, "h1"])
+            // (It went, and was let go, between the id set and cleared.)
+            const went = names.indexOf("setHeld")
+            verify(went > set && went < names.lastIndexOf("sendNextAs"), JSON.stringify(names))
+            const cleared = chatBackend.mockCalls.filter(c => c[0] === "sendNextAs" && c[2] === "")
+            compare(cleared.length, 1, "cleared right after")
+            compare(held.item("h1"), null, "let go once the outbox has it")
+            tryCompare(conv, "boxHeldId", "h2")
+            compare(text(conv), "held two")
+        }
+
+        // A chat with its own draft: the draft stays, untouched; the held
+        // message waits behind it.
+        function test_a_chats_own_draft_is_untouched_and_the_held_waits() {
+            const held = restart([top.item("h1", "held one")], JSON.stringify({ text: "my own draft" }))
+            const conv = conversation(held)
+            tryVerify(() => text(conv) === "my own draft")
+            wait(1000)
+            compare(text(conv), "my own draft")
+            compare(conv.boxHeldId, "")
+            compare(held.item("h1").inBox, undefined, "not put in the box")
+            compare(chatBackend.mockCalls.filter(c => c[0] === "saveDraft" || c[0] === "setDraft").length, 0, "the draft isn't written")
+            compare(conv.waitingLineForTest().visible, true, "the line says one is held")
+            compare(sends().length, 0)
+            // The box emptied while the chat's draft is still kept (not
+            // written yet): the held one still waits; the draft is the chat's.
+            conv.composeForTest().clear()
+            wait(600)
+            compare(conv.boxHeldId, "", "put in over the chat's kept draft")
+        }
+
+        // In the box when OST closed (a crash): back once, its text from the
+        // chat's draft (your last typing), its files from the item.
+        function test_one_in_the_box_at_a_crash_comes_back_once_with_the_last_typing() {
+            const it = top.item("h1", "held one", { inBox: true, draftText: "held one and more" })
+            it.message.files = ["/home/u/report.pdf"]
+            const held = restart([it, top.item("h2", "held two")], JSON.stringify({ text: "held one and more" }))
+            const conv = conversation(held)
+            tryCompare(conv, "boxHeldId", "h1")
+            compare(text(conv), "held one and more", "once, with the last typing")
+            compare(conv.pendingFiles, ["/home/u/report.pdf"])
+            wait(800)
+            compare(text(conv), "held one and more", "not added again")
+            compare(sends().length, 0)
+        }
+
+        // In the box when OST closed, but the chat's draft now isn't the one
+        // saved with it: (a) left in the box, then another device's draft
+        // roamed in; (b) a crash right after it went into the box (no draft
+        // of its own), then another device's draft. The draft is shown and
+        // stays the chat's; the held one waits behind it, unsent, and Send
+        // there doesn't let it go.
+        function test_another_devices_draft_isnt_taken_as_the_held_ones() {
+            for (const own of ["held one", undefined]) {
+                const extra = own === undefined ? { inBox: true } : { inBox: true, draftText: own }
+                const held = restart([top.item("h1", "held one", extra)], JSON.stringify({ text: "from my phone" }))
+                const conv = conversation(held)
+                tryVerify(() => text(conv) === "from my phone")
+                wait(400)
+                compare(conv.boxHeldId, "", "the draft taken as the held message's")
+                verify(!held.item("h1").inBox)
+                compare(held.count(top.chat), 1)
+                conv.sendCompose()
+                verify(held.item("h1") !== null, "sending the draft let the held one go")
+                conv.destroy()
+            }
+        }
+
+        // Your own draft goes (sent, or emptied): the held one comes into
+        // the box without a chat change.
+        function test_after_your_own_draft_goes_the_held_one_comes() {
+            const held = restart([top.item("h1", "held one")], JSON.stringify({ text: "mine" }))
+            const conv = conversation(held)
+            tryVerify(() => text(conv) === "mine")
+            conv.composeForTest().clear()
+            // (Looked at as the box empties: the draft is still kept then.)
+            wait(50)
+            compare(conv.boxHeldId, "")
+            // (The backend's kept draft goes at the save, 400 ms later.)
+            chatBackend.mockReturns = Object.assign({}, chatBackend.mockReturns, { draftJson: "" })
+            tryCompare(conv, "boxHeldId", "h1", 3000)
+            compare(text(conv), "held one")
+        }
+
+        // Taken out of the box by you: let go, and the next comes.
+        function test_cleared_out_of_the_box_its_let_go() {
+            const held = restart([top.item("h1", "held one"), top.item("h2", "held two")], "")
+            const conv = conversation(held)
+            tryCompare(conv, "boxHeldId", "h1")
+            conv.composeForTest().clear()
+            tryCompare(conv, "boxHeldId", "h2")
+            compare(held.item("h1"), null)
+            compare(sends().length, 0)
+        }
+
+        // A chat not made yet: shown in the New chat form, with its people
+        // and topic; nothing sent, no chat made. It stays in the file while
+        // the form shows it (left, quit, crash: still there, back at the
+        // next start) until its message goes (handed to this run's queue
+        // under its own id) or it's deleted there.
+        function test_a_chat_not_made_yet_stays_held_until_sent_or_deleted() {
+            chatBackend.mockCalls = []
+            const formless = (id, text) => ({ id: id, account: "8:orgid:me", chat: "", people: [{ id: "8:orgid:a", name: "A" }], topic: "Plans", message: top.m(text) })
+            chatBackend.mockReturns = ({ heldJson: JSON.stringify([formless("n1", "first"), formless("n2", "second")]), newHeldId: "77" })
+            const held = createTemporaryObject(heldComponent, top)
+            const spy = createTemporaryObject(spyComponent, top, { target: held, signalName: "givenBack" })
+            held.load()
+            compare(spy.count, 1, "once at start")
+            compare(spy.signalArguments[0][0][0].id, "8:orgid:a")
+            compare(spy.signalArguments[0][1], "Plans")
+            const shown = JSON.parse(spy.signalArguments[0][2])
+            compare(shown.text, "first")
+            compare(shown.heldId, "n1", "its message goes under its id")
+            compare(held.restored.map(i => i.id), ["n1", "n2"], "still held while the form shows it")
+            compare(chatBackend.mockCalls.filter(c => c[0] === "setHeld").length, 0, "the file isn't written for showing it")
+            compare(chatBackend.mockCalls.filter(c => /^(newChat|createGroupChat|startExternalChat|send)/.test(c[0])).length, 0)
+            // Opened again (New chat): the same one, still held.
+            verify(held.giveBackNext())
+            compare(JSON.parse(spy.signalArguments[1][2]).heldId, "n1")
+            // Sent: its message in this run's queue under its id; let go in
+            // the same write.
+            held.setLive([{ id: "n1", account: "8:orgid:me", chat: "", people: [], topic: "Plans", message: Object.assign(top.m("first"), { heldId: "n1" }) }])
+            compare(held.restored.map(i => i.id), ["n2"])
+            let saves = chatBackend.mockCalls.filter(c => c[0] === "setHeld")
+            compare(JSON.parse(saves[saves.length - 1][1]).map(i => i.id), ["n2", "n1"], "one write: held n2, waiting n1")
+            // Deleted in the form: gone.
+            held.remove("n2")
+            saves = chatBackend.mockCalls.filter(c => c[0] === "setHeld")
+            compare(JSON.parse(saves[saves.length - 1][1]).map(i => i.id), ["n1"])
+        }
+
+        // What the form shows as not sent is held, whatever came before: a
+        // held one sent again (Retry) and refused again, a first message
+        // refused (or failed, offline) for the first time in this run. Each
+        // is there after a restart, saying "Failed to send." as before; one
+        // deleted there is gone.
+        function test_what_the_form_shows_as_not_sent_is_held() {
+            chatBackend.mockCalls = []
+            const formless = { id: "n1", account: "8:orgid:me", chat: "", people: [{ id: "8:orgid:a", name: "A" }], topic: "Plans", message: top.m("first") }
+            chatBackend.mockReturns = ({ heldJson: JSON.stringify([formless]), newHeldId: "88" })
+            const held = createTemporaryObject(heldComponent, top)
+            held.load()
+            // Retry: in this run's queue under its id, the held copy let go.
+            held.setLive([{ id: "n1", account: "8:orgid:me", chat: "", people: [], topic: "Plans", message: Object.assign(top.m("first"), { heldId: "n1" }) }])
+            compare(held.restored.length, 0)
+            // Refused again: back to the form, held, at once, while the
+            // queue's copy is still listed (Main's live timer hasn't run):
+            // written once. Then the timer's setLive without it: still held.
+            const again = JSON.parse(held.holdGivenBack([{ id: "8:orgid:a", name: "A" }], "Plans", JSON.stringify(Object.assign(top.m("first"), { heldId: "n1" }))))
+            compare(again.heldId, "n1")
+            let saves = chatBackend.mockCalls.filter(c => c[0] === "setHeld")
+            compare(JSON.parse(saves[saves.length - 1][1]).map(i => i.id), ["n1"])
+            held.setLive([])
+            verify(held.item("n1") !== null, "let go by the queue's late update")
+            saves = chatBackend.mockCalls.filter(c => c[0] === "setHeld")
+            compare(JSON.parse(saves[saves.length - 1][1]).map(i => i.id), ["n1"])
+            // A first message that failed for the first time: an id now.
+            const fresh = JSON.parse(held.holdGivenBack([{ id: "8:orgid:b", name: "B" }], "", JSON.stringify(top.m("offline"))))
+            compare(fresh.heldId, "88")
+            saves = chatBackend.mockCalls.filter(c => c[0] === "setHeld")
+            const file = saves[saves.length - 1][1]
+            compare(JSON.parse(file).map(i => i.id), ["n1", "88"])
+            // The restart: both there, shown as Teams' refusal ("Failed to
+            // send."), not as "before OST closed".
+            chatBackend.mockReturns = ({ heldJson: file, newHeldId: "89" })
+            const next = createTemporaryObject(heldComponent, top)
+            const spy = createTemporaryObject(spyComponent, top, { target: next, signalName: "givenBack" })
+            next.load()
+            compare(next.restored.map(i => i.id), ["n1", "88"])
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][3], false, "said as held before OST closed after Teams refused it")
+            // Deleted in the form: gone.
+            next.remove("n1")
+            saves = chatBackend.mockCalls.filter(c => c[0] === "setHeld")
+            compare(JSON.parse(saves[saves.length - 1][1]).map(i => i.id), ["88"])
+        }
+
+        // New chat opened with something in it (a link, "chat with", people
+        // or text): a held one isn't put over it; an empty form gets it.
+        function test_a_held_one_goes_only_into_an_empty_form() {
+            chatBackend.mockReturns = ({ heldJson: JSON.stringify([{ id: "n1", account: "8:orgid:me", chat: "", people: [{ id: "8:orgid:a", name: "A" }], topic: "", message: top.m("first") }]) })
+            const held = createTemporaryObject(heldComponent, top)
+            held.load()
+            const spy = createTemporaryObject(spyComponent, top, { target: held, signalName: "givenBack" })
+            const c = Qt.createComponent(Qt.resolvedUrl("../qml/NewChat.qml"))
+            const f = createTemporaryObject(c, top, { width: 900, height: 700 })
+            f.picked = [{ id: "8:orgid:z", name: "Z" }]
+            verify(!held.offerTo(f))
+            compare(spy.count, 0, "put over the form's people")
+            f.picked = []
+            f.setMessage("typed")
+            verify(!held.offerTo(f))
+            compare(spy.count, 0, "put over what was typed")
+            f.reset()
+            verify(held.offerTo(f))
+            compare(spy.count, 1)
+            compare(spy.signalArguments[0][3], true)
+        }
+
+        // The form says what happened: never "Failed to send." for a held
+        // message; Delete there lets it go.
+        function test_the_form_says_it_wasnt_sent_before_ost_closed() {
+            const c = Qt.createComponent(Qt.resolvedUrl("../qml/NewChat.qml"))
+            compare(c.status, Component.Ready, c.errorString())
+            const f = createTemporaryObject(c, top, { width: 900, height: 700 })
+            verify(f)
+            const deleted = createTemporaryObject(spyComponent, top, { target: f, signalName: "heldDeleted" })
+            f.showRefused([{ id: "8:orgid:a", name: "A" }], "Plans", JSON.stringify(Object.assign(top.m("first"), { heldId: "n1" })), true)
+            verify(f.refused.held)
+            let texts = []
+            const walk = (o) => { if (o.text !== undefined && typeof o.text === "string" && o.visible !== false) texts.push(o.text); for (const ch of (o.children || [])) walk(ch); if (o.contentItem) for (const ch of (o.contentItem.children || [])) walk(ch) }
+            walk(f)
+            verify(texts.indexOf("This message wasn't sent before OST closed.") >= 0, JSON.stringify(texts.filter(t => t.length < 60)))
+            verify(texts.indexOf("Failed to send.") < 0)
+            f.deleteRefused(0)
+            compare(deleted.count, 1)
+            compare(deleted.signalArguments[0][0], "n1")
+            compare(f.refused, null)
+        }
+
+        // Another account signs in in the same window (an expired sign-in,
+        // then B): A's held messages aren't shown in B's boxes nor written
+        // into B's file; B's are read.
+        function test_another_account_in_the_window_gets_its_own() {
+            chatBackend.mockCalls = []
+            chatBackend.mockReturns = ({ heldJson: JSON.stringify([top.item("h1", "A's")]), draftJson: "", missingFiles: "[]" })
+            const held = createTemporaryObject(heldComponent, top)
+            held.load()
+            compare(held.count(top.chat), 1)
+            backend.userMri = "8:orgid:b"
+            compare(held.count(top.chat), 0, "A's held message under B")
+            held.setLive([])
+            compare(chatBackend.mockCalls.filter(c => c[0] === "setHeld").length, 0, "A's written under B")
+            chatBackend.mockReturns = ({ heldJson: JSON.stringify([top.item("b1", "B's", { account: "8:orgid:b" })]) })
+            held.load()
+            compare(held.restored.map(i => i.id), ["b1"])
+            held.setLive([])
+            const saves = chatBackend.mockCalls.filter(c => c[0] === "setHeld")
+            compare(JSON.parse(saves[saves.length - 1][1]).map(i => i.id), ["b1"])
+            backend.userMri = "8:orgid:me"
+        }
+
+        // The chat's own draft comes after the held message went into the
+        // box (another device's): the draft is shown, never written over,
+        // and the held one waits behind it.
+        function test_a_draft_arriving_later_isnt_lost() {
+            const held = restart([top.item("h1", "held one")], "")
+            const conv = conversation(held)
+            tryCompare(conv, "boxHeldId", "h1")
+            compare(chatBackend.mockCalls.filter(c => c[0] === "saveDraft").length, 0, "the held text isn't written as the chat's draft")
+            chatBackend.mockReturns = Object.assign({}, chatBackend.mockReturns, { draftJson: JSON.stringify({ text: "from my phone" }) })
+            chatBackend.draftArrived(top.chat)
+            tryVerify(() => text(conv) === "from my phone")
+            compare(conv.boxHeldId, "")
+            verify(!held.item("h1").inBox, "waits behind the draft")
+            wait(600)
+            compare(text(conv), "from my phone")
+            compare(held.count(top.chat), 1)
+            compare(sends().length, 0)
+        }
+
+        // Only files, all gone (a drive not mounted yet at start): named,
+        // and the item stays held; it never made it into the box.
+        function test_one_whose_files_are_all_gone_stays_held() {
+            const it = top.item("h1", "")
+            it.message.files = ["/media/usb/report.pdf"]
+            chatBackend.mockCalls = []
+            chatBackend.mockReturns = ({ heldJson: JSON.stringify([it]), draftJson: "", missingFiles: JSON.stringify(["/media/usb/report.pdf"]) })
+            const held = createTemporaryObject(heldComponent, top)
+            held.load()
+            const conv = conversation(held)
+            tryCompare(conv, "boxHeldId", "h1")
+            compare(conv.composeForTest().bannerText, "No longer on this device: report.pdf")
+            wait(800)
+            verify(held.item("h1") !== null, "let go though it never made it into the box")
+        }
+
+        // The file: nothing written before it's read (it would lose what was
+        // held), then what waits now with what's held; another account's
+        // isn't taken; nothing written while OST quits.
+        function test_the_file_keeps_what_waits_and_whats_held() {
+            chatBackend.mockCalls = []
+            chatBackend.mockReturns = ({ heldJson: JSON.stringify([top.item("h1", "held"), top.item("x1", "theirs", { account: "8:orgid:other" })]) })
+            const held = createTemporaryObject(heldComponent, top)
+            held.setLive([top.liveItem("w1", "waiting")])
+            compare(chatBackend.mockCalls.filter(c => c[0] === "setHeld").length, 0, "not before it's read")
+            held.load()
+            compare(held.restored.map(i => i.id), ["h1"], "another account's isn't taken")
+            // (Sent before the read finished: written with the read.)
+            let saves = chatBackend.mockCalls.filter(c => c[0] === "setHeld")
+            compare(saves.length, 1, "this run's waiting one not written at the read")
+            const first = JSON.parse(saves[0][1])
+            compare(first.map(i => i.id), ["h1", "w1"])
+            // When it was first kept stays as it was through the saves.
+            wait(20)
+            held.setLive([top.liveItem("w1", "waiting")])
+            saves = chatBackend.mockCalls.filter(c => c[0] === "setHeld")
+            const last = JSON.parse(saves[saves.length - 1][1])
+            compare(last.map(i => i.id), ["h1", "w1"])
+            compare(last[1].writtenMs, first[1].writtenMs, "writtenMs moved at a save")
+            held.quitting = true
+            held.setLive([])
+            compare(chatBackend.mockCalls.filter(c => c[0] === "setHeld").length, saves.length, "kept as it was through the quit")
+        }
+    }
+    Component { id: spyComponent; SignalSpy {} }
+}

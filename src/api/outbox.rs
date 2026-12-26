@@ -695,6 +695,18 @@ pub const NOT_THE_WRITER: &str = "not the signed-in account's message";
 pub const WRITER_NOT_TOLD_YET: &str = "the signed-in account isn't known well enough yet";
 
 impl Outbox {
+    /// The client message ids of every message kept here (queued, failed
+    /// or sent): a held message handed over under its own id is one
+    /// (OST desktop's held messages, TASK-1083).
+    pub fn client_message_ids(&self) -> Vec<String> {
+        self.entries
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|o| o.client_message_id.clone())
+            .collect()
+    }
+
     /// The senders of the messages kept here (queued, failed or sent), for
     /// a sign-in to tell whether they are another account's.
     pub fn senders(&self) -> Vec<String> {
@@ -2130,6 +2142,25 @@ mod tests {
         o.state = SendState::Sending;
         ob.entries.lock().unwrap().push(o);
         assert!(ob.sending());
+    }
+
+    /// Every message kept here gives its client message id, queued, failed
+    /// or sent: a held message handed over under its id is let go
+    /// (OST desktop's held messages, TASK-1083).
+    #[test]
+    fn every_kept_message_gives_its_client_message_id() {
+        let ob = Outbox::open(None);
+        assert!(ob.client_message_ids().is_empty());
+        let mut failed = queued("19:b", "2");
+        failed.state = SendState::Error;
+        failed.queued = false;
+        ob.entries
+            .lock()
+            .unwrap()
+            .extend([queued("19:a", "1"), failed]);
+        let mut ids = ob.client_message_ids();
+        ids.sort();
+        assert_eq!(ids, ["1", "2"]);
     }
 
     /// An expired message fails (Error, out of the queue) rather than
