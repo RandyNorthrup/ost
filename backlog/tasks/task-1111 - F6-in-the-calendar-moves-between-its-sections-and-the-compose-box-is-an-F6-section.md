@@ -3,11 +3,11 @@ id: TASK-1111
 title: >-
   F6 in the calendar moves between its sections, and the compose box is an F6
   section
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T16:11:00Z'
-updated_date: '2026-12-26T10:56:00Z'
+updated_date: '2026-12-26T10:58:00Z'
 labels:
   - calendar
   - accessibility
@@ -24,10 +24,18 @@ Found by the TASK-1097 keyboard walk (2026-12-24). In the calendar, F6 and Shift
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 In the calendar, Ctrl+F6 and Ctrl+Shift+F6 cycle its sections in Teams' order (grid, date selector, toolbar; measured 2026-12-26) and never stay on one item or stop on one without a name; F6 and Shift+F6 keep reaching the calendar and leaving it, as in the rest of OST's window
+- [x] #1 In the calendar, Ctrl+F6 and Ctrl+Shift+F6 cycle its sections in Teams' order (grid, date selector, toolbar; measured 2026-12-26) and never stay on one item or stop on one without a name; F6 and Shift+F6 keep reaching the calendar and leaving it, as in the rest of OST's window
 - [x] #2 In a chat you can write in, the compose box is an F6 section in Teams' order
-- [ ] #3 A test covers F6 and Shift+F6 into and out of the calendar, and Ctrl+F6 and Ctrl+Shift+F6 through its sections, in both directions, with the name of every stop
+- [x] #3 A test covers F6 and Shift+F6 into and out of the calendar, and Ctrl+F6 and Ctrl+Shift+F6 through its sections, in both directions, with the name of every stop
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Find the calendar's own sections (CalendarView.sections(): side pane, toolbar, grid) and Teams' order for them (calorder6: grid → date selector → toolbar).
+2. Have the calendar take Ctrl+F6 and Ctrl+Shift+F6 with Keys.onShortcutOverride while the focus is in one of them, and cycle them with section_cycle.mjs; leave F6 and Shift+F6, and Ctrl+F6 outside the calendar, to the window.
+3. Extend tst_calendar_sections.qml (both ways with names, F6 out, from the app bar, without the pane, with a form open, in a menu) and drill it.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
@@ -53,3 +61,12 @@ Open for a later calendar run: ArrowLeft once, then ArrowRight once in the grid 
 
 Built so far (#1042, approved at a854d48e1): inside the calendar (grid, side pane, toolbar) Ctrl+F6 and Ctrl+Shift+F6 go round grid → date selector → toolbar and back, every stop named; the calendar takes the key with Keys.onShortcutOverride, so the window's single Ctrl+F6 shortcut stays; F6 and Shift+F6 stay the window's way in and out; with a form open, in a menu, or outside the calendar Ctrl+F6 stays the window's. Tests: tst_calendar_sections.qml (11 passed: both ways with names, F6 out after Ctrl+F6, from the app bar in, without the side pane, with a form open, in a menu), tst_core_window_sections.qml (4 passed). Red drills (drill-verdict): no-override 4 of 9, wrong-order 3 of 9, pane-unnamed 1 of 9, no-escape-f6 2 of 9. Nothing left open: #1 and #3 tick on this once it merges (#2 is ticked), and the task can be finished at the collection.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Ctrl+F6 and Ctrl+Shift+F6 inside the calendar go round its own sections in Teams' order (grid → date selector → toolbar, calorder6, Teams 26334, 2026-12-26), every stop named; F6 and Shift+F6 stay the window's way into and out of the calendar (the coordinator's decision, said in the changelog). #2 was met on TASK-0633's reading.
+
+- #1: PR #1042 (a854d48e1): CalendarView claims Ctrl+F6 with Keys.onShortcutOverride when the focus is in its grid, side pane or toolbar (not with a form open or in a menu) and cycles ownSections(); the window keeps its single Ctrl+F6/F6 shortcut.
+- #3: tst_calendar_sections.qml, 11 passed (Ctrl+F6 and Ctrl+Shift+F6 both ways with each stop's name, F6 out after Ctrl+F6, from the app bar in, without the side pane, with a form open, in a menu), tst_core_window_sections.qml 4 passed. Red drills (drill-verdict): no-override 4 of 9, wrong-order 3 of 9, pane-unnamed 1 of 9, no-escape-f6 2 of 9.
+<!-- SECTION:FINAL_SUMMARY:END -->
