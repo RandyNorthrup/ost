@@ -283,6 +283,30 @@ pub fn clear() {
     }
 }
 
+/// Forget `key`'s kept timeline (its history removed): its file goes, and a
+/// save of a snapshot taken before this one can't bring it back (TASK-0917,
+/// Codex on #824).
+pub fn forget(key: &str) {
+    let Some(dir) = dir() else { return };
+    forget_at(&dir, key);
+}
+
+fn forget_at(dir: &Path, key: &str) {
+    // (Under the lock a save writes under: none is half way.)
+    let _g = GENERATION.lock().unwrap_or_else(|e| e.into_inner());
+    let fence = snapshot();
+    {
+        let mut w = written().lock().unwrap_or_else(|e| e.into_inner());
+        let last = w.entry(format!("{}|{key}", dir.display())).or_default();
+        *last = (*last).max(fence);
+    }
+    match std::fs::remove_file(dir.join(file_name(key))) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => tracing::warn!("couldn't remove a kept timeline: {e}"),
+    }
+}
+
 /// Keep the `keep` most recently written files.
 fn trim(dir: &Path, keep: usize) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -393,6 +417,26 @@ mod tests {
         let (t, o) = load_in(&d, "k", "me").unwrap();
         assert_eq!(t.len(), 2);
         assert_eq!(o.unwrap()["sync"], "s2");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// TASK-0917 (Codex on #824): a chat whose history was removed has its
+    /// file go, and a save whose snapshot was taken before (on its way on
+    /// the blocking pool) doesn't bring it back; a later one is kept.
+    #[test]
+    fn a_forgotten_timeline_stays_gone_after_a_late_save() {
+        let d = tmp();
+        save_at(&d, generation(), snapshot(), "k", "me", &[msg("1")], None);
+        let late = snapshot();
+        forget_at(&d, "k");
+        assert!(load_in(&d, "k", "me").is_none());
+        save_at(&d, generation(), late, "k", "me", &[msg("1")], None);
+        assert!(
+            load_in(&d, "k", "me").is_none(),
+            "a late save brought it back"
+        );
+        save_at(&d, generation(), snapshot(), "k", "me", &[msg("2")], None);
+        assert_eq!(load_in(&d, "k", "me").unwrap().0[0].id, "2");
         std::fs::remove_dir_all(&d).unwrap();
     }
 

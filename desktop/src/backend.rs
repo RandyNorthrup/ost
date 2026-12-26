@@ -12626,6 +12626,20 @@ pub(super) fn forget_open_extras(chat_id: &str) {
     open_extras().lock().unwrap().remove(chat_id);
 }
 
+/// Forget what this run and the disk keep of `chat_id`'s messages once its
+/// history was removed (TASK-0917, Codex on #824): its kept timeline, older
+/// pages, open's extras, pushes waiting for a page and its file, or a warm
+/// open (or one after a restart whose conversation read fails) would show
+/// the removed messages again. (A chat has no posts kept under keys of
+/// their own: those are a channel's.)
+pub(super) fn forget_removed_history(chat_id: &str) {
+    server_timelines().lock().unwrap().remove(chat_id);
+    older_pages().lock().unwrap().remove(chat_id);
+    open_extras().lock().unwrap().remove(chat_id);
+    pushed_messages().lock().unwrap().remove(chat_id);
+    crate::timeline_cache::forget(chat_id);
+}
+
 /// Take the chat's Seen back (its roster couldn't be read after a change):
 /// from what its last full read kept for page-only reads, and its kept
 /// horizons, counted, so a read on its way can't bring it back (Codex on
@@ -12746,6 +12760,21 @@ async fn load_messages(
         .then(|| kept_open(&chat_id, row.last.as_deref()))
         .flatten();
     let from_kept = kept.is_some();
+    // (An open from this run's copy merges the pushes since its messages
+    // were last read, not since this open: one that came before the open
+    // but was made ready during its horizon request is on no page; Codex
+    // on #824. Taken once, here, for both merges and the visit's page time.
+    // A delta or full read: its own read's time.)
+    let pushes_from = if from_kept {
+        messages_read_at()
+            .lock()
+            .unwrap()
+            .get(&chat_id)
+            .copied()
+            .unwrap_or(asked)
+    } else {
+        asked
+    };
     let rc_asked = rc_pushes_now();
     // A chat's first open in this run, kept on disk by an earlier one with
     // its newest page's syncState: what changed since, merged into it
@@ -12912,7 +12941,7 @@ async fn load_messages(
         )
     };
     // (Messages shown from a push while this page was on its way.)
-    with_pushed(&chat_id, &mut timeline, asked);
+    with_pushed(&chat_id, &mut timeline, pushes_from);
     // (Its newest as read, a deleted one too, before those go: one
     // someone else deleted isn't in the timeline at all.)
     if let Some(n) = newest_number(&timeline).max(page_newest) {
@@ -13032,7 +13061,7 @@ async fn load_messages(
         // And those shown while its pictures loaded, as it is kept: under
         // the lock apply_pushed_to_open takes, so none is left out.
         let mut timelines = server_timelines().lock().unwrap();
-        with_pushed(&chat_id, &mut timeline, asked);
+        with_pushed(&chat_id, &mut timeline, pushes_from);
         // The Seen rule after the load's last wait, as it is kept: a Seen
         // taken back while its pictures loaded isn't shown again (Codex on
         // #980).
@@ -13046,12 +13075,7 @@ async fn load_messages(
         // for the chat would be taken as already on the page; Codex on
         // #824. A read sets it.)
         let read_at = if from_kept {
-            messages_read_at()
-                .lock()
-                .unwrap()
-                .get(&chat_id)
-                .copied()
-                .unwrap_or(asked)
+            pushes_from
         } else {
             messages_read_at()
                 .lock()

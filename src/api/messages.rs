@@ -2314,8 +2314,15 @@ pub(crate) fn wrote(_client: &TeamsClient, method: &reqwest::Method, url: &str) 
     };
     // (Saved, followed and reminder marks too, `/rcmetadata`: an open from
     // the kept copy reuses its marks; Codex on #824.)
+    // (Remove chat history too, `clearHistoryTime`: a warm open would show
+    // the removed messages again; Codex on #824. Not your read position,
+    // mute or bookmark, the conversation's other properties.)
+    let query = url.split_once('?').map_or("", |(_, q)| q);
+    let cleared = path.contains("/conversations/")
+        && path.ends_with("/properties")
+        && query.split('&').any(|p| p == "name=clearHistoryTime");
     let chat = if path.contains("/conversations/")
-        && (path.contains("/messages") || path.contains("/rcmetadata"))
+        && (path.contains("/messages") || path.contains("/rcmetadata") || cleared)
     {
         id_after("/conversations/")
     } else if path.contains("/threads/")
@@ -12025,6 +12032,22 @@ mod delta_tests {
             &format!("{base}/users/ME/conversations/{seg}/rcmetadata/1"),
         );
         assert_eq!(writes_to(chat), before + 3);
+        // Remove chat history too; the conversation's mute and bookmark
+        // aren't (Codex on #824).
+        for name in ["alerts", "consumptionHorizonBookmark"] {
+            wrote(
+                &client,
+                &reqwest::Method::PUT,
+                &format!("{base}/users/ME/conversations/{seg}/properties?name={name}"),
+            );
+        }
+        assert_eq!(writes_to(chat), before + 3);
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{base}/users/ME/conversations/{seg}/properties?name=clearHistoryTime"),
+        );
+        assert_eq!(writes_to(chat), before + 4);
     }
 }
 

@@ -13196,7 +13196,11 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                api::msgactions::clear_chat_history(&client, &id).await
+                let cleared = api::msgactions::clear_chat_history(&client, &id).await?;
+                // (Removed: what is kept of its messages goes too. On a
+                // failed removal nothing does.)
+                forget_removed_history(&id);
+                anyhow::Ok(cleared)
             }
             .await;
             let _ = qt.queue(move |mut this| {
