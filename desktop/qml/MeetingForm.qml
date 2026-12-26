@@ -1512,6 +1512,12 @@ Item {
         if (KeyPress.acts(e)) act()
         e.accepted = true
     }
+    /// An answer to the invitation (respond): with an email to the organizer
+    /// only when the organizer requested responses, as Teams' every answer
+    /// (notifyOrganizer: isResponseRequested && the switch, TASK-0857.01).
+    function answerInvite(response, send, note, series) {
+        root.respond(response, send && root.event.response_requested !== false, note, series)
+    }
     function requestClose() {
         if (!root.readOnly && (root.dirty || root.outlookChanged)) discardDialog.open()
         else root.closed()
@@ -1950,7 +1956,7 @@ Item {
                             if (i < answers.length) {
                                 const r = answers[i].r
                                 if (root.isSeries) { seriesMenu.response = r; seriesMenu.parent = obAnswer; seriesMenu.y = obAnswer.height + 4; seriesMenu.open() }
-                                else root.respond(r, true, "", false)
+                                else root.answerInvite(r, true, "", false)
                             } else if (i === answers.length) rsvpDialog.openFor()
                             else root.barCommand("owa:Propose new time")
                         }
@@ -1969,7 +1975,7 @@ Item {
                         icon: modelData.icon; iconColor: modelData.c; label: modelData.t
                         onClicked: {
                             if (root.isSeries) { seriesMenu.response = modelData.r; seriesMenu.parent = rsvpBtn2; seriesMenu.y = rsvpBtn2.height + 4; seriesMenu.open() }
-                            else root.respond(modelData.r, true, "", false)
+                            else root.answerInvite(modelData.r, true, "", false)
                         }
                     }
                 }
@@ -1985,7 +1991,7 @@ Item {
                         tabOut: by => root.tabStep(by)
                         y: obRespMore.height + 1
                         items: [{ label: qsTr("Tentative"), icon: "question-circle-20" }]
-                        onPicked: i => { if (root.isSeries) { seriesMenu.response = "Tentative"; seriesMenu.parent = obRespMore; seriesMenu.y = obRespMore.height + 4; seriesMenu.open() } else root.respond("Tentative", true, "", false) }
+                        onPicked: i => { if (root.isSeries) { seriesMenu.response = "Tentative"; seriesMenu.parent = obRespMore; seriesMenu.y = obRespMore.height + 4; seriesMenu.open() } else root.answerInvite("Tentative", true, "", false) }
                     }
                 }
                 ObSep { shown: root.outlookRead }
@@ -2397,7 +2403,7 @@ Item {
         property bool send: true
         property string note: ""
         items: [{ label: qsTr("This event") }, { label: qsTr("All events in the series") }]
-        onPicked: i => root.respond(seriesMenu.response, seriesMenu.send, seriesMenu.note, i === 1)
+        onPicked: i => root.answerInvite(seriesMenu.response, seriesMenu.send, seriesMenu.note, i === 1)
         // (After the pick: the menu closes, then reports it.)
         onClosed: Qt.callLater(function () { seriesMenu.send = true; seriesMenu.note = "" })
     }
@@ -5631,7 +5637,7 @@ Item {
             Row {
                 anchors.right: parent.right
                 spacing: 8
-                FormButton { primary: true; label: qsTr("Confirm"); enabledState: rsvpDialog.response.length > 0; onClicked: { root.respond(rsvpDialog.response, true, rsvpNote.text.trim(), false); rsvpDialog.close() } }
+                FormButton { primary: true; label: qsTr("Confirm"); enabledState: rsvpDialog.response.length > 0; onClicked: { root.answerInvite(rsvpDialog.response, true, rsvpNote.text.trim(), false); rsvpDialog.close() } }
                 FormButton { label: qsTr("Cancel"); onClicked: rsvpDialog.close() }
             }
         }
@@ -5745,7 +5751,7 @@ Item {
             const send = rsvpPop.notify, note = rsvpPop.notify ? rsvpMail.text.trim() : ""
             close()
             if (root.isSeries) { seriesMenu.response = r; seriesMenu.send = send; seriesMenu.note = note; seriesMenu.parent = btn; seriesMenu.y = btn.height + 4; seriesMenu.open() }
-            else root.respond(r, send, note, false)
+            else root.answerInvite(r, send, note, false)
         }
         contentItem: Column {
             spacing: 12
@@ -6106,7 +6112,7 @@ Item {
     function openRsvpNoteForTest() { rsvpDialog.openFor() }
     readonly property bool rsvpNoteOpen: rsvpDialog.visible
     function closeRsvpNoteForTest() { rsvpDialog.close() }
-    function confirmRsvpNoteForTest(response, note) { rsvpNote.text = note || ""; rsvpDialog.response = response; respond(response, true, note || "", false); rsvpDialog.close() }
+    function confirmRsvpNoteForTest(response, note) { rsvpNote.text = note || ""; rsvpDialog.response = response; answerInvite(response, true, note || "", false); rsvpDialog.close() }
 
     // ── Outlook's form: its parts ───────────────────────────────────
     property bool copilotReschedule: false

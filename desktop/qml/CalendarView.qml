@@ -4867,7 +4867,9 @@ Item {
         else if (a === "copy") backend.copyText(e.join_url)
         else if (a === "owa:Propose new time" && !objectId) proposeDialog.openFor(e, "Tentative")
         else if (a.startsWith("owa:")) openOwaItem(e, a.slice(4))
-        else if (a.startsWith("rsvp:")) calendarAction("respond", JSON.stringify({ id: id, subject: e.subject || "", event: { id: id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: a.slice(5), send: true, note: "" }))
+        // (An email to the organizer only when responses were requested, as
+        // Teams' every answer: notifyOrganizer is isResponseRequested, TASK-0857.01.)
+        else if (a.startsWith("rsvp:")) calendarAction("respond", JSON.stringify({ id: id, subject: e.subject || "", event: { id: id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: a.slice(5), send: e.response_requested !== false, note: "" }))
         else if (a.startsWith("charm:")) calendarAction("charm", JSON.stringify({ id: id, charm: parseInt(a.slice(6)) }))
         else if (a.startsWith("showAs:")) calendarAction("patchEvent", JSON.stringify({ id: id, patch: { showAs: a.slice(7) } }))
         else if (a.startsWith("cat:")) {

@@ -186,5 +186,18 @@ Item {
             openByKey(false)
             compare(ringShown(focused()), true, "the ring on Accept")
         }
+
+        // (#5: every answer from the form, the Outlook page's RSVP with note
+        // too, goes without an email when no responses were requested.)
+        function test_an_answer_sends_an_email_only_when_responses_were_requested() {
+            form.openEvent(invite(false), false)
+            form.confirmRsvpNoteForTest("Accept", "n")
+            compare(answers.count, 1)
+            compare(Array.prototype.slice.call(answers.signalArguments[0], 0, 3), ["Accept", false, "n"], "not requested: sendResponse false")
+            form.openEvent(invite(true), false)
+            form.confirmRsvpNoteForTest("Decline", "m")
+            compare(answers.count, 2)
+            compare(Array.prototype.slice.call(answers.signalArguments[1], 0, 3), ["Decline", true, "m"], "requested: sendResponse true")
+        }
     }
 }
