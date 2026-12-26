@@ -224,6 +224,32 @@ fn a_quote_back_in_the_box_is_masked_as_its_chat_is() {
     assert_eq!(shown_quote(THREAD, &quote), quote);
 }
 
+/// A kept box's quote back in its box (Conversation's arriveBox, through
+/// ChatBackend.shownQuote) is masked as its chat is now, though it was
+/// kept before the masking began (Codex on #1010); another chat's is as it
+/// is, and what isn't a quote is null.
+#[test]
+fn a_kept_boxs_quote_is_masked_as_its_chat_is_now() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let quote = json!({ "message_id": "1797900000003", "sender_mri": ANN,
+        "sender_name": "Ann Lee", "preview": "Ann Lee's plan" });
+    let kept = quote.to_string();
+    assert_eq!(shown_quote_json(THREAD, &kept), kept, "no masking yet");
+    assert!(set(mask(true, "attendee")));
+    let shown: Value = serde_json::from_str(&shown_quote_json(THREAD, &kept)).unwrap();
+    assert_eq!(shown["message_id"], "1797900000003");
+    assert!(
+        !shown.to_string().contains("Ann Lee"),
+        "her name and the preview that names her: {shown}"
+    );
+    assert_eq!(shown_quote_json("19:other@thread.v2", &kept), kept);
+    assert_eq!(shown_quote_json(THREAD, "null"), "null");
+    assert_eq!(shown_quote_json(THREAD, ""), "null");
+    assert_eq!(shown_quote_json(THREAD, "[1]"), "null");
+    forget();
+}
+
 /// An edit that wasn't saved, back in its edit box (edit_draft_json): its
 /// quote's author as the meeting chat allows now, even when the draft was
 /// kept while it showed more; the rest of the draft as it was kept, the
