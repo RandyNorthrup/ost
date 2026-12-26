@@ -11,7 +11,9 @@ import "../qml" as Ost
 // the time, and 0.6.2 to 0.6.7 brought the files back without it, so Send
 // sent them at once. Now the time (and the quote and delivery option) is
 // kept with the files and the card (Conversation's leaveBox, arriveBox;
-// BoxCard.leaveOptions) and Send refuses files with a time as it does
+// BoxCard.leaveOptions); a draft that held them at leaving and is still
+// there is right about them as a whole. Send refuses files with a time as
+// it does
 // without a switch, a time that passed while away too. A real
 // Conversation on the mock backends. Offscreen (tools/ci/qml-tests.sh).
 Item {
@@ -58,6 +60,11 @@ Item {
             return conv
         }
         function away(conv) { conv.chatId = top.b; conv.chatId = top.a }
+        function cleanup() { chatBackend.mockReturns = ({}) }
+        // Chat A's draft as another view of it (a call's chat pane) left it.
+        function draftOfA(d) {
+            chatBackend.mockReturns = ({ draftJson: k => k === top.a ? JSON.stringify(d) : "" })
+        }
 
         function test_files_and_a_time_come_back_together_and_send_refuses_them() {
             const conv = opened()
@@ -117,6 +124,86 @@ Item {
             compare(conv.quoting, top.quote)
             compare(box.importance, "urgent")
             compare(box.scheduleAt, 0)
+        }
+
+        // A draft that held the box's options at leaving is right about them
+        // as a whole, its empty parts too (Codex on #1010): a time, quote
+        // and Urgent another view of the chat cleared from it stay cleared,
+        // though the box's kept files had them when it left.
+        function test_a_drafts_cleared_time_and_quote_stay_cleared() {
+            const conv = opened()
+            const box = conv.composeForTest()
+            const at = Date.now() + 3600 * 1000
+            conv.pendingFiles = ["/tmp/ost-time-plan.pdf"]
+            box.scheduleAt = at
+            conv.quoting = top.quote
+            box.importance = "urgent"
+            draftOfA({ text: "the plan", quote: top.quote, importance: "urgent", scheduleAt: at })
+            conv.chatId = top.b
+            draftOfA({ text: "the plan", quote: null, importance: "", scheduleAt: 0 })
+            conv.chatId = top.a
+            compare(conv.pendingFiles, ["/tmp/ost-time-plan.pdf"], "the files are back")
+            compare([box.scheduleAt, conv.quoting, box.importance], [0, null, ""], "the draft's own, cleared")
+        }
+
+        // Files and a time with no text: no draft took the time at leaving.
+        // Another device's draft that came meanwhile (its text alone, as a
+        // roamed draft is) takes nothing away: the time and quote are back
+        // with the files, the text is the draft's, and Send refuses.
+        function test_a_later_draft_without_options_keeps_the_boxs_time() {
+            const conv = opened()
+            const box = conv.composeForTest()
+            const at = Date.now() + 3600 * 1000
+            conv.pendingFiles = ["/tmp/ost-time-plan.pdf"]
+            box.scheduleAt = at
+            conv.quoting = top.quote
+            conv.chatId = top.b
+            draftOfA({ text: "from the phone" })
+            conv.chatId = top.a
+            compare(conv.pendingFiles, ["/tmp/ost-time-plan.pdf"])
+            compare(box.scheduleAt, at, "the time is back with the files")
+            compare(conv.quoting, top.quote)
+            compare(box.draftState().text, "from the phone")
+            const before = chatBackend.mockCalls.length
+            conv.sendCompose()
+            compare(top.sends(before), [], "nothing goes at once")
+        }
+
+        // Text, files and a time: the draft held the time at leaving and is
+        // still there, so the box comes back whole from it.
+        function test_text_files_and_a_time_come_back_whole() {
+            const conv = opened()
+            const box = conv.composeForTest()
+            const at = Date.now() + 2 * 3600 * 1000
+            conv.pendingFiles = ["/tmp/ost-time-plan.pdf"]
+            box.scheduleAt = at
+            draftOfA({ text: "the plan", quote: top.quote, importance: "", scheduleAt: at })
+            conv.chatId = top.b
+            conv.chatId = top.a
+            compare(conv.pendingFiles, ["/tmp/ost-time-plan.pdf"])
+            compare(box.scheduleAt, at)
+            compare(conv.quoting, top.quote)
+            compare(box.draftState().text, "the plan")
+        }
+
+        // Text, files and a time, and the draft gone on return (another view
+        // sent or discarded it): the time is back with the files, and Send
+        // refuses them; nothing goes early.
+        function test_a_gone_draft_leaves_the_time_with_the_files() {
+            const conv = opened()
+            const box = conv.composeForTest()
+            const at = Date.now() + 2 * 3600 * 1000
+            conv.pendingFiles = ["/tmp/ost-time-plan.pdf"]
+            box.scheduleAt = at
+            draftOfA({ text: "the plan", quote: null, importance: "", scheduleAt: at })
+            conv.chatId = top.b
+            chatBackend.mockReturns = ({})
+            conv.chatId = top.a
+            compare(conv.pendingFiles, ["/tmp/ost-time-plan.pdf"])
+            compare(box.scheduleAt, at, "the time is back with the files")
+            const before = chatBackend.mockCalls.length
+            conv.sendCompose()
+            compare(top.sends(before), [], "nothing goes at once")
         }
 
         // Nothing kept (no files, card or cloud file): no time comes back
