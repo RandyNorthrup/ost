@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T12:16:00Z'
-updated_date: '2026-12-26T00:24:00Z'
+updated_date: '2026-12-26T02:42:00Z'
 labels:
   - desktop
   - calendar
@@ -64,4 +64,6 @@ So the middle tier takes the form's numbers shape for a new relative series ({da
 - Still open: a live read of what the time suggestions (findmeetingtimes) do with a relative pattern; the shape is in the code (suggestionPattern), not captured.
 
 2026-12-26 (calendar agent), tl1 (00:05–00:20 UTC, testpc1, Teams 26334.1708.5530.6563, Test 1), AC #5: "first mon wed" (relativeMonthly first, Monday and Wednesday, numbered 6 from Mon 2027-02-01) in Edit series, its Start date moved to 2/8/2027: the panel's words and picked radio follow the new start, "Occurs every first … effective Mon 2/1/2027" with "On the first Monday" before, "Occurs every second Monday … effective Mon 2/8/2027" with "On the second Monday" after. What a save then sends was not measured (the save's click isn't proven to have hit), nor step T.
+
+2026-12-26 (calendar agent), the time line's head on #994's branch (as it goes onto #1012) reads the day the rule names (RepeatChoices.ruleDay). Every month's or year's repeat carries one, as all are made by RepeatChoices.rule through makeRecurrence (a new series, Set recurrence, the time panel's pickers, a series read through fromGraph from any client, this and following through scopedRecurrence), so it is never null there.
 <!-- SECTION:NOTES:END -->
