@@ -15,6 +15,9 @@ import QtQuick.Controls
 // answer drops the sign-in; Teams adds no account.
 Popup {
     id: root
+    // The sign-in's own: it stays when the account changes
+    // (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepOnAccountChange: true
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     parent: Overlay.overlay

@@ -85,12 +85,47 @@ Rectangle {
         }
         function onQuickViewsVersionChanged() { root.load() }
     }
+    // (A new mention also lands in the Activity feed; read the stream again
+    // once that settles. Only for a mention the feed didn't hold before: the
+    // start's own feed read, or a feed change without a new mention, reads
+    // nothing (TASK-0909: the start read 48:mentions twice). A mention that
+    // comes between this view's own read and the feed's first one is read
+    // by its 48:mentions push, which bumps quickViewsVersion (below).)
+    property var feedMentions: null
+    function newMentionInFeed(feed) {
+        // (An empty feed is none read yet: the one an account change
+        // publishes, in either order with accountGone.)
+        if (!(feed || []).length) {
+            root.feedMentions = null
+            return false
+        }
+        const ids = (feed || []).filter(i => i.kind === "mention").map(i => i.id)
+        const before = root.feedMentions
+        root.feedMentions = ids
+        return before !== null && ids.some(id => before.indexOf(id) < 0)
+    }
     Connections {
         target: Backends.chat
-        function onActivityJsonChanged() { reload.restart() }
+        function onActivityJsonChanged() {
+            // (The feed kept from the last run isn't news either.)
+            if (Backends.chat.activityKept) return
+            let feed = []
+            try { feed = JSON.parse(Backends.chat.activityJson || "[]") } catch (e) {}
+            if (root.newMentionInFeed(feed)) reload.restart()
+        }
+        // Another account (its load, or a refused sign-in): nothing read
+        // for the account before stays, its feed's mentions included (the
+        // next account's first feed isn't news), and this account's are
+        // read (Codex on #976).
+        function onAccountGone() {
+            reload.stop()
+            root.records = []
+            root.loaded = false
+            root.feedMentions = null
+            root.selectedId = ""
+            root.load()
+        }
     }
-    // (A new mention also lands in the Activity feed; read the stream again
-    // once that settles.)
     Timer { id: reload; interval: 1500; onTriggered: root.load() }
     Component.onCompleted: load()
 

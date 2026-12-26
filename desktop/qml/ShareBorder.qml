@@ -20,6 +20,9 @@ import QtQuick.Window
 // where KWin can (a layer surface has no title, so by its place).
 Window {
     id: sb
+    // A call's window goes on as it is when the account changes: its popups
+    // stay (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepsAccount: true
     /// The app's backend (handed in: this file reads no globals).
     property var host
     /// The shared monitor (a Qt screen), for a screen share.

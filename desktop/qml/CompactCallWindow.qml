@@ -25,6 +25,9 @@ import com.ost.desktop
 // has no layer shell: it is an ordinary window there.
 Window {
     id: cw
+    // A call's window goes on as it is when the account changes: its popups
+    // stay (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepsAccount: true
     /// The call window (state and actions).
     property var call
     /// The app's theme (a context property), here by name.
