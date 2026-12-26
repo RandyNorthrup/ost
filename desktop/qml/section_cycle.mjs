@@ -3,7 +3,8 @@
 
 // F6 / Shift+F6 (Ctrl+F6, Ctrl+Shift+F6; the calendar's Ctrl+Shift+Tab):
 // the window's sections in turn (Main.qml sections() and cycleSection,
-// TASK-1111). `node --test desktop/tests/`.
+// TASK-1111); inside the calendar its Ctrl+F6 goes round the calendar's
+// own sections (CalendarView ownSections). `node --test desktop/tests/`.
 
 /// `item` is `outer` or inside it.
 export function within(item, outer) {
