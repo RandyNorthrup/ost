@@ -4,7 +4,7 @@ title: 'Chat list: OST lists archived channels in the left rail; Teams 26334 doe
 status: To Do
 assignee: []
 created_date: '2026-12-15T04:57:00Z'
-updated_date: '2026-12-25T19:37:00Z'
+updated_date: '2026-12-26T05:37:00Z'
 labels:
   - desktop
   - chat
@@ -32,4 +32,6 @@ Live, 2026-12-15 (testpc2, OST Test 2): 'OST archived fixture' in OST Test Team,
 Built so far: nothing yet. This PR files the task from the 2026-12-15 live check; the rule and the fix come in their own PR.
 
 Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): stays To Do: main has only the task's own note (f533f232a), no code.
+
+State check 2026-12-26 (shell, against origin/main babc5d5f7): no code on main yet (the line above says so: "nothing yet"); To Do stays, nothing ticked. Missing: Teams' rule, the fix, its test and the live check.
 <!-- SECTION:NOTES:END -->

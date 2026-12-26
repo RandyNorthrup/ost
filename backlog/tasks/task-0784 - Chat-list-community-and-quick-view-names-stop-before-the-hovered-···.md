@@ -1,10 +1,11 @@
 ---
 id: TASK-0784
 title: 'Chat list: community and quick view names stop before the hovered ···'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-13T20:35:00Z'
-updated_date: '2026-12-25T19:42:00Z'
+updated_date: '2026-12-26T05:37:00Z'
 labels:
   - parity
   - desktop
@@ -52,4 +53,6 @@ Built so far: every chat list row's text (chat name and two-line preview, commun
 - 2026-12-15 04:50 UTC: --chat-overlap-check in Dark and in High contrast (--theme=dark / --theme=highContrast, list at 280, testpc2 WSL as OST Test 2): 0 failures in each. With Light (2026-12-13), #1 holds.
 
 Status check (2026-12-25 backlog collection): To Do is kept on purpose. All the code is on main (ff35bc13d … 2ab3caccd), and #1, #3, #4 and #6 are ticked with their live proof. #2 and #5 need Teams to show a quick view's New badge, so its gap to the ··· can be measured; Teams showed none on 2026-12-13. The owners list names nobody, so the task waits for an owner and a Teams slot with a New badge.
+
+State check 2026-12-26 (shell, against origin/main babc5d5f7): In Progress, not To Do: the code is on main (2ab3caccd and after) with #1, #3, #4 and #6 ticked, and the task has an owner (shell). Missing: #2 and #5, the New badge's gap to the ··· measured in Teams 26334 once a quick view shows a New badge.
 <!-- SECTION:NOTES:END -->

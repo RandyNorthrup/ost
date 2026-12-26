@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-12T04:40:00Z'
-updated_date: '2026-12-25T02:31:00Z'
+updated_date: '2026-12-26T05:36:00Z'
 labels:
   - parity
   - desktop
@@ -52,4 +52,6 @@ Real pixels under WSLg, 2026-12-23 20:42–20:43 UTC (testpc2, slot s0945a; a qm
   - 150 %: 121 lines; 92 one row tall, 27 two rows (the page title's divider, at the same place on all 27 pages: a 1-logical-pixel line, 1.5 device pixels, not a 0.67 one), 1 two rows and 1 three rows (shadows). No hairline-coloured line was found thinner than one device row at either scale.
   - Matched one by one where the same line is in both pictures of a page: Accounts' card divider (SettingsView.qml:2632, tableBorder) is 1 row at 100 % (y 193) and 1 row at 150 % (y 290 = 193 x 1.5).
   - What this doesn't prove: that no line is missing. The 150 % window shows less of each page, so the two sets of pictures don't cover the same lines, and a skipped line leaves no row to find; tst_hairlines.qml's fifteen lines at y = 23.7 + 42.7 k are the test's own scene, not rows of a Settings page, so they can't be read from these pictures one by one. Search results and the chat list: no pictures (--search-box-test saves only to a picture path, and with one the harness's 15 s shot timer would cut it; a fix in its own PR).
+
+State check 2026-12-26 (shell, against origin/main babc5d5f7): #1 still open: the hairline baseline (tools/lint/qml-hairlines-baseline.json) has one line left, MeetingForm.qml (PostThread's six went with lint round 3c, ee26ec039). #2: Settings read at 100 % and 150 % (slot C, above); search results and the chat list not yet. In Progress stays.
 <!-- SECTION:NOTES:END -->

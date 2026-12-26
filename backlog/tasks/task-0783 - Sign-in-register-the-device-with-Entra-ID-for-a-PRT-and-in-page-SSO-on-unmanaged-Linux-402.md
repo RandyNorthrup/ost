@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-13T20:30:00Z'
-updated_date: '2026-12-25T20:03:00Z'
+updated_date: '2026-12-26T05:36:00Z'
 labels:
   - sign-in
   - security
@@ -37,4 +37,6 @@ After a device-code sign-in (the browser passkey path, issue #402), embedded web
 Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): priority set: medium (sign-in for unmanaged devices; TASK-0774's passkey work, high, comes first).
 
 Built so far: branch parked/task-0783-devreg (local in ~/coding/ost, 2026-12-13, 2 commits, src/auth/devreg/: 3,126 lines with tests, none on main). There: the offline core: the session-key KDF, the PRT cookie, the PRT request, the DRS join's request, secret handling and redaction tests, and Entra ID's discovery URL under the tenant's domain (af94aed01). Missing: anything that talks to Entra ID live, the device key's storage, wiring into sign-in, and every criterion's live check.
+
+State check 2026-12-26 (shell, against origin/main babc5d5f7): none of src/auth/devreg/ is on main; the offline core waits on parked/task-0783-devreg (local). To Do stays, nothing ticked. Missing: everything that talks to Entra ID live, the device key's storage, the wiring into sign-in, #5's docs and every live check.
 <!-- SECTION:NOTES:END -->
