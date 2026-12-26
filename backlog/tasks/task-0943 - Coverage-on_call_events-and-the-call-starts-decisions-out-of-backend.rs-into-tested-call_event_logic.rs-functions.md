@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-21T13:17:00Z'
-updated_date: '2026-12-25T22:30:00Z'
+updated_date: '2026-12-26T07:06:00Z'
 labels:
   - testing
   - openssf
@@ -54,4 +54,6 @@ Built so far (group 1, call end): on_call_event's call-end decisions moved uncha
 
 Figures as of the 2026-12-25 backlog collection. Lines: main's last finished push Coverage run 51814197698 (97b268719). Branches: the nightly 51701773147 (6343f598a). Per-function counts are missed branch outcomes read from that nightly's branch-lcov.info; they replace the counts from run 50944804516 in the description.
 - desktop/src/backend.rs: lines 11,582, 6,453 missed (44.28 %); branches 2,278, 1,556 missed (31.69 %). #4's 600 fewer missed lines count from the base on the day group 2's PR is measured. The waits on #954, #976 and #978 hold: #954 has merged, #976 and #978 are still open.
+
+State check 2026-12-26: no criterion fully met, so none ticked. #1: group 1 of 5 (call end) is on main (7bbdd4e06, 878993199); groups 2 to 5 are this task's subtasks. #2: not started. #3: holds for group 1 (8 tests, one per decision) and is checked for each later group. #4: not measured yet (needs groups 2 to 5).
 <!-- SECTION:NOTES:END -->
