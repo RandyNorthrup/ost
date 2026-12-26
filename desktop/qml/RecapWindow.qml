@@ -31,6 +31,9 @@ import "pinned_nav.mjs" as PinnedNav
 // on AI summary (Teams' defaultRightTab).
 Window {
     id: win
+    // Another account, or a refused sign-in (accountGone): the recap it shows is the
+    // account before's, so the window closes.
+    Connections { target: Backends.chat; function onAccountGone() { win.close() } }
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// The recap card's recap (api::recaps::RecapRef as JSON).

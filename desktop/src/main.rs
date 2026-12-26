@@ -29,6 +29,8 @@ mod failed_actions;
 mod ffi;
 #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
 mod harness_config;
+#[cfg(any(test, feature = "test-harness"))]
+mod harness_hold;
 mod help_bundle;
 mod hfp_calls;
 mod ka_sandbox;
@@ -57,6 +59,7 @@ mod rich_text;
 mod room_ble;
 mod room_host;
 mod room_remote;
+mod scheduled_cancels;
 mod settings_search;
 mod style_my_room;
 mod teams_link;
@@ -1772,6 +1775,8 @@ fn main() {
     // The launcher's "Up next" meetings that are over by now come out
     // (TASK-0995).
     launcher_badge::up_next_at_quit();
+    // The desktop's notifications OST still shows go with it.
+    notify_bus::close_all_at_quit();
     // The meetings' name masking still being written goes to disk before
     // the process ends or restarts (at most about 2 s; TASK-0901).
     if !backend::identity_mask::flush_kept(Some(std::time::Duration::from_secs(2))) {

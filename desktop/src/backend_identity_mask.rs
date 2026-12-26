@@ -1849,6 +1849,9 @@ struct State {
     /// Whose masks `kept` holds (canonical; empty until the account is
     /// known and its kept masks read).
     owner: String,
+    /// Whether the owner's kept masks are known: read for it from a file
+    /// that could be read (see [`load_kept_known`]).
+    known: bool,
     /// A channel call's masking kept for the whole channel because its
     /// post wasn't known yet: the channel's key and what was kept there
     /// before, put back once the post is known ([`note_call_post`]).
@@ -1879,6 +1882,7 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
         kept: HashMap::new(),
         owner: String::new(),
         bare_before: None,
+        known: false,
     })
 });
 
@@ -1906,11 +1910,6 @@ fn read_kept(path: &std::path::Path) -> KeptFile {
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
-}
-
-/// `owner`'s kept masks in the file at `path`.
-fn load_kept(path: &std::path::Path, owner: &str) -> HashMap<String, Mask> {
-    read_kept(path).by_owner.remove(owner).unwrap_or_default()
 }
 
 /// Put `owner`'s kept masks in the file at `path` (other accounts' stay).
@@ -2017,12 +2016,12 @@ pub(crate) fn flush_kept(limit: Option<std::time::Duration>) -> bool {
     }
 }
 
-/// `owner`'s kept masks in the file at `path`, once every write asked
-/// before is in it ([`flush_kept`]: the writer never takes the state's
-/// lock, held here; once per account).
-fn load_kept_now(path: &std::path::Path, owner: &str) -> HashMap<String, Mask> {
+/// [`load_kept_known`], once every write asked before is in the file
+/// ([`flush_kept`]: the writer never takes the state's lock, held here;
+/// once per account).
+fn load_kept_known_now(path: &std::path::Path, owner: &str) -> (HashMap<String, Mask>, bool) {
     flush_kept(None);
-    load_kept(path, owner)
+    load_kept_known(path, owner)
 }
 
 /// Of the `writes` asked for, in order, the last one for each file and
@@ -2038,22 +2037,74 @@ fn latest_writes(writes: impl Iterator<Item = KeptWrite>) -> Vec<KeptWrite> {
     latest
 }
 
+/// `owner`'s kept masks in the file at `path`, and whether they are known:
+/// the file could be read and has an entry for `owner`. A missing file, or
+/// one without the account, gets an empty entry for it (from now on its
+/// masks are kept there, so the next start knows them); one that can't be
+/// read is left as it is (and nothing is known).
+fn load_kept_known(path: &std::path::Path, owner: &str) -> (HashMap<String, Mask>, bool) {
+    let file = match std::fs::read(path) {
+        Ok(b) => match serde_json::from_slice::<KeptFile>(&b) {
+            Ok(f) => f,
+            Err(_) => return (HashMap::new(), false),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => KeptFile::default(),
+        Err(_) => return (HashMap::new(), false),
+    };
+    match file.by_owner.get(owner) {
+        Some(kept) => (kept.clone(), true),
+        None => {
+            save_kept(path, owner, &HashMap::new());
+            (HashMap::new(), false)
+        }
+    }
+}
+
+/// Take `me` as the owner, with its kept masks from `path`, when no owner
+/// is known yet (a mask kept before then stays, beside them).
+fn own(s: &mut State, me: String, path: Option<&std::path::Path>) {
+    if me.is_empty() || !s.owner.is_empty() {
+        return;
+    }
+    let (kept, known) = path.map_or((HashMap::new(), false), |p| load_kept_known_now(p, &me));
+    for (thread, mask) in kept {
+        s.kept.entry(thread).or_insert(mask);
+    }
+    s.owner = me;
+    s.known = known;
+}
+
 fn state() -> std::sync::MutexGuard<'static, State> {
     let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
     if s.owner.is_empty() {
-        // The account's kept masks, once it is known (a mask kept before
-        // then stays, beside them).
+        // The account's kept masks, once it is known.
         let me = canon(&crate::backend::core_user_mri());
-        if !me.is_empty() {
-            if let Some(path) = kept_path() {
-                for (thread, mask) in load_kept_now(&path, &me) {
-                    s.kept.entry(thread).or_insert(mask);
-                }
-            }
-            s.owner = me;
-        }
+        own(&mut s, me, kept_path().as_deref());
     }
     s
+}
+
+/// The start, before anything kept from the last run is shown (TASK-0909):
+/// this account's kept masks are loaded for `me` (the configured account;
+/// the core doesn't know it yet), so what is kept of a meeting's chat shows
+/// as the meeting allows from the first frame. Whether they are known: when
+/// not (no file, none for this account, unreadable), nothing kept from a
+/// meeting's chat may be shown ([`known`]).
+pub(crate) fn load_for_start(me: &str) -> bool {
+    load_for_start_in(me, kept_path().as_deref())
+}
+
+fn load_for_start_in(me: &str, path: Option<&std::path::Path>) -> bool {
+    let me = canon(me);
+    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    own(&mut s, me.clone(), path);
+    !me.is_empty() && s.owner == me && s.known
+}
+
+/// Whether the signed-in account's kept masks are known (see
+/// [`load_for_start`]).
+pub(crate) fn known() -> bool {
+    state().known
 }
 
 /// The call's masking now (inactive outside a masking meeting).
@@ -2523,6 +2574,19 @@ pub(crate) fn shown_quote(chat_id: &str, quote: &Value) -> Value {
     q
 }
 
+/// A kept compose box's quote (`quote_json`, as the box held it when its
+/// chat was left: Conversation's keptBoxes) back in that box, as chat
+/// `chat_id`'s meeting allows now (shown_quote): the masking may have
+/// begun since it was kept. JSON in, JSON out; what isn't a quote comes
+/// back as null, so the box shows nothing it can't mask.
+pub(crate) fn shown_quote_json(chat_id: &str, quote_json: &str) -> String {
+    let quote = serde_json::from_str::<Value>(quote_json)
+        .ok()
+        .filter(Value::is_object)
+        .unwrap_or(Value::Null);
+    shown_quote(chat_id, &quote).to_string()
+}
+
 /// A message's box `draft` (draft_json's form) handed back to its box in
 /// `chat_id` (compose_returned): its quote as the meeting chat allows; the
 /// rest as it is.
@@ -2771,6 +2835,7 @@ pub(crate) fn forget() {
     s.call = None;
     s.kept.clear();
     s.owner.clear();
+    s.known = false;
     s.bare_before = None;
     drop(s);
     PREJOIN_ASKED

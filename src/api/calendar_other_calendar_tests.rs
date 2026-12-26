@@ -55,7 +55,7 @@ async fn an_event_in_another_calendar_goes_to_graph() {
 
 /// The form a new event on another calendar sends (MeetingForm.qml through
 /// CalendarView.qml: local times with their offset, the repeat's range as
-/// local midnights).
+/// local midnights, its pattern made by repeat_choices.mjs's rule).
 fn other_calendar_form(
     start: &str,
     end: &str,

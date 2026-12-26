@@ -99,6 +99,36 @@ Item {
             tryCompare(fakeCall, "gave", ["give", "8:orgid:ben"])
         }
 
+        // Mic and Camera are named by their action, as on the call bar
+        // (TASK-1186); their visible labels stay "Mic" and "Camera", and
+        // the others keep their label as their name.
+        function barItem(label) {
+            const b = find(root.bar.contentItem, it => it.label === label && it.icon !== undefined, [])
+            compare(b.length, 1, label)
+            return b[0]
+        }
+        function test_mic_and_camera_named_by_their_action() {
+            const mic = barItem("Mic"), cam = barItem("Camera")
+            fakeCall.hasAudio = true; fakeCall.muted = true; fakeCall.cameraOn = true
+            compare(mic.Accessible.name, "Unmute mic")
+            compare(mic.Accessible.description, "")
+            compare(cam.Accessible.name, "Turn camera off")
+            fakeCall.muted = false
+            compare(mic.Accessible.name, "Mute mic")
+            fakeCall.hasAudio = false
+            compare(mic.Accessible.name, "Turn audio on")
+            fakeCall.cameraOn = false
+            compare(cam.Accessible.name, "Turn camera on")
+            fakeCall.canVideo = false
+            verify(!cam.enabled, "no video: disabled")
+            compare(cam.Accessible.name, "Turn camera on")
+            fakeCall.canVideo = true; fakeCall.cameraOn = true; fakeCall.hasAudio = true; fakeCall.muted = true
+        }
+        function test_others_keep_their_label() {
+            const give = barItem("Give control")
+            compare(give.Accessible.name, "Give control")
+        }
+
         function test_the_dragger_moves_the_bar() {
             const d = find(root.bar.contentItem, it => it.leftRadius === true && it.visible, [])
             compare(d.length, 1)

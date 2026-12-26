@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-12T00:06:00Z'
-updated_date: '2026-12-25T22:14:00Z'
+updated_date: '2026-12-26T05:38:00Z'
 labels:
   - parity
   - desktop
@@ -61,6 +61,8 @@ Built so far: TASK-0615 (grouped corners, max widths, margins; grouped corners m
 - AC #2: 36 tall and 38 apart is done; "on whole pixels" follows once a later task puts the compose box on whole pixels, so it stays unchecked until then.
 
 Closing sweep 2026-12-24: not proven: #1 typing-indicator check not done, and the list ends 34 over the compose box (Conversation.qml:3745, c97527131), not 31.8; #2 the 12-12 run shows a 0.7 px fractional offset, no test; #3 multi-line messages and reactions not checked; #4 only Light compared.
+
+State check 2026-12-26 (main babc5d5f7): no criterion proven, In Progress is right. Code on main (c97527131, e9e10f89c) but: #1 the list ends 34 over the box, not 31.8, and the typing indicator was never shown; #2 the bubbles sit 0.7 px off whole pixels and no test pins it; #3 multi-line messages and reactions not checked; #4 only Light compared.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

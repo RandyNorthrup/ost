@@ -226,7 +226,7 @@ pub async fn page(client: &TeamsClient) -> Result<serde_json::Value> {
     // (An account with no drafts has no list: its 404 is kept until a
     // draft is written or a push names 48:drafts; TASK-0916.)
     if known_missing(client, What::Drafts) {
-        return Ok(serde_json::json!({ "drafts": [] }));
+        return Ok(serde_json::json!({ "drafts": [], "missing": true }));
     }
     let at = asked(What::Drafts);
     let url = format!(
@@ -237,7 +237,8 @@ pub async fn page(client: &TeamsClient) -> Result<serde_json::Value> {
         Ok(r) => r,
         Err(e) if e.to_string().contains("HTTP 404") => {
             found_missing(client, What::Drafts, at);
-            return Ok(serde_json::json!({ "drafts": [] }));
+            // ("missing": no list to judge a draft gone by: TASK-1001.)
+            return Ok(serde_json::json!({ "drafts": [], "missing": true }));
         }
         Err(e) => return Err(e),
     };

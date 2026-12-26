@@ -11,6 +11,9 @@ import QtQuick.Window
 // 2.67, the 360 px pane on #F5F5F5 with a 0.67 #E0E0E0 edge).
 Window {
     id: room
+    // A call's window goes on as it is when the account changes: its popups
+    // stay (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepsAccount: true
     /// The window's theme, typed: read it as room.th.<token> (TASK-0666).
     readonly property Theme th: theme
     /// The call window.

@@ -16,6 +16,9 @@ import "call_bar.mjs" as CallBar
 // other person's avatar, their name chip and your own tile.
 Window {
     id: win
+    // A call's window goes on as it is when the account changes: its popups
+    // stay (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepsAccount: true
     // The side panes, made in the background 1.5 s after the window shows
     // for a call (so the first open is as quick as before: on linuxlt the
     // ones made 3 s into the call weren't all made by 6 s, TASK-0492) or at
@@ -322,6 +325,9 @@ Window {
     // random per tile but kept for the call (its gradientKey).
     // Written in place: not an object literal (TASK-0518, qml_maps.test.mjs).
     property var tileBackgrounds: Object.create(null)
+    /// The 1:1 stage and your tile in Dark: flat, with the glows (not in
+    /// High contrast, which keeps its black).
+    readonly property bool darkStage: theme.dark && !theme.highContrast
     function tileBackground(id) {
         if (!tileBackgrounds[id]) {
             const light = ["hsla(24, 100%, 89%, .08)","hsla(43, 100%, 66%, .08)","hsla(330, 100%, 69%, .08)","hsla(291, 100%, 50%, .08)","hsla(43, 100%, 66%, .08)","hsla(291, 100%, 84%, .08)","hsla(330, 100%, 69%, .08)","hsla(156, 85%, 54%, .08)","hsla(191, 91%, 45%, .08)","hsla(98, 74%, 80%, .08)","hsla(291, 100%, 78%, .08)","hsla(0, 0%, 96%, .08)","hsla(281, 100%, 100%, .08)","hsla(281, 100%, 90%, .08)","hsla(258, 67%, 65%, .08)","hsla(324, 85%, 70%, .08)","hsla(54, 73%, 65%, .08)","hsla(7, 100%, 50%, .08)","hsla(258, 67%, 65%, .08)","hsla(48, 100%, 49%, .08)","hsla(190, 97%, 51%, .08)","hsla(234, 82%, 58%, .08)","hsla(166, 97%, 56%, .08)","hsla(48, 100%, 49%, .08)","hsla(72, 100%, 71%, .08)","hsla(158, 100%, 50%, .08)","hsla(175, 62%, 64%, .08)","hsla(0, 0%, 96%, .08)","hsla(207, 100%, 77%, .08)","hsla(32, 100%, 59%, .08)","hsla(182, 81%, 54%, .08)","hsla(234, 82%, 58%, .08)"]
@@ -4027,6 +4033,7 @@ Window {
     // Stage
     Rectangle {
         id: stage
+        objectName: "callStage"
         anchors {
             top: captionsWindow.visible && win.captionsAtTop ? captionsWindow.bottom : heldCallsBar.visible ? heldCallsBar.bottom : timerStrip.visible ? timerStrip.bottom : bar.bottom
             left: parent.left; right: sidePane.visible ? sidePane.left : parent.right
@@ -4039,13 +4046,25 @@ Window {
         // A 1:1 call's zoomed share stays on the stage (ShareZoom).
         clip: callZoom.zoomed
         // Teams: a flat stage in meetings, a soft gradient in 1:1 calls.
+        // In Dark, Teams 26334's 1:1 call is flat #1F1F1F with the remote
+        // tile's soft glows at .1 (cb1226r on testpc2, 2026-12-26,
+        // docs/spec/call-and-meeting-window.md); High contrast as it was.
         color: theme.callBackground
-        gradient: win.meeting ? null : oneToOne
+        gradient: win.meeting || win.darkStage ? null : oneToOne
         Gradient {
             id: oneToOne
             orientation: Gradient.Horizontal
             GradientStop { position: 0.0; color: theme.hc("#F2F1F8", "#000000") }
             GradientStop { position: 1.0; color: theme.hc("#EEF6F6", "#000000") }
+        }
+        TileGlow {
+            objectName: "callStageGlow"
+            anchors.fill: parent
+            radius: stage.radius
+            // (The camera-off background: none under their video or their
+            // shared screen.)
+            visible: !win.meeting && win.darkStage && !remoteVideo.visible && !shareVideo.visible
+            spec: win.darkStage ? win.tileBackground("dark:" + (win.peerOid || win.peer)) : []
         }
         // Teams' floating reactions (ReactionsOverlay, 776505; mounted by
         // the calling screen only in a town hall, calling-app; a meeting
@@ -5198,15 +5217,26 @@ Window {
         // Your own tile, bottom right, in a 1:1 call (meetings have you as
         // a tile, or alone with your video on, on the whole stage)
         Rectangle {
+            objectName: "oneToOneSelfTile"
             visible: !win.meeting
             z: 2
             anchors { right: parent.right; bottom: parent.bottom; margins: 4 }
             width: 240; height: 134; radius: 6
-            gradient: Gradient {
+            // (Dark: Teams' #1F1F1F with its glows, as the stage.)
+            color: theme.callBackground
+            gradient: win.darkStage ? null : selfGradient
+            Gradient {
+                id: selfGradient
                 GradientStop { position: 0.0; color: theme.hc("#F6EEF2", "#000000") }
                 GradientStop { position: 1.0; color: theme.hc("#EEF0F8", "#000000") }
             }
             border.color: theme.dividerSoft
+            TileGlow {
+                objectName: "oneToOneSelfGlow"
+                anchors.fill: parent
+                visible: win.darkStage && !selfVideo.visible
+                spec: win.darkStage ? win.tileBackground("dark:me") : []
+            }
             Avatar { ring: false; visible: !selfVideo.visible; anchors.centerIn: parent; size: 64; name: win.selfName || qsTr("You"); photoId: "me" }
             ReactionShown { z: 3; mri: win.selfId }
             // Your camera, mirrored as Teams shows your own video.
@@ -6471,8 +6501,8 @@ Window {
                         CallBarButton { icon: "call-rooms"; label: qsTr("Rooms"); tip: qsTr("Breakout rooms"); checked: heldWindow.roomsShown; onClicked: heldWindow.roomsShown = !heldWindow.roomsShown }
                         CallBarButton { icon: "call-apps"; label: qsTr("Apps"); enabled: false }
                         Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: theme.tableBorder; height: 32; color: theme.divider } }
-                        CallBarButton { icon: "call-camera-off-filled"; label: qsTr("Camera"); strong: true; split: true; enabled: false }
-                        CallBarButton { icon: "call-mic-off-filled"; label: qsTr("Mic"); strong: true; split: true; enabled: false }
+                        CallBarButton { icon: "call-camera-off-filled"; label: qsTr("Camera"); accessibleName: qsTr("Turn camera on"); strong: true; split: true; enabled: false }
+                        CallBarButton { icon: "call-mic-off-filled"; label: qsTr("Mic"); accessibleName: qsTr("Unmute mic"); strong: true; split: true; enabled: false }
                         CallBarButton { icon: "call-share-filled"; label: qsTr("Share"); strong: true; enabled: false }
                         Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: theme.tableBorder; height: 32; color: theme.divider } }
                         CallBarButton { icon: "call-leave-filled"; label: qsTr("Leave"); strong: true; iconColor: theme.hc("#B10E1C", "#FFFFFF"); tip: qsTr("Leave"); onClicked: Backends.call.leaveHeldMeeting() }
@@ -8406,6 +8436,9 @@ Window {
             icon: host.videoRestricted ? (host.newControls ? "video-prohibited-20" : "video-prohibited-20-filled")
                 : host.newControls ? (on ? "nmc-camera" : "nmc-camera-off") : on ? "call-camera-filled" : "call-camera-off-filled"
             label: qsTr("Camera"); strong: !host.newControls
+            // Its name says what it does, disabled too (Teams 26334's
+            // video-button: "Turn camera on", camera off and disabled).
+            accessibleName: on ? qsTr("Turn camera off") : qsTr("Turn camera on")
             // Teams' disabled reasons, first match wins (§3).
             readonly property string disabledReason: host.cameraReasonText(host.ubar.cameraReason || "")
             tip: host.cameraPending ? qsTr("Turning on camera…") : host.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
@@ -8431,6 +8464,9 @@ Window {
                 : host.muted && host.micRestricted ? (host.newControls ? "mic-prohibited-20" : "mic-prohibited-20-filled")
                 : host.newControls ? (micOff ? "nmc-mic-off" : "nmc-mic") : micOff ? "call-mic-off-filled" : "call-mic-filled"
             label: qsTr("Mic"); strong: !host.newControls
+            // Its name says what it does (Teams 26334's microphone-button:
+            // "Unmute mic", muted, also without a microphone and disabled).
+            accessibleName: !host.hasAudio ? qsTr("Turn audio on") : micOff ? qsTr("Unmute mic") : qsTr("Mute mic")
             readonly property string disabledReason: host.micReasonText(host.ubar.micReason || "")
             tip: !host.hasAudio ? qsTr("Turn audio on")
                 : host.muted ? qsTr("Unmute mic")
@@ -8563,6 +8599,10 @@ Window {
         readonly property var host: win
         readonly property var skin: theme
         property string icon
+        /// What a screen reader says, when it isn't the label: Teams names
+        /// the Camera and Mic buttons by what they do (aria-label "Turn
+        /// camera on", "Unmute mic"; Teams 26334, TASK-1186).
+        property string accessibleName: ""
         /// An image in place of the glyph (a meeting app's icon: its
         /// picture's URL).
         property string iconSource: ""
@@ -8815,7 +8855,7 @@ Window {
             }
         }
         Accessible.role: Accessible.Button
-        Accessible.name: bb.label
+        Accessible.name: bb.accessibleName.length > 0 ? bb.accessibleName : bb.label
     }
     // Teams' network reconnect (TASK-0628; pluginless reconnectTimeLimit
     // 90 s, calling screen Reconnecting / 2pReconnecting): once the media

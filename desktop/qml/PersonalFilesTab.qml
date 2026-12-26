@@ -130,10 +130,20 @@ Item {
             reloadSoon.restart()
             return
         }
+        // (None on its way: the account changed since, see onAccountGone.)
+        if (!root.uploading) return
         if (error) { console.warn("personal tab upload:", error); root.toastRequested({ text: qsTr("Couldn't upload the file. Please try again."), intent: "error" }); root.next(); return }
         if (v.storage_full) { root.storageFull = true; root.queue = []; root.uploading = ""; return }
         if (v.conflict) { conflictDialog.name = v.conflict; conflictDialog.path = v.path; conflictDialog.open(); return }
         root.next()
+    }
+    // Another account (#976): the files waiting were picked for the account
+    // before's chat and nothing more goes up, the dialog's closing (the
+    // popups go with the account) and an upload finishing after it
+    // starting none (uploadDone with none uploading).
+    Connections {
+        target: Backends.chat
+        function onAccountGone() { root.queue = []; root.uploading = ""; conflictDialog.answered = true; reloadSoon.stop() }
     }
     function uploadForTest(paths) { root.upload(paths) }
     function conflictForTest() { return conflictDialog.opened ? { name: conflictDialog.name } : null }

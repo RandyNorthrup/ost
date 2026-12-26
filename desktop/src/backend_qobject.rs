@@ -323,8 +323,11 @@ impl qobject::Backend {
                         if this.as_mut().refuse_by_policy() {
                             return;
                         }
-                        // Another account's sends and drafts kept here go
-                        // before this one's load (0.6.1).
+                        // The window's views of another account go first,
+                        // its open box sealed (Codex on #976); then that
+                        // account's sends and drafts kept here go, before
+                        // this one's load (0.6.1).
+                        views_of_another_go();
                         forget_another_accounts_state();
                         show_sign_out_notices();
                         this.as_mut().set_has_credentials(true);
@@ -531,8 +534,11 @@ impl qobject::Backend {
                         if this.as_mut().refuse_by_policy() {
                             return;
                         }
-                        // Another account's sends and drafts kept here go
-                        // before this one's load (0.6.1).
+                        // The window's views of another account go first,
+                        // its open box sealed (Codex on #976); then that
+                        // account's sends and drafts kept here go, before
+                        // this one's load (0.6.1).
+                        views_of_another_go();
                         forget_another_accounts_state();
                         show_sign_out_notices();
                         this.as_mut().set_has_credentials(true);
@@ -1139,6 +1145,9 @@ impl qobject::Backend {
             )
             .await
         });
+        // (Nothing this run would keep for the next start is written after
+        // the sign-out removes the file.)
+        kept_start::forget();
         if let Err(e) = teams_cli::auth::sign_out() {
             self.as_mut()
                 .set_status_text(QString::from(short_error(&e).as_str()));
@@ -1198,24 +1207,7 @@ impl qobject::Backend {
         self.as_mut().set_has_credentials(false);
         self.as_mut().set_signed_in(false);
         self.as_mut().set_user_name(QString::default());
-        chat::set_chats_json(QString::from("[]"));
-        chat::set_messages_json(QString::from("[]"));
-        // No meeting's masking carries over to the next account (TASK-0642).
-        identity_mask::forget();
-        chat::set_messages_cached(false);
-        // The messages kept from chats' last visits (shown again when one
-        // reopens) go with the account.
-        server_timelines().lock().unwrap().clear();
-        pushed_messages().lock().unwrap().clear();
-        kept_pages().lock().unwrap().clear();
-        older_pages().lock().unwrap().clear();
-        read_at_open().lock().unwrap().clear();
-        chat::set_current_chat_id(QString::default());
-        chat::set_current_chat_name(QString::default());
-        CHAT.with(|mut c| {
-            c.as_mut().rust_mut().unread.clear();
-            c.as_mut().rust_mut().chats.clear();
-        });
+        while_leaving(forget_shown_account);
     }
 
     /// The push socket alongside the chat list's load (TASK-0944): asked
@@ -1887,15 +1879,37 @@ impl qobject::Backend {
         if self.as_mut().refuse_by_policy() {
             return;
         }
+        // (A load nothing signed in before: a start's, a retry's. A sign-in
+        // checked already, before its other account's state went.)
+        views_of_another_go();
         self.as_mut().set_busy(true);
         self.as_mut().set_status_text(QString::from(tr("Loading…")));
-        // The chat list as last shown, until the overview's is in.
+        // The chat list as last shown, until the overview's is in, and the
+        // Activity feed with its badge, until a read or a push moves it on
+        // (TASK-0909): shown, never announced.
         if CHAT.with(|c| c.rust().chats.is_empty()).unwrap_or(true)
             && let Some(path) = kept_chat_list_path()
             && let Some(me) = config_self_mri()
-            && let Some(kept) = read_kept_chat_list(&path, &me)
+            && let Some(kept) = kept_start::read(&path, &me)
+            && let Some((chats, feed)) = kept_start::start_from(&kept)
         {
-            chat::set_chats_json(QString::from(kept.as_str()));
+            // This account's meeting masks first (the core doesn't know the
+            // account yet): what is kept of a meeting's chat shows as the
+            // meeting allows, and while they aren't known, not at all
+            // (Codex security review on #976).
+            let known = identity_mask::load_for_start(&me);
+            let shown = |json: &str, key: &str| {
+                if known {
+                    json.to_string()
+                } else {
+                    kept_start::without_meetings(json, key)
+                }
+            };
+            chat::set_chats_json(QString::from(shown(&chats, "id").as_str()));
+            if let Some((items, seen)) = feed {
+                let items = shown(&items, "thread_id");
+                CHAT.with(|mut c| c.as_mut().show_kept_activity(&items, seen));
+            }
         }
         // The push socket connects while the list is read (TASK-0944).
         if teams_cli::auth::has_credentials() {
@@ -1948,7 +1962,10 @@ impl qobject::Backend {
                             return;
                         }
                         this.as_mut().set_signed_in(true);
-                        chat::unseal_drafts_signed_in();
+                        // (Sealed at a sign-out, or for another account not
+                        // known then: opened now, for this account once it
+                        // is known.)
+                        open_this_accounts_drafts();
                         chat::set_chats_failed(false);
                         // (Untitled chats a throttle left unnamed: named by
                         // a later list read, TASK-0868.)
@@ -2145,12 +2162,12 @@ impl qobject::Backend {
                         {
                             tracing::info!("the account's session ended: signing in again");
                             this.as_mut().set_has_credentials(false);
-                            // (The list kept from the last run isn't shown
-                            // behind the sign-in: it may be another account's
-                            // next.)
-                            if CHAT.with(|c| c.rust().chats.is_empty()).unwrap_or(true) {
-                                chat::set_chats_json(QString::from("[]"));
-                            }
+                            // (Nothing of the account is shown behind the
+                            // sign-in, kept or read: the list, the feed and
+                            // its badge go together, and its windows close.
+                            // The next may be another account; the same
+                            // one's start shows its kept list and feed again.)
+                            a_refused_accounts_windows_go();
                             this.as_mut().begin_sign_in();
                             return;
                         }
@@ -6283,6 +6300,138 @@ static DEVICE_SIGN_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU
 static EARLY_PUSHES: std::sync::Mutex<
     Option<tokio::sync::broadcast::Receiver<teams_cli::event_hub::Event>>,
 > = std::sync::Mutex::new(None);
+
+/// A load or a sign-in for another account than the window's last load
+/// (one refused and another signed in in its place, or a silent renewal
+/// that came back as another): what the window holds of the one before goes
+/// before anything of this one is shown, kept or read (Codex security
+/// review on #976), in one block no caller can put in another order:
+/// - the drafts sealed, so a box leaving its chat keeps, writes and roams
+///   nothing of it;
+/// - every window holding one of its conversations closed (account_gone),
+///   each clearing its box's chat first, so no timer of it saves later;
+/// - the views gone (the main window's box leaves its chat);
+/// - the state kept here for another account gone, its drafts file with it
+///   (forget_another_accounts_state), then this account's own drafts read
+///   and shown, so what is typed before the overview is in is kept.
+///
+/// The same account keeps all of it.
+fn views_of_another_go() {
+    if !kept_start::views_go(config_self_mri().as_deref()) {
+        return;
+    }
+    tracing::info!("another account than the last load's: its views went");
+    chat::seal_signed_out_drafts();
+    // Its windows (a chat's, a channel's, a thread's, a new chat's) close
+    // now, their boxes with them: what they save, sealed, keeps nothing.
+    while_leaving(|| {
+        CHAT.with(|c| c.account_gone());
+        popups_of_the_account_go();
+        forget_shown_account();
+    });
+    // The desktop's notifications of the account before, but a call's.
+    crate::notify_bus::close_all_but_calls();
+    open_this_accounts_drafts();
+    // (Its drafts' list: this account's, or none while sealed.)
+    CHAT.with(|c| c.publish_drafts());
+}
+
+/// The open popups go with the account (Codex on #976): what they show or
+/// hold is the account before's. After draftsDue (the boxes have kept their
+/// text) and accountGone; a call's windows, the sign-in page and the
+/// sign-in's own keep theirs (ost_close_popups_for_account). A popup's
+/// onClosed still runs: one that acts on a backend (sends, saves, asks)
+/// must find at accountGone that it was the account before's and do
+/// nothing, as PersonalFilesTab's "This file already exists" and the work
+/// location dialog do; look at a new one's.
+fn popups_of_the_account_go() {
+    // SAFETY: on the Qt thread (the account's views go there); the function
+    // only reads the windows' objects and calls close.
+    let closed = unsafe { ost_close_popups_for_account() };
+    tracing::info!("another account: {closed} popups closed");
+}
+
+/// A refused sign-in that needs the sign-in page (the silent renewal
+/// failed too): nothing of the account stays behind the page (Codex on
+/// #976). Its views go first, its main box leaving its chat keeping its
+/// draft for it; then its drafts are sealed, and every window holding one
+/// of its conversations closes (a chat's, a channel's, a thread's, the new
+/// message window; calls and meetings aren't among them). The same account
+/// signing in again has them opened by its overview
+/// (`open_this_accounts_drafts`); another account's load seals them again,
+/// which changes nothing, and drops them (`views_of_another_go`).
+fn a_refused_accounts_windows_go() {
+    // (What a box holds is still this account's: saved now, its 400 ms
+    // save not waited for.) The writes that replace come first: a chat's
+    // box, its draft and options whole. Then those kept beside a draft (a
+    // channel's window's new post, a post's reply), and nothing after them:
+    // sealed, the main box leaving its chat as the views go writes nothing,
+    // and isn't told its options weren't kept (Codex on #976).
+    CHAT.with(|c| c.boxes_save_due());
+    CHAT.with(|c| c.drafts_due());
+    chat::seal_drafts_for_sign_in();
+    while_leaving(|| {
+        forget_shown_account();
+        CHAT.with(|c| c.account_gone());
+        popups_of_the_account_go();
+    });
+    // The desktop's notifications of the account before, but a call's.
+    crate::notify_bus::close_all_but_calls();
+}
+
+/// Sealed drafts opened for the signed-in account once it is known:
+/// another account's state kept here goes first, then this account's own
+/// drafts file is read and shown. While the account isn't known they stay
+/// sealed: no chat can be opened before the overview, as the kept list is
+/// shown only to a known account (refresh: `let Some(me) =
+/// config_self_mri()`). The overview can come in while it still isn't
+/// (load_overview doesn't need it); a chat opened then keeps nothing and
+/// its box is told so (sealed_options_kept), until a later load knows it.
+fn open_this_accounts_drafts() {
+    if !drafts_sealed() || config_self_mri().is_none() {
+        return;
+    }
+    forget_another_accounts_state();
+    chat::unseal_drafts_signed_in();
+}
+
+/// What the window holds of the account, gone together: its chat list
+/// with its counts, the open chat with its messages and the timelines kept
+/// from earlier visits, its meetings' masking, and its Activity feed with
+/// its badge. At a sign-out, at a refused sign-in (the sign-in page next:
+/// the next to sign in may be another account), and before a load for
+/// another account than the window's last (Codex security review on #976:
+/// one account's names, titles and previews never under another's). The
+/// list and feed kept on disk stay: they are shown again only to their own
+/// account (kept_start::read), and a write keeps only its own session's
+/// pieces (kept_start::Kept::take).
+fn forget_shown_account() {
+    chat::set_chats_json(QString::from("[]"));
+    chat::set_messages_json(QString::from("[]"));
+    // No meeting's masking carries over to the next account (TASK-0642).
+    identity_mask::forget();
+    chat::set_messages_cached(false);
+    // The messages kept from chats' last visits (shown again when one
+    // reopens) go with the account.
+    server_timelines().lock().unwrap().clear();
+    pushed_messages().lock().unwrap().clear();
+    kept_pages().lock().unwrap().clear();
+    older_pages().lock().unwrap().clear();
+    read_at_open().lock().unwrap().clear();
+    chat::set_current_chat_id(QString::default());
+    chat::set_current_chat_name(QString::default());
+    CHAT.with(|mut c| {
+        c.as_mut().rust_mut().unread.clear();
+        c.as_mut().rust_mut().chats.clear();
+        // Activity too: the next account sees none of it, and its
+        // first read announces nothing old (TASK-0909).
+        c.as_mut().forget_activity();
+        // The windows' chats and threads (threadWindowsJson), published
+        // again empty: nothing that still lives shows them (Codex on #976).
+        c.as_mut().rust_mut().thread_windows.clear();
+        c.as_mut().refresh_thread_windows();
+    });
+}
 
 /// Connect to Trouter, once per process: the pushes' subscription first,
 /// Better Together's and the room remote's too, so nothing the socket
