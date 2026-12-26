@@ -5512,6 +5512,16 @@ Item {
         }
         HoverHandler { id: obh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ob.clicked() }
+        // (By keyboard as by mouse, TASK-0857.01: a Tab stop, Enter, Return
+        // or Space; its ring while `ring` (a popover opened by mouse shows
+        // none on the button it focuses, as Fluent's focus-visible).)
+        property bool ring: true
+        activeFocusOnTab: true
+        Accessible.focusable: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) ob.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) ob.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) ob.clicked() }
+        FocusRing { visible: ob.activeFocus && ob.ring }
         Accessible.role: Accessible.Button
         Accessible.name: ob.label
     }
@@ -5634,6 +5644,13 @@ Item {
     // email (optional); then Accept, Tentative and Decline (32 tall, a
     // #BDBDBD edge). The answer goes as the others do (respond): with the
     // email to the organizer when Notify organizer is on.
+    // By keyboard (TASK-0857.01, from Teams 26334's bundle,
+    // components-calendar-rsvp-popover): the focus kept inside (trapFocus);
+    // on open it goes to the email box, or to Accept when the organizer
+    // hasn't requested responses (then that line instead of Notify organizer
+    // and the box, and no email: notify starts as isResponseRequested); Esc
+    // closes it, the focus back on RSVP. Tab: Close, Notify organizer, the
+    // box, Accept, Tentative, Decline.
     Popup {
         id: rsvpPop
         // (No meeting's people: your answer to an invite; what is typed in it stays when a
@@ -5642,11 +5659,22 @@ Item {
         parent: Overlay.overlay
         width: 355; padding: 16
         focus: true
+        // (Closed, Qt's popup gives the focus back to where it was: RSVP
+        // when it opened by keyboard, as Fluent's popover does.)
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
         // (Teams 26304, cal31: #FFFFFF, #292929 in Dark, black with a white
         // edge in High contrast.)
         background: FluentSurface { depth: 16; radius: 8; color: root.th.pick("#FFFFFF", "#292929", "#000000"); borderColor: root.th.highContrast ? "#FFFFFF" : "transparent" }
         property bool notify: true
+        /// Whether the organizer asked for answers (Graph's isResponseRequested).
+        readonly property bool requested: root.event.response_requested !== false
+        /// The focus rings shown: opened by keyboard, or the focus moved on
+        /// since (a press doesn't take it: Tab did).
+        property bool keyRings: false
+        /// Where the focus went on open.
+        property Item first: null
+        readonly property Item focusNow: rsvpPop.opened ? rsvpPop.contentItem.Window.activeFocusItem : null
+        onFocusNowChanged: if (focusNow && first && focusNow !== first) keyRings = true
         // (Half-hour rows 40.5 tall, cal31.)
         readonly property real hourPx: 81
         readonly property real meetingStart: Date.parse(root.event.start_utc || "")
@@ -5706,9 +5734,13 @@ Item {
         function openFor(btn) {
             const p = btn.mapToItem(null, 0, btn.height + 4)
             x = Math.max(8, Math.min(p.x, rsvpPop.parent.width - width - 8)); y = p.y
-            notify = true; rsvpMail.text = ""; openedAt = Date.now()
+            notify = requested; rsvpMail.text = ""; openedAt = Date.now()
+            keyRings = btn.activeFocus
             open()
         }
+        // (Once open: before, the popover's own focus scope takes it back.)
+        onOpened: { first = requested ? rsvpMail : rsvpAccept; first.forceActiveFocus(Qt.PopupFocusReason) }
+        onClosed: first = null
         function answer(r, btn) {
             const send = rsvpPop.notify, note = rsvpPop.notify ? rsvpMail.text.trim() : ""
             close()
@@ -5717,6 +5749,7 @@ Item {
         }
         contentItem: Column {
             spacing: 12
+            focus: true
             Item {
                 width: parent.width; height: 24
                 Text {
@@ -5839,17 +5872,25 @@ Item {
                     Rectangle { x: parent.width - 4; y: -1; width: 4; height: 4; radius: 2; color: parent.color }
                 }
             }
+            Text {
+                visible: !rsvpPop.requested
+                width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                text: qsTr("Organizer hasn't requested responses.")
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+            }
             Item {
+                visible: rsvpPop.requested
                 width: parent.width; height: 24
                 Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Notify organizer"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                 OutlookSwitch {
+                    id: rsvpNotify
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                    on: rsvpPop.notify; accessible: qsTr("Notify organizer")
+                    on: rsvpPop.notify; accessible: qsTr("Notify organizer"); ring: rsvpPop.keyRings
                     onToggled: rsvpPop.notify = !rsvpPop.notify
                 }
             }
             Rectangle {
-                visible: rsvpPop.notify
+                visible: rsvpPop.requested && rsvpPop.notify
                 width: parent.width; height: 32; radius: 4
                 // (#F5F5F5 / #1F1F1F; black with a #1AEBFF edge in High contrast: cal31.)
                 color: root.th.pick("#F5F5F5", "#1F1F1F", "#000000")
@@ -5859,6 +5900,7 @@ Item {
                     id: rsvpMail
                     x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                     clip: true; selectByMouse: true
+                    activeFocusOnTab: true
                     font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                     Text { visible: !rsvpMail.text; textFormat: Text.PlainText; text: qsTr("Write an email (optional)"); font: rsvpMail.font; color: root.th.textSecondary }
                     Accessible.role: Accessible.EditableText
@@ -5867,9 +5909,9 @@ Item {
             }
             Row {
                 spacing: 8
-                OutlookButton { id: rsvpAccept; icon: "checkmark-20"; label: qsTr("Accept"); onClicked: rsvpPop.answer("Accept", rsvpAccept) }
-                OutlookButton { id: rsvpTentative; icon: "question-20"; label: qsTr("Tentative"); onClicked: rsvpPop.answer("Tentative", rsvpTentative) }
-                OutlookButton { id: rsvpDecline; icon: "dismiss-20"; label: qsTr("Decline"); onClicked: rsvpPop.answer("Decline", rsvpDecline) }
+                OutlookButton { id: rsvpAccept; icon: "checkmark-20"; label: qsTr("Accept"); ring: rsvpPop.keyRings; onClicked: rsvpPop.answer("Accept", rsvpAccept) }
+                OutlookButton { id: rsvpTentative; icon: "question-20"; label: qsTr("Tentative"); ring: rsvpPop.keyRings; onClicked: rsvpPop.answer("Tentative", rsvpTentative) }
+                OutlookButton { id: rsvpDecline; icon: "dismiss-20"; label: qsTr("Decline"); ring: rsvpPop.keyRings; onClicked: rsvpPop.answer("Decline", rsvpDecline) }
             }
         }
     }
@@ -5895,6 +5937,8 @@ Item {
         return { button: rsvpBarBtn.visible, open: rsvpPop.opened, notify: rsvpPop.notify, events: rsvpPop.blockRows.map(b => b.subject),
                  hours: rsvpPop.hourRows.map(h => h.label), x: Math.round(rsvpPop.x), y: Math.round(rsvpPop.y), w: rsvpPop.width, h: Math.round(rsvpPop.height) }
     }
+    /// Whether the RSVP popover is open (tst_rsvp_keys).
+    readonly property bool rsvpPopOpenForTest: rsvpPop.opened
     /// The open RSVP popover's Accept, Tentative or Decline pressed.
     function rsvpAnswerForTest(r) {
         if (!rsvpPop.opened || ["Accept", "Tentative", "Decline"].indexOf(r) < 0) return false
@@ -6767,6 +6811,15 @@ Item {
         // ReleaseWithinBounds: the click is the switch's alone, not also its
         // row's (which toggles the same option): TASK-1207.
         TapHandler { enabled: osw.enabledState; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: osw.toggled() }
+        // (By keyboard as by mouse, TASK-0857.01: a Tab stop while it can
+        // be switched, Enter, Return or Space; its ring while `ring`.)
+        property bool ring: true
+        activeFocusOnTab: osw.enabledState
+        Accessible.focusable: osw.enabledState
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, osw.enabledState)) osw.toggled() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, osw.enabledState)) osw.toggled() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, osw.enabledState)) osw.toggled() }
+        FocusRing { radius: 12; visible: osw.activeFocus && osw.ring }
         Accessible.role: Accessible.CheckBox
         Accessible.name: osw.accessible
         Accessible.checked: osw.on
