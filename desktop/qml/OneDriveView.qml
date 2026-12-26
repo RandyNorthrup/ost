@@ -2012,7 +2012,7 @@ Item {
                     color: sr.sel ? root.accent : root.th.surface
                     border.width: sr.sel ? 0 : 1; border.color: root.strong
                     FluentIcon { visible: sr.sel; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(srCircle, "white") }
-                    TapHandler { onTapped: root.toggle(sr.modelData) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.toggle(sr.modelData) }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: sr.modelData.title || sr.modelData.name
                     Accessible.checked: sr.sel
@@ -2367,7 +2367,7 @@ Item {
             color: tile.sel ? root.accent : root.th.surface
             border.width: tile.sel ? 0 : 1; border.color: root.strong
             FluentIcon { visible: tile.sel; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(hcFill7, "white") }
-            TapHandler { onTapped: root.toggle(tile.modelData) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.toggle(tile.modelData) }
             Accessible.role: Accessible.CheckBox
             Accessible.name: tile.modelData.name
             Accessible.checked: tile.sel
