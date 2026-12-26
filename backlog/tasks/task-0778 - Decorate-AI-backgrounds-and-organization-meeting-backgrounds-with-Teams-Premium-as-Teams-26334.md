@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-13T19:04:00Z'
-updated_date: '2026-12-26T06:58:00Z'
+updated_date: '2026-12-26T09:16:00Z'
 labels:
   - calls
   - video-effects
@@ -168,4 +168,6 @@ s1100 (2026-12-25 11:00-11:36 UTC, #2 live, which way round): OST = harness buil
 #4 (2026-12-26, meetx, branch task-0778-decorate-preview): built and tested: Decorate shows your camera from when it opens (before joining at once; in a meeting once Start has turned your video off), and every way out ends it as before; the box follows Mirror my video like Teams' (the s1100 difference). The preview stays local: the pane starts it with setCameraPreview (a CameraPreview that only publishes the local "self" frames), never turnOnVideo; tst_video_effects_pane_decorate asserts both, with red drills. Still to read before #4 can be ticked, in Teams 26334 with Decorate open, before joining and in a meeting (in a slot before the trial ends 2027-01-12): what says the camera is on while Decorate's preview shows (a label, the camera button's state or its accessible name), with its string and key, so OST says the same thing in the same place. Not built until read.
 
 Built so far (#1027): #4's preview from when Decorate opens (in a meeting from Start on), kept local, and the box mirrored with Mirror my video; #4 stays open for what says the camera is on (to be read in Teams).
+
+State check 2026-12-26 (meetx, main da5220d81), #3: built: src/api/meeting_branding.rs reads the policy's images, their order and isRequired (tests at :308-317), and the pickers and pane use them. The 2026-12-21 line above ("goes to Randy") is out of date: ost-test1/2/3 have had the per-user policy "OST test branding" since 12-15, and per-user copies go through the coordinator. Side by side under AllFilters (12-24 18:20 and 12-25 05:51 UTC, as ost-test2 and ost-test3 on per-user copies, reverted 12-25 08:06 and read back): the organization's images show in the same places in both apps (pre-join picker, pane, in-call Camera flyout); with one image required both offer only it, selected, under "Some settings are managed by your organization.". Missing: the order under the swapped copy (Teams' policy cache still held the old list 21.8 h later, so Teams never showed it) and the banner's dismiss X, which OST lacks. #3 is the organization meeting backgrounds task's work (which names this one) and is ticked here when that one is done, not tracked twice. #1, #2 and #4 as in the lines above; status stays In Progress.
 <!-- SECTION:NOTES:END -->
