@@ -79,6 +79,12 @@ pub(crate) struct Mask {
     /// and the name taken out of the text (learned; Codex).
     #[serde(default)]
     pub revealed: HashMap<String, String>,
+    /// The meeting's post in its chat (a channel meeting's message id), when
+    /// it has one: a channel's meetings share its thread, so what is kept
+    /// for one is kept under the thread and its post (empty: the thread
+    /// alone, a meeting with a chat of its own, or a post not known).
+    #[serde(default)]
+    pub post: String,
 }
 
 /// An identity's own part, as the meeting's views compare people: the
@@ -174,6 +180,7 @@ pub(crate) fn mask_of(
         named,
         from_roster: !roster.is_empty(),
         revealed,
+        post: String::new(),
     }
 }
 
@@ -721,7 +728,6 @@ impl Text<'_> {
         // Or a name, or the text, written in another canonical form than
         // the other: "é" as one character or as "e" and a mark (Codex
         // security review).
-        // Or letters that look like others, or letters spaced out (TASK-0903).
         // Or letters that look like others, or letters spaced out (TASK-0903),
         // found in the same pass over the characters (timed: no slower than
         // main for plain ASCII text).
@@ -1603,11 +1609,268 @@ fn replace_word_except(text: &str, word: &str, with: &str, keep: &[(usize, usize
     out
 }
 
+/// How many meetings' masks one chat thread keeps by their post (a
+/// channel's meetings) before the oldest are folded into the one kept for
+/// the thread as a whole, which nothing but a sign-out takes away: a
+/// channel with a weekly hidden-name meeting doesn't grow the file without
+/// end, and its newest meetings stay apart.
+const KEPT_POSTS_PER_THREAD: usize = 32;
+
+/// A meeting post id (a channel meeting's message id); "0" and "" name none.
+fn real_post(post: &str) -> bool {
+    !post.is_empty() && post != "0"
+}
+
+/// Where the masking for a meeting in `thread` with post `post` is kept:
+/// the thread and the post when the post is known, else the thread.
+pub(crate) fn meeting_key(thread: &str, post: &str) -> String {
+    let t = thread.to_ascii_lowercase();
+    if real_post(post) {
+        format!("{t}#{post}")
+    } else {
+        t
+    }
+}
+
+/// A team channel's thread: its meetings share it, each by its post.
+fn is_channel(thread: &str) -> bool {
+    let t = thread.to_ascii_lowercase();
+    t.ends_with("@thread.tacv2") || t.ends_with("@thread.skype")
+}
+
+/// The thread a kept mask's key is for.
+fn key_thread(key: &str) -> &str {
+    key.split('#').next().unwrap_or(key)
+}
+
+/// A kept key's post as a number (message ids are times: a larger one is
+/// newer); the thread's own key is the oldest.
+fn key_post_order(key: &str) -> u64 {
+    key.split_once('#')
+        .and_then(|(_, p)| p.parse().ok())
+        .unwrap_or(0)
+}
+
+/// Two meetings' masks for one chat, as strict as either: anyone either
+/// hides is hidden, a name either takes out of the text is taken out, a
+/// name is shown as it is only when both show it, and you're an attendee
+/// when either says so. (Too much masking is the safe side.) Someone
+/// hidden in one whose real name the other gave you (`revealed`): that
+/// name is taken out of the text too, and isn't one shown as it is, as
+/// [`learned`] does (Codex).
+fn union(mut a: Mask, b: Mask) -> Mask {
+    a.active |= b.active;
+    a.viewer_attendee |= b.viewer_attendee;
+    a.from_roster |= b.from_roster;
+    if a.me.is_empty() {
+        a.me = b.me;
+    }
+    if a.attendee.is_empty() {
+        a.attendee = b.attendee;
+    }
+    for (id, entry) in b.people {
+        let stricter = match (a.people.get(&id), &entry) {
+            (None, _) | (Some(None), Some(_)) => true,
+            (Some(Some(x)), Some(y)) => x.identity_shown && !y.identity_shown,
+            _ => false,
+        };
+        if stricter {
+            a.people.insert(id, entry);
+        }
+    }
+    for n in b.hidden_names {
+        if !a.hidden_names.contains(&n) {
+            a.hidden_names.push(n);
+        }
+    }
+    a.named.retain(|n| b.named.contains(n));
+    // (Either's real name for someone, both if they differ.)
+    let mut real: Vec<(String, String)> = a
+        .revealed
+        .iter()
+        .map(|(id, n)| (id.clone(), n.clone()))
+        .collect();
+    for (id, n) in b.revealed {
+        real.push((id.clone(), n.clone()));
+        a.revealed.entry(id).or_insert(n);
+    }
+    for (id, n) in real {
+        let hidden = matches!(
+            a.people.get(&id),
+            Some(Some(Masked {
+                identity_shown: false,
+                ..
+            }))
+        );
+        if hidden {
+            if !a.hidden_names.contains(&n) {
+                a.hidden_names.push(n.clone());
+            }
+            let f = fold(&n);
+            a.named.retain(|x| *x != f);
+        }
+    }
+    a.post.clear();
+    a
+}
+
+/// `old` folded into `whole` (a thread's own entry, or none yet).
+fn fold_into(whole: Option<Mask>, old: Mask) -> Mask {
+    match whole {
+        Some(whole) => union(whole, old),
+        None => Mask {
+            post: String::new(),
+            ..old
+        },
+    }
+}
+
+/// At most [`KEPT_POSTS_PER_THREAD`] meetings kept by their post in
+/// `thread`: the oldest beyond that are folded into the thread's own entry
+/// (never dropped: their people stay masked). The folded masks, oldest
+/// first.
+fn bound_thread(kept: &mut HashMap<String, Mask>, thread: &str) -> Vec<Mask> {
+    let t = thread.to_ascii_lowercase();
+    let mut posts: Vec<String> = kept
+        .keys()
+        .filter(|k| key_thread(k) == t && k.contains('#'))
+        .cloned()
+        .collect();
+    if posts.len() <= KEPT_POSTS_PER_THREAD {
+        return Vec::new();
+    }
+    posts.sort_by_key(|k| (key_post_order(k), k.clone()));
+    let extra = posts.len() - KEPT_POSTS_PER_THREAD;
+    let mut out = Vec::new();
+    for key in posts.into_iter().take(extra) {
+        if let Some(old) = kept.remove(&key) {
+            let folded = fold_into(kept.remove(&t), old.clone());
+            kept.insert(t.clone(), folded);
+            out.push(old);
+        }
+    }
+    out
+}
+
+/// Publishes every view that names people again, on the Qt thread, when
+/// asked from any thread (crate::backend sets it: [`on_republish`]).
+static REPUBLISH: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// How many times a republish was asked ([`ask_republish`]).
+static REPUBLISH_ASKED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// What publishes every view that names people again from any thread.
+pub(crate) fn on_republish(republish: fn()) {
+    let _ = REPUBLISH.set(republish);
+}
+
+/// Every view that names people, published again soon: the masking
+/// changed where no view is published (TASK-0901).
+fn ask_republish() {
+    REPUBLISH_ASKED.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    if let Some(republish) = REPUBLISH.get() {
+        republish();
+    }
+}
+
+/// How many times a republish was asked so far.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn republish_asked() -> usize {
+    REPUBLISH_ASKED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The call shown: its chat thread and its post there ("0" for a meeting
+/// with a chat of its own), as the call slot last had it (TASK-0901).
+static CALL_POST: Mutex<Option<(String, String)>> = Mutex::new(None);
+
+/// Note the call shown's thread and post (None: no call). A channel
+/// meeting's masking kept for the whole channel while its post wasn't
+/// known yet (the roster can come before the call slot names the post) is
+/// kept under its post from now on, and the channel's own entry is as it
+/// was before (TASK-0901).
+pub(crate) fn note_call_post(call: Option<(&str, &str)>) {
+    let changed = note_post(call);
+    if changed {
+        // (The views were published with the call's masking as it was: they
+        // go out again with what was kept under its post, not at the next
+        // roster update; Codex.)
+        ask_republish();
+    }
+}
+
+/// [`note_call_post`]'s work: true when the call's masking changed.
+fn note_post(call: Option<(&str, &str)>) -> bool {
+    let now = call.map(|(t, p)| (t.to_ascii_lowercase(), p.to_string()));
+    *CALL_POST.lock().unwrap_or_else(|e| e.into_inner()) = now.clone();
+    let Some((thread, post)) = now.filter(|(_, p)| real_post(p)) else {
+        return false;
+    };
+    let mut s = state();
+    let ours = s.bare_before.as_ref().is_some_and(|(k, _)| *k == thread)
+        && s.call.as_ref().is_some_and(|m| {
+            m.active && m.thread.eq_ignore_ascii_case(&thread) && !real_post(&m.post)
+        });
+    if !ours {
+        return false;
+    }
+    let Some((key, before)) = s.bare_before.take() else {
+        return false;
+    };
+    match before {
+        Some(b) => s.kept.insert(key, b),
+        None => s.kept.remove(&key),
+    };
+    let Some(mut call) = s.call.clone() else {
+        return false;
+    };
+    call.post = post;
+    // What was kept under the post already (this meeting's pre-join, an
+    // earlier join, from disk) stays learned, as set learns it: people who
+    // have left stay masked (Codex).
+    let post_key = meeting_key(&call.thread, &call.post);
+    let merged = match s.kept.get(&post_key).cloned() {
+        Some(kept) if call.from_roster => learned(kept, call.clone()),
+        Some(kept) => Mask {
+            post: call.post.clone(),
+            ..union(call.clone(), kept)
+        },
+        None => call.clone(),
+    };
+    if tightens(Some(&call), &merged) {
+        TIGHTENED.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    // (The post alone changes no view: what was kept under it may.)
+    let changed = merged != call;
+    s.call = Some(merged.clone());
+    s.kept.insert(post_key, merged.clone());
+    s.bound(&merged.thread);
+    if !s.owner.is_empty()
+        && let Some(path) = kept_path()
+    {
+        save_kept_later(path, s.owner.clone(), s.kept.clone());
+    }
+    changed
+}
+
+/// The post of the call shown in chat `thread`, when the call slot named
+/// one ("0": the meeting's chat is its own); None when it isn't known.
+pub(crate) fn call_post(thread: &str) -> Option<String> {
+    CALL_POST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|(t, _)| t.eq_ignore_ascii_case(thread))
+        .map(|(_, p)| p.clone())
+}
+
 struct State {
     /// The call's masking.
     call: Option<Mask>,
-    /// Masked meetings' chats after their call (by thread, lower case),
-    /// kept on disk too, so a restart doesn't unmask their history (Codex).
+    /// Masked meetings' chats after their call (by thread, lower case, and
+    /// a channel meeting's post: [`meeting_key`]), kept on disk too, so a
+    /// restart doesn't unmask their history (Codex). An entry kept before
+    /// posts were (the thread alone) keeps masking the whole thread.
     kept: HashMap<String, Mask>,
     /// Whose masks `kept` holds (canonical; empty until the account is
     /// known and its kept masks read).
@@ -1615,6 +1878,28 @@ struct State {
     /// Whether the owner's kept masks are known: read for it from a file
     /// that could be read (see [`load_kept_known`]).
     known: bool,
+    /// A channel call's masking kept for the whole channel because its
+    /// post wasn't known yet: the channel's key and what was kept there
+    /// before, put back once the post is known ([`note_call_post`]).
+    bare_before: Option<(String, Option<Mask>)>,
+}
+
+impl State {
+    /// `thread`'s kept masks bounded ([`bound_thread`]); while a channel
+    /// call's masking stands in for the channel's own entry
+    /// (`bare_before`), what is folded goes into the entry put back too,
+    /// so [`note_call_post`] doesn't lose it.
+    fn bound(&mut self, thread: &str) {
+        let folded = bound_thread(&mut self.kept, thread);
+        let t = thread.to_ascii_lowercase();
+        if let Some((key, before)) = self.bare_before.as_mut()
+            && *key == t
+        {
+            for old in folded {
+                *before = Some(fold_into(before.take(), old));
+            }
+        }
+    }
 }
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
@@ -1622,6 +1907,7 @@ static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| {
         call: None,
         kept: HashMap::new(),
         owner: String::new(),
+        bare_before: None,
         known: false,
     })
 });
@@ -1663,6 +1949,120 @@ fn save_kept(path: &std::path::Path, owner: &str, kept: &HashMap<String, Mask>) 
     }
 }
 
+/// One owner's kept masks for the file at a path, to be written.
+type KeptWrite = (std::path::PathBuf, String, HashMap<String, Mask>);
+
+/// What the kept masks' writer is asked: a write, or word back once every
+/// write asked before it is done ([`flush_kept`]).
+enum KeptJob {
+    Write(KeptWrite),
+    Flush(std::sync::mpsc::Sender<()>),
+}
+
+/// The kept masks' writer (None: its thread couldn't start; written where
+/// asked).
+fn kept_writer() -> &'static Option<std::sync::mpsc::Sender<KeptJob>> {
+    static WRITER: std::sync::OnceLock<Option<std::sync::mpsc::Sender<KeptJob>>> =
+        std::sync::OnceLock::new();
+    WRITER.get_or_init(|| {
+        let (tx, rx) = std::sync::mpsc::channel::<KeptJob>();
+        std::thread::Builder::new()
+            .name("meeting-masks".into())
+            .spawn(move || {
+                while let Ok(first) = rx.recv() {
+                    let mut waiting = Vec::new();
+                    for job in std::iter::once(first).chain(rx.try_iter()) {
+                        match job {
+                            KeptJob::Write(w) => waiting.push(w),
+                            KeptJob::Flush(done) => {
+                                write_kept(std::mem::take(&mut waiting));
+                                let _ = done.send(());
+                            }
+                        }
+                    }
+                    write_kept(waiting);
+                }
+            })
+            .ok()
+            .map(|_| tx)
+    })
+}
+
+/// The writer's work: of the `writes` waiting, the last per file and owner.
+fn write_kept(writes: Vec<KeptWrite>) {
+    if writes.is_empty() {
+        return;
+    }
+    #[cfg(test)]
+    let _held = WRITER_HELD.lock().unwrap_or_else(|e| e.into_inner());
+    for (path, owner, kept) in latest_writes(writes.into_iter()) {
+        save_kept(&path, &owner, &kept);
+    }
+}
+
+/// Held by a test to keep the writer from writing (a slow disk).
+#[cfg(test)]
+static WRITER_HELD: Mutex<()> = Mutex::new(());
+
+/// [`save_kept`], off every lock (TASK-0901): the write is synced, too
+/// slow for the call slot, where a call's post becomes known. One thread
+/// writes them in the order they were asked for; of several waiting for
+/// the same file and owner only the last is written. (No thread: written
+/// here.) What reads the file, or ends the process, waits for them first
+/// ([`flush_kept`]).
+fn save_kept_later(path: std::path::PathBuf, owner: String, kept: HashMap<String, Mask>) {
+    let job = (path, owner, kept);
+    let job = match kept_writer() {
+        Some(tx) => match tx.send(KeptJob::Write(job)) {
+            Ok(()) => return,
+            Err(std::sync::mpsc::SendError(KeptJob::Write(job))) => job,
+            Err(_) => return,
+        },
+        None => job,
+    };
+    save_kept(&job.0, &job.1, &job.2);
+}
+
+/// Wait until every kept mask asked to be written so far is written, at
+/// most `limit` (None: as long as it takes). True when they are. (Before
+/// the file is read: a load must not overtake a write, or the next save
+/// would write the older set over it for good. And at quit, and before a
+/// restart: what is still queued would be lost; Codex, TASK-0901.)
+pub(crate) fn flush_kept(limit: Option<std::time::Duration>) -> bool {
+    let Some(tx) = kept_writer() else {
+        return true;
+    };
+    let (done, wait) = std::sync::mpsc::channel();
+    if tx.send(KeptJob::Flush(done)).is_err() {
+        return true;
+    }
+    match limit {
+        Some(limit) => wait.recv_timeout(limit).is_ok(),
+        None => wait.recv().is_ok(),
+    }
+}
+
+/// [`load_kept_known`], once every write asked before is in the file
+/// ([`flush_kept`]: the writer never takes the state's lock, held here;
+/// once per account).
+fn load_kept_known_now(path: &std::path::Path, owner: &str) -> (HashMap<String, Mask>, bool) {
+    flush_kept(None);
+    load_kept_known(path, owner)
+}
+
+/// Of the `writes` asked for, in order, the last one for each file and
+/// owner, in the order they were first asked for.
+fn latest_writes(writes: impl Iterator<Item = KeptWrite>) -> Vec<KeptWrite> {
+    let mut latest: Vec<KeptWrite> = Vec::new();
+    for w in writes {
+        match latest.iter_mut().find(|l| l.0 == w.0 && l.1 == w.1) {
+            Some(l) => *l = w,
+            None => latest.push(w),
+        }
+    }
+    latest
+}
+
 /// `owner`'s kept masks in the file at `path`, and whether they are known:
 /// the file could be read and has an entry for `owner`. A missing file, or
 /// one without the account, gets an empty entry for it (from now on its
@@ -1692,7 +2092,7 @@ fn own(s: &mut State, me: String, path: Option<&std::path::Path>) {
     if me.is_empty() || !s.owner.is_empty() {
         return;
     }
-    let (kept, known) = path.map_or((HashMap::new(), false), |p| load_kept_known(p, &me));
+    let (kept, known) = path.map_or((HashMap::new(), false), |p| load_kept_known_now(p, &me));
     for (thread, mask) in kept {
         s.kept.entry(thread).or_insert(mask);
     }
@@ -1742,10 +2142,33 @@ pub(crate) fn current() -> Mask {
 /// call's meeting chat, or the one its meeting had (this session).
 pub(crate) fn for_chat(chat_id: &str) -> Option<Mask> {
     let s = state();
-    if let Some(m) = s.call.as_ref().filter(|m| m.is_for_chat(chat_id)) {
-        return Some(m.clone());
+    let t = chat_id.to_ascii_lowercase();
+    let call = s.call.as_ref().filter(|m| m.is_for_chat(chat_id));
+    let call_key = call.map(|m| meeting_key(&m.thread, &m.post));
+    // Every meeting's kept for this chat (a channel's meetings share it),
+    // the call's own aside (it is the call's newer masking), oldest first.
+    let mut kept: Vec<(&String, &Mask)> = s
+        .kept
+        .iter()
+        .filter(|(k, _)| key_thread(k) == t && call_key.as_ref() != Some(*k))
+        .collect();
+    kept.sort_by_key(|(k, _)| (key_post_order(k), (*k).clone()));
+    let mut out = call.cloned();
+    // A channel call's masking standing in for the channel's own entry
+    // until its post is known: that entry as it will be put back (what
+    // was folded into it meanwhile included) masks too.
+    if let Some((key, Some(before))) = s.bare_before.as_ref()
+        && call_key.as_ref() == Some(key)
+    {
+        out = out.map(|a| union(a, before.clone()));
     }
-    s.kept.get(&chat_id.to_ascii_lowercase()).cloned()
+    for (_, m) in kept {
+        out = Some(match out {
+            None => m.clone(),
+            Some(a) => union(a, m.clone()),
+        });
+    }
+    out
 }
 
 /// A list of people (`json`, a JSON array of objects) without those whose
@@ -2227,7 +2650,8 @@ pub(crate) fn take_tightened() -> bool {
 /// Whether `now` hides something `before` (the same meeting's masking
 /// before it, if any) showed: masking that begins, a viewer demoted to
 /// attendee, a person newly hidden (or newly shown only as "Attendee
-/// (name)"), or a name the roster no longer shows as it is.
+/// (name)"), a name newly taken out of the text, or a name the roster no
+/// longer shows as it is.
 fn tightens(before: Option<&Mask>, now: &Mask) -> bool {
     if !now.active || !now.viewer_attendee {
         return false;
@@ -2243,6 +2667,10 @@ fn tightens(before: Option<&Mask>, now: &Mask) -> bool {
             .people
             .keys()
             .any(|id| now.hide(id).is_some() && before.hide(id).is_none())
+        || now
+            .hidden_names
+            .iter()
+            .any(|n| !before.hidden_names.contains(n))
         || before.named.iter().any(|n| !now.named.contains(n))
 }
 
@@ -2250,14 +2678,19 @@ fn tightens(before: Option<&Mask>, now: &Mask) -> bool {
 /// change); whether it changed.
 pub(crate) fn set(mut mask: Mask) -> bool {
     let mut s = state();
+    // (A call that ended without its post: what it kept for the whole
+    // channel stays so.)
+    if !mask.active {
+        s.bare_before = None;
+    }
     // What the meeting taught before: the call's masking for it, else the
     // one kept for its chat.
     if mask.active && !mask.thread.is_empty() {
-        let key = mask.thread.to_ascii_lowercase();
+        let key = meeting_key(&mask.thread, &mask.post);
         let before = s
             .call
             .as_ref()
-            .filter(|m| m.active && m.thread.eq_ignore_ascii_case(&key))
+            .filter(|m| m.active && meeting_key(&m.thread, &m.post) == key)
             .cloned()
             .or_else(|| s.kept.get(&key).cloned());
         if let Some(before) = before {
@@ -2269,11 +2702,11 @@ pub(crate) fn set(mut mask: Mask) -> bool {
     }
     // Whether it hides more than the masking before it for this meeting:
     // what QML copied while it showed more goes (take_tightened).
-    let key = mask.thread.to_ascii_lowercase();
+    let key = meeting_key(&mask.thread, &mask.post);
     let before = s
         .call
         .as_ref()
-        .filter(|m| m.thread.eq_ignore_ascii_case(&key))
+        .filter(|m| meeting_key(&m.thread, &m.post) == key)
         .or_else(|| s.kept.get(&key));
     if tightens(before, &mask) {
         TIGHTENED.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -2282,23 +2715,84 @@ pub(crate) fn set(mut mask: Mask) -> bool {
     // nothing about the meeting: nothing is kept from it. Yourself alone
     // is a roster: that meeting's chat stays masked.)
     if mask.active && !mask.thread.is_empty() && (mask.from_roster || !mask.people.is_empty()) {
-        s.kept
-            .insert(mask.thread.to_ascii_lowercase(), mask.clone());
+        // (A channel meeting whose post isn't known yet: kept for the whole
+        // channel until it is, what was there before noted.)
+        if is_channel(&mask.thread) && !real_post(&mask.post) {
+            if s.bare_before.as_ref().is_none_or(|(k, _)| *k != key) {
+                let before = s.kept.get(&key).cloned();
+                s.bare_before = Some((key.clone(), before));
+            }
+        } else {
+            s.bare_before = None;
+        }
+        s.kept.insert(key, mask.clone());
+        s.bound(&mask.thread);
         if !s.owner.is_empty()
             && let Some(path) = kept_path()
         {
-            save_kept(&path, &s.owner, &s.kept);
+            save_kept_later(path, s.owner.clone(), s.kept.clone());
         }
     }
     s.call = Some(mask);
     true
 }
 
-/// The meeting of chat `thread` says it no longer hides names (its own
-/// capability, explicitly): the masking kept for its chat goes, on disk too
-/// (Codex). True when there was one.
-pub(crate) fn unkeep(thread: &str) -> bool {
-    let key = thread.to_ascii_lowercase();
+/// A meeting's masking learned before joining it (the pre-join's preheat:
+/// its capability hides names, its people, your role there; TASK-0901),
+/// kept for the meeting's chat as a joined call's is, so its chat opened
+/// before joining is masked too (Teams leaves that chat as the service
+/// gives it; OST masks it as the meeting will), merged with what was kept
+/// for it before as set merges (people who left stay masked; Codex). Not
+/// while the meeting's own call masking is up, and not from no roster (a
+/// roster of only you is one; Codex). True when what's kept changed.
+pub(crate) fn keep_prejoin(mask: Mask) -> bool {
+    let mut s = state();
+    let key = meeting_key(&mask.thread, &mask.post);
+    if !mask.active
+        || key.is_empty()
+        || (!mask.from_roster && mask.people.is_empty())
+        || s.call
+            .as_ref()
+            .is_some_and(|m| m.active && meeting_key(&m.thread, &m.post) == key)
+    {
+        return false;
+    }
+    let before = s.kept.get(&key).cloned();
+    let mask = match before.clone() {
+        Some(b) => learned(b, mask),
+        None => mask,
+    };
+    if before.as_ref() == Some(&mask) {
+        return false;
+    }
+    if tightens(before.as_ref(), &mask) {
+        TIGHTENED.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    let thread = mask.thread.clone();
+    s.kept.insert(key, mask);
+    s.bound(&thread);
+    if !s.owner.is_empty()
+        && let Some(path) = kept_path()
+    {
+        save_kept_later(path, s.owner.clone(), s.kept.clone());
+    }
+    true
+}
+
+/// The meeting with post `post` in chat `thread` says it no longer hides
+/// names (its own capability, explicitly): the masking kept for that
+/// meeting goes, on disk too (Codex). Only that meeting's: another meeting
+/// in the same channel keeps its own (TASK-0901, Codex), and so does what
+/// is kept for the thread as a whole (kept before posts were, or folded
+/// in). A meeting whose post isn't known removes nothing, unless its chat
+/// is a meeting's own (`19:meeting_…`). True when there was one.
+pub(crate) fn unkeep(thread: &str, post: Option<&str>) -> bool {
+    let t = thread.to_ascii_lowercase();
+    let key = match post {
+        Some(p) if real_post(p) => meeting_key(&t, p),
+        _ if t.starts_with("19:meeting_") => t,
+        _ => return false,
+    };
     let mut s = state();
     if s.kept.remove(&key).is_none() {
         return false;
@@ -2306,9 +2800,51 @@ pub(crate) fn unkeep(thread: &str) -> bool {
     if !s.owner.is_empty()
         && let Some(path) = kept_path()
     {
-        save_kept(&path, &s.owner, &s.kept);
+        save_kept_later(path, s.owner.clone(), s.kept.clone());
     }
     true
+}
+
+/// The newest pre-join request (its number) that asked about each meeting
+/// ([`meeting_key`]), the most recently asked last, at most
+/// `PREJOIN_ASKED_KEPT`.
+static PREJOIN_ASKED: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
+const PREJOIN_ASKED_KEPT: usize = 64;
+
+/// Pre-join request `request` heard about the meeting with post `post` in
+/// chat `thread` (TASK-0901): notes it, and says whether its step counts.
+/// A Keep counts from any request (it only hides more); a Forget only from
+/// the newest request that asked about that meeting, so an older answer
+/// ("shows names") coming in after a newer one ("hides") drops nothing.
+pub(crate) fn prejoin_step_counts(thread: &str, post: &str, request: u64, forget: bool) -> bool {
+    let key = meeting_key(thread, post);
+    let mut asked = PREJOIN_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    let newest = asked.iter().find(|(k, _)| *k == key).map(|&(_, r)| r);
+    if forget && newest.is_some_and(|n| n > request) {
+        return false;
+    }
+    asked.retain(|(k, _)| *k != key);
+    asked.push((key, newest.map_or(request, |n| n.max(request))));
+    if asked.len() > PREJOIN_ASKED_KEPT {
+        asked.remove(0);
+    }
+    true
+}
+
+/// A pre-join's Forget (calling::forget_prejoin_mask): the meeting's kept
+/// masking goes ([`unkeep`]) when the step counts
+/// ([`prejoin_step_counts`]) and the call's own masking isn't that
+/// meeting's. True when something was removed.
+pub(crate) fn forget_prejoin(thread: &str, post: &str, request: u64) -> bool {
+    if !prejoin_step_counts(thread, post, request, true) {
+        tracing::info!("pre-join: an older answer for the meeting, its masking stays");
+        return false;
+    }
+    let call = current();
+    if call.active && meeting_key(&call.thread, &call.post) == meeting_key(thread, post) {
+        return false;
+    }
+    unkeep(thread, Some(post))
 }
 
 /// Whether `id` is one of this session's tokens for a hidden person
@@ -2326,6 +2862,13 @@ pub(crate) fn forget() {
     s.kept.clear();
     s.owner.clear();
     s.known = false;
+    s.bare_before = None;
+    drop(s);
+    PREJOIN_ASKED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
+    note_call_post(None);
 }
 
 #[cfg(test)]

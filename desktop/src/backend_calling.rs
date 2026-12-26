@@ -1776,19 +1776,328 @@ pub(crate) fn remask_call_views() {
     let roster = raw(&RAW_ROSTER).clone();
     let list = serde_json::from_str::<Vec<serde_json::Value>>(&roster).unwrap_or_default();
     // (Only a meeting hides names: never a 1:1 or group call's view.)
-    let mask = identity_mask::mask_of(
+    let thread = call_thread_id().to_string();
+    let mut mask = identity_mask::mask_of(
         call_identities_masked() && call_meeting(),
         &list,
         &crate::backend::core_user_mri(),
-        &call_thread_id().to_string(),
+        &thread,
         &tr("Attendee"),
         &tr("Attendee (%1)"),
     );
+    // (Kept under the meeting's post when it has one: a channel's meetings
+    // share its thread. Not known: kept for the whole thread.)
+    if mask.active {
+        mask.post = identity_mask::call_post(&thread).unwrap_or_default();
+    }
     if identity_mask::set(mask) {
         // (Every view that names people, this one's too: the one list.)
         crate::backend::republish_people_views();
     } else {
         publish_call_people(&roster);
+    }
+}
+
+/// A meeting the pre-join preheated, whose capability hides names
+/// (TASK-0901): its chat's masking (chat `thread`, the meeting's `post`
+/// there: a channel's meetings share its thread) from the preheat's people (`roster`,
+/// as the backend makes a roster) and your role there, kept as a joined
+/// call's is (identity_mask::keep_prejoin), so its chat opened before
+/// joining is masked; every view that names people goes out again when it
+/// changes. Only when the preheat names you, as an attendee, explicitly: an
+/// organizer or presenter sees names, and a role not yet known (you not in
+/// it, or no role) masks nothing (Codex).
+pub(crate) fn keep_prejoin_mask(thread: &str, post: &str, roster: serde_json::Value, request: u64) {
+    identity_mask::prejoin_step_counts(thread, post, request, false);
+    let list = roster.as_array().cloned().unwrap_or_default();
+    let me = crate::backend::core_user_mri();
+    let attendee = list.iter().any(|p| {
+        p["id"]
+            .as_str()
+            .is_some_and(|id| id.eq_ignore_ascii_case(&me))
+            && p["role"]
+                .as_str()
+                .is_some_and(|r| r.eq_ignore_ascii_case("attendee"))
+    });
+    if !attendee {
+        return;
+    }
+    let mut mask = identity_mask::mask_of(
+        true,
+        &list,
+        &me,
+        thread,
+        &tr("Attendee"),
+        &tr("Attendee (%1)"),
+    );
+    mask.post = post.to_string();
+    if identity_mask::keep_prejoin(mask) {
+        tracing::info!("pre-join: the meeting hides names; its chat is masked before joining");
+        crate::backend::republish_people_views();
+    }
+}
+
+/// A preheated meeting's masking as the pre-join learns it (TASK-0901):
+/// its chat thread and post, whether it hides names (the join answer's
+/// word, then each update that names it), and its people (the join's
+/// roster with each update applied: your role may come only later; Codex).
+pub(crate) struct PrejoinMasking {
+    thread: String,
+    post: String,
+    named: Option<bool>,
+    roster: Vec<teams_cli::calling::roster::Participant>,
+    /// The step [`Self::apply`] queued last: the same again isn't queued
+    /// (a big lobby's every coming and going changes nothing kept).
+    last: Option<PrejoinMaskStep>,
+    /// While the meeting's whole participant list is asked for (as a
+    /// joined call's seed_roster asks): who the updates named since, whom
+    /// the older answer mustn't undo.
+    since: Option<std::collections::HashSet<String>>,
+}
+
+/// What [`PrejoinMasking`] asks for now.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum PrejoinMaskStep {
+    /// Mask the chat (`thread`, `post`) by these people
+    /// ([`keep_prejoin_mask`]).
+    Keep(String, String, serde_json::Value),
+    /// The meeting says it doesn't hide names ([`forget_prejoin_mask`]).
+    Forget(String, String),
+}
+
+impl PrejoinMasking {
+    /// From the preheated call as it was answered. (The chat thread as the
+    /// preheat resolved it: a short /meet/ link names none; Codex.)
+    pub(crate) fn of(call: &teams_cli::calling::outgoing::OutgoingCall) -> Self {
+        Self::new(
+            call.thread(),
+            call.message_id(),
+            call.masking_named(),
+            call.joined_roster(),
+        )
+    }
+
+    pub(crate) fn new(
+        thread: &str,
+        post: &str,
+        named: Option<bool>,
+        roster: Vec<teams_cli::calling::roster::Participant>,
+    ) -> Self {
+        Self {
+            thread: thread.to_string(),
+            post: post.to_string(),
+            named,
+            roster,
+            last: None,
+            since: None,
+        }
+    }
+
+    /// A call event of the preheated meeting (`v`, its text `json`) for
+    /// you (`me`): true when it named the masking anew or changed the
+    /// roster. Demoted from organizer or presenter to attendee, the real
+    /// names given you while you were go, through the joined call's own
+    /// rule (roster::drop_unmasked_if_demoted; Codex).
+    pub(crate) fn note(&mut self, v: &serde_json::Value, json: &str, me: &str) -> bool {
+        let mut changed = false;
+        if let Some(named) = teams_cli::calling::meeting_options::masking_named(v)
+            && self.named != Some(named)
+        {
+            self.named = Some(named);
+            changed = true;
+        }
+        if let Some(delta) = teams_cli::calling::roster::roster_delta(json) {
+            if let Some(since) = self.since.as_mut() {
+                since.extend(delta.iter().map(|p| p.id.to_ascii_lowercase()));
+            }
+            self.apply_roster(delta, me);
+            changed = true;
+        }
+        changed
+    }
+
+    /// `delta` applied to the roster as a joined call's roster handler
+    /// applies it: then, demoted, the real names shown before go.
+    fn apply_roster(&mut self, delta: Vec<teams_cli::calling::roster::Participant>, me: &str) {
+        use teams_cli::calling::roster;
+        let before = roster::role_of(&self.roster, me);
+        roster::apply(&mut self.roster, delta);
+        if roster::drop_unmasked_if_demoted(&before, &mut self.roster, me) {
+            tracing::info!("pre-join: no longer a presenter; the real names shown go");
+        }
+    }
+
+    /// The meeting's whole participant list is being asked for (from
+    /// now on the updates' people are noted, so its answer can't undo
+    /// them).
+    pub(crate) fn asked(&mut self) {
+        self.since = Some(std::collections::HashSet::new());
+    }
+
+    /// The participant list asked for ([`Self::asked`]), for you (`me`):
+    /// everyone in it whom no update named since, applied as an update
+    /// would be (a joined call's seed_roster does the same). True when it
+    /// changed the roster.
+    pub(crate) fn answered(
+        &mut self,
+        list: Vec<teams_cli::calling::roster::Participant>,
+        me: &str,
+    ) -> bool {
+        let since = self.since.take().unwrap_or_default();
+        let fresh: Vec<_> = list
+            .into_iter()
+            .filter(|p| !since.contains(&p.id.to_ascii_lowercase()))
+            .collect();
+        if fresh.is_empty() {
+            return false;
+        }
+        self.apply_roster(fresh, me);
+        true
+    }
+
+    /// Updates may have been lost (the event hub lagged, pushes were lost,
+    /// or more came while it was placed than are kept): a word on the
+    /// masking not had yet is taken as the strict one, that it hides names
+    /// (Codex security review). True when that changed it.
+    pub(crate) fn lost(&mut self) -> bool {
+        if self.named.is_some() {
+            return false;
+        }
+        tracing::info!("pre-join: updates were lost before the meeting named its masking; masked");
+        self.named = Some(true);
+        true
+    }
+
+    /// What to do now for you (`me`). (Only a word on the masking either way
+    /// changes what was kept: silence keeps it; Codex. No thread: nothing.)
+    /// A meeting that hides names but names you as its organizer,
+    /// co-organizer or presenter lets go of what was kept for it a moment
+    /// ago, as a word that it doesn't hide them would: you see the names
+    /// there (Codex). A role not known yet keeps what was kept.
+    pub(crate) fn step(&self, me: &str) -> Option<PrejoinMaskStep> {
+        if self.thread.is_empty() {
+            return None;
+        }
+        let (t, p) = (self.thread.clone(), self.post.clone());
+        match self.named? {
+            true if teams_cli::calling::roster::privileged(
+                &teams_cli::calling::roster::role_of(&self.roster, me),
+            ) =>
+            {
+                Some(PrejoinMaskStep::Forget(t, p))
+            }
+            true => Some(PrejoinMaskStep::Keep(
+                t,
+                p,
+                serde_json::to_value(&self.roster).unwrap_or_default(),
+            )),
+            false => Some(PrejoinMaskStep::Forget(t, p)),
+        }
+    }
+
+    /// [`Self::step`] for `me`, unless it is the one given last (then
+    /// None).
+    pub(crate) fn next(&mut self, me: &str) -> Option<PrejoinMaskStep> {
+        let step = self.step(me);
+        if step.is_none() || step == self.last {
+            return None;
+        }
+        self.last.clone_from(&step);
+        step
+    }
+
+    /// [`Self::next`] for this account, done on the Qt thread.
+    pub(crate) fn apply(&mut self, qt: &cxx_qt::CxxQtThread<qobject::CallBackend>, request: u64) {
+        match self.next(&crate::backend::user_mri_any_thread()) {
+            Some(PrejoinMaskStep::Keep(t, p, roster)) => {
+                let _ = qt.queue(move |_| keep_prejoin_mask(&t, &p, roster, request));
+            }
+            Some(PrejoinMaskStep::Forget(t, p)) => {
+                let _ = qt.queue(move |_| forget_prejoin_mask(&t, &p, request));
+            }
+            None => {}
+        }
+    }
+}
+
+/// How many of a preheated call's updates are kept while it is placed
+/// ([`PrejoinMaskFeed`]); beyond that the oldest go, and the masking takes
+/// it that updates were lost ([`PrejoinMasking::lost`]).
+const PREJOIN_EARLY_UPDATES: usize = 256;
+
+/// A preheated meeting's updates as they reach its masking (TASK-0901,
+/// Codex security review): every update tagged for the call, kept in the
+/// order it came while the call is still being placed (there is no
+/// masking to note it on yet), then, once placed, each of them noted
+/// through the same [`Self::event`] as a live one, before the masking is
+/// first applied.
+#[derive(Default)]
+pub(crate) struct PrejoinMaskFeed {
+    masking: Option<PrejoinMasking>,
+    early: Vec<(serde_json::Value, String)>,
+    /// Updates were lost while it was placed.
+    lost: bool,
+}
+
+impl PrejoinMaskFeed {
+    /// An update tagged for the preheated call (`v`, its text `json`), for
+    /// you (`me`): noted on the masking (true when it changed), or kept
+    /// until the call is placed.
+    pub(crate) fn event(&mut self, v: serde_json::Value, json: &str, me: &str) -> bool {
+        match self.masking.as_mut() {
+            Some(m) => m.note(&v, json, me),
+            None => {
+                if self.early.len() >= PREJOIN_EARLY_UPDATES {
+                    self.early.remove(0);
+                    self.lost = true;
+                }
+                self.early.push((v, json.to_string()));
+                false
+            }
+        }
+    }
+
+    /// The call placed, its masking as answered (`m`): the updates kept
+    /// meanwhile noted on it in their order, as live ones are.
+    pub(crate) fn placed(&mut self, m: PrejoinMasking, me: &str) {
+        self.masking = Some(m);
+        for (v, json) in std::mem::take(&mut self.early) {
+            self.event(v, &json, me);
+        }
+        if std::mem::take(&mut self.lost) {
+            self.lost();
+        }
+    }
+
+    /// Updates may have been lost: before the call is placed, noted for
+    /// then; after, the masking takes the strict side
+    /// ([`PrejoinMasking::lost`]). True when the masking changed.
+    pub(crate) fn lost(&mut self) -> bool {
+        match self.masking.as_mut() {
+            Some(m) => m.lost(),
+            None => {
+                self.lost = true;
+                false
+            }
+        }
+    }
+
+    /// The masking, once the call is placed.
+    pub(crate) fn masking(&mut self) -> Option<&mut PrejoinMasking> {
+        self.masking.as_mut()
+    }
+}
+
+/// A meeting the pre-join preheated whose capability says it doesn't hide
+/// names (TASK-0901, Codex): the masking kept for that meeting goes (one
+/// that stopped hiding them; only that meeting's, by its `post` in chat
+/// `thread`: identity_mask::unkeep), unless its call's own masking is up
+/// or a newer pre-join asked about it (identity_mask::forget_prejoin), and
+/// every view that names people goes out again without it.
+pub(crate) fn forget_prejoin_mask(thread: &str, post: &str, request: u64) {
+    if identity_mask::forget_prejoin(thread, post, request) {
+        tracing::info!("pre-join: the meeting no longer hides names; its chat's masking goes");
+        crate::backend::republish_people_views();
     }
 }
 
@@ -6506,9 +6815,12 @@ impl qobject::CallBackend {
         // The meeting's own capability says it doesn't hide names: what was
         // kept for its chat goes (a meeting that stopped hiding them), and
         // every view is published again without it (Codex).
+        // Only that meeting's: a channel's meetings share its thread, and
+        // a post not known removes nothing (TASK-0901, Codex).
+        let thread = calling::call_thread_id().to_string();
         if !cap.mask_identities
             && calling::call_meeting()
-            && identity_mask::unkeep(&calling::call_thread_id().to_string())
+            && identity_mask::unkeep(&thread, identity_mask::call_post(&thread).as_deref())
         {
             crate::backend::republish_people_views();
         }

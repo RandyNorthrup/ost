@@ -1777,6 +1777,11 @@ fn main() {
     launcher_badge::up_next_at_quit();
     // The desktop's notifications OST still shows go with it.
     notify_bus::close_all_at_quit();
+    // The meetings' name masking still being written goes to disk before
+    // the process ends or restarts (at most about 2 s; TASK-0901).
+    if !backend::identity_mask::flush_kept(Some(std::time::Duration::from_secs(2))) {
+        tracing::warn!("the meetings' name masking wasn't all kept in time");
+    }
     // --check-web: its page's verdict is the exit status.
     if check_web {
         drop(engine);

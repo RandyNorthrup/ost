@@ -28,6 +28,7 @@ static WEBENGINE_PRELOADED: std::sync::atomic::AtomicBool =
 impl qobject::Backend {
     pub fn start(mut self: Pin<&mut Self>) {
         let _ = QT_THREAD.set(self.qt_thread());
+        identity_mask::on_republish(republish_people_views_soon);
         let _ = GUI_THREAD.set(std::thread::current().id());
         if cfg!(feature = "test-harness") && std::env::var_os("OST_GUI_STALL_WATCH").is_some() {
             spawn_gui_stall_watch(self.qt_thread());

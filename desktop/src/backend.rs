@@ -3187,6 +3187,15 @@ fn watched_meetings()
     W.get_or_init(Default::default)
 }
 
+/// [`republish_people_views`] asked from any thread, run on the Qt thread
+/// (identity_mask asks it where the call slot learns a call's post:
+/// TASK-0901).
+fn republish_people_views_soon() {
+    if let Some(qt) = QT_THREAD.get() {
+        let _ = qt.queue(|_| republish_people_views());
+    }
+}
+
 /// Every view that can name a meeting's people, published again through
 /// the meeting's masking (TASK-0642): the one list, run whenever the
 /// masking changes (remask_call_views, after identity_mask::set says so).
@@ -4538,6 +4547,16 @@ async fn preheat_for_prejoin(
     let mut decided = false;
     let mut latest: Option<serde_json::Value> = None;
     let mut expires: Option<tokio::time::Instant> = None;
+    // The meeting's masking as the preheat learns it (TASK-0901): from the
+    // join answer, then each update that names the masking or changes the
+    // roster (your role among them; Codex), those that came while it was
+    // placed first, in their order (calling::PrejoinMaskFeed; Codex
+    // security review).
+    let mut feed = calling::PrejoinMaskFeed::default();
+    // The meeting's whole participant list while it is asked for (once
+    // placed, as a joined call's seed_roster asks, and again when updates
+    // were lost).
+    let mut asking = None;
     let fallback_at = opened + PSTN_CAPABILITIES_TIMEOUT;
     loop {
         tokio::select! {
@@ -4648,6 +4667,19 @@ async fn preheat_for_prejoin(
                             String::new()
                         };
                         request.queue(&qt, move || calling::set_prejoin_event_json(QString::from(ev.as_str())));
+                        // A meeting that hides names: its chat is masked
+                        // from here, before joining (TASK-0901), and again as
+                        // later updates name the masking or change the
+                        // roster (calling::PrejoinMasking).
+                        let mut m = calling::PrejoinMasking::of(&call);
+                        if let Ok(list) = call.participants_request() {
+                            m.asked();
+                            asking = Some(Box::pin(list));
+                        }
+                        feed.placed(m, &user_mri_any_thread());
+                        if let Some(m) = feed.masking() {
+                            m.apply(&qt, request.id());
+                        }
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
                             // What came while it was being placed (the
@@ -4689,11 +4721,55 @@ async fn preheat_for_prejoin(
                     return;
                 }
             }
+            list = async {
+                match asking.as_mut() {
+                    Some(list) => list.await,
+                    None => std::future::pending().await,
+                }
+            }, if asking.is_some() => {
+                asking = None;
+                match list {
+                    Ok(list) => {
+                        if let Some(m) = feed.masking()
+                            && m.answered(list, &user_mri_any_thread())
+                        {
+                            m.apply(&qt, request.id());
+                        }
+                    }
+                    Err(e) => tracing::info!("pre-join: participants: {}", short_error(&e)),
+                }
+            }
             ev = events.recv() => {
                 let ev = match ev {
-                    Ok(ev) => ev,
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                    Ok(ev) if ev.kind != teams_cli::event_hub::EventKind::MessageLoss => Some(ev),
+                    Ok(_) | Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => None,
                     Err(_) => return,
+                };
+                // Updates may have been lost (the hub lagged, or pushes were
+                // lost while away): the masking takes the strict side, and
+                // the participant list is read anew (Codex security review).
+                let Some(ev) = ev else {
+                    tracing::info!("pre-join: call updates may have been lost");
+                    if feed.lost()
+                        && let Some(m) = feed.masking()
+                    {
+                        m.apply(&qt, request.id());
+                    }
+                    let again = call_slot()
+                        .lock()
+                        .await
+                        .preheat
+                        .as_ref()
+                        .filter(|p| p.tag == tag)
+                        .and_then(|p| p.call.as_ref())
+                        .and_then(|c| c.participants_request().ok());
+                    if let Some(list) = again
+                        && let Some(m) = feed.masking()
+                    {
+                        m.asked();
+                        asking = Some(Box::pin(list));
+                    }
+                    continue;
                 };
                 if ev.kind != teams_cli::event_hub::EventKind::Call {
                     continue;
@@ -4701,6 +4777,14 @@ async fn preheat_for_prejoin(
                 let Ok(v) = serde_json::from_str::<serde_json::Value>(&ev.json) else { continue };
                 if v["callTag"].as_str() != Some(tag.as_str()) {
                     continue;
+                }
+                // (A capability or your role that the join answer left out
+                // and an update brings: the chat is masked from then on.
+                // One that comes while the call is placed is kept for it.)
+                if feed.event(v.clone(), &ev.json, &user_mri_any_thread())
+                    && let Some(m) = feed.masking()
+                {
+                    m.apply(&qt, request.id());
                 }
                 if teams_cli::calling::incoming::is_call_end_event(&ev.json) && placed {
                     // The meeting ended it (or we left): nothing to keep.
@@ -5066,6 +5150,14 @@ impl std::ops::DerefMut for CallSlotGuard<'_> {
 impl Drop for CallSlotGuard<'_> {
     fn drop(&mut self) {
         publish_call_ids(CallIds::of(&self.0));
+        // The call shown's post in its chat: what the meeting's masking is
+        // kept under (TASK-0901).
+        identity_mask::note_call_post(
+            self.0
+                .outgoing
+                .as_ref()
+                .map(|c| (c.thread(), c.message_id())),
+        );
         // A call that landed (joined, admitted, back from a breakout room)
         // with callbacks at an older address than the live session's: the
         // conversation is told (TASK-0914).

@@ -468,6 +468,26 @@ fn acceptance() -> Acceptance {
     }
 }
 
+/// TASK-0901: the join answer's word on hiding names is kept with the
+/// answered call (named either way, or nothing said).
+#[test]
+fn the_answered_call_keeps_what_the_join_said_about_hiding_names() {
+    let named = |cap: serde_json::Value| {
+        let body =
+            serde_json::json!({ "meetingDetails": { "meetingCapability": cap } }).to_string();
+        answered_with(&body, "19:meeting_m@thread.v2", acceptance(), true, false).masking_named()
+    };
+    assert_eq!(
+        named(serde_json::json!({ "maskIdentitiesForRole": "Attendee" })),
+        Some(true)
+    );
+    assert_eq!(
+        named(serde_json::json!({ "maskIdentitiesForRole": null })),
+        Some(false)
+    );
+    assert_eq!(named(serde_json::json!({ "lockMeeting": true })), None);
+}
+
 #[test]
 fn the_answered_call_holds_the_answers_links_and_the_joins_state() {
     let body = join_response().to_string();
