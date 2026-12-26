@@ -617,6 +617,11 @@ jobs:
       # (TASK-0864; tools/ci/quit-signal-test.sh).
       - name: SIGTERM quits through the teardown (offscreen)
         run: timeout 180 sh tools/ci/quit-signal-test.sh target/debug/ost-desktop
+      # ... ends OST even with its main thread stuck outside the event loop,
+      # and never cuts off a slow quit the event loop took (TASK-1202;
+      # tools/ci/quit-signal-guard-test.sh).
+      - name: SIGTERM ends OST with its main thread stuck, not a slow quit (offscreen)
+        run: timeout 300 sh tools/ci/quit-signal-guard-test.sh target/debug/ost-desktop
       # A meeting that hides attendees' names (TASK-0642): a stand-in one,
       # its people fed through the backend's masking, every view walked;
       # any hidden person's name, address, id or photo on screen fails it

@@ -383,9 +383,13 @@ extern "C" void ost_quit_application() noexcept
 }
 
 #include <QtCore/QSocketNotifier>
+#include <atomic>
 #include <cerrno>
+#include <chrono>
 #include <csignal>
+#include <cstdio>
 #include <fcntl.h>
+#include <thread>
 #include <unistd.h>
 
 // SIGTERM, SIGINT and SIGHUP (a session logging out, systemctl stopping
@@ -397,8 +401,19 @@ extern "C" void ost_quit_application() noexcept
 // and writes its cookies and storage. Killed outright, OST skipped all of
 // it. A second signal while quitting ends OST at once, as the signal's
 // default does.
+//
+// A main thread stuck outside the event loop (TASK-1202: Qt's PipeWire
+// device list waiting forever during the window's load) never reads the
+// pipe, and OST ignored SIGTERM until systemd killed it 90 s later. So a
+// thread of its own waits for the same signal on a second pipe: when the
+// GUI thread hasn't taken it within OST_QUIT_TAKEN_WAIT, OST ends at once,
+// as a second signal does (without its teardown, which needs that thread).
 static int quitPipe[2] = {-1, -1};
+static int stuckPipe[2] = {-1, -1};
 static volatile sig_atomic_t quitSignalled = 0;
+static volatile sig_atomic_t quitSignal = 0;
+static std::atomic<bool> quitTaken {false};
+static constexpr auto OST_QUIT_TAKEN_WAIT = std::chrono::seconds(10);
 
 extern "C" void ostQuitSignalHandler(int sig)
 {
@@ -409,12 +424,41 @@ extern "C" void ostQuitSignalHandler(int sig)
         return;
     }
     quitSignalled = 1;
+    quitSignal = sig;
     const int saved = errno;
     const char byte = 1;
     // Async-signal-safe: one byte to a non-blocking pipe the GUI thread
-    // watches (a full pipe already has a quit pending).
+    // watches (a full pipe already has a quit pending), and one to the
+    // stuck-quit thread's.
     [[maybe_unused]] const auto written = ::write(quitPipe[1], &byte, 1);
+    if (stuckPipe[1] >= 0) {
+        [[maybe_unused]] const auto alsoWritten = ::write(stuckPipe[1], &byte, 1);
+    }
     errno = saved;
+}
+
+// The stuck-quit thread (see above): blocked on its pipe until the first
+// signal, then waits for the GUI thread to take it.
+static void ostQuitStuckWatch()
+{
+    char byte = 0;
+    while (::read(stuckPipe[0], &byte, 1) < 0 && errno == EINTR) { }
+    const auto end = std::chrono::steady_clock::now() + OST_QUIT_TAKEN_WAIT;
+    while (std::chrono::steady_clock::now() < end) {
+        if (quitTaken.load())
+            return;
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+    if (quitTaken.load())
+        return;
+    const int sig = quitSignal ? int(quitSignal) : SIGTERM;
+    std::fprintf(stderr,
+                 "ost-desktop: quit: signal %d not taken by the main thread within %lld s "
+                 "(stuck outside its event loop): ending now, without the teardown\n",
+                 sig, static_cast<long long>(OST_QUIT_TAKEN_WAIT.count()));
+    std::fflush(stderr);
+    std::signal(sig, SIG_DFL);
+    std::raise(sig);
 }
 
 extern "C" bool ost_quit_on_signals() noexcept
@@ -427,11 +471,24 @@ extern "C" bool ost_quit_on_signals() noexcept
         return false;
     auto *notifier = new QSocketNotifier(quitPipe[0], QSocketNotifier::Read, QCoreApplication::instance());
     QObject::connect(notifier, &QSocketNotifier::activated, notifier, [notifier] {
+        quitTaken.store(true);
         char buf[16];
         while (::read(quitPipe[0], buf, sizeof buf) > 0) { }
         notifier->setEnabled(false);
         QGuiApplication::exit(0);
     });
+    // The stuck-quit thread's pipe (its read end blocking): without it, or
+    // without the thread, a signal still quits through the event loop.
+    if (::pipe2(stuckPipe, O_CLOEXEC) == 0) {
+        ::fcntl(stuckPipe[1], F_SETFL, ::fcntl(stuckPipe[1], F_GETFL) | O_NONBLOCK);
+        try {
+            std::thread(ostQuitStuckWatch).detach();
+        } catch (...) {
+            ::close(stuckPipe[0]);
+            ::close(stuckPipe[1]);
+            stuckPipe[0] = stuckPipe[1] = -1;
+        }
+    }
     struct sigaction action {};
     action.sa_handler = ostQuitSignalHandler;
     sigemptyset(&action.sa_mask);
