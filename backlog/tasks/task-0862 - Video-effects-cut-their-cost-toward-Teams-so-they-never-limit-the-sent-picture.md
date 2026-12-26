@@ -3,11 +3,10 @@ id: TASK-0862
 title: >-
   Video effects: cut their cost toward Teams' so they never limit the sent
   picture
-status: In Progress
-assignee:
-  - '@callbar-agent'
+status: To Do
+assignee: []
 created_date: '2026-12-17T04:48:00Z'
-updated_date: '2026-12-25T22:30:00Z'
+updated_date: '2026-12-26T01:09:00Z'
 labels:
   - video-effects
   - calls
@@ -54,4 +53,6 @@ Likely cause of the 60 ms (coordinator, 2026-12-17): the #652 run's build was ma
 Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): #1 already ticked. #2 open (live): the tools are there (vfx/examples/camera_replay.rs, examples/camera_bench.rs), but no before/after run with them on the #652 machine and a two-core setting is recorded (the r845 legs were live calls); testpc1's WSL, no accounts, about 45 min. #3 open (live): r845 E5 measured 8.8-9.9 ms of a 33 ms frame at overuse 0, 720p30, but on the pre-merge tree (5b279157e + #650), not main; to be rerun from main (testpc1 WSL, OST test3 to Teams web test1, about 20 min), and no test or bench guards the third-of-a-frame budget. #4 open (live): mask quality against Teams on the CC0 clip through pwcam, a Windows test PC, 1 Teams + 1 OST account, about 45 min. #5 not built: Overuse::note_at (webrtc_video.rs:2727-2743) scales all of the busy time by pixels; no fixed part, and no follow-up task linked.
 
 Task check 2026-12-25: status was To Do with #1 ticked. Its two commits on main are backlog notes only (8599ace55, c8a8c5aba), and #650's code is on main. Work is under way (#1 met, r845 measured), so In Progress. #2 to #5 stay open, as the closing pass above says.
+
+Back to To Do, no assignee (callbar's ask, 2026-12-25): no branch, local or on GitHub, and no code toward #2-#5; what is left is measurement: #2 camera_replay and camera_bench --live before and after on testpc1 and a two-core setting; #4 #650's quality check against Teams on the CC0 clip; #5 the overuse split. #1 stays ticked (r845, 12-17); #3's numbers in the notes were taken with #650, merged 12-19.
 <!-- SECTION:NOTES:END -->
