@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-25T13:50:00Z'
-updated_date: '2026-12-25T14:23:00Z'
+updated_date: '2026-12-26T06:55:00Z'
 labels:
   - security
   - accounts
@@ -39,4 +39,6 @@ The fault needs a refused account or an expired sign-in, then another account in
 
 <!-- SECTION:NOTES:BEGIN -->
 - After a policy refusal with a call up, a second ring still comes through (call waiting): while a call is up its call events are taken, rings included. Agreed as the rule (coordinator, 2026-12-25).
+
+Must be in the same release as TASK-0909's #976 (coordinator, 2026-12-26): never a release with one without the other. #976 leaves another account's remaining views (the main window's rows from feeds the backend doesn't empty, NewChat in place, the calendar's form in place, a clip being recorded) to this restart: backend_kept_start's what_the_main_window_keeps_goes_with_the_restart lists them. The restart decides by the account the window was last loaded for (refresh records it), not by the push socket, so it also comes when the socket never started (the_account_shown_decides_whether_the_push_socket_started_or_not).
 <!-- SECTION:NOTES:END -->
