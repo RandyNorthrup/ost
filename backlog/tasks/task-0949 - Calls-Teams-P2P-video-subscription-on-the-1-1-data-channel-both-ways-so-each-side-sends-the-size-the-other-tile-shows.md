@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-22T00:32:00Z'
-updated_date: '2026-12-26T05:35:00Z'
+updated_date: '2026-12-26T05:36:00Z'
 labels:
   - calls
   - video
@@ -36,10 +36,18 @@ Live evidence (cb652, 2026-12-22): both sides exchanged the capability and the a
 - [ ] #4 Live, OST with Teams desktop and with Teams web on one link, window and test pattern: size, fps and bitrate each way against Teams desktop to Teams desktop, and no re-offer fallback in OST's log
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. The code on task-0949-p2p-video-sub: capability and ack (#1), the subscription's caps (#2), the input checks with tests and a drill (#3).
+2. Its PR, after the answered-call mute stack and the busy-picture keyframes fix.
+3. The live check (#4) with Teams desktop and Teams web, in a booked slot.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 - 2026-12-25: code on branch task-0949-p2p-video-sub (c3c9a2f8f, c78519dbf, 8b7ea30e4), not on main; it still needs its live check against Teams. Its PR comes after the answered-call mute stack and the VA-API gap fix (branch task-vaapi-gap).
 
-2026-12-26: still nothing of it on main: the code is on the local branch task-0949-p2p-video-sub (c3c9a2f8f, c78519dbf, 8b7ea30e4). Missing: its PR (after the answered-call mute stack and TASK-1176's), its drills on main, and the live check (#4). (The description's "Built so far" lists what OST had before this task.)
+2026-12-26: still nothing of it on main: the code is on the local branch task-0949-p2p-video-sub (c3c9a2f8f, c78519dbf, 8b7ea30e4). Missing: its PR (after the answered-call mute stack and the busy-picture keyframes fix), its drills on main, and the live check (#4). (The description's "Built so far" lists what OST had before this task.)
 <!-- SECTION:NOTES:END -->

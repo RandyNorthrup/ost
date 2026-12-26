@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls'
 created_date: '2026-12-25T17:40:00Z'
-updated_date: '2026-12-26T05:35:00Z'
+updated_date: '2026-12-26T05:36:00Z'
 labels:
   - calls
 dependencies: []
@@ -28,6 +28,13 @@ The meeting lifting its mute (the Unmute turn of the meeting's mute, in show_mee
 - [ ] #3 A late turn with another call in the slot leaves the window muted and that call's mic shut (a drill shows it)
 - [ ] #4 A click on mute between the decision and its task keeps the mic shut and publishes nothing (a drill shows it)
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. The turn decided under the slot's lock (14ad26e85 on the answered-call mute stack), with its tests and drills (u1-u3, u5, k3) in the stack's J1c groups.
+2. The stack's PR merged; #1-#4 ticked with the judged drills.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
