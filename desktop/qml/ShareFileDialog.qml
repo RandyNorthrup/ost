@@ -309,6 +309,13 @@ Popup {
             wrapMode: TextEdit.Wrap; textFormat: TextEdit.RichText
             selectByMouse: true; selectionColor: root.th.selectionFill; selectedTextColor: root.th.text
             font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+            // The format bar is reached by keyboard (TASK-0857): the box is a Tab
+            // stop, it keeps its selection while the bar has the focus (a TextEdit
+            // otherwise drops it, and Bold by Enter would bold nothing), and Tab or
+            // Shift+Tab leave it, as the compose box's do: no tab character goes in.
+            activeFocusOnTab: true; persistentSelection: true
+            Keys.onTabPressed: event => { if (event.modifiers & Qt.ControlModifier) { event.accepted = false; return } const to = note.nextItemInFocusChain(!(event.modifiers & Qt.ShiftModifier)); if (to && to !== note) to.forceActiveFocus((event.modifiers & Qt.ShiftModifier) ? Qt.BacktabFocusReason : Qt.TabFocusReason) }
+            Keys.onBacktabPressed: event => { if (event.modifiers & Qt.ControlModifier) { event.accepted = false; return } const to = note.nextItemInFocusChain(false); if (to && to !== note) to.forceActiveFocus(Qt.BacktabFocusReason) }
             onCursorPositionChanged: root.refreshRichState()
             onTextChanged: root.refreshRichState()
             RichText { id: rich }

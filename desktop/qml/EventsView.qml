@@ -2462,6 +2462,13 @@ Rectangle {
                                 textFormat: TextEdit.RichText
                                 wrapMode: TextEdit.Wrap; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; selectByMouse: true
                                 selectionColor: root.th.selectionFill; selectedTextColor: root.th.text
+                                // The format bar is reached by keyboard (TASK-0857): the box is a Tab
+                                // stop, it keeps its selection while the bar has the focus (a TextEdit
+                                // otherwise drops it, and Bold by Enter would bold nothing), and Tab or
+                                // Shift+Tab leave it, as the compose box's do: no tab character goes in.
+                                activeFocusOnTab: true; persistentSelection: true
+                                Keys.onTabPressed: event => { if (event.modifiers & Qt.ControlModifier) { event.accepted = false; return } const to = description.nextItemInFocusChain(!(event.modifiers & Qt.ShiftModifier)); if (to && to !== description) to.forceActiveFocus((event.modifiers & Qt.ShiftModifier) ? Qt.BacktabFocusReason : Qt.TabFocusReason) }
+                                Keys.onBacktabPressed: event => { if (event.modifiers & Qt.ControlModifier) { event.accepted = false; return } const to = description.nextItemInFocusChain(false); if (to && to !== description) to.forceActiveFocus(Qt.BacktabFocusReason) }
                                 onCursorPositionChanged: form.refreshRich()
                                 RichText { id: rich }
                                 Text { visible: description.length === 0 && !description.activeFocus; text: qsTr("Add a description to share with attendees"); font: description.font; color: root.th.textSecondary }
@@ -3774,6 +3781,13 @@ Rectangle {
                                     textFormat: TextEdit.RichText
                                     wrapMode: TextEdit.Wrap; font.family: root.th.font; font.pixelSize: 14; color: root.th.text; selectByMouse: true
                                     selectionColor: root.th.selectionFill; selectedTextColor: root.th.text
+                                    // The format bar is reached by keyboard (TASK-0857): the box is a Tab
+                                    // stop, it keeps its selection while the bar has the focus (a TextEdit
+                                    // otherwise drops it, and Bold by Enter would bold nothing), and Tab or
+                                    // Shift+Tab leave it, as the compose box's do: no tab character goes in.
+                                    activeFocusOnTab: true; persistentSelection: true
+                                    Keys.onTabPressed: event => { if (event.modifiers & Qt.ControlModifier) { event.accepted = false; return } const to = edBody.nextItemInFocusChain(!(event.modifiers & Qt.ShiftModifier)); if (to && to !== edBody) to.forceActiveFocus((event.modifiers & Qt.ShiftModifier) ? Qt.BacktabFocusReason : Qt.TabFocusReason) }
+                                    Keys.onBacktabPressed: event => { if (event.modifiers & Qt.ControlModifier) { event.accepted = false; return } const to = edBody.nextItemInFocusChain(false); if (to && to !== edBody) to.forceActiveFocus(Qt.BacktabFocusReason) }
                                     onCursorPositionChanged: parent.parent.rs = JSON.parse(edRich.state(cursorPosition) || "{}")
                                     RichText { id: edRich }
                                     Text { visible: edBody.length === 0 && !edBody.activeFocus; text: qsTr("Enter email body"); font: edBody.font; color: root.th.textSecondary }
@@ -3887,6 +3901,8 @@ Rectangle {
         }
     }
     // Test helpers for the email editor (--events-test=emails).
+    // (The template as loaded, without the service: the editor shows once it has one.)
+    function emailTemplateForTest(t) { emailEditor.t = t }
     function emailEditorForTest(i, preview) { const t = (emailTemplateList || [])[i]; if (t) emailEditor.openFor(t.templateId, t.templateType, preview); return !!t }
     function emailEditorStateForTest() { return JSON.stringify({ open: emailEditor.opened, preview: emailEditor.preview, type: emailEditor.type, subject: edSubject.text, sender: edSender.text,
                                                                    senderEditable: emailEditor.senderEditable, editable: emailEditor.editable, status: emailEditor.status,

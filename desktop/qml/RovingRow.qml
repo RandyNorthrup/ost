@@ -16,6 +16,8 @@ Row {
     property list<Item> items
     /// Past the last item the arrows go round to the first, and back.
     property bool wrap: false
+    /// Home and End go to the first and the last item.
+    property bool homeEnd: true
     /// The item Tab lands on: the one the arrows left, or set it (a tab
     /// list's selected tab). None yet, or hidden or disabled, the first.
     property Item current: null

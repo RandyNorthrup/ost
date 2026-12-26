@@ -5,7 +5,7 @@
 // (TASK-0857), on stand-in items; tst_roving.qml runs it on real ones.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { stops, stopOf, holds, entered, keyPressed } from "../qml/roving.mjs";
+import { stops, stopOf, holds, entered, keyPressed, gridStep } from "../qml/roving.mjs";
 
 // The Qt names roving.mjs reads (Qt's values).
 const Q = (globalThis.Qt = {
@@ -168,4 +168,49 @@ test("a tab list's selected item: Tab out makes it current, not the item left; h
     assert.equal(g.current, g.items[2], "a selected item that isn't a stop: the item left");
     keyPressed(g, key("Key_Tab"), item("send", g), false, false, pressAction);
     assert.equal(g.current, g.items[2], "not from beside the group");
+});
+
+test("homeEnd false: Home and End aren't the group's keys", () => {
+    const g = group(["a", "b", "c"], { homeEnd: false });
+    entered(g);
+    assert.equal(keyPressed(g, key("Key_End"), focus, false, false, pressAction), false);
+    assert.equal(focus.name, "a");
+    g.homeEnd = true;
+    assert.equal(keyPressed(g, key("Key_End"), focus, false, false, pressAction), true);
+    assert.equal(focus.name, "c");
+});
+
+test("gridStep: a list goes round with Down / Up; Left / Right aren't moves", () => {
+    const s = k => Q[k];
+    assert.equal(gridStep(s("Key_Down"), 2, 3, 1), 0);
+    assert.equal(gridStep(s("Key_Up"), 0, 3, 1), 2);
+    assert.equal(gridStep(s("Key_Down"), 0, 3, 1), 1);
+    assert.equal(gridStep(s("Key_Right"), 0, 3, 1), -1);
+    assert.equal(gridStep(s("Key_Left"), 1, 3, 1), -1);
+    assert.equal(gridStep(s("Key_Home"), 2, 3, 1), 0);
+    assert.equal(gridStep(s("Key_End"), 0, 3, 1), 2);
+    assert.equal(gridStep(s("Key_Down"), -1, 3, 1), 0, "none yet: Down the first");
+    assert.equal(gridStep(s("Key_Up"), -1, 3, 1), 2, "none yet: Up the last");
+    assert.equal(gridStep(s("Key_Space"), 1, 3, 1), -1);
+    assert.equal(gridStep(s("Key_Down"), 0, 0, 1), -1, "no stops");
+});
+
+test("gridStep: a grid stops at its edges; a lead stop sits above it", () => {
+    const s = k => Q[k];
+    // No highlight (0), then swatches 1-8 in rows of 4.
+    assert.equal(gridStep(s("Key_Down"), 0, 9, 4, 1), 1, "No highlight, Down: the first swatch");
+    assert.equal(gridStep(s("Key_Right"), 0, 9, 4, 1), 1);
+    assert.equal(gridStep(s("Key_Up"), 0, 9, 4, 1), 0, "No highlight stays");
+    assert.equal(gridStep(s("Key_Down"), 1, 9, 4, 1), 5, "a row down");
+    assert.equal(gridStep(s("Key_Down"), 5, 9, 4, 1), 5, "the last row stays");
+    assert.equal(gridStep(s("Key_Up"), 6, 9, 4, 1), 2);
+    assert.equal(gridStep(s("Key_Up"), 3, 9, 4, 1), 0, "the first row, Up: No highlight");
+    assert.equal(gridStep(s("Key_Right"), 4, 9, 4, 1), 5, "reading order on");
+    assert.equal(gridStep(s("Key_Right"), 8, 9, 4, 1), 8, "the last stays");
+    assert.equal(gridStep(s("Key_Left"), 5, 9, 4, 1), 4);
+    // A 7 x 5 table grid, no lead.
+    assert.equal(gridStep(s("Key_Up"), 3, 35, 7), 3, "the top row stays");
+    assert.equal(gridStep(s("Key_Down"), 30, 35, 7), 30, "the bottom row stays");
+    assert.equal(gridStep(s("Key_Down"), 3, 35, 7), 10);
+    assert.equal(gridStep(s("Key_End"), 3, 35, 7), 34);
 });

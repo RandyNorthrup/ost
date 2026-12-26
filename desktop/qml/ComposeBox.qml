@@ -4945,7 +4945,8 @@ Item {
                 color: discardHover.hovered ? root.th.brandHover : root.th.brandFill
                 Text { anchors.centerIn: parent; text: qsTr("Discard"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill13, "white") }
                 HoverHandler { id: discardHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { discardDialog.close(); root.formatting = false; root.emptyBox(); if (root.post) root.resetPost(); root.cancelled() } }
+                // (The focus back in the box: the bar, where Discard was pressed, goes.)
+                TapHandler { onTapped: { discardDialog.close(); root.formatting = false; root.emptyBox(); if (root.post) root.resetPost(); input.forceActiveFocus(); root.cancelled() } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Discard")
             }
