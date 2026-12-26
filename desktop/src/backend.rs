@@ -2450,6 +2450,16 @@ impl MediaCall<'_> {
         either!(self, c => c.is_sharing())
     }
 
+    /// Whether our media is held (nothing sent or played).
+    fn is_held(&self) -> bool {
+        either!(self, c => c.is_held())
+    }
+
+    /// Our media held or let go (the service's hold is the op's).
+    fn set_held(&self, held: bool) {
+        either!(self, c => c.set_held(held))
+    }
+
     fn share_ended(&self) -> bool {
         either!(self, c => c.share_ended())
     }
@@ -6511,6 +6521,15 @@ enum Placement {
 /// queue without holding the slot; only the call `expected` (the one a
 /// click or a switch was for, None: any), if it's still the call shown.
 async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result<()> {
+    // Our own media is held at the press, before anything is awaited but
+    // the slot: nothing of our mic or camera goes while the share's end
+    // and the service's answer are waited for (TASK-1220).
+    let pressed = if held {
+        hold_media_at_press(expected).await
+    } else {
+        None
+    };
+    let _press = HOLD_PRESS.lock().await;
     // Our share ends first; its re-offer goes before the hold, which waits
     // for it [`HOLD_SHARE_WAIT`] at most (offline or a slow answer never
     // holds up Hold), and then goes past it.
@@ -6532,12 +6551,69 @@ async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result
             MediaCall::Placed(call) => MediaOp::Placed(call.hold_op(held)),
         })
     };
-    if unqueued {
+    let result = if unqueued {
         media_op_unqueued(prepare).await
     } else {
         media_op(prepare).await
     }
-    .unwrap_or_else(|| Err(anyhow::anyhow!("No call")))
+    .unwrap_or_else(|| Err(anyhow::anyhow!("No call")));
+    // Refused or failed: what the press held is let go again.
+    if result.is_err()
+        && let Some(press) = pressed
+    {
+        put_back_hold(press).await;
+    }
+    result
+}
+
+/// One hold or resume of ours at a time (TASK-1220): a hold that went past
+/// the share's re-offer has no turn in its call's queue, and a Resume
+/// prepared while it's out would find the call held here only and resume
+/// it locally, the service keeping its hold.
+static HOLD_PRESS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// Our media held at a Hold press: the call's queue, and its hold epoch
+/// then ([`OpQueue::hold_epoch`]).
+struct PressHold {
+    queue: OpQueue,
+    epoch: u64,
+}
+
+impl PressHold {
+    /// Whether a refused hold lets our media go again: only when nothing
+    /// held the call meanwhile (a waiting call taken).
+    fn puts_back(&self) -> bool {
+        self.queue.hold_epoch() == self.epoch
+    }
+}
+
+/// Holds our media in the call `expected` (None: the call shown) at the
+/// press, None when it was held already (then a refusal lets nothing go).
+async fn hold_media_at_press(expected: Option<&str>) -> Option<PressHold> {
+    let mut guard = call_slot().lock().await;
+    let call = MediaCall::of(&mut guard).filter(|c| is_expected(c, expected))?;
+    if call.is_held() {
+        return None;
+    }
+    call.set_held(true);
+    tracing::info!("hold: our media held at the press");
+    Some(PressHold {
+        queue: call.queue().clone(),
+        epoch: call.queue().hold_epoch(),
+    })
+}
+
+/// A refused or failed hold: our media let go again, wherever the call is.
+async fn put_back_hold(press: PressHold) {
+    let mut guard = call_slot().lock().await;
+    if !press.puts_back() {
+        tracing::info!("hold refused: the call was held meanwhile; it stays held");
+        return;
+    }
+    if let Some(call) = media_by_queue(&mut guard, &press.queue) {
+        call.set_held(false);
+        tracing::info!("hold refused: our media goes again");
+    }
 }
 
 /// How long our hold waits for the re-offer of the share it ended.
@@ -6704,6 +6780,7 @@ async fn resume_first(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, f
 /// for itself): None when it isn't.
 async fn resume_if_idle(first: &str) -> Option<anyhow::Result<()>> {
     use teams_cli::calling::consult::Consult;
+    let _press = HOLD_PRESS.lock().await;
     let auth = answered_call_auth().await;
     media_op(|slot, queue| {
         if !matches!(slot.consult_state, Consult::Idle) {

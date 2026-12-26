@@ -163,3 +163,63 @@ fn the_shares_end_goes_to_the_held_call_wherever_it_is() {
         assert!(!calls(shown), "{shown}");
     }
 }
+
+/// TASK-1220: a Hold press holds our media (the session's held flag: its
+/// mic as silence, its video senders and gates shut) before anything is
+/// awaited but the call slot, ahead of the share's end, the press lock,
+/// the token and the service's answer; for every way in (the Hold button,
+/// a consult, a waiting call: they all come through here).
+#[test]
+fn a_hold_press_holds_our_media_before_anything_is_awaited() {
+    let src = include_str!("backend.rs");
+    let body = |name: &str| {
+        let at = src.find(name).unwrap_or_else(|| panic!("{name}"));
+        &src[at..at + src[at..].find("\n}\n").unwrap()]
+    };
+    let set = body("async fn set_first_held_in(");
+    let pos = |s: &str| set.find(s).unwrap_or_else(|| panic!("{s}"));
+    let first_await = pos(".await");
+    assert!(set[..first_await].ends_with("hold_media_at_press(expected)"));
+    for later in [
+        "HOLD_PRESS.lock()",
+        "end_share_for_hold(",
+        "answered_call_auth()",
+        "media_op(",
+    ] {
+        assert!(pos("hold_media_at_press(") < pos(later), "{later}");
+    }
+    let press = body("async fn hold_media_at_press(");
+    let p = |s: &str| press.find(s).unwrap_or_else(|| panic!("{s}"));
+    assert_eq!(
+        press[..p("call.set_held(true)")].matches(".await").count(),
+        1
+    );
+    assert!(press[..p("call.set_held(true)")].contains("call_slot().lock().await"));
+    // Refused or failed: what the press held goes again.
+    assert!(pos("put_back_hold(press).await") > pos("media_op("));
+    assert!(set.contains("if result.is_err()"));
+    let back = body("async fn put_back_hold(");
+    assert!(back.find("press.puts_back()").unwrap() < back.find("call.set_held(false)").unwrap());
+    // A Resume never prepares while our hold is out.
+    for resume in ["async fn set_first_held_in(", "async fn resume_if_idle("] {
+        let b = body(resume);
+        assert!(
+            b.find("HOLD_PRESS.lock().await").unwrap() < b.find("media_op").unwrap(),
+            "{resume}"
+        );
+    }
+}
+
+/// TASK-1220: a refused hold lets our media go again only when nothing held
+/// the call meanwhile: a waiting call taken in between keeps it held.
+#[test]
+fn a_refused_hold_lets_our_media_go_unless_the_call_was_held_meanwhile() {
+    let queue = OpQueue::default();
+    let press = PressHold {
+        queue: queue.clone(),
+        epoch: queue.hold_epoch(),
+    };
+    assert!(press.puts_back());
+    queue.force_hold();
+    assert!(!press.puts_back());
+}
