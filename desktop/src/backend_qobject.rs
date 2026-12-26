@@ -29,6 +29,8 @@ impl qobject::Backend {
     pub fn start(mut self: Pin<&mut Self>) {
         let _ = QT_THREAD.set(self.qt_thread());
         let _ = GUI_THREAD.set(std::thread::current().id());
+        // What other launches handed over while OST started (TASK-1202).
+        crate::instance_lines_now();
         if cfg!(feature = "test-harness") && std::env::var_os("OST_GUI_STALL_WATCH").is_some() {
             spawn_gui_stall_watch(self.qt_thread());
         }

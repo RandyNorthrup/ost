@@ -29,6 +29,15 @@ pub const STALL_LIMIT: Duration = Duration::from_secs(8);
 pub const MARKER: &str = "OST_AUDIO_START_ATTEMPT";
 /// The last attempt: it waits instead of starting OST again.
 pub const LAST_ATTEMPT: u32 = 2;
+/// The lines other launches handed over before the restart (`main.rs`'s
+/// instance socket: "activate", "open", "link"), one per line, in the
+/// environment of the OST the restart execs, taken out again first thing
+/// as [`MARKER`] is. Not in its arguments: /proc/<pid>/cmdline is readable
+/// by other users, and a Teams link can carry a join secret (Codex on
+/// #1070).
+pub const HANDED_OVER: &str = "OST_AUDIO_START_HANDED_OVER";
+/// The most [`HANDED_OVER`] carries: later lines past it are dropped.
+pub const HANDED_OVER_MAX: usize = 32 * 1024;
 /// Variables a start reads once and Qt then unsets (Wayland's and X11's
 /// activation tokens): kept for the restart, which still has to show the
 /// window.
@@ -76,6 +85,9 @@ pub struct Start {
     pub attempt: u32,
     /// The activation tokens the start came with.
     tokens: Vec<(&'static str, std::ffi::OsString)>,
+    /// What other launches handed the attempt before this one over before
+    /// its restart ([`HANDED_OVER`]), oldest first.
+    pub handed_over: Vec<String>,
     /// The descriptors open as `main` began (test harness only: a restart
     /// must bring none of the earlier run's).
     #[cfg(feature = "test-harness")]
@@ -89,6 +101,9 @@ pub fn take() -> Start {
     // SAFETY: called in `main` before any other thread exists to read the
     // environment (as use_no_depth_buffer).
     unsafe { std::env::remove_var(MARKER) };
+    let handed_over = handed_over_lines(std::env::var_os(HANDED_OVER).as_deref());
+    // SAFETY: as above.
+    unsafe { std::env::remove_var(HANDED_OVER) };
     let tokens = TOKENS
         .iter()
         .filter_map(|k| std::env::var_os(k).map(|v| (*k, v)))
@@ -107,6 +122,7 @@ pub fn take() -> Start {
     Start {
         attempt,
         tokens,
+        handed_over,
         #[cfg(feature = "test-harness")]
         fds,
     }
@@ -121,6 +137,49 @@ impl Start {
         }
         cmd
     }
+}
+
+/// `cmd` with the lines other launches handed over ([`HANDED_OVER`]), as
+/// many whole lines as fit in [`HANDED_OVER_MAX`]; none: unchanged.
+pub fn with_handed_over(mut cmd: std::process::Command, lines: &[String]) -> std::process::Command {
+    if let Some(v) = handed_over_value(lines) {
+        cmd.env(HANDED_OVER, v);
+    }
+    cmd
+}
+
+/// [`HANDED_OVER`]'s value for `lines`: each one ending in a newline, whole
+/// lines only, up to [`HANDED_OVER_MAX`]; None for none.
+pub fn handed_over_value(lines: &[String]) -> Option<String> {
+    let mut v = String::new();
+    for l in lines {
+        let l = l.trim_end_matches(['\n', '\r']);
+        if l.is_empty() || l.contains('\0') {
+            continue;
+        }
+        if v.len() + l.len() + 1 > HANDED_OVER_MAX {
+            break;
+        }
+        v.push_str(l);
+        v.push('\n');
+    }
+    (!v.is_empty()).then_some(v)
+}
+
+/// The lines in a [`HANDED_OVER`] value, each with its newline (as the
+/// instance socket reads them); none for none, a value that isn't UTF-8 or
+/// is longer than [`HANDED_OVER_MAX`].
+pub fn handed_over_lines(value: Option<&std::ffi::OsStr>) -> Vec<String> {
+    let Some(v) = value.and_then(|v| v.to_str()) else {
+        return Vec::new();
+    };
+    if v.len() > HANDED_OVER_MAX {
+        return Vec::new();
+    }
+    v.split_inclusive('\n')
+        .filter(|l| l.ends_with('\n') && l.len() > 1)
+        .map(str::to_string)
+        .collect()
 }
 
 /// The guard's state: whether the list is back.
@@ -280,6 +339,7 @@ mod tests {
         let start = Start {
             attempt: 1,
             tokens: vec![("XDG_ACTIVATION_TOKEN", "tok".into())],
+            handed_over: vec![],
             #[cfg(feature = "test-harness")]
             fds: vec![],
         };
@@ -293,6 +353,58 @@ mod tests {
             std::ffi::OsStr::new("XDG_ACTIVATION_TOKEN"),
             Some(std::ffi::OsStr::new("tok"))
         )));
+    }
+
+    /// The lines handed over go whole, in order, each with its newline,
+    /// up to the limit; back out of the variable the same; nothing that
+    /// isn't a line, or too long a value, comes back.
+    #[test]
+    fn handed_over_lines_go_whole_and_come_back_the_same() {
+        use std::ffi::OsStr;
+        let lines = vec![
+            "link\thttps://teams.microsoft.com/l/meetup-join/x\n".to_string(),
+            "activate\n".to_string(),
+            "\n".to_string(),
+            "open\t19:abc@thread.v2\tA chat".to_string(),
+        ];
+        let v = handed_over_value(&lines).unwrap();
+        assert_eq!(
+            v,
+            "link\thttps://teams.microsoft.com/l/meetup-join/x\nactivate\nopen\t19:abc@thread.v2\tA chat\n"
+        );
+        assert_eq!(
+            handed_over_lines(Some(OsStr::new(&v))),
+            vec![
+                "link\thttps://teams.microsoft.com/l/meetup-join/x\n",
+                "activate\n",
+                "open\t19:abc@thread.v2\tA chat\n"
+            ]
+        );
+        assert_eq!(handed_over_value(&[]), None);
+        assert!(handed_over_lines(None).is_empty());
+        // A part without its newline (cut) isn't a line.
+        assert_eq!(
+            handed_over_lines(Some(OsStr::new("activate\nlink\tx"))),
+            vec!["activate\n"]
+        );
+        // Whole lines only, up to the limit.
+        let long = format!("link\t{}\n", "x".repeat(HANDED_OVER_MAX / 2));
+        let v = handed_over_value(&[long.clone(), long.clone(), "activate".into()]).unwrap();
+        assert_eq!(v, long);
+        let too_long = "activate\n".repeat(HANDED_OVER_MAX / 9 + 1);
+        assert!(handed_over_lines(Some(OsStr::new(&too_long))).is_empty());
+        use std::os::unix::ffi::OsStrExt;
+        assert!(handed_over_lines(Some(OsStr::from_bytes(b"activate\n\xff\n"))).is_empty());
+        let cmd = with_handed_over(
+            std::process::Command::new("/bin/true"),
+            &["activate\n".into()],
+        );
+        assert!(
+            cmd.get_envs()
+                .any(|(k, v)| k == OsStr::new(HANDED_OVER) && v == Some(OsStr::new("activate\n")))
+        );
+        let cmd = with_handed_over(std::process::Command::new("/bin/true"), &[]);
+        assert_eq!(cmd.get_envs().count(), 0);
     }
 
     /// Counters for one run of [`first_devices_within`].

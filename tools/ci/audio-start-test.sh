@@ -8,10 +8,16 @@
 # goes on when the list is back. A quit signal stops both.
 # A test-harness OST's --audio-start-stall-test=<attempts>[,<seconds>] makes
 # those attempts stall that long before the list.
-#   1. Attempt 1 stalls (30 s): one restart at 8 s, attempt 2 with the same
+#   1. Attempt 1 stalls (120 s): one restart at 8 s, attempt 2 with the same
 #      arguments (a Teams link and --autostart among them), the same open
 #      descriptors as attempt 1 began with, the marker gone from its
-#      environment; then the window (--quit-signal-test's page).
+#      environment; then the window (--quit-signal-test's page). It listens
+#      for other launches as a plain start does (--single-instance-test):
+#      during the stall one hands over a Teams link and another asks for the
+#      window ("activate", to this hidden --autostart start); attempt 2 has
+#      both, once each (Codex on #1070). Its restart waits until both
+#      lines are there (--audio-start-await-lines=2), however slowly the
+#      launches start.
 #   2. Attempts 1 and 2 stall (20 s): one restart, the desktop told once,
 #      never a third start; the window once attempt 2's stall ends.
 #   3. SIGTERM during attempt 1's stall (60 s): no restart; OST ends by the
@@ -23,6 +29,7 @@ bin=${1:-target/debug/ost-desktop}
 d=$(mktemp -d)
 pid=""
 link='https://teams.microsoft.com/l/meetup-join/19%3ameeting_audiostart%40thread.v2/0'
+link2='https://teams.microsoft.com/l/meetup-join/19%3ameeting_handedover%40thread.v2/0'
 fail() { echo "error: $1" >&2; cat "$d/out" >&2; [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null; rm -rf "$d"; exit 1; }
 start() {
   rm -rf "${d:?}/home"; mkdir -p "$d/home"; mkdir -m 700 "$d/home/run"
@@ -42,6 +49,12 @@ waitfor() {  # waitfor <text> <what> [s]; a second restart meanwhile fails test 
   done
 }
 count() { grep -c "$1" "$d/out"; }
+launch() {  # launch [args]: another launch, in the same environment; it must hand over and end at once
+  env HOME="$d/home" XDG_RUNTIME_DIR="$d/home/run" XDG_CONFIG_HOME="$d/home/config" XDG_STATE_HOME="$d/home/state" \
+    XDG_CACHE_HOME="$d/home/cache" XDG_DATA_HOME="$d/home/data" BROWSER=/bin/true RUST_LOG=info \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 \
+    timeout -s KILL 60 "$bin" "$@" > "$d/launch.out" 2>&1 || { cat "$d/launch.out" >&2; fail "$t: another launch ($*) didn't hand over"; }
+}
 quit() {  # quit <what>: SIGTERM, a normal end
   kill -TERM "$pid"
   i=0
@@ -56,7 +69,10 @@ line() { grep -m1 "audio-start-test: attempt $1, fds" "$d/out"; }
 
 # 1. Attempt 1 stalls: one restart, the same arguments and descriptors.
 t=1
-start --quit-signal-test --audio-start-stall-test=1,30 --autostart "$link"
+start --quit-signal-test --audio-start-stall-test=1,120 --single-instance-test --audio-start-await-lines=2 --autostart "$link"
+waitfor 'audio-start-test: attempt 1 stalls' "attempt 1 stalled" 60
+launch "$link2"
+launch
 waitfor 'check-web: staying' "its page opened"
 [ "$(count 'starting OST again (attempt 2)')" = 1 ] || fail "1: not exactly one restart"
 one=$(line 1) || fail "1: no attempt 1 line"
@@ -68,8 +84,11 @@ fds1=$(echo "$one" | sed 's/.*fds at start: \(.*\), marker.*/\1/')
 fds2=$(echo "$two" | sed 's/.*fds at start: \(.*\), marker.*/\1/')
 [ "$fds1" = "$fds2" ] || fail "1: attempt 2 began with descriptors $fds2, attempt 1 with $fds1"
 grep -q 'audio-start-test: attempt 2 stalls' "$d/out" && fail "1: attempt 2 stalled"
+grep -q 'audio-start-test: only [0-9]* of 2 launch line' "$d/out" && fail "1: the restart didn't see both launches' lines within 60 s"
+[ "$(count 'audio-start-test: handed over before the restart: link$')" = 1 ] || fail "1: the link handed over during the stall didn't reach attempt 2 once"
+[ "$(count 'audio-start-test: handed over before the restart: activate$')" = 1 ] || fail "1: the window asked for during the stall didn't reach attempt 2 once"
 quit 1
-echo "1: one restart after the stall, the same arguments and descriptors ($fds1), the marker gone, the window"
+echo "1: one restart after the stall, the same arguments and descriptors ($fds1), the marker gone, both launches handed over once, the window"
 
 # 2. Attempts 1 and 2 stall: one restart, the desktop told once, the window after.
 t=2
