@@ -37,13 +37,18 @@ Item {
     property bool recordingLayout: false
     /// The floating UFD's layout, the whole of its own window (Teams
     /// 26334's "Don't need the floating window?", testpc1 2026-12-26 09:02
-    /// UTC, 100 %): 280 wide on #FAFAFA with radius 4 and no shadow of its
-    /// own; the 20 px glyph at 12,6, the title (12/16, regular: the 26334
-    /// bundle's fullUfdTitleText sets no weight) at 40,6, the
-    /// 20 px dismiss glyph 12 from the end at y 6; the text (12/16,
+    /// UTC, 100 %): 280 wide on #FAFAFA with radius 8 (Windows' own window
+    /// corners) and no shadow of its own; the 20 px glyph at 12,6, the
+    /// title (12/16, regular: the 26334 bundle's fullUfdTitleText sets no
+    /// weight) at 40,6, the 20 px dismiss glyph 12 from the end at y 6;
+    /// the text (12/16,
     /// #616161) at 12,32 and 256 wide; the action 256 wide, 32 high, 12
     /// under the text; 12 below it.
     property bool floatingLayout: false
+    /// The focus rings show once the keyboard moves the focus (Fluent's
+    /// focus-visible): an alert opened with its action focused shows none
+    /// until Tab or Shift+Tab, and a click hides it again.
+    property bool keyboardNav: false
     width: floatingLayout ? 280 : recordingLayout ? 318.7 : 320
     height: floatingLayout ? body.y + body.height + (actionText ? 12 + 32 : 0) + 12
         : Math.max(41.33, body.y + body.height + (actionText ? 8 + 32 : 0) + (recordingLayout ? 11 : 10.67))
@@ -53,7 +58,7 @@ Item {
         id: surface
         objectName: "alertSurface"
         anchors.fill: parent
-        radius: root.floatingLayout ? 4 : 8
+        radius: 8
         // (Dark and High contrast weren't read for the floating UFD: as before.)
         color: root.floatingLayout ? root.th.pick("#FAFAFA", root.th.surface, root.th.surface) : root.th.surface
     }
@@ -113,9 +118,11 @@ Item {
         Keys.onEnterPressed: root.action()
         Keys.onSpacePressed: root.action()
         Keys.onEscapePressed: root.dismissed()
+        Keys.onPressed: e => { if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) root.keyboardNav = true }
         Accessible.onPressAction: root.action()
         Rectangle {
-            visible: actionButton.activeFocus
+            objectName: "alertActionRing"
+            visible: actionButton.activeFocus && root.keyboardNav
             anchors.fill: parent; anchors.margins: -3; radius: 6
             color: "transparent"; border.width: 2; border.color: root.th.text
         }
@@ -141,7 +148,7 @@ Item {
             }
         }
         HoverHandler { id: actionHover; cursorShape: Qt.PointingHandCursor; property bool pressed: actionTap.pressed }
-        TapHandler { id: actionTap; onTapped: root.action() }
+        TapHandler { id: actionTap; onTapped: { root.keyboardNav = false; root.action() } }
         Accessible.role: Accessible.Button
         Accessible.name: root.actionText
     }
@@ -154,15 +161,17 @@ Item {
         color: dismissHover.hovered ? root.th.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textSecondary) }
         HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.dismissed() }
+        TapHandler { onTapped: { root.keyboardNav = false; root.dismissed() } }
         activeFocusOnTab: true
         Keys.onReturnPressed: root.dismissed()
         Keys.onEnterPressed: root.dismissed()
         Keys.onSpacePressed: root.dismissed()
         Keys.onEscapePressed: root.dismissed()
+        Keys.onPressed: e => { if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) root.keyboardNav = true }
         Accessible.onPressAction: root.dismissed()
         Rectangle {
-            visible: hcFill1.activeFocus
+            objectName: "alertDismissRing"
+            visible: hcFill1.activeFocus && root.keyboardNav
             anchors.fill: parent; anchors.margins: -2; radius: 6
             color: "transparent"; border.width: 2; border.color: root.th.text
         }

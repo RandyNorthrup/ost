@@ -9,11 +9,13 @@ import "../qml" as Ost
 // "Don't need the floating window?" laid out as Teams 26334's (TASK-0627,
 // read on testpc1 2026-12-26 09:02 UTC at 100 %, Light; the spec's call
 // monitor section): the window is the alert, 280 wide on #FAFAFA with
-// radius 4; the glyph at 12,6, the title (12/16, regular) at 40,6, the
+// radius 8; the glyph at 12,6, the title (12/16, regular) at 40,6, the
 // dismiss glyph 12 from the end at y 6; the text (12/16) at 12,32, 256
 // wide; Hide window 256 wide and 32 high, its label alone and centred, 12
-// under the text, and 12 below it. The in-call alerts keep their own
-// layout. Offscreen (tools/ci/qml-tests.sh).
+// under the text, and 12 below it. Opened, Hide window has the focus
+// with no ring: the rings show once the keyboard moves the focus
+// (Fluent's focus-visible). The in-call alerts keep their own layout.
+// Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
     width: 400; height: 300
@@ -52,7 +54,7 @@ Item {
             compare(sw.height, Math.ceil(card.height), "the window is the alert, no shadow margin")
             compare(card.x, 0); compare(card.y, 0)
             const surface = at(card, "alertSurface")
-            compare(surface.item.radius, 4)
+            compare(surface.item.radius, 8, "Windows' window corners")
             verify(Qt.colorEqual(surface.item.color, "#FAFAFA"), "Light's #FAFAFA: " + surface.item.color)
             const icon = at(card, "alertIcon")
             compare([icon.x, icon.y, icon.w], [12, 6, 20])
@@ -86,6 +88,28 @@ Item {
             // The dismiss glyph (20, centred in its 28 box) 12 from the end, at y 6.
             const dismiss = at(card, "alertDismiss")
             compare([dismiss.x + (dismiss.w - 20) / 2, dismiss.y + (dismiss.h - 20) / 2], [248, 6])
+        }
+
+        function test_focus_ring_only_from_the_keyboard() {
+            const sw = createTemporaryObject(suggestionComponent, top)
+            verify(sw)
+            sw.visible = true
+            const card = sw.cardForTest()
+            waitForRendering(card)
+            const action = find(card, "alertAction"), dismiss = find(card, "alertDismiss")
+            const actionRing = find(card, "alertActionRing"), dismissRing = find(card, "alertDismissRing")
+            verify(action && dismiss && actionRing && dismissRing)
+            tryVerify(() => action.activeFocus, 2000, "opened: the focus on Hide window")
+            verify(!actionRing.visible, "no ring on opening")
+            verify(!dismissRing.visible, "no ring on Close on opening")
+            keyClick(Qt.Key_Tab)
+            tryVerify(() => dismiss.activeFocus, 2000, "Tab: the focus on Close")
+            verify(dismissRing.visible, "Tab: the ring on Close")
+            verify(!actionRing.visible, "Tab: none on Hide window")
+            keyClick(Qt.Key_Backtab, Qt.ShiftModifier)
+            tryVerify(() => action.activeFocus, 2000, "Shift+Tab: the focus on Hide window")
+            verify(actionRing.visible, "Shift+Tab: the ring on Hide window")
+            verify(!dismissRing.visible, "Shift+Tab: none on Close")
         }
 
         function test_in_call_alerts_keep_their_layout() {
