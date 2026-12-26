@@ -35,56 +35,74 @@ Item {
     /// centred, the text 40 in and 11 down (252.7 wide), the 20 px dismiss
     /// glyph 30.1 from the end and 13 down.
     property bool recordingLayout: false
-    width: recordingLayout ? 318.7 : 320
-    height: Math.max(41.33, body.y + body.height + (actionText ? 8 + 32 : 0) + (recordingLayout ? 11 : 10.67))
-    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 0.6; blur: 1.8; color: root.th.shadowAmbient }
-    RectangularShadow { anchors.fill: surface; radius: 8; offset.y: 3.2; blur: 7.2; color: root.th.shadowKey }
+    /// The floating UFD's layout, the whole of its own window (Teams
+    /// 26334's "Don't need the floating window?", testpc1 2026-12-26 09:02
+    /// UTC, 100 %): 280 wide on #FAFAFA with radius 4 and no shadow of its
+    /// own; the 20 px glyph at 12,6, the title (12/16, 600) at 40,6, the
+    /// 20 px dismiss glyph 12 from the end at y 6; the text (12/16,
+    /// #616161) at 12,32 and 256 wide; the action 256 wide, 32 high, 12
+    /// under the text; 12 below it.
+    property bool floatingLayout: false
+    width: floatingLayout ? 280 : recordingLayout ? 318.7 : 320
+    height: floatingLayout ? body.y + body.height + (actionText ? 12 + 32 : 0) + 12
+        : Math.max(41.33, body.y + body.height + (actionText ? 8 + 32 : 0) + (recordingLayout ? 11 : 10.67))
+    RectangularShadow { visible: !root.floatingLayout; anchors.fill: surface; radius: 8; offset.y: 0.6; blur: 1.8; color: root.th.shadowAmbient }
+    RectangularShadow { visible: !root.floatingLayout; anchors.fill: surface; radius: 8; offset.y: 3.2; blur: 7.2; color: root.th.shadowKey }
     Rectangle {
         id: surface
+        objectName: "alertSurface"
         anchors.fill: parent
-        radius: 8
-        color: root.th.surface
+        radius: root.floatingLayout ? 4 : 8
+        // (Dark and High contrast weren't read for the floating UFD: as before.)
+        color: root.floatingLayout ? root.th.pick("#FAFAFA", root.th.surface, root.th.surface) : root.th.surface
     }
     FluentIcon {
+        objectName: "alertIcon"
         visible: root.icon.length > 0
-        x: root.recordingLayout ? 12 : 14.67
-        y: root.recordingLayout ? (root.height - 20) / 2 : 10.67
+        x: root.recordingLayout || root.floatingLayout ? 12 : 14.67
+        y: root.floatingLayout ? 6 : root.recordingLayout ? (root.height - 20) / 2 : 10.67
         size: 20
         name: root.icon
         color: root.th.textStrong
     }
     Text {
         id: heading
+        objectName: "alertTitle"
         visible: root.title.length > 0
-        x: body.x; y: 10.67
-        width: body.width
+        x: root.floatingLayout ? 40 : body.x; y: root.floatingLayout ? 6 : 10.67
+        width: root.floatingLayout ? root.width - 40 - 32 : body.width
         wrapMode: Text.Wrap
-        lineHeight: 20; lineHeightMode: Text.FixedHeight
+        lineHeight: root.floatingLayout ? 16 : 20; lineHeightMode: Text.FixedHeight
         textFormat: Text.PlainText
         text: root.title
-        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+        font.family: root.th.font; font.pixelSize: root.floatingLayout ? 12 : 14; font.weight: Font.DemiBold
         color: root.th.text
     }
     Text {
         id: body
-        x: root.recordingLayout ? 40 : root.icon.length > 0 ? 44 : 12.67
-        y: root.title.length > 0 ? heading.y + heading.height : root.recordingLayout ? 11 : 10.67
-        width: root.recordingLayout ? 252.7 : root.width - x - 44
+        objectName: "alertText"
+        x: root.floatingLayout ? 12 : root.recordingLayout ? 40 : root.icon.length > 0 ? 44 : 12.67
+        y: root.floatingLayout ? 32 : root.title.length > 0 ? heading.y + heading.height : root.recordingLayout ? 11 : 10.67
+        width: root.floatingLayout ? root.width - 24 : root.recordingLayout ? 252.7 : root.width - x - 44
+        // Its lines' height exactly (a fixed line height still adds a pixel
+        // of the font's below the last line; Teams' text is 3 x 16).
+        height: root.floatingLayout ? lineCount * 16 : implicitHeight
         wrapMode: Text.Wrap
-        lineHeight: 20; lineHeightMode: Text.FixedHeight
+        lineHeight: root.floatingLayout ? 16 : 20; lineHeightMode: Text.FixedHeight
         // Alerts whose text Teams gives as HTML (a span at 600, a link).
         text: root.richText ? "<style>a { color: " + root.th.brandLink + "; text-decoration: none; }</style>" + root.text : root.text
         textFormat: root.richText ? Text.RichText : Text.PlainText
         onLinkActivated: link => Backends.core.openExternal(link)
         HoverHandler { enabled: root.richText; cursorShape: body.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        font.family: root.th.font; font.pixelSize: 14
+        font.family: root.th.font; font.pixelSize: root.floatingLayout ? 12 : 14
         color: root.icon.length > 0 ? root.th.textSecondary : root.th.text
     }
     Rectangle {
         id: actionButton
+        objectName: "alertAction"
         visible: root.actionText.length > 0
-        x: body.x; y: body.y + body.height + 8
-        width: actionRow.implicitWidth + 24; height: 32; radius: 4
+        x: body.x; y: body.y + body.height + (root.floatingLayout ? 12 : 8)
+        width: root.floatingLayout ? root.width - 24 : actionRow.implicitWidth + 24; height: 32; radius: 4
         color: root.actionPrimary ? (actionHover.pressed ? root.th.brandPressed : actionHover.hovered ? root.th.brandHover : root.th.brandFill)
              : actionHover.pressed ? root.th.pick("#E0E0E0", "#1F1F1F", "#000000") : actionHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#000000") : root.th.surface
         border.width: root.actionPrimary ? 0 : 1; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
@@ -126,8 +144,9 @@ Item {
     }
     Rectangle {
         id: hcFill1
-        x: root.recordingLayout ? root.width - 34.1 : root.width - 36
-        y: root.recordingLayout ? 9 : 6.67
+        objectName: "alertDismiss"
+        x: root.floatingLayout ? root.width - 36 : root.recordingLayout ? root.width - 34.1 : root.width - 36
+        y: root.floatingLayout ? 2 : root.recordingLayout ? 9 : 6.67
         width: 28; height: 28; radius: 4
         color: dismissHover.hovered ? root.th.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textSecondary) }
