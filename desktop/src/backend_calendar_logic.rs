@@ -789,7 +789,8 @@ pub fn kept_repeat_text(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
 /// line (TASK-1159): `kept_repeat_text`'s arguments as JSON to Graph's
 /// `{pattern, range}` (and `last` for a numbered one), "" for none. This
 /// and all following events carry the meetings left (`kept_left`), so
-/// `last` is the new series' last one; no `last` where none is left.
+/// `last` is the new series' last one; no `last` where none is left, or
+/// where their number can't be told (a zone OST doesn't know, TASK-1121).
 pub fn kept_series_rule(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
     let mut a: Value = serde_json::from_str(args_json).unwrap_or_default();
     if !a["read"].is_object() {
@@ -805,7 +806,8 @@ pub fn kept_series_rule(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
         &a["recurrence"],
         [mark(0), mark(1), mark(2)],
     );
-    if left == Some(0)
+    if a["original_start"].is_string()
+        && left.is_none_or(|n| n == 0)
         && let Some(r) = rule.as_object_mut()
     {
         r.remove("last");
@@ -1534,6 +1536,13 @@ mod tests {
         assert_eq!(rule(whole)["last"], json!("2028-01-06"));
         // None left: no last day to say.
         assert_eq!(rule(args("2027-11-26", 5, 3)).get("last"), None);
+        // In a zone OST doesn't know the number can't be told (TASK-1121):
+        // no last day, not the whole series' own.
+        let mut unknown = args("2027-02-04", 4, 0);
+        unknown["read"]["range"]["recurrenceTimeZone"] = json!("Atlantis Standard Time");
+        let unknown = rule(unknown);
+        assert_eq!(unknown["pattern"]["index"], json!("first"));
+        assert_eq!(unknown.get("last"), None);
     }
 
     // TASK-1039: the day split at is the series' own (its
@@ -1583,6 +1592,12 @@ mod tests {
             kept_repeat_text(&args(day, true, Some("W. Europe Standard Time")), &berlin),
             "8"
         );
+        // A zone OST doesn't know (TASK-1121): no number rather than the
+        // PC's (the save counts from the first meeting, which isn't here);
+        // all-day, still its date's.
+        let unknown = Some("Atlantis Standard Time");
+        assert_eq!(kept_repeat_text(&args(late, false, unknown), &berlin), "");
+        assert_eq!(kept_repeat_text(&args(day, true, unknown), &berlin), "8");
     }
 
     #[test]

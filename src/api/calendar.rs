@@ -341,6 +341,7 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
     }
     let mut id = id.to_string();
     let mut cur = personal_event(client, &id).await?;
+    let opened = cur.clone();
     // All events in the series: the series' own event.
     if form.scope == "series"
         && let Some(master) = cur
@@ -353,6 +354,7 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
         id = master;
     }
     let id = id.as_str();
+    let own_times = form.scope == "series" && mt_keeps_own_times(form, &cur, &opened)?;
     // A series edit opened from an occurrence carries that occurrence's
     // dates: the form's time of day and length go onto the series' own
     // first date (as the work path's update does).
@@ -375,7 +377,10 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
             .to_string(),
         mri: config.self_mri().unwrap_or_default(),
     };
-    let body = personal_update_body(form, &me, &cur)?;
+    let mut body = personal_update_body(form, &me, &cur)?;
+    if own_times {
+        copy_mt_times(&cur, &mut body["updatedCalendarEvent"]);
+    }
     let (base, token) = crate::api::tabs::middle_tier(client).await?;
     let url = crate::auth::token_hosts::service_url(
         &format!("{base}/v2.0/me/calendars/events"),
@@ -649,8 +654,64 @@ fn on_series_date(form: &MeetingForm, master: &serde_json::Value) -> Option<Meet
     Some(f)
 }
 
+/// Whether an update of a middle-tier series `own` keeps the series' own
+/// times and zone, because the series' zone or the form's is one OST doesn't
+/// know (TASK-1121) and the form left the times of `opened`, the event it
+/// opened, alone. Times the form changed are refused then: they can't be put
+/// on the series' first date. False with both zones known: the form's times
+/// go, as ever.
+fn mt_keeps_own_times(
+    form: &MeetingForm,
+    own: &serde_json::Value,
+    opened: &serde_json::Value,
+) -> Result<bool> {
+    let unknown = |zone: &str| !zone.is_empty() && super::events_tz::zone_named(zone).is_none();
+    if !unknown(own["eventTimeZone"].as_str().unwrap_or_default()) && !unknown(&form.time_zone) {
+        return Ok(false);
+    }
+    let time = |k: &str| opened[k].as_str().unwrap_or_default();
+    let all_day = opened["isAllDayEvent"].as_bool().unwrap_or(false);
+    if times_untouched(form, time("startTime"), time("endTime"), all_day) {
+        return Ok(true);
+    }
+    Err(for_the_person(SERIES_ZONE_UNKNOWN))
+}
+
+/// Whether the form still has the times of the event it opened: the same
+/// moments, or for an all-day event the same days.
+fn times_untouched(form: &MeetingForm, start: &str, end: &str, all_day: bool) -> bool {
+    if form.all_day != all_day {
+        return false;
+    }
+    if all_day {
+        let day = |t: &str| t.get(..10).map(str::to_string);
+        return day(start).is_some()
+            && day(start) == day(&form.start)
+            && day(end) == day(&form.end);
+    }
+    let same = |a: &str, b: &str| event_instant(a).is_some_and(|a| event_instant(b) == Some(a));
+    same(start, &form.start) && same(end, &form.end)
+}
+
+/// The times and zone of a middle-tier event, copied from `from` as they are.
+fn copy_mt_times(from: &serde_json::Value, to: &mut serde_json::Value) {
+    for k in [
+        "startTime",
+        "endTime",
+        "eventTimeZone",
+        "utcOffset",
+        "isAllDayEvent",
+    ] {
+        if let Some(v) = from.get(k) {
+            to[k] = v.clone();
+        }
+    }
+}
+
 /// The zone the form's times are wall-clock times in: the middle tier's
-/// name for your zone it sends ("PacificSt"), else the system's.
+/// name for your zone it sends ("PacificSt"), else the system's. (A series'
+/// update with a name OST doesn't know never gets here with changed times:
+/// [`mt_keeps_own_times`].)
 fn form_zone(form: &MeetingForm) -> jiff::tz::TimeZone {
     super::events_tz::zone_named(&form.time_zone).unwrap_or_else(crate::clock::local_zone)
 }
@@ -5829,14 +5890,24 @@ fn in_event_zone<'a>(
     // is; else the system's zone changed since, and a repeat's weekdays are
     // the old zone's.)
     if start.offset() != system.to_offset(from) {
-        // (A mailbox zone OST doesn't know: the form as it is, as before.)
-        let Some(mailbox) = super::events_tz::zone_named(&form.time_zone) else {
-            return Ok(Cow::Borrowed(form));
-        };
-        if mailbox.to_offset(from) == start.offset()
-            && mailbox.to_offset(end.timestamp()) == end.offset()
-        {
-            return Ok(Cow::Borrowed(form));
+        match super::events_tz::zone_named(&form.time_zone) {
+            Some(mailbox)
+                if mailbox.to_offset(from) == start.offset()
+                    && mailbox.to_offset(end.timestamp()) == end.offset() =>
+            {
+                return Ok(Cow::Borrowed(form));
+            }
+            // (A mailbox zone OST doesn't know can't be checked: a repeat is
+            // refused, and a single meeting goes at its moments in the
+            // system's zone, below, rather than as wall-clock times in the
+            // unknown one; TASK-1121.)
+            None if form.recurrence.is_some() => {
+                return Err(for_the_person(format!(
+                    "Outlook has no time zone for {:?}. Nothing was sent.",
+                    form.time_zone
+                )));
+            }
+            _ => {}
         }
         if form.recurrence.is_some() {
             return Err(for_the_person(
@@ -5901,6 +5972,22 @@ fn mt_event_with(
     system: &jiff::tz::TimeZone,
     update: bool,
 ) -> Result<serde_json::Value> {
+    // A timed event with a zone OST doesn't know goes as one without a zone:
+    // the middle tier would read the form's local times as wall-clock times
+    // in that zone, at another hour (TASK-1121).
+    let known;
+    let form = if !form.all_day
+        && !form.time_zone.is_empty()
+        && super::events_tz::zone_named(&form.time_zone).is_none()
+    {
+        known = MeetingForm {
+            time_zone: String::new(),
+            ..form.clone()
+        };
+        &known
+    } else {
+        form
+    };
     let start = crate::clock::parse_rfc3339(&form.start)
         .with_context(|| format!("Not a time: {}", form.start))?;
     crate::clock::parse_rfc3339(&form.end).with_context(|| format!("Not a time: {}", form.end))?;
@@ -6982,7 +7069,10 @@ async fn update_from_form(
             .filter(|m| !m.is_empty())
     {
         path_id = event_path_id(master)?.to_string();
-        cur = get(path_id.clone()).await?;
+        let master = get(path_id.clone()).await?;
+        // (What the form opened: which of its times changed, TASK-1121.)
+        let opened = std::mem::replace(&mut cur, master);
+        cur["openedFrom"] = opened;
     }
     // This and all following events, its rule kept as read: the series' own
     // rule is its master's (Graph gives an occurrence no recurrence).
@@ -6997,6 +7087,7 @@ async fn update_from_form(
         let m = get(event_path_id(master)?.to_string()).await?;
         if let Some(r) = m.get("recurrence").filter(|r| r.is_object()) {
             cur["recurrence"] = r.clone();
+            cur["seriesStart"] = m["start"]["dateTime"].clone();
         }
     }
     let tz = mailbox_time_zone().await;
@@ -7074,36 +7165,52 @@ fn update_event_request_if(
     // start date, as Outlook's series form shows them, read in the series'
     // own zone (its repeat's, else its start's, else your mailbox's), so
     // that a summer occurrence's time of day is the series' winter one too
-    // and a subject-only edit leaves the times be.
+    // and a subject-only edit leaves the times be. In a zone OST doesn't
+    // know nothing is worked out: the times stay out of the update, and
+    // changed ones are refused (TASK-1121).
     let series = cs("/type") == "seriesMaster";
-    // ("UTC" is also what an unread mailbox zone falls back to: then the
-    // system's zone.)
-    let series_zone = || {
-        let mailbox = if tz == "UTC" { "" } else { tz };
-        [
-            cs("/recurrence/range/recurrenceTimeZone"),
-            cs("/originalStartTimeZone"),
-            mailbox,
-        ]
-        .iter()
-        .find_map(|n| super::events_tz::zone_named(n))
-        .unwrap_or_else(crate::clock::local_zone)
-    };
+    // ("UTC" is also what an unread mailbox zone falls back to: no zone.)
+    let zone_names = [
+        cs("/recurrence/range/recurrenceTimeZone"),
+        cs("/originalStartTimeZone"),
+        if tz == "UTC" { "" } else { tz },
+    ];
+    let mut own_times = false;
     let (start, end, same_time) = match utc(cs("/start/dateTime")).zip(utc(cs("/end/dateTime"))) {
         Some((s0, e0)) if series => {
-            let zone = series_zone();
+            let zone = series_zone(&zone_names, None);
             let length = end.duration_since(&start);
-            match on_series_day(&start, &end, s0, &zone) {
-                Some((s, e)) => {
+            match zone.map(|z| on_series_day(&start, &end, s0, &z)) {
+                Some(Some((s, e))) => {
                     let same = s.timestamp() == s0 && e0.duration_since(s0) == length;
                     (s, e, same)
                 }
-                None => (start, end, same_time),
+                Some(None) => (start, end, same_time),
+                None => {
+                    // (Against the event the form opened: the series itself,
+                    // or one of it, which Graph gives in UTC.)
+                    let opened = cur.get("openedFrom").unwrap_or(cur);
+                    let at = |k: &str| match opened.pointer(k).and_then(|t| t.as_str()) {
+                        Some(t) => format!("{}Z", t.trim_end_matches('Z')),
+                        None => String::new(),
+                    };
+                    let opened_all_day = opened["isAllDay"].as_bool().unwrap_or(false);
+                    if !times_untouched(
+                        form,
+                        &at("/start/dateTime"),
+                        &at("/end/dateTime"),
+                        opened_all_day,
+                    ) {
+                        return Err(for_the_person(SERIES_ZONE_UNKNOWN));
+                    }
+                    own_times = true;
+                    (start, end, true)
+                }
             }
         }
         _ => (start, end, same_time),
     };
-    if !same_time || form.all_day != all_day {
+    if !own_times && (!same_time || form.all_day != all_day) {
         updates.push(set(
             "Start",
             serde_json::json!({ "Start": ews_time(&start) }),
@@ -7163,7 +7270,16 @@ fn update_event_request_if(
                         let s = cs("/start/dateTime");
                         (!s.is_empty()).then(|| format!("{}Z", s.split('.').next().unwrap_or(s)))
                     })
-                    .and_then(|o| split_day(&o, all_day, &series_zone()));
+                    .and_then(|o| {
+                        // (Without any name the system's zone, as the words
+                        // take the PC's. In a zone OST doesn't know, by the
+                        // series' first meeting; TASK-1121.)
+                        let zone = series_zone(&zone_names, Some(crate::clock::local_zone()));
+                        split_day(&o, all_day, zone.as_ref()).or_else(|| {
+                            let day = cs("/recurrence/range/startDate").get(..10)?.parse().ok()?;
+                            split_from_first(&o, utc(cs("/seriesStart"))?, day)
+                        })
+                    });
                 let left = split
                     .zip(cur.get("recurrence"))
                     .and_then(|(split, read)| numbered_left(read, split, start.date()))
@@ -7604,6 +7720,11 @@ pub const KEPT_REPEAT_REFUSED: &str = "OST can't make this change and keep the s
 /// its meetings would be left, so nothing is sent.
 pub const KEPT_COUNT_GONE: &str = "The series' last meeting is before this Start date, so none of its meetings would be left. Choose an earlier date, or a different kind of repeat here. Nothing was sent.";
 
+/// A series in a time zone OST doesn't know (one Windows added since, a
+/// custom one), whose times the form changed: worked out in another zone they
+/// could be an hour off for part of the year, so nothing is sent (TASK-1121).
+pub const SERIES_ZONE_UNKNOWN: &str = "OST doesn't know this series' time zone, so it can't change its times. Change them in Outlook. Nothing was sent.";
+
 /// A series' repeat as Graph read it (`{pattern: {type, interval, daysOfWeek,
 /// index, month, dayOfMonth, firstDayOfWeek}, range: {type, numberOfOccurrences,
 /// …}}`), kept while its count, dates or end change (TASK-1065): Outlook's
@@ -7957,7 +8078,9 @@ fn mt_range_as_graph(mut r: serde_json::Value) -> serde_json::Value {
 /// its day found as the save finds it, in the series' zone or else `tz`;
 /// TASK-1039): for a series with a number of meetings, the number left
 /// that a save sends (0: none would be left, and the save sends
-/// nothing); None for a series without a number.
+/// nothing); None for a series without a number, and for a timed one in a
+/// zone OST doesn't know: `read` has no first meeting to count from, as the
+/// save has (TASK-1121).
 pub fn kept_count_left(
     read: &serde_json::Value,
     form: &serde_json::Value,
@@ -7969,12 +8092,12 @@ pub fn kept_count_left(
     let kept = kept_ews(read, form, marks)?;
     // (The day the save splits at: split_day in the series' own zone, as
     // update_event_request finds it; `tz` without one.)
-    let zone = read
+    let name = read
         .pointer("/range/recurrenceTimeZone")
         .and_then(|z| z.as_str())
-        .and_then(super::events_tz::zone_named)
-        .unwrap_or_else(|| tz.clone());
-    let split = split_day(original_start, all_day, &zone)?;
+        .unwrap_or_default();
+    let zone = series_zone(&[name], Some(tz.clone()));
+    let split = split_day(original_start, all_day, zone.as_ref())?;
     if kept
         .pointer("/RecurrenceRange/__typename")
         .and_then(|t| t.as_str())
@@ -8369,18 +8492,46 @@ fn series_days(read: &serde_json::Value, count: usize) -> Option<Vec<jiff::civil
     Some(out)
 }
 
+/// The zone a series' days and times of day are told in: the first of
+/// `names` that says one, or `unnamed` when none does. None for a name OST
+/// doesn't know: nothing is worked out in another zone (TASK-1121).
+fn series_zone(names: &[&str], unnamed: Option<jiff::tz::TimeZone>) -> Option<jiff::tz::TimeZone> {
+    match names.iter().find(|n| !n.trim().is_empty()) {
+        Some(name) => super::events_tz::zone_named(name),
+        None => unnamed,
+    }
+}
+
 /// The day an occurrence splits its series for this and all following
 /// events (TASK-1039): its original start (`at`, UTC) in the series'
 /// `zone`; an all-day one's at 00:00 UTC is that date itself (in a zone
 /// west of UTC it would be the day before, and a daily or weekly series
 /// would get one meeting too many), as the form reads an all-day date.
-fn split_day(at: &str, all_day: bool, zone: &jiff::tz::TimeZone) -> Option<jiff::civil::Date> {
+/// Another one's day can't be told without a zone (TASK-1121).
+fn split_day(
+    at: &str,
+    all_day: bool,
+    zone: Option<&jiff::tz::TimeZone>,
+) -> Option<jiff::civil::Date> {
     let t = at.parse::<jiff::Timestamp>().ok()?;
     let utc = t.to_zoned_datetime(jiff::tz::TimeZone::UTC);
     if all_day && utc.time() == jiff::civil::Time::midnight() {
         return Some(utc.date());
     }
-    Some(t.to_zoned_datetime(zone.clone()).date())
+    Some(t.to_zoned_datetime(zone?.clone()).date())
+}
+
+/// [`split_day`] in a zone OST doesn't know (TASK-1121): the series' first
+/// meeting is at `first`, on `first_day` there, and each later one (`at`,
+/// UTC) whole days after it, give or take what the zone's clocks changed.
+fn split_from_first(
+    at: &str,
+    first: jiff::Timestamp,
+    first_day: jiff::civil::Date,
+) -> Option<jiff::civil::Date> {
+    let after = at.parse::<jiff::Timestamp>().ok()?.duration_since(first);
+    let days = (after.as_secs() + 43_200).div_euclid(86_400);
+    Some(crate::clock::add_days(first_day, days))
 }
 
 /// This and all following events of a series with a number of meetings
@@ -8799,6 +8950,17 @@ pub async fn update_team_meeting(
     anyhow::ensure!(ev.is_object(), "Not a channel meeting");
     // Edit series from an occurrence: the form's times on the series' own
     // first date, as Outlook's Edit series sends them.
+    // (The series' own event when its times are kept: not `own`, the
+    // people the event holds that the form doesn't, below.)
+    let series_own = if event_type == "seriesMaster" {
+        // (Opened from the event at `start_utc`, as long as the series'.)
+        let mut opened = ev.clone();
+        opened["startTime"] = start_utc.as_str().into();
+        opened["endTime"] = mt_end_after(&ev, start_utc).into();
+        mt_keeps_own_times(form, &ev, &opened)?.then(|| ev.clone())
+    } else {
+        None
+    };
     let on_master;
     let form = if event_type == "seriesMaster" {
         on_master = on_date_of(form, ev["startTime"].as_str().unwrap_or_default());
@@ -8829,6 +8991,9 @@ pub async fn update_team_meeting(
         }
     }
     team_event_changes(&mut ev, &changes, form, &mail)?;
+    if let Some(s) = &series_own {
+        copy_mt_times(s, &mut ev);
+    }
     let kind = team_event_kind(event_type);
     let online = if form.online { "true" } else { "false" };
     let url = crate::auth::token_hosts::service_url(
@@ -9105,6 +9270,29 @@ pub fn event_instant(t: &str) -> Option<jiff::Timestamp> {
                 .and_then(crate::clock::local_earliest)
                 .map(|z| z.timestamp())
         })
+}
+
+/// The end of an event that starts at `start` and is as long as `ev`: a
+/// moment, or for an all-day event a day. Empty when a time doesn't read.
+fn mt_end_after(ev: &serde_json::Value, start: &str) -> String {
+    let at = |k: &str| ev[k].as_str().and_then(event_instant);
+    let (Some(s), Some(e)) = (at("startTime"), at("endTime")) else {
+        return String::new();
+    };
+    if ev["isAllDayEvent"].as_bool() == Some(true) {
+        // (Whole days, one of them an hour short or long where the clocks
+        // change.)
+        let days = (e.duration_since(s).as_secs() + 43_200).div_euclid(86_400);
+        return start
+            .get(..10)
+            .and_then(|d| crate::clock::parse_date(d, "%Y-%m-%d"))
+            .map(|d| crate::clock::format(crate::clock::add_days(d, days), "%Y-%m-%d"))
+            .unwrap_or_default();
+    }
+    event_instant(start)
+        .and_then(|t| t.checked_add(e.duration_since(s)).ok())
+        .map(crate::clock::iso_ms)
+        .unwrap_or_default()
 }
 
 /// The form with its start moved to `date_of`'s date (an ISO time), at
@@ -12849,3 +13037,6 @@ mod range_start_tests;
 #[cfg(test)]
 #[path = "calendar_transaction_tests.rs"]
 mod transaction_tests;
+#[cfg(test)]
+#[path = "calendar_unknown_zone_tests.rs"]
+mod unknown_zone_tests;
