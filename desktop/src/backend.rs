@@ -2490,9 +2490,27 @@ async fn media_op<T: 'static>(
     media_op_now(prepare).await
 }
 
+/// [`media_op`] that doesn't wait for its turn in the call's queue: our
+/// hold, when the share's re-offer it ended is still out after
+/// [`HOLD_SHARE_WAIT`] (TASK-1220).
+async fn media_op_unqueued<T: 'static>(
+    prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
+) -> Option<anyhow::Result<T>> {
+    HELD_ANSWER.flush().await;
+    media_op_in_turn(prepare, false).await
+}
+
 /// [`media_op`] without sending a held answer first: that answer itself.
 async fn media_op_now<T: 'static>(
     prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
+) -> Option<anyhow::Result<T>> {
+    media_op_in_turn(prepare, true).await
+}
+
+/// [`media_op_now`], waiting for the call's queue only when `queued`.
+async fn media_op_in_turn<T: 'static>(
+    prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
+    queued: bool,
 ) -> Option<anyhow::Result<T>> {
     use teams_cli::calling::call_request::Apply;
     enum Sent<T> {
@@ -2500,7 +2518,11 @@ async fn media_op_now<T: 'static>(
         Placed(Apply<OutgoingCall, T>),
     }
     let queue = MediaCall::of(&mut *call_slot().lock().await).map(|c| c.queue().clone())?;
-    let _turn = queue.turn().await;
+    let _turn = if queued {
+        Some(queue.turn().await)
+    } else {
+        None
+    };
     // `prepare` finds the call by its queue (media_by_queue): it may have
     // moved while this waited for its turn.
     let mut op = prepare(&mut *call_slot().lock().await, &queue)?;
@@ -6474,11 +6496,18 @@ enum Placement {
 /// queue without holding the slot; only the call `expected` (the one a
 /// click or a switch was for, None: any), if it's still the call shown.
 async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result<()> {
-    if held {
-        end_share_for_hold(expected).await;
+    // Our share ends first; its re-offer goes before the hold, which waits
+    // for it [`HOLD_SHARE_WAIT`] at most (offline or a slow answer never
+    // holds up Hold), and then goes past it.
+    let mut unqueued = false;
+    if held && let Some(reoffer) = end_share_for_hold(expected).await {
+        unqueued = outlasts(reoffer, HOLD_SHARE_WAIT).await;
+        if unqueued {
+            tracing::warn!("hold: the share's re-offer is still out; the hold goes now");
+        }
     }
     let auth = answered_call_auth().await;
-    media_op(|slot, queue| {
+    let prepare = |slot: &mut CallSlot, queue: &OpQueue| {
         let call = shown_media(slot, queue).filter(|c| is_expected(c, expected))?;
         Some(match call {
             MediaCall::Answered(call) => MediaOp::Answered(match loaded_auth(&auth) {
@@ -6487,32 +6516,59 @@ async fn set_first_held_in(expected: Option<&str>, held: bool) -> anyhow::Result
             }),
             MediaCall::Placed(call) => MediaOp::Placed(call.hold_op(held)),
         })
-    })
-    .await
+    };
+    if unqueued {
+        media_op_unqueued(prepare).await
+    } else {
+        media_op(prepare).await
+    }
     .unwrap_or_else(|| Err(anyhow::anyhow!("No call")))
 }
 
+/// How long our hold waits for the re-offer of the share it ended.
+const HOLD_SHARE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// Waits for `task` `wait` at most: whether it's still going (it goes on).
+async fn outlasts(task: tokio::task::JoinHandle<()>, wait: std::time::Duration) -> bool {
+    tokio::time::timeout(wait, task).await.is_err()
+}
+
 /// Our hold ends our share first, as Teams' (its hold stops screen sharing
-/// before the call is held; Resume doesn't start it again): before the
-/// hold request goes out, and the window says it isn't sharing. The
-/// media's hold gate is the safety net behind it (TASK-1220).
-async fn end_share_for_hold(expected: Option<&str>) {
-    let sharing = {
-        let mut slot = call_slot().lock().await;
-        MediaCall::of(&mut slot)
-            .filter(|c| is_expected(c, expected))
-            .is_some_and(|c| c.is_sharing())
+/// before the call is held; Resume doesn't start it again): the capture
+/// ends here and now, and the window says it isn't sharing; the share's
+/// re-offer (a token refresh, the service's answer) goes on in the task
+/// returned, None when we weren't sharing. The media's hold gate is the
+/// safety net behind it (TASK-1220).
+async fn end_share_for_hold(expected: Option<&str>) -> Option<tokio::task::JoinHandle<()>> {
+    let ended = {
+        let mut guard = call_slot().lock().await;
+        let slot = &mut *guard;
+        let ended = match MediaCall::of(slot).filter(|c| is_expected(c, expected)) {
+            Some(mut call) if call.is_sharing() => {
+                call.stop_share();
+                true
+            }
+            _ => false,
+        };
+        if ended {
+            slot.share_pending = None;
+        }
+        ended
     };
-    if !sharing {
-        return;
+    if !ended {
+        return None;
     }
-    tracing::info!("hold: our share ends first");
-    if let Err(e) = stop_screen().await {
-        tracing::warn!("hold: share: {}", short_error(&e));
-    }
+    tracing::info!("hold: our share ended first");
+    // A turn of its own: a share asked before it doesn't show again.
+    SHARE_TURNS.fetch_add(1, Ordering::SeqCst);
     if let Some(qt) = call_qt() {
         let _ = qt.queue(|_| calling::set_call_sharing(false));
     }
+    Some(tokio::spawn(async {
+        if let Err(e) = stop_screen().await {
+            tracing::warn!("hold: share's re-offer: {}", short_error(&e));
+        }
+    }))
 }
 
 /// Show the consult as it stands in the call window.

@@ -4025,7 +4025,8 @@ impl WebRtcAudioSession {
         let keyframe_req: KeyframeSlot = Default::default();
         // What a meeting's processor asks our camera for.
         #[cfg(feature = "video")]
-        let send_control = super::webrtc_video::SendControl::for_call(local.meeting);
+        let send_control =
+            super::webrtc_video::SendControl::for_call_held(local.meeting, held.clone());
         // A peer whose level takes less than 720p30 gets less than that,
         // with no processor to ask (and again from each answer that takes
         // our camera, see `take_reoffer_answer`).
@@ -4037,7 +4038,8 @@ impl WebRtcAudioSession {
                 .and_then(|v| super::webrtc_video::negotiated_limits(&v.profile, &v.fmtp)),
         );
         #[cfg(feature = "video")]
-        let share_control = super::webrtc_video::SendControl::for_call(local.meeting);
+        let share_control =
+            super::webrtc_video::SendControl::for_call_held(local.meeting, held.clone());
         #[cfg(feature = "video")]
         let share_keyframe_req: KeyframeSlot = Default::default();
         // Retransmission for the camera and the screen, with the RTX payload
@@ -5806,6 +5808,7 @@ async fn forward_video(
         // On hold (TASK-1220): what waits and what is kept for NACKs is
         // dropped; on the way back the sender is asked for a keyframe.
         if gate.turned_held() {
+            gate.dropped |= !pacer.is_empty();
             pacer.clear();
             if let Some(r) = &resend {
                 r.forget();
@@ -5818,6 +5821,7 @@ async fn forward_video(
         let target = probe_line.as_ref().map_or(0, |l| l.target_bps());
         while let Some(p) = pacer.pop(target, std::time::Instant::now()) {
             if gate.is_held() {
+                gate.dropped = true;
                 pacer.clear();
                 break;
             }
@@ -5930,6 +5934,8 @@ pub(crate) struct HoldGate {
     want_key: bool,
     /// Went on hold since `turned_held` last said so.
     went_held: bool,
+    /// A packet was dropped during this hold.
+    dropped: bool,
 }
 
 #[cfg(feature = "video")]
@@ -5943,6 +5949,7 @@ impl HoldGate {
             // A sender started while held starts with a keyframe anyway.
             want_key: false,
             went_held: false,
+            dropped: false,
         }
     }
 
@@ -5951,11 +5958,13 @@ impl HoldGate {
     }
 
     /// Looks at the hold: gone on it, that is kept for `turned_held`;
-    /// come off it, the keyframe is asked for.
+    /// come off it after dropping something, the keyframe is asked for
+    /// (the sender drops its pictures itself while held, before they are
+    /// numbered: this gate only catches what was already on its way).
     fn look(&mut self) {
         let now = self.is_held();
         let was = std::mem::replace(&mut self.was, now);
-        if was && !now {
+        if was && !now && std::mem::take(&mut self.dropped) {
             self.want_key = true;
             if let Some(k) = &self.keyframe {
                 k.store(true, Ordering::Relaxed);
@@ -5975,6 +5984,7 @@ impl HoldGate {
     fn admits(&mut self, p: &[u8]) -> bool {
         self.look();
         if self.is_held() {
+            self.dropped = true;
             return false;
         }
         if self.want_key {

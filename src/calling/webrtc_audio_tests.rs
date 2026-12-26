@@ -3034,4 +3034,50 @@ fn both_video_senders_go_through_the_sessions_hold_gate() {
         2
     );
     assert_eq!(src.matches("tokio::spawn(forward_video(").count(), 2);
+    // The senders themselves (camera, avatar, share) follow the session's
+    // hold before encoding: their controls carry it.
+    assert_eq!(
+        src.matches("SendControl::for_call_held(local.meeting, held.clone())")
+            .count(),
+        2
+    );
+    assert_eq!(src.matches("SendControl::for_call(").count(), 0);
+}
+
+/// The sender drops a held call's pictures itself: a hold the forwarder
+/// had nothing of on its way asks for no keyframe and holds back nothing
+/// after it.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_hold_with_nothing_on_its_way_asks_for_no_keyframe() {
+    let (held, key) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (tx, peer, mut srtp, _resend, fwd) = held_forwarder(&held, &key).await;
+    tx.send(video_packet(1, 0x65)).unwrap();
+    let first: Vec<_> = arrivals(&peer, &mut srtp, Duration::from_millis(300))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(first, vec![0x65]);
+    held.store(true, Ordering::Relaxed);
+    // Long enough for the forwarder's own rounds (reports, probes) to see it.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    held.store(false, Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    tx.send(video_packet(2, 0x41)).unwrap();
+    let after: Vec<_> = arrivals(&peer, &mut srtp, Duration::from_millis(300))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(after, vec![0x41]);
+    assert!(!key.load(Ordering::Relaxed), "no keyframe asked for");
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
 }

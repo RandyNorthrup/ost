@@ -2029,6 +2029,10 @@ pub struct SendControl {
     /// The peer's subscriptions no longer count: the call moved to a media
     /// processor.
     peer_ended: std::sync::atomic::AtomicBool,
+    /// The call's own hold (the session's `held`): while it's on, the
+    /// sender takes pictures and drops them before encoding, so no RTP
+    /// sequence number is used up (TASK-1220).
+    held: Option<Arc<AtomicBool>>,
 }
 
 impl SendControl {
@@ -2038,6 +2042,22 @@ impl SendControl {
             one_to_one: !meeting,
             ..Self::default()
         })
+    }
+
+    /// [`Self::for_call`] whose senders follow the call's hold, `held`.
+    pub fn for_call_held(meeting: bool, held: Arc<AtomicBool>) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            one_to_one: !meeting,
+            held: Some(held),
+            ..Self::default()
+        })
+    }
+
+    /// Whether the call is on hold.
+    fn call_held(&self) -> bool {
+        self.held
+            .as_ref()
+            .is_some_and(|h| h.load(Ordering::Relaxed))
     }
 
     pub fn set(&self, l: SendLimits) {
@@ -3500,6 +3520,8 @@ fn send_loop(
     let mut camera_at: Option<std::time::Instant> = None;
     // What went out since the last "video frames sent" line.
     let (mut out_bytes, mut out_since) = (0usize, std::time::Instant::now());
+    // The call was on hold at the last picture.
+    let mut was_held = control.as_ref().is_some_and(|c| c.call_held());
     while !stop.load(Ordering::Relaxed) {
         // Efficiency mode: the camera at a lower resolution and bitrate.
         let efficient = cfg.effects && efficiency();
@@ -3609,6 +3631,21 @@ fn send_loop(
             },
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         };
+        // On hold (TASK-1220): the picture is dropped before it is encoded
+        // or numbered (a long hold would otherwise skip more sequence
+        // numbers than SRTP's rollover guess bridges, and our video
+        // wouldn't come back); the first one after it is a keyframe.
+        if control.as_ref().is_some_and(|c| c.call_held()) {
+            if !was_held {
+                tracing::info!(ssrc, "call held: our pictures aren't sent");
+            }
+            was_held = true;
+            continue;
+        }
+        if std::mem::take(&mut was_held) {
+            keyframe.store(true, Ordering::Relaxed);
+            tracing::info!(ssrc, "call resumed: a keyframe first");
+        }
         if f.data.len() < (f.width * f.height * 3 / 2) as usize {
             continue;
         }

@@ -68,3 +68,64 @@ fn a_call_event_from_an_earlier_run_is_dropped() {
     let old = r#"{"callAgentPath":"conversation/conversationEnd/","callTag":"0123456789ab"}"#;
     assert!(event_of_another_run(event_call_tag(old).as_deref()));
 }
+
+/// TASK-1220: our hold waits for the re-offer of the share it ended two
+/// seconds at most (offline, or a slow answer, never holds up Hold), and
+/// not at all once it's answered; the re-offer goes on either way.
+#[tokio::test(start_paused = true)]
+async fn our_hold_waits_for_the_shares_re_offer_two_seconds_at_most() {
+    assert_eq!(HOLD_SHARE_WAIT, std::time::Duration::from_secs(2));
+    let answered = std::sync::Arc::new(AtomicBool::new(false));
+    let slow = {
+        let answered = answered.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+            answered.store(true, Ordering::SeqCst);
+        })
+    };
+    let start = tokio::time::Instant::now();
+    assert!(outlasts(slow, HOLD_SHARE_WAIT).await);
+    assert_eq!(start.elapsed(), HOLD_SHARE_WAIT);
+    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+    assert!(answered.load(Ordering::SeqCst), "the re-offer went on");
+
+    let quick = tokio::spawn(tokio::time::sleep(std::time::Duration::from_millis(300)));
+    let start = tokio::time::Instant::now();
+    assert!(!outlasts(quick, HOLD_SHARE_WAIT).await);
+    assert_eq!(start.elapsed(), std::time::Duration::from_millis(300));
+}
+
+/// TASK-1220: our hold ends the share's capture in the call slot's lock,
+/// before anything is awaited, and the window says so before the
+/// re-offer (which may fail) is sent; every hold of ours goes through it
+/// before its request.
+#[test]
+fn our_hold_ends_the_share_locally_before_its_re_offer() {
+    let src = include_str!("backend.rs");
+    let body = |name: &str| {
+        let at = src.find(name).unwrap_or_else(|| panic!("{name}"));
+        &src[at..at + src[at..].find("\n}\n").unwrap()]
+    };
+    let end = body("async fn end_share_for_hold(");
+    let pos = |s: &str| end.find(s).unwrap_or_else(|| panic!("{s}"));
+    assert!(pos("call.stop_share()") < pos("set_call_sharing(false)"));
+    assert!(pos("set_call_sharing(false)") < pos("stop_screen()"));
+    // Only the slot's lock is awaited before it.
+    assert_eq!(end[..pos("call.stop_share()")].matches(".await").count(), 1);
+    assert!(end[..pos("call.stop_share()")].contains("call_slot().lock().await"));
+    let set = body("async fn set_first_held_in(");
+    assert!(set.find("end_share_for_hold(").unwrap() < set.find("media_op(").unwrap());
+}
+
+/// TASK-1220: a breakout room's main meeting (a local hold) ends our share
+/// and really turns our camera off before its media is held.
+#[test]
+fn a_breakout_rooms_main_meeting_ends_our_share_and_camera_before_its_hold() {
+    let src = include_str!("backend_calling.rs");
+    let at = src.find("pub fn join_room_holding_main(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    let pos = |s: &str| body.find(s).unwrap_or_else(|| panic!("{s}"));
+    assert!(pos("call.stop_share()") < pos("call.set_held(true)"));
+    assert!(pos("call.set_camera(false, None)") < pos("call.set_held(true)"));
+    assert!(pos("calling::set_call_sharing(false)") > pos("call.set_held(true)"));
+}
