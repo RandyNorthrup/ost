@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T12:16:00Z'
-updated_date: '2026-12-26T02:42:00Z'
+updated_date: '2026-12-26T05:22:00Z'
 labels:
   - desktop
   - calendar
@@ -24,9 +24,9 @@ OST keeps a relative series ('the fourth Thursday') when it is edited (0.6.5, TA
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The choices exactly as Teams words them, for month and year, following the Start date: when 'fourth' and 'last' are both offered, and what a fifth Thursday shows
+- [x] #1 The choices exactly as Teams words them, for month and year, following the Start date: when 'fourth' and 'last' are both offered, and what a fifth Thursday shows
 - [ ] #2 What Teams sends for each on your own calendar (OWA RelativeMonthly/RelativeYearly, AbsoluteMonthly/AbsoluteYearly) and on a team's or shared one (Graph/middle tier), from cal54/calrel captures where they have it, the rest in one short read in a slot already held; OST sends the same
-- [ ] #3 An existing series opened: the matching choice is preselected; changing nothing sends no Recurrence
+- [x] #3 An existing series opened: the matching choice is preselected; changing nothing sends no Recurrence
 - [ ] #4 Tests at the request level and in QML, with red drills; the 0.6.5 changelog's pointer to Teams or Outlook for repairing a 'day 24' series is updated
 - [ ] #5 A series whose relative pattern names more than one day (Outlook's 'first weekday of the month'; 'the first Monday and Wednesday'), its Start moved in Teams' Edit series: what Teams' panel shows and what it sends (measured). If Teams keeps the set of days, OST does too; if Teams reduces it to the new start's one weekday and place, OST's 0.6.5 behaviour stays, with a note; if Teams refuses or shows no repeat, OST refuses with its kept-repeat sentence
 <!-- AC:END -->
@@ -66,4 +66,15 @@ So the middle tier takes the form's numbers shape for a new relative series ({da
 2026-12-26 (calendar agent), tl1 (00:05–00:20 UTC, testpc1, Teams 26334.1708.5530.6563, Test 1), AC #5: "first mon wed" (relativeMonthly first, Monday and Wednesday, numbered 6 from Mon 2027-02-01) in Edit series, its Start date moved to 2/8/2027: the panel's words and picked radio follow the new start, "Occurs every first … effective Mon 2/1/2027" with "On the first Monday" before, "Occurs every second Monday … effective Mon 2/8/2027" with "On the second Monday" after. What a save then sends was not measured (the save's click isn't proven to have hit), nor step T.
 
 2026-12-26 (calendar agent), the time line's head on #994's branch (as it goes onto #1012) reads the day the rule names (RepeatChoices.ruleDay). Every month's or year's repeat carries one, as all are made by RepeatChoices.rule through makeRecurrence (a new series, Set recurrence, the time panel's pickers, a series read through fromGraph from any client, this and following through scopedRecurrence), so it is never null there.
+
+Built so far (#994): in:
+- The day choices are read from the rule and offered as Teams words them ("On day 24", "On the fourth Thursday", "On the last Thursday" late in the month; a year's "… of December"). They appear in the time panel and in Set recurrence of your own monthly or yearly series. They follow a moved Start date, and day 31 offers only "last", as measured in Teams' panel (#1).
+- An existing series opens with its matching choice picked. A save that changes nothing sends no rule. A rule the form can't show picks no choice and goes out as read (#3).
+- A changed choice is sent as Outlook's RelativeMonthly or RelativeYearly. A Start move sends the new start's place or day (calrel2). A yearly count other than 1 is refused on Outlook's path before anything is sent.
+- The time line uses tl1's words.
+- Tests in node, QML and Rust (the request shapes), each with red drills.
+Still open, and why:
+- #2: OST doesn't offer the choices for a new meeting or for a team's or shared calendar (Graph or the middle tier). rel2 measured the middle tier's numbers shape for a new relative series, and it refused OST's yearly-by-date shape (400). New meetings keep the choices off until that path is put right and measured.
+- #4: #994 doesn't update the 0.6.5 changelog's pointer to Teams or Outlook for repairing a "day 24" series. The tests and drills part is in.
+- #5: the live part is open: what Teams sends after the Start of a set-of-weekdays series moves, and what Teams does with an Until before the new day. Both are tl2's, 07:15–07:43 UTC.
 <!-- SECTION:NOTES:END -->
