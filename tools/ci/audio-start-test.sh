@@ -1,0 +1,96 @@
+#!/bin/sh
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+# The audio start guard (TASK-1202, desktop/src/audio_start.rs): Qt's first
+# audio device list, made before the window's load, may take 8 s; then the
+# first start starts OST again once (the same arguments, nothing of the first
+# start's left open), and the second waits, telling the desktop once, and
+# goes on when the list is back. A quit signal stops both.
+# A test-harness OST's --audio-start-stall-test=<attempts>[,<seconds>] makes
+# those attempts stall that long before the list.
+#   1. Attempt 1 stalls (30 s): one restart at 8 s, attempt 2 with the same
+#      arguments (a Teams link and --autostart among them), the same open
+#      descriptors as attempt 1 began with, the marker gone from its
+#      environment; then the window (--quit-signal-test's page).
+#   2. Attempts 1 and 2 stall (20 s): one restart, the desktop told once,
+#      never a third start; the window once attempt 2's stall ends.
+#   3. SIGTERM during attempt 1's stall (60 s): no restart; OST ends by the
+#      signal (the stuck-quit guard, 10 s).
+#
+#   sh tools/ci/audio-start-test.sh [ost-desktop binary]
+set -u
+bin=${1:-target/debug/ost-desktop}
+d=$(mktemp -d)
+pid=""
+link='https://teams.microsoft.com/l/meetup-join/19%3ameeting_audiostart%40thread.v2/0'
+fail() { echo "error: $1" >&2; cat "$d/out" >&2; [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null; rm -rf "$d"; exit 1; }
+start() {
+  rm -rf "${d:?}/home"; mkdir -p "$d/home"; mkdir -m 700 "$d/home/run"
+  env HOME="$d/home" XDG_RUNTIME_DIR="$d/home/run" XDG_CONFIG_HOME="$d/home/config" XDG_STATE_HOME="$d/home/state" \
+    XDG_CACHE_HOME="$d/home/cache" XDG_DATA_HOME="$d/home/data" BROWSER=/bin/true RUST_LOG=info \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 \
+    "$bin" "$@" > "$d/out" 2>&1 &
+  pid=$!
+}
+waitfor() {  # waitfor <text> <what> [s]
+  i=0
+  until grep -q "$1" "$d/out"; do
+    kill -0 "$pid" 2>/dev/null || fail "ost-desktop ended before $2"
+    i=$((i + 1)); [ $i -lt $((${3:-120} * 2)) ] || fail "not $2 after ${3:-120} s"
+    sleep 0.5
+  done
+}
+count() { grep -c "$1" "$d/out"; }
+quit() {  # quit <what>: SIGTERM, a normal end
+  kill -TERM "$pid"
+  i=0
+  while kill -0 "$pid" 2>/dev/null; do
+    i=$((i + 1)); [ $i -lt 120 ] || fail "$1: still running 60 s after SIGTERM"
+    sleep 0.5
+  done
+  wait "$pid"; status=$?
+  [ "$status" = 0 ] || fail "$1: exited $status after SIGTERM, not 0"
+}
+line() { grep -m1 "audio-start-test: attempt $1, fds" "$d/out"; }
+
+# 1. Attempt 1 stalls: one restart, the same arguments and descriptors.
+start --quit-signal-test --audio-start-stall-test=1,30 --autostart "$link"
+waitfor 'check-web: staying' "its page opened"
+[ "$(count 'starting OST again (attempt 2)')" = 1 ] || fail "1: not exactly one restart"
+one=$(line 1) || fail "1: no attempt 1 line"
+two=$(line 2) || fail "1: no attempt 2 line"
+echo "$two" | grep -q 'marker in environment: no' || fail "1: the marker still in attempt 2's environment"
+echo "$two" | grep -qF "$link" || fail "1: the link didn't survive the restart"
+echo "$two" | grep -q '"--autostart"' || fail "1: --autostart didn't survive the restart"
+fds1=$(echo "$one" | sed 's/.*fds at start: \(.*\), marker.*/\1/')
+fds2=$(echo "$two" | sed 's/.*fds at start: \(.*\), marker.*/\1/')
+[ "$fds1" = "$fds2" ] || fail "1: attempt 2 began with descriptors $fds2, attempt 1 with $fds1"
+grep -q 'audio-start-test: attempt 2 stalls' "$d/out" && fail "1: attempt 2 stalled"
+quit 1
+echo "1: one restart after the stall, the same arguments and descriptors ($fds1), the marker gone, the window"
+
+# 2. Attempts 1 and 2 stall: one restart, the desktop told once, the window after.
+start --quit-signal-test --audio-start-stall-test=1+2,20
+waitfor 'check-web: staying' "its page opened"
+[ "$(count 'starting OST again')" = 1 ] || fail "2: not exactly one restart"
+[ "$(count 'told the desktop OST waits for the sound service')" = 1 ] || fail "2: the desktop not told exactly once"
+grep -q 'attempt 3' "$d/out" && fail "2: a third attempt"
+grep -q 'audio start: Qt.s audio devices ready in [0-9]* ms (attempt 2' "$d/out" || fail "2: attempt 2's list never back"
+quit 2
+echo "2: one restart, the desktop told once, the window after attempt 2's stall"
+
+# 3. SIGTERM during the stall: no restart, ended by the signal.
+start --audio-start-stall-test=1,60
+waitfor 'audio-start-test: attempt 1 stalls' "attempt 1 stalled" 60
+sleep 3
+kill -TERM "$pid"
+i=0
+while kill -0 "$pid" 2>/dev/null; do
+  i=$((i + 1)); [ $i -lt 40 ] || fail "3: still running 20 s after SIGTERM"
+  sleep 0.5
+done
+wait "$pid"; status=$?
+[ "$status" = 143 ] || fail "3: exited $status after SIGTERM, not 143"
+grep -q 'starting OST again' "$d/out" && fail "3: a restart after SIGTERM"
+echo "3: SIGTERM during the stall: no restart, ended by the signal (143)"
+rm -rf "$d"

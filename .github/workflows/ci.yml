@@ -622,6 +622,12 @@ jobs:
       # tools/ci/quit-signal-guard-test.sh).
       - name: SIGTERM ends OST with its main thread stuck, not a slow quit (offscreen)
         run: timeout 300 sh tools/ci/quit-signal-guard-test.sh target/debug/ost-desktop
+      # Qt's first audio device list stalled at start (its PipeWire backend
+      # can wait for good): one start again with the same arguments, then
+      # waiting with the desktop told once; never during a quit (TASK-1202;
+      # tools/ci/audio-start-test.sh).
+      - name: A start stuck in Qt's audio device list starts again once (offscreen)
+        run: timeout 400 sh tools/ci/audio-start-test.sh target/debug/ost-desktop
       # A meeting that hides attendees' names (TASK-0642): a stand-in one,
       # its people fed through the backend's masking, every view walked;
       # any hidden person's name, address, id or photo on screen fails it
