@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-26T02:59:00Z'
-updated_date: '2026-12-26T05:18:00Z'
+updated_date: '2026-12-26T06:09:00Z'
 labels:
   - performance
   - rust
@@ -37,6 +37,8 @@ Review fix (coordinator on #1018): the kept-times test waits for the kept times 
 Codex on #1018 (two threads): a picture published with an unreadable number isn't also counted as never published (Pending::published_unread; test a_picture_published_unread_isnt_counted_as_never_published); camera_replay takes the masks finishing after the last frame (--fast, or a model still loading: Processor::model_starting, test the_model_is_starting_only_from_its_worker_to_its_load). Box linuxlt: clippy teams-cli (audio,video,screencast) and ost-vfx green, examples build, tests 11 + 6 passed; drills red at their own asserts: subtraction out, bench_tests.rs:165 2 vs 1; model_starting always false, cover_tests.rs:758 'its model is loading'.
 
 Last round (coordinator, Codex on #1018): replay::last_times (the quiet time starts again while the model is starting; 1 s); bench::stamp_fits (288x16 up; receive_bench stops naming the size it got and the smallest); nothing measured never reads as a good number: bench::spread/latency_text ('no latency measured'), replay::frames_behind ('no frame used a mask'), camera_bench 'nothing measured' instead of a panic, no fingerprint without frames, an input with no pictures stops both examples. Box linuxlt at 6d3e755ae: clippy teams-cli (audio,video,screencast) and ost-vfx green, examples build, tests 14 + 10 passed; drills red at their own asserts: quiet reset out, replay_tests.rs:82 [] vs [120ms]; 0 ms for nothing, bench_tests.rs:182; Some(0.0) for no mask, replay_tests.rs:112; stamp_fits off by one, bench_tests.rs:173.
+
+Codex on #1018 (lap): receive_bench's loop holds at least 300 pictures or the run (bench::loop_copies), Pending::pushed retires what waited a whole loop (at most one access unit per number waits), retirements no unread picture explains are counted (unseen_for_a_loop) and said, published pictures matching nothing are counted (unmatched) and said; CPU not measured instead of 0 %, latency µs saturated, --secs 0 stops. GitHub at cc895afdb: clippy 51904184198 green, example receive_bench 51904380326 green, base bench:: 51904413538 18/0; drill groups (drill-group judge, both COUNT): g1 51904456814 (loop: bench_tests.rs:266 Ok(1) vs Ok(300); retire: :209 Some("first") vs Some("second"), :223, :126, :238; unmatched: :141 0 vs 2), g2 51904484725 (explain: :211 'its unread picture explains it' 1 vs 0).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
