@@ -6471,8 +6471,8 @@ Window {
                         CallBarButton { icon: "call-rooms"; label: qsTr("Rooms"); tip: qsTr("Breakout rooms"); checked: heldWindow.roomsShown; onClicked: heldWindow.roomsShown = !heldWindow.roomsShown }
                         CallBarButton { icon: "call-apps"; label: qsTr("Apps"); enabled: false }
                         Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: theme.tableBorder; height: 32; color: theme.divider } }
-                        CallBarButton { icon: "call-camera-off-filled"; label: qsTr("Camera"); strong: true; split: true; enabled: false }
-                        CallBarButton { icon: "call-mic-off-filled"; label: qsTr("Mic"); strong: true; split: true; enabled: false }
+                        CallBarButton { icon: "call-camera-off-filled"; label: qsTr("Camera"); accessibleName: qsTr("Turn camera on"); strong: true; split: true; enabled: false }
+                        CallBarButton { icon: "call-mic-off-filled"; label: qsTr("Mic"); accessibleName: qsTr("Unmute mic"); strong: true; split: true; enabled: false }
                         CallBarButton { icon: "call-share-filled"; label: qsTr("Share"); strong: true; enabled: false }
                         Rectangle { width: 17; height: 60; color: "transparent"; Rectangle { anchors.centerIn: parent; width: theme.tableBorder; height: 32; color: theme.divider } }
                         CallBarButton { icon: "call-leave-filled"; label: qsTr("Leave"); strong: true; iconColor: theme.hc("#B10E1C", "#FFFFFF"); tip: qsTr("Leave"); onClicked: Backends.call.leaveHeldMeeting() }
@@ -8406,6 +8406,9 @@ Window {
             icon: host.videoRestricted ? (host.newControls ? "video-prohibited-20" : "video-prohibited-20-filled")
                 : host.newControls ? (on ? "nmc-camera" : "nmc-camera-off") : on ? "call-camera-filled" : "call-camera-off-filled"
             label: qsTr("Camera"); strong: !host.newControls
+            // Its name says what it does, disabled too (Teams 26334's
+            // video-button: "Turn camera on", camera off and disabled).
+            accessibleName: on ? qsTr("Turn camera off") : qsTr("Turn camera on")
             // Teams' disabled reasons, first match wins (§3).
             readonly property string disabledReason: host.cameraReasonText(host.ubar.cameraReason || "")
             tip: host.cameraPending ? qsTr("Turning on camera…") : host.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
@@ -8431,6 +8434,9 @@ Window {
                 : host.muted && host.micRestricted ? (host.newControls ? "mic-prohibited-20" : "mic-prohibited-20-filled")
                 : host.newControls ? (micOff ? "nmc-mic-off" : "nmc-mic") : micOff ? "call-mic-off-filled" : "call-mic-filled"
             label: qsTr("Mic"); strong: !host.newControls
+            // Its name says what it does (Teams 26334's microphone-button:
+            // "Unmute mic", muted, also without a microphone and disabled).
+            accessibleName: !host.hasAudio ? qsTr("Turn audio on") : micOff ? qsTr("Unmute mic") : qsTr("Mute mic")
             readonly property string disabledReason: host.micReasonText(host.ubar.micReason || "")
             tip: !host.hasAudio ? qsTr("Turn audio on")
                 : host.muted ? qsTr("Unmute mic")
@@ -8563,6 +8569,10 @@ Window {
         readonly property var host: win
         readonly property var skin: theme
         property string icon
+        /// What a screen reader says, when it isn't the label: Teams names
+        /// the Camera and Mic buttons by what they do (aria-label "Turn
+        /// camera on", "Unmute mic"; Teams 26334, TASK-1186).
+        property string accessibleName: ""
         /// An image in place of the glyph (a meeting app's icon: its
         /// picture's URL).
         property string iconSource: ""
@@ -8815,7 +8825,7 @@ Window {
             }
         }
         Accessible.role: Accessible.Button
-        Accessible.name: bb.label
+        Accessible.name: bb.accessibleName.length > 0 ? bb.accessibleName : bb.label
     }
     // Teams' network reconnect (TASK-0628; pluginless reconnectTimeLimit
     // 90 s, calling screen Reconnecting / 2pReconnecting): once the media
