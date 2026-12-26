@@ -2566,6 +2566,17 @@ async fn the_chat_list_as_teams_lists_it() {
         assert_eq!(server.requests_to(CSA).len(), 2);
     }
 
+    // 15. Names a list read left are that sign-in's (TASK-1031): after a
+    // sign-out or another account's sign-in, none are left to read for.
+    // (Last: the sign-out is this thread's for the rest of the test.)
+    TITLES_LEFT.store(true, std::sync::atomic::Ordering::SeqCst);
+    *TITLES_LEFT_GATE.lock().unwrap() = Some((CSA.to_string(), crate::auth::session()));
+    assert_eq!(chat_names_hold(), Some(std::time::Duration::ZERO));
+    crate::auth::oauth::sign_out_on_this_thread();
+    assert_eq!(chat_names_hold(), None, "another sign-in's names");
+    TITLES_LEFT.store(false, std::sync::atomic::Ordering::SeqCst);
+    *TITLES_LEFT_GATE.lock().unwrap() = None;
+
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);
 }

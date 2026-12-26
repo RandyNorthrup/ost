@@ -9340,19 +9340,15 @@ impl qobject::ChatBackend {
     /// names.)
     pub(super) fn reload_chats_after_hold(self: Pin<&mut Self>) {
         static ARMED: AtomicBool = AtomicBool::new(false);
-        let Some(hold) = api::chat_names_hold() else {
+        let Some(wait) = arm_names_read(&ARMED, api::chat_names_hold()) else {
             return;
         };
-        if ARMED.swap(true, Ordering::SeqCst) {
-            return;
-        }
         let session = teams_cli::auth::session();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            tokio::time::sleep(names_read_after(hold)).await;
-            ARMED.store(false, Ordering::SeqCst);
+            tokio::time::sleep(wait).await;
             let _ = qt.queue(move |mut this| {
-                if teams_cli::auth::session() == session {
+                if names_read_goes(&ARMED, session, teams_cli::auth::session()) {
                     tracing::info!("chat list read again for the names a hold left");
                     this.reload_chats();
                 } else {
@@ -16988,6 +16984,28 @@ pub(super) const NAMES_AFTER_HOLD: std::time::Duration = std::time::Duration::fr
 /// what is left of it ([`NAMES_AFTER_HOLD`]).
 pub(super) fn names_read_after(hold: std::time::Duration) -> std::time::Duration {
     hold + NAMES_AFTER_HOLD
+}
+
+/// The names a hold left, read once per hold ([`ChatBackend::reload_chats_after_hold`]):
+/// how long to wait, when `armed` wasn't already and some were left
+/// (`hold`, from api::chat_names_hold); None when none were left or a read
+/// is already waiting.
+pub(super) fn arm_names_read(
+    armed: &AtomicBool,
+    hold: Option<std::time::Duration>,
+) -> Option<std::time::Duration> {
+    let hold = hold?;
+    if armed.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    Some(names_read_after(hold))
+}
+
+/// The wait armed by [`arm_names_read`] over: armed no more, and whether
+/// the read goes (the sign-in it was armed under, `asked`, is the one now).
+pub(super) fn names_read_goes(armed: &AtomicBool, asked: u64, now: u64) -> bool {
+    armed.store(false, Ordering::SeqCst);
+    asked == now
 }
 
 /// How long before the open chat's messages are asked for again after

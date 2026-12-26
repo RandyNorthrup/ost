@@ -3576,7 +3576,10 @@ fn a_chats_failed_load_is_asked_again_only_when_it_may_pass() {
 /// reads again only under the sign-in it was armed under.
 #[test]
 fn the_names_a_hold_left_are_read_after_the_open_chats_retry() {
-    use super::super::chat::{messages_retry_wait, names_read_after};
+    use super::super::chat::{
+        arm_names_read, messages_retry_wait, names_read_after, names_read_goes,
+    };
+    use std::sync::atomic::AtomicBool;
     use std::time::Duration;
     let http = |retry: u64| -> anyhow::Error {
         teams_cli::api::client::HttpError {
@@ -3595,6 +3598,30 @@ fn the_names_a_hold_left_are_read_after_the_open_chats_retry() {
             "hold {hold} s: the names at {names:?}, the open chat's retry at {retry:?}"
         );
     }
+    // Once per hold: armed by the first list read that left names, the
+    // next ones (the start's read, a push's) wait with it; none when none
+    // were left. (No timer here: the wait is what arming gives.)
+    let armed = AtomicBool::new(false);
+    assert_eq!(arm_names_read(&armed, None), None);
+    assert_eq!(
+        arm_names_read(&armed, Some(Duration::from_secs(3))),
+        Some(Duration::from_secs(8))
+    );
+    assert_eq!(
+        arm_names_read(&armed, Some(Duration::from_secs(9))),
+        None,
+        "once per hold"
+    );
+    // Its time come, the same sign-in: read, and armed again for the next.
+    assert!(names_read_goes(&armed, 7, 7));
+    assert_eq!(
+        arm_names_read(&armed, Some(Duration::ZERO)),
+        Some(Duration::from_secs(5))
+    );
+    // Another sign-in (an account changed, or signed out) meanwhile: no
+    // read, and that sign-in's own list read can arm it.
+    assert!(!names_read_goes(&armed, 7, 8), "another sign-in");
+    assert!(arm_names_read(&armed, Some(Duration::ZERO)).is_some());
     let chat = include_str!("backend_chat.rs");
     let qobject = include_str!("backend_qobject.rs");
     assert_eq!(
@@ -3610,9 +3637,9 @@ fn the_names_a_hold_left_are_read_after_the_open_chats_retry() {
         .nth(1)
         .and_then(|b| b.split("\n    }\n").next())
         .unwrap();
-    assert!(timer.contains("tokio::time::sleep(names_read_after(hold)).await;"));
-    assert!(timer.contains("if teams_cli::auth::session() == session {"));
-    assert!(timer.contains("if ARMED.swap(true, Ordering::SeqCst) {"));
+    assert!(timer.contains("arm_names_read(&ARMED, api::chat_names_hold())"));
+    assert!(timer.contains("tokio::time::sleep(wait).await;"));
+    assert!(timer.contains("if names_read_goes(&ARMED, session, teams_cli::auth::session()) {"));
 }
 
 /// 0.6.4: a retry goes only for the chat still open, the newest one asked

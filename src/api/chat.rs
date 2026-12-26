@@ -1610,22 +1610,23 @@ pub fn chat_names_left() -> bool {
     TITLES_LEFT.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// The chat-service gate whose hold left the names ([`TITLES_LEFT`]).
-static TITLES_LEFT_GATE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+/// The chat-service gate whose hold left the names ([`TITLES_LEFT`]), and
+/// the sign-in whose list read left them.
+static TITLES_LEFT_GATE: std::sync::Mutex<Option<(String, u64)>> = std::sync::Mutex::new(None);
 
 /// When the last list read left untitled chats unnamed ([`chat_names_left`]):
 /// how much of the hold that left them is still to run (zero once it has
-/// ended). None when it left none. The desktop reads the list again a few
-/// seconds after it (TASK-1031).
+/// ended). None when it left none, or when another sign-in's read left
+/// them (an account changed since). The desktop reads the list again a few
+/// seconds after it (TASK-1031). Names are left only by the chat service's
+/// refusals (429), so there is always a hold to wait for.
 pub fn chat_names_hold() -> Option<std::time::Duration> {
     if !chat_names_left() {
         return None;
     }
     let gate = TITLES_LEFT_GATE.lock().unwrap_or_else(|e| e.into_inner());
-    Some(gate.as_deref().map_or(
-        std::time::Duration::ZERO,
-        super::client::chat_gate::remaining,
-    ))
+    let (url, session) = gate.as_ref()?;
+    (*session == crate::auth::session()).then(|| super::client::chat_gate::remaining(url))
 }
 
 /// Members were noted since the kept names were last saved.
@@ -2058,7 +2059,8 @@ async fn generated_titles(
             "chat names left for a later list read (the chat service asked to wait)"
         );
     }
-    *TITLES_LEFT_GATE.lock().unwrap_or_else(|e| e.into_inner()) = (left > 0).then(|| gate.clone());
+    *TITLES_LEFT_GATE.lock().unwrap_or_else(|e| e.into_inner()) =
+        (left > 0).then(|| (gate.clone(), crate::auth::session()));
     TITLES_LEFT.store(left > 0, std::sync::atomic::Ordering::SeqCst);
     // Their short profiles (one request per 50 people not known lately).
     let wanted: Vec<String> = members.values().flatten().cloned().collect();
