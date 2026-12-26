@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T03:19:00Z'
-updated_date: '2026-12-26T10:03:00Z'
+updated_date: '2026-12-26T10:15:00Z'
 labels:
   - accounts
   - start
@@ -22,19 +22,22 @@ Since TASK-1153 another account's sign-in restarts OST, so within one process an
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 One account counter in the backend, raised where an account's views go at a refused sign-in or at sign-out (another account's load restarts OST since TASK-1153); channel_action takes it at the call and drops its answer when it has moved on
-- [ ] #2 Every other read that publishes names or texts goes through the same check; the task's notes list them (by qt.queue with a set_*_json or *_result), each as guarded, harmless or already checked
-- [ ] #3 The kept raw answers and the shown properties are emptied together with the views
-- [ ] #4 Tests: an answer that comes after a refused sign-in or sign-out publishes nothing, one before it does, and a masking change after it publishes nothing of what was kept; each red without its line
+- [ ] #1 After a refusal with something loaded or shown, OST restarts into the sign-in page, with the reason shown there; a policy refusal too (refuse_by_policy leaves the views up today: what is on the screen then is read and written down first)
+- [ ] #2 With a call we have (has_call(), the one rule from #1036): the views are emptied at once as today, and the restart comes when the last call has ended; a clip being rendered, a recording being saved and a user's download are waited for the same way, the window showing the sign-in page meanwhile
+- [ ] #3 At most one restart per refusal, and none when nothing was loaded: the new process starts at the sign-in page without loading anything; a test with the refusal still standing sees exactly one restart
+- [ ] #4 Typed text is in the drafts before the restart and comes back only for the same account
+- [ ] #5 A start minimised to the tray shows the window; notifications already shown are closed before the exit
+- [ ] #6 The policy's reason goes to the new process through the environment or a 0600 file, never the command line, and never holds a token; the restart is #1036's own, no second way
 <!-- AC:END -->
 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-1. One account counter (account_turn.rs): raised first thing where the views go (forget_shown_account: sign-out, refused sign-in, another account's load); a ForAccount handle takes it with the Qt thread at the call and drops an answer queued after it moved on.
-2. channel_action takes ForAccount; then every other read's qt_thread() that publishes names or texts, each listed in a source test as guarded, harmless or already checked (a new one must be listed).
-3. channel_result_raw, Find in chat's and the search page's kept raw answers and their shown properties emptied with the views.
-4. Tests: before/after answers, a masking change after the turn; drills for each.
+1. Read what a policy refusal leaves on the screen (refuse_by_policy) and note it.
+2. The refusal restart on #1036's restart code: a reason carried to the new process (env or 0600 file), which starts at the sign-in page without loading; once per refusal.
+3. A call we have, a clip render, a recording save and user downloads hold the restart until they end; the views are emptied at once meanwhile.
+4. Drafts saved before; tray start shows the window; notifications closed before the exit.
+5. Tests: one restart with the refusal still standing, none with nothing loaded, the wait for a call; drills for each.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -55,4 +58,10 @@ Things that go on by themselves after an account change (checked 2026-12-26; the
 - CloudAttach.pending: no gap found. Its cards are kept per chat when the box leaves the chat and KeptBoxes forgets them all when the account changes; a read answered after finds no card (placeOf is null). Conversation, NewChat and PostThread pendingFiles likewise: the box's files go with KeptBoxes, NewChat and PostThread's windows close at accountGone; what stays is the backend's attach_uploads above.
 
 Cut down (coordinator, 2026-12-26): since TASK-1153 another account's sign-in restarts OST, so #1-#4 hold for the refused sign-in and sign-out window alone. The former #5 (a finished attach upload of the account before reused by the next one) doesn't arise any more: the finished uploads are kept in memory and go with the process at the restart, and the same account signing in again after a refusal may reuse its own.
+
+State check 2026-12-26 (main da5220d81): decided (coordinator, 2026-12-26 10:20 UTC): a refusal restarts OST into the sign-in page instead of every late answer being checked. Criteria #1-#4 before (an account counter checked by each read, the kept answers emptied) replaced by #1-#6 above.
+- Why: an audit of the 234 places a backend takes its Qt thread (backend_chat, backend_qobject, backend, backend_files, backend_calendar, backend_settings, backend_app_host) found 131 reads to check, 28 with their own checks of which none covers a refusal, about a dozen whose answers also reset a running or busy mark, 6 long-lived loops, and more the checks couldn't reach: message loads writing the kept pages from their background task, typing and other views not emptied, live meetings' roster subscriptions never left, room mode with no stop, work-location detection left on, a scheduled window's rows. A restart covers all of them.
+- The checked-reads work is kept as a patch (~/.cache/ost-agents/compose/t1188/wip-a3873099d.patch, the compose agent's), not a branch.
+- What a restart doesn't cover: the server's subscriptions (presence endpoint, Trouter and call registrations, roster subscriptions) run out there by themselves; the web profile's cookies are the same account's; the kept files on disk are shown only to their own account; the time until the restart (a call's end) keeps today's emptying.
+- Order: after the drafts fix and the tests/teardown PR (its 'end every call' is what #2 waits on); code only once #1036 is on main.
 <!-- SECTION:NOTES:END -->
