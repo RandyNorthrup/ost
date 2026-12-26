@@ -217,12 +217,23 @@ Rectangle {
                 // in Teams).
                 const after = m.thread_bookmark > 0 ? m.thread_bookmark : (m.thread_read_to || 0)
                 const unread = after > 0 ? g.replies.filter(x => Number(x.id) > after).length : 0
-                out.push(Object.assign({}, m, { thread_unread: unread, thread_replies: g.replies.length, thread_last: last ? last.time : "", thread_last_sender: last ? last.sender : "", thread_last_mri: last ? last.sender_mri : "", thread_last_text: last ? last.text : "", thread_last_id: last ? last.id : "", thread_last_mine: last ? !!last.mine : false, thread_repliers: g.replies.map(x => ({ name: x.sender, mri: x.sender_mri })) }))
+                out.push(Object.assign({}, m, { thread_title: root.threadTitle(m), thread_unread: unread, thread_replies: g.replies.length, thread_last: last ? last.time : "", thread_last_sender: last ? last.sender : "", thread_last_mri: last ? last.sender_mri : "", thread_last_text: last ? last.text : "", thread_last_id: last ? last.id : "", thread_last_mine: last ? !!last.mine : false, thread_repliers: g.replies.map(x => ({ name: x.sender, mri: x.sender_mri })) }))
             } else if (m.shared_in_main) {
-                out.push(Object.assign({}, m, { thread_title: g.root ? (g.root.text || "").split("\n")[0] : "" }))
+                out.push(Object.assign({}, m, { thread_title: root.threadTitle(g.root) }))
             }
         }
         return out
+    }
+    /// What Teams calls a thread: its first message's first line or, when
+    /// it has no text, what it is. A deleted first message, one that isn't
+    /// loaded (null) and one with nothing to name: "Thread" (TASK-1228;
+    /// tst_threads_pane_no_text.qml).
+    function threadTitle(m) {
+        const line = m ? (m.text || "").split("\n")[0] || m.meeting_title || "" : ""
+        if (line) return line
+        if (m && !m.deleted && m.forward) return qsTr("Forwarded a message", "messaging:k9d6qptd8")
+        if (m && !m.deleted && (m.files || []).length) return qsTr("Sent a file", "messaging:k8dmr6j2d")
+        return qsTr("Thread", "messaging:k7wbv5ymj")
     }
     /// Channel tabs a message may link (a tab conversation's first post
     /// links its tab): [{id, name, icon}].
@@ -8231,7 +8242,8 @@ Rectangle {
         // The app card's settings button: Settings ▸ Privacy (Teams).
         onAppCardSettingsRequested: root.openPrivacySettings()
         onAppCardPermissionsRequested: id => root.openAppDetails(id)
-        visible: root.chatName.length > 0 && !root.chatRequest && (!root.isChannel || ((root.posting || root.threadsLayout) && root.tab === "")) && ["Attendance", "Breakout Rooms", "Q&A", "Meeting Whiteboard", "Notes", "Recap", "Storyline", "Shared"].indexOf(root.tab) < 0 && !(root.tab === "Files" || root.personal && root.tab === "Photos") && !root.channelTabs.some(t => t.name === root.tab && !root.isChannel) && !root.readOnly && !root.selecting
+        // (An open thread always has it, whatever the thread is called.)
+        visible: (root.chatName.length > 0 || (root.threadPane && root.threadRoot.length > 0)) && !root.chatRequest && (!root.isChannel || ((root.posting || root.threadsLayout) && root.tab === "")) && ["Attendance", "Breakout Rooms", "Q&A", "Meeting Whiteboard", "Notes", "Recap", "Storyline", "Shared"].indexOf(root.tab) < 0 && !(root.tab === "Files" || root.personal && root.tab === "Photos") && !root.channelTabs.some(t => t.name === root.tab && !root.isChannel) && !root.readOnly && !root.selecting
         // New posts at the top: in the list's top card, scrolling with it.
         readonly property bool atTop: post && channelPosts.newestAtTop
         anchors { left: parent.left; right: parent.right }

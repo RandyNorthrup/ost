@@ -26,7 +26,6 @@ Rectangle {
     readonly property Theme th: theme
     property string channelId: ""
     property string rootId: ""
-    property string title: ""
     property string teamId: ""
     property string teamName: ""
     property string myName: ""
@@ -40,6 +39,8 @@ Rectangle {
             .sort((a, b) => (b.thread_last || "").localeCompare(a.thread_last || ""))
     }
     readonly property var rootMessage: messageById(threadsPane.rootId)
+    /// What the open thread is called.
+    readonly property string title: rootId && thread ? thread.chatName : ""
     /// A message of the channel by id, or null.
     function messageById(id) { return host ? host.messages.find(m => m.id === id) || null : null }
     signal closed()
@@ -131,11 +132,7 @@ Rectangle {
             if (there) threadsPane.thread.applySuggestion(p.action)
         }
     }
-    function openThread(id) {
-        const m = messageById(id)
-        title = m ? (m.text || "").split("\n")[0] : ""
-        rootId = id
-    }
+    function openThread(id) { rootId = id }
     Rectangle { z: 3; visible: !threadsPane.copilotOpen; width: threadsPane.th.tableBorder; height: parent.height; color: threadsPane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
 
     // The thread's conversation, made the first time a thread opens (a
@@ -159,7 +156,9 @@ Rectangle {
                 pane: true
                 threadPane: true
                 paneTitle: ""
-                chatName: threadsPane.title
+                // The channel's messages may not go back to its first one
+                // (a link to an old reply): the thread's own do.
+                chatName: thread.threadTitle(threadsPane.rootMessage || thread.messages.find(m => m.id === threadsPane.rootId) || null)
                 chatId: threadsPane.threadKey
                 threadRoot: threadsPane.rootId
                 threadChannel: threadsPane.channelId
@@ -355,7 +354,7 @@ Rectangle {
                 x: 68; y: 8; width: stamp.x - x - 8; height: 20
                 verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
                 textFormat: Text.PlainText
-                text: (row.modelData.text || "").split("\n")[0]
+                text: row.modelData.thread_title
                 font.family: threadsPane.th.font; font.pixelSize: 14; color: threadsPane.th.onFill(row, threadsPane.th.textStrong)
             }
             Text {
@@ -401,7 +400,7 @@ Rectangle {
             HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: threadsPane.openThread(row.modelData.id) }
             Accessible.role: Accessible.ListItem
-            Accessible.name: (row.modelData.text || "") + ", " + qsTr("%n replies", "", row.modelData.thread_replies) + (row.modelData.following === true ? ", " + qsTr("Followed", "simpleCollab:k4vha2p5n") : "")
+            Accessible.name: (row.modelData.text || row.modelData.thread_title) + ", " + qsTr("%n replies", "", row.modelData.thread_replies) + (row.modelData.following === true ? ", " + qsTr("Followed", "simpleCollab:k4vha2p5n") : "")
         }
     }
 }

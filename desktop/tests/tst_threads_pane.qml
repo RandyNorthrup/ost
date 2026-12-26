@@ -37,7 +37,7 @@ Item {
               thread_repliers: [{ mri: "8:orgid:b", name: "Bo Chen" }] },
             { id: "m3", text: "No replies here", thread_replies: 0 }
         ]
-        function threadStarters(m) { return m }
+        function threadStarters(all) { return all.map(m => Object.assign({ thread_title: m.text.split("\n")[0] }, m)) }
         function stamp(s) { return "stamp " + s.slice(5, 10) }
     }
 
