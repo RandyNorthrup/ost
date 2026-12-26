@@ -275,6 +275,40 @@ Item {
             view.destroy()
         }
 
+        // The main window's posts list outlives the account (Codex on
+        // #976): its reply boxes are the account before's. Kept at the
+        // refusal, then gone; the next account's refusal keeps nothing of
+        // them, and the post opens with an empty box.
+        function test_the_main_windows_reply_boxes_go_with_the_account() {
+            const view = postsComponent.createObject(top)
+            const box = view.openReplyForTest("200")
+            box.setDraftState({ text: "the account before's reply" })
+            const key = top.channel + ";messageid=200"
+            refuse()
+            compare(top.store[key].text, "the account before's reply", "kept for the account before")
+            compare(view.replyBoxForTest("200"), null, "no box left")
+            compare(Object.keys(view.replyOpen).length, 0)
+            // The next account: its drafts (none), then its own refusal.
+            top.store = ({})
+            top.sealed = false
+            chatBackend.draftsDue()
+            compare(Object.keys(top.store).length, 0, "nothing in the next account's drafts")
+            compare(view.openReplyForTest("200").plainText(), "", "the post opens with an empty box")
+            view.destroy()
+        }
+        // A closed box still waiting for its sent Loop component's title
+        // goes too, at once.
+        function test_a_box_waiting_for_its_loop_title_goes_with_the_account() {
+            const view = postsComponent.createObject(top)
+            const box = view.openReplyForTest("200")
+            box.loopSending = { title: "" }
+            view.closeReply("200")
+            compare(view.loopBoxes.length, 1, "waiting for its title")
+            refuse()
+            compare(view.loopBoxes.length, 0, "gone with the account")
+            view.destroy()
+        }
+
         // Whose draft it is (Codex on #976): a channel window's new post
         // never owns the channel's draft, even with the same text; a reply
         // box owns the draft it took, and no longer once its reply was kept

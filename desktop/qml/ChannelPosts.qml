@@ -103,7 +103,9 @@ Item {
         Qt.callLater(() => { if (root.replyBoxes[id] === box) box.focusEditor() })
         return box
     }
-    function closeReply(id) {
+    /// `now`: no waiting for a sent Loop component's title (another
+    /// account, accountGone).
+    function closeReply(id, now) {
         const box = root.replyBoxes[id]
         if (!box) return
         const o = Object.assign({}, root.replyOpen); delete o[id]; root.replyOpen = o
@@ -114,10 +116,19 @@ Item {
         box.visible = false
         // (A sent Loop component's box stays in the window, hidden, until its
         // title is read and its file named after it: at most 5 s.)
-        box.parent = box.loopSending ? root : null
-        if (box.loopSending) box.loopSendingChanged.connect(() => { if (!box.loopSending) box.destroy() })
-        else box.destroy()
+        const waits = box.loopSending && !now
+        box.parent = waits ? root : null
+        if (waits) {
+            root.loopBoxes = root.loopBoxes.concat([box])
+            box.loopSendingChanged.connect(() => {
+                if (box.loopSending) return
+                root.loopBoxes = root.loopBoxes.filter(b => b !== box)
+                box.destroy()
+            })
+        } else box.destroy()
     }
+    /// Closed boxes waiting for their Loop component's title.
+    property var loopBoxes: []
     // A refused sign-in, before the drafts are sealed (Codex on #976): each
     // open reply box's reply is kept under its post (its own channel's: the
     // box outlasts a switch), so the same account signing in again finds it
@@ -130,6 +141,19 @@ Item {
                 const box = root.replyBoxes[id]
                 DraftKeys.keepBox(root.chatApi, box, box.channel + ";messageid=" + id)
             }
+        }
+        // Another account, or a refused sign-in (Codex on #976): the boxes
+        // are the account before's (their replies were kept at draftsDue,
+        // which comes first): every one goes, a sent Loop component's too,
+        // so nothing of them is kept, or roams, as the next account's.
+        function onAccountGone() {
+            for (const id of Object.keys(root.replyBoxes)) root.closeReply(id, true)
+            const waiting = root.loopBoxes
+            root.loopBoxes = []
+            for (const box of waiting) box.destroy()
+            root.replyOpen = ({})
+            root.replying = ""
+            root.replyFocus = ""
         }
     }
     /// A card shows its post's box (or lets go of it).
