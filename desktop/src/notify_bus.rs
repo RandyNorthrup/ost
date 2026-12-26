@@ -281,29 +281,42 @@ impl Notifier {
             .await?;
         let id: u32 = reply.body().deserialize()?;
         let call = toast.category == Some("call");
-        let kept = {
+        let (kept, evicted) = {
             let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
             let kept = shown.generation == stamp.generation || (call && shown.quits == stamp.quits);
+            let mut evicted = Vec::new();
             if kept {
                 shown.list.push_back((id, call));
+                let mut pending = self.pending.lock().unwrap_or_else(|e| e.into_inner());
+                // More than MAX_PENDING (a server that never says one
+                // closed): the oldest but a call's goes from the desktop
+                // now, with its handler, as an account change would take
+                // it (Codex on #976: an id dropped here could never be
+                // closed). A ringing call stays. (Before the new handler
+                // goes in, so the handlers never pass the limit either.)
                 while shown.list.len() > MAX_PENDING {
-                    shown.list.pop_front();
+                    let at = shown.list.iter().position(|(_, c)| !c).unwrap_or(0);
+                    if let Some((old, _)) = shown.list.remove(at) {
+                        pending.take(old);
+                        evicted.push(old);
+                    }
                 }
-                if let Some(f) = on_action {
-                    self.pending
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .insert(id, f);
+                if let Some(f) = on_action
+                    && !evicted.contains(&id)
+                {
+                    pending.insert(id, f);
                 }
             }
-            kept
+            (kept, evicted)
         };
-        if !kept
-            && let Err(e) = conn
-                .call_method(Some(DEST), PATH, Some(DEST), "CloseNotification", &(id,))
+        let close = (!kept).then_some(id).into_iter().chain(evicted);
+        for gone in close {
+            if let Err(e) = conn
+                .call_method(Some(DEST), PATH, Some(DEST), "CloseNotification", &(gone,))
                 .await
-        {
-            tracing::warn!("notification not closed: {e}");
+            {
+                tracing::warn!("notification not closed: {e}");
+            }
         }
         Ok(id)
     }
