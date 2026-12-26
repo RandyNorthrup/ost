@@ -38,7 +38,8 @@ Item {
     /// The floating UFD's layout, the whole of its own window (Teams
     /// 26334's "Don't need the floating window?", testpc1 2026-12-26 09:02
     /// UTC, 100 %): 280 wide on #FAFAFA with radius 4 and no shadow of its
-    /// own; the 20 px glyph at 12,6, the title (12/16, 600) at 40,6, the
+    /// own; the 20 px glyph at 12,6, the title (12/16, regular: the 26334
+    /// bundle's fullUfdTitleText sets no weight) at 40,6, the
     /// 20 px dismiss glyph 12 from the end at y 6; the text (12/16,
     /// #616161) at 12,32 and 256 wide; the action 256 wide, 32 high, 12
     /// under the text; 12 below it.
@@ -75,7 +76,7 @@ Item {
         lineHeight: root.floatingLayout ? 16 : 20; lineHeightMode: Text.FixedHeight
         textFormat: Text.PlainText
         text: root.title
-        font.family: root.th.font; font.pixelSize: root.floatingLayout ? 12 : 14; font.weight: Font.DemiBold
+        font.family: root.th.font; font.pixelSize: root.floatingLayout ? 12 : 14; font.weight: root.floatingLayout ? Font.Normal : Font.DemiBold
         color: root.th.text
     }
     Text {
@@ -123,6 +124,7 @@ Item {
             anchors.centerIn: parent
             spacing: 6
             FluentIcon {
+                objectName: "alertActionIcon"
                 visible: root.actionIcon.length > 0
                 anchors.verticalCenter: parent.verticalCenter
                 name: root.actionIcon; size: 20
@@ -130,6 +132,7 @@ Item {
             }
             Text {
                 id: actionLabel
+                objectName: "alertActionLabel"
                 anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: root.actionText
