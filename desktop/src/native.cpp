@@ -389,6 +389,7 @@ extern "C" void ost_quit_application() noexcept
 #include <csignal>
 #include <cstdio>
 #include <fcntl.h>
+#include <memory>
 #include <thread>
 #include <unistd.h>
 
@@ -414,6 +415,8 @@ static volatile sig_atomic_t quitSignalled = 0;
 static volatile sig_atomic_t quitSignal = 0;
 static std::atomic<bool> quitTaken {false};
 static constexpr auto OST_QUIT_TAKEN_WAIT = std::chrono::seconds(10);
+// How long the forced end waits for its line on stderr.
+static constexpr auto OST_QUIT_SAY_WAIT = std::chrono::milliseconds(200);
 
 extern "C" void ostQuitSignalHandler(int sig)
 {
@@ -452,11 +455,21 @@ static void ostQuitStuckWatch()
     if (quitTaken.load())
         return;
     const int sig = quitSignal ? int(quitSignal) : SIGTERM;
-    std::fprintf(stderr,
-                 "ost-desktop: quit: signal %d not taken by the main thread within %lld s "
-                 "(stuck outside its event loop): ending now, without the teardown\n",
-                 sig, static_cast<long long>(OST_QUIT_TAKEN_WAIT.count()));
-    std::fflush(stderr);
+    // The line is printed by a thread of its own, waited for at most
+    // OST_QUIT_SAY_WAIT: stderr may be a pipe nobody reads any more, whose
+    // write would block, and OST ends in any case (Codex on #1070).
+    auto said = std::make_shared<std::atomic<bool>>(false);
+    std::thread([sig, said] {
+        std::fprintf(stderr,
+                     "ost-desktop: quit: signal %d not taken by the main thread within %lld s "
+                     "(stuck outside its event loop): ending now, without the teardown\n",
+                     sig, static_cast<long long>(OST_QUIT_TAKEN_WAIT.count()));
+        std::fflush(stderr);
+        said->store(true);
+    }).detach();
+    const auto sayEnd = std::chrono::steady_clock::now() + OST_QUIT_SAY_WAIT;
+    while (!said->load() && std::chrono::steady_clock::now() < sayEnd)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     std::signal(sig, SIG_DFL);
     std::raise(sig);
 }

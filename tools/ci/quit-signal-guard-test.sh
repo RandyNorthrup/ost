@@ -14,6 +14,9 @@
 #      and a quit that takes 12 s after the event loop took the signal. It
 #      must end normally (status 0) through its teardown, after those 12 s,
 #      with no word from the guard.
+#   3. As 1, with stderr a pipe nobody reads any more, full when SIGTERM
+#      comes: the guard's line can't be written, and OST must still end by
+#      the signal within 20 s (Codex on #1070).
 #
 #   sh tools/ci/quit-signal-guard-test.sh [ost-desktop binary]
 set -u
@@ -70,4 +73,30 @@ grep -q 'not taken by the main thread' "$d/out" && fail "slow quit: the guard sp
 cat "$d/out" "$d"/home/state/ost/*.log 2>/dev/null | grep 'quit: web views and profiles closed' > /dev/null \
   || fail "slow quit: no teardown line"
 echo "slow quit: ost-desktop quit through its teardown in $took s (status 0), the guard silent"
+
+# 3. Stuck, with stderr a full pipe nobody reads: still ended by the guard.
+# Our own read-write end keeps the pipe open with nobody reading it once
+# the cat that passes its lines on until the main thread is stuck stops.
+rm -rf "${d:?}/home"; mkdir -p "$d/home"; mkdir -m 700 "$d/home/run"
+mkfifo "$d/err"
+exec 3<>"$d/err"
+cat "$d/err" > "$d/out" &
+catpid=$!
+env HOME="$d/home" XDG_RUNTIME_DIR="$d/home/run" XDG_CONFIG_HOME="$d/home/config" XDG_STATE_HOME="$d/home/state" \
+  XDG_CACHE_HOME="$d/home/cache" XDG_DATA_HOME="$d/home/data" BROWSER=/bin/true RUST_LOG=info \
+  QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 \
+  "$bin" --quit-signal-stuck-test > /dev/null 2> "$d/err" 3>&- &
+pid=$!
+waitfor 'quit-signal-stuck-test: the main thread is stuck' "its main thread was stuck"
+kill "$catpid"; wait "$catpid" 2> /dev/null
+# Full: non-blocking writes until the pipe takes no more.
+dd if=/dev/zero of="$d/err" bs=4096 count=1024 oflag=nonblock 2> /dev/null
+dd if=/dev/zero of="$d/err" bs=1 count=1 oflag=nonblock 2> /dev/null && fail "full stderr: the pipe isn't full"
+sleep 1
+kill -TERM "$pid"
+ended_within 20
+wait "$pid"; status=$?
+exec 3>&-
+[ "$status" = 143 ] || fail "full stderr: ost-desktop exited $status after SIGTERM, not 143 (ended by SIGTERM)"
+echo "full stderr: ost-desktop ended by SIGTERM in $took s (status 143) with its stderr a full pipe"
 rm -rf "$d"
