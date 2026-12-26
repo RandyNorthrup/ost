@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-25T22:13:00Z'
+updated_date: '2026-12-26T02:31:00Z'
 labels:
   - performance
   - 0.6.1
@@ -68,4 +68,19 @@ Built so far (#976): part 1.
 - Open: AC #2 to #4 (PLAN item 4: the stale check, 48:saved first).
 
 - A call of the account before, and the calendar, calls list, people and files, aren't handled here; that is a separate change.
+
+A refused sign-in: what each compose box keeps at draftsDue, before the drafts are sealed and the windows close (Codex on #976). What is kept under the same key already stays: the box's text first, the kept one whole after it, the pictures of both; the same text again is kept once. The box's own quote, delivery option and schedule win over the kept ones, which stay where the box set none. The joined draft comes back in its box with that schedule shown on it, as a kept draft's schedule always is, so a time isn't lost or used unseen.
+- A chat's, a channel's or a meeting chat's box (Conversation: the main window, a chat's own window, Chat in a window of its own, a call's chat pane, a tab's conversation): yes. Its 400 ms save is made at once, a channel's new post and an announcement with their fields.
+- A reply in a posts channel's thread (PostThread: its own window, Activity's and Followed threads' post view, a channel's post view): yes, under "{channel};messageid={post}" with its quote, delivery option and schedule. The thread opened again takes it.
+- A reply box under a post in a posts channel (the main window or a channel's own window): yes, the same. Two boxes of one post (this one and the thread's window) are kept together.
+- A new post in a channel's own window: yes, as the channel's draft with the post's fields, a title or headline alone too, beside a draft the channel holds.
+- A picture alone in a box: yes. A picture is a character of the box's text (U+FFFC), so its text isn't empty and its pictures go with it.
+- A new chat not started yet (New message): no. There is no chat yet to keep it under; closing its window by hand loses it too.
+- A message's edit in progress: no. An edit is kept only when Done couldn't save it; the message itself is unchanged and the edit can be made again.
+- A banner's quick reply: no, as when the banner times out or is closed: a quick reply is never kept.
+- An event not saved yet in Calendar's form: no. It is kept nowhere; the refusal closes the form with it.
+- Files, cloud files, a poll or an app's card in a box: no, a draft can't hold them. They stay with a box that stays open (the main window's isn't closed by a refusal); a window that closes takes them with it. The files themselves are untouched and can be attached again. Saying so on the sign-in page would need every box to report what it held: not in this change.
+
+- When the kept draft is the box's own (it took it), the box's options count as a whole: a quote or time taken and then removed doesn't come back. A box whose text is in the draft already (kept beside another's at an earlier refusal) leaves it as it is.
+- Two new posts of the same channel, both with a title (the main window's box and the channel's window): the box's title wins; the other post's text stays, its title doesn't.
 <!-- SECTION:NOTES:END -->
