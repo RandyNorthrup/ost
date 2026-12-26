@@ -4,6 +4,7 @@ title: 'Calls: the software encoder sends a keyframe every 17 frames on a busy p
 status: To Do
 assignee: []
 created_date: '2026-12-25T23:26:00Z'
+updated_date: '2026-12-26T07:37:00Z'
 labels:
   - calls
   - bug
@@ -30,3 +31,12 @@ So it isn't the peer's keyframe requests, a size change or the period. The likel
 - [ ] #3 Each keyframe sent says in the log why it was made (period, PLI/FIR, layer request, new encoder)
 - [ ] #4 Live, a 1:1 call with the busy test pattern: keyframes at the period only, and the sent rate near the target
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (#1033): scene-change detection off in live calls' OpenH264, for the camera and for shares (16 share rows measured, identical both ways). Tests: the snow pattern with detection on and off; a call's encoder on the snow (keyframes [0, 60, 75], the period's and one forced); a call's encoder on a camera picture (keyframes [0, 60], the rate at most 1.2x the target, a cut without a keyframe at least 34 dB, 38 dB five frames on). The drill with detection back on turns both call-encoder tests red.
+- #1 not ticked: the keyframes per 60 frames are shown (4 with detection on, 1 off), but not each keyframe's own size: the test prints only the largest frame, 143 kB both ways.
+- #2 not ticked: on a busy picture the video sent does not stay near its target. On the snow it is about 16 Mbit/s against 1125, set by OpenH264's QP ceiling of 42, not by the keyframes. Asked keyframes are covered at the encoder (one forced at frame 75) and for FIR by senders_say_when_they_ended_and_keyframes_are_requested_by_fir_too; no test covers a layer request.
+- #3 and #4 are open.
+<!-- SECTION:NOTES:END -->
