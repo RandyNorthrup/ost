@@ -6977,6 +6977,100 @@ pub fn kept_repeat_text(
     crate::calling::meeting_info::recurrence_text(sent.as_ref().unwrap_or(read), start, tz)
 }
 
+/// The rule a save sends for a kept repeat, for Outlook's time line
+/// (TASK-1159): Graph's `{pattern, range}` from the same inputs as
+/// `kept_repeat_text` (the rule as read where the save refuses), and for a
+/// numbered one on one weekday by its place in the month, `last`: its last
+/// meeting's day, which Outlook's line says as "until" (measured in Teams
+/// 26334: "… effective Thu 1/28/2027 until Thu 12/23/2027", the fourth
+/// Thursday 12 times).
+pub fn kept_series_rule(
+    read: &serde_json::Value,
+    form: &serde_json::Value,
+    marks: [bool; 3],
+) -> serde_json::Value {
+    let mut rule = kept_ews(read, form, marks)
+        .and_then(|r| ews_as_graph(&r))
+        .unwrap_or_else(|| read.clone());
+    if let Some(last) = numbered_relative_last(&rule) {
+        rule["last"] = last.to_string().into();
+    }
+    rule
+}
+
+/// The day of a numbered relative rule's last meeting (monthly or yearly,
+/// one weekday, "first" to "fourth" or "last" of the month): counted from
+/// the range's start day, every `interval` months or years. None for any
+/// other rule.
+fn numbered_relative_last(rule: &serde_json::Value) -> Option<jiff::civil::Date> {
+    use jiff::civil::Weekday;
+    let p = rule.get("pattern")?;
+    let r = rule.get("range")?;
+    if r.get("type")?.as_str()? != "numbered" {
+        return None;
+    }
+    let count = r
+        .get("numberOfOccurrences")?
+        .as_u64()
+        .filter(|n| (1..=999).contains(n))?;
+    let start: jiff::civil::Date = r.get("startDate")?.as_str()?.get(..10)?.parse().ok()?;
+    let yearly = match p.get("type")?.as_str()? {
+        "relativeMonthly" => false,
+        "relativeYearly" => true,
+        _ => return None,
+    };
+    let days = p.get("daysOfWeek")?.as_array()?;
+    let [day] = days.as_slice() else { return None };
+    let weekday = match day.as_str()?.to_ascii_lowercase().as_str() {
+        "sunday" => Weekday::Sunday,
+        "monday" => Weekday::Monday,
+        "tuesday" => Weekday::Tuesday,
+        "wednesday" => Weekday::Wednesday,
+        "thursday" => Weekday::Thursday,
+        "friday" => Weekday::Friday,
+        "saturday" => Weekday::Saturday,
+        _ => return None,
+    };
+    let nth: i8 = match p.get("index").and_then(|i| i.as_str()).unwrap_or("first") {
+        "first" => 1,
+        "second" => 2,
+        "third" => 3,
+        "fourth" => 4,
+        "last" => -1,
+        _ => return None,
+    };
+    let interval = p
+        .get("interval")
+        .and_then(|i| i.as_i64())
+        .filter(|i| (1..=99).contains(i))
+        .unwrap_or(1);
+    let month = if yearly {
+        i8::try_from(p.get("month")?.as_u64().filter(|m| (1..=12).contains(m))?).ok()?
+    } else {
+        start.month()
+    };
+    let mut first = jiff::civil::date(start.year(), month, 1);
+    let step = if yearly {
+        jiff::Span::new().years(interval)
+    } else {
+        jiff::Span::new().months(interval)
+    };
+    let mut seen = 0;
+    // (A year's or a month's place counted from the start's; at most 999
+    // meetings, each in its own month or year.)
+    for _ in 0..2000 {
+        let day = first.nth_weekday_of_month(nth, weekday).ok()?;
+        if day >= start {
+            seen += 1;
+            if seen == count {
+                return Some(day);
+            }
+        }
+        first = first.checked_add(step).ok()?;
+    }
+    None
+}
+
 /// Outlook's `RecurrenceType` (as `ews_kept_recurrence` makes it) back in
 /// Graph's words (`{pattern, range}`), for meeting_info's sentences.
 fn ews_as_graph(r: &serde_json::Value) -> Option<serde_json::Value> {

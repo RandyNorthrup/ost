@@ -89,6 +89,11 @@ pub mod qobject {
         /// start} to Teams' sentence for the rule a save sends ("" for none).
         #[qinvokable]
         fn kept_repeat_text(self: &CalendarBackend, args_json: &QString) -> QString;
+        /// Outlook's time line for a series' kept repeat (TASK-1159): the
+        /// same arguments to the rule a save sends, as Graph's {pattern,
+        /// range} JSON with `last` for a numbered one ("" for none).
+        #[qinvokable]
+        fn kept_series_rule(self: &CalendarBackend, args_json: &QString) -> QString;
         /// The calendar's actions, as Teams' calendar does them (src/api/calendar.rs):
         /// "detail" {id}, "respond" {id, response, send, note}, "schedule"
         /// {form}, "update" {id, form}, "cancel" {event, teamId, note, scope},
@@ -622,6 +627,10 @@ impl qobject::CalendarBackend {
             &args_json.to_string(),
             &teams_cli::clock::local_zone(),
         ))
+    }
+
+    pub fn kept_series_rule(&self, args_json: &QString) -> QString {
+        QString::from(calendar_logic::kept_series_rule(&args_json.to_string()))
     }
 
     pub fn close_calendar_window(mut self: Pin<&mut Self>, key: &QString) {
