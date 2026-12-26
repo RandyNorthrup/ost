@@ -99,11 +99,35 @@ pub(crate) fn after_sign_in(now: Option<&str>) -> AfterSignIn {
     }
 }
 
+/// What a call push is to the calls this window has (the push loop reads
+/// it from the event and the call slot: `CallSlot::push_of`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallPush {
+    /// A new call's invitation (as on_call_event tells one:
+    /// `IncomingCall::parse`).
+    Invitation,
+    /// One of our calls' (by its callback tag or call id: the call shown,
+    /// placed, ringing or held, or a transfer replacing ours).
+    OfOurs,
+    /// It names a call that isn't ours.
+    OfAnother,
+    /// It names no call.
+    Unnamed,
+}
+
 /// Whether the push loop takes an event: everything, unless dropped since
-/// a policy refusal; then only a call's events while a call is up (its
-/// end, roster and mute), never a new ring or anything else.
-pub(crate) fn passes(dropped: bool, is_call: bool, call_up: bool) -> bool {
-    !dropped || (is_call && call_up)
+/// a policy refusal; then only our calls' events (their end, roster,
+/// mute, consent, state), never an invitation nor anything else. One that
+/// names no call passes while we have a call (`have_call`: up, placed,
+/// ringing or held): the end of a call that is on mustn't be lost.
+pub(crate) fn passes(dropped: bool, is_call: bool, push: CallPush, have_call: bool) -> bool {
+    !dropped
+        || (is_call
+            && match push {
+                CallPush::Invitation | CallPush::OfAnother => false,
+                CallPush::OfOurs => true,
+                CallPush::Unnamed => have_call,
+            })
 }
 
 /// The first caller of a restart (the next one finds it under way).
