@@ -427,7 +427,6 @@ Window {
             window.wlBanner = null
         }
     }
-    property string popOutChatName: ""
     /// A new message, in place or (`inWindow`, Teams' "New message in new
     /// window", Ctrl+Shift+N) in a window of its own.
     function startNewChat(inWindow) {
@@ -440,26 +439,21 @@ Window {
         // conversation, which opens the chat too), then the chat window opens.
         w.chosen.connect((oid, name, message) => {
             var people = w.pickedPeople()
-            window.popOutChatName = name; w.close()
+            w.close()
             // (Someone on Teams free: their chat is made with the first message.)
             var existing = Mri.isConsumer(oid) || backend.personalAccount ? needNewChat().chatWith(oid) : ""
-            if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) newChatMessages.request(oid, people, "", message, () => chatBackend.startExternalChat(oid, name)); return }
-            newChatMessages.sendInChatWith(oid, name, existing, people, message)
+            if ((Mri.isConsumer(oid) || backend.personalAccount) && !existing) { if (message) newChatMessages.request(oid, people, "", message, () => chatBackend.startExternalChat(oid, name), () => window.popOutNewChat(name)); return }
+            newChatMessages.sendInChatWith(oid, name, existing, people, message, () => window.popOutNewChat(name))
         })
-        w.group.connect((oids, topic, message) => { var people = w.pickedPeople(); window.popOutChatName = topic || qsTr("Group chat"); w.close(); newChatMessages.request(oids, people, topic, message, () => chatBackend.createGroupChat(oids, topic, "")) })
+        w.group.connect((oids, topic, message) => { var people = w.pickedPeople(); w.close(); newChatMessages.request(oids, people, topic, message, () => chatBackend.createGroupChat(oids, topic, ""), () => window.popOutNewChat(topic || qsTr("Group chat"))) })
         w.scheduleMeetingWith.connect(attendees => { w.close(); rail.current = "calendar"; needCalendar().newMeetingWith(attendees, "", "") })
         w.closing.connect(() => { window.newChatWin = null; w.destroy() })
         window.newChatWin = w
         w.show()
     }
-    Connections {
-        target: chatBackend
-        function onCurrentChatIdChanged() {
-            if (!window.popOutChatName || !chatBackend.currentChatId) return
-            window.openChatWindow(chatBackend.currentChatId, chatBackend.currentChatName || window.popOutChatName, "", "")
-            window.popOutChatName = ""
-        }
-    }
+    /// A New message window's chat, just opened, in a window of its own
+    /// (called for that chat only, never on a later switch: TASK-0960).
+    function popOutNewChat(name) { window.openChatWindow(chatBackend.currentChatId, chatBackend.currentChatName || name, "", "") }
     // Settings ▸ General ▸ Opening content in OST windows: New window.
     Connections { target: backend; function onOpenChatWindowRequested(id, name) { window.openChatWindow(id, name, "", "") } }
     // Teams + Slack: Ctrl+Shift+1… the app bar's apps, Ctrl+; shortcuts,

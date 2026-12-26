@@ -5134,7 +5134,7 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
     ),
     (
         "Main.qml",
-        &["window.popOutChatName", "chatBackend.currentChatName"],
+        &["chatBackend.currentChatName"],
         NotMeeting("a chat's name"),
     ),
     (
