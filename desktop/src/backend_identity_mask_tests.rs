@@ -3654,6 +3654,10 @@ const NAME_FIELDS: &[(&str, Name)] = &[
         "participant",
         Identity("a call's participant object ({id})"),
     ),
+    (
+        "peer",
+        NotPeople("whether live transcript rows came from a 1:1 call's other side: a yes or no"),
+    ),
     ("peer_name", Paired("peer_mri")),
     (
         "plain_name",

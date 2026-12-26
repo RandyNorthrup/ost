@@ -19,7 +19,8 @@
 //!   most.
 //! - **Receiving.** A line per sender's data source ([`Lines`]); someone's
 //!   line shows "RTT Typing" until it ends, and stays in the captions
-//!   window then ([`show`]).
+//!   window then ([`show`]). A line keeps [`MAX_INPUT`] characters, as many
+//!   as Teams lets anyone type; [`MAX_LINES`] lines are kept.
 
 use std::collections::HashMap;
 
@@ -31,6 +32,9 @@ pub const AUTO_SEND_MS: u64 = 300;
 pub const AUTO_COMMIT_MS: u64 = 3_000;
 /// The longest line (realTimeTextMaxInputLength).
 pub const MAX_INPUT: usize = 2_000;
+/// Lines kept at once (ours; Teams keeps one for every source it has heard
+/// from): [`Lines`] says which one goes for one more.
+pub const MAX_LINES: usize = 100;
 const BACKSPACE: char = '\u{8}';
 const NEWLINE: char = '\n';
 
@@ -114,25 +118,47 @@ impl Input {
     }
 }
 
-/// A line after `chunk`: (its text, whether a newline ended it). An ended
-/// line of nothing but spaces is empty.
-pub fn apply(line: &str, chunk: &str) -> (String, bool) {
-    let mut text = line.to_string();
-    for c in chunk.chars() {
-        match c {
-            BACKSPACE => {
-                text.pop();
-            }
-            NEWLINE => {
-                if text.trim().is_empty() {
-                    text.clear();
+/// What a line says so far: its first [`MAX_INPUT`] characters (UTF-16, as
+/// [`Input`] counts them). Nobody can type more in Teams; what comes past
+/// that is only counted, so that the backspaces taking it back leave the
+/// words before it alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+struct Typed {
+    text: String,
+    units: usize,
+    /// Characters left out since the line was full.
+    left_out: usize,
+}
+
+impl Typed {
+    /// The line after `chunk`: whether a newline ended it. An ended line
+    /// of nothing but spaces is empty.
+    fn apply(&mut self, chunk: &str) -> bool {
+        for c in chunk.chars() {
+            match c {
+                BACKSPACE if self.left_out > 0 => self.left_out -= 1,
+                BACKSPACE => {
+                    if let Some(erased) = self.text.pop() {
+                        self.units -= erased.len_utf16();
+                    }
                 }
-                return (text, true);
+                NEWLINE => {
+                    if self.text.trim().is_empty() {
+                        self.text.clear();
+                    }
+                    return true;
+                }
+                c if self.left_out > 0 || self.units + c.len_utf16() > MAX_INPUT => {
+                    self.left_out += 1;
+                }
+                c => {
+                    self.text.push(c);
+                    self.units += c.len_utf16();
+                }
             }
-            c => text.push(c),
         }
+        false
     }
-    (text, false)
 }
 
 /// Someone's line as it changed.
@@ -153,14 +179,21 @@ pub struct Update {
 struct Line {
     user_id: String,
     name: String,
-    text: String,
+    typed: Typed,
     at_ms: i64,
+    /// [`Lines::changes`] when it last changed.
+    changed: u64,
 }
 
-/// The lines being typed, by data source (Teams' sourceIdToEntryMap).
+/// The lines being typed, by data source (Teams' sourceIdToEntryMap): at
+/// most [`MAX_LINES`]. A new one past that takes the place of the empty
+/// line (ended, or erased) that changed longest ago; when all have words,
+/// the one that changed longest ago ends where it stands.
 #[derive(Debug, Default)]
 pub struct Lines {
     by_source: HashMap<u32, Line>,
+    /// Changes so far.
+    changes: u64,
 }
 
 impl Lines {
@@ -191,23 +224,27 @@ impl Lines {
         chunk: &str,
         now_ms: i64,
     ) -> Vec<Update> {
+        let mut out = Vec::new();
+        if !self.by_source.contains_key(&source) {
+            out.extend(self.make_room());
+        }
         let (user_id, name) = self
             .sender(source)
             .unwrap_or_else(|| (user_id.to_string(), name.to_string()));
         let before = self.by_source.get(&source);
         let at_ms = before
-            .filter(|l| !l.text.is_empty())
+            .filter(|l| !l.typed.text.is_empty())
             .map_or(now_ms, |l| l.at_ms);
-        let (text, is_final) = apply(before.map_or("", |l| l.text.as_str()), chunk);
-        let mut out = Vec::new();
+        let mut typed = before.map(|l| l.typed.clone()).unwrap_or_default();
+        let is_final = typed.apply(chunk);
         let others: Vec<u32> = self
             .by_source
             .iter()
-            .filter(|(s, l)| **s != source && l.user_id == user_id && !l.text.is_empty())
+            .filter(|(s, l)| **s != source && l.user_id == user_id && !l.typed.text.is_empty())
             .map(|(s, _)| *s)
             .collect();
         // Teams counts this source too while its line has words.
-        if others.len() + usize::from(!text.is_empty()) > 1 {
+        if others.len() + usize::from(!typed.text.is_empty()) > 1 {
             for s in others {
                 out.extend(self.end(s));
             }
@@ -216,20 +253,37 @@ impl Lines {
             source,
             user_id: user_id.clone(),
             name: name.clone(),
-            text: text.clone(),
+            text: typed.text.clone(),
             is_final,
             at_ms,
         });
+        self.changes += 1;
         self.by_source.insert(
             source,
             Line {
                 user_id,
                 name,
-                text: if is_final { String::new() } else { text },
+                typed: if is_final { Typed::default() } else { typed },
                 at_ms,
+                changed: self.changes,
             },
         );
         out
+    }
+
+    /// Room for one more line: what ends for it, if all of them have words.
+    fn make_room(&mut self) -> Option<Update> {
+        if self.by_source.len() < MAX_LINES {
+            return None;
+        }
+        let goes = self
+            .by_source
+            .iter()
+            .min_by_key(|(_, l)| (!l.typed.text.is_empty(), l.changed))
+            .map(|(s, _)| *s)?;
+        let ended = self.end(goes).filter(|u| !u.text.is_empty());
+        self.by_source.remove(&goes);
+        ended
     }
 
     /// End the line from `source` where it stands.
@@ -239,7 +293,7 @@ impl Lines {
             source,
             user_id: l.user_id.clone(),
             name: l.name.clone(),
-            text: std::mem::take(&mut l.text),
+            text: std::mem::take(&mut l.typed).text,
             is_final: true,
             at_ms: l.at_ms,
         };
@@ -367,11 +421,114 @@ mod tests {
 
     #[test]
     fn chunks_build_and_end_lines() {
-        assert_eq!(apply("", "Hi"), ("Hi".into(), false));
-        assert_eq!(apply("Hi", "\u{8}o"), ("Ho".into(), false));
-        assert_eq!(apply("Ho", " there\n"), ("Ho there".into(), true));
-        assert_eq!(apply("   ", "\n"), (String::new(), true));
-        assert_eq!(apply("", "\u{8}"), (String::new(), false));
+        let after = |line: &str, chunk: &str| {
+            let mut typed = Typed::default();
+            typed.apply(line);
+            let ended = typed.apply(chunk);
+            (typed.text, ended)
+        };
+        assert_eq!(after("", "Hi"), ("Hi".into(), false));
+        assert_eq!(after("Hi", "\u{8}o"), ("Ho".into(), false));
+        assert_eq!(after("Ho", " there\n"), ("Ho there".into(), true));
+        assert_eq!(after("   ", "\n"), (String::new(), true));
+        assert_eq!(after("", "\u{8}"), (String::new(), false));
+    }
+
+    #[test]
+    fn a_line_keeps_what_teams_lets_anyone_type() {
+        let mut l = Lines::new();
+        let full = "x".repeat(MAX_INPUT);
+        let u = l.receive(7, "8:orgid:a", "Ann", &full, 1000);
+        assert_eq!(u[0].text, full, "Teams' longest line is kept whole");
+        // The rest is left out, and taking it back leaves the line alone.
+        let u = l.receive(7, "8:orgid:a", "Ann", "yz", 1300);
+        assert_eq!(u[0].text, full);
+        let u = l.receive(7, "8:orgid:a", "Ann", "\u{8}\u{8}", 1600);
+        assert_eq!(u[0].text, full);
+        let u = l.receive(7, "8:orgid:a", "Ann", "\u{8}\u{8}ok", 1900);
+        assert_eq!(u[0].text, format!("{}ok", &full[..MAX_INPUT - 2]));
+        // Ended while full: the next line starts from nothing.
+        l.receive(7, "8:orgid:a", "Ann", "and more", 2000);
+        let u = l.receive(7, "8:orgid:a", "Ann", "\n", 2200);
+        assert_eq!((u[0].text.len(), u[0].is_final), (MAX_INPUT, true));
+        let u = l.receive(7, "8:orgid:a", "Ann", "Next", 2500);
+        assert_eq!(u[0].text, "Next");
+        // Counted as the browser counts: an emoji is two, and one that
+        // doesn't fit isn't kept by half.
+        let u = l.receive(8, "8:orgid:b", "Bo", &"x".repeat(MAX_INPUT - 1), 3000);
+        assert_eq!(u[0].text.len(), MAX_INPUT - 1);
+        let u = l.receive(8, "8:orgid:b", "Bo", "\u{1F600}", 3300);
+        assert_eq!(u[0].text.len(), MAX_INPUT - 1);
+    }
+
+    #[test]
+    fn a_line_that_never_ends_stays_one_line_shown_once_a_frame() {
+        use super::super::transcript::{Pace, SHOW_EVERY};
+        use std::time::{Duration, Instant};
+        let (mut typing, mut window) = (Vec::new(), Vec::new());
+        let mut l = Lines::new();
+        let mut pace = Pace::default();
+        let start = Instant::now();
+        let mut due: Option<Instant> = None;
+        let mut shown = Vec::new();
+        let mut show_at = |pace: &mut Pace, at: Instant| {
+            shown.push(at);
+            pace.shown(at);
+        };
+        // A chunk every millisecond for 10 s, without a newline.
+        for ms in 0..10_000u32 {
+            let now = start + Duration::from_millis(ms.into());
+            if let Some(at) = due.take_if(|at| *at <= now) {
+                show_at(&mut pace, at);
+            }
+            for u in l.receive(7, "8:orgid:a", "Ann", "0123456789", i64::from(ms)) {
+                show(&u, &mut typing, &mut window, i64::from(ms));
+            }
+            match pace.changed(now) {
+                Some(wait) if wait.is_zero() => show_at(&mut pace, now),
+                Some(wait) => due = Some(now + wait),
+                None => assert!(due.is_some(), "a change is always shown"),
+            }
+        }
+        if let Some(at) = due {
+            show_at(&mut pace, at);
+        }
+        assert_eq!((l.by_source.len(), typing.len(), window.len()), (1, 1, 0));
+        assert_eq!(typing[0].text.encode_utf16().count(), MAX_INPUT);
+        // The first at once, then one a frame, the last after the end.
+        assert_eq!(shown.len(), 1 + 10_000 / 16);
+        assert!(shown.windows(2).all(|w| w[1] - w[0] >= SHOW_EVERY));
+        assert_eq!(shown[shown.len() - 1], start + Duration::from_secs(10));
+    }
+
+    #[test]
+    fn a_new_line_takes_the_place_of_an_ended_one() {
+        let mut l = Lines::new();
+        let person = |s: u32| format!("8:orgid:{s}");
+        for s in 0..MAX_LINES as u32 {
+            l.receive(s, &person(s), "", "words", i64::from(s));
+        }
+        // 5 ended, then 3: 5 is the first to go, 3 the next.
+        for s in [5, 3] {
+            l.receive(s, &person(s), "", "\n", 1000);
+        }
+        for (new, gone) in [(200, 5), (201, 3)] {
+            let u = l.receive(new, &person(new), "", "new", 2000);
+            assert_eq!(u.len(), 1, "nobody's words end: {u:?}");
+            assert_eq!(l.sender(gone), None);
+            assert_eq!(l.by_source.len(), MAX_LINES);
+        }
+        // All have words now, 0's the oldest; 0 types on, so 1's line ends
+        // where it stands and leaves the typing list.
+        l.receive(0, &person(0), "", "!", 3000);
+        let u = l.receive(202, &person(202), "", "new", 3000);
+        assert_eq!(
+            (u[0].source, u[0].text.as_str(), u[0].is_final),
+            (1, "words", true)
+        );
+        assert_eq!((u.len(), u[1].source), (2, 202));
+        assert_eq!(l.by_source.len(), MAX_LINES);
+        assert!(l.sender(0).is_some());
     }
 
     #[test]

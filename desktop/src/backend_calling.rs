@@ -249,8 +249,11 @@ pub mod qobject {
         /// standard noise suppression)}.
         #[qproperty(QString, voice_isolation_json)]
         /// Teams' Transcript pane: [{id, kind (speech, started,
-        /// stopped), userId, name, text, atMs}], oldest first.
+        /// stopped), userId, name, text, atMs}], oldest first; "[]" while
+        /// the pane is closed (transcript_pane_shown).
         #[qproperty(QString, call_transcript_json)]
+        /// The Transcript pane has rows to show.
+        #[qproperty(bool, call_transcript_any)]
         /// Live captions: [{id, userId, name, text, rawText?, isFinal,
         /// atMs}], newest last (partials replaced as they're refined).
         #[qproperty(QString, call_captions_json)]
@@ -946,6 +949,10 @@ pub mod qobject {
         /// (Teams does on opening the Transcript pane).
         #[qinvokable]
         fn load_transcript(self: Pin<&mut CallBackend>);
+        /// The Transcript pane opened or closed: its rows are kept up to
+        /// date in call_transcript_json while it's open only.
+        #[qinvokable]
+        fn transcript_pane_shown(self: Pin<&mut CallBackend>, shown: bool);
         /// Fill call_meeting_info_json for Teams' Meeting info pane.
         #[qinvokable]
         fn load_meeting_info(self: Pin<&mut CallBackend>);
@@ -2663,6 +2670,12 @@ pub(crate) fn set_call_transcript_json(v: QString) {
     let shown = QString::from(identity_mask::scrub_call_json(&v.to_string(), false).as_str());
     CALL.with(|o| o.set_call_transcript_json(shown)); // identity_mask: masked above
 }
+pub(crate) fn call_transcript_any() -> bool {
+    CALL.with(|o| *o.call_transcript_any()).unwrap_or_default()
+}
+pub(crate) fn set_call_transcript_any(v: bool) {
+    CALL.with(|o| o.set_call_transcript_any(v));
+}
 pub(crate) fn call_captions_json() -> QString {
     CALL.with(|o| o.call_captions_json().clone())
         .unwrap_or_default()
@@ -3058,6 +3071,7 @@ pub struct CallRust {
     ddv_json: QString,
     voice_isolation_json: QString,
     call_transcript_json: QString,
+    call_transcript_any: bool,
     call_captions_json: QString,
     call_captions_on: bool,
     call_timer_json: QString,
@@ -3162,10 +3176,15 @@ pub struct CallRust {
     pub(super) rtt_box: teams_cli::calling::rtt::Input,
     /// Live captions' recent results.
     pub(super) captions: Vec<teams_cli::calling::transcript::Entry>,
+    /// When the captions window's list is next brought up to date.
+    pub(super) captions_pace: teams_cli::calling::transcript::Pace,
     /// Captions started for us and our endpoint says we want them.
     pub(super) captions_published: bool,
     /// The Transcript pane's rows.
     pub(super) transcript: Vec<teams_cli::calling::transcript::Entry>,
+    /// When the pane is next brought up to date, and whether it's open.
+    pub(super) transcript_pace: teams_cli::calling::transcript::Pace,
+    pub(super) transcript_open: bool,
     /// What Copy join info copies (HTML, text).
     pub(super) meeting_join_info: (String, String),
     /// The meeting last joined (link, title), for Rejoin.
@@ -7427,15 +7446,93 @@ impl qobject::CallBackend {
             rows,
             now,
         );
-        let json = serde_json::to_string(&self.rust().transcript).unwrap_or_else(|_| "[]".into());
+        if reset {
+            self.publish_transcript_now();
+        } else {
+            self.publish_transcript();
+        }
+    }
+
+    /// Add a live message's rows to the Transcript pane; `peer`: from a 1:1
+    /// call's own data channel.
+    pub(super) fn show_live_transcript(
+        mut self: Pin<&mut Self>,
+        rows: Vec<teams_cli::calling::transcript::Entry>,
+        peer: bool,
+    ) {
+        use teams_cli::calling::transcript;
+        let now = teams_cli::clock::now_ms();
+        let merge = if peer {
+            transcript::merge_peer
+        } else {
+            transcript::merge_live
+        };
+        merge(&mut self.as_mut().rust_mut().transcript, rows, now);
+        self.publish_transcript();
+    }
+
+    /// The Transcript pane's rows changed: shown once a frame at most.
+    fn publish_transcript(mut self: Pin<&mut Self>) {
+        let now = std::time::Instant::now();
+        let wait = self.as_mut().rust_mut().transcript_pace.changed(now);
+        self.show_after(wait, Self::publish_transcript_now);
+    }
+
+    fn publish_transcript_now(mut self: Pin<&mut Self>) {
+        let any = !self.rust().transcript.is_empty();
+        if calling::call_transcript_any() != any {
+            calling::set_call_transcript_any(any);
+        }
+        let json = teams_cli::calling::transcript::pane_json(
+            &self.rust().transcript,
+            self.rust().transcript_open,
+        );
         if *calling::raw_transcript() != json {
             calling::set_call_transcript_json(QString::from(json.as_str()));
         }
+        let now = std::time::Instant::now();
+        self.as_mut().rust_mut().transcript_pace.shown(now);
+    }
+
+    pub fn transcript_pane_shown(mut self: Pin<&mut Self>, shown: bool) {
+        if self.rust().transcript_open != shown {
+            self.as_mut().rust_mut().transcript_open = shown;
+            self.publish_transcript_now();
+        }
+    }
+
+    /// Run `show` after `wait` ([`Pace::changed`]'s answer: now, later, or
+    /// not at all).
+    ///
+    /// [`Pace::changed`]: teams_cli::calling::transcript::Pace::changed
+    fn show_after(
+        self: Pin<&mut Self>,
+        wait: Option<std::time::Duration>,
+        show: fn(Pin<&mut Self>),
+    ) {
+        match wait {
+            Some(wait) if wait.is_zero() => show(self),
+            Some(wait) => {
+                let qt = self.qt_thread();
+                runtime().spawn(async move {
+                    tokio::time::sleep(wait).await;
+                    let _ = qt.queue(show);
+                });
+            }
+            None => {}
+        }
+    }
+
+    /// The captions window's list changed: shown once a frame at most.
+    pub(super) fn publish_captions(mut self: Pin<&mut Self>) {
+        let now = std::time::Instant::now();
+        let wait = self.as_mut().rust_mut().captions_pace.changed(now);
+        self.show_after(wait, Self::publish_captions_now);
     }
 
     /// The captions window's list: captions and ended RTT lines in time
     /// order, then the RTT lines being typed (yours last).
-    pub(super) fn publish_captions(self: Pin<&mut Self>) {
+    fn publish_captions_now(mut self: Pin<&mut Self>) {
         let me = core_user_mri();
         let mut rows = self.rust().captions.clone();
         rows.extend(teams_cli::calling::rtt::typing_order(
@@ -7446,6 +7543,8 @@ impl qobject::CallBackend {
         if *calling::raw_captions() != json {
             calling::set_call_captions_json(QString::from(json.as_str()));
         }
+        let now = std::time::Instant::now();
+        self.as_mut().rust_mut().captions_pace.shown(now);
     }
 
     /// Forget the last call's captions (a new call starts without them).

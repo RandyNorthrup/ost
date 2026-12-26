@@ -318,6 +318,8 @@ Window {
     // Teams' People pane reads its invitees and suggestions as it opens.
     onSideChanged: {
         if (side === "people" && meeting) win.calls.loadRosterExtras()
+        // Its rows are kept up to date while it's open only.
+        win.calls.transcriptPaneShown(side === "transcript")
         // Rooms open: hoisted onto the bar (Teams' WhenActive).
         if (side === "rooms") hoistWhen("StartBreakoutRoomButton", "WhenActive")
     }
@@ -2722,8 +2724,10 @@ Window {
             win.recorderCommand(mode === "copilot" ? "startCopilot" : mode === "transcription" ? "startTranscription" : "startRecording", language, audioOnly)
         }
     }
-    // The Transcript pane: its rows, and asking for the stored ones.
+    // The Transcript pane: its rows (while it's open), whether it has any,
+    // and asking for the stored ones.
     property var transcript: []
+    property bool transcriptAny: false
     // Live captions (Language and speech ▸ Show live captions).
     property bool captionsOn: false
     property var captions: []
@@ -3079,7 +3083,7 @@ Window {
     // A transcript has run in this meeting (Teams' hasBeenStarted: More
     // then offers Show transcript).
     property bool transcriptRan: false
-    readonly property bool transcriptStarted: transcriptRan || transcribing || transcript.length > 0
+    readonly property bool transcriptStarted: transcriptRan || transcribing || transcriptAny
     onTranscribingChanged: {
         // Copilot is told when the transcript starts or stops; Start in
         // its alert opens the pane once the transcript runs.

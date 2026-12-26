@@ -66,6 +66,29 @@ fn an_empty_or_broken_recognition_message_changes_nothing() {
 }
 
 #[test]
+fn words_say_whether_a_1_1_calls_other_side_sent_them() {
+    for (peer, sent_by_them) in [
+        (json!(true), true),
+        (json!(false), false),
+        (json!(null), false),
+    ] {
+        let h = Heard::read(
+            &json!({ "callAgentPath": "ost/transcript/", "peer": peer,
+                "body": { "recognitionResults": [result("r1", "hello", true, 1)] } })
+            .to_string(),
+        );
+        assert_eq!(
+            (h.peer, texts(&h.rows)),
+            (sent_by_them, vec!["hello"]),
+            "{peer}"
+        );
+    }
+    // The meeting's service says nothing about it.
+    let h = heard(json!({ "recognitionResults": [result("r1", "hello", true, 1)] }));
+    assert!(!h.peer);
+}
+
+#[test]
 fn two_results_out_of_order_show_in_the_order_they_were_said() {
     let first = heard(json!({ "recognitionResults": [result("r1", "one", true, 1)] }));
     let second = heard(json!({ "recognitionResults": [result("r2", "two", true, 2)] }));

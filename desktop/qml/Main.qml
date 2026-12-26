@@ -2135,6 +2135,7 @@ Window {
                 meetingInfo: callBackend.callMeetingInfoJson ? JSON.parse(callBackend.callMeetingInfoJson) : null
                 onLoadMeetingInfo: callBackend.loadMeetingInfo()
                 transcript: callBackend.callTranscriptJson ? JSON.parse(callBackend.callTranscriptJson) : []
+                transcriptAny: callBackend.callTranscriptAny
                 onLoadTranscript: callBackend.loadTranscript()
                 captionsOn: callBackend.callCaptionsOn
                 captions: callBackend.callCaptionsJson ? JSON.parse(callBackend.callCaptionsJson) : []

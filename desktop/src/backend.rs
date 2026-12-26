@@ -14443,6 +14443,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             rows,
             captions,
             mismatch,
+            peer,
         } = heard;
         if let Some(check) = mismatch {
             let at = teams_cli::clock::now_ms();
@@ -14463,7 +14464,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     this.as_mut().show_captions(captions);
                 }
                 if !rows.is_empty() {
-                    this.show_transcript(rows, false);
+                    this.show_live_transcript(rows, peer);
                 }
             });
         }

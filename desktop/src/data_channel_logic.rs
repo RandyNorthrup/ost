@@ -28,6 +28,9 @@ pub(super) struct Heard {
     pub captions: Vec<transcript::Entry>,
     /// The speech service's spoken-language check (TASK-0646).
     pub mismatch: Option<LanguageCheck>,
+    /// Whether the other person's app sent it over a 1:1 call's own data
+    /// channel, not the meeting's service (the pane keeps 200 rows then).
+    pub peer: bool,
 }
 
 /// The language the speech service heard, the one it says the meeting is
@@ -41,20 +44,19 @@ pub(super) struct LanguageCheck {
 
 impl Heard {
     pub(super) fn read(json: &str) -> Self {
-        let body = body(json);
+        let event: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
+        let body = event.get("body");
         Heard {
-            rows: body.as_ref().map(transcript::from_live).unwrap_or_default(),
-            captions: body
-                .as_ref()
-                .map(transcript::results_from_live)
-                .unwrap_or_default(),
-            mismatch: body.as_ref().and_then(transcript::language_mismatch).map(
+            rows: body.map(transcript::from_live).unwrap_or_default(),
+            captions: body.map(transcript::results_from_live).unwrap_or_default(),
+            mismatch: body.and_then(transcript::language_mismatch).map(
                 |(detected, current, speaker)| LanguageCheck {
                     detected,
                     current,
                     speaker,
                 },
             ),
+            peer: event["peer"] == true,
         }
     }
 

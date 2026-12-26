@@ -815,6 +815,8 @@ async fn run(
                                     serde_json::json!({
                                         "callAgentPath": "ost/transcript/",
                                         "body": v,
+                                        // From a 1:1 call's own data channel.
+                                        "peer": peer.is_some(),
                                     })
                                     .to_string(),
                                 );
