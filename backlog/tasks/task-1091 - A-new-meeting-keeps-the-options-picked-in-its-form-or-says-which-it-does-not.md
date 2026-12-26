@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-24T10:41:00Z'
-updated_date: '2026-12-25T22:31:00Z'
+updated_date: '2026-12-26T00:10:00Z'
 labels:
   - calendar
 dependencies: []
@@ -54,6 +54,8 @@ The scheduling form's Options pane (Who can bypass the lobby, Record and transcr
 - AC #4 still open, what is missing: the pane hides a virtual appointment's Who can present and Meeting chat (vaOptionsSettable is false) and has no More options link (Teams' would open options that don't exist before the meeting is made), but no test asserts either; a test that every control in the pane is hidden or works, with its red drill, is still to come.
 
 AC #4 (callbar, 2026-12-25): test_no_control_in_the_options_pane_does_nothing (desktop/tests/tst_new_meeting_options.qml, PR #995, 7648ebd0d) walks the Options pane's column in a meeting's form and a virtual appointment's: every control shown must change what Save sends with each value it offers, and a control the test can't drive (a tap or click handler, a link in a text, as Teams' More options is) fails. Main hides More options and the virtual appointment's two, so the pane passes (41 passed). Red drills, each 40 passed / 1 failed at this test: vaOptionsSettable true, a dead list, a dead tappable button, a More options link.
+
+On main: #995 landed as 2f7ad8ffa (rebased; its PR head was 7648ebd0d).
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

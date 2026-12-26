@@ -5,8 +5,9 @@ title: >-
   isn't lost
 status: To Do
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-26T00:06:00Z'
+updated_date: '2026-12-26T00:10:00Z'
 labels:
   - chat
   - bug
