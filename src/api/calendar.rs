@@ -7902,6 +7902,56 @@ fn numbered_relative_last(rule: &serde_json::Value) -> Option<jiff::civil::Date>
     None
 }
 
+/// The form's words for a kept repeat that a channel meeting's save sends
+/// through the middle tier (`team_event_changes`; TASK-1038): Teams'
+/// sentence for the rule `mt_kept_pattern` and `mt_kept_range` make of the
+/// same inputs as [`kept_repeat_text`], not for Outlook's. The two differ
+/// where Outlook refuses and the middle tier doesn't (a series every two
+/// years with its Until moved: Outlook keeps nothing, the middle tier sends
+/// the new end). Where the middle tier refuses, the rule as read.
+pub fn kept_repeat_text_mt(
+    read: &serde_json::Value,
+    form: &serde_json::Value,
+    [interval_set, range_set, start_set]: [bool; 3],
+    start: jiff::Timestamp,
+    tz: &jiff::tz::TimeZone,
+) -> Option<String> {
+    let form_range = form.get("range").cloned().unwrap_or_default();
+    let sent = read
+        .get("pattern")
+        .zip(read.get("range"))
+        .zip(form.get("pattern"))
+        .and_then(|((pattern, range), form_pattern)| {
+            let pattern = mt_kept_pattern(pattern, form_pattern, interval_set, start_set).ok()?;
+            Some(serde_json::json!({
+                "pattern": pattern,
+                "range": mt_range_as_graph(mt_kept_range(range, &form_range, range_set)),
+            }))
+        });
+    crate::calling::meeting_info::recurrence_text(sent.as_ref().unwrap_or(read), start, tz)
+}
+
+/// A range `mt_kept_range` gave back, in Graph's words: the form's own (a
+/// set or removed end) has no kind, so an end date makes it endDate and
+/// none noEnd; its dates as dates.
+fn mt_range_as_graph(mut r: serde_json::Value) -> serde_json::Value {
+    let date = |v: &serde_json::Value| v.as_str().and_then(|d| d.get(..10)).map(str::to_string);
+    for k in ["startDate", "endDate"] {
+        if let Some(d) = r.get(k).and_then(date) {
+            r[k] = d.into();
+        }
+    }
+    if r.get("type").and_then(|t| t.as_str()).is_none() {
+        r["type"] = if r.get("endDate").and_then(date).is_some() {
+            "endDate"
+        } else {
+            "noEnd"
+        }
+        .into();
+    }
+    r
+}
+
 /// This and all following events of a kept repeat from the occurrence
 /// that first started at `original_start` (UTC; `all_day`, it is all-day;
 /// its day found as the save finds it, in the series' zone or else `tz`;

@@ -753,7 +753,9 @@ fn kept_left(a: &Value, tz: &jiff::tz::TimeZone) -> Option<u64> {
 /// {pattern, range} as a save sends it, marks: [interval set, range set,
 /// start set], start: the event's start, ISO 8601}), "" for none. With
 /// `count` (this and all following events, TASK-1039): `kept_left`'s number
-/// ("11"; "0": none would be left), "" for a series without one.
+/// ("11"; "0": none would be left), "" for a series without one. With
+/// `middle_tier` (a channel meeting's save; TASK-1038): the words for the
+/// rule the middle tier's path sends.
 pub fn kept_repeat_text(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
     let a: Value = serde_json::from_str(args_json).unwrap_or_default();
     let mark = |i: usize| a["marks"][i].as_bool().unwrap_or(false);
@@ -763,8 +765,15 @@ pub fn kept_repeat_text(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
     let start = a["start"]
         .as_str()
         .and_then(|s| s.parse::<jiff::Timestamp>().ok());
+    // (A channel meeting's save goes through the middle tier: its words
+    // for the rule that path sends; TASK-1038.)
+    let words = if a["middle_tier"].as_bool() == Some(true) {
+        teams_cli::api::calendar::kept_repeat_text_mt
+    } else {
+        teams_cli::api::calendar::kept_repeat_text
+    };
     match start {
-        Some(start) => teams_cli::api::calendar::kept_repeat_text(
+        Some(start) => words(
             &a["read"],
             &a["recurrence"],
             [mark(0), mark(1), mark(2)],
@@ -1445,6 +1454,33 @@ mod tests {
         );
         assert_eq!(options_account(Some(String::new()), ""), None);
         assert_eq!(options_account(None, ""), None);
+    }
+
+    // TASK-1038: `middle_tier` (a channel meeting's save) asks for the
+    // words of the middle tier's rule: a series every two years with its
+    // Until set ends on the new date there, and stays as read on Outlook's.
+    #[test]
+    fn a_channel_meeting_gets_the_middle_tiers_words() {
+        let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+        let args = |middle_tier: bool| {
+            json!({
+                "read": {"pattern": {"type": "absoluteYearly", "interval": 2, "month": 1, "dayOfMonth": 4},
+                         "range": {"type": "noEnd", "startDate": "2027-01-04"}},
+                "recurrence": {"pattern": {"patternType": 5, "yearly": {"interval": 2, "month": 1, "dayOfMonth": 4}},
+                               "range": {"startDate": "2027-01-04T00:00:00-08:00", "endDate": "2035-06-29T00:00:00-08:00"}},
+                "marks": [false, true, false],
+                "start": "2027-01-04T18:00:00.000Z",
+                "middle_tier": middle_tier
+            })
+            .to_string()
+        };
+        let mt = kept_repeat_text(&args(true), &pst);
+        assert!(mt.contains("June 29"), "{mt}");
+        let outlook = kept_repeat_text(&args(false), &pst);
+        assert!(
+            !outlook.is_empty() && !outlook.contains("June 29"),
+            "{outlook}"
+        );
     }
 
     // TASK-1039: this and all following events from a numbered series'

@@ -549,6 +549,14 @@ Item {
     /// events, never back to "Does not repeat" (Outlook's series form has
     /// only Repeat every … with an end date).
     readonly property bool repeatEditable: !readOnly && (!seriesScoped || scope !== "occurrence")
+    /// The path an update of this event takes, as the backend's update
+    /// decides it from what CalendarView sends (TASK-1038): "outlook" (no
+    /// channel: send_event_update), "middleTier" (a channel meeting with
+    /// its iCalUId: update_team_meeting, the rule as read kept by the
+    /// middle tier's mt_kept_*), "form" (a channel meeting without one:
+    /// update_meeting, which sends the form's own rule). CalendarView sends
+    /// the iCalUId only for "middleTier", and the form's words follow it.
+    readonly property string savePath: !channel ? "outlook" : event && event.ical_uid ? "middleTier" : "form"
     function setScope(s) {
         const unchanged = !recurrenceEdited
         scope = s
@@ -1188,10 +1196,17 @@ Item {
             : qsTr("%1, %2 times").arg(text).arg(n)
     }
     function summary(r) {
-        if (!r) return qsTr("Does not repeat")
+        // (A series whose rule wasn't read, as a personal account's, whose
+        // middle tier gives another shape: said so, never "Does not
+        // repeat"; a save keeps its own rule. OST's words, TASK-1038.)
+        if (!r) return seriesScoped ? qsTr("Repeats by this series' own rule, which can't be shown here") : qsTr("Does not repeat")
         // (A series' rule as read: Teams' words for the rule a save sends,
         // not the form's lossy reading of it; TASK-1065.)
-        const kept = keptRepeatSource ? SeriesKept.keptArgs(r) : null
+        // (The words for the rule the save's own path sends, savePath:
+        // Outlook's or the middle tier's kept rule; "form" sends the form's
+        // own reading, so it has no kept words; TASK-1038.)
+        const kept = keptRepeatSource && savePath !== "form" ? SeriesKept.keptArgs(r) : null
+        if (kept) kept.middle_tier = savePath === "middleTier"
         const said = kept ? keptRepeatSource.keptRepeatText(kept, sentRecurrence(r), startAt) : ""
         if (said) return withCountLeft(said, r)
         const n = r.interval, s = fmtDate(r.start), e = r.end ? fmtDate(r.end) : ""
@@ -3154,6 +3169,9 @@ Item {
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                         clip: true; selectByMouse: true
+                        // (A sent meeting's channel can't be added: it would
+                        // change where its update goes, savePath.)
+                        enabled: !root.existing
                         onTextEdited: channelPicker.show()
                         onActiveFocusChanged: if (activeFocus) channelPicker.show()
                         Keys.onReturnPressed: channelPicker.pickFirst()

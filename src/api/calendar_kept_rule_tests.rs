@@ -1552,3 +1552,71 @@ fn a_series_as_the_form_sends_it_goes_or_is_refused() {
         }
     }
 }
+
+/// A channel meeting's words for its kept repeat (TASK-1038) are those of
+/// the rule its save sends through the middle tier, not Outlook's: a series
+/// every two years with its Until set keeps every two years there and ends
+/// on the new date, where Outlook's path keeps nothing and its words stay
+/// the rule as read. A relative rule with a new count says the same on both
+/// paths; where the middle tier refuses, the rule as read.
+#[test]
+fn a_channel_meeting_says_the_rule_the_middle_tier_sends() {
+    let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+    let start: jiff::Timestamp = "2027-01-04T18:00:00Z".parse().unwrap();
+    let said = |r: serde_json::Value| {
+        crate::calling::meeting_info::recurrence_text(&r, start, &pst).unwrap()
+    };
+    let every_2_years = json!({
+        "pattern": {"type": "absoluteYearly", "interval": 2, "month": 1, "dayOfMonth": 4,
+                    "firstDayOfWeek": "sunday", "index": "first", "daysOfWeek": []},
+        "range": {"type": "noEnd", "startDate": "2027-01-04", "endDate": "0001-01-01",
+                  "recurrenceTimeZone": "Pacific Standard Time", "numberOfOccurrences": 0}
+    });
+    let until_june = json!({
+        "pattern": {"patternType": 5, "yearly": {"interval": 2, "month": 1, "dayOfMonth": 4}},
+        "range": {"startDate": "2027-01-04T00:00:00-08:00", "endDate": "2035-06-29T00:00:00-08:00"}
+    });
+    let until = [false, true, false];
+    let mt = kept_repeat_text_mt(&every_2_years, &until_june, until, start, &pst).unwrap();
+    assert_eq!(
+        mt,
+        said(json!({"pattern": every_2_years["pattern"],
+                    "range": {"type": "endDate", "startDate": "2027-01-04", "endDate": "2035-06-29"}}))
+    );
+    assert!(mt.contains("June 29"), "{mt}");
+    let outlook = kept_repeat_text(&every_2_years, &until_june, until, start, &pst).unwrap();
+    assert_eq!(
+        outlook,
+        said(every_2_years.clone()),
+        "Outlook's path keeps nothing"
+    );
+    assert!(!outlook.contains("June 29"), "{outlook}");
+
+    // The fourth Thursday, every two months: the same words on both paths.
+    let fourth = json!({
+        "pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth"},
+        "range": {"type": "noEnd", "startDate": "2026-12-24"}
+    });
+    let two_months = json!({
+        "pattern": {"patternType": 3, "monthly": {"interval": 2, "dayOfMonth": 24}},
+        "range": {"startDate": "2026-12-24T00:00:00-08:00"}
+    });
+    let interval = [true, false, false];
+    let mt = kept_repeat_text_mt(&fourth, &two_months, interval, start, &pst).unwrap();
+    assert_eq!(
+        mt,
+        kept_repeat_text(&fourth, &two_months, interval, start, &pst).unwrap()
+    );
+    assert!(
+        mt.contains("every other month") && mt.contains("Fourth Thursday"),
+        "{mt}"
+    );
+
+    // A pattern the middle tier can't write the count into: the rule as read.
+    let no_count = json!({"pattern": {"type": "relativeMonthly", "daysOfWeek": ["thursday"], "index": "fourth"},
+                          "range": {"type": "noEnd", "startDate": "2026-12-24"}});
+    assert_eq!(
+        kept_repeat_text_mt(&no_count, &two_months, interval, start, &pst).unwrap(),
+        said(no_count.clone())
+    );
+}

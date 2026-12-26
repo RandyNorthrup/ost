@@ -110,6 +110,25 @@ Item {
             form.timeOpen = false
         }
 
+        // A series whose rule wasn't read (a personal account's: its middle
+        // tier's shape isn't the form's) says so, in the repeat box too, and
+        // never "Does not repeat"; a save keeps its rule (TASK-1038 #1).
+        function test_a_series_without_its_rule_says_so() {
+            const form = open(null, "2026-12-24T19:00:00Z")
+            compare(form.recurrence, null)
+            const said = "Repeats by this series' own rule, which can't be shown here"
+            compare(form.summary(form.recurrence), said)
+            verify(find(form, it => it.text === said && it.font !== undefined) !== null, "in the repeat box")
+            verify(find(form, it => it.text === "Does not repeat" && it.font !== undefined && it.visible) === null, "not Does not repeat")
+            const sent = save(form)
+            verify(!sent.recurrence_changed, "the rule kept")
+            // A one-off event still doesn't repeat.
+            const one = view.needForm()
+            one.openEvent({ id: "AAMkOneOff=", subject: "Plan", event_type: "singleInstance", is_organizer: true,
+                            start_utc: "2026-12-24T19:00:00Z", end_utc: "2026-12-24T19:30:00Z" }, true)
+            compare(one.summary(one.recurrence), "Does not repeat")
+        }
+
         function test_an_untouched_fourth_thursday_sends_no_new_rule() {
             const form = open(fourthThursday, "2026-12-24T18:00:00Z")
             compare(json(form.recurrence.choice), json({ by: "relative", place: 3 }), "read as the fourth Thursday")

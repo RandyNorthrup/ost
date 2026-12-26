@@ -55,6 +55,22 @@ Item {
         name: "CalendarKeptWords"
         when: windowShown
 
+        function find(item, test, seen) {
+            seen = seen || []
+            if (!item || seen.indexOf(item) >= 0)
+                return null
+            seen.push(item)
+            if (test(item))
+                return item
+            const kids = item.data || item.children || []
+            for (let i = 0; i < kids.length; i++) {
+                const found = find(kids[i], test, seen)
+                if (found)
+                    return found
+            }
+            return item.contentItem ? find(item.contentItem, test, seen) : null
+        }
+
         readonly property var graph: ({
             pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: ["monday"], index: "second" },
             range: { type: "numbered", startDate: "2027-01-11", numberOfOccurrences: 12 }
@@ -86,6 +102,66 @@ Item {
             form.recurrence = form.fromGraph(graph, form.startAt)
             compare(form.summary(form.recurrence), "Occurs on the second Monday of every month")
             compare(JSON.parse(backend.log.args).read, graph)
+            compare(JSON.parse(backend.log.args).middle_tier, false, "your own event: Outlook's path")
+        }
+
+        // One path for the save and its words (TASK-1038), savePath: no
+        // channel, Outlook's (the update without an iCalUId, Outlook's kept
+        // words); a channel meeting with its iCalUId, the middle tier's (the
+        // update with it, the middle tier's words); a channel meeting without
+        // one, the form's own rule (update_meeting): no kept words asked.
+        function test_the_save_path_decides_the_update_and_its_words() {
+            view.keptRepeatSource = backend
+            const team = { teamId: "19:team", teamName: "Team", channelId: "19:general", channelName: "General" }
+            const rows = [
+                { name: "own", channel: null, ical: "040000OWN", path: "outlook", asked: true, mt: false, sent: "" },
+                { name: "channel", channel: team, ical: "040000TEAM", path: "middleTier", asked: true, mt: true, sent: "040000TEAM" },
+                { name: "channel, no iCalUId", channel: team, ical: "", path: "form", asked: false, sent: "" },
+            ]
+            for (const row of rows) {
+                const form = view.needForm()
+                form.openEvent({ id: "AAMkSeries=", subject: "Plan", event_type: "seriesMaster", is_organizer: true, ical_uid: row.ical,
+                                 start_utc: "2027-01-11T17:00:00Z", end_utc: "2027-01-11T17:30:00Z", recurrence: graph }, true, "series")
+                form.channel = row.channel
+                // (Asked as it opened, before the channel was set: from here on.)
+                backend.log.args = ""
+                compare(form.savePath, row.path, row.name)
+                const said = form.summary(form.recurrence)
+                if (row.asked) {
+                    compare(said, "Occurs on the second Monday of every month", row.name)
+                    compare(JSON.parse(backend.log.args).middle_tier, row.mt, row.name)
+                } else {
+                    compare(backend.log.args, "", row.name + ": no kept words")
+                }
+                form.markDirty()
+                actions.clear()
+                form.primaryAction()
+                if (actions.count === 0)
+                    form.sendNow()
+                let update = null
+                for (let k = 0; k < actions.count; k++)
+                    if (actions.signalArguments[k][0] === "update")
+                        update = JSON.parse(actions.signalArguments[k][1])
+                verify(update, row.name + ": an update")
+                compare(update.icalUid, row.sent, row.name + ": the iCalUId the backend decides by")
+                form.channel = null
+                view.formOpen = false
+            }
+        }
+
+        // A sent meeting's channel can't be added (it would move its update
+        // to another path, savePath); a new one's can.
+        function test_a_sent_meetings_channel_cant_be_added() {
+            const form = view.needForm()
+            const input = it => find(form, x => x.Accessible !== undefined && x.Accessible.name === "Add channel" && x.selectByMouse !== undefined)
+            form.openEvent({ id: "AAMkOneOff=", subject: "Plan", event_type: "singleInstance", is_organizer: true, ical_uid: "040000OWN",
+                             start_utc: "2027-01-11T17:00:00Z", end_utc: "2027-01-11T17:30:00Z" }, true)
+            verify(input(form), "the channel field")
+            verify(!input(form).enabled, "not for a sent meeting")
+            view.formOpen = false
+            form.openNew(new Date(2027, 0, 11, 9, 0))
+            verify(input(form).enabled, "a new meeting's channel")
+            view.formOpen = false
         }
 
         // This and all following events (TASK-1039): the backend is asked
