@@ -85,10 +85,15 @@ fn every_call_the_slot_holds_is_taken_at_exit() {
         assert!(taken, "{name} ({ty}) is taken at exit");
     }
     assert!(seen >= 12, "the slot's call fields were read: {seen}");
-    // Nothing comes back, nothing is declined.
-    let module = include_str!("call_teardown.rs");
-    assert!(!module.contains("restore("), "no held call restored");
-    assert!(!module.contains("decline"), "no invitation declined");
+    // Nothing comes back, nothing is declined: the module's code, its
+    // comments aside (they say why nothing is declined).
+    let code: String = include_str!("call_teardown.rs")
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(!code.contains("restore("), "no held call restored");
+    assert!(!code.contains("decline"), "no invitation declined");
 }
 
 /// Our devices go before anything is left: control of our screen and a
