@@ -36,6 +36,7 @@
 #
 # Every part fails on any finding. Tools are found on PATH, or set
 # QMLLINT, CLANG_FORMAT, CLANG_TIDY, SHELLCHECK or RUFF.
+# QMLLINT_JOBS: how many qmllints at once (default: tools/lint/qmllint.py's).
 # shellcheck disable=SC2329  # the lint_* functions are called as "lint_$part"
 set -eu
 cd "$(dirname "$0")/../.."
@@ -70,10 +71,13 @@ lint_qml() {
   python3 -m unittest tools/lint/test_qmllint.py || return 1
   # In CI (GitHub sets CI=true) a qmllint other than the baseline's fails
   # instead of warning; locally another Qt only warns.
+  # How many qmllints at once: qmllint.py's own choice, one per CPU in CI
+  # and elsewhere no more than free memory has room for (TASK-1196; one
+  # takes 1.8 GB and more), unless QMLLINT_JOBS says.
   if [ "${CI:-}" = true ]; then
-    python3 tools/lint/qmllint.py --strict --jobs "$jobs" || return 1
+    python3 tools/lint/qmllint.py --strict ${QMLLINT_JOBS:+--jobs "$QMLLINT_JOBS"} || return 1
   else
-    python3 tools/lint/qmllint.py --jobs "$jobs" || return 1
+    python3 tools/lint/qmllint.py ${QMLLINT_JOBS:+--jobs "$QMLLINT_JOBS"} || return 1
   fi
   # Pointer-only buttons (a TapHandler or MouseArea instead of a Control)
   # must work by keyboard too; the count per file may only shrink (TASK-0857).
