@@ -104,6 +104,31 @@ Item {
             return b.x >= a.x && b.y >= a.y && b.x + item.width <= a.x + area.width + 0.5 && b.y + item.height <= a.y + area.height + 0.5
         }
 
+        // A count other than 1 (every 2 months, every 3 weeks on two days,
+        // every 2 years): Teams' own words for it aren't read, so the row
+        // and the time line say the summary's words, which name the count,
+        // not "Occurs on day 25 of every month" (TASK-1159's words are proven
+        // for every 1 only).
+        function test_the_row_and_the_time_line_name_a_count_other_than_one_data() {
+            return [
+                { tag: "every 2 months", unit: "month", interval: 2, days: [5], words: "every 2 months" },
+                { tag: "every 3 weeks on two days", unit: "week", interval: 3, days: [1, 4], words: "every 3 weeks" },
+                { tag: "every 2 years", unit: "year", interval: 2, days: [5], words: "every 2 years" }
+            ]
+        }
+        function test_the_row_and_the_time_line_name_a_count_other_than_one(d) {
+            const form = view.needForm()
+            weekly(form)
+            let r = form.recurrence
+            if (r.unit !== d.unit) { form.recurrence = form.repeatTo(d.unit, 1, d.days, r.start, r.end); r = form.recurrence }
+            form.recurrence = form.repeatTo(d.unit, d.interval, d.days, r.start, r.end)
+            compare(form.recurrence.interval, d.interval)
+            const line = form.timeLine()
+            verify(line.indexOf(d.words) >= 0, line)
+            tryVerify(() => named(form, line) !== null, 2000, "the row says the time line's words: " + line)
+            verify(named(form, line).Accessible.role === Accessible.Button, "the end date's box")
+        }
+
         // The pane open: the row on two lines, every control inside the
         // panel; Remove end date clicked with the mouse.
         function test_remove_end_date_is_inside_the_panel_with_the_pane_open() {

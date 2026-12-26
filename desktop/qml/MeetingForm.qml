@@ -1154,6 +1154,11 @@ Item {
         if (r.unit === "month")
             return e ? qsTr("Occurs every %n months on day %1 starting %2 until %3", "calendar:kcfcx7stk_mf", n).arg(k.date).arg(s).arg(e)
                      : qsTr("Occurs every %n months on day %1 starting %2", "calendar:kdvq913fc_mf", n).arg(k.date).arg(s)
+        // (Teams' form has no count with year; a series read every 2 years
+        // that Teams' words don't reach names its count.)
+        if (n !== 1)
+            return e ? qsTr("Occurs every %n years on day %1 of %2 starting %3 until %4", "", n).arg(k.date).arg(monthLabels[k.month - 1]).arg(s).arg(e)
+                     : qsTr("Occurs every %n years on day %1 of %2 starting %3", "", n).arg(k.date).arg(monthLabels[k.month - 1]).arg(s)
         return e ? qsTr("Occurs every year on day %1 of %2 until %3").arg(k.date).arg(monthLabels[k.month - 1]).arg(e)
                  : qsTr("Occurs every year on day %1 of %2").arg(k.date).arg(monthLabels[k.month - 1])
     }
@@ -2058,9 +2063,16 @@ Item {
     /// series one; its own New meeting window (a channel meeting's) gives
     /// none, and a team's calendar or a personal account's isn't measured.
     readonly property bool defaultEnds: !channel && !channelForm && !personalAccount && !teamCalendarEvent
+    /// Whether repeatPhrase's words are proven for a rule: every 1 (Teams'
+    /// own words, read in tl1 and cal62b). Any other count (every 2 months,
+    /// every 3 weeks on two days, every 2 years) says the summary's words,
+    /// which name it, in the repeat row and the time line alike; "Occurs on
+    /// day 28 of every month" for every 2 months would be false.
+    function phraseProven(r) { return !!r && r.interval === 1 }
     /// Outlook's words for the repeat in its time panel, without the times
     /// ("Occurs every day", "Occurs every Wednesday").
     function repeatPhrase(r) {
+        if (!phraseProven(r)) return summary(r)
         // (The day the rule names, as saved; a relative one by the week of
         // the month in the words tl1 read for Teams' form, as a kept one.)
         const k = RepeatChoices.ruleDay(r)
@@ -5988,9 +6000,9 @@ Item {
         const rule = kept ? keptRepeatSource.keptSeriesRule(kept, sentRecurrence(r), startAt) : null
         const keptHead = rule ? outlookKeptHead(rule.pattern || {}) : ""
         if (!keptHead && rule && /^relative/.test((rule.pattern || {}).type || "")) return summary(r)
-        // (Every 2 or more months or years: Outlook's words aren't measured,
-        // so Teams' sentence, the repeat box's; "every month" would be false.)
-        if (!keptHead && (r.unit === "month" || r.unit === "year") && r.interval !== 1) return summary(r)
+        // (A rule repeatPhrase's words aren't proven for: Teams' sentence,
+        // the repeat box's, as the repeat row says it.)
+        if (!keptHead && !phraseProven(r)) return summary(r)
         const head = keptHead ? keptHead : repeatPhrase(r)
         const range = keptHead && rule.range ? rule.range : null
         const start = range && graphDay(range.startDate) || r.start
@@ -6455,6 +6467,8 @@ Item {
             readonly property color ring: repeatRow.th.pick("#000000", "#FFFFFF", "#FFFFFF")
             // (The repeat in Outlook's words and its end's date, for Until.)
             readonly property string phrase: r ? root.repeatPhrase(r) : ""
+            // (The summary's words name their own end.)
+            readonly property bool proven: root.phraseProven(r)
             readonly property string endText: r && r.end ? repeatRow.th.fmtDate(r.end, "MMM d, yyyy") : ""
             Text { x: 18.67; y: 4; height: 26; verticalAlignment: Text.AlignVCenter; text: qsTr("Repeat every"); font.family: theme.font; font.pixelSize: 12; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
             Rectangle {
@@ -6564,7 +6578,7 @@ Item {
                 Keys.onEnterPressed: untilPicker.openPicker()
                 Rectangle { visible: untilBox.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
                 Accessible.role: Accessible.Button
-                Accessible.name: parent.endText ? qsTr("%1 until %2").arg(parent.phrase).arg(parent.endText) : ""
+                Accessible.name: !parent.endText ? "" : parent.proven ? qsTr("%1 until %2").arg(parent.phrase).arg(parent.endText) : parent.phrase
                 Accessible.onPressAction: untilPicker.openPicker()
             }
             // (The picker outside the box: the link opens it too.)

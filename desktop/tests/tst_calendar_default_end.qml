@@ -214,7 +214,11 @@ Item {
             pickRow(unit, "day")
             compare(form.recurrence.unit, "day")
             compare(day(form.recurrence.end), "2027-3-31", "a new unit: its end, from the Start date")
-            tryVerify(() => named(form, "Occurs every 2 days until Mar 31, 2027") !== null, 2000, "shown before saving")
+            // (Every 2 days: Teams' words for it aren't read, so the summary's,
+            // which name the count and the end.)
+            const said = form.summary(form.recurrence)
+            verify(said.indexOf("every 2 days") >= 0 && said.indexOf("until") >= 0, said)
+            tryVerify(() => named(form, said) !== null, 2000, "shown before saving")
         }
     }
 }
