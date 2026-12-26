@@ -999,3 +999,68 @@ fn whose_draft_it_is_every_combination() {
     }
     assert_eq!(rows, 108);
 }
+
+/// Codex on #976, the options: a box that isn't the draft's owner and
+/// whose content the draft holds gives it the quote, delivery option or
+/// time it lacks (the text once); one the draft has set otherwise keeps
+/// both, the box's over it. A second refusal changes nothing.
+#[test]
+fn options_the_kept_draft_lacks_come_from_the_box() {
+    let quote = |id: &str| json!({ "message_id": id, "sender_mri": "8:orgid:a", "sender_name": "Ay", "preview": "quoted" });
+    let options: [(&str, serde_json::Value, serde_json::Value); 3] = [
+        ("quote", quote("1797900000001"), quote("1797900000002")),
+        ("importance", json!("high"), json!("urgent")),
+        (
+            "scheduleAt",
+            json!(1_798_561_020_000_i64),
+            json!(1_798_561_080_000_i64),
+        ),
+    ];
+    let set = |d: &mut super::Draft, k: &str, v: &serde_json::Value| match k {
+        "quote" => d.quote = serde_json::from_value(v.clone()).ok(),
+        "importance" => d.importance = v.as_str().unwrap().into(),
+        _ => d.schedule_ms = v.as_i64().unwrap(),
+    };
+    let get = |d: &super::Draft, k: &str| match k {
+        "quote" => serde_json::to_value(&d.quote).unwrap(),
+        "importance" => json!(d.importance),
+        _ => json!(d.schedule_ms),
+    };
+    let untimed = |mut d: super::Draft| {
+        d.time = 0;
+        d
+    };
+    for (k, mine, theirs) in options {
+        let kept = super::Draft {
+            text: "the reply".into(),
+            html: "<p>the reply</p>".into(),
+            ..Default::default()
+        };
+        let mut back = held("the reply", "");
+        back[k] = mine.clone();
+        // The kept draft has none: filled, the text once.
+        let (filled, joined) = box_beside_kept(back.clone(), Some(kept.clone())).unwrap();
+        assert!(joined, "{k}: not its own");
+        assert_eq!(get(&filled, k), mine, "{k}: filled from the box");
+        assert_eq!(filled.text, "the reply", "{k}: the text once");
+        let (again, _) = box_beside_kept(back.clone(), Some(filled.clone())).unwrap();
+        assert_eq!(
+            untimed(again),
+            untimed(filled),
+            "{k}: the second refusal changes nothing"
+        );
+        // The kept draft has another: both, the box's over it.
+        let mut other = kept.clone();
+        set(&mut other, k, &theirs);
+        let (both, joined) = box_beside_kept(back.clone(), Some(other)).unwrap();
+        assert!(joined, "{k}");
+        assert_eq!(both.text, "the reply\nthe reply", "{k}: beside it");
+        assert_eq!(get(&both, k), mine, "{k}: the box's over it");
+        let (again, _) = box_beside_kept(back, Some(both.clone())).unwrap();
+        assert_eq!(
+            untimed(again),
+            untimed(both),
+            "{k}: the second refusal changes nothing"
+        );
+    }
+}

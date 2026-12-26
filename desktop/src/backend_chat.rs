@@ -3025,19 +3025,26 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
 
 /// A refused sign-in (draftsDue, Codex on #976): what a box holds (`back`:
 /// {text, html (RichText's export), media, quote, importance, scheduleAt,
-/// post, took}) kept under its key beside `kept`, the draft kept there now,
-/// so nothing typed is lost: two boxes with the same key (a post's reply
-/// box under it and its thread's window), or a channel's window's new post
-/// and the channel's own draft. The box's first, the kept one whole after
-/// it, the pictures of both (as a message that couldn't go,
-/// [`returned_draft`]); the box's own quote, delivery option, schedule and
-/// post fields over the kept ones, the kept ones where it has none. When
-/// the kept draft is the box's own (its text is what the box shows, or what
-/// the box took, `took`) it is replaced, not doubled, its options with it;
-/// when it holds the box's text already (kept beside another's at an
-/// earlier refusal) it stays as it is. None when the box
-/// holds nothing to keep (no text, no picture, no post field). With
-/// whether another's draft is kept beside it.
+/// post, owns, took}) kept under its key beside `kept`, the draft kept
+/// there now, so nothing typed is lost: two boxes with the same key (a
+/// post's reply box under it and its thread's window), or a channel's
+/// window's new post and the channel's own draft.
+/// - The box's own draft (`owns`: it took it or an earlier refusal kept it
+///   as its own, and the draft is still the text it had, `took`): replaced
+///   as a whole, its options with it.
+/// - Else never replaced. When the draft holds all of the box (its text
+///   whole or as the first or last part, each picture, its formatting, its
+///   post fields) and no option set otherwise, it stays as it is, an
+///   option it lacks taken from the box. Else the box's first and the kept
+///   one whole after it, the pictures of both (as a message that couldn't
+///   go, [`returned_draft`]); the box's quote, delivery option, schedule and
+///   post fields over the kept ones, the kept ones where it has none.
+/// - A draft holds one post's fields: with two posts' fields the kept ones
+///   stay and the box's title goes into its text; its theme, picture, reply
+///   permission and cross-post don't.
+///
+/// None when the box holds nothing to keep (no text, no picture, no post
+/// field). With whether the draft isn't the box's own.
 pub(super) fn box_beside_kept(
     mut back: serde_json::Value,
     kept: Option<Draft>,
@@ -3096,7 +3103,26 @@ pub(super) fn box_beside_kept(
     // Not its own: never replaced. Left as it is only when the draft holds
     // all of the box already (kept beside another's at an earlier refusal,
     // or the same composition); else both, whole. Twice rather than lost.
-    if kept_holds_box(&back, &kept, &text, box_post.as_ref()) {
+    let quote = serde_json::from_value::<api::messages::Quote>(back["quote"].clone()).ok();
+    let importance = back["importance"].as_str().unwrap_or_default().to_string();
+    let schedule_ms = back["scheduleAt"].as_i64().unwrap_or(0);
+    // (An option set otherwise in each: both, the box's over it.)
+    let options_differ = quote
+        .as_ref()
+        .is_some_and(|q| kept.quote.as_ref().is_some_and(|k| k != q))
+        || (!importance.is_empty() && !kept.importance.is_empty() && kept.importance != importance)
+        || (schedule_ms > 0 && kept.schedule_ms > 0 && kept.schedule_ms != schedule_ms);
+    if !options_differ && kept_holds_box(&back, &kept, &text, box_post.as_ref()) {
+        // (An option the kept draft lacks: the box's.)
+        if kept.quote.is_none() {
+            kept.quote = quote;
+        }
+        if kept.importance.is_empty() {
+            kept.importance = importance;
+        }
+        if kept.schedule_ms <= 0 {
+            kept.schedule_ms = schedule_ms;
+        }
         return Some((kept, true));
     }
     Some((returned_draft(back, kept), true))
