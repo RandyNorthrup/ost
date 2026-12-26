@@ -72,12 +72,27 @@ Item {
         FluentIcon { anchors.right: parent.right; anchors.rightMargin: root.iconRight; anchors.verticalCenter: parent.verticalCenter; name: "calendar-ltr-20"; size: root.iconSize; color: root.th.onFill(field, root.th.textSecondary) }
         HoverHandler { id: fieldHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: popup.opened ? popup.close() : popup.open() }
+        // (The keyboard's focus outline, while the field has the focus.)
+        Rectangle { visible: root.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 6; color: "transparent"; border.width: 2; border.color: root.th.text }
         Accessible.role: Accessible.ComboBox
         Accessible.name: root.empty ? root.placeholder : qsTr("Date, %1").arg(root.th.fmtDate(root.date, root.format))
     }
 
+    // The keyboard (TASK-1095): with the focus on the field, Enter, Space
+    // or Alt+Down opens the picker, which takes the focus; Esc closes it
+    // and the focus goes back to the field.
+    Keys.onPressed: e => {
+        const plain = !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier))
+        if ((e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) || (plain && (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter))) { popup.keyOpened = true; popup.open(); e.accepted = true }
+    }
     Popup {
         id: popup
+        // (Opened by a click, it leaves the focus where it is.)
+        property bool keyOpened: false
+        focus: keyOpened
+        // (Closed, the focus goes back to the field: the popup gives it
+        // back to where it was.)
+        onClosed: keyOpened = false
         y: root.height + 0.67
         // (Shifted to stay in the window when asked: a field near its edge.)
         margins: root.keepInWindow ? 8 : -1
@@ -87,7 +102,41 @@ Item {
         property int year: root.date.getFullYear()
         property int month: root.date.getMonth()
         property bool years: false
-        onAboutToShow: { year = root.date.getFullYear(); month = root.date.getMonth(); years = false }
+        onAboutToShow: { year = root.date.getFullYear(); month = root.date.getMonth(); years = false; cursor = root.date }
+        // The keyboard's day follows the month shown (Next month, a month
+        // picked or Go to today by mouse): the same day number there, else
+        // the month's last day. (Codex on #1043: the next arrow or Enter
+        // acted on a day not shown.) dayKey sets the month before its day.
+        function followMonth() {
+            if (cursor.getFullYear() === year && cursor.getMonth() === month) return
+            cursor = new Date(year, month, Math.min(cursor.getDate(), new Date(year, month + 1, 0).getDate()))
+        }
+        onMonthChanged: followMonth()
+        onYearChanged: followMonth()
+        // The keyboard's day (opened from the keyboard): the arrows move it a
+        // day or a week, Page Up and Page Down a month; Enter or Space picks
+        // it; Esc closes.
+        property date cursor: root.date
+        function dayKey(e) {
+            if (years || (e.modifiers & (Qt.ControlModifier | Qt.AltModifier))) return
+            const c = cursor
+            const step = ({ [Qt.Key_Left]: -1, [Qt.Key_Right]: 1, [Qt.Key_Up]: -7, [Qt.Key_Down]: 7 })[e.key]
+            let d = null
+            if (step !== undefined) d = new Date(c.getFullYear(), c.getMonth(), c.getDate() + step)
+            else if (e.key === Qt.Key_PageUp || e.key === Qt.Key_PageDown) {
+                const m = c.getMonth() + (e.key === Qt.Key_PageUp ? -1 : 1)
+                d = new Date(c.getFullYear(), m, Math.min(c.getDate(), new Date(c.getFullYear(), m + 1, 0).getDate()))
+            } else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
+                if (root.inRange(c)) { root.picked(c); close() }
+                e.accepted = true
+                return
+            } else return
+            e.accepted = true
+            // Only a step that leaves the range is refused: a day already
+            // outside it (the month moved by mouse) still moves.
+            if (!root.inRange(d) && root.inRange(c)) return
+            year = d.getFullYear(); month = d.getMonth(); cursor = d
+        }
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
 
         // The pickers are made while the popup shows (TASK-0484: ~200 of
@@ -95,6 +144,8 @@ Item {
         Loader {
             anchors.fill: parent
             active: popup.visible
+            focus: true
+            Keys.onPressed: e => popup.dayKey(e)
             sourceComponent: Item {
                 // Day picker.
                 Item {
@@ -137,6 +188,8 @@ Item {
                                 font.family: root.th.font; font.pixelSize: 12; font.weight: day.today ? Font.DemiBold : Font.Normal
                                 color: root.th.onFill([hcFill1, day], day.today ? "white" : !day.usable ? root.th.disabled : day.modelData.getMonth() !== popup.month ? root.th.pick("#707070", "#ADADAD", "#FFFFFF") : root.th.text)
                             }
+                            // (The keyboard's day.)
+                            Rectangle { visible: popup.keyOpened && root.sameDay(day.modelData, popup.cursor); anchors.fill: parent; anchors.margins: -2; radius: 6; color: "transparent"; border.width: 2; border.color: root.th.text }
                             HoverHandler { id: dayHover; cursorShape: day.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
                             TapHandler { enabled: day.usable; onTapped: { root.picked(day.modelData); popup.close() } }
                             Accessible.role: Accessible.Button
@@ -197,7 +250,7 @@ Item {
                         font.family: root.th.font; font.pixelSize: 12
                         color: usable ? root.th.text : root.th.disabled
                         HoverHandler { cursorShape: goToday.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                        TapHandler { enabled: goToday.usable; onTapped: { const t = new Date(); popup.year = t.getFullYear(); popup.month = t.getMonth(); popup.years = false } }
+                        TapHandler { enabled: goToday.usable; onTapped: { const t = new Date(); popup.year = t.getFullYear(); popup.month = t.getMonth(); popup.years = false; popup.cursor = new Date(t.getFullYear(), t.getMonth(), t.getDate()) } }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Go to today")
                     }

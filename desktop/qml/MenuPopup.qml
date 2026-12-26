@@ -235,6 +235,11 @@ Popup {
     property var restoreFocusItem: null
     property var openerFocusItem: null
     property bool toOpener: false
+    /// A page's own Tab chain (MeetingForm's tabStep): Tab and Shift+Tab
+    /// out of the menu go on from its opener along it, function(by) with
+    /// by 1 or -1, true when it moved the focus. None, or false: Tab goes
+    /// on along Qt's focus chain and Shift+Tab to the opener, as before.
+    property var tabOut: null
     function isStop(it) { return !!it && !it.separator && !it.heading && !it.group }
     /// The header's keyboard stops (see `header`).
     function headerKeys() {
@@ -372,9 +377,16 @@ Popup {
             while (top.ownerMenu) top = top.ownerMenu
             const backwards = e.key === Qt.Key_Backtab || (e.modifiers & Qt.ShiftModifier)
             const prev = top.openerFocusItem || top.restoreFocusItem
-            // Shift+Tab: on the opener (or back where the focus was).
-            top.toOpener = backwards
+            const chain = typeof top.tabOut === "function" && !!prev && !!prev.Window.window && prev.visible
+            // Shift+Tab: on the opener (or back where the focus was). (Not
+            // with a chain: the focus it moves to stays.)
+            top.toOpener = backwards && !chain
             top.close()
+            // A page's own chain: on from the opener.
+            if (chain) {
+                prev.forceActiveFocus(Qt.TabFocusReason)
+                if (top.tabOut(backwards ? -1 : 1)) return
+            }
             // Teams: Tab goes on to what follows the trigger.
             if (!backwards && prev && prev.Window.window) {
                 const next = prev.nextItemInFocusChain(true)
