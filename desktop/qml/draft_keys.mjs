@@ -52,7 +52,7 @@ export function boxEmptied(backend, box) {
     if (!box.empty || !box.keptDraftKey) return
     // (Only while it is still the box's own: another box's reply kept
     // beside it since, keepBox, stays.)
-    let d = null
+    let d
     try { d = JSON.parse(backend.draftJson(box.keptDraftKey) || "null") } catch (e) { d = null }
     if (d && String(d.text || "") === box.keptDraftText) backend.setDraft(box.keptDraftKey, "")
     box.keptDraftKey = ""
@@ -103,7 +103,7 @@ export function keepBox(backend, box, key) {
 /// Returns whether it kept it.
 export function keepPost(backend, box, channel) {
     if (!channel || replyOf(channel)) return false
-    let post = null
+    let post
     try { post = JSON.parse(box.postFields()) } catch (e) { post = null }
     return !!backend.keepBoxBeside(channel, held(box, channel, post))
 }
@@ -111,7 +111,7 @@ export function keepPost(backend, box, channel) {
 /// `box` keeps `key`'s draft as its own ("" for none), with the text it
 /// has there now.
 function owns(backend, box, key) {
-    let d = null
+    let d
     try { d = key ? JSON.parse(backend.draftJson(key) || "null") : null } catch (e) { d = null }
     box.keptDraftKey = d ? key : ""
     box.keptDraftText = d ? String(d.text || "") : ""
