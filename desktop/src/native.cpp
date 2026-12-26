@@ -498,6 +498,30 @@ extern "C" bool ost_quit_on_signals() noexcept
     return true;
 }
 
+// Whether a quit signal came (TASK-1202: the audio start guard doesn't start
+// OST again then).
+extern "C" bool ost_quit_signal_seen() noexcept
+{
+    return quitSignalled != 0;
+}
+
+#include <QtMultimedia/QMediaDevices>
+
+// Qt Multimedia's audio devices, made here, on the GUI thread, before the
+// window's load (TASK-1202): Qt makes them once per process, on first use,
+// and every later use waits for that. Its PipeWire backend's first device
+// list can wait forever (a for (;;) with no limit in Qt 6.10 to 6.12); main.rs
+// times this call and starts OST again once when it does. The number of
+// speakers, or -1 when Qt threw.
+extern "C" int ost_first_audio_devices() noexcept
+{
+    try {
+        return int(QMediaDevices::audioOutputs().size());
+    } catch (...) {
+        return -1;
+    }
+}
+
 #include <QtCore/QMargins>
 #include <QtCore/QPointer>
 #include <QtCore/QTimer>

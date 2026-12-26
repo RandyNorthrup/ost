@@ -426,6 +426,40 @@ pub fn spawn_show(toast: Toast, on_action: Option<OnAction>) {
     });
 }
 
+/// A notice before the window exists (TASK-1202: OST waiting for the sound
+/// service at start): shown, and its id waited for, at most 5 s. None when
+/// it wasn't shown (no notification server, no session bus).
+pub fn show_now(toast: Toast) -> Option<u32> {
+    let shown = desktop().show(toast, None);
+    match crate::backend::runtime()
+        .block_on(async { tokio::time::timeout(std::time::Duration::from_secs(5), shown).await })
+    {
+        Ok(Ok(id)) => Some(id),
+        Ok(Err(e)) => {
+            tracing::warn!("notification failed: {e}");
+            None
+        }
+        Err(_) => {
+            tracing::warn!("notification failed: no answer in 5 s");
+            None
+        }
+    }
+}
+
+/// [`show_now`]'s notice taken away again (forgotten, then closed), waited
+/// for at most a second.
+pub fn withdraw_now(id: u32) {
+    let n = desktop();
+    {
+        let mut shown = n.shown.lock().unwrap_or_else(|e| e.into_inner());
+        shown.list.retain(|(i, _)| *i != id);
+        n.pending.lock().unwrap_or_else(|e| e.into_inner()).take(id);
+    }
+    let _ = crate::backend::runtime().block_on(async {
+        tokio::time::timeout(std::time::Duration::from_secs(1), n.close(vec![id])).await
+    });
+}
+
 /// Another account, or a refused sign-in (Codex security review on #976):
 /// the desktop's notifications of the account before, but a call's, go
 /// from the notification centre, and their clicks and replies are

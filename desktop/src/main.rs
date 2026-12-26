@@ -13,6 +13,7 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 mod account_files;
+mod audio_start;
 mod avatars;
 mod backend;
 mod better_together;
@@ -112,6 +113,11 @@ unsafe extern "C" {
     // src/native.cpp: SIGTERM, SIGINT and SIGHUP end the event loop as
     // Quit does (TASK-0864); false if the pipe couldn't be made.
     fn ost_quit_on_signals() -> bool;
+    /// Whether a quit signal came (src/native.cpp, TASK-1202).
+    fn ost_quit_signal_seen() -> bool;
+    /// Qt Multimedia's audio devices made, on the GUI thread; the number
+    /// of speakers, or -1 (src/native.cpp, TASK-1202).
+    fn ost_first_audio_devices() -> core::ffi::c_int;
     /// Development: load QML from a directory (src/native.cpp).
     #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
     fn ost_dev_qml_dir(engine: *mut core::ffi::c_void, dir: *const core::ffi::c_char);
@@ -593,6 +599,47 @@ mod no_depth_buffer_tests {
         assert_eq!(crate::qsg_depth_buffer_default(Some(OsStr::new(""))), None);
     }
 }
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod qt_audio_ban_tests {
+    /// TASK-1202: Qt's PulseAudio backend (Qt's choice on a PulseAudio
+    /// system, or the user's with QT_AUDIO_BACKEND=pulseaudio) aborts the
+    /// process when an audio sink or source starts while the sound server
+    /// restarts (libpulse's assertion in pa_context_get_state: the context
+    /// manager dropped its context). OST's sounds go through MediaPlayer,
+    /// which doesn't reach it; so no Qt audio sink, source, audio input or
+    /// sound effect in OST's code.
+    #[test]
+    fn no_qt_audio_sink_or_source_in_ost() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let banned: Vec<String> = ["AudioSink", "AudioSource", "AudioInput", "SoundEffect"]
+            .iter()
+            .flat_map(|n| [format!("Q{n}"), format!("{n} {{"), format!("{n}{{")])
+            .collect();
+        let mut seen = 0;
+        for (dir, exts) in [("src", &["rs", "cpp", "h"][..]), ("qml", &["qml"][..])] {
+            for e in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
+                let path = e.path();
+                if !path
+                    .extension()
+                    .is_some_and(|x| exts.iter().any(|w| x == *w))
+                {
+                    continue;
+                }
+                seen += 1;
+                let src = std::fs::read_to_string(&path).unwrap();
+                // (Not comments, nor tests: a test may name one it checks for.)
+                let code = src.split("#[cfg(test)]").next().unwrap_or("");
+                for line in code.lines().filter(|l| !l.trim_start().starts_with("//")) {
+                    for b in &banned {
+                        assert!(!line.contains(b.as_str()), "{}: {line}", path.display());
+                    }
+                }
+            }
+        }
+        assert!(seen > 100, "{seen}");
+    }
+}
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
@@ -985,6 +1032,87 @@ fn release_instance_socket() {
     }
 }
 
+/// [`audio_start::first_devices`] for this start: a restart execs this OST
+/// with `start_args` (all of them: the link hasn't been opened yet), the
+/// user's Qt variables put back as a Save and restart does, the instance
+/// socket released first when this start holds it (`single`).
+fn first_audio_devices(
+    start: &audio_start::Start,
+    start_args: &[std::ffi::OsString],
+    args: &[String],
+    single: bool,
+) {
+    // --audio-start-stall-test=<attempts>[,<seconds>]: those attempts
+    // ("1", "1+2") stall that long (20 s) before the list
+    // (tools/ci/audio-start-test.sh).
+    #[cfg(feature = "test-harness")]
+    let stall = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--audio-start-stall-test="))
+        .map(|v| {
+            let (which, secs) = v.split_once(',').unwrap_or((v, "20"));
+            let stalls = which
+                .split('+')
+                .any(|n| n.parse::<u32>().ok() == Some(start.attempt));
+            eprintln!(
+                "audio-start-test: attempt {}, fds at start: {}, marker in environment: {}, arguments: {:?}",
+                start.attempt,
+                start.fds.join(" "),
+                if std::env::var_os(audio_start::MARKER).is_some() { "yes" } else { "no" },
+                args
+            );
+            stalls.then(|| std::time::Duration::from_secs(secs.parse().unwrap_or(20)))
+        })
+        .flatten();
+    #[cfg(not(feature = "test-harness"))]
+    let _ = args;
+    let restart = {
+        let cmd = std::env::current_exe().map(|e| {
+            let mut cmd = std::process::Command::new(backend::installed_path(&e));
+            cmd.args(start_args);
+            qt_env::restore(&mut cmd, qt_env::kept());
+            start.restart(cmd)
+        });
+        move || -> std::io::Error {
+            use std::os::unix::process::CommandExt;
+            let mut cmd = match cmd {
+                Ok(c) => c,
+                Err(e) => return e,
+            };
+            if single {
+                release_instance_socket();
+            }
+            cmd.exec()
+        }
+    };
+    audio_start::first_devices(
+        start.attempt,
+        || {
+            #[cfg(feature = "test-harness")]
+            if let Some(d) = stall {
+                eprintln!(
+                    "audio-start-test: attempt {} stalls {} s",
+                    start.attempt,
+                    d.as_secs()
+                );
+                std::thread::sleep(d);
+            }
+            // SAFETY: on the main (GUI) thread, the application made.
+            unsafe { ost_first_audio_devices() }
+        },
+        // SAFETY: reads an atomic flag the signal handler sets.
+        || unsafe { ost_quit_signal_seen() },
+        restart,
+        || {
+            notify_bus::show_now(notify_bus::Toast::new(
+                audio_start::NOTICE_SUMMARY,
+                audio_start::NOTICE_BODY,
+            ))
+        },
+        notify_bus::withdraw_now,
+    );
+}
+
 /// Make the socket at `path` reachable by its owner only (0600).
 fn owner_only_socket(path: &std::path::Path) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -1285,6 +1413,11 @@ fn main() {
     prepare_private_folders();
     use_own_qml_cache();
     use_no_depth_buffer();
+    // Which start this is after Qt's audio device list stalled (its marker
+    // out of the environment again), and what a restart needs; before any
+    // thread (TASK-1202, audio_start.rs).
+    let audio_start = audio_start::take();
+    let start_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if print_and_exit_for(std::env::args().nth(1).as_deref()) {
         return;
     }
@@ -1464,7 +1597,9 @@ fn main() {
                 log.clone(),
                 previous_log_path(),
                 EXTENDED_LOG_LIMIT,
-                backend::extended_diagnostics(),
+                // (A start again after Qt's audio list stalled keeps the
+                // first one's lines: TASK-1202.)
+                backend::extended_diagnostics() || audio_start.attempt > 1,
             )
             .ok()
         });
@@ -1543,6 +1678,14 @@ fn main() {
         loop {
             std::thread::sleep(std::time::Duration::from_secs(3600));
         }
+    }
+    // Qt Multimedia's audio devices, made now, before the backend and the
+    // window's load, and timed: Qt's PipeWire backend can wait for good in
+    // its first device list. Not back in 8 s: the first start starts OST
+    // again (the same arguments: nothing has run yet); the second waits,
+    // telling the desktop once (TASK-1202, audio_start.rs).
+    if !app.is_null() {
+        first_audio_devices(&audio_start, &start_args, &args, single);
     }
     // Wayland compositors match windows to io.github.RandyNorthrup.ost.desktop
     // by app id, which is how the window gets the OST icon.
@@ -2135,6 +2278,10 @@ mod tests {
             (&["--loop-test"], "--loop-test"),
             (&["--quit-signal-test"], "--quit-signal-test"),
             (&["--quit-signal-stuck-test"], "--quit-signal-stuck-test"),
+            (
+                &["--audio-start-stall-test=1"],
+                "--audio-start-stall-test=1",
+            ),
             (&["--quit-signal-slow-test"], "--quit-signal-slow-test"),
             (&["/tmp/shot.png"], "/tmp/shot.png"),
             (&["--room", "--shots=/tmp"], "--shots=/tmp"),
