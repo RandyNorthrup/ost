@@ -3026,7 +3026,7 @@ Item {
                         FluentIcon { visible: joinTile.iconOnly; anchors.centerIn: parent; name: "video-16"; size: 16; color: theme.onFill(joinTile, joinTile.live ? "white" : theme.textSecondary) }
                         Text { id: jt; visible: !joinTile.iconOnly; anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(joinTile, joinTile.live ? "white" : theme.textSecondary) }
                         HoverHandler { id: jth; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.joinMeeting(evTile.ev.join_url, evTile.ev.subject || qsTr("Meeting")) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.joinMeeting(evTile.ev.join_url, evTile.ev.subject || qsTr("Meeting")) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Join Teams meeting")
                     }

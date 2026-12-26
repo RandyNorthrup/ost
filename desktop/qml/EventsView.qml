@@ -662,7 +662,7 @@ Rectangle {
             }
         }
         HoverHandler { id: bh; cursorShape: b.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: b.usable; onTapped: b.clicked() }
+        TapHandler { enabled: b.usable; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: b.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: b.text
         Accessible.onPressAction: if (b.usable) b.clicked()
