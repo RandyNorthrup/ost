@@ -1273,8 +1273,12 @@ Item {
     // in Teams.) The calendar picker above the title comes last, before
     // it. In the body Tab and Ctrl+Tab type a tab, as Teams' body does;
     // F6 is the window's.
+    // With another tab open (Scheduling Assistant) the fields' part is
+    // hidden and the chain is the header's buttons, the tabs, the bar and
+    // the pane, so the keyboard gets back to Details. Outlook's page has
+    // none of its own.
     function tabChain() {
-        if (!fields.visible) return []
+        if (root.outlookPage) return []
         const all = []
         const walk = it => {
             if (!it || !it.visible) return
@@ -1302,7 +1306,8 @@ Item {
     }
     /// Tab (1) or Shift+Tab (-1) from where the keyboard is: the next
     /// stop of tabChain(), round; from anywhere else in the form the
-    /// title. False when the form has no chain (Outlook's page).
+    /// title, or with another tab open that tab. False when the form has
+    /// no chain (Outlook's page).
     function tabStep(by) {
         const c = tabChain()
         if (!c.length) return false
@@ -1314,10 +1319,20 @@ Item {
             for (let p = f; p; p = p.parent) if (p === c[i]) { at = i; break }
             if (at >= 0) break
         }
-        const next = at < 0 ? (c.indexOf(titleInput) >= 0 ? titleInput : c[0]) : c[((at + by) % c.length + c.length) % c.length]
+        const next = at < 0 ? root.chainStart(c) : c[((at + by) % c.length + c.length) % c.length]
         next.forceActiveFocus(Qt.TabFocusReason)
         root.showStop(next)
         return true
+    }
+    /// Where the chain starts from outside it: the title, else the open
+    /// tab's own stop, else its first.
+    function chainStart(c) {
+        if (c.indexOf(titleInput) >= 0) return titleInput
+        for (let i = 0; i < c.length; i++) {
+            if (c[i].on !== true) continue
+            for (let p = c[i].parent; p; p = p.parent) if (p === tabRow) return c[i]
+        }
+        return c[0]
     }
     /// The stop scrolled into sight in the form's scroller.
     function showStop(it) {
@@ -1613,6 +1628,7 @@ Item {
                 // tab-item-with-submenu, the name then a chevron.)
                 MenuPopup {
                     id: tabMoreMenu
+                    tabOut: by => root.tabStep(by)
                     x: 5; y: parent.height + 5
                     items: tabRow.hidden.map(i => {
                         var t = root.addedTab(root.tabNames[i][0])
@@ -1650,6 +1666,7 @@ Item {
             }
             MenuPopup {
                 id: addedTabMenu
+                tabOut: by => root.tabStep(by)
                 property var tab: null
                 items: tab ? root.addedTabMenuItems(tab) : []
                 onPicked: i => root.addedTabAction(root.addedTabEntries(addedTabMenu.tab)[i].key, addedTabMenu.tab)
@@ -1661,6 +1678,7 @@ Item {
             // last or last before "+N").
             MenuPopup {
                 id: addedTabChevronMenu
+                tabOut: by => root.tabStep(by)
                 property var tab: null
                 items: tab ? root.addedTabChevronItems(tab) : []
                 onPicked: i => root.addedTabAction(root.addedTabChevronEntries(addedTabChevronMenu.tab)[i].key, addedTabChevronMenu.tab)
@@ -1753,6 +1771,7 @@ Item {
                     onClicked: obAnswerMenu.open()
                     MenuPopup {
                         id: obAnswerMenu
+                        tabOut: by => root.tabStep(by)
                         y: obAnswer.height + 1
                         readonly property var answers: [
                             { r: "Accept", key: "accepted", label: qsTr("Accept"), icon: "checkmark-20", iconColor: theme.hc("#498205", "#3FF23F") },
@@ -1799,6 +1818,7 @@ Item {
                     onClicked: obRespMoreMenu.open()
                     MenuPopup {
                         id: obRespMoreMenu
+                        tabOut: by => root.tabStep(by)
                         y: obRespMore.height + 1
                         items: [{ label: qsTr("Tentative"), icon: "question-circle-20" }]
                         onPicked: i => { if (root.isSeries) { seriesMenu.response = "Tentative"; seriesMenu.parent = obRespMore; seriesMenu.y = obRespMore.height + 4; seriesMenu.open() } else root.respond("Tentative", true, "", false) }
@@ -1826,6 +1846,7 @@ Item {
                     onClicked: { if (chevron) pageCancelMenu2.open(); else root.openCancel(root.seriesScoped ? root.scope : "") }
                     MenuPopup {
                         id: pageCancelMenu2
+                        tabOut: by => root.tabStep(by)
                         y: obCancel.height + 1
                         items: [{ label: qsTr("This event") }, { label: qsTr("This and all following events") }, { label: qsTr("All events in the series") }]
                         onPicked: i => root.openCancel(["occurrence", "following", "series"][i])
@@ -1839,6 +1860,7 @@ Item {
                     onClicked: obShareMenu.open()
                     MenuPopup {
                         id: obShareMenu
+                        tabOut: by => root.tabStep(by)
                         y: obShare.height + 1
                         items: [{ label: qsTr("Forward this event"), icon: "arrow-forward-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }]
                             .concat(root.event.join_url ? [{ label: qsTr("Copy join link"), icon: "link-20" }] : [])
@@ -1857,6 +1879,7 @@ Item {
                     onClicked: obShowAsMenu.open()
                     MenuPopup {
                         id: obShowAsMenu
+                        tabOut: by => root.tabStep(by)
                         y: obShowAs.height + 1
                         radioColumn: true; radioLabelX: 26
                         items: ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"].map(k => ({ label: root.outlookShowAs[k], checked: root.showAs === k }))
@@ -1871,6 +1894,7 @@ Item {
                     onClicked: obReminderMenu.open()
                     MenuPopup {
                         id: obReminderMenu
+                        tabOut: by => root.tabStep(by)
                         y: obReminder.height + 1
                         radioColumn: true; radioLabelX: 26
                         items: root.reminderChoices.map(m => ({ label: root.reminderLabel(m), checked: root.reminder === m }))
@@ -1888,6 +1912,7 @@ Item {
                     onClicked: obCatsMenu.open()
                     MenuPopup {
                         id: obCatsMenu
+                        tabOut: by => root.tabStep(by)
                         y: obCats.height + 1
                         radioColumn: true; radioLabelX: 50
                         items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
@@ -1911,6 +1936,7 @@ Item {
                     onClicked: obPrivateMenu.open()
                     MenuPopup {
                         id: obPrivateMenu
+                        tabOut: by => root.tabStep(by)
                         y: obPrivate.height + 1
                         radioColumn: true; radioLabelX: 26
                         items: [{ label: qsTr("Private"), checked: root.sensitivity === "private" }, { label: qsTr("Not private"), checked: root.sensitivity !== "private" }]
@@ -1933,6 +1959,7 @@ Item {
                     onClicked: obMoreMenu.open()
                     MenuPopup {
                         id: obMoreMenu
+                        tabOut: by => root.tabStep(by)
                         y: obMore.height + 1
                         // What the bar folded, first, in its order (a menu
                         // as its submenu), then the "…"'s own.
@@ -1986,6 +2013,7 @@ Item {
                 }
                 MenuPopup {
                     id: pageCancelMenu
+                    tabOut: by => root.tabStep(by)
                     y: cancelBarBtn.height
                     items: [{ label: qsTr("This event") }, { label: qsTr("This and all following events") }, { label: qsTr("All events in the series") }]
                     onPicked: i => root.openCancel(["occurrence", "following", "series"][i])
@@ -2036,6 +2064,7 @@ Item {
                 onClicked: showAsMenu.open()
                 MenuPopup {
                     id: showAsMenu
+                    tabOut: by => root.tabStep(by)
                     y: showAsBtn.height
                     items: ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"].map(k => ({ label: root.showAsLabels[k], checked: root.showAs === k }))
                     onPicked: i => {
@@ -2056,6 +2085,7 @@ Item {
                 onClicked: pageCategoryMenu.open()
                 MenuPopup {
                     id: pageCategoryMenu
+                    tabOut: by => root.tabStep(by)
                     y: pageCategoryBtn.height
                     items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
                     onPicked: i => {
@@ -2079,6 +2109,7 @@ Item {
                 onClicked: newReminderMenu.open()
                 MenuPopup {
                     id: newReminderMenu
+                    tabOut: by => root.tabStep(by)
                     y: newReminderBtn.height
                     items: root.reminderChoices.map(m => ({ label: root.reminderLabel(m), checked: root.reminder === m }))
                     onPicked: i => { root.reminder = root.reminderChoices[i]; root.markDirty() }
@@ -2093,6 +2124,7 @@ Item {
                 onClicked: categoryMenu.open()
                 MenuPopup {
                     id: categoryMenu
+                    tabOut: by => root.tabStep(by)
                     y: categoryBtn.height
                     items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
                     onPicked: i => {
@@ -2112,6 +2144,7 @@ Item {
                 onClicked: newPrivateMenu.open()
                 MenuPopup {
                     id: newPrivateMenu
+                    tabOut: by => root.tabStep(by)
                     y: newPrivateBtn.height
                     items: [{ label: qsTr("Private"), checked: root.sensitivity === "private" }, { label: qsTr("Not private"), checked: root.sensitivity !== "private" }]
                     onPicked: i => { root.sensitivity = i === 0 ? "private" : "normal"; root.markDirty() }
@@ -2193,6 +2226,7 @@ Item {
     }
     MenuPopup {
         id: seriesMenu
+        tabOut: by => root.tabStep(by)
         property string response: ""
         // (What the RSVP popover chose: Notify organizer and its email.
         // Back to sending, with no note, once it closes.)
@@ -2544,6 +2578,7 @@ Item {
                     Accessible.name: calendarRow.picked ? qsTr("%1 (%2)").arg(calendarRow.picked.name).arg(root.mailbox) : ""
                     MenuPopup {
                         id: calPickMenu
+                        tabOut: by => root.tabStep(by)
                         y: parent.height + 2
                         items: root.targetCalendars.map(c => ({ label: qsTr("%1 (%2)").arg(c.name).arg(root.mailbox), checked: c.id === (calendarRow.picked ? calendarRow.picked.id : "") }))
                         onPicked: i => { root.targetCalendar = root.targetCalendars[i].id; root.markDirty() }
@@ -2669,7 +2704,7 @@ Item {
                                     status: root.availabilityText(root.chipAvailability(modelData))
                                     statusColor: root.availabilityColor(root.chipAvailability(modelData))
                                     removable: !root.readOnly && !root.attendeesLocked
-                                    onRemove: root.required = root.required.filter((_, j) => j !== index)
+                                    onRemove: byKey => root.removePerson(false, index, byKey)
                                 }
                             }
                             TextInput {
@@ -2738,7 +2773,7 @@ Item {
                                     status: root.availabilityText(root.chipAvailability(modelData))
                                     statusColor: root.availabilityColor(root.chipAvailability(modelData))
                                     removable: !root.readOnly && !root.attendeesLocked
-                                    onRemove: root.optional = root.optional.filter((_, j) => j !== index)
+                                    onRemove: byKey => root.removePerson(true, index, byKey)
                                 }
                             }
                             TextInput {
@@ -2931,6 +2966,7 @@ Item {
                     // no "Does not repeat" (winpc, 2026-11-23).
                     MenuPopup {
                         id: repeatMenu
+                        tabOut: by => root.tabStep(by)
                         y: repeatBox.height + 2
                         rowHeight: 34
                         items: [qsTr("Does not repeat"), qsTr("Every weekday (Mon - Fri)"), qsTr("Daily"), qsTr("Weekly"), qsTr("Monthly"), qsTr("Yearly"), qsTr("Custom")]
@@ -3215,6 +3251,7 @@ Item {
                             Accessible.name: qsTr("Rich style")
                             MenuPopup {
                                 id: styleMenu
+                                tabOut: by => root.tabStep(by)
                                 y: styleBtn.height
                                 items: [{ label: qsTr("Paragraph") }, { label: qsTr("Heading 1") }, { label: qsTr("Heading 2") }, { label: qsTr("Heading 3") }]
                                 onPicked: i => { if (i > 0) root.wrapSelection("<h" + i + ">", "</h" + i + ">") }
@@ -3845,6 +3882,7 @@ Item {
                 // zone, All day, Recurring; a series' repeat), a white
                 // surface 749 wide at 52 under the time row.
                 OutlookTimePanel {
+                    tabOut: by => root.tabStep(by)
                     id: timePanel
                     visible: root.timeOpen && root.outlookEdit
                     x: 52; y: formRows.y + oTimeRow.y + 40 + 4
@@ -3925,6 +3963,7 @@ Item {
                                     Accessible.name: qsTr("More actions")
                                     MenuPopup {
                                         id: achipMenu
+                                        // (No tabOut: Outlook's page has no chain.)
                                         x: -60; y: achipMore.height + 6
                                         items: [{ label: qsTr("Preview"), icon: "eye-20" }, { label: qsTr("Download"), icon: "arrow-download-20" }, { label: qsTr("Remove attachment"), icon: "dismiss-20" }]
                                         onPicked: i => {
@@ -3997,6 +4036,7 @@ Item {
                                 onClicked: attachMenu.open()
                                 MenuPopup {
                                     id: attachMenu
+                                    tabOut: by => root.tabStep(by)
                                     y: -height - 2
                                     header: Component { Text { leftPadding: 8; topPadding: 6; bottomPadding: 6; text: qsTr("Attach from"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textStrong } }
                                     items: [{ label: qsTr("Browse this computer"), icon: "folder-20" }, { label: qsTr("OneDrive"), icon: "onedrive-color" },
@@ -4251,6 +4291,7 @@ Item {
             Accessible.name: qsTr("More options")
             MenuPopup {
                 id: trackMoreMenu
+                tabOut: by => root.tabStep(by)
                 y: trackMore.height + 1
                 items: [{ label: qsTr("Search attendees"), icon: "search-16" }, { label: qsTr("Sort attendees A to Z"), icon: "text-sort-ascending-16" }, { label: qsTr("Sort attendees Z to A"), icon: "text-sort-descending-16" },
                         { separator: true }, { label: qsTr("Copy attendee names"), icon: "copy-20" }, { label: qsTr("Copy all tracking information"), icon: "copy-20" }, { label: qsTr("Download as CSV"), icon: "copy-20" }]
@@ -4281,6 +4322,7 @@ Item {
             // present, Record and transcribe automatically, Meeting chat.
             Text { visible: root.virtualAppointment && root.vaOptionsSettable; text: qsTr("Who can present"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
+                tabOut: by => root.tabStep(by)
                 visible: root.virtualAppointment && root.vaOptionsSettable
                 value: root.vaPresenters
                 options: [["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["Specific people", qsTr("Specific people")], ["People in my org and guests", qsTr("People in my org and guests")], ["Everyone", qsTr("Everyone")]]
@@ -4297,6 +4339,7 @@ Item {
                     Accessible.name: qsTr("Who can bypass the lobby?", "calendar:kcogvhd7i") + ". " + qsTr("More information") }
             }
             PaneDropdown {
+                tabOut: by => root.tabStep(by)
                 id: lobbyDrop
                 objectName: "lobbyBypassDropdown"
                 visible: !root.virtualAppointment && root.meetingOptionsOffered
@@ -4309,6 +4352,7 @@ Item {
             Item { visible: !root.virtualAppointment && root.meetingOptionsOffered; width: 1; height: 12 }
             Text { visible: root.meetingOptionsOffered; text: qsTr("Record and transcribe automatically"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
+                tabOut: by => root.tabStep(by)
                 id: recordDrop
                 objectName: "recordAutoDropdown"
                 visible: root.meetingOptionsOffered
@@ -4320,6 +4364,7 @@ Item {
             Item { visible: root.virtualAppointment && root.vaOptionsSettable; width: 1; height: 12 }
             Text { visible: root.virtualAppointment && root.vaOptionsSettable; text: qsTr("Meeting chat"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
+                tabOut: by => root.tabStep(by)
                 visible: root.virtualAppointment && root.vaOptionsSettable
                 value: root.vaChat
                 options: [["On", qsTr("On", "calling:kar4y63pl")], ["In-meeting only", qsTr("In meeting only")], ["Off", qsTr("Off")]]
@@ -4594,6 +4639,14 @@ Item {
         if (outlookPage) setPlaces(outlookRooms.concat([{ name: t, address: "", room: false }]))
         else setPlaces(places.concat([{ name: t, address: "", room: false }]))
         locationInput.text = ""; markDirty()
+    }
+    /// A person's chip removed (the optional ones' or the required
+    /// ones'); by key the focus goes to the field first (the new list
+    /// takes the chip away), by mouse it stays.
+    function removePerson(optional, i, byKey) {
+        if (byKey) (optional ? optionalInput : peopleInput).forceActiveFocus(Qt.TabFocusReason)
+        if (optional) root.optional = root.optional.filter((_, j) => j !== i)
+        else root.required = root.required.filter((_, j) => j !== i)
     }
     function removePlaceAt(i, byKey) {
         removePlace(i)
@@ -4897,6 +4950,7 @@ Item {
                     Accessible.name: qsTr("Repeat unit")
                     MenuPopup {
                         id: unitMenu
+                        tabOut: by => root.tabStep(by)
                         y: unitBox.height + 2
                         items: [qsTr("Day"), qsTr("Week"), qsTr("Month"), qsTr("Year")].map(l => ({ label: l }))
                         onPicked: i => {
@@ -5028,6 +5082,12 @@ Item {
         property var people: []
         property bool needSomeone: false
         function openFor() { people = []; needSomeone = false; forwardNote.text = ""; forwardInput.text = ""; open() }
+        /// A person's chip removed; by key the focus goes to the field
+        /// first (the new list takes the chip away).
+        function removeAt(i, byKey) {
+            if (byKey) forwardInput.forceActiveFocus(Qt.TabFocusReason)
+            forwardDialog.people = forwardDialog.people.filter((_, j) => j !== i)
+        }
         function add(p) {
             const mail = (p.address || "").trim()
             if (!mail || people.some(x => x.address.toLowerCase() === mail.toLowerCase())) return
@@ -5124,7 +5184,7 @@ Item {
                             name: modelData.name; mail: modelData.address
                             status: root.availabilityText(root.availability(modelData.address))
                             statusColor: root.availabilityColor(root.availability(modelData.address))
-                            onRemove: forwardDialog.people = forwardDialog.people.filter((_, j) => j !== index)
+                            onRemove: byKey => forwardDialog.removeAt(index, byKey)
                         }
                     }
                     TextInput {
@@ -5361,6 +5421,7 @@ Item {
                 Accessible.name: qsTr("Response")
                 MenuPopup {
                     id: respMenu
+                    tabOut: by => root.tabStep(by)
                     y: respBox.height + 2
                     width: 152
                     items: [["Accept", qsTr("Accept")], ["Decline", qsTr("Decline")], ["Tentative", qsTr("Tentative")], ["Follow", qsTr("Follow")]].map(l => ({ label: l[1], checked: rsvpDialog.response === l[0] }))
@@ -6539,6 +6600,8 @@ Item {
     // weekday circles 43 apart from 239, Until and its date, Remove).
     component OutlookTimePanel: FluentSurface {
         id: otp
+        /// Tab out of its menus: MenuPopup's tabOut.
+        property var tabOut: null
         depth: 16; radius: 4; color: theme.surface
         readonly property bool seriesForm: root.seriesScoped && root.scope !== "occurrence"
         readonly property real repeatY: seriesForm ? 91.67 : 141
@@ -6705,6 +6768,7 @@ Item {
                 Accessible.onPressAction: everyMenu.open()
                 MenuPopup {
                     id: everyMenu
+                    tabOut: otp.tabOut
                     y: everyBox.height + 2
                     items: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => ({ label: String(n), checked: !!root.recurrence && root.recurrence.interval === n }))
                     onPicked: i => { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, i + 1, r.days, r.start, r.end); root.markDirty() }
@@ -6726,6 +6790,7 @@ Item {
                 Accessible.onPressAction: unitMenu2.open()
                 MenuPopup {
                     id: unitMenu2
+                    tabOut: otp.tabOut
                     y: unitBox2.height + 2
                     items: [qsTr("day"), qsTr("week"), qsTr("month"), qsTr("year")].map((l, i) => ({ label: l, checked: !!root.recurrence && root.recurrence.unit === ["day", "week", "month", "year"][i] }))
                     onPicked: i => root.pickUnit(["day", "week", "month", "year"][i])
@@ -7192,7 +7257,8 @@ Item {
         property string status
         property color statusColor
         property bool removable: true
-        signal remove()
+        // (byKey: removed from the keyboard, the focus goes to the field.)
+        signal remove(bool byKey)
         width: fpcPill.width + 10; height: 44
         Rectangle {
             id: fpcPill
@@ -7207,12 +7273,12 @@ Item {
                 anchors.right: parent.right; width: 30; height: parent.height
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 11; color: theme.text }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: fpc.remove() }
+                TapHandler { onTapped: fpc.remove(false) }
                 property bool tabStop: true
                 Accessible.focusable: true
-                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) fpc.remove() }
-                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) fpc.remove() }
-                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) fpc.remove() }
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
                 FocusRing {}
                 Accessible.role: Accessible.Button
                 Accessible.name: fpc.status ? qsTr("Remove %1, availability %2").arg(fpc.name).arg(fpc.status) : qsTr("Remove %1").arg(fpc.name)
@@ -7230,7 +7296,8 @@ Item {
         property string status
         property color statusColor
         property bool removable: true
-        signal remove()
+        // (byKey: removed from the keyboard, the focus goes to the field.)
+        signal remove(bool byKey)
         width: pcRow.implicitWidth + (removable ? 34 : 12); height: 42; radius: 4
         color: "transparent"
         Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 36; radius: 18; color: theme.surface }
@@ -7251,12 +7318,12 @@ Item {
             width: 20; height: parent.height
             FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.textSecondary }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: pc.remove() }
+            TapHandler { onTapped: pc.remove(false) }
             property bool tabStop: true
             Accessible.focusable: true
-            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pc.remove() }
-            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pc.remove() }
-            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pc.remove() }
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
             FocusRing {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Remove %1").arg(pc.name)
@@ -7353,6 +7420,8 @@ Item {
     // The Options pane's dropdowns: 244 x 32, white with a #D1D1D1 border.
     component PaneDropdown: Rectangle {
         id: pd
+        /// Tab out of its menu: MenuPopup's tabOut.
+        property var tabOut: null
         property string value
         /// [[value, label]]: the value is kept and sent, the label shown.
         property var options: []
@@ -7375,6 +7444,7 @@ Item {
         Accessible.name: pd.accessible
         MenuPopup {
             id: pdMenu
+            tabOut: pd.tabOut
             y: pd.height + 2
             items: pd.options.map(o => ({ label: o[1], checked: o[0] === pd.value }))
             onPicked: i => pd.chosen(pd.options[i][0])

@@ -49,6 +49,7 @@ Item {
             waitForRendering(form)
         }
         function cleanup() {
+            if (form) { form.targetCalendars = []; form.paneOpen = false; form.tab = "Details" }
             view.formOpen = false
         }
 
@@ -200,6 +201,168 @@ Item {
             const d = [f]
             for (let i = 0; i < d.length && i < 40; i++) for (const k of d[i].children || []) d.push(k)
             return d.find(x => x && x.border !== undefined && x.border.width >= 2 && x.visible && x.color !== undefined && x.color.a === 0) || null
+        }
+
+        // Everything under `o`, the popups' contents too (a menu, a dialog).
+        function everything(o) {
+            const out = [], seen = []
+            const walk = x => {
+                if (!x || seen.indexOf(x) >= 0) return
+                seen.push(x); out.push(x)
+                const d = x.data || []
+                for (let i = 0; i < d.length; i++) walk(d[i])
+                if (x.contentItem && x.contentItem !== x) walk(x.contentItem)
+            }
+            walk(o)
+            return out
+        }
+        // The form's own menus (MenuPopup: a tabOut; not a submenu), not
+        // those of another file's component in it (a dialog's, a Loop
+        // card's, Outlook's pane's): one whose parents reach the form
+        // through no other file's type ("…_QMLTYPE_…"; the form's inline
+        // components show by their bare names).
+        function menus() {
+            const own = m => {
+                for (let p = m.parent; p; p = p.parent) {
+                    if (p === form) return true
+                    if (String(p).indexOf("_QMLTYPE_") >= 0) return false
+                }
+                return false
+            }
+            return everything(form).filter(x => x.tabOut !== undefined && x.items !== undefined && x.ownerMenu !== undefined && !x.ownerMenu && own(x))
+        }
+        function startsWith(prefix, inside) { return everything(inside || form).find(x => x.visible && x.Accessible && String(x.Accessible.name).indexOf(prefix) === 0 && x.width > 0) || null }
+
+        // #1 (Codex on #1043): another tab open, the keyboard stays on the
+        // chain (the header, the tabs, the bar) and gets back to Details,
+        // then to the title; for every tab the header offers.
+        function test_another_tab_keeps_the_keyboard_on_the_chain() {
+            const others = form.tabNames.filter(t => t[0] !== "Details" && t[0] !== "Chat")
+            verify(others.length >= 1, "a new meeting's other tab: " + JSON.stringify(form.tabNames))
+            for (const t of others) {
+                title()
+                for (let i = 0; i < 80 && named() !== "Details"; i++) keyClick(Qt.Key_Tab, Qt.ShiftModifier)
+                compare(named(), "Details", "the Details tab on the chain")
+                for (let i = 0; i < 10 && named() !== t[1]; i++) keyClick(Qt.Key_Tab)
+                compare(named(), t[1], "its tab")
+                keyClick(Qt.Key_Return)
+                tryCompare(form, "tab", t[0])
+                for (const mods of [Qt.NoModifier, Qt.ShiftModifier]) {
+                    const seen = []
+                    for (let i = 0; i < 40; i++) {
+                        keyClick(Qt.Key_Tab, mods)
+                        verify(!!focused() && within(focused(), form), t[0] + ": the focus stays in the form after " + seen.join(" > "))
+                        seen.push(named())
+                        if (named() === "Details") break
+                    }
+                    compare(named(), "Details", t[0] + (mods ? ", Shift+Tab" : ", Tab") + " round to Details: " + seen.join(" > "))
+                }
+                keyClick(Qt.Key_Return)
+                tryCompare(form, "tab", "Details")
+                const seen = []
+                for (let i = 0; i < 80 && named() !== "Add title"; i++) { keyClick(Qt.Key_Tab); seen.push(named()) }
+                compare(named(), "Add title", "back on Details, Tab reaches the title: " + seen.join(" > "))
+            }
+        }
+
+        // #1, #4 (Codex on #1043): Tab and Shift+Tab out of a menu go on
+        // along the form's chain from its opener: every menu the form has
+        // is wired, and each one an opener on the chain opens does it.
+        function test_tab_out_of_every_menu_goes_on_along_the_chain() {
+            const all = menus()
+            // (18 on a new form: the rest are in its dialogs, or in rows not made.)
+            verify(all.length >= 15, "the form's menus: " + all.length)
+            compare(all.filter(m => typeof m.tabOut !== "function").map(m => { const o = []; for (let p = m.parent; p && o.length < 6; p = p.parent) o.push(String(p).split("(")[0]); return o.join(" < ") }), [], "every menu of the form goes on along the chain")
+            // Recurrence's, as asked: Tab to Add channel, Shift+Tab to All day.
+            const rec = byName("Recurrence")
+            rec.forceActiveFocus(); keyClick(Qt.Key_Space)
+            tryVerify(() => all.some(m => m.opened), 2000, "Recurrence's menu open")
+            keyClick(Qt.Key_Tab)
+            tryVerify(() => !all.some(m => m.opened), 2000, "closed")
+            compare(named(), "Add channel", "Tab out of Recurrence's menu")
+            rec.forceActiveFocus(); keyClick(Qt.Key_Space)
+            tryVerify(() => all.some(m => m.opened), 2000)
+            keyClick(Qt.Key_Tab, Qt.ShiftModifier)
+            tryVerify(() => !all.some(m => m.opened), 2000)
+            compare(named(), "All day", "Shift+Tab out of Recurrence's menu")
+            // Every opener on the chain (a list, a chevron button): out of
+            // its menu, Tab and Shift+Tab go where they go from the opener.
+            // (The calendar picker shows with two calendars to pick from.)
+            form.targetCalendars = [{ id: "c1", name: "Calendar", color: "#5b5fc7" }, { id: "c2", name: "Team plans", color: "#c239b3" }]
+            form.paneOpen = true
+            waitForRendering(form)
+            title()
+            const stops = []
+            // (Shift+Tab round: Tab in the body types a tab.)
+            for (let i = 0; i < 100; i++) { keyClick(Qt.Key_Tab, Qt.ShiftModifier); if (named() === "Add title") break; stops.push(focused()) }
+            const tried = []
+            for (const s of stops) {
+                // (A list, a chevron button, or one a menu sits in.)
+                if (!(s.chevron === true || (s.Accessible && s.Accessible.role === Accessible.ComboBox) || all.some(m => within(m.parent, s)))) continue
+                for (const mods of [Qt.NoModifier, Qt.ShiftModifier]) {
+                    s.forceActiveFocus(); keyClick(Qt.Key_Tab, mods)
+                    const want = focused()
+                    s.forceActiveFocus(); keyClick(Qt.Key_Space)
+                    const m = all.find(x => x.opened)
+                    // (Not a menu: the date fields' picker.)
+                    if (!m) { keyClick(Qt.Key_Escape); break }
+                    keyClick(Qt.Key_Tab, mods)
+                    tryVerify(() => !m.opened, 2000, named(s) + "'s menu closed")
+                    verify(focused() === want, named(s) + (mods ? ": Shift+Tab" : ": Tab") + " out of its menu to " + named(want) + ", got " + named())
+                    tried.push(named(s))
+                }
+            }
+            form.paneOpen = false
+            form.targetCalendars = []
+            for (const n of ["Recurrence", "Rich style", "Show as: Busy", "Categories", "Not private"])
+                verify(tried.indexOf(n) >= 0, n + "'s menu tried: " + tried.join(", "))
+            verify(tried.some(n => n.indexOf("Reminder") === 0) && tried.some(n => n.indexOf("Calendar") === 0), "the reminder's and the calendar picker's: " + tried.join(", "))
+        }
+
+        // #2 (Codex on #1043): a chip removed by key gives the focus to its
+        // field, and typing goes on there; by mouse nothing moves.
+        function test_a_chip_removed_by_key_gives_the_focus_to_its_field() {
+            form.openNew(new Date(2026, 11, 31, 10, 0), [{ address: "a@example.com", name: "Ann" }, { address: "b@example.com", name: "Ben" }], null)
+            waitForRendering(form)
+            const ann = startsWith("Remove Ann")
+            verify(ann, "Ann's remove")
+            ann.forceActiveFocus()
+            keyClick(Qt.Key_Space)
+            tryCompare(form, "required", [{ address: "b@example.com", name: "Ben" }].map((p, i) => form.required[i]))
+            compare(form.required.length, 1, "Ann gone")
+            compare(named(), "Add required attendees", "the focus on the people field")
+            keyClick(Qt.Key_C); keyClick(Qt.Key_O)
+            compare(byName("Add required attendees").text, "co", "typing goes on in it")
+            // Optional's.
+            form.showOptional = true
+            form.optional = [{ address: "c@example.com", name: "Cy" }]
+            waitForRendering(form)
+            startsWith("Remove Cy").forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            compare(form.optional.length, 0, "Cy gone")
+            compare(named(), "Add optional attendees", "the focus on the optional field")
+            // By mouse: nothing moves.
+            const ben = startsWith("Remove Ben")
+            byName("Add title").forceActiveFocus()
+            mouseClick(ben)
+            compare(form.required.length, 0, "Ben gone")
+            compare(named(), "Add title", "a click leaves the focus where it was")
+            // The forward dialog's chips: the same.
+            form.openForwardForTest()
+            try {
+                form.addForwardForTest("d@example.com", "Di")
+                tryVerify(() => !!startsWith("Remove Di", form), 2000, "Di's chip")
+                startsWith("Remove Di", form).forceActiveFocus()
+                keyClick(Qt.Key_Space)
+                compare(form.forwardForTest.people.length, 0, "Di gone")
+                // (The dialog's field: a text field in the dialog, empty.)
+                verify(!!focused() && String(focused()).indexOf("QQuickTextInput") === 0 && focused().text === "", "the focus on the forward field: " + String(focused()))
+                keyClick(Qt.Key_E)
+                compare(focused().text, "e", "typing goes on in it")
+            } finally {
+                keyClick(Qt.Key_Escape)
+                tryVerify(() => !form.forwardForTest.open, 2000, "the forward dialog shut")
+            }
         }
 
         // #2: a button turned off while it has the focus takes no more keys
