@@ -6236,7 +6236,9 @@ Item {
             color: !osw.enabledState ? theme.disabled : osw.on ? theme.onFill(osw, "white") : theme.textSecondary
         }
         HoverHandler { enabled: osw.enabledState; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: osw.enabledState; onTapped: osw.toggled() }
+        // ReleaseWithinBounds: the click is the switch's alone, not also its
+        // row's (which toggles the same option): TASK-1207.
+        TapHandler { enabled: osw.enabledState; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: osw.toggled() }
         Accessible.role: Accessible.CheckBox
         Accessible.name: osw.accessible
         Accessible.checked: osw.on
