@@ -1266,6 +1266,7 @@ async fn start_rx_bwe(
     resend.set_payload_type(PT_H264_OFFER, Some(PT_RTX_OFFER));
     let task = tokio::spawn(recv_loop(RecvCtx {
         health: Default::default(),
+        reports: super::super::recv_report::shared(),
         socket: Arc::new(MediaSocket::from(socket)),
         local_pwd: local_pwd.clone(),
         remote_pwd: remote_pwd.clone(),
@@ -1688,6 +1689,7 @@ async fn start_tx(bwe: bool) -> Tx {
     let stats = Arc::new(Mutex::new(WebRtcStats::default()));
     let task = tokio::spawn(send_loop(SendCtx {
         socket: Arc::new(MediaSocket::from(socket)),
+        reports: super::super::recv_report::shared(),
         remote: Arc::new(Mutex::new(Some(peer.local_addr().unwrap().into()))),
         srtp: Arc::new(Mutex::new(Some(
             srtp::SrtpStreams::new(&ours, &theirs).unwrap(),
@@ -1939,6 +1941,7 @@ async fn forwarded_video_is_sealed_sent_and_reported_each_second() {
         )),
         None,
         None,
+        super::super::recv_report::shared(),
     ));
     let mut buf = [0u8; 1500];
     let mut got_rtp = 0;
@@ -2037,6 +2040,7 @@ async fn the_camera_line_sends_a_padding_probe_after_the_first_frame() {
         )),
         Some(line.clone()),
         None,
+        super::super::recv_report::shared(),
     ));
     // A frame's first packet (no marker): no probe after it.
     let first = line.take_seq();
@@ -2107,6 +2111,7 @@ async fn a_resending_lines_probe_pads_on_the_rtx_stream() {
         )),
         Some(line.clone()),
         Some(resend.clone()),
+        super::super::recv_report::shared(),
     ));
     // A one-packet frame: the probe follows it.
     let first = line.take_seq();
@@ -2181,6 +2186,7 @@ async fn a_keyframe_leaves_the_forwarder_spread_not_as_one_burst() {
         None,
         Some(line.clone()),
         None,
+        super::super::recv_report::shared(),
     ));
     // A 33 kB keyframe: 30 packets of 1100 bytes, handed over at once.
     for i in 0..30 {
@@ -2293,6 +2299,7 @@ async fn a_nacked_packet_goes_again_on_the_rtx_stream() {
         )),
         Some(line.clone()),
         Some(resend.clone()),
+        super::super::recv_report::shared(),
     ));
     let mut buf = [0u8; 1500];
     // Ten packets of a frame; the peer takes them all in.
@@ -2628,4 +2635,73 @@ async fn only_the_peers_rtcp_feeds_the_send_estimate() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     assert!((bps() as f64 - 1_500_000.0).abs() < 1000.0, "{}", bps());
+}
+
+/// Each side's RTCP carries a report block on what it receives
+/// (TASK-0925): A hears from B how its audio arrived (fraction lost 0 on a
+/// loopback), first in a receiver report and then in B's sender reports.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn each_side_reports_on_the_audio_it_receives() {
+    let (da, db) = (give_devices(), give_devices());
+    let (la, lb) = (local(81, false).await, local(82, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
+    hear_tone(&da.mic, &db.speaker).await;
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    let mut n = 0;
+    while a.stats().await.remote_loss.is_none() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "no report block on A's audio"
+        );
+        da.mic.send(tone(n)).unwrap();
+        n += 1;
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let s = a.stats().await;
+    assert_eq!(s.remote_loss, Some(0.0));
+    assert!(s.remote_jitter.is_some());
+    drop((a, b));
+}
+
+/// The receiver-report task is one of the call's tasks, so it ends with
+/// the call (also when a breakout room, a transfer or a lobby admission
+/// moves the call to a new session: the old one's tasks go with it).
+#[test]
+fn the_receiver_report_task_ends_with_the_call() {
+    let src = include_str!("webrtc_audio.rs");
+    let spawned: Vec<_> = src.match_indices("receiver_reports(").collect();
+    // Its definition and the one place it is started.
+    assert_eq!(spawned.len(), 2, "{spawned:?}");
+    assert!(src.contains("tasks.push(tokio::spawn(receiver_reports("));
+    // The session's tasks are aborted when it ends.
+    assert!(src.contains("self.tasks.abort_all();"));
+    // Our audio's and each video line's sender reports carry the blocks.
+    assert_eq!(src.matches("recv_report::sender_report(").count(), 2);
+}
+
+/// One arrival instant for transport-wide feedback and the report blocks
+/// (TASK-0925): taken as the packet leaves the socket, before any wait for
+/// the SRTP lock, so a busy lock doesn't delay what the far side's
+/// bandwidth estimate reads.
+#[test]
+fn the_arrival_instant_is_taken_before_the_srtp_lock() {
+    let src = include_str!("webrtc_audio.rs");
+    let body = &src[src.find("async fn recv_loop(").unwrap()..];
+    let received = body.find("ctx.socket.recv_from(&mut buf).await").unwrap();
+    let got = body.find("let got = std::time::Instant::now();").unwrap();
+    let first_lock = body[received..].find(".lock().await").unwrap() + received;
+    assert!(
+        received < got && got < first_lock,
+        "{received} {got} {first_lock}"
+    );
+    // Transport-wide feedback and the blocks both use it.
+    assert!(body.contains("let arrived = got;"));
+    assert!(body.contains(".record(seq, arrived)"));
+    assert_eq!(
+        body.matches("got,\n").count() + body.matches(", got)").count(),
+        3
+    );
 }

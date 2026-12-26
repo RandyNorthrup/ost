@@ -2606,6 +2606,8 @@ struct VideoOut {
     bwe: Option<super::send_bwe::Shared>,
     /// The line's retransmission (TASK-0921).
     resend: Arc<super::rtx::Resender>,
+    /// What we receive, for the sender reports' blocks (TASK-0925).
+    reports: super::recv_report::Shared,
 }
 
 impl Drop for WebRtcAudioSession {
@@ -3348,6 +3350,7 @@ impl WebRtcAudioSession {
                 v.bwe.clone(),
                 Some(v.rtp.clone()),
                 Some(v.resend.clone()),
+                v.reports.clone(),
             ));
             self.camera = Some((sender, fwd));
             Ok(())
@@ -3738,6 +3741,7 @@ impl WebRtcAudioSession {
             v.bwe.clone(),
             Some(v.rtp.clone()),
             Some(v.resend.clone()),
+            v.reports.clone(),
         ));
         self.share = Some((sender, fwd));
         Ok(())
@@ -4129,6 +4133,10 @@ impl WebRtcAudioSession {
                 id,
             )
         });
+        // What we receive of each stream, for our reports' blocks
+        // (TASK-0925): counted by the receive loop, reported by our sender
+        // reports and the receiver-report task below.
+        let reports = super::recv_report::shared();
 
         // Meetings: who speaks, from the mix's contributing sources (Teams'
         // voice-level outline), reported as they change.
@@ -4193,6 +4201,7 @@ impl WebRtcAudioSession {
             recv_bwe: recv_bwe.clone(),
             remb: remb_on,
             bwe: bwe.clone(),
+            reports: reports.clone(),
             speakers,
             #[cfg(feature = "video")]
             video: video_rx.clone(),
@@ -4494,6 +4503,7 @@ impl WebRtcAudioSession {
             dtmf: offer.dtmf_for_codec().map(|pt| (pt, dtmf_rx)),
             encoder: super::audio_codec::Encoder::new(codec),
             bwe: bwe.clone(),
+            reports: reports.clone(),
         })));
 
         // Ask for a keyframe (RTCP PLI) whenever the video decoder needs one.
@@ -4588,6 +4598,18 @@ impl WebRtcAudioSession {
             }));
         }
 
+        // Receiver reports (TASK-0925): the blocks of a line none of our
+        // sender reports carries (we don't send on it), as often as WebRTC
+        // reports. Nothing before media arrives. One of the call's tasks:
+        // it ends with the call.
+        tasks.push(tokio::spawn(receiver_reports(
+            socket.clone(),
+            srtp_ctx.clone(),
+            peer,
+            reports.clone(),
+            [local.ssrc, local.video_ssrc, local.share_ssrc],
+        )));
+
         // Consent freshness: keep sending binding requests to the peer.
         {
             let (socket, pwd, pending) = (socket.clone(), offer.ice_pwd.clone(), pending.clone());
@@ -4625,6 +4647,7 @@ impl WebRtcAudioSession {
                 keyframe_req: keyframe_req.clone(),
                 bwe: bwe.clone(),
                 resend: camera_resend.clone(),
+                reports: reports.clone(),
             });
         // The screen-sharing line, for sharing ours later (a re-offer turns
         // it on).
@@ -4639,6 +4662,7 @@ impl WebRtcAudioSession {
             keyframe_req: share_keyframe_req.clone(),
             bwe: bwe.clone(),
             resend: share_resend.clone(),
+            reports: reports.clone(),
         });
         Ok(Self {
             tasks,
@@ -4815,6 +4839,8 @@ struct RecvCtx {
     /// A 1:1 call that reads the peer's REMB and receiver reports: its RTCP
     /// counts for the send estimate only from the peer's address.
     remb: bool,
+    /// What we receive of each stream, for our reports (TASK-0925).
+    reports: super::recv_report::Shared,
     /// In a meeting: who the mixed audio says is speaking.
     speakers: Option<Arc<std::sync::Mutex<super::active_speakers::Tracker>>>,
     /// The video payload type and its receiver.
@@ -4935,6 +4961,9 @@ async fn recv_loop(ctx: RecvCtx) {
         let Ok((len, from)) = ctx.socket.recv_from(&mut buf).await else {
             continue;
         };
+        // When the packet left the socket: its arrival for transport-wide
+        // feedback and the report blocks (not after the SRTP lock).
+        let got = std::time::Instant::now();
         let data = &buf[..len];
         match data.first().copied().unwrap_or(255) {
             0..=3 => {
@@ -5003,6 +5032,29 @@ async fn recv_loop(ctx: RecvCtx) {
                 // voicemail service's, still reports; TASK-0628).
                 if rtcp_plain.is_some() && !consent_seen {
                     note_alive(std::time::Instant::now());
+                }
+                // The peer's sender reports: our blocks' LSR and DLSR. (From
+                // any authenticated address: LSR and DLSR only go back to
+                // that sender; the peer-address rule below is the send
+                // estimate's own.)
+                if let Some(p) = &rtcp_plain {
+                    let reports: Vec<(u32, u64)> = super::rtcp::parse_rtcp(p)
+                        .into_iter()
+                        .filter_map(|b| match b {
+                            super::rtcp::RtcpBlock::SenderReport {
+                                ssrc,
+                                ntp_timestamp,
+                                ..
+                            } => Some((ssrc, ntp_timestamp)),
+                            _ => None,
+                        })
+                        .collect();
+                    if !reports.is_empty() {
+                        let mut r = ctx.reports.lock().unwrap_or_else(|e| e.into_inner());
+                        for (ssrc, ntp) in reports {
+                            r.on_sender_report(ssrc, ntp, got);
+                        }
+                    }
                 }
                 // Transport-wide feedback on what we send, REMB and the
                 // receiver reports: the send-side estimate (Teams' send
@@ -5089,7 +5141,7 @@ async fn recv_loop(ctx: RecvCtx) {
                     }
                     continue;
                 }
-                let arrived = std::time::Instant::now();
+                let arrived = got;
                 let (plain, gone) = {
                     let mut guard = ctx.srtp.lock().await;
                     match guard.as_mut() {
@@ -5097,6 +5149,12 @@ async fn recv_loop(ctx: RecvCtx) {
                         None => (None, Vec::new()),
                     }
                 };
+                if !gone.is_empty() {
+                    let mut r = ctx.reports.lock().unwrap_or_else(|e| e.into_inner());
+                    for ssrc in &gone {
+                        r.forget(*ssrc);
+                    }
+                }
                 per_ssrc.follow(gone, &health);
                 let Some(plain) = plain else {
                     ctx.stats.lock().await.packets_undecryptable += 1;
@@ -5207,6 +5265,17 @@ async fn recv_loop(ctx: RecvCtx) {
                             seen.1 = shape;
                         }
                     }
+                    // Counted for our report blocks also on hold: they tell
+                    // the sender about the network (a hold ends in 8 s of
+                    // silence, and its block goes by itself).
+                    if let Some((ssrc, seq, ts)) = super::recv_report::header(&plain) {
+                        let line = if stream.rx.key() == "share" {
+                            super::recv_report::Line::Share
+                        } else {
+                            super::recv_report::Line::Camera
+                        };
+                        count_received(&ctx.reports, line, (ssrc, seq, ts), 90_000, got);
+                    }
                     // On hold (also locally, for a call waiting): nothing of
                     // its video reaches the frames shown (they're the call
                     // in the window's). The gap makes the decoder ask for a
@@ -5258,6 +5327,13 @@ async fn recv_loop(ctx: RecvCtx) {
                     s.received(pkt.payload.len(), pkt.sequence_number);
                     let clock = if pkt.payload_type == 0 { 8_000 } else { 48_000 };
                     s.arrived(pkt.timestamp, started.elapsed().as_secs_f64(), clock);
+                    count_received(
+                        &ctx.reports,
+                        super::recv_report::Line::Audio,
+                        (pkt.ssrc, pkt.sequence_number, pkt.timestamp),
+                        clock,
+                        got,
+                    );
                     if s.packets.load(Ordering::Relaxed) == 1 {
                         health.set_codec(
                             super::call_health::Kind::AudioRecv,
@@ -5385,6 +5461,88 @@ struct SendCtx {
     encoder: super::audio_codec::Encoder,
     /// In a meeting: transport-wide sequence numbers on what we send.
     bwe: Option<super::send_bwe::Shared>,
+    /// What we receive, for the sender reports' blocks (TASK-0925).
+    reports: super::recv_report::Shared,
+}
+
+/// An authenticated RTP packet (SSRC, sequence number, timestamp) at
+/// `clock` Hz counted for our report blocks; a stream that finds no room
+/// is logged now and then.
+fn count_received(
+    reports: &super::recv_report::Shared,
+    line: super::recv_report::Line,
+    (ssrc, seq, ts): (u32, u16, u32),
+    clock: u32,
+    at: std::time::Instant,
+) {
+    let mut r = reports.lock().unwrap_or_else(|e| e.into_inner());
+    if !r.on_rtp(line, ssrc, seq, ts, clock, at) && r.refused.is_power_of_two() {
+        tracing::info!(
+            ssrc,
+            refused = r.refused,
+            "report blocks: no room for another stream"
+        );
+    }
+}
+
+/// The call's receiver reports: every 100 ms, each line whose blocks are
+/// due and that no sender report of ours carries goes out in an RR from
+/// our SSRC on that line (`ssrcs`: audio, camera, share), SRTCP-protected
+/// as every report.
+async fn receiver_reports(
+    socket: Arc<MediaSocket>,
+    srtp: Arc<Mutex<Option<srtp::SrtpStreams>>>,
+    peer: Route,
+    reports: super::recv_report::Shared,
+    ssrcs: [u32; 3],
+) {
+    let mut tick = tokio::time::interval(Duration::from_millis(100));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    // What went out, in the log every 30 s while it changes (TASK-0925's
+    // live comparison reads it).
+    let mut logged = std::time::Instant::now();
+    let mut last_tally = Default::default();
+    loop {
+        tick.tick().await;
+        let now = std::time::Instant::now();
+        let due: Vec<Vec<u8>> = {
+            let mut r = reports.lock().unwrap_or_else(|e| e.into_inner());
+            if now.duration_since(logged) >= Duration::from_secs(30) && r.tally() != last_tally {
+                logged = now;
+                last_tally = r.tally();
+                let [a, c, s] = last_tally;
+                tracing::info!(
+                    streams = r.len(),
+                    audio = ?(a.sender_reports, a.receiver_reports, a.blocks),
+                    camera = ?(c.sender_reports, c.receiver_reports, c.blocks),
+                    share = ?(s.sender_reports, s.receiver_reports, s.blocks),
+                    "report blocks sent (sender reports, receiver reports, blocks)"
+                );
+            }
+            super::recv_report::Receivers::lines()
+                .into_iter()
+                .zip(ssrcs)
+                .filter_map(|(line, ours)| {
+                    if !r.receiver_report_due(line, now) {
+                        return None;
+                    }
+                    let blocks = r.take_blocks(line, now, super::recv_report::Via::ReceiverReport);
+                    (!blocks.is_empty())
+                        .then(|| super::rtcp::build_receiver_report(ours, &blocks, "ost"))
+                })
+                .collect()
+        };
+        for rr in due {
+            let sealed = srtp
+                .lock()
+                .await
+                .as_mut()
+                .and_then(|c| c.protect_rtcp(&rr).ok());
+            if let Some(p) = sealed {
+                let _ = socket.send_to(&p, peer).await;
+            }
+        }
+    }
 }
 
 /// Every report block (24 bytes) of the sender and receiver reports in a
@@ -5490,9 +5648,16 @@ async fn forward_video(
     bwe: Option<super::send_bwe::Shared>,
     probe_line: Option<Arc<super::webrtc_video::RtpLine>>,
     resend: Option<Arc<super::rtx::Resender>>,
+    reports: super::recv_report::Shared,
 ) {
     use super::packet_pacer::PacketPacer;
     let health = super::call_health::current().stream(kind, ssrc);
+    // The receive line whose blocks our sender reports carry.
+    let line = if kind == super::call_health::Kind::ShareSend {
+        super::recv_report::Line::Share
+    } else {
+        super::recv_report::Line::Camera
+    };
     let mut sent = SentVideo::default();
     let pacing = super::packet_pacer::enabled();
     let mut pacer = PacketPacer::new(pacing);
@@ -5608,15 +5773,15 @@ async fn forward_video(
         }
         if last_report.elapsed() >= Duration::from_secs(1) && sent.packets > 0 {
             last_report = std::time::Instant::now();
-            let sr = super::rtcp::build_sender_report(
+            let sr = super::recv_report::sender_report(
+                &reports,
                 &super::rtcp::RtpSendStats {
                     packets_sent: sent.packets,
                     bytes_sent: sent.octets,
                     ssrc,
                     last_rtp_timestamp: sent.last_ts,
                 },
-                &super::rtcp::RtpRecvStats::default(),
-                0,
+                line,
                 "ost",
             );
             let sealed = srtp
@@ -5911,15 +6076,15 @@ async fn send_loop(mut ctx: SendCtx) {
         if seq % 250 == 0
             && let Some(to) = target
         {
-            let sr = super::rtcp::build_sender_report(
+            let sr = super::recv_report::sender_report(
+                &ctx.reports,
                 &super::rtcp::RtpSendStats {
                     packets_sent: sent_packets,
                     bytes_sent: sent_octets,
                     ssrc: ctx.ssrc,
                     last_rtp_timestamp: ts,
                 },
-                &super::rtcp::RtpRecvStats::default(),
-                0,
+                super::recv_report::Line::Audio,
                 "ost",
             );
             let protected = ctx
