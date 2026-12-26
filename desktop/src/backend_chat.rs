@@ -3699,6 +3699,15 @@ pub(super) fn keep_options_in_draft(d: &mut Draft, options: &serde_json::Value) 
     changed
 }
 
+impl ChatRust {
+    /// The open chat's waiting retry, if any, goes no more
+    /// ([`messages_retry_due`]): another chat opened, a load worked, the
+    /// pane's Retry asked now (0.6.4's clear_messages_retry, TASK-1029).
+    pub(super) fn drop_messages_retry(&mut self) {
+        self.messages_retry_seq += 1;
+    }
+}
+
 /// Whether a retry asked for `chat` (its number `seq`, asked under the
 /// sign-in `asked`) still goes: the same chat open, no newer retry or other
 /// chat since, and the same sign-in (`now`; none after a sign-out).
@@ -12602,7 +12611,7 @@ impl qobject::ChatBackend {
     /// that worked, another chat opened).
     pub(super) fn clear_messages_error(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().messages_failures = 0;
-        self.as_mut().rust_mut().messages_retry_seq += 1;
+        self.as_mut().rust_mut().drop_messages_retry();
         if !self.rust().messages_error.is_empty() {
             self.as_mut().set_messages_error(QString::default());
         }
@@ -12641,7 +12650,7 @@ impl qobject::ChatBackend {
 
     /// The pane's Retry: the open chat's messages, asked for again now.
     pub fn retry_messages(mut self: Pin<&mut Self>) {
-        self.as_mut().rust_mut().messages_retry_seq += 1;
+        self.as_mut().rust_mut().drop_messages_retry();
         if self.rust().messages_retry_at != 0 {
             self.as_mut().set_messages_retry_at(0);
         }

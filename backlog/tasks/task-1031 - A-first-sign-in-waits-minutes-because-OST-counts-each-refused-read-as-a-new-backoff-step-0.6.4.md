@@ -3,11 +3,11 @@ id: TASK-1031
 title: >-
   A first sign-in waits minutes because OST counts each refused read as a new
   backoff step (0.6.4)
-status: Done
+status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-23T14:14:00Z'
-updated_date: '2026-12-25T22:31:00Z'
+updated_date: '2026-12-26T13:37:00Z'
 labels:
   - 0.6.4
   - chat-service
@@ -40,6 +40,8 @@ Live on 0.6.4 (0dd4bd0df), testpc1, 2026-12-23 22:25 UTC, OST Test 3 fresh sign-
 On main (this merge-back): main's names design (TASK-0868) replaces AC #2/#3's pacing and re-read: named chats aren't read, untitled ones four at a time TITLE_READ_GAP apart, a long hold leaves the rest, the desktop's re-read is main's reload_chats_soon; the one step per hold (AC #1), teams-cli chats' and the TUI's read after a hold stay, on main's chat_names_left().
 
 Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #3 and #5 were met on v0.6.4 and their evidence is from there: they describe 0.6.4-0.6.7 (desktop/src/backend_chat.rs reload_chats_after_hold: one list read per hold, 5 s after it ends; src/api/chat.rs generated_titles one chunk of four a second; 7d7c4ebf2). Main does it differently since the merge-back of 0.6.4 (92881cff2, PR #936; main's names design, TASK-0868): when a list read leaves names (api::chat_names_left()), the desktop calls reload_chats_soon(false) (backend_chat.rs reload_chats, backend_qobject.rs start-up read); reload_chats() waits for the chat-service gate first and ListReadPlan (soon=false) puts the read at the later of the hold's end and 30 s after the last read began; names are paced TITLE_READ_GAP (500 ms) apart. The coordinator kept main's design (2026-12-25): no loss worth bringing the release's code back, and it avoids TASK-0849's read storms. The TUI's names_after_hold and teams-cli chats' read are on main as in 0.6.4. Main's desktop read is to be tested and checked live under TASK-0868.
+
+2026-12-26, @coverage-agent: back to In Progress. The merge of 0.6.4 into main (6c23abc61) dropped part of this task's code there: the desktop's read of the chat list once after the hold (0.6.4's reload_chats_after_hold) gave way to a read after every list read that left names, waiting only for the gate, so it went out with the open chat's own retry at the hold's end; and block 6 of the_chat_list_as_teams_lists_it (the names' reads stop while the service asks for a longer wait, and the list comes back at once) was gone. The PR "Chat: put back what the 0.6.4 merge dropped" puts both back on main's TASK-0868 names code; Done again when it is merged.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

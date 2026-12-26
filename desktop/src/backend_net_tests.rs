@@ -3636,6 +3636,78 @@ fn a_chats_retry_goes_only_while_it_is_open_under_the_same_sign_in() {
     assert!(!messages_retry_due(&c, "", 3, 7, 7));
 }
 
+/// 0.6.4 (TASK-1029, put back after the merge of 0.6.4 into main): a chat
+/// opened during a hold whose load failed asks again by itself, and
+/// switching away cancels that retry; coming back before it was due
+/// doesn't bring it back (the chat's own load at the open serves).
+#[test]
+fn a_chats_retry_stops_when_another_chat_is_opened() {
+    use super::super::chat::{ChatRust, messages_retry_due};
+    let chat = "19:retry-hold-064@thread.v2";
+    let mut c = ChatRust::showing_for_tests(chat);
+    // The failed load's retry, the first asked.
+    c.messages_retry_seq = 1;
+    assert!(messages_retry_due(&c, chat, 1, 7, 7));
+    // Another chat opened (select_chat: clear_messages_error), then this
+    // one again before the retry's time.
+    c.select_for_tests("19:retry-other-064@thread.v2");
+    c.drop_messages_retry();
+    c.select_for_tests(chat);
+    c.drop_messages_retry();
+    assert!(!messages_retry_due(&c, chat, 1, 7, 7), "cancelled");
+    // A retry asked after that goes.
+    let seq = c.messages_retry_seq + 1;
+    c.messages_retry_seq = seq;
+    assert!(messages_retry_due(&c, chat, seq, 7, 7));
+    // The pane's own Retry, and a load that works, cancel it too.
+    c.drop_messages_retry();
+    assert!(!messages_retry_due(&c, chat, seq, 7, 7));
+    let src = include_str!("backend_chat.rs");
+    let body = |f: &str| {
+        src.split(f)
+            .nth(1)
+            .and_then(|b| b.split("\n    }\n").next())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let select = body("pub fn select_chat(");
+    assert!(
+        select.contains("self.as_mut().clear_messages_error();"),
+        "select_chat cancels the last chat's retry"
+    );
+    assert!(body("pub(super) fn clear_messages_error(").contains(".drop_messages_retry();"));
+    assert!(body("pub fn retry_messages(").contains(".drop_messages_retry();"));
+    assert_eq!(src.matches("messages_retry_seq += 1").count(), 1);
+}
+
+/// 0.6.4 (TASK-1029, put back after the merge of 0.6.4 into main): a chat
+/// load that works clears only its own error, never what something else
+/// said since (a send's "Couldn't confirm"). On main the open chat's load
+/// error is the pane's own line (`messagesError`, issue #671), never the
+/// app's status line, so the load can't clear another's status line text.
+#[test]
+fn a_chats_load_clears_only_its_own_error_from_the_status_line() {
+    let src = include_str!("backend_chat.rs");
+    let load = src
+        .split("fn start_messages_load_as(")
+        .nth(1)
+        .and_then(|b| b.split("\n    }\n").next())
+        .unwrap();
+    assert!(
+        !load.contains("core_status("),
+        "the load says nothing on the status line"
+    );
+    assert!(load.contains(".set_messages_error(QString::from(text.as_str()));"));
+    assert!(load.contains("this.as_mut().clear_messages_error();"));
+    let clear = src
+        .split("pub(super) fn clear_messages_error(")
+        .nth(1)
+        .and_then(|b| b.split("\n    }\n").next())
+        .unwrap();
+    assert!(!clear.contains("core_status("));
+    assert!(clear.contains("self.as_mut().set_messages_error(QString::default());"));
+}
+
 /// TASK-1024: a channel post with only its subject (or headline, banner,
 /// reply setting or other channels) and no text yet is kept when you leave
 /// the channel, as a draft of its own: an empty box keeps no draft, and
