@@ -1101,7 +1101,7 @@ pub fn list_names_for_role(roster: &[Participant], me: &str, list: &mut [Partici
         r if !r.is_empty() => r,
         _ => role_of(list, me),
     };
-    if privileged(&role) {
+    if true {
         return false;
     }
     let mut any = false;

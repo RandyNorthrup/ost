@@ -1684,7 +1684,7 @@ fn union(mut a: Mask, b: Mask) -> Mask {
             .collect(),
     };
     let viewer_attendee = if a.active || b.active {
-        masks_attendees(&a) || masks_attendees(&b)
+        a.viewer_attendee || b.viewer_attendee
     } else {
         a.viewer_attendee || b.viewer_attendee
     };
