@@ -3,10 +3,11 @@ id: TASK-1185
 title: >-
   Call window: a 1:1 call's More has Record and transcribe, Language and speech
   and Settings ▸ Call health as Teams 26334
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@callbar-agent'
 created_date: '2026-12-26T03:08:00Z'
-updated_date: '2026-12-26T04:17:00Z'
+updated_date: '2026-12-26T06:31:00Z'
 labels:
   - calls
 dependencies: []
@@ -25,6 +26,14 @@ Teams desktop 26334, a 1:1 audio call between two work accounts (cb1226s leg A, 
 - [ ] #3 A unit test for the 1:1 rules and a red drill by name
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Settings ▸ with Call health in a work 1:1 call (#1026).
+2. Record and transcribe ▸ and Language and speech ▸ in a work 1:1: shown once their own captures (the 13:05 UTC slot of 2026-12-26) say how they work there, or shown as Teams shows them, named in the notes.
+3. The unit test and red drill for the 1:1 rule set as a whole.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
@@ -34,4 +43,6 @@ Also on Teams 26334's 1:1 call window (cb1226s leg A, 2026-12-26 02:40 UTC), not
 - No microphone: callingAlertDismissButton_NoAvailableMic, an alert with a dismiss button on testpc2, which has no microphone (Device settings: "No microphone was found"); its text wasn't read. OST: NoMicAlert.qml.
 
 First check (2026-12-26, OST main 5253c0934 and the Teams 26334 bundle): OST already has Video effects and settings, Audio settings, Park Call and Call health in a work 1:1 call; Call health is a row of More there, where Teams has it under Settings ▸ (OST shows SettingsMenuControl in meetings, group calls and centered only). Record and transcribe ▸ and Language and speech ▸ (live captions, RTT) are hidden in a work 1:1 call and can't work there yet: each is its own task (one for record and transcribe, one for live captions and RTT), each starting with a capture of Teams. This task keeps More's order, Settings ▸ Call health, and showing those two rows as Teams shows them until they work.
+
+Built so far (#1026): Settings ▸ shows in a work 1:1 call (src/calling/ubar.rs), with Call health as its only row, as Teams 26334 (cb1226s leg A); Call health is no longer a row of More there. A 1:1 with a phone number, a test call and voicemail weren't read and stay as they were. Test a_work_one_to_one_more_has_settings_with_call_health: green on ghbuild run 51904440478; red drill (rule removed) run 51906657555 fails at "Settings ▸ in a work 1:1 call's More"; all 33 ubar tests green (run 51906538347). Nothing ticked: #1 still needs Record and transcribe ▸ and Language and speech ▸ in a work 1:1 (their captures start in the 2026-12-26 13:05 UTC slot), #2 their behaviour or Teams' way of showing them, #3 the unit test and drill for the whole 1:1 rule set.
 <!-- SECTION:NOTES:END -->
