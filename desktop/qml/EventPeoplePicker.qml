@@ -5,6 +5,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "event_people.mjs" as EventPeople
+import "key_press.mjs" as KeyPress
 
 // The Events form's people and room pickers (Co-organizers, Presenters,
 // Invite people to attend, Location's Add a room), measured in Teams
@@ -34,6 +36,9 @@ Item {
     /// [{name, email, mri, objectId, tenantId, upn, userType, group, detail}].
     property var picked: []
     property bool chips: true
+    /// Only people of your organization ("org") or of outside it
+    /// ("outside"); "" both.
+    property string from: ""
     /// The room search's time slot ("yyyy-MM-dd HH:mm:ss" in the Windows
     /// zone `zone`).
     property string start: ""
@@ -48,6 +53,9 @@ Item {
     property bool searched: false
     property string pending: ""
     property int seq: 0
+    // Each picker tags its searches: two of a kind (two windows' forms, a
+    // form's two presenter fields) don't take each other's answers.
+    readonly property string tag: Math.floor(Math.random() * 1e9).toString(36)
     signal changed(var people)
     implicitHeight: Math.max(32, flow.implicitHeight + 8)
     height: implicitHeight
@@ -61,7 +69,7 @@ Item {
     function search() {
         const q = input.text.trim()
         if (!q) { results = []; searched = false; drop.close(); return }
-        const id = "picker" + kind + (++seq)
+        const id = "picker" + kind + tag + ":" + (++seq)
         pending = id
         if (kind === "rooms") Backends.core.eventsRequest("searchRooms", id, JSON.stringify({ query: q, start: start, end: end, zone: zone }))
         else Backends.core.eventsRequest("searchPeople", id, JSON.stringify({ kind: kind, query: q }))
@@ -75,8 +83,8 @@ Item {
             let v = {}
             try { v = JSON.parse(json) } catch (e) {}
             const list = (root.kind === "rooms" ? v.rooms : v.people) || []
-            root.results = list.filter(p => !root.picked.some(x => x.objectId && x.objectId === p.objectId))
-            root.searched = true
+            root.results = EventPeople.offered(list, root.from, root.from ? Backends.core.tenantId() : "").filter(p => !root.picked.some(x => x.objectId && x.objectId === p.objectId))
+            root.searched = true; drop.at = 0
             if (input.text.trim()) drop.open()
         }
     }
@@ -87,7 +95,8 @@ Item {
         anchors.fill: parent
         radius: 4
         color: root.bare ? "transparent" : root.filled ? root.th.inputFilledDark : root.th.input
-        border.width: root.filled || root.bare ? 0 : 1
+        // (High contrast has no fill to tell the field by.)
+        border.width: root.bare || root.filled && !root.th.highContrast ? 0 : 1
         border.color: root.th.stroke
         Rectangle { visible: input.activeFocus && !root.bare; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: root.th.brand }
         TapHandler { onTapped: input.forceActiveFocus() }
@@ -112,8 +121,18 @@ Item {
                     Text { textFormat: Text.PlainText; text: tag.modelData.name; anchors.verticalCenter: parent.verticalCenter; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                     FluentIcon {
                         name: "dismiss-12"; size: 12; color: root.th.textSecondary; anchors.verticalCenter: parent.verticalCenter
+                        id: tagRemove
                         TapHandler { onTapped: root.remove(tag.index) }
+                        activeFocusOnTab: true
+                        Keys.onPressed: e => {
+                            if (e.modifiers || e.key !== Qt.Key_Space && e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter && e.key !== Qt.Key_Delete) return
+                            // (The focus goes to the field: this button goes with its person.)
+                            if (KeyPress.acts(e)) { input.forceActiveFocus(); root.remove(tag.index) }
+                            e.accepted = true
+                        }
+                        Rectangle { visible: tagRemove.activeFocus; anchors.fill: parent; anchors.margins: -3; radius: 4; color: "transparent"; border.width: 2; border.color: root.th.text }
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove %1").arg(tag.modelData.name)
+                        Accessible.onPressAction: root.remove(tag.index)
                     }
                 }
             }
@@ -125,10 +144,12 @@ Item {
             verticalAlignment: TextInput.AlignVCenter
             font.family: root.th.font; font.pixelSize: 14; color: root.th.text
             clip: true; selectByMouse: true
+            activeFocusOnTab: true
             onTextEdited: debounce.restart()
             Keys.onPressed: e => {
                 if (e.key === Qt.Key_Backspace && text === "" && root.chips && root.picked.length) { root.remove(root.picked.length - 1); e.accepted = true }
-                else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && root.results.length) { root.add(root.results[0]); e.accepted = true }
+                else if ((e.key === Qt.Key_Return || e.key === Qt.Key_Enter) && root.results.length) { root.add(root.results[Math.min(drop.at, root.results.length - 1)]); e.accepted = true }
+                else if ((e.key === Qt.Key_Down || e.key === Qt.Key_Up) && drop.opened) { drop.at = Math.max(0, Math.min(Math.min(root.results.length, 8) - 1, drop.at + (e.key === Qt.Key_Down ? 1 : -1))); e.accepted = true }
                 else if (e.key === Qt.Key_Escape && drop.opened) { drop.close(); e.accepted = true }
             }
             Text {
@@ -145,6 +166,9 @@ Item {
     // The matches.
     Popup {
         id: drop
+        /// The match Up and Down are on, which Enter picks.
+        property int at: 0
+        onAboutToShow: at = 0
         readonly property real below: root.mapToItem(null, 0, root.height).y
         readonly property bool up: Overlay.overlay && below + implicitHeight + 8 > Overlay.overlay.height
         y: up ? -implicitHeight - 2 : root.height + 2
@@ -164,8 +188,9 @@ Item {
                 Rectangle {
                     id: row
                     required property var modelData
+                    required property int index
                     width: drop.width - 8; height: 50; radius: 4
-                    color: rh.hovered ? root.th.menuHover : "transparent"
+                    color: rh.hovered || drop.at === index ? root.th.menuHover : "transparent"
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: row.modelData.name; photoId: row.modelData.group ? "" : (row.modelData.mri || "") }
                     Column {
                         x: 56; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 68
