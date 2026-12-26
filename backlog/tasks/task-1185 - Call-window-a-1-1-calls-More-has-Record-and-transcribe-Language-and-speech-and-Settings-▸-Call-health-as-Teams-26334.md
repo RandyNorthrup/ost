@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-26T03:08:00Z'
-updated_date: '2026-12-26T03:22:00Z'
+updated_date: '2026-12-26T04:17:00Z'
 labels:
   - calls
 dependencies: []
@@ -32,4 +32,6 @@ Also on Teams 26334's 1:1 call window (cb1226s leg A, 2026-12-26 02:40 UTC), not
 - Copilot: ai-control-ubar-indicator at the top, on testpc1 (OST Test 1) only; its menu has one checkbox item, "Copilot". OST: MeetingCollabButton shows in a 1:1 call only with copilot_calls (src/calling/ubar.rs).
 - Encryption: e2ee-status at the top left, a button that opens a dialog; the dialog wasn't opened. OST: E2EEncryptionIndicator.
 - No microphone: callingAlertDismissButton_NoAvailableMic, an alert with a dismiss button on testpc2, which has no microphone (Device settings: "No microphone was found"); its text wasn't read. OST: NoMicAlert.qml.
+
+First check (2026-12-26, OST main 5253c0934 and the Teams 26334 bundle): OST already has Video effects and settings, Audio settings, Park Call and Call health in a work 1:1 call; Call health is a row of More there, where Teams has it under Settings ▸ (OST shows SettingsMenuControl in meetings, group calls and centered only). Record and transcribe ▸ and Language and speech ▸ (live captions, RTT) are hidden in a work 1:1 call and can't work there yet: each is its own task (TASK-1190 record and transcribe, TASK-1191 live captions and RTT), each starting with a capture of Teams. This task keeps More's order, Settings ▸ Call health, and showing those two rows as Teams shows them until they work.
 <!-- SECTION:NOTES:END -->
