@@ -1330,8 +1330,17 @@ impl Facts {
                 self.is_meeting() || self.group_call()
             }
             // The new controls keep Video effects and Audio settings in
-            // Settings ▸, so it shows in every call.
-            "SettingsMenuControl" => self.is_meeting() || self.group_call() || self.centered,
+            // Settings ▸, so it shows in every call. A work 1:1 call has it
+            // too, with Call health its only row (Teams 26334, cb1226s,
+            // 2026-12-26: More ▸ Settings ▸ Call health; TASK-1185), not
+            // Call health as a row of More. A 1:1 with a phone number, a
+            // test call and voicemail weren't read: they keep the flat row.
+            "SettingsMenuControl" => {
+                self.is_meeting()
+                    || self.group_call()
+                    || self.centered
+                    || self.p2p && !self.pstn && !self.echo && !self.voicemail
+            }
             // The new controls' More: Join info ▸ (Meeting info, Call
             // health) and Settings ▸ Hide me / Optimize for room (the old
             // controls keep those two in View ▸ More options).
@@ -2346,6 +2355,76 @@ mod tests {
             .iter()
             .map(|s| s.items.iter().map(|i| i.name.clone()).collect())
             .collect()
+    }
+
+    /// A work 1:1 call's More as Teams 26334 shows it (cb1226s leg A,
+    /// 2026-12-26, testpc1 and testpc2, A-menus-*.json): Video effects and
+    /// settings, Audio settings, then Settings ▸ with Call health as its only
+    /// row, and Park Call after them (TASK-1185). Call health isn't a row of
+    /// More of its own any more.
+    #[test]
+    fn a_work_one_to_one_more_has_settings_with_call_health() {
+        let a = arrange(
+            &Facts {
+                p2p: true,
+                can_park: true,
+                ..Default::default()
+            },
+            &|_| 56.0,
+            17.0,
+            5000.0,
+        );
+        let flat: Vec<String> = more_names(&a).concat();
+        let at = |n: &str| flat.iter().position(|x| x == n);
+        let settings = a
+            .more
+            .iter()
+            .flat_map(|s| &s.items)
+            .find(|i| i.name == "SettingsMenuControl")
+            .expect("Settings ▸ in a work 1:1 call's More");
+        let rows: Vec<Vec<&str>> = settings
+            .sections
+            .iter()
+            .map(|s| s.items.iter().map(|i| i.name.as_str()).collect())
+            .filter(|s: &Vec<&str>| !s.is_empty())
+            .collect();
+        assert_eq!(
+            rows,
+            [vec!["CallHealth"]],
+            "Settings ▸ holds Call health only"
+        );
+        assert_eq!(
+            at("CallHealth"),
+            None,
+            "Call health isn't a row of More: {flat:?}"
+        );
+        let (fx, audio, set) = (
+            at("CameraEffectsButton").expect("Video effects and settings"),
+            at("AudioSettingsButton").expect("Audio settings"),
+            at("SettingsMenuControl").expect("Settings ▸"),
+        );
+        assert!(fx < audio && audio < set, "Teams' order: {flat:?}");
+        if let Some(park) = at("CallParkButton") {
+            assert!(set < park, "Park Call after Settings ▸: {flat:?}");
+        }
+        // A 1:1 with a phone number wasn't read in Teams: unchanged.
+        let pstn = arrange(
+            &Facts {
+                p2p: true,
+                pstn: true,
+                ..Default::default()
+            },
+            &|_| 56.0,
+            17.0,
+            5000.0,
+        );
+        assert!(
+            !more_names(&pstn)
+                .concat()
+                .iter()
+                .any(|n| n == "SettingsMenuControl"),
+            "a phone 1:1 keeps its More as it was"
+        );
     }
 
     #[test]
