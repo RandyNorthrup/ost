@@ -3,6 +3,8 @@
 
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
+#[path = "src/cargo_profile_dir.rs"]
+mod cargo_profile_dir;
 #[path = "src/qml_cache_key.rs"]
 mod qml_cache_key;
 #[path = "src/qml_list.rs"]
@@ -1186,13 +1188,11 @@ fn build_websso_plugin(cxx: Option<std::process::Command>) {
         status.success(),
         "building src/websso_plugin.cpp failed: {cmd:?}"
     );
-    // Beside ost-desktop: OUT_DIR is
-    // <target>/[<triple>/]<profile>/build/<crate>-<hash>/out.
-    let beside = std::path::Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR"))
-        .ancestors()
-        .nth(3)
-        .map(|profile| profile.join("libost-websso.so"))
-        .expect("OUT_DIR is inside cargo's target folder");
+    // Beside ost-desktop, in cargo's profile folder (src/cargo_profile_dir.rs).
+    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR");
+    let beside = cargo_profile_dir::profile_dir(std::path::Path::new(&out_dir))
+        .unwrap_or_else(|e| panic!("{e}: the identity broker's plugin has nowhere to go"))
+        .join("libost-websso.so");
     std::fs::copy(&out, &beside).unwrap_or_else(|e| panic!("{}: {e}", beside.display()));
 }
 
