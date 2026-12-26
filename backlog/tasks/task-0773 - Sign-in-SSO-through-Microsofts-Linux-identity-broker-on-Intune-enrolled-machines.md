@@ -7,12 +7,12 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-13T17:05:00Z'
-updated_date: '2026-12-25T22:14:00Z'
+updated_date: '2026-12-26T05:45:00Z'
 labels:
   - sign-in
   - security
 dependencies: []
-priority: medium
+priority: high
 ---
 
 ## Description
@@ -29,7 +29,7 @@ What is built is in the implementation notes (Built so far). Constraints: QML ca
 - [ ] #2 With the broker present, OST signs in silently with the device's account (no embedded sign-in, no device code)
 - [x] #3 Without the broker, nothing changes (no D-Bus errors surfaced, no start-up cost; Qt WebEngine still loads lazily)
 - [x] #4 Both broker response shapes (2.0.1 and 2.0.2+) are handled; tested with a D-Bus mock
-- [ ] #5 Checked live on an Intune-enrolled Linux device (needs Randy's decision on enrolment)
+- [ ] #5 Checked live on an Intune-enrolled Linux device (the ost-intune VM on the MacBook, enrolled since 2026-12-13, until the trial ends on 2027-01-12)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -52,4 +52,6 @@ Built so far (2026-12-17, PR #572): the embedded web pages' single sign-on throu
 - Tests: D-Bus peer-to-peer mocks of no broker, a mute bus, brokers 2.0.1 / 3.x / a refusal, another user's device; the redirect test (--websso-redirect-test) shows the credential reaches only the sign-in host.
 - Live: the Intune-enrolled Ubuntu 24.04 VM (broker 3.0.2) as ost-test3, 2026-12-14 and 2026-12-15 against real ESTS with Chromium's net log: Microsoft's page showed "Pick an account: OST Test 3, Signed in", one click, no password, the app signed in; the cookie went only to login.microsoftonline.com.
 Open: AC #1 shows Microsoft's account picker ("Signed in", one click) rather than no prompt at all; AC #2 (OST's own sign-in silently through acquireTokenSilently, no device code) is not built; AC #5 covers the web pages only so far.
+
+2026-12-26 (coordinator): #5's text corrected: the enrolled device exists (ost-intune, since 2026-12-13; it goes when the Intune trial ends on 2027-01-12, clean-up from 2027-01-05), so no decision is waited for; the description's "a tenant decision for Randy" is out of date for the same reason. Priority high while that deadline runs: #2 built and #1's parity answer, then #5 on the VM, before 2027-01-05.
 <!-- SECTION:NOTES:END -->
