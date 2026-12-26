@@ -918,6 +918,8 @@ Groups are separated by dividers; empty groups are skipped.
 | 9 | Undo typing, Repeat typing |
 | end | Cancel (editing only) |
 
+- **Order read back** (Teams 26334, testpc1, 2026-12-26, compose4): the 23 buttons' `newMessageCommands-*` ids come in this order (Bold … Code block, RichStyle, InlineCode, RemoveFormat, Outdent, Indent, HorizontalRuleCommand, InsertTable, InsertColumnRow, RemoveColumnRow, Undo, Redo), then `more-options`; OST's bar has the same order.
+- **What assistive tech hears** (same reading): the buttons that open a dialog (Text highlight color, Font color, Font size, Insert link, Rich style and the three table buttons) are `aria-haspopup=dialog`, More options `aria-haspopup=menu`, every other button carries `aria-pressed`. OST: the on/off buttons are checkable and say whether they are on; More options is a button menu; the dialog buttons stay buttons, as Qt has no has-popup state for QML (TASK-1206).
 - **Popups**:
   - Rich style: Heading 1/2/3, Paragraph.
   - Font size: Large/Medium/Small.

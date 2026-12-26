@@ -275,5 +275,6 @@ Item {
     ToolTip.text: tile.label
     Accessible.role: tile.kind === "showall" || tile.kind === "add" ? Accessible.MenuItem : Accessible.CheckBox
     Accessible.name: tile.accessibleName
+    Accessible.checkable: !(tile.kind === "showall" || tile.kind === "add")
     Accessible.checked: tile.selected
 }

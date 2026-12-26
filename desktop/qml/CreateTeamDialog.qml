@@ -509,6 +509,7 @@ Popup {
                 TapHandler { onTapped: { dlg.isPublic = card.modelData[0]; dlg.page = "form" } }
                 Accessible.role: Accessible.Button
                 Accessible.name: card.modelData[1] + ", " + card.modelData[2]
+                Accessible.checkable: true
                 Accessible.checked: chosen
             }
         }

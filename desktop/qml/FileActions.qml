@@ -1210,6 +1210,7 @@ Item {
                                 ToolTip.text: modelData[1]
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData[1]
+                                Accessible.checkable: true
                                 Accessible.checked: pressed
                             }
                         }

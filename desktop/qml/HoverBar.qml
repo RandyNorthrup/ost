@@ -108,6 +108,7 @@ Item {
                 }
                 Accessible.role: Accessible.Button
                 Accessible.name: Backends.core.emoticonName(quickBtn.modelData)
+                Accessible.checkable: true
                 Accessible.checked: !!quickBtn.mineAlready
             }
         }

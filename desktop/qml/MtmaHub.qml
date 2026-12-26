@@ -464,6 +464,7 @@ Item {
                                 TapHandler { onTapped: root.pill = pillBox.on ? "" : pillBox.modelData.key }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.label
+                                Accessible.checkable: true
                                 Accessible.checked: on
                             }
                         }

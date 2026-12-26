@@ -177,6 +177,7 @@ Item {
                 }
                 Accessible.role: Accessible.Button
                 Accessible.name: slotItem.modelData.item.label
+                Accessible.checkable: slotItem.modelData.item.on !== undefined
                 Accessible.checked: on
             }
         }
@@ -190,7 +191,12 @@ Item {
         FluentIcon { anchors.centerIn: parent; size: 16; name: "fmt-more"; color: moreHover.hovered || overflow.opened ? root.th.brand : root.th.textStrong }
         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: overflow.show() }
-        Accessible.role: Accessible.Button
+        // A button that opens a menu (Teams: aria-haspopup=menu): Qt passes
+        // ButtonMenu on to AT-SPI as a push button menu (TASK-1206). The
+        // buttons that open a dialog stay buttons: ButtonDropDown reaches
+        // AT-SPI as the same push button, only named "button with drop
+        // down", and QML can't set the has-popup state.
+        Accessible.role: Accessible.ButtonMenu
         Accessible.name: qsTr("More options")
     }
     // Discard draft (Cancel when editing).

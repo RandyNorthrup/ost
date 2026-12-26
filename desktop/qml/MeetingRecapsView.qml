@@ -356,7 +356,7 @@ Rectangle {
                                 Text { x: 31; height: 44; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: dayCol.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                                 HoverHandler { id: hh; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { const c = root.homeCollapsed.filter(k => k !== dayCol.modelData.key); if (dayCol.open) c.push(dayCol.modelData.key); root.homeCollapsed = c } }
-                                Accessible.role: Accessible.Button; Accessible.name: dayCol.modelData.label; Accessible.checked: dayCol.open
+                                Accessible.role: Accessible.Button; Accessible.name: dayCol.modelData.label; Accessible.checkable: true; Accessible.checked: dayCol.open
                             }
                             Repeater {
                                 model: dayCol.open ? dayCol.modelData.items : []

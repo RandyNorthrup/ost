@@ -71,6 +71,7 @@ Row {
             LimitTip { visible: pillBox.refusal === 1 && pillHover.hovered }
             TapHandler { acceptedButtons: Qt.RightButton; onTapped: summary.host.openWhoReacted(pillBox, summary.messageId, pillBox.modelData, true) }
             Accessible.role: Accessible.Button
+            Accessible.checkable: true
             Accessible.checked: modelData.mine
             Accessible.name: summary.host.pillLabel(modelData)
         }

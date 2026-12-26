@@ -505,6 +505,7 @@ Item {
         TapHandler { onTapped: nr.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: label
+        Accessible.checkable: true
         Accessible.checked: selected
     }
     component RowTool: Rectangle {

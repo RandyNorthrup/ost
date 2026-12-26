@@ -1617,6 +1617,7 @@ Item {
         TapHandler { onTapped: pill.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: aria
+        Accessible.checkable: true
         Accessible.checked: picked
     }
     /// A pill's menu (180 wide, 32 tall items: a check at 6, the icon at 30,
@@ -1681,6 +1682,7 @@ Item {
                         }
                         Accessible.role: pm.radio ? Accessible.RadioButton : Accessible.CheckBox
                         Accessible.name: mf.modelData.id ? root.pillAria(mf.modelData.id) : qsTr("Filter by All files")
+                        Accessible.checkable: true
                         Accessible.checked: mf.on
                     }
                 }

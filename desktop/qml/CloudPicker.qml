@@ -569,6 +569,7 @@ Popup {
                     TapHandler { onTapped: fr.modelData.library ? dlg.openLibrary(fr.modelData.library) : dlg.toggle(fr.modelData) }
                     Accessible.role: fr.modelData.is_folder ? Accessible.Button : Accessible.CheckBox
                     Accessible.name: modelData.name
+                    Accessible.checkable: !fr.modelData.is_folder
                     Accessible.checked: sel
                 }
             }
@@ -624,6 +625,7 @@ Popup {
                 TapHandler { onTapped: dlg.toggle(tl.modelData) }
                 Accessible.role: tl.modelData.is_folder ? Accessible.Button : Accessible.CheckBox
                 Accessible.name: modelData.name
+                Accessible.checkable: !tl.modelData.is_folder
                 Accessible.checked: sel
             }
         }

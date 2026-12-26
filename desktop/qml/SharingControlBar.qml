@@ -163,6 +163,7 @@ Window {
                 th: bar.th
                 icon: "scb-share-sound"
                 label: qsTr("Share sound")
+                toggle: true
                 checked: bar.call ? bar.call.shareIncludeSound : false
                 tip: checked ? qsTr("Share system sound is on") : qsTr("Share system sound is off")
                 onClicked: bar.call.shareIncludeSound = !bar.call.shareIncludeSound
@@ -171,6 +172,7 @@ Window {
                 th: bar.th
                 icon: "scb-optimize"
                 label: qsTr("Optimize")
+                toggle: true
                 checked: bar.call ? !!bar.call.presentingState.optimize : false
                 tip: checked ? qsTr("Optimize for video content is on") : qsTr("Optimize for video content is off")
                 onClicked: bar.call.setShareOptimize(!checked)
@@ -239,6 +241,7 @@ Window {
                 readonly property bool on: bar.call.annotating
                 icon: "scb-annotate"
                 label: qsTr("Annotate")
+                toggle: true
                 checked: on
                 enabled: bar.kind === "screen" && !bar.call.annotationBusy
                 tip: bar.kind !== "screen" ? qsTr("Annotation is available when you share your screen")
@@ -379,6 +382,9 @@ Window {
         // Camera are named by their action, as on the call bar (TASK-1186).
         property string accessibleName: ""
         property bool checked: false
+        // An on/off button: assistive tech then hears whether it is on
+        // (TASK-1206).
+        property bool toggle: false
         property color iconColor: !enabled ? bi.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : bi.th.pick("#424242", "#D6D6D6", "#FFFFFF")
         property color labelColor: iconColor
         signal clicked()
@@ -408,6 +414,7 @@ Window {
         Accessible.name: bi.accessibleName.length > 0 ? bi.accessibleName : bi.label
         // The tip, unless it's already the name (Mic, Camera).
         Accessible.description: bi.accessibleName.length > 0 && bi.tip === bi.accessibleName ? "" : bi.tip
+        Accessible.checkable: bi.toggle
         Accessible.checked: bi.checked
         Accessible.onPressAction: if (bi.enabled) bi.clicked()
     }

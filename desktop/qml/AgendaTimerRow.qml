@@ -376,6 +376,7 @@ Item {
                     id: pillFocus
                     activeFocusOnTab: true
                     Accessible.role: root.viewOnly ? Accessible.CheckBox : Accessible.Button
+                    Accessible.checkable: true
                     Accessible.checked: pill.done
                     // "{title}, {status}, {elapsed} min of {duration} min".
                     Accessible.name: qsTr("%1, %2, %3 min of %4 min").arg(pill.s.title || "")

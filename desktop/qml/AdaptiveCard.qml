@@ -913,6 +913,7 @@ Item {
                             }
                         }
                         Accessible.role: ch.e.isMultiSelect ? Accessible.CheckBox : Accessible.RadioButton
+                        Accessible.checkable: true
                         Accessible.checked: on
                         Accessible.name: modelData.title || ""
                     }

@@ -198,6 +198,7 @@ Rectangle {
         TapHandler { onTapped: pill.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: label
+        Accessible.checkable: true
         Accessible.checked: chosen
     }
     Item {

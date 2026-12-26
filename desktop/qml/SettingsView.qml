@@ -5399,6 +5399,7 @@ Rectangle {
                                         TapHandler { onTapped: ciCard.tab = ciPill.modelData.key }
                                         Accessible.role: Accessible.Button
                                         Accessible.name: ciPill.modelData.label
+                                        Accessible.checkable: true
                                         Accessible.checked: ciPill.on
                                     }
                                 }

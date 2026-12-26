@@ -136,6 +136,7 @@ Popup {
                     TapHandler { onTapped: pk.load(navRow.modelData[0]) }
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData[1]
+                    Accessible.checkable: true
                     Accessible.checked: on
                 }
             }

@@ -261,6 +261,7 @@ Item {
             ToolTip.text: root.commentsOpen ? qsTr("Hide comments") : qsTr("Show comments")
             Accessible.role: Accessible.Button
             Accessible.name: root.commentsOpen ? qsTr("Hide comments") : qsTr("Show comments")
+            Accessible.checkable: true
             Accessible.checked: root.commentsOpen
         }
         BarButton {
