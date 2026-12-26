@@ -3044,47 +3044,127 @@ pub(super) fn box_beside_kept(
 ) -> Option<(Draft, bool)> {
     let text = back["text"].as_str().unwrap_or_default().trim().to_string();
     let pictures = back["media"].as_array().is_some_and(|m| !m.is_empty());
-    if text.is_empty() && !pictures && !post_set(post_of(&back).as_ref()) {
+    let box_post = post_of(&back).filter(|p| post_set(Some(p)));
+    if text.is_empty() && !pictures && box_post.is_none() {
         return None;
     }
     let mut kept = kept.unwrap_or_default();
     let kept_text = kept.text.trim().to_string();
     let took = back["took"].as_str().unwrap_or_default().trim().to_string();
-    // (Nothing kept, or the box's own text: replaced.)
     let none_kept = kept_text.is_empty()
         && kept.html.is_empty()
         && kept.media.is_empty()
-        && kept.edit_html.is_empty();
-    let its_own = !kept_text.is_empty() && (kept_text == text || kept_text == took);
-    // (Kept beside it at an earlier refusal, the box still showing its own
-    // part: nothing is new. Left as it is.)
-    if !its_own
-        && !text.is_empty()
-        && (kept_text.starts_with(&format!("{text}\n"))
-            || kept_text.ends_with(&format!("\n{text}")))
-    {
-        return Some((kept, true));
-    }
-    let own = none_kept || its_own;
-    if own {
+        && kept.edit_html.is_empty()
+        && !post_set(kept.post.as_ref());
+    // The box's own draft: it says so (it took it, or an earlier refusal
+    // kept it as its own), and the draft is still what it had (another box
+    // kept beside it since: not its own any more). Equal text alone isn't
+    // ownership (Codex on #976).
+    let owns = back["owns"].as_bool().unwrap_or(false)
+        && (none_kept || (!took.is_empty() && kept_text == took));
+    back["richExport"] = true.into();
+    if owns {
+        // Replaced as a whole: the box is right about its options too, a
+        // quote or time it took and then removed stays removed (only its
+        // roaming place stays).
         kept.text.clear();
         kept.html.clear();
         kept.media.clear();
         kept.edit_html.clear();
         kept.edit_media.clear();
-    }
-    if its_own {
-        // The box's own draft: the box is right about its options as a
-        // whole, a quote or time it took and then removed stays removed
-        // (only its roaming place stays). Not for options or post fields
-        // kept with no text (another box's title alone): those stay.
         kept.quote = None;
         kept.importance.clear();
         kept.schedule_ms = 0;
         kept.post = None;
+        return Some((returned_draft(back, kept), false));
     }
-    back["richExport"] = true.into();
-    Some((returned_draft(back, kept), !own))
+    if none_kept {
+        // (Options kept with no text stay where the box set none.)
+        return Some((returned_draft(back, kept), false));
+    }
+    // (One post's fields per draft: where the kept one has others, they
+    // stay, and the box's title goes before its text.)
+    let box_post = match box_post {
+        Some(p) if post_set(kept.post.as_ref()) && kept.post.as_ref() != Some(&p) => {
+            title_into_text(&mut back, &p);
+            back["post"] = serde_json::Value::Null;
+            None
+        }
+        p => p,
+    };
+    let text = back["text"].as_str().unwrap_or_default().trim().to_string();
+    // Not its own: never replaced. Left as it is only when the draft holds
+    // all of the box already (kept beside another's at an earlier refusal,
+    // or the same composition); else both, whole. Twice rather than lost.
+    if kept_holds_box(&back, &kept, &text, box_post.as_ref()) {
+        return Some((kept, true));
+    }
+    Some((returned_draft(back, kept), true))
+}
+
+/// A post's title (its subject and title) as the first line of the box's
+/// text and HTML.
+fn title_into_text(back: &mut serde_json::Value, post: &serde_json::Value) {
+    let title = ["subject", "title"]
+        .iter()
+        .map(|k| post[k].as_str().unwrap_or_default().trim())
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if title.is_empty() {
+        return;
+    }
+    let text = back["text"].as_str().unwrap_or_default().trim().to_string();
+    back["text"] = format!("{title}\n{text}").trim_end().into();
+    let html = back["html"].as_str().unwrap_or_default().to_string();
+    let head = api::outbox::plain_html(&title);
+    let html = match html
+        .find("<body")
+        .and_then(|i| html[i..].find('>').map(|j| i + j + 1))
+    {
+        Some(at) => format!("{}{head}{}", &html[..at], &html[at..]),
+        None => format!("{head}{html}"),
+    };
+    back["html"] = html.into();
+}
+
+/// Whether the kept draft holds everything of the box: its text (whole,
+/// or as the first or last part from an earlier refusal), each of its
+/// pictures, its formatting (its body's HTML in the draft's) and its post
+/// fields.
+fn kept_holds_box(
+    back: &serde_json::Value,
+    kept: &Draft,
+    text: &str,
+    box_post: Option<&serde_json::Value>,
+) -> bool {
+    let kept_text = kept.text.trim();
+    let text_in = text.is_empty()
+        || kept_text == text
+        || kept_text.starts_with(&format!("{text}\n"))
+        || kept_text.ends_with(&format!("\n{text}"));
+    let key = |m: &serde_json::Value| {
+        let f = |k: &str| m[k].as_str().unwrap_or_default().to_string();
+        let at = ["path", "url", "id", "src"]
+            .iter()
+            .map(|k| f(k))
+            .find(|v| !v.is_empty())
+            .unwrap_or_default();
+        format!("{}|{at}", f("kind"))
+    };
+    let kept_media: Vec<String> = kept.media.iter().chain(&kept.edit_media).map(key).collect();
+    let media_in = back["media"]
+        .as_array()
+        .is_none_or(|m| m.iter().all(|m| kept_media.contains(&key(m))));
+    let body = body_of(back["html"].as_str().unwrap_or_default()).trim();
+    let kept_html = if kept.edit_html.is_empty() {
+        &kept.html
+    } else {
+        &kept.edit_html
+    };
+    let format_in = body.is_empty() || body_of(kept_html).contains(body);
+    let post_in = box_post.is_none_or(|p| kept.post.as_ref() == Some(p));
+    text_in && media_in && format_in && post_in
 }
 
 /// The box's draft as saved over `old`: its roaming place and any other

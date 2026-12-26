@@ -70,13 +70,16 @@ export function openLink(id) {
 
 /// What `box` holds at a refused sign-in, as keepBoxBeside takes it: its
 /// text, formatting and pictures, quote, delivery option and schedule,
-/// post fields (`post`, a post composer's), and the text it took from its
-/// kept draft (that one is its own: replaced, not doubled).
-function held(box, key, post) {
+/// post fields (`post`, a post composer's), whether the draft there is its
+/// own (`mayOwn` and it took it, or an earlier refusal kept it as its own:
+/// replaced as a whole), and the text it had from it (keepBoxBeside checks
+/// the draft is still that).
+function held(box, key, post, mayOwn) {
     const d = box.draftState()
     return JSON.stringify({ text: d.text, html: d.html, media: d.media || [], quote: box.quote || null,
                             importance: box.importance || "", scheduleAt: box.scheduleAt > 0 ? box.scheduleAt : 0,
-                            post: post, took: box.keptDraftKey === key ? box.keptDraftText || "" : "" })
+                            post: post, owns: !!mayOwn && box.keptDraftKey === key,
+                            took: box.keptDraftKey === key ? box.keptDraftText || "" : "" })
 }
 
 /// A refused sign-in, before the drafts are sealed (Codex on #976): the
@@ -90,7 +93,7 @@ function held(box, key, post) {
 /// Returns whether it kept it.
 export function keepBox(backend, box, key) {
     if (!replyOf(key)) return false
-    const how = backend.keepBoxBeside(key, held(box, key, null))
+    const how = backend.keepBoxBeside(key, held(box, key, null, true))
     if (!how) return false
     owns(backend, box, how === "own" ? key : "")
     return true
@@ -105,7 +108,8 @@ export function keepPost(backend, box, channel) {
     if (!channel || replyOf(channel)) return false
     let post
     try { post = JSON.parse(box.postFields()) } catch (e) { post = null }
-    return !!backend.keepBoxBeside(channel, held(box, channel, post))
+    // (Never its own: the window doesn't open the channel's draft.)
+    return !!backend.keepBoxBeside(channel, held(box, channel, post, false))
 }
 
 /// `box` keeps `key`'s draft as its own ("" for none), with the text it
