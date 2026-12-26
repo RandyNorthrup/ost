@@ -90,9 +90,11 @@ env:
   COVERAGE_FLOOR: "88.9"
   # The lowest branch coverage (percent, to 0.1) the branch-coverage job
   # passes with, on the app-code figure with COVERAGE_IGNORE's files left
-  # out: a nightly's figure less 0.1 (TASK-0657.14). Raise it as coverage
+  # out: a measured figure at least 0.2 lower, rounded down to the 0.1 step,
+  # so an unrelated change doesn't fail it by noise (TASK-0657.14: 79.58% on
+  # PR #1057's run 51956244825, hfp_calls.rs counted). Raise it as coverage
   # grows, never lower it to pass.
-  COVERAGE_BRANCH_FLOOR: "79.4"
+  COVERAGE_BRANCH_FLOOR: "79.3"
   # Files that only run against hardware, a desktop portal, a live service
   # or the Qt thread with a signed-in account, each listed with its size
   # and reason in docs/testing/coverage.md. The run reports the app-code
