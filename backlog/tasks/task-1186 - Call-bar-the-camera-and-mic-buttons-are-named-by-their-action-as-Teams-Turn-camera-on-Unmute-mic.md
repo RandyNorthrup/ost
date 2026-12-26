@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T03:08:00Z'
-updated_date: '2026-12-26T05:37:00Z'
+updated_date: '2026-12-26T13:25:00Z'
 labels:
   - calls
   - accessibility
@@ -43,4 +43,6 @@ On main (#1019, merged 2026-12-26 05:13 UTC, 36f298517): CallBarButton gets acce
 Built so far (#1023, open, approved): The Sharing control bar's Mic and Camera are named by their action for a screen reader, as on the call bar (BarItem's accessibleName); their visible labels stay "Mic" and "Camera", and the description no longer repeats the name. The compact call window already named them by their action; tst_compact_call_names.qml now holds it, in its toolbar and the gallery's. Tests: tst_sharing_control_bar.qml 7/7, tst_compact_call_names.qml 4/4. Red drills: the sharing bar's name back to the label fails test_mic_and_camera_named_by_their_action; the compact window's "Camera" / "Mic" fails both of its tests. #1019 is on main (merged 2026-12-26 05:13 UTC). Still open: #1 (Teams' names for camera on, turning on, mic unmuted and no audio, read in the 13:05 UTC slot) and the Sharing control bar's names in Teams, not read yet.
 
 Ticked 2026-12-26 with this evidence. #2: tst_call_bar_names.qml (on main) asserts the chevrons keep "Open video options" and "Open audio options" (test_camera_named_by_its_action, test_mic_named_by_its_action); in #1019's CI (run 51896929159, QML unit tests) all CallBarNames tests passed, 136 QML test files passed. Red drill 2026-12-26 on main babc5d5f7: both chevron labels renamed ("Video options", "Audio options") fail exactly those two tests, by name ("the chevron keeps its name"). #3: the same file, 6/6, with the red drill by name noted above (the name back to the label fails 3 tests by name). #1 stays open until Teams' names for camera on, turning on, mic unmuted and no audio are read (cb1226v, 2026-12-26 13:05 UTC).
+
+Teams 26334's camera half of #1, read live 2026-12-26 13:09 UTC on testpc2 (OST Test 5 in a 1:1 call; slot cb1226v, leg N, out/N-1..N-7 json): camera off: video-button "Turn camera on", tip "Turn camera on (Ctrl+Shift+O)"; pressed: still "Turn camera on" and disabled at 8 ms, then "Turn camera off" (tip "Turn camera off (Ctrl+Shift+O)") at 140 ms; no aria-pressed in any state; the chevrons stay "Open video options" and "Open audio options". OST differs while the camera turns on: CallWindow's camera button names it "Turn camera off" at once (on = cameraOn || cameraPending) and stays enabled; to change under #1. The mic half wasn't read: testpc2 had no microphone (its virtual cable was off), so the mic button stayed "Unmute mic", disabled, tip "No Device Selected"; it is read again in the next slot. #1 stays open.
 <!-- SECTION:NOTES:END -->
