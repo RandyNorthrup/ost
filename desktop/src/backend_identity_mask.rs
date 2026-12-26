@@ -437,6 +437,11 @@ impl Mask {
                 names: &names,
                 permitted: &self.named,
                 attendee: &self.attendee,
+                // (Once for every string: TASK-0903, timed.)
+                odd_names: names
+                    .iter()
+                    .chain(&self.named)
+                    .any(|n| !decomposed(n) || n.chars().any(looks_like_another)),
             };
             self.scrub_names(v, &text);
         }
@@ -655,6 +660,10 @@ struct Text<'a> {
     names: &'a [String],
     permitted: &'a [String],
     attendee: &'a str,
+    /// Whether some name (hidden or permitted) is written in another
+    /// canonical form, or has a letter that looks like another: then every
+    /// text is matched in full.
+    odd_names: bool,
 }
 
 impl Text<'_> {
@@ -712,16 +721,45 @@ impl Text<'_> {
         // Or a name, or the text, written in another canonical form than
         // the other: "é" as one character or as "e" and a mark (Codex
         // security review).
-        let drawn_differently = s.contains(['&', '\u{a0}'])
+        // Or letters that look like others, or letters spaced out (TASK-0903).
+        // Or letters that look like others, or letters spaced out (TASK-0903),
+        // found in the same pass over the characters (timed: no slower than
+        // main for plain ASCII text).
+        let (mut odd, mut spaced) = (false, false);
+        // (The five letters or separators before this one, marks left out:
+        // a candidate is a lone letter, a separator, a letter, the same
+        // separator and a letter, as "A.n.n"; "need a second" isn't one.)
+        let mut last = [' '; 5];
+        for c in s.chars() {
+            // (ASCII has nothing drawn as nothing, no mark and no
+            // look-alike: only its white space other than a space is odd.)
+            if c.is_ascii() {
+                odd = c.is_ascii_whitespace() && c != ' ';
+            } else {
+                odd = invisible(c) || c.is_whitespace() || looks_like_another(c);
+                if !odd && mark(c) {
+                    continue;
+                }
+            }
+            // (An odd character is enough: the text is matched in full.)
+            if odd {
+                break;
+            }
+            spaced = spaced
+                || (c.is_alphanumeric()
+                    && !last[0].is_alphanumeric()
+                    && last[1].is_alphanumeric()
+                    && LETTER_SEPARATORS.contains(&last[2])
+                    && last[3].is_alphanumeric()
+                    && last[4] == last[2]);
+            last = [last[1], last[2], last[3], last[4], c];
+        }
+        let drawn_differently = odd
+            || self.odd_names
+            || s.contains(['&', '\u{a0}'])
             || s.contains("  ")
-            || s.chars()
-                .any(|c| invisible(c) || (c.is_whitespace() && c != ' '))
             || !decomposed(s)
-            || self
-                .names
-                .iter()
-                .chain(self.permitted)
-                .any(|n| !decomposed(n));
+            || (spaced && spaced_letters(s));
         if html || drawn_differently {
             out = across_html(&out, self.names, self.permitted, self.attendee, html);
         }
@@ -745,8 +783,8 @@ impl Text<'_> {
             let shown = decoded(inner);
             out.push_str(&rest[..open_end]);
             if !inner.contains('<')
-                && self.names.iter().any(|n| fold(n) == fold(shown.trim()))
-                && !self.permitted.iter().any(|p| fold(p) == fold(shown.trim()))
+                && self.names.iter().any(|n| looks_alike(n, shown.trim()))
+                && !self.permitted.iter().any(|p| looks_alike(p, shown.trim()))
             {
                 out.push_str(&html_escape(self.attendee));
             } else {
@@ -867,6 +905,11 @@ const BREAKS: [&str; 28] = [
 /// and a combining accent, "Ａｎｎ" and "ANN" are all "ann" (Codex
 /// security review; the coordinator's NFKC check).
 pub(crate) fn fold(s: &str) -> String {
+    // (ASCII is its own canonical form, with nothing drawn as nothing in
+    // it: its lower case.)
+    if s.is_ascii() {
+        return s.to_ascii_lowercase();
+    }
     let nfkd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd();
     // (What is drawn as nothing isn't part of it: invisible.)
     let folded: String = nfkd
@@ -876,6 +919,139 @@ pub(crate) fn fold(s: &str) -> String {
         .flat_map(case_fold)
         .collect();
     nfkd.normalize(&folded).into_owned()
+}
+
+/// `s` as a name in text is matched (TASK-0903): folded (fold), with each
+/// letter from another script that looks like another letter as the one it
+/// looks like (its Unicode TR39 confusable skeleton: a Cyrillic "а" as "a"),
+/// folded again. ASCII is left as it is: a digit for a letter ("4nn") is
+/// out of scope (it would match ordinary text).
+pub(crate) fn looks(s: &str) -> String {
+    let folded = fold(s);
+    if folded.is_ascii() {
+        return folded;
+    }
+    fold(&folded.chars().flat_map(look_alike).collect::<String>())
+}
+
+/// `s` as a name in text is matched, case kept until each look-alike
+/// letter is read (TASK-0903, Codex): a Greek capital "Ν" looks like "N",
+/// its lower case "ν" like "v". (looks reads them in lower case: a
+/// Cyrillic "І" is an "l" as written, an "i" in lower case. Text is
+/// matched both ways.)
+pub(crate) fn looks_cased(s: &str) -> String {
+    if s.is_ascii() {
+        return fold(s);
+    }
+    let nfkd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfkd();
+    let shown: String = nfkd
+        .normalize(s)
+        .chars()
+        .filter(|c| !invisible(*c))
+        .collect();
+    fold(&shown.chars().flat_map(look_alike).collect::<String>())
+}
+
+/// Whether `a` and `b` read as the same name (looks, or looks_cased).
+fn looks_alike(a: &str, b: &str) -> bool {
+    looks(a) == looks(b) || looks_cased(a) == looks_cased(b)
+}
+
+/// `c` as the characters it looks like (its TR39 skeleton), when it's
+/// outside ASCII; else itself.
+fn look_alike(c: char) -> Vec<char> {
+    if c.is_ascii() {
+        return vec![c];
+    }
+    let mut buf = [0u8; 4];
+    unicode_security::confusable_detection::skeleton(c.encode_utf8(&mut buf)).collect()
+}
+
+/// Whether `c` (outside ASCII) looks like something else: text with one
+/// is matched as it looks (across_html).
+fn looks_like_another(c: char) -> bool {
+    !c.is_ascii() && look_alike(c) != [c]
+}
+
+/// The separators a name's letters can be spaced out with ("A.n.n").
+const LETTER_SEPARATORS: [char; 12] = [' ', '.', '-', '_', '*', '·', '•', '/', '|', '+', '~', ','];
+
+/// Text with its spaced-out letters closed up (close_spaced_letters): each
+/// character kept, its owner, where it stood in the text, and how long the
+/// text was.
+struct Closed {
+    text: Vec<char>,
+    owner: Vec<(usize, usize)>,
+    kept: Vec<usize>,
+    total: usize,
+}
+
+/// `text` (each character with its `owner`) with its spaced-out letters
+/// closed up (TASK-0903): three or more single letters or digits (each with
+/// the marks drawn on it: "é" is "e" and an accent here; Codex), each
+/// after the first following the same separator ("A.n.n", "A n n",
+/// "R.é.m.y"), lose the separators between them (and one right after the
+/// last). Mixed or doubled separators aren't closed up.
+fn close_spaced_letters(text: &[char], owner: &[(usize, usize)]) -> Closed {
+    // Where a letter and the marks drawn on it end.
+    let unit_end = |k: usize| {
+        let mut e = k + 1;
+        while text.get(e).is_some_and(|c| mark(*c)) {
+            e += 1;
+        }
+        e
+    };
+    // A letter standing alone: no letter (or mark) right before it, none
+    // after its marks.
+    let single = |k: usize| {
+        text.get(k)
+            .is_some_and(|c| c.is_alphanumeric() && !mark(*c))
+            && (k == 0 || !(text[k - 1].is_alphanumeric() || mark(text[k - 1])))
+            && text.get(unit_end(k)).is_none_or(|c| !c.is_alphanumeric())
+    };
+    let mut drop = vec![false; text.len()];
+    let mut i = 0;
+    while i < text.len() {
+        if !single(i) {
+            i += 1;
+            continue;
+        }
+        let mut end = unit_end(i);
+        let Some(&sep) = text.get(end).filter(|c| LETTER_SEPARATORS.contains(c)) else {
+            i = end;
+            continue;
+        };
+        let mut seps = Vec::new();
+        while text.get(end) == Some(&sep) && single(end + 1) {
+            seps.push(end);
+            end = unit_end(end + 1);
+        }
+        if seps.len() >= 2 {
+            for k in seps {
+                drop[k] = true;
+            }
+            // (A separator right after the last letter: "A.n.n.")
+            if text.get(end) == Some(&sep) && text.get(end + 1).is_none_or(|c| !c.is_alphanumeric())
+            {
+                drop[end] = sep != ' ';
+            }
+        }
+        i = end.max(i + 1);
+    }
+    let kept: Vec<usize> = (0..text.len()).filter(|k| !drop[*k]).collect();
+    Closed {
+        text: kept.iter().map(|k| text[*k]).collect(),
+        owner: kept.iter().map(|k| owner[*k]).collect(),
+        kept,
+        total: text.len(),
+    }
+}
+
+/// Whether `s` has letters spaced out (close_spaced_letters closes some up).
+fn spaced_letters(s: &str) -> bool {
+    let text: Vec<char> = s.chars().collect();
+    let owner: Vec<(usize, usize)> = (0..text.len()).map(|k| (k, k + 1)).collect();
+    close_spaced_letters(&text, &owner).text.len() != text.len()
 }
 
 /// `c` case-folded: its whole lower case, a final sigma as any other, and
@@ -903,6 +1079,10 @@ fn decomposed(s: &str) -> bool {
 /// Whether `c` is drawn on the character before it (a combining mark: its
 /// canonical decomposition starts with one).
 fn mark(c: char) -> bool {
+    // (No ASCII character is a mark.)
+    if c.is_ascii() {
+        return false;
+    }
     let nfd = icu_normalizer::DecomposingNormalizerBorrowed::new_nfd();
     let mut buf = [0u8; 4];
     nfd.normalize(c.encode_utf8(&mut buf))
@@ -1091,42 +1271,160 @@ fn across_html(
     // character's whole lower case: "İ" is "i̇", two characters; Codex),
     // each folded character with the span of `shown` it comes from: its
     // own character, or its whole piece when the canonical form reorders
-    // the marks of two (Codex security review).
-    let mut text: Vec<char> = Vec::new();
-    let mut owner: Vec<(usize, usize)> = Vec::new();
-    for (a, z) in pieces {
-        let each: Vec<String> = shown[a..z].iter().map(|s| fold(&s.0.to_string())).collect();
-        let whole = fold(&shown[a..z].iter().map(|s| s.0).collect::<String>());
-        if each.concat() == whole {
-            for (k, f) in each.iter().enumerate() {
-                for l in f.chars() {
+    // the marks of two (Codex security review). Once as each look-alike
+    // letter looks in lower case (looks), once as it looks as written
+    // (looks_cased: a Greek capital "Ν" is an "N", its lower case "ν" a
+    // "v"; Codex), TASK-0903.
+    // Each character's two readings, read once (text repeats its letters;
+    // timed: TASK-0903): as it looks in lower case (looks) and as written
+    // (looks_cased).
+    let ascii = shown.iter().all(|(c, _, _)| c.is_ascii());
+    let mut memo: HashMap<char, (String, String)> = HashMap::new();
+    let readings: Vec<(String, String)> = shown
+        .iter()
+        .map(|(c, _, _)| {
+            memo.entry(*c)
+                .or_insert_with(|| {
+                    let s = c.to_string();
+                    if ascii {
+                        let l = s.to_ascii_lowercase();
+                        (l.clone(), l)
+                    } else {
+                        (looks(&s), looks_cased(&s))
+                    }
+                })
+                .clone()
+        })
+        .collect();
+    // Whether some character reads differently in length the two ways, or
+    // some piece is a letter with marks (read whole): then the text is also
+    // read the second way as a whole.
+    let uneven = !ascii
+        && (readings
+            .iter()
+            .any(|(a, b)| a.chars().count() != b.chars().count())
+            || pieces.iter().any(|(a, z)| z - a > 1));
+    // Each character also keeps the other reading where it differs and is
+    // as long (`alt`): a name with one look-alike of each kind ("Νick Іvan")
+    // matches letter by letter (Codex).
+    let folded_by = |cased: bool| {
+        let f: fn(&str) -> String = if cased { looks_cased } else { looks };
+        let mut text: Vec<char> = Vec::new();
+        let mut owner: Vec<(usize, usize)> = Vec::new();
+        let mut alt: Vec<Option<char>> = Vec::new();
+        for &(a, z) in &pieces {
+            let pick = |k: usize| {
+                let (l, c) = &readings[k];
+                if cased { (c, l) } else { (l, c) }
+            };
+            let whole =
+                (z - a > 1).then(|| f(&shown[a..z].iter().map(|s| s.0).collect::<String>()));
+            let each_concat: String = (a..z).map(|k| pick(k).0.as_str()).collect();
+            if whole.as_ref().is_none_or(|w| *w == each_concat) {
+                for k in a..z {
+                    let (mine, theirs) = pick(k);
+                    let mine: Vec<char> = mine.chars().collect();
+                    let theirs: Vec<char> = theirs.chars().collect();
+                    for (n, l) in mine.iter().enumerate() {
+                        text.push(*l);
+                        owner.push((k, k + 1));
+                        alt.push(
+                            (theirs.len() == mine.len() && theirs[n] != *l).then(|| theirs[n]),
+                        );
+                    }
+                }
+            } else {
+                for l in whole.unwrap_or_default().chars() {
                     text.push(l);
-                    owner.push((a + k, a + k + 1));
+                    owner.push((a, z));
+                    alt.push(None);
                 }
             }
-        } else {
-            for l in whole.chars() {
-                text.push(l);
-                owner.push((a, z));
-            }
         }
-    }
-    // Matches as spans of `shown`, starting and ending on an owner's edge.
+        // The same text with its spaced-out letters closed up ("A.n.n L.e.e"
+        // is "Ann Lee", "A n n" "Ann": close_spaced_letters), and where each
+        // character kept stood.
+        let closed = close_spaced_letters(&text, &owner);
+        let closed_alt: Vec<Option<char>> = closed.kept.iter().map(|k| alt[*k]).collect();
+        (f, text, owner, alt, closed, closed_alt)
+    };
+    // (Text all in ASCII reads the same both ways: one folding, which a name
+    // is looked for in by both its readings.)
+    let foldings = if uneven {
+        vec![folded_by(false), folded_by(true)]
+    } else {
+        vec![folded_by(false)]
+    };
+    // A word's edge: not in an address or a file name ("_", "@", "/" and
+    // "\\" join, and so does a "." with more of the word beyond it), as the
+    // plain pass reads it (replace_word_except; Codex).
+    let joins = |c: char| c.is_alphanumeric() || matches!(c, '_' | '@' | '/' | '\\');
+    let edge = |text: &[char], k: Option<usize>, step: isize| -> bool {
+        let Some(c) = k.and_then(|k| text.get(k)) else {
+            return true;
+        };
+        if *c == '.' {
+            let beyond = k.unwrap_or_default() as isize + step;
+            return beyond < 0 || text.get(beyond as usize).is_none_or(|d| !joins(*d));
+        }
+        !joins(*c)
+    };
+    // Matches as spans of `shown`, starting and ending on an owner's edge:
+    // in the text as shown, then in it closed up (where a name's words may
+    // have run together: "A n n L e e" is "AnnLee"), there only a match
+    // that takes in a separator closed up (Codex).
     let find = |word: &str| -> Vec<(usize, usize)> {
-        let w: Vec<char> = fold(word).chars().collect();
         let mut out = Vec::new();
-        if w.is_empty() || w.len() > text.len() {
-            return out;
-        }
-        for at in 0..=text.len() - w.len() {
-            let edge = |k: Option<&char>| k.is_none_or(|c| !c.is_alphanumeric());
-            if text[at..at + w.len()] == w[..]
-                && (at == 0 || owner[at - 1] != owner[at])
-                && (at + w.len() == text.len() || owner[at + w.len()] != owner[at + w.len() - 1])
-                && edge(at.checked_sub(1).and_then(|p| text.get(p)))
-                && edge(text.get(at + w.len()))
-            {
-                out.push((owner[at].0, owner[at + w.len() - 1].1));
+        for (f, text, owner, alt, closed, closed_alt) in &foldings {
+            // (ASCII text has the one folding: the name is looked for in it
+            // by both its readings.)
+            let mut readings = vec![f(word)];
+            if foldings.len() == 1 {
+                let cased = looks_cased(word);
+                if cased != readings[0] {
+                    readings.push(cased);
+                }
+            }
+            for reading in readings {
+                let w: Vec<char> = reading.chars().collect();
+                let joined: Vec<char> = w.iter().copied().filter(|c| !c.is_whitespace()).collect();
+                let views = [
+                    (text, owner, alt, &w, None),
+                    (
+                        &closed.text,
+                        &closed.owner,
+                        closed_alt,
+                        &w,
+                        Some(&closed.kept),
+                    ),
+                    (
+                        &closed.text,
+                        &closed.owner,
+                        closed_alt,
+                        &joined,
+                        Some(&closed.kept),
+                    ),
+                ];
+                for (text, owner, alt, w, kept) in views {
+                    if w.is_empty()
+                        || w.len() > text.len()
+                        || (kept.is_some() && closed.kept.len() == closed.total)
+                    {
+                        continue;
+                    }
+                    for at in 0..=text.len() - w.len() {
+                        let last = at + w.len() - 1;
+                        if (0..w.len()).all(|n| text[at + n] == w[n] || alt[at + n] == Some(w[n]))
+                            && (at == 0 || owner[at - 1] != owner[at])
+                            && (last + 1 == text.len() || owner[last + 1] != owner[last])
+                            && edge(text.as_slice(), at.checked_sub(1), -1)
+                            && edge(text.as_slice(), Some(last + 1), 1)
+                            && kept.is_none_or(|k| k[last] - k[at] > last - at)
+                        {
+                            out.push((owner[at].0, owner[last].1));
+                        }
+                    }
+                }
             }
         }
         out
