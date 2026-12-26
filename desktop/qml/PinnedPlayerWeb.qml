@@ -16,7 +16,12 @@ WebEngineView {
     required property string player
     required property var webProfile
     required property var backend
-    url: player
+    // The page only once the shared profile is set (as RenewWeb's): an
+    // address bound from the start would begin loading in Qt's default
+    // profile, without the person's sign-in, and load again after.
+    property bool ready: false
+    Component.onCompleted: { profile = view.webProfile.shared(); ready = true }
+    url: ready ? player : ""
     settings.javascriptCanOpenWindows: false
     settings.localContentCanAccessRemoteUrls: false
     onNewWindowRequested: req => { const u = req.requestedUrl.toString(); if (u.indexOf("https://") === 0) view.backend.openExternal(u) }
@@ -26,7 +31,6 @@ WebEngineView {
         req.reject()
         if (req.isMainFrame && req.navigationType === WebEngineNavigationRequest.LinkClickedNavigation && u.indexOf("https://") === 0) view.backend.openExternal(u)
     }
-    Component.onCompleted: profile = view.webProfile.shared()
     // A passkey or security key asked for on Microsoft's sign-in in this
     // page (issue #402): OST's dialog, as on OST's own sign-in (Qt shows
     // none, so the page would wait with nothing on screen). Its Cancel

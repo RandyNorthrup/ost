@@ -2,9 +2,10 @@
 id: TASK-0743
 title: 'Month view: each day''s work location icon at the cell''s top right as Teams'
 status: In Progress
-assignee: []
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-12T07:10:00Z'
-updated_date: '2026-12-23T05:56:00Z'
+updated_date: '2026-12-25T19:41:00Z'
 labels:
   - calendar
   - month-view
@@ -33,4 +34,6 @@ Built (fe0120080): each month cell has the day's work plan glyph at its top righ
 
 Audit (calendar agent, 2026-12-23, against main 2b0b7cbe9): on main, a month cell's glyph (cellPlan) calls the week's planPressed, so a click opens the same work plan card as Teams' month glyph does (recorded 2026-12-15). Its HeadButton has no tooltip, and Teams' glyph has none either. AC #1 stays ticked; AC #2 waits for OST's click seen live.
 Left (live, OST only, as OST Test 2 in Light): a month cell's glyph clicked, the work plan card pictured under it, and the month view pictured beside Teams' Light t_month capture of 2026-12-12 (OST Test 2, with work locations). That settles AC #2 and the Light part of AC #3 (Dark and High contrast were compared on 2026-12-14). No code is expected.
+
+Task check 2026-12-25 (calendar): In Progress is true, assignee set: the code is on main (fe0120080), #1 ticked; #2 (whether Teams' month icon opens the work plan card) and #3 (side by side in Light, Dark and High contrast) need a slot with Teams open.
 <!-- SECTION:NOTES:END -->

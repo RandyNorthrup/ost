@@ -167,7 +167,7 @@ Item {
                     color: moreHover.hovered ? root.th.menuHover : "transparent"
                     FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.textStrong }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { rowMenu.parent = moreBtn; rowMenu.y = moreBtn.height + 4; rowMenu.x = moreBtn.width - 129; rowMenu.open() } }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { rowMenu.parent = moreBtn; rowMenu.y = moreBtn.height + 4; rowMenu.x = moreBtn.width - 129; rowMenu.open() } }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("More options")
                     MenuPopup {
                         id: rowMenu

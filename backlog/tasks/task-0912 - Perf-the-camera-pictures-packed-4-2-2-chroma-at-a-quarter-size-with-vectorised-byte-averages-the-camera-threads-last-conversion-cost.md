@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T10:31:00Z'
-updated_date: '2026-12-20T22:39:00Z'
+updated_date: '2026-12-25T17:28:00Z'
 labels:
   - perf
   - video
@@ -31,4 +31,6 @@ After the one-pass convert and halve (#758), a two-stream call on linuxlt (nativ
 
 <!-- SECTION:NOTES:BEGIN -->
 Follows TASK-0867 (OST's CPU in a 1:1 video call): the camera thread's last conversion cost there, after #742 and #758.
+
+Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): not built: quarter_422 (pixfmt.rs:400-413) is still byte by byte. The guard for #1 already exists (pixfmt_more_tests.rs converting_at_half_size_is_converting_then_halving, every layout, pad 0 and 3). #2 a camera_bench run on a box, about 10 min; #3 live on linuxlt in a two-stream call with a test PC, 2 accounts, about 40 min.
 <!-- SECTION:NOTES:END -->

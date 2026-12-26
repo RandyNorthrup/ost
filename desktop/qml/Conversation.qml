@@ -304,7 +304,17 @@ Rectangle {
     // (Not win, as in ComposeBox: a window that is id: win and makes this in
     // an unbound Component would reach this instead of its own, TASK-0972.)
     readonly property var mainWindow: window
-    function focusCompose() { if (compose.visible) input.forceActiveFocus() }
+    /// The compose box's editor takes the keyboard; false when it can't
+    /// (no box here, or its editor not shown).
+    function focusCompose() {
+        if (!compose.visible || !input.visible || !input.enabled) return false
+        input.forceActiveFocus(Qt.TabFocusReason)
+        return input.activeFocus
+    }
+    function tabPastList() {
+        const n = list.nextItemInFocusChain(true)
+        if (n && n !== list && !n.toString().startsWith("QQuickRootItem")) n.forceActiveFocus(Qt.TabFocusReason)
+    }
     /// Teams' Move focus to message pane (Ctrl+M): the newest messages.
     function focusMessages() {
         root.tab = ""
@@ -428,7 +438,9 @@ Rectangle {
         case Qt.Key_Down: e.accepted = true; root.focusMessageAt(i - 1); return
         case Qt.Key_Home: e.accepted = true; root.focusMessageAt(root.listRows.length - 1); return
         case Qt.Key_End: e.accepted = true; root.focusMessageAt(0); return
-        case Qt.Key_Tab: e.accepted = true; root.focusCompose(); return
+        // (No editor to go to: the next stop after the list, never the
+        // window itself, TASK-1110.)
+        case Qt.Key_Tab: e.accepted = true; if (!root.focusCompose()) root.tabPastList(); return
         case Qt.Key_Escape: e.accepted = true; root.leaveToList(); return
         case Qt.Key_Return: case Qt.Key_Enter: e.accepted = true; if (live && !root.selecting) msg.focusReactions(); return
         // Picking messages (Forward ▸ Multiple messages): Space picks or
@@ -872,7 +884,7 @@ Rectangle {
     // (A Threads channel's thread pane: its own thread's, from the open
     // channel's scheduled list, TASK-0420.)
     readonly property var scheduledItems: (root.threadPane ? (Backends.chat.scheduledJson ? JSON.parse(Backends.chat.scheduledJson) : []).filter(s => s.conversation === root.threadChannel + ";messageid=" + root.threadRoot)
-        : root.pane ? [] : root.scheduled.filter(s => s.conversation === root.chatId)).map(s => Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, mine: true, kind: "message", reactions: [] }))
+        : root.pane ? [] : root.scheduled.filter(s => s.conversation === root.chatId)).map(s => Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, cancel_state: s.cancel || "", list_stale: !!s.stale, mine: true, kind: "message", reactions: [] }))
     /// A channel's scheduled replies, in their posts' threads (TASK-0420).
     readonly property var scheduledReplies: root.pane || !root.isChannel ? [] : root.scheduled.filter(s => String(s.conversation).indexOf(root.chatId + ";messageid=") === 0)
     /// A channel reply's Meet Now: a meeting in that post's thread.
@@ -1023,6 +1035,8 @@ Rectangle {
         openTabPicker(chatId, isMeetingChat ? "meeting" : "chat", "")
     }
     function addTabMenuForTest() { addTabMenu.open(); return addTabMenu }
+    // The strip's menus (a tab's, "+N"'s, Add a tab's), for the keyboard's tests.
+    function tabStripMenusForTest() { return [tabMenu, tabOverflowMenu, addTabMenu] }
     // A channel's Add a tab choice (Teams' extraAddTabActions): New list
     // and Existing list add a Lists tab at once, which its page then sets
     // up; Existing page asks for the page's link; Apps opens the picker.
@@ -1183,10 +1197,20 @@ Rectangle {
     /// compose box (Teams makes the chat as the first message goes).
     function adoptAndSend(p) {
         // (No files into a chat with someone on Teams free: Teams turns
-        // them off there, and their sharing would leave that person out.)
+        // them off there, and their sharing would leave that person out.
+        // A message with files or a clip that can't go here stays in the
+        // box with Teams' sentence for the chat, and nothing goes:
+        // TASK-1072. Before, it went without them.)
         const files = compose.filesAllowed
         compose.setDraftState({ text: p.text || "", html: p.html || "", media: p.media || [] })
         compose.importance = p.importance || ""
+        if (!files && ((p.files || []).length || (p.cloud || []).length || p.clip)) {
+            root.pendingFiles = p.files || []
+            cloudAttach.pending = p.cloud || []
+            compose.videoClip = p.clip ? Object.assign({}, p.clip, { uploading: false }) : null
+            root.filesRefused()
+            return
+        }
         root.pendingFiles = files ? (p.files || []) : []
         cloudAttach.pending = files ? (p.cloud || []) : []
         if (p.clip && files) {
@@ -1361,6 +1385,12 @@ Rectangle {
     /// An event's or meeting's group chat (Teams' backroom chat): "event", "meeting" or "".
     readonly property string backroom: chatEntry && chatEntry.backroom ? chatEntry.backroom : ""
     readonly property bool chatIsCreator: !!(chatEntry && chatEntry.isCreator)
+    /// Chats New chat made in this session (NewChatFirstMessages.made):
+    /// you made them, whatever their row says. (The row's isCreator is the
+    /// chat service's own thread property, which a new chat's row may not
+    /// carry; TASK-1072.)
+    property var chatsMadeHere: []
+    readonly property bool youMadeIt: root.chatIsCreator || root.chatsMadeHere.indexOf(root.chatId) >= 0
     /// The org's retention horizon (ms; 0 for none), TASK-0614.
     readonly property real chatRetention: chatEntry && chatEntry.retention ? chatEntry.retention : 0
     /// You hid this chat at this time (historyHiddenTime, ms): Teams keeps
@@ -1779,20 +1809,27 @@ Rectangle {
         // and after a restart), never carried into the next chat's message
         // (0.6.0 and 0.6.1 left them in the box for it) (TASK-0978).
         if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
+        // They stay with the box's kept files and card too: a time set with
+        // files and no text (no draft to take it) came back without it, and
+        // Send sent the files at once (0.6.2 to 0.6.7, TASK-0978).
+        const leftOptions = draftChat ? BoxCard.leaveOptions(compose, root.quoting) : null
+        // Whether a draft of the chat took them just above (a pop-out's
+        // keepOptions stores none): only then is its draft right about them
+        // when the box comes back (Codex on #1010).
+        const optionsInDraft = !!draftChat && !root.popout && Backends.chat.draftJson(draftChat) !== ""
         root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
         // A channel post's composer (its subject, headline, banner, reply
         // setting) is its channel's too, kept with its draft just above,
         // a draft of its own when it has no text yet (TASK-1024): the next
         // chat's composer starts empty and closed.
         compose.resetPost(); root.posting = false
-        if (draftChat) root.leaveBox(draftChat)
+        if (draftChat) root.leaveBox(draftChat, leftOptions, optionsInDraft)
         // (A thread view's chatId is its thread's key already: threadRoot,
         // bound to the same root, may not have followed it yet, and taken
         // from it a pane opening another thread showed and kept the last
         // one's reply there, 0.6.0 and 0.6.1.)
         draftChat = !chatId || String(chatId).indexOf(";messageid=") >= 0 || !root.threadRoot ? chatId : root.threadChannel + ";messageid=" + root.threadRoot
-        root.loadDraft()
-        root.arriveBox(draftChat)
+        root.arriveBox(draftChat, root.loadDraft())
         // Back in it before then: that message back in its box.
         const heldMessage = firstClip.arriving(draftChat)
         if (heldMessage) root.restoreFirstMessage(heldMessage)
@@ -1800,7 +1837,9 @@ Rectangle {
         if (root.perfOn) Backends.core.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
     // The chat's kept draft into the box, and another device's different
-    // one (Teams' roamed-draft conflict) onto its banner.
+    // one (Teams' roamed-draft conflict) onto its banner. Whether the chat
+    // has a draft (arriveBox: a draft that held the box's options at
+    // leaving and is still there is right about them as a whole).
     function loadDraft() {
         const kept = draftChat ? Backends.chat.draftJson(draftChat) : ""
         const d = kept ? JSON.parse(kept) : null
@@ -1815,6 +1854,7 @@ Rectangle {
         compose.draftConflict = !!(d && d.conflict)
         draftShown = draftKey(compose.draftState())
         postDraftText = root.isChannel ? compose.draftState().text.trim() : ""
+        return !!d
     }
     // A channel's new post kept as a draft while its composer is closed
     // (ChannelPosts' "Continue your draft").
@@ -1894,6 +1934,21 @@ Rectangle {
         id: draftSave
         interval: 400
         onTriggered: if (root.draftChat) root.saveDraft(root.draftChat)
+    }
+    // A refused sign-in, first (Codex on #976): what the box holds is still
+    // this account's. Saved now, whole, as leaving its chat saves it (its
+    // draft and options), before the boxes that keep theirs beside a draft
+    // (draftsDue, next), and its leaving once sealed writes nothing. A
+    // chat's own window saves a save on its way.
+    Connections {
+        target: Backends.chat
+        function onBoxesSaveDue() {
+            const due = draftSave.running
+            draftSave.stop()
+            if (!root.draftChat || (root.popout && !due)) return
+            root.saveDraft(root.draftChat)
+            if (!root.popout) composeSend.keepOptions(root.draftChat, root.composeState())
+        }
     }
     /// Your own notes chat: Teams drops the call and people buttons and
     /// shows only the Chat, Shared and Storyline tabs.
@@ -2551,8 +2606,23 @@ Rectangle {
           }
           readonly property var hidden: root.tabNames.map((n, i) => i).filter(i => shown.indexOf(i) < 0)
         }
-        Row {
+        // By keyboard a tab list, as Teams' (Teams 26334.1708.5530.6563 on
+        // testpc1, 2026-12-25, a group chat's header; TASK-1150): one Tab
+        // stop, Left / Right and Home / End move the focus along the tabs,
+        // "+N" and Add a tab (End is Add a tab) and select nothing, and the
+        // arrows go round at either end; Enter or Space opens the focused
+        // one as a click does. Tab out and back in lands on the selected
+        // tab, wherever the arrows left the focus.
+        RovingRow {
             id: tabs
+            objectName: "conversationTabs"
+            items: [tabRepeater, tabOverflow, addTabButton]
+            wrap: true
+            selected: {
+                const i = root.tab === "" ? 0 : root.tabNames.indexOf(root.tab);
+                return tabRepeater.count > i && i >= 0 ? tabRepeater.itemAt(i) : null;
+            }
+            Accessible.role: Accessible.PageTabList
             // (A chat with someone on Teams free has no tabs in Teams.)
             visible: !root.narrowTitle && (!root.popout || root.windowTabs) && !root.externalOneOnOne && !(root.personal && root.chatRequest)
             x: (renameButton.visible ? renameButton.x + renameButton.width : externalBadge.visible ? externalBadge.x + externalBadge.width : recurringIcon.visible ? recurringIcon.x + recurringIcon.width + 3 : title.x + title.width) + 2
@@ -2562,6 +2632,7 @@ Rectangle {
                 model: root.tabNames
                 delegate: Item {
                     id: tabItem
+                    objectName: "conversationTab_" + modelData
                     required property string modelData
                     required property int index
                     // Dragging: the picked-up tab's slot is empty; the
@@ -2637,14 +2708,21 @@ Rectangle {
                         // qmllint disable unqualified
                         onPressedChanged: if (pressed && tabItem.channelTab) root.warmWeb()
                         // qmllint enable unqualified
-                        onTapped: {
-                            const t = tabItem.channelTab
-                            // Teams opens website tabs in the browser; they never become the selected tab.
-                            if (t && t.opens_in_browser) { if (t.website_url) Backends.core.openExternal(t.website_url); return }
-                            if (tabItem.menuable) { tabMenu.show(t, t.menu, tabItem, 0, tabItem.height); return }
-                            root.manageApps = false; root.tab = tabItem.index === 0 ? "" : tabItem.modelData
-                        }
+                        onTapped: tabItem.open(false)
                     }
+                    // A click, or Enter or Space on the focused tab (byKeys:
+                    // its menu opens with the keyboard's outline).
+                    function open(byKeys: bool) {
+                        const t = tabItem.channelTab
+                        // Teams opens website tabs in the browser; they never become the selected tab.
+                        if (t && t.opens_in_browser) { if (t.website_url) Backends.core.openExternal(t.website_url); return }
+                        if (tabItem.menuable) { tabMenu.show(t, t.menu, tabItem, 0, tabItem.height); if (byKeys) tabMenu.focusRing = true; return }
+                        root.manageApps = false; root.tab = tabItem.index === 0 ? "" : tabItem.modelData
+                    }
+                    // Selected, it's where Tab lands in the strip.
+                    onSelChanged: if (sel) tabs.current = tabItem
+                    Component.onCompleted: if (sel) tabs.current = tabItem
+                    FocusOutline {}
                     // A website tab's tooltip: its address and the open-in-new-window icon.
                     HoverHandler { id: tabHover }
                     ToolTip {
@@ -2667,6 +2745,7 @@ Rectangle {
                     Accessible.role: Accessible.PageTab
                     Accessible.name: tabText.text
                     Accessible.selected: sel
+                    Accessible.onPressAction: tabItem.open(true)
                 }
             }
             // The dragged tab's card (above).
@@ -2697,13 +2776,19 @@ Rectangle {
             // 0 2, 60.3 tall; its menu lists the tabs that didn't fit.
             Item {
                 id: tabOverflow
+                objectName: "conversationTabOverflow"
                 visible: tabsFit.hidden.length > 0
                 y: -2; width: plusText.implicitWidth + 4; height: 60.3
                 Text { id: plusText; x: 2; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: "+" + tabsFit.hidden.length; font.family: root.th.font; font.pixelSize: root.th.base; color: plusHover.hovered ? root.hdrText : root.hdrSoft }
                 HoverHandler { id: plusHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: tabOverflowMenu.open() }
-                Accessible.role: Accessible.Button
+                FocusOutline {}
+                // A tab in the tab list, as Teams' tab-overflow-button (role
+                // tab, in the tablist; Teams 26334.1708, tabs1150).
+                Accessible.role: Accessible.PageTab
                 Accessible.name: qsTr("%1 more tabs.").arg(tabsFit.hidden.length)
+                // By keyboard the menu opens with its outline, as Teams'.
+                Accessible.onPressAction: { tabOverflowMenu.open(); tabOverflowMenu.focusRing = true }
                 // A tab with a menu has it beside its row (Teams'
                 // tab-item-with-submenu: the name, then a chevron).
                 function ownTab(i) { return root.channelTabs.find(t => t.name === root.tabNames[i]) || null }
@@ -2726,6 +2811,7 @@ Rectangle {
             // Add a tab picker; a channel a menu first.
             Item {
                 id: addTabButton
+                objectName: "conversationAddTab"
                 visible: root.canAddTab
                 y: -2; width: 32; height: 60.3
                 readonly property bool lit: addTabHover.hovered || addTabMenu.opened
@@ -2736,11 +2822,13 @@ Rectangle {
                 }
                 HoverHandler { id: addTabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.addTab() }
+                FocusOutline {}
                 ToolTip.visible: addTabHover.hovered && !addTabMenu.opened
                 ToolTip.delay: 500
                 ToolTip.text: qsTr("Add a tab")
                 Accessible.role: Accessible.PageTab
                 Accessible.name: qsTr("Add a tab")
+                Accessible.onPressAction: { root.addTab(); if (root.isChannel) addTabMenu.focusRing = true }
                 // A channel's Add a tab menu (add-tab-menu-item-*): New page,
                 // Existing page, New list, Existing list, Apps; 1 below the
                 // button, 128.7 wide.
@@ -4585,10 +4673,11 @@ Rectangle {
                     chatTitle: root.chatTopic || root.chatName
                     editTeamId: root.teamId; editTeamName: root.teamName
                     deliveryOptions: !msg.scheduledMsg
+                    scheduledEdit: msg.scheduledMsg
                     // (No files or clips in a chat with someone on Teams
                     // free, as in the main box.)
-                    filesAllowed: !root.externalChat || (root.personal && root.chatIsCreator)
-                    picturesAllowed: !root.externalChat || root.chatIsCreator
+                    filesAllowed: !root.externalChat || (root.personal && root.youMadeIt)
+                    picturesAllowed: !root.externalChat || root.youMadeIt
                     canRecordClip: root.canRecordClips && !msg.scheduledMsg && !root.externalChat
                     onRecordClipRequested: clips.recordFor(editBox)
                     onClipRemoved: root.dropClip(editBox)
@@ -4803,7 +4892,7 @@ Rectangle {
                     height: 17.1
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
-                    text: msg.scheduledMsg ? qsTr("Sending on %1 at %2").arg(root.th.fmtDate(new Date(msg.modelData.scheduled_at), "dddd, MMM d")).arg(root.th.time(new Date(msg.modelData.scheduled_at))) : ""
+                    text: msg.scheduledMsg ? root.th.scheduleLine(msg.modelData) : ""
                     font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(bubble, root.th.textSecondary)
                     }
                 }
@@ -5754,7 +5843,7 @@ Rectangle {
                 message: msg.modelData
                 // A reply also sent to the channel: Reply in thread (its
                 // thread), no Edit (Teams).
-                acts: msg.scheduledMsg ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }] : (root.threadsLayout ? [{ key: "thread", icon: "chat-multiple-20", tip: qsTr("Reply in thread") }] : []).concat(msg.sharedHead === "thread" ? [] : msg.mine
+                acts: msg.scheduledMsg ? (root.th.scheduledEditable(msg.modelData) ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }] : []) : (root.threadsLayout ? [{ key: "thread", icon: "chat-multiple-20", tip: qsTr("Reply in thread") }] : []).concat(msg.sharedHead === "thread" ? [] : msg.mine
                     ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
                     : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }])
                 onThreadRequested: m => root.openThread(m.root_id || m.id)
@@ -5979,6 +6068,15 @@ Rectangle {
     // smartAction styles): 24 tall, radius 4, a 1 px BrandForeground1 edge,
     // 12/600 brand text, padding 0 14, 4 either side; a 20 px icon 4 before
     // the text on the file, meeting and workflow chips.
+    // The keyboard's focus outline on an item of a RovingRow (the header's
+    // tabs): Fluent's strokeFocus2, 2 px, radius 4, as ToolButton32's.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2
+        border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     component SuggestionChip: Item {
         id: chipItem
         property string label
@@ -6759,12 +6857,16 @@ Rectangle {
     readonly property var hostedTab: channelTabs.find(t => t.name === tab && (t.kind === "Extension" || t.kind === "OneNote") && !!t.content_template) || null
     function reloadTabs() { if (isChannel) Backends.appHost.channelTabsLoad(teamId, chatId, chatName); else Backends.appHost.chatTabsLoad(chatId) }
     function hostedTabForTest() { return hostedTabLoader.item }
+    function hostedTabLoadsForTest() { return hostedTabLoader.loads }
     function messageHostForTest() { return msgHost }
     Loader {
         id: hostedTabLoader
         // One host per tab: a new one when the channel or the tab changes.
         readonly property string key: root.hostedTab ? root.chatId + "|" + root.hostedTab.id + "|" + root.tabRevision : ""
         property var shown: null
+        /// Pages made so far (a test reads that a tab read again keeps its page).
+        property int loads: 0
+        onLoaded: loads++
         onKeyChanged: { active = false; shown = root.hostedTab; active = !!key }
         active: false
         visible: active
@@ -7163,6 +7265,8 @@ Rectangle {
     // picture and presence; then a divider and Add people.
     Item {
         id: participants
+        // (named for the overlap scan's FLYOUT_LAYERS: a layer of its own, TASK-1197)
+        objectName: "participantsFlyout"
         visible: false
         onVisibleChanged: if (visible) { root.copilotOpen = false; root.copilotHistoryOpen = false }
         z: 50
@@ -7399,21 +7503,48 @@ Rectangle {
     // An app's card in the box (a poll picked here) is its chat's too, kept
     // with its files (TASK-0956): 0.6.4 left it in the box, and the next
     // chat's Send sent it there.
-    function leaveBox(chat) {
+    // Its quote, delivery option and time (`options`, BoxCard.leaveOptions)
+    // go with what it keeps, back with it, unless a draft that held them at
+    // leaving (`inDraft`) is still there: that draft is right as a whole,
+    // also where another view of the chat cleared its time or quote. A
+    // draft that came later (another device's: its text alone) or one
+    // that's gone takes nothing away (Codex on #1010).
+    function leaveBox(chat, options, inDraft) {
         // (Their uploads go on, for the chat they were attached in:
         // TASK-0618.)
         const k = { chat: root.filesChat, files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies, uploaded: root.uploaded }
         k.card = BoxCard.leave(compose)
+        k.options = options || null
+        k.optionsInDraft = !!inDraft
         if (cloudAttach.leave(chat) || k.files.length || k.card) keptBoxes.keep(chat, k)
         else keptBoxes.take(chat)
         root.pendingFiles = []
     }
-    function arriveBox(chat) {
+    function arriveBox(chat, hasDraft) {
         cloudAttach.arrive(chat)
         // (The box's files upload for the chat now open, TASK-0618.)
         root.filesChat = root.chatId
         const k = keptBoxes.take(chat)
         if (k) BoxCard.arrive(compose, k.card)
+        if (k && k.options && !(k.optionsInDraft && hasDraft)) {
+            // Its quote as the chat's meeting allows now: the masking may
+            // have begun since it was kept (Codex on #1010).
+            const o = Object.assign({}, k.options)
+            if (o.quote) {
+                const q = Backends.chat.shownQuote(chat, JSON.stringify(o.quote))
+                o.quote = q ? JSON.parse(q) : null
+            }
+            // The box's own, not a draft's: a later loadDraft of this chat
+            // (another device's draft arriving) must not clear them; only a
+            // draft's own go with it (Codex on #1010).
+            const fromDraft = root.sendOptionsFromDraft
+            root.restoreSendOptions(o, true)
+            root.sendOptionsFromDraft = fromDraft
+            // A draft there now that didn't hold them (another device's,
+            // its text alone) takes them, so the next draft of this chat
+            // from there keeps them (taken_draft, TASK-1034).
+            if (hasDraft) composeSend.keepOptions(chat, root.composeState())
+        }
         if (!k || !k.files.length) { root.fileConflicts = ({}); root.reshared = ({}); root.keptCopies = ({}); root.uploaded = ({}); root.nextConflict() }
         else {
             root.fileConflicts = k.conflicts; root.reshared = k.reshared; root.keptCopies = k.keptCopies
@@ -7781,7 +7912,12 @@ Rectangle {
         chats: Backends.chat
         onSendText: text => root.send(text)
     }
+    /// Files or a clip in the box of a chat that doesn't take them (a
+    /// first message from New chat, TASK-1072): Teams' sentence for the
+    /// chat, said in the box; nothing goes until they're removed.
+    function filesRefused() { compose.showBanner(externalBanner.text, true, 8000) }
     function sendCompose() {
+        if (!compose.filesAllowed && (root.hasFiles || compose.videoClip)) { root.filesRefused(); return }
         if (root.threadRoot) {
             // A thread pane replies in its thread: in a Threads channel's
             // pane with its delivery option, Loop component, scheduled time
@@ -8136,10 +8272,10 @@ Rectangle {
         noteText: root.composeNote || (root.externalChat && !root.personal && !root.dismissedExternalNotes["compose|" + root.chatId] ? qsTr("Replying to external participants.", "compose:k8shwagz1") : "")
         noteDismissible: !root.composeNote && root.externalChat && !root.personal
         onNoteDismissed: { const d = Object.assign({}, root.dismissedExternalNotes); d["compose|" + root.chatId] = true; root.dismissedExternalNotes = d }
-        filesAllowed: !root.externalChat || (root.personal && root.chatIsCreator)
+        filesAllowed: !root.externalChat || (root.personal && root.youMadeIt)
         // ("Why are some features not available": no photos either way in a
         // chat the Teams free user started.)
-        picturesAllowed: !root.externalChat || root.chatIsCreator
+        picturesAllowed: !root.externalChat || root.youMadeIt
         textOnly: root.composeTextOnly
         noteMuted: root.composeNoteMuted
         enabled: !root.composeDisabled

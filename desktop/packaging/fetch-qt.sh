@@ -111,7 +111,7 @@ esac
 printf '%s\n' "$ARCHIVES" | grep . | while read -r sum url; do
   f=$DL/${url##*/}
   if [ ! -f "$f" ]; then
-    curl -fsSL --retry 3 -o "$f.part" "$url"
+    curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$f.part" "$url"
     mv "$f.part" "$f"
   fi
   printf '%s  %s\n' "$sum" "$f" | sha256sum -c --quiet - || { echo "error: $f doesn't match its pinned SHA-256 ($url)" >&2; rm -f "$f"; exit 1; }

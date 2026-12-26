@@ -156,7 +156,9 @@ jobs:
             ${{ matrix.dir }}/out/*.AppImage
             ${{ matrix.dir }}/out/*.tar.gz
           if-no-files-found: error
-          retention-days: 7
+          # A pull request's pair is only needed for its compare job and a
+          # look the same week; the weekly and manual runs keep theirs longer.
+          retention-days: ${{ github.event_name == 'pull_request' && 3 || 7 }}
 
   compare:
     needs: build

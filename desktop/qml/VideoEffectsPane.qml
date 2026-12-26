@@ -76,10 +76,16 @@ Rectangle {
     /// The info bar's text ("" hides it).
     property string notice: ""
     property bool previewing: false
-    /// Decorate started the preview (Generate with your camera off): it
-    /// ends it again when Decorate goes (back, saved, another tab, the pane
-    /// closed). A preview you had on already isn't Decorate's.
+    /// Decorate started the preview (it opened, or Generate ran, with your
+    /// camera off): it ends it again when Decorate goes (back, saved,
+    /// another tab, the pane closed). A preview you had on already isn't
+    /// Decorate's.
     property bool decoratePreview: false
+    /// Decorate shows your camera from when it opens (TASK-0778 #4; in a
+    /// meeting from Start on): with your camera off, the pane's preview.
+    function decorateCamera() {
+        if (smrView.wantsPreview && !cameraOn && !previewing) { setPreview(true); decoratePreview = previewing }
+    }
     onPreviewingChanged: if (!previewing) decoratePreview = false
     property var cameras: []
     property string currentCamera: ""
@@ -103,8 +109,9 @@ Rectangle {
         else { setPreview(false); showAll = false; styleMyRoomOpen = false; notice = "" }
     }
     // Turning the camera on ends the private preview (the call's video
-    // shows the effects now).
-    onCameraOnChanged: if (cameraOn) setPreview(false)
+    // shows the effects now). Turning it off under Decorate (a meeting's
+    // Start) starts Decorate's.
+    onCameraOnChanged: if (cameraOn) setPreview(false); else decorateCamera()
     Component.onDestruction: if (previewing) callBackend.setCameraPreview(false)
 
     /// (Not under Decorate: its own Apply and turn on video, with the
@@ -205,9 +212,11 @@ Rectangle {
             th: root.th
             inCall: root.inCall
             onBack: { root.styleMyRoomOpen = false; flick.contentY = 0 }
-            // Generate needs your camera's picture: with your camera off,
-            // the pane's own preview (it shows in the view too).
-            onWantCamera: if (!root.cameraOn && !root.previewing) { root.setPreview(true); root.decoratePreview = root.previewing }
+            mirror: root.fx.mirror
+            // Generate needs your camera's picture, and Decorate shows it from
+            // when it opens: with your camera off, the pane's own preview.
+            onWantCamera: root.decorateCamera()
+            onWantsPreviewChanged: root.decorateCamera()
             // Every way out of Decorate (back, saved, another tab, the pane
             // closed) hides it: the preview it started stops with it, so the
             // camera isn't left running while it reads off.

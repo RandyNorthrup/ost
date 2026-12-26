@@ -118,7 +118,7 @@ Rectangle {
         let last = ""
         pane.meetings.forEach((m, i) => {
             var d = new Date(m.start)
-            var g = Qt.formatDate(d, "MMMM yyyy")
+            var g = pane.th.fmtDate(d, "MMMM yyyy")
             if (g !== last) { out.push({ heading: g }); last = g }
             if (i === pane.pastCount) out.push({ now: true })
             out.push(m)
@@ -163,7 +163,7 @@ Rectangle {
     function timeText(m) {
         const s = new Date(m.start), e = new Date(m.end)
         if (isNaN(s) || isNaN(e)) return ""
-        return qsTr("%1 %2 - %3").arg(Qt.formatDate(s, "dddd")).arg(pane.th.time(s)).arg(pane.th.time(e))
+        return qsTr("%1 %2 - %3").arg(pane.th.fmtDate(s, "dddd")).arg(pane.th.time(s)).arg(pane.th.time(e))
     }
 
     Rectangle { z: 3; width: pane.th.tableBorder; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
@@ -230,7 +230,7 @@ Rectangle {
     readonly property var dateNames: ({ today: qsTr("Today"), yesterday: qsTr("Yesterday"), week: qsTr("This week"), month: qsTr("This month") })
     /// The custom range as Teams' pill writes it ("Nov 1, 2026 - Nov 27, 2026").
     function rangeLabel() {
-        return qsTr("%1 - %2").arg(Qt.formatDate(customFrom, "MMM d, yyyy")).arg(Qt.formatDate(customTo, "MMM d, yyyy"))
+        return qsTr("%1 - %2").arg(pane.th.fmtDate(customFrom, "MMM d, yyyy")).arg(pane.th.fmtDate(customTo, "MMM d, yyyy"))
     }
     readonly property string dateChoice: dateKey === "custom" ? rangeLabel() : dateKey ? dateNames[dateKey] : ""
     Row {
@@ -482,7 +482,7 @@ Rectangle {
                     x: 17; y: 15; width: 40; height: 40; radius: 4
                     color: "transparent"; border.width: 1; border.color: pane.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                     Text { anchors.horizontalCenter: parent.horizontalCenter; y: 1; height: 22; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: card.m.start ? new Date(card.m.start).getDate() : ""; font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.textStrong }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 23; textFormat: Text.PlainText; text: card.m.start ? Qt.formatDate(new Date(card.m.start), "MMM").toUpperCase() : ""; font.family: pane.th.font; font.pixelSize: 10; color: pane.th.textSecondary }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 23; textFormat: Text.PlainText; text: card.m.start ? pane.th.fmtDate(new Date(card.m.start), "MMM").toUpperCase() : ""; font.family: pane.th.font; font.pixelSize: 10; color: pane.th.textSecondary }
                 }
                 Text {
                     x: 73; y: 13; width: (editButton.visible ? editButton.x : chatButton.visible ? chatButton.x : moreButton.x) - 8 - 73; elide: Text.ElideRight
@@ -509,7 +509,7 @@ Rectangle {
                     FluentIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "edit-20"; size: 16; color: pane.th.onFill(editButton, pane.th.textStrong) }
                     Text { x: 33; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Edit"); font.family: pane.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: pane.th.onFill(editButton, pane.th.textStrong) }
                     HoverHandler { id: editHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: pane.editMeeting(pane.withOrganizer(card.m)) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: pane.editMeeting(pane.withOrganizer(card.m)) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Edit %1").arg(card.m.subject || "")
                 }
@@ -521,7 +521,7 @@ Rectangle {
                     border.width: 1; border.color: pane.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                     FluentIcon { anchors.centerIn: parent; name: "chat-20"; size: 16; color: pane.th.onFill(chatButton, pane.th.textStrong) }
                     HoverHandler { id: chatHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: pane.openChat(card.m) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: pane.openChat(card.m) }
                     ToolTip.visible: chatHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Chat with participants")
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Chat with participants")
@@ -538,7 +538,7 @@ Rectangle {
                     color: moreHover.hovered || moreMenu.opened ? pane.th.hover : "transparent"
                     FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: pane.th.onFill(moreButton, pane.th.textStrong) }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: moreMenu.open() }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: moreMenu.open() }
                     ToolTip.visible: moreHover.hovered && !moreMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("More options")
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("More options")

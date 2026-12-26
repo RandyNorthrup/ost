@@ -5,9 +5,9 @@ title: >-
   errors
 status: Done
 assignee:
-  - '@test-infra'
+  - '@test-infra-agent'
 created_date: '2026-12-21T11:25:00Z'
-updated_date: '2026-12-24T19:51:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - ci
   - tests

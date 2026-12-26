@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-24T06:23:00Z'
-updated_date: '2026-12-24T15:48:00Z'
+updated_date: '2026-12-25T19:37:00Z'
 labels:
   - compose
   - new-chat
@@ -37,4 +37,6 @@ Confirmed in the code (coordinator, 2026-12-24); not yet reproduced live.
   - The guard stops the timer's and the quit's saves while the clip renders or uploads; a quit then loses the message's text and pictures (0.6.4 kept them as the chat's draft).
 - Design for the redo (on main, as new commits after 0.6.5's merge-back; the merge-back carries the revert): while a first message waits for its clip, the chat's KEPT draft is the message followed by the own draft (as returnToBox orders them), saved at once in adoptAndSend. Went or refused: putOwnBack saves the own draft alone again. Left the chat: the held message carries a flag "own draft set aside" with that draft; sendHeld puts the own draft back instead of setDraft(chat, ""), and clears as before only when there was none.
 - Tests: own draft yes/no x stays/leaves/quits/refused, the kept draft read after every step; red drills for each.
+
+Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): stays To Do: its code (9d2561163, 9ef847728, db3b72434) was taken out of main again by 0.6.5's merge-back (7594aa45f, "Take TASK-1071 out of 0.6.5"), so main has none of it; the redo described above is not started.
 <!-- SECTION:NOTES:END -->

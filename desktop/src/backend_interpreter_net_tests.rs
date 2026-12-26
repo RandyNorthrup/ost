@@ -170,3 +170,36 @@ async fn pushed_messages_become_views_or_send_the_chat_to_be_fetched() {
         .is_none()
     );
 }
+
+/// One message with a picture the client can't show (an AMS picture
+/// without a usable id) is shown as its text, so the pushed batch it came
+/// in is applied whole, not thrown away for a page read (TASK-1139).
+#[tokio::test]
+async fn a_pushed_batch_keeps_a_message_with_a_picture_it_cant_show() {
+    let server = MockServer::start();
+    signed_in(&server, false);
+    let message = |id: &str, html: &str| {
+        json!({
+            "id": id,
+            "messagetype": "RichText/Html",
+            "content": html,
+            "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:pat",
+            "imdisplayname": "Pat",
+            "originalarrivaltime": "2026-12-25T10:00:00.000Z",
+            "composetime": "2026-12-25T10:00:00.000Z",
+        })
+    };
+    let odd = r#"<p><img itemtype="http://schema.skype.com/AMSImage" src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-0123abcd/views/imgo" alt="the whiteboard"></p>"#;
+    let views = pushed_views(
+        "19:pushed@thread.v2",
+        vec![message("200", "<p>hello</p>"), message("201", odd)],
+    )
+    .await
+    .expect("the batch is applied");
+    let shown: Vec<(&str, &str)> = views
+        .iter()
+        .map(|v| (v.id.as_str(), v.text.as_str()))
+        .collect();
+    assert_eq!(shown, [("200", "hello"), ("201", "the whiteboard")]);
+    assert!(views[1].images.is_empty());
+}

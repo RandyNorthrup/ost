@@ -121,7 +121,7 @@ Rectangle {
             color: moreHover.hovered ? root.th.hover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(moreButton, moreMenu.opened ? root.th.brand : root.th.textStrong) }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: moreMenu.open() }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: moreMenu.open() }
             ToolTip.visible: moreHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("More options")
             Accessible.role: Accessible.Button; Accessible.name: qsTr("More options")
             MenuPopup {
@@ -139,7 +139,7 @@ Rectangle {
             border.width: 0.67; border.color: joinHover.hovered ? root.th.pick("#C7C7C7", "#757575", "#1AEBFF") : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
             Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(joinButton, root.th.textStrong) }
             HoverHandler { id: joinHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.join() }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.join() }
             ToolTip.visible: joinHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Join meeting")
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Join meeting")
         }

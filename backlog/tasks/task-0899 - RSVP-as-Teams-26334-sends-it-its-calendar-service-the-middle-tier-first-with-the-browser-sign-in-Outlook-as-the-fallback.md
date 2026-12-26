@@ -3,13 +3,12 @@ id: TASK-0899
 title: >-
   RSVP as Teams 26334 sends it: its calendar service (the middle tier) first
   with the browser sign-in, Outlook as the fallback
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-19T05:29:00Z'
-updated_date: '2026-12-19T12:01:00Z'
+updated_date: '2026-12-25T19:40:00Z'
 labels:
-  - desktop
-  - parity
   - calendar
 dependencies: []
 priority: medium
@@ -39,4 +38,6 @@ Built on cal-rsvp-mt (#770): the browser sign-in answers through the calendar se
 Live (cal36, testpc2, 2026-12-19 11:40-11:54 UTC, test accounts, deleted after): OST (a harness build with #770) answered test3's invitation as test2 from Activity's page, RSVP popover, Accept: its log says 'answered through Teams' calendar service'; Graph as test3 then had OST Test 2 accepted. The meeting chat's userMeetingInfo isn't checked: no OST hook reads it (AC #3's second half still open).
 
 AC #3's second half (the meeting chat's userMeetingInfo changing as when Teams answers) is left for the coverage agent's re-measure: its LIST-DEBUG line (#767) logs each meeting chat's RSVP from the CSA sync, so once #770 and #767 are on main a coverage run can tick it.
+
+Task check 2026-12-25 (calendar): the code is on main (#770), #1 and #2 ticked with the tests and the cal36 run above, so In Progress, not To Do. Left: #3, of which the organizer seeing the answer is shown (cal36); the meeting chat's userMeetingInfo changing as when Teams answers waits for the coverage agent's re-measure (LIST-DEBUG, #767). #3 stays unticked until both halves are read.
 <!-- SECTION:NOTES:END -->

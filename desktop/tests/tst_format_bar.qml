@@ -64,5 +64,38 @@ Item {
             b.closeTablePopupsForTest()
             verify(withOverflow > bar)
         }
+
+        // The items that carry an accessible role under `item`.
+        function accessibles(item, out, seen) {
+            if (!item || seen.has(item)) return out
+            seen.add(item)
+            if (item.Accessible && item.Accessible.role !== 0 && String(item.Accessible.name) !== "") out.push(item)
+            for (const c of (item.data || [])) accessibles(c, out, seen)
+            if (item.contentItem) accessibles(item.contentItem, out, seen)
+            return out
+        }
+        function named(b, name) { return accessibles(b, [], new Set()).filter(i => String(i.Accessible.name) === name)[0] }
+
+        // TASK-1206: an on/off button tells assistive tech it can be on or
+        // off, and which it is; a button that only acts doesn't; More says
+        // it opens a menu (Teams: aria-pressed and aria-haspopup=menu).
+        function test_toggles_say_they_can_be_on_and_more_opens_a_menu() {
+            failOnWarning(bad)
+            const b = createTemporaryObject(barC, top, { width: 900 })
+            verify(b)
+            tryVerify(() => !!named(b, "Bold"), 2000, "the bar draws Bold")
+            const bold = named(b, "Bold")
+            verify(bold.Accessible.checkable, "Bold can be on or off")
+            verify(!bold.Accessible.checked, "Bold is off")
+            b.st = { bold: true }
+            tryVerify(() => !!named(b, "Bold") && named(b, "Bold").Accessible.checked, 2000, "Bold is on")
+            verify(named(b, "Quote").Accessible.checkable, "Quote can be on or off")
+            const color = named(b, "Font color")
+            verify(color, "the bar draws Font color")
+            verify(!color.Accessible.checkable, "Font color opens a dialog: it isn't on or off")
+            const narrow = createTemporaryObject(barC, top, { width: 320 })
+            tryVerify(() => !!named(narrow, "More options"), 2000, "a narrow bar has More")
+            compare(named(narrow, "More options").Accessible.role, Accessible.ButtonMenu, "More opens a menu")
+        }
     }
 }

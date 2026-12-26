@@ -4,10 +4,12 @@ title: 'Teams: an added tab''s new-page mark stays with its channel'
 status: To Do
 assignee: []
 created_date: '2026-12-22T01:11:00Z'
+updated_date: '2026-12-25T19:43:00Z'
 labels:
   - teams
   - bug
 dependencies: []
+priority: medium
 ---
 
 ## Description

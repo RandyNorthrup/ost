@@ -2,12 +2,14 @@
 id: TASK-0284
 title: 'Release CI: build every package on tag'
 status: In Progress
-assignee: []
+assignee:
+  - '@ci-agent'
 created_date: '2026-11-25T01:16:00Z'
-updated_date: '2026-12-05T06:36:00Z'
+updated_date: '2026-12-25T20:03:00Z'
 labels:
   - packaging
 dependencies: []
+priority: low
 ---
 
 ## Description
@@ -47,4 +49,6 @@ Releases should not depend on hand builds on linuxlt. A GitHub Actions workflow 
 
 - 2026-12-05 (@limits0550): Known limit, blocked outside our control: AC #3 (the workflow's AUR update) needs an AUR account and AUR_SSH_KEY, and AUR registration is closed. Documented in CHANGELOG [Unreleased] Known limits.
 Built so far: every package builds and attaches on tag (AC #1, #2); the AUR job is ready and skips while AUR_SSH_KEY is unset.
+
+2026-12-25 (ci, whole-list check): In Progress is still true: #1 and #2 are done (every release since 0.2.1 is built and attached by release.yml, last v0.6.7 run 51821142548), and #3 waits only on an AUR account (registration closed; TASK-0282). The aur job stays ready and skips while AUR_SSH_KEY is unset. Nothing for us to do until registration reopens.
 <!-- SECTION:NOTES:END -->

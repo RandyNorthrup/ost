@@ -116,6 +116,7 @@ QtObject {
         ["HarnessMode_compose_height_test.qml", ["--compose-height-test"]],
         ["HarnessMode_compose_rules_test.qml", ["--compose-rules-test"]],
         ["HarnessMode_compose_send_test.qml", ["--compose-send-test"]],
+        ["HarnessMode_compose_tab_test.qml", ["--compose-tab-test"]],
         ["HarnessMode_consult_call.qml", ["--consult-call"]],
         ["HarnessMode_content_camera_test.qml", ["--content-camera-test"]],
         ["HarnessMode_copilot_history_test.qml", ["--copilot-history-test"]],

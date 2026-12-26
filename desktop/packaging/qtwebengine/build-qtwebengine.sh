@@ -62,7 +62,7 @@ command -v flatpak-builder >/dev/null || { echo "error: flatpak-builder isn't in
 FLATHUB_KEY_SHA256=8b124b52da2b0c8a54b338969ebc108488ca1caf718fb45ba6ffee6c7adfcbe0
 FLATHUB_KEY_FPR=6E5C05D979C76DAF93C081354184DD4D907A7CAE
 repo=$(mktemp)
-curl -fsSL --retry 3 -o "$repo" https://dl.flathub.org/repo/flathub.flatpakrepo
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$repo" https://dl.flathub.org/repo/flathub.flatpakrepo
 key=$(sed -n 's/^GPGKey=//p' "$repo" | tr -d '\n' | sha256sum | cut -d' ' -f1)
 [ "$key" = "$FLATHUB_KEY_SHA256" ] || { echo "error: Flathub's signing key changed ($key): check it and update FLATHUB_KEY_SHA256" >&2; exit 1; }
 if flatpak remotes --user --columns=name | grep -qx flathub; then

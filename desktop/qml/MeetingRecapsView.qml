@@ -356,7 +356,7 @@ Rectangle {
                                 Text { x: 31; height: 44; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: dayCol.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                                 HoverHandler { id: hh; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: { const c = root.homeCollapsed.filter(k => k !== dayCol.modelData.key); if (dayCol.open) c.push(dayCol.modelData.key); root.homeCollapsed = c } }
-                                Accessible.role: Accessible.Button; Accessible.name: dayCol.modelData.label; Accessible.checked: dayCol.open
+                                Accessible.role: Accessible.Button; Accessible.name: dayCol.modelData.label; Accessible.checkable: true; Accessible.checked: dayCol.open
                             }
                             Repeater {
                                 model: dayCol.open ? dayCol.modelData.items : []
@@ -856,7 +856,7 @@ Rectangle {
                         Rectangle { id: fmore; anchors.right: parent.right; anchors.rightMargin: 7.7; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 21.3; radius: 4; color: fmh.hovered ? root.th.hover : "transparent"
                             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: root.th.text }
                             HoverHandler { id: fmh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { fileMenu.file = fileRow.modelData; fileMenu.popup(fmore, 0, fmore.height + 4) } }
+                            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { fileMenu.file = fileRow.modelData; fileMenu.popup(fmore, 0, fmore.height + 4) } }
                             Accessible.role: Accessible.Button; Accessible.name: qsTr("More options for note") }
                         HoverHandler { id: frh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { const mt = filesPop.m; filesPop.close(); root.openRecapOf(mt, "notes") } }
@@ -989,7 +989,7 @@ Rectangle {
                         Text { visible: prow.st === "done" && root.recapLength(prow.modelData) > 0; x: 16; y: prow.on ? 45 : 34; font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary
                                textFormat: Text.PlainText
                                text: prow.on && root.playPos > 0 && recapAudio.duration > 0 ? qsTr("%1 left").arg(root.fmtLength(root.recapLength(prow.modelData) - root.playPos)) : root.fmtLength(root.recapLength(prow.modelData)) }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 16; y: prow.on ? 26 : 14; textFormat: Text.PlainText; text: Qt.formatDate(new Date(prow.modelData.createdDateTime || Date.now()), "M/d"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 16; y: prow.on ? 26 : 14; textFormat: Text.PlainText; text: root.th.fmtDate(new Date(prow.modelData.createdDateTime || Date.now()), "M/d"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
                         HoverHandler { id: prh }
                         TapHandler { onTapped: { root.autoPlayId = ""; root.chosenPodcast = prow.modelData.id } }
                         Accessible.role: Accessible.ListItem; Accessible.name: prow.modelData.title || qsTr("No title available")
@@ -1115,7 +1115,7 @@ Rectangle {
                                         color: rch.hovered ? root.th.hover : root.th.surface; border.color: root.th.stroke; border.width: 1
                                 Text { anchors.centerIn: parent; text: qsTr("Recap"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
                                 HoverHandler { id: rch; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: root.openRecap(chRow.modelData.threadId, chRow.modelData.title) }
+                                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.openRecap(chRow.modelData.threadId, chRow.modelData.title) }
                                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Recap") }
                             HoverHandler { id: chh2; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.playChapter(chRow.modelData.idx >= 0 ? chRow.modelData.idx : chRow.modelData.first) }

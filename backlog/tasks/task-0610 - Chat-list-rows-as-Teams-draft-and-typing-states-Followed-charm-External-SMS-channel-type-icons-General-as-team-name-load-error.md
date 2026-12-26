@@ -5,9 +5,9 @@ title: >-
   (External)/(SMS), channel type icons, General as team name, load error
 status: In Progress
 assignee:
-  - '@claude'
+  - '@shell-agent'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-25T01:03:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - parity
   - desktop

@@ -5,9 +5,9 @@ title: >-
   gzip-encoded
 status: Done
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-10T11:20:00Z'
-updated_date: '2026-12-24T03:09:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - video-effects
 dependencies: []

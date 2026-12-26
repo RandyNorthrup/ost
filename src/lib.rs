@@ -17,6 +17,7 @@
 
 pub mod api;
 pub mod auth;
+pub mod bench;
 pub mod calling;
 pub mod clock;
 pub mod config;

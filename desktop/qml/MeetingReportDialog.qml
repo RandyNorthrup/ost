@@ -177,7 +177,7 @@ Popup {
                         Avatar { size: 16; name: hcFill2.modelData.name; photoId: hcFill2.modelData.id || "" }
                         Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: hcFill2.modelData.name; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill2, root.th.textStrong) }
                     }
-                    TapHandler { onTapped: root.chosen = root.chosen.filter(p => p.id !== hcFill2.modelData.id) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.chosen = root.chosen.filter(p => p.id !== hcFill2.modelData.id) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Remove %1").arg(modelData.name)
                 }

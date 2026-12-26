@@ -1,0 +1,296 @@
+file:line	verdict	why
+BreakoutRoomsPane.qml:396>429	ACTS TWICE (harmless)	More also toggles the invitees (earlier note)
+PreJoin.qml:2034>2061	right	joinMore sits at x: parent.width, outside the Join now button: the outer TapHandler never sees that point
+PreJoin.qml:2061>2092	right	the menu items lie under joinMore, outside its bounds
+CalendarView.qml:2924>3016	ACTS TWICE (opens)	Join on an event tile joins the meeting and also opens the tile's peek card (prepareCard on press, peek on tap); fix: Join's TapHandler ReleaseWithinBounds
+EffectTile.qml:25>118	right (mouse)	the tile's own tap skips while the chevron or More is hovered; a touch tap (no hover) would pick the tile too: low harm, recorded
+EffectTile.qml:25>150	right (mouse)	the same guard for the More (Remove) button
+FileActions.qml:1078>1106	ACTS TWICE (proven red)	tst_nested_taps_proof_rename test_get_new_suggestions_keeps_the_names_open: on the present code Get new suggestions also folded the names (the header under it); green with ReleaseWithinBounds
+FileActions.qml:1078>1129	right	the pills are in suggBody (y 44 on), outside the header
+FileActions.qml:1078>1196	right	the thumbs are in suggBody too
+HoverCard.qml:266>277	ACTS TWICE (opens)	Copy email (inside the mail row) copies the address and also opens the mail app (the row's mailto); fix: Copy's TapHandler ReleaseWithinBounds
+MeetView.qml:161>187	right	inside createPopup (a Popup: its own overlay; the button under it never gets the click)
+MeetView.qml:161>205	right	inside createPopup too
+MeetingForm.qml:3725>3736	ACTS TWICE (opens)	an attachment chip's More actions (chevron, inside the chip) opens its menu and also opens the file (the chip's attachmentFile); fix: ReleaseWithinBounds
+MentionsView.qml:243>331	ACTS TWICE (opens)	Save on a mention row saves and also opens the mention (pick: select, mark read, openMention)
+MentionsView.qml:243>349	ACTS TWICE (opens)	More options on a mention row opens its menu and also opens the mention
+MtmaHub.qml:763>835	ACTS TWICE (calls + opens)	a missed call's Call / Chat button calls back (or chats) and the entry's own tap also opens it in its account (pick: openInAccount)
+RecapWindow.qml:865>894	ACTS TWICE (sends)	a template card's Actions (···) opens its menu and the card's own tap also chooses the template, which summarizes the recap again (choose: remember + summarize)
+FileActions.qml:2365>2397	ACTS TWICE (opens)	Pin / Unpin on a library in the Files nav pins it and also opens it (the row's picked)
+ChannelCalendarTab.qml:290>320	ACTS TWICE (joins + opens)	Join on a channel calendar tile joins and the tile's tap also opens the meeting
+ChannelMeetingsPane.qml:473>503	ACTS TWICE (opens)	Edit on a meeting card opens the editor and the card's tap also opens the meeting
+ChannelMeetingsPane.qml:473>516	ACTS TWICE (opens)	Chat on a meeting card opens its chat and also opens the meeting
+ChannelMeetingsPane.qml:473>533	ACTS TWICE (opens)	More on a meeting card opens its menu and also opens the meeting
+FileCard.qml:77>105	ACTS TWICE (opens)	a compact file card's More (in chat messages) opens its menu and the card's tap also opens the file
+FindPane.qml:685>762	ACTS TWICE (opens)	a file hit's More in Find opens its menu and the row's tap also opens the hit
+ChatBubble.qml:36>70	ACTS TWICE (opens)	the new-message bubble's buttons (BubbleButton's own TapHandler) act and the card's tap also dismisses it and opens the chat
+ChatBubble.qml:36>87	ACTS TWICE (opens)	Mute these notifications on a bubble also opens the chat
+ChatBubble.qml:36>92	ACTS TWICE (opens)	Close on a bubble also opens the chat (it should only close)
+EventsView.qml:714>786	ACTS TWICE (opens)	an event card's Edit also opens the event (the card's tap)
+EventsView.qml:714>787	ACTS TWICE (opens)	an event card's Share also opens the event
+EventsView.qml:714>788	ACTS TWICE (opens)	an event card's More also opens the event
+EventsView.qml:714>805	ACTS TWICE (opens)	an event card's Register also opens the event
+EventsView.qml:714>811	ACTS TWICE (opens)	an event card's Registered (unregister menu) also opens the event
+EventsView.qml:714>827	ACTS TWICE (opens)	Copy event page link (registered card) copies and also opens the event
+EventsView.qml:714>836	ACTS TWICE (joins + opens)	Join on a live event card joins and also opens the event page
+EventsView.qml:714>837	ACTS TWICE (opens)	Copy event page link (joinable card) copies and also opens the event
+EventsView.qml:714>839	ACTS TWICE (opens)	More actions (joinable card) opens its menu and also opens the event
+AddMembersDialog.qml:495>521	right	the role options are in roleMenu, a Popup (its own overlay)
+CreateChannelDialog.qml:334>362	right	the type options are in typeList, a Popup
+CalendarView.qml:1985>1992	ACTS TWICE (harmless)	a calendar group's check box (show its calendars) also opens or closes the group
+CalendarView.qml:1985>2023	ACTS TWICE (harmless)	a calendar group's More opens its menu and also opens or closes the group
+CallsDialPane.qml:32>163	right (scan error)	the root Flickable has no TapHandler; the scan took deviceRow's (a separate row at the bottom) as the root's
+CallsDialPane.qml:32>228	right (scan error)	the root Flickable has no TapHandler; the scan took deviceRow's (a separate row at the bottom) as the root's
+CallsDialPane.qml:32>258	right (scan error)	the root Flickable has no TapHandler; the scan took deviceRow's (a separate row at the bottom) as the root's
+CallsDialPane.qml:32>323	right (scan error)	the root Flickable has no TapHandler; the scan took deviceRow's (a separate row at the bottom) as the root's
+CallsDialPane.qml:32>341	right (scan error)	the root Flickable has no TapHandler; the scan took deviceRow's (a separate row at the bottom) as the root's
+CallsDialPane.qml:32>368	right (scan error)	the root Flickable has no TapHandler; the scan took deviceRow's (a separate row at the bottom) as the root's
+CallsDialPane.qml:32>431	right (scan error)	the root Flickable has no TapHandler; the scan took deviceRow's (a separate row at the bottom) as the root's
+TitleBar.qml:15>1205	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>1221	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>1504	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>1609	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>1650	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>1654	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>1661	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>241	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>319	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>334	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>360	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>444	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>543	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+TitleBar.qml:15>985	right (scan error)	the title bar has no TapHandler of its own; the scan took railButton's right-click one (Qt.RightButton, railMenu) as the root's
+QuoteCard.qml:14>77	ACTS TWICE (opens)	dismissing a quote in the composer (x) also activates it (jumps to the quoted message)
+ScheduledMeetingCard.qml:33>118	ACTS TWICE (opens)	More on a scheduled-meeting card (chat) opens its menu and the card's tap also opens the details
+ScheduledMeetingCard.qml:33>135	ACTS TWICE (joins + opens)	Join on a scheduled-meeting card joins and also opens the details
+QuickListView.qml:221>387	ACTS TWICE (opens)	Mark as completed on a reminder row completes it and the row's tap also opens the item
+QuickListView.qml:221>399	ACTS TWICE (opens)	a reminder's More opens its menu and also opens the item
+QuickListView.qml:221>466	ACTS TWICE (opens)	the row's toggle (save/follow) also opens the item
+QuickListView.qml:221>476	ACTS TWICE (opens)	the row's More options also opens the item
+MeetingRecapsView.qml:847>856	ACTS TWICE (opens)	a recap file's More opens its menu and the row's tap also closes the list and opens the notes
+SearchView.qml:1172>1180	ACTS TWICE (opens)	Copy link on a channel result copies and the card's tap also opens the channel
+SearchView.qml:1172>1181	ACTS TWICE (opens)	Open chat in new window on a channel result also opens the channel in the main window
+SearchView.qml:1204>1229	ACTS TWICE (opens)	Copy link on a file result copies and also opens the file
+SearchView.qml:1345>1358	ACTS TWICE (opens twice)	the event result's button and the card both call openMeeting: the meeting opens twice
+MeetingReportDialog.qml:155>167	ACTS TWICE (harmless)	removing a chosen person also opens or closes the people list
+OneDriveShare.qml:669>680	ACTS TWICE (opens)	Remove expiration date clears it and the field's tap also opens the date picker
+OneDriveView.qml:488>505	ACTS TWICE (opens)	Pin / Unpin on a quick-access library pins it and also opens it
+PeopleView.qml:335>356	right	the inner rows are in a Popup (its own overlay)
+PreJoin.qml:2317>2343	right	the inner rows are in a Popup (its own overlay)
+TeamSettingsView.qml:229>253	right	the inner rows are in a Popup (its own overlay)
+EditTeamDialog.qml:134>158	right	the inner rows are in a Popup (its own overlay)
+MembersView.qml:206>234	right	the inner rows are in a Popup (its own overlay)
+MeetingForm.qml:3294>3315	right	the inner rows are in a Popup (its own overlay)
+DatePickerField.qml:23>210	right	the inner rows are in a Popup (its own overlay)
+OneDriveShare.qml:630>648	right	the inner rows are in a Popup (its own overlay)
+MtmaHub.qml:666>689	right	the inner rows are in a Popup (its own overlay)
+MtmaHub.qml:666>694	right	the inner rows are in a Popup (its own overlay)
+MeetingForm.qml:6376>6389	right (proven green)	tst_nested_taps_proof_form test_start_date_opens_the_calendar_once: the bare DatePickerField's own field (and its TapHandler) is invisible in bare mode, so only otpBox's tap acts; a drill with the field's tap live stays green too (open either way), so it would be harmless anyway
+ChatList.qml:24>1512	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1540	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1582	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1616	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1625	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1630	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1698	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1728	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1737	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1741	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1781	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1823	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1833	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1897	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1957	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>1991	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>2064	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>2685	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>3231	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>3404	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>3406	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>3446	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>3536	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>3544	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>3577	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+ChatList.qml:24>3675	harmless	the outer tap only restarts reorderFocusCheck (a timer)
+CreateTeamPage.qml:59>76	right (scan error)	Back's TapHandler is on hcFill1, a sibling of the nav items
+CreateTeamPage.qml:59>91	right (scan error)	the same: the link isn't inside Back
+HeroCard.qml:22>122	ACTS TWICE (sends, when the card has a tap)	a hero card's button acts (openUrl, imBack or messageBack) and, when the card has its own tap action, that acts too: two messages or a link plus a message
+HeroCard.qml:22>91	ACTS TWICE (sends, when the card has a tap)	the hero image's tap and the card's tap both act
+MenuPopup.qml:773>787	right (guarded)	the row's tap returns for the split chevron part (x > width - 31)
+MenuPopup.qml:773>907	right (guarded)	the row's tap is disabled on a zoom row (enabled: row.on && !zoom)
+MenuPopup.qml:773>917	right (guarded)	the same for the other zoom buttons
+ChannelPosts.qml:752>1181	right (guarded)	the list's tap only acts in the gutter (itemAt + onCard), and only while a reply box is open
+ChannelPosts.qml:752>1201	right (guarded)	the same
+ChannelPosts.qml:752>1260	right (guarded)	the same
+PreJoin.qml:1725>1755	right (scan error)	the speaker on/off TapHandler is on speakerButton, a sibling, not the card
+PreJoin.qml:1725>1767	right (scan error)	the same
+PreJoin.qml:1725>1769	right (scan error)	the same
+PreJoin.qml:1725>1805	right (scan error)	the same
+PreJoin.qml:1725>1808	right (scan error)	the same
+OneDriveView.qml:1112>1134	right	the outer tap is right-click only (the context menu)
+OneDriveView.qml:1112>1162	right	the same
+OneDriveView.qml:1112>1221	right	the same
+OneDriveView.qml:1112>1227	right	the same
+OneDriveView.qml:2340>2363	ACTS TWICE (opens; proven red)	tst_nested_taps_proof test_folder_tile_check_selects_without_opening: on the present code the folder's check opened it (trail 3); green with ReleaseWithinBounds
+OneDriveView.qml:1981>2008	ACTS TWICE (selection; proven red)	tst_nested_taps_proof test_home_list_checks_build_a_selection: on the present code a second check left [f3], not [f1,f3]; green with ReleaseWithinBounds
+OneDriveView.qml:1981>2026	harmless	the name opens the file and the row's tap selects it
+OneDriveView.qml:1981>2039	harmless	the place link opens its folder and the row's tap selects it
+OneDriveView.qml:1981>2104	harmless	a row tool also selects its row
+TagsView.qml:364>403	right (guarded)	Restore on a deleted tag: it shows only for deleted rows (visible: table.deletedRows && view.canChange), where the row's tap is off (enabled: !table.deletedRows); read 2026-12-26
+TagsView.qml:364>416	ACTS TWICE (opens)	a tag row's icon button also opens the tag (view.show)
+YourTeams.qml:294>367	ACTS TWICE (opens)	a team row's More opens its menu and the row's tap also opens Manage team
+ProfileCard.qml:611>633	right (guarded)	the card's visit tap is off while in focus (enabled: !pc.inFocus), when View profile shows
+SettingsView.qml:6233>6266	harmless	removing an entry also expands/collapses it
+SettingsView.qml:6716>6739	right (guarded)	the text shows only when not mobile, the card's tap acts only on mobile
+TitleBar.qml:2033>2051	harmless	the pen and the note box both show the note page
+TitleBar.qml:2033>2060	ACTS TWICE (opens)	clearing the status note also opens the note page
+SearchView.qml:310>323	ACTS TWICE (opens)	clearing a search filter (x) also opens the filter's menu
+PeoplePane.qml:675>695	ACTS TWICE (harmless)	Mute all / Admit all / Chat in a people section header act and also collapse or expand the section
+PhoneAudioDialog.qml:103>126	right	the surface's tap is empty ({}: it only keeps clicks from the scrim)
+PhoneAudioDialog.qml:103>200	right	the surface's tap is empty ({}: it only keeps clicks from the scrim)
+PhoneAudioDialog.qml:103>230	right	the surface's tap is empty ({}: it only keeps clicks from the scrim)
+PhoneAudioDialog.qml:103>249	right	the surface's tap is empty ({}: it only keeps clicks from the scrim)
+PhoneAudioDialog.qml:103>259	right	the surface's tap is empty ({}: it only keeps clicks from the scrim)
+PhoneAudioDialog.qml:103>280	right	the surface's tap is empty ({}: it only keeps clicks from the scrim)
+PhoneAudioDialog.qml:103>299	right	the surface's tap is empty ({}: it only keeps clicks from the scrim)
+PhoneAudioDialog.qml:103>322	right	the surface's tap is empty ({}: it only keeps clicks from the scrim)
+PhoneAudioDialog.qml:103>355	right	the surface's tap is empty ({}: it only keeps clicks from the scrim)
+SettingsView.qml:5377>5390	right	the outer tap is empty ({})
+SettingsView.qml:5377>5406	right	the outer tap is empty ({})
+ChannelFiles.qml:192>204	right	the outer tap is right-click only (the context menu)
+ChatList.qml:2685>2882	right (guarded)	the row's tap skips when the point is on moreButton (onButton)
+ChatList.qml:3577>3637	right (guarded)	the same guard for lrMore
+ChatList.qml:3675>3778	right (guarded)	the header's tap skips while smHover or srbHover is hovered (mouse); touch would act twice: low harm
+ChatList.qml:3675>3792	right (guarded)	the same
+MeetingRecapsView.qml:1102>1114	ACTS TWICE (opens)	a chapter row's open-recap button opens the recap and the row's tap also plays the chapter
+ChannelPosts.qml:1018>1022	harmless	a cut post's tap only expands it (enabled while cut); a link in it also opens: Teams' See more acts on the same tap
+ChannelPosts.qml:1018>1031	harmless	the same
+ChannelPosts.qml:1418>1422	harmless	the same for replies
+ChannelPosts.qml:1418>1430	harmless	the same
+ManageAppsView.qml:145>164	ACTS TWICE (harmless)	an app row's More also expands or collapses the row
+MeetingPeoplePicker.qml:27>91	harmless	removing a person also focuses the field and opens the picker
+OutlookEmailReminder.qml:218>238	right	the month buttons are in datePop, a Popup
+OutlookEmailReminder.qml:218>260	right	the same
+OutlookEmailReminder.qml:218>284	right	the same
+WhoReacted.qml:113>134	right (guarded)	the row's tap checks the point (not on the remove x)
+SettingsView.qml:3993>4039	right (guarded)	the outer checks the point in the picture's own coordinates
+MenuPopup.qml:773>918	right (guarded)	the row's tap is off on a zoom row
+MeetingForm.qml:1437>1512	right (scan error)	the tab Row (tabRow) has no TapHandler; "+N" (tabMore) is a sibling of the Repeater's tab items, laid out beside them by the Row, so no tab's TapHandler is under it; read 2026-12-26
+MeetingForm.qml:1437>1539	right (scan error)	the same for "+" (addTabButton), also a sibling in the Row; read 2026-12-26
+SearchView.qml:1028>1051	ACTS TWICE (opens)	feedback thumbs on a message result also open its preview
+SearchView.qml:1028>1053	ACTS TWICE (opens)	Reply on a message result also opens its preview
+SearchView.qml:1028>1054	ACTS TWICE (opens)	the next action also opens the preview
+OneDriveView.qml:792>805	ACTS TWICE (opens)	a file chip under a person opens the file and also filters by that person
+AddMembersDialog.qml:345>352	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+CallsDialPane.qml:228>235	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+CallsView.qml:1619>1626	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+CallsView.qml:396>406	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ChannelMeetingsPane.qml:209>214	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ChannelMeetingsPane.qml:407>414	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ChannelModeration.qml:286>291	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ChannelPosts.qml:752>1178	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ChannelPosts.qml:752>1517	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ChatBubble.qml:36>46	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ChatList.qml:2212>2226	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ChatList.qml:24>798	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ChatList.qml:2685>2750	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ComposeBox.qml:1632>1641	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ComposeBox.qml:4721>4733	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ComposeBox.qml:4721>4735	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ContextlessDialog.qml:400>413	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+Conversation.qml:2275>2285	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+CrossPostDialog.qml:120>132	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+DraftsView.qml:87>102	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+EventPeoplePicker.qml:162>169	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+FileActions.qml:1948>1955	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+FileActions.qml:2060>2065	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+FileActions.qml:2101>2108	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+FileActions.qml:2365>2381	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+FileActions.qml:871>878	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+FindPane.qml:607>613	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+FindPane.qml:685>697	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ForwardDialog.qml:211>216	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+GroupPictureDialog.qml:244>256	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+GroupPictureDialog.qml:244>263	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MeetingChatOptions.qml:96>112	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MeetingChatPicker.qml:149>154	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MeetingForm.qml:4470>4476	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MeetingForm.qml:4531>4541	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MeetingForm.qml:4885>4891	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MeetingPeoplePicker.qml:172>178	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MeetingReportDialog.qml:167>177	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MentionsView.qml:243>275	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MentionsView.qml:243>312	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MenuPopup.qml:773>834	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ModeratorsDialog.qml:208>213	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MtmaHub.qml:144>153	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MtmaHub.qml:497>500	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MtmaHub.qml:666>670	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+MtmaHub.qml:763>783	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+NewChat.qml:717>742	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+OneDriveShare.qml:386>391	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+OneDriveShare.qml:753>756	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+OneDriveView.qml:2835>2848	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+OneDriveView.qml:2871>2876	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+OneDriveView.qml:792>799	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+PaPane.qml:407>412	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+PeoplePane.qml:603>614	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+PeopleTagPicker.qml:118>124	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+PeopleTagPicker.qml:62>68	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+PeopleView.qml:744>756	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+PersonalEventPage.qml:348>353	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+PhoneAudioDialog.qml:103>339	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+PhoneAudioDialog.qml:230>235	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+PreJoin.qml:1034>1039	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ProfileCard.qml:611>618	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ProfileCard.qml:701>707	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ProfileCard.qml:736>742	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ProfileCard.qml:922>927	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+QuickListView.qml:221>277	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+QuickListView.qml:221>339	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+QuickListView.qml:221>342	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+RecapShareDialog.qml:84>89	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+RingOthersDialog.qml:109>131	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SearchSuggest.qml:217>229	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SearchSuggest.qml:626>637	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SearchView.qml:1028>1033	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SearchView.qml:1028>1060	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SearchView.qml:1099>1101	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SearchView.qml:1140>1142	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SearchView.qml:1172>1174	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SearchView.qml:1390>1399	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SearchView.qml:485>490	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SearchView.qml:550>557	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SettingsView.qml:2181>2184	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SettingsView.qml:2255>2260	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SettingsView.qml:2533>2538	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SettingsView.qml:6233>6250	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ShareChannelDialog.qml:127>134	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ShareForm.qml:284>289	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SharingControlBar.qml:454>459	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+TagDialog.qml:258>263	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ThreadsPane.qml:334>348	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+ThreadsPane.qml:334>380	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+TitleBar.qml:15>1588	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+TitleBar.qml:1806>1809	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+TitleBar.qml:2451>2457	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+TransferDialog.qml:224>230	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+TransferDialog.qml:278>283	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+VoicemailTransferPicker.qml:124>137	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+WhoReacted.qml:113>120	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+WorkPlanCard.qml:210>234	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+YourTeams.qml:294>307	right	the Avatar's own TapHandler is off unless opensProfile (default false)
+SearchView.qml:1322>1325	ACTS TWICE (opens twice)	a person result's avatar (opensProfile) opens the profile and the card's tap also opens the person
+CallsDialPane.qml:163>187	benign	the outer tap only moves focus
+ComposeBox.qml:2374>2444	benign	the outer tap only moves focus
+ComposeBox.qml:2374>2456	benign	the outer tap only moves focus
+ComposeBox.qml:2374>2481	benign	the outer tap only moves focus
+ComposeBox.qml:2374>2562	benign	the outer tap only moves focus
+ComposeBox.qml:2374>2590	benign	the outer tap only moves focus
+ComposeBox.qml:2374>2607	benign	the outer tap only moves focus
+ComposeBox.qml:2374>2641	benign	the outer tap only moves focus
+ComposeBox.qml:2374>2673	benign	the outer tap only moves focus
+ComposeBox.qml:2374>2722	benign	the outer tap only moves focus
+ComposeBox.qml:2374>2736	benign	the outer tap only moves focus
+ComposeBox.qml:2374>2768	benign	the outer tap only moves focus
+ShareFileDialog.qml:236>252	benign	the outer tap only moves focus

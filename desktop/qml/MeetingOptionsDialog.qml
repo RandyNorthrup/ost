@@ -61,6 +61,14 @@ Popup {
     function valueName(option, v) { return fromReply(option + "_" + v, (labels[option] || {})[v] || ((options[option] || {}).valuesMap || {})[v] || String(v)) }
     /// What's been changed and not applied yet ({name: value}).
     property var changes: ({})
+    /// A new meeting's options still being set (TASK-1091): shown as
+    /// picked, and said under the heading.
+    property var beingSet: []
+    /// Picks that answer said weren't set (the calendar's notice has Try
+    /// again), and whether the dialog still shows them as picked (the
+    /// meeting's own values not read since).
+    property var notSet: []
+    property bool notSetPicked: false
     signal apply(var changes)
     /// Teams for personal use's Upgrade (the banner and the premium marks).
     signal upgrade()
@@ -308,6 +316,25 @@ Popup {
         font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold
         color: root.th.text
         Accessible.role: Accessible.Heading
+        Accessible.name: text
+    }
+    Text {
+        id: picksLine
+        objectName: "optionsBeingSet"
+        x: 24; y: 54; width: root.width - 48; height: 20; verticalAlignment: Text.AlignVCenter
+        visible: root.beingSet.length > 0 || root.notSet.length > 0
+        elide: Text.ElideRight; textFormat: Text.PlainText
+        text: [root.beingSet.length ? qsTr("Still being set: %1").arg(root.beingSet.map(n => root.fromReply(n, n)).join(", ")) : "",
+               !root.notSet.length ? ""
+               : root.notSetPicked ? qsTr("Not set (shown as picked): %1. Try again is in the calendar's notice.").arg(root.notSet.map(n => "\u201c" + root.fromReply(n, n) + "\u201d").join(", "))
+               : qsTr("Not set: %1. Try again is in the calendar's notice.").arg(root.notSet.map(n => "\u201c" + root.fromReply(n, n) + "\u201d").join(", "))].filter(s => s).join("  ")
+        // (Cut off at the dialog's width: the whole line on hover; the
+        // accessible name has all of it.)
+        HoverHandler { id: picksLineHover }
+        ToolTip { objectName: "optionsBeingSetTip"; visible: picksLineHover.hovered && picksLine.truncated; text: picksLine.text }
+        font.family: root.th.font; font.pixelSize: 12
+        color: root.th.textSecondary
+        Accessible.role: Accessible.StaticText
         Accessible.name: text
     }
     Rectangle {

@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T01:25:00Z'
+updated_date: '2026-12-25T17:28:00Z'
 labels:
   - calls
   - video
@@ -30,3 +31,9 @@ priority: medium
 - [ ] #4 A live 1:1 call and a meeting with OST_VAAPI_ENCODE=1: what Teams receives (size, fps, kbit/s, freezes) matches OpenH264 runs on the same link
 - [ ] #5 Decision recorded: GPU encode on by default where CBR is offered (and the env var then turns it off), or stays opt-in; Gen9.5 CQP-only chips either get our own rate control over CQP (with a test of the rate it makes) or stay on OpenH264
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): #1-#4 open (hardware): they need a Gen11+ Intel or AMD radeonsi Linux box. This laptop (i7-8550U) and linuxlt (i7-10510U) are Gen9.5 (CQP only); the test PCs' GPUs weren't read (booked). The code is ready for it: vaapi_h264.rs:336 logs the entry point (9e84b2bd2), the_low_power_encoder_is_taken_where_its_the_only_one picks it; the two encode tests skip without a device. #3 also needs PSNR, which camera_bench doesn't print yet. #5 not built: no decision recorded, no rate control over CQP, encode still opt-in (vaapi_h264.rs:632). Once a box exists: about 2 h (15 + 10 + 30 + 60 min live with 3 accounts).
+<!-- SECTION:NOTES:END -->

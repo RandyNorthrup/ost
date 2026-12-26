@@ -217,10 +217,12 @@ pub(super) fn sharing_mode(chosen: Mode, camera_on: bool) -> Mode {
     if camera_on { chosen } else { Mode::ContentOnly }
 }
 
-/// Sharing stopped: back to Content only, not optimized, and nobody
-/// controls our screen or may (what was controllable, and a request,
-/// go). Whether a presenter mode was published (to take back).
+/// Sharing stopped: back to Content only, not optimized, nothing shared
+/// (give control has no screen to open a remote-control session on), and
+/// nobody controls our screen or may (what was controllable, and a
+/// request, go). Whether a presenter mode was published (to take back).
 pub(super) fn stop_sharing(p: &mut Presenting) -> bool {
+    p.kind = None;
     let published = p.published != Mode::ContentOnly;
     p.published = Mode::ContentOnly;
     p.mode = Mode::ContentOnly;
@@ -233,6 +235,17 @@ pub(super) fn stop_sharing(p: &mut Presenting) -> bool {
         c.controller.clear();
     }
     published
+}
+
+/// What give control's remote-control session is for: what we share, and
+/// only while we share (TASK-1127). A give while nothing is shared opened
+/// the desktop's remote-control session for a share that had ended (or
+/// never started), and the next share's give reused it.
+pub(super) fn injector_source(
+    sharing: bool,
+    kind: Option<teams_cli::calling::screencast::Source>,
+) -> Option<teams_cli::calling::screencast::Source> {
+    kind.filter(|_| sharing)
 }
 
 /// Whose data sources (in a meeting, from the roster; in a 1:1 call, the

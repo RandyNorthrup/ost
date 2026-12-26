@@ -81,7 +81,7 @@ FluentSurface {
         color: dismissHover.hovered ? root.th.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.dismissed() }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.dismissed() }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Remove Reference")
     }

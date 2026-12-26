@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! ffmpeg -i clip.y4m -c:v mjpeg -q:v 4 -f mjpeg clip.mjpeg
-//! cargo run --release --features video --example camera_bench -- clip.y4m [clip.mjpeg] [kbps] [--dump out.h264]
+//! cargo run --release --features video --example camera_bench -- clip.y4m [clip.mjpeg] [kbps | --kbps N] [--dump out.h264]
 //! cargo run --release --features video --example camera_bench -- clip.y4m clip.mjpeg --live blur|pic.ppm [--secs 20] [--load N] [--kbps N]
 //! ```
 //!
@@ -35,7 +35,12 @@ fn main() {
     let clip = args
         .first()
         .expect("usage: camera_bench clip.y4m [clip.mjpeg [kbps]] [--dump out.h264]");
-    let kbps: u32 = args.get(2).and_then(|k| k.parse().ok()).unwrap_or(1500);
+    // (The bitrate wherever it stands, issue #738; one that can't be read
+    // stops the run rather than measuring 1500.)
+    let kbps = teams_cli::bench::bitrate_kbps(&args, 1500).unwrap_or_else(|e| {
+        eprintln!("camera_bench: {e}");
+        std::process::exit(2)
+    });
     let opt = |name: &str| {
         args.iter()
             .position(|a| a == name)
@@ -51,7 +56,7 @@ fn main() {
             secs,
             load,
             !args.iter().any(|a| a == "--no-adapt"),
-            opt("--kbps").and_then(|s| s.parse().ok()).unwrap_or(1500),
+            kbps,
         );
         return;
     }
@@ -81,16 +86,18 @@ fn main() {
         frames.push(f);
     }
     println!("{} frames of {w}x{h}", frames.len());
+    if frames.is_empty() {
+        // (No frame: no time, bitrate or fingerprint to give.)
+        eprintln!("camera_bench: the clip has no frames");
+        std::process::exit(2);
+    }
 
-    let summary = |name: &str, mut v: Vec<f64>| {
-        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        let at = |q: f64| v[((v.len() - 1) as f64 * q).round() as usize];
-        println!(
-            "{name:>14}: median {:6.2} ms   p95 {:6.2} ms   worst {:6.2} ms",
-            at(0.5),
-            at(0.95),
-            v[v.len() - 1]
-        );
+    // (Nothing measured says so, not 0 ms; Codex on #1018.)
+    let summary = |name: &str, mut v: Vec<f64>| match teams_cli::bench::spread(&mut v) {
+        Some((median, p95, worst)) => {
+            println!("{name:>14}: median {median:6.2} ms   p95 {p95:6.2} ms   worst {worst:6.2} ms")
+        }
+        None => println!("{name:>14}: nothing measured"),
     };
 
     // MJPEG, as the camera sends it.
@@ -129,7 +136,9 @@ fn main() {
             cpu.push(t.elapsed().as_secs_f64() * 1000.0);
         }
         summary("  on the CPU", cpu);
-        println!("  output fingerprint {hash:016x}");
+        if !jpegs.is_empty() {
+            println!("  output fingerprint {hash:016x}");
+        }
     }
 
     // H.264 as a call sends it.
@@ -353,15 +362,11 @@ mod live {
         // The busy threads' CPU is the process's too: counted out by
         // asking the kernel for this run's threads would need /proc; so
         // with --load the CPU figure is left out.
-        let summary = |name: &str, mut v: Vec<f64>| {
-            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let at = |q: f64| v[((v.len() - 1) as f64 * q).round() as usize];
-            println!(
-                "{name:>16}: median {:6.1} ms   p95 {:6.1} ms   worst {:6.1} ms",
-                at(0.5),
-                at(0.95),
-                v[v.len() - 1]
-            );
+        let summary = |name: &str, mut v: Vec<f64>| match teams_cli::bench::spread(&mut v) {
+            Some((median, p95, worst)) => println!(
+                "{name:>16}: median {median:6.1} ms   p95 {p95:6.1} ms   worst {worst:6.1} ms"
+            ),
+            None => println!("{name:>16}: nothing measured"),
         };
         println!("live, {bg}, denoise, 720p, {secs} s, {load} busy threads, {kbps} kbit/s");
         println!(

@@ -107,6 +107,38 @@ Item {
             }
         }
 
+        // The switch's label and On/Off text are part of the same control.
+        // Click each separately so a tap handled twice cannot pass.
+        function test_appearance_switches() {
+            const v = view()
+            v.pageForTest("appearance")
+            waitForRendering(v)
+            for (const [label, key] of [["Show app names", "appBarShowNames"], ["Auto collapse app bar", "appBarAutoCollapse"]]) {
+                const row = find(v, i => i.visible && i.label === label)
+                verify(row, label)
+                const toggle = find(row, i => i.accessibleName === label)
+                verify(toggle, label)
+                const before = toggle.on
+                settingsBackend.mockCalls = []
+                mouseClick(row, 10, 16) // setting name
+                compare(toggle.on, !before, label)
+                mouseClick(toggle, 6, 10) // On or Off
+                compare(toggle.on, before)
+                mouseClick(toggle, toggle.width - 20, 10) // track
+                compare(toggle.on, !before)
+                toggle.forceActiveFocus()
+                keyClick(Qt.Key_Space)
+                compare(toggle.on, before)
+                row.usable = false
+                mouseClick(row, 10, 16)
+                mouseClick(toggle, 6, 10)
+                mouseClick(toggle, toggle.width - 20, 10)
+                compare(toggle.on, before)
+                compare(settingsBackend.mockCalls.filter(c => c[0] === "setSetting"),
+                        [!before, before, !before, before].map(on => ["setSetting", key, String(on)]))
+            }
+        }
+
         function test_notification_type_cards() {
             failOnWarning(bad)
             const v = view()
@@ -128,6 +160,18 @@ Item {
             compare(ui.results[1][2], "Notification sound")
             v.pickResultForTest(1)
             compare(v.page, "notifications")
+        }
+
+        // A call card's "Go to Call settings" (TASK-1187) with Settings open
+        // on another page: Calls, its top, no sub-page left over.
+        function test_a_launch_at_calls_leaves_the_page_that_was_open() {
+            const v = view()
+            v.pageForTest("privacy")
+            v.subPage = "blocked"
+            waitForRendering(v)
+            v.launchSection("calls")
+            compare(v.page, "calls")
+            compare(v.subPage, "")
         }
     }
 }

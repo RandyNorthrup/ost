@@ -1,11 +1,11 @@
 ---
 id: TASK-0883
 title: 'User properties: one shared read, kept for a minute, instead of one per reader'
-status: To Do
+status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-18T16:04:00Z'
-updated_date: '2026-12-25T01:01:00Z'
+updated_date: '2026-12-25T19:40:00Z'
 labels:
   - performance
 dependencies: []
@@ -43,6 +43,8 @@ TASK-0849's re-measures (2026-12-17, OST Test 2): OST read GET /v1/users/ME/prop
 - 2026-12-24: the 0.6.1 label is removed: this change is in no release (not in release/0.6.4); it is on main since 2026-12-18.
 
 - 2026-12-24 (shell agent): TASK-0883 stays on main only, not in the release line (coordinator, after the winpc measurement: a 0.6.3 start reads the properties 9 times, 1 at about 3 s and 8 within half a second at about 19 s; 4 starts 10 minutes apart and 20 reads 1.4 s apart drew no 429). Main's version takes over from the release-line branch (93c482730): 400/403 not kept, the write count, the fresh read before merged writes. Unexplained: the 09:34 UTC 0.6.5 run's 429 on its 11th properties read (54 chat-service requests in its first minute, against 40 now); a guess, not verified: the limit counts all chat-service requests of the account.
+
+2026-12-25 check: #1-#4 are on main (88397b125 and its follow-ups). Still open: #5, main keeps every 4xx but 429 (src/api/user_props.rs:168 `(400..500).contains(&h.status) && h.status != 429`), not only the 404; #6, no fresh read before a team-order or recent-reactions write on main.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

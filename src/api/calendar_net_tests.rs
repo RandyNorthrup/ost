@@ -2075,6 +2075,91 @@ async fn scheduling_sends_teams_forms_event() {
     assert!(schedule(&client, &bad, &me()).await.is_err());
 }
 
+fn picked() -> serde_json::Map<String, serde_json::Value> {
+    json!({
+        "AutoAdmittedUsers": "OrganizerOnly",
+        "AutoRecordAndTranscribeMode": "AutoRecordingAndTranscription",
+        "SomeOtherOption": "x",
+    })
+    .as_object()
+    .unwrap()
+    .clone()
+}
+
+fn teams_meeting_made(server: &MockServer) {
+    server.json(
+        "POST",
+        &format!("{MT}/beta/me/calendarEvents/privateMeeting/schedulingService/create"),
+        200,
+        json!({"value": {"links": {"join": "https://teams.microsoft.com/l/meetup-join/x"}, "id": "SSE"}}),
+    );
+}
+
+// TASK-1091: a new meeting's Options pane picks go in the create itself, as
+// Teams 26334's form sends them ({calendarEvent, schedulingServiceEvent,
+// meetingOptions}): nobody is invited before they're given. Only the
+// options OST knows the type of; none for an event without Teams.
+#[tokio::test]
+async fn a_new_meetings_picks_go_in_its_create() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    teams_meeting_made(&server);
+    server.on("POST", &format!("{MT}/v2.0/"), |r| {
+        Reply::json(200, json!({"value": {"objectId": "OBJ", "echo": r.json()}}))
+    });
+    let events = format!("{MT}/v2.0/me/calendars/default/events");
+    let mut f = form("2026-12-01T10:00:00-08:00", "2026-12-01T10:30:00-08:00");
+    f.online = true;
+    f.meeting_options = picked();
+    schedule(&client, &f, &me()).await.unwrap();
+    let b = one(&server, "POST", &events).json();
+    assert_eq!(b["schedulingServiceEvent"]["id"], "SSE");
+    assert_eq!(
+        b["meetingOptions"],
+        json!([
+            {"name": "AutoAdmittedUsers", "type": "List", "currentValue": "OrganizerOnly"},
+            {"name": "AutoRecordAndTranscribeMode", "type": "List", "currentValue": "AutoRecordingAndTranscription"},
+        ])
+    );
+
+    // Nothing picked: no meetingOptions. No Teams meeting: none either.
+    f.meeting_options = Default::default();
+    schedule(&client, &f, &me()).await.unwrap();
+    f.meeting_options = picked();
+    f.online = false;
+    schedule(&client, &f, &me()).await.unwrap();
+    let sent = server.requests_to(&events);
+    assert_eq!(sent.len(), 3);
+    assert!(sent[1].json().get("meetingOptions").is_none());
+    assert!(sent[2].json().get("meetingOptions").is_none());
+}
+
+// A create refused with the picks in it fails as any refused create does,
+// with the server's words: it isn't made again without them (a meeting
+// more open than picked, its invitations out).
+#[tokio::test]
+async fn a_create_refused_with_picks_is_not_made_again_without_them() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    teams_meeting_made(&server);
+    server.on("POST", &format!("{MT}/v2.0/"), |_| {
+        Reply::text(400, "the options aren't accepted")
+    });
+    let events = format!("{MT}/v2.0/me/calendars/default/events");
+    let mut f = form("2026-12-01T10:00:00-08:00", "2026-12-01T10:30:00-08:00");
+    f.online = true;
+    f.meeting_options = picked();
+    let err = schedule(&client, &f, &me()).await.unwrap_err();
+    assert!(
+        format!("{err:#}").contains("the options aren't accepted"),
+        "{err:#}"
+    );
+    let r = one(&server, "POST", &events);
+    assert!(r.json()["meetingOptions"].is_array());
+}
+
 #[tokio::test]
 async fn meet_now_and_new_personal_meetings() {
     let server = MockServer::start();
@@ -3479,14 +3564,42 @@ async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
             json!("AutoRecordingAndTranscription"),
         ),
     ];
-    let v = schedule_with_options(&client, &f, &me(), &picked)
-        .await
-        .unwrap();
-    assert_eq!(v["objectId"], "OBJ");
-    assert_eq!(
-        v["meetingOptions"],
-        json!({"set": ["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"], "failed": [], "error": "", "subject": "Plan"})
+    let picks = |p: &[(&str, serde_json::Value)]| -> serde_json::Map<String, serde_json::Value> {
+        p.iter().map(|(n, v)| (n.to_string(), v.clone())).collect()
+    };
+    // The backend's steps (desktop/src/backend_calendar.rs): made, its
+    // picks taken for its link, then set (the form has closed by then).
+    let made = schedule(&client, &f, &me()).await.unwrap();
+    assert_eq!(made["objectId"], "OBJ");
+    assert!(
+        server.requests_to(&options).is_empty(),
+        "nothing about the options before the meeting's answer"
     );
+    let now = crate::clock::parse_instant("2026-12-01T09:00:00-08:00")
+        .unwrap()
+        .as_millisecond();
+    let p = picks_for_new(&made, &f, &picks(&picked), "8:orgid:me", now)
+        .unwrap()
+        .unwrap();
+    assert_eq!(p.join_url, join);
+    assert_eq!(p.subject, "Plan");
+    // Kept for a later start until the meeting's end (10:30, before a day).
+    assert_eq!(p.expires, now + 90 * 60 * 1000);
+    // A meeting days away: a day at most.
+    let mut far = f.clone();
+    far.end = "2026-12-20T10:30:00-08:00".into();
+    let q = picks_for_new(&made, &far, &picks(&picked), "8:orgid:me", now)
+        .unwrap()
+        .unwrap();
+    assert_eq!(q.expires, now + crate::api::meeting_options::KEEP_PICKS_MS);
+    let v = crate::api::meeting_options::settle(&client, &p, None).await;
+    assert_eq!(
+        v["set"],
+        json!(["AutoAdmittedUsers", "AutoRecordAndTranscribeMode"])
+    );
+    assert_eq!(v["failed"], json!([]));
+    assert_eq!(v["joinUrl"], join);
+    assert_eq!(v["subject"], "Plan");
     // Made, then set: the options' save comes after the event's create.
     let order: Vec<String> = server
         .requests()
@@ -3521,19 +3634,17 @@ async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
         "AutoRecordingAndTranscription"
     );
 
-    // A refused save: the meeting stands, made once; the options are named.
+    // A refused save: the meeting stands, made once; the options are
+    // named, with the picks a Try again sends.
     server.on("POST", &options, |_| Reply::text(500, "down"));
-    let v = schedule_with_options(&client, &f, &me(), &picked[..1])
-        .await
+    let made = schedule(&client, &f, &me()).await.unwrap();
+    let p = picks_for_new(&made, &f, &picks(&picked[..1]), "8:orgid:me", now)
+        .unwrap()
         .unwrap();
-    assert_eq!(v["objectId"], "OBJ");
-    assert_eq!(v["meetingOptions"]["failed"], json!(["AutoAdmittedUsers"]));
-    assert!(
-        v["meetingOptions"]["error"]
-            .as_str()
-            .unwrap()
-            .contains("500")
-    );
+    let v = crate::api::meeting_options::settle(&client, &p, None).await;
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]));
+    assert_eq!(v["picks"], json!({"AutoAdmittedUsers": "OrganizerOnly"}));
+    assert!(v["error"].as_str().unwrap().contains("500"));
     assert_eq!(
         server
             .requests_to(&format!("{MT}/v2.0/me/calendars/default/events"))
@@ -3542,24 +3653,60 @@ async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
         "one create per save"
     );
 
-    // Nothing picked: no options asked, no meetingOptions.
-    let n = server.requests_to(&options).len();
-    let v = schedule_with_options(&client, &f, &me(), &[])
-        .await
-        .unwrap();
-    assert!(v.get("meetingOptions").is_none());
-    assert_eq!(server.requests_to(&options).len(), n);
+    // Nothing picked: nothing to set.
+    assert!(picks_for_new(&made, &f, &picks(&[]), "8:orgid:me", now).is_none());
 
-    // A made event without a Teams link: named, nothing asked.
-    server.json(
-        "POST",
-        &format!("{MT}/v2.0/me/calendars/default/events"),
-        200,
-        json!({"value": {"objectId": "OBJ2"}}),
-    );
-    let v = schedule_with_options(&client, &f, &me(), &picked[..1])
-        .await
-        .unwrap();
-    assert_eq!(v["meetingOptions"]["failed"], json!(["AutoAdmittedUsers"]));
+    // A made event without a Teams link: named at once, nothing asked.
+    let n = server.requests_to(&options).len();
+    let v = picks_for_new(
+        &json!({"objectId": "OBJ2"}),
+        &f,
+        &picks(&picked[..1]),
+        "8:orgid:me",
+        now,
+    )
+    .unwrap()
+    .unwrap_err();
+    assert_eq!(v["failed"], json!(["AutoAdmittedUsers"]));
+    assert_eq!(v["subject"], "Plan");
     assert_eq!(server.requests_to(&options).len(), n);
+}
+
+// TASK-1174 #3: the middle tier refusing a new meeting, with its answer as
+// captured (a new yearly repeat, 2026-12-25 22:12:48 UTC; the log kept the
+// first 200 characters). The refusal is an HttpError like the other calls':
+// its status and answer for the log, the desktop's words for the screen
+// (backend_calendar_logic's refused_words), never the JSON.
+#[tokio::test]
+async fn a_refused_middle_tier_create_is_an_http_error() {
+    const REFUSED: &str = r#"{"errorCode":"ErrorInvalidRequest","message":"Failed to execute Office365 backend request CreateEventRequest_User. Request Method: POST, Response Status Code: BadRequest, Response Err"#;
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    server.json(
+        "PUT",
+        &format!("{MT}/v2.0/me/calendars/schedules"),
+        200,
+        json!([{"userPrincipalName": MAIL, "timeZone": "EasternSt"}]),
+    );
+    server.on("POST", &format!("{MT}/v2.0/"), |_| {
+        Reply::text(400, REFUSED)
+    });
+    let mut f = form("2026-12-01T10:00:00-05:00", "2026-12-01T10:30:00-05:00");
+    f.time_zone = String::new();
+    let e = schedule(&client, &f, &me()).await.unwrap_err();
+    let h = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<crate::api::client::HttpError>())
+        .expect("an HttpError");
+    assert_eq!(h.status, 400);
+    assert_eq!(h.body, REFUSED);
+    assert!(
+        h.url.contains("/v2.0/me/calendars/default/events"),
+        "{}",
+        h.url
+    );
+    // The screen's words don't come from it: "The service refused the
+    // request (HTTP 400)" is what display_error would say, with no JSON.
+    assert!(!crate::api::client::display_error(&e, 200).contains("errorCode"));
 }

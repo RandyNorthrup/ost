@@ -1,0 +1,39 @@
+---
+id: TASK-0935
+title: >-
+  Opening a chat: its members, conversation and drafts from what OST kept, while
+  the thread version holds
+status: To Do
+assignee: []
+created_date: '2026-12-21T04:53:00Z'
+updated_date: '2026-12-25T19:54:00Z'
+labels:
+  - performance
+  - chat
+  - 0.6.1
+dependencies: []
+references:
+  - desktop/src/backend_chat.rs
+  - src/api/thread_read.rs
+priority: high
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+TASK-0917 live check (2026-12-21 04:17 UTC, linuxlt, ost-test1, release builds main e067289cf and #824): per open of 5 chats, OST reads beyond the messages, on main and the branch alike: the conversation (GET users/ME/conversations/<chat>, its facts, read position, suggested replies), the thread (load_chat_members: GET threads/<chat>) and the drafts page (load_scheduled), plus the read PUT. With TASK-0917 the messages come from the kept copy (in-run) or its syncState delta (first open after a start), and pins share the members thread read; these reads are what keep a cold open at main count (about 6.4 per open) and a warm one at about 4.4, against Teams 26334 about 1 (TASK-0849: read horizons and the read PUT). Keep them as Teams store does: the thread (members, pins, layout, meeting) per chat with the list row thread version (version/rosterVersion, which pins and member changes move and our own read marks and message changes do not, live 2026-12-21); the conversation facts and read position from the list row (consumptionhorizon) and pushes; scheduled drafts from the drafts sync and pushes, read once per run.
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [ ] #1 A cold or warm open of a chat whose kept thread version matches its row reads no thread, conversation or drafts page; it reads the read horizons and writes your read as Teams does
+- [ ] #2 A rename, a member added or removed, a pin, a cleared history and a scheduled message made while OST was closed or in another client show on the next open
+- [ ] #3 The kept data follows the kept chat list rules (owner-only, the account named, removed on sign-out or another account sign-in, set aside after a refused token)
+- [ ] #4 A live re-measure of 5 opens cold and warm against main reads fewer requests on both, and ten opens on testpc2 are no higher than Teams
+<!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Collection 2026-12-25: this file was only on compose-backlog-1221 and comes to main as it was there. Not a duplicate: TASK-0917 (main) keeps the newest page and the thread across opens; this task is the next step found in 0917s live check (the conversation, thread and drafts reads that 0917 leaves). Owner: compose.
+<!-- SECTION:NOTES:END -->

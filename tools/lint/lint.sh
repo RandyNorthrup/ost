@@ -9,6 +9,8 @@
 #        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
 #        over desktop/qml, against tools/lint/qmllint-baseline.json, then the
 #        keyboard and sub-pixel line baselines (qml_keyboard.py, qml_hairlines.py)
+#        and three checks without one (asi_paren.py, qml_format_date.py,
+#        qml_checkable.py)
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
 #        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
@@ -16,7 +18,8 @@
 #   js   ESLint (eslint.config.mjs) over the .js and .mjs files; needs
 #        `npm ci --prefix tools/lint` once
 #   sh   ShellCheck over every shell script
-#   py   Ruff (ruff.toml) over every Python tool
+#   py   Ruff (ruff.toml) over every Python tool, the Python tools' tests, and
+#        the desktop notices' icon list (third_party_notices.py --check-icons)
 #   cov  Rust test code is marked to stay out of the coverage figures
 #        (tools/lint/coverage_off.py; --fix there adds what's missing)
 #   spdx every source file starts with its copyright and licence lines
@@ -89,7 +92,22 @@ lint_qml() {
   # its tests first).
   echo "== no line joins the one before it"
   python3 -m unittest tools/lint/test_asi_paren.py || return 1
-  python3 tools/lint/asi_paren.py desktop/qml
+  python3 tools/lint/asi_paren.py desktop/qml || return 1
+  # Qt.formatDate gives the UTC day for a time at exactly 00:00:00 UTC: a
+  # meeting at 4:00 PM Pacific got the next day's name (TASK-1160;
+  # tools/lint/qml_format_date.py, its tests first). theme.fmtDate instead;
+  # and Date.fromLocaleDateString gives UTC midnight: LocalDate.parse instead.
+  echo "== no Qt.formatDate or Date.fromLocaleDateString"
+  python3 -m unittest tools/lint/test_qml_format_date.py || return 1
+  python3 tools/lint/qml_format_date.py desktop/qml || return 1
+  # An item that says it is on or off (Accessible.checked) also says it can
+  # be (Accessible.checkable): a screen reader speaks "pressed" only for a
+  # checkable item, and Qt makes only check boxes, radio buttons and switches
+  # checkable by itself (TASK-1206; tools/lint/qml_checkable.py, its tests
+  # first).
+  echo "== an on/off item says it can be on"
+  python3 -m unittest tools/lint/test_qml_checkable.py || return 1
+  python3 tools/lint/qml_checkable.py desktop/qml || return 1
 }
 
 # The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
@@ -182,7 +200,15 @@ lint_py() {
   python3 -m unittest tools/testinfra/harness/test_ost_run_args.py || return 1
   # The overlap scan's pixel checks (bleed.py, seethrough.py) over synthetic windows. They need
   # Pillow (python3-pil), which the lint venv (Ruff only) hasn't: the system interpreter runs them.
-  /usr/bin/python3 -m unittest tools/testinfra/overlap/test_bleed.py tools/testinfra/overlap/test_seethrough.py
+  /usr/bin/python3 -m unittest tools/testinfra/overlap/test_bleed.py tools/testinfra/overlap/test_seethrough.py || return 1
+  # The desktop notices' list of each Fluent icon's source, without cargo-about: an icon added
+  # without its line fails here, not only in CI's Dependency audit (#922). Its tests first.
+  python3 -m unittest desktop/test_third_party_notices.py || return 1
+  python3 desktop/third_party_notices.py --check-icons || return 1
+  # l10n.py's reading of OST's strings (Rust's \u{…} escapes, the tree's own strings).
+  python3 -m unittest desktop/i18n/test_l10n.py || return 1
+  # The hourly Prune workflow runs' selection: which finished runs it deletes (TASK-1209).
+  python3 -m unittest tools/ci/test_prune_runs.py
 }
 
 lint_cov() {
@@ -217,6 +243,15 @@ lint_apt() {
   sh tools/lint/apt_installs.sh
 }
 
+lint_curl() {
+  echo "== Every curl retries any error, into a file"
+  # --retry alone gives up on a reset connection at once (#1009's first
+  # build); a retry can't take back what a failed try wrote to a pipe
+  # (tools/lint/curl_retries.py, its tests first).
+  python3 -m unittest tools/lint/test_curl_retries.py || return 1
+  python3 tools/lint/curl_retries.py
+}
+
 lint_qmltext() {
   echo "== QML strings the tests read"
   # Rust and node tests read QML files as text; a rename that changes no
@@ -240,9 +275,9 @@ mkdir -p target
 status=0
 for part in "$@"; do
   case $part in
-    all) for p in qml cpp js sh py cov spdx tasks qmltext changelog apt; do "lint_$p" || status=1; done ;;
-    qml|cpp|js|sh|py|cov|spdx|tasks|qmltext|changelog|apt) "lint_$part" || status=1 ;;
-    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks, qmltext, changelog, apt or all)" >&2; exit 2 ;;
+    all) for p in qml cpp js sh py cov spdx tasks qmltext changelog apt curl; do "lint_$p" || status=1; done ;;
+    qml|cpp|js|sh|py|cov|spdx|tasks|qmltext|changelog|apt|curl) "lint_$part" || status=1 ;;
+    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks, qmltext, changelog, apt, curl or all)" >&2; exit 2 ;;
   esac
 done
 exit $status

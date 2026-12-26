@@ -18,6 +18,13 @@ each Fluent UI System Icon's source from desktop/assets/icons/fluent-sources.tsv
 
     python3 desktop/third_party_notices.py          # rewrite both files
     python3 desktop/third_party_notices.py --check  # fail if either is stale
+    python3 desktop/third_party_notices.py --check-icons  # only the icon list
+    python3 desktop/third_party_notices.py --write-icons  # rewrite only that
+
+The icon modes need neither cargo nor cargo-about: they compare (or
+rewrite) only the desktop notices' list of each Fluent icon's source, so
+adding an icon shows up in `tools/lint/lint.sh py` at once instead of in
+CI's Dependency audit.
 
 `just notices` runs the first; CI runs --check (the "Dependency audit"
 job), so a Cargo.lock change without fresh notices fails. Needs cargo and
@@ -341,6 +348,41 @@ def fluent_icons_list():
     return out + fence("\n".join(lines))
 
 
+# The desktop notices' icon list: from its heading to the icons' licence.
+ICONS_FROM = "\n### Fluent UI System Icons: each icon's source"
+ICONS_TO = "\n### Fluent UI System Icons (icons/LICENSE)"
+
+
+def icons_block():
+    """The icon list as the full notices hold it (between ICONS_FROM and ICONS_TO)."""
+    return "\n".join(line.rstrip() for line in fluent_icons_list()) + "\n"
+
+
+def with_icons(text):
+    """`text` (the desktop notices) with its icon list as fluent_icons_list() writes it."""
+    start = text.find(ICONS_FROM)
+    end = text.find(ICONS_TO, start + 1)
+    if start < 0 or end < 0:
+        sys.exit(f"{DESKTOP_OUT.relative_to(ROOT)} has no icon list: run `just notices`")
+    return text[:start] + icons_block() + text[end:]
+
+
+def icons_only(write):
+    """--check-icons / --write-icons: the icon list alone, no cargo-about."""
+    current = DESKTOP_OUT.read_bytes().decode()
+    fresh = with_icons(current)
+    if fresh == current:
+        return
+    if write:
+        DESKTOP_OUT.write_text(fresh)
+        print(f"wrote {DESKTOP_OUT.relative_to(ROOT)} (the icon list)")
+        return
+    sys.exit(
+        f"{DESKTOP_OUT.relative_to(ROOT)}'s icon list is out of date with icons/fluent-sources.tsv\n"
+        "run `python3 desktop/third_party_notices.py --write-icons` (or `just notices`) and commit the result"
+    )
+
+
 def assets_section():
     notice = (ASSETS / "NOTICE.md").read_text().splitlines()
     out = ["## Bundled assets", "", "Paths are relative to desktop/assets."]
@@ -421,6 +463,9 @@ def cli_notices(data):
 
 
 def main():
+    if "--check-icons" in sys.argv[1:] or "--write-icons" in sys.argv[1:]:
+        icons_only("--write-icons" in sys.argv[1:])
+        return
     check = "--check" in sys.argv[1:]
     exe = cargo_about()
     subprocess.run(["cargo", "fetch", "--locked", "--manifest-path", str(ROOT / "Cargo.toml")], check=True, cwd=ROOT)

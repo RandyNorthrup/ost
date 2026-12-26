@@ -4,9 +4,10 @@ title: >-
   Event page in Dark and High contrast: a body's own dark text (Teams' meeting
   template) can't be read
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-15T12:24:00Z'
-updated_date: '2026-12-24T04:45:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - theme
@@ -41,3 +42,9 @@ Review fix (2026-12-24, d4b897140): Codex on #918 found that dropping an unreada
 
 Review follow-up (2026-12-24, 5f84773dc): the walk is linear (a scanner that gives up at any "<", end tags matched from the top of the stack, nesting capped at 512 as a browser does) and bodies over 32 KB only lose their colours and backgrounds in one pass (plainColors). Qt 6.11.2 on a loaded laptop: a normal invitation 2-3 ms, a dense 32 KB body 57 ms, 100 KB 24 ms, 500 KB 80-95 ms. Bodies reach it after html_safe::sanitize (Rust, html5ever, escaped and balanced, at most 64 deep). Tests count steps, not time.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. A read-only event body's inline colours are adapted as Teams' calendar body does (adjustAccToTheme): measured on Teams 26334 in Dark and High contrast, text under 4.5:1 is moved to the readable end with its hue kept, then backgrounds, parents first (15d4241e8, d4b897140 after Codex on #918). The walk is linear with a nesting cap and a 32 KB limit past which colours are simply dropped (5f84773dc, d766be8f7). Compared live in all three themes (cal56, 2026-12-23).
+<!-- SECTION:FINAL_SUMMARY:END -->

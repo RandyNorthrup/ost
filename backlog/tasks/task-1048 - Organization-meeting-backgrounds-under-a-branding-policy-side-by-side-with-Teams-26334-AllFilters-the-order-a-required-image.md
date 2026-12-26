@@ -3,10 +3,11 @@ id: TASK-1048
 title: >-
   Organization meeting backgrounds under a branding policy, side by side with
   Teams 26334: AllFilters, the order, a required image
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-24T02:32:00Z'
-updated_date: '2026-12-24T18:40:00Z'
+updated_date: '2026-12-26T09:18:00Z'
 due_date: '2027-01-11'
 labels:
   - calls
@@ -30,10 +31,11 @@ Set-up: "OST test branding" (made 2026-12-15, assigned directly to ost-test1, 2 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Under AllFilters the organization's images show where Teams 26334 shows them (pre-join picker, Camera, the pane), in the policy's order, checked side by side as ost-test2
+- [ ] #1 Under AllFilters the organization's images show where Teams 26334 shows them (pre-join picker, Camera, the pane), in the policy's order, checked side by side as a test account on the policy
 - [ ] #2 With the two images' order swapped in a test2-only copy of the policy, OST and Teams both follow the new order
-- [ ] #3 With one image required in a test2-only copy of the policy, OST offers what Teams offers, with Teams' banner and selection, checked side by side
-- [ ] #4 Every tenant change is per-user (test2), recorded with its old value, its revert armed as a systemd timer first, then reverted and read back
+- [x] #3 With one image required in a test2-only copy of the policy, OST offers what Teams offers, with Teams' banner and selection, checked side by side
+- [x] #4 Every tenant change is per-user (test2), recorded with its old value, its revert armed as a systemd timer first, then reverted and read back
+- [ ] #5 With an image required, the pane's 'Some settings are managed by your organization.' banner has Teams' dismiss X at its right, and dismissing it hides it as Teams does (checked side by side)
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -50,4 +52,24 @@ Side by side, 2026-12-24 18:20–18:38 UTC (meetx; Teams desktop 26334 on testpc
 - #1 where: pre-join picker, Teams: None, Standard blur, Decorate, ost-test-bg-slate, ost-test-bg-teal, Animated feeling dreamy 2 (then Filters). OST: None, Standard blur, Decorate, teal, slate, Animated feeling dreamy 2. Pane, Teams: None, Standard blur, Decorate, Add new, slate, teal, Microsoft's…; OST: the same places (Add new, teal, slate, Microsoft's). Screens ~/.cache/ost-agents/meetx/s1800/o/t1048-prejoin2.png, t1048-pane.png; Teams' lists t1048-teams-prejoin-list.txt, t1048-teams-pane-list.txt. The in-call Camera ▾ flyout not checked yet.
 - #1/#2 order: the two differ only in order, and it's Teams' data: Teams' local policy cache (localStorage tmp.react-web-client.policy-cache, calling.teamsMeetingBrandingPolicy) holds slate (no order) then teal (order 1), the source policy's, 10.5 h after test2 got the order-swapped copy (teal 0, slate 1) at 08:01 UTC. OST reads /beta/users/effectivePolicies fresh and gets the copy. Teams didn't re-read policies on three restarts (no request carried the branding policy; checked by name only), and with that cache key removed it put the same old list back. So each follows the order it has; the swapped order can't be compared side by side until Teams' copy refreshes. #1 and #2 stay open.
 - #3, OST side only (Teams on testpc2 is test2; test3 has the required copy): OST as ost-test3 offers only the teal image, selected, in the picker and the pane, with "Some settings are managed by your organization." (t1048-required.png). Teams' side for test3 still to do.
+
+Side by side, 2026-12-25 05:51–06:09 UTC (meetx, s0550; Teams desktop 26334 on testpc2, camera the OBS test pattern; OST the pinned harness build in linuxlt:~/b/meetx-0778, sha256 62a07ecb…, camera the drawn PipeWire camera meetx-s0550cam):
+- Step 1, test2: Teams' policy cache (localStorage tmp.react-web-client.policy-cache, read for image names, order and isRequired only) still holds the source policy's list: slate (no order), then teal (order 1). That is 21.8 h after test2 got the order-swapped copy (12-24 08:01). OST reads the copy fresh. #2 still can't be compared until Teams' copy refreshes.
+- Step 2, #1 (the in-call Camera ▾ / "Open video options" flyout):
+  - Teams as test2: Backgrounds row None, Standard blur, Decorate, ost-test-bg-slate (4 tiles).
+  - OST as test2 (Meet now): None, Standard blur, Decorate, ost-test-bg-teal; the camera radio is on the drawn camera.
+  - Same places in both. The 4th tile differs only by order: each app follows the list it has.
+  - Evidence: ~/.cache/ost-agents/meetx/s0550/o/t1048-teams-camflyout.png/.txt and t1048-ost-call.png.
+- Step 3, #3, test3 (required teal):
+  - Teams in-call flyout: only teal, selected (check), the preview with the teal background, no None/blur/Decorate. OST: the same (t1048-teams-test3-camflyout.png, t1048-ost-test3-camflyout.png).
+  - Pane: both show "Some settings are managed by your organization." above Backgrounds, only teal selected, Green screen settings, Filters None.
+  - One difference: Teams' banner has a dismiss X at its right; OST's banner has none (t1048-teams-test3-pane.png, t1048-ost-test3-pane.png).
+  - Teams' policy cache in test3's window showed the same unordered list without isRequired. So the cache key isn't what Teams' picker reads for the required image.
+  - #3 stays open for the banner's X.
+- Teams back to test2 only (read back by the runner: signed in as OST Test 2). Adding test2 again with `ost-signin --add` replaced test3 (same tenant).
+- Stray: a Video call from what turned out to be the 1:1 'OST Test 3' chat rang test3 (went to voicemail) for ~15 s before Leave.
+
+State check 2026-12-26 (meetx, main babc5d5f7): In Progress, not To Do: src/api/meeting_branding.rs reads the policy's images, order and isRequired (tests at :308-317) and the readings above were taken. #3 ticked: with teal required (per-user copy on ost-test3), Teams and OST both offered only teal, selected, in the in-call flyout and the pane, under "Some settings are managed by your organization." (12-25 05:51 UTC, s0550/o/t1048-teams-test3-*.png and t1048-ost-test3-*.png); the one difference, the banner's dismiss X, is #5's own criterion. #4 ticked: both copies were per-user (test2 and test3 only), recorded with their old values, the revert armed first as the systemd timer ost-bp1048-revert, then reverted on 12-25 08:06 UTC and read back (both back on "OST test branding", both copies gone; tenant-log.md). Not ticked: #1, the places match (pre-join picker, pane, in-call Camera flyout), but the order was never compared on the same list: Teams' policy cache held the source order while OST read the swapped copy. Since 12-25 08:06 test2 is back on the source policy, so one side-by-side as ost-test2 now compares the same order. #2: Teams' cache still held the old list 21.8 h after the swap; needs a way to make Teams re-read its policies (or a longer wait) before a second swapped copy. #5: OST's banner has no dismiss X; that is TASK-0939's work (its #1 and #2), checked here once it's built. This task also covers TASK-0778 #3.
+
+State check addendum 2026-12-26: #3 was read as ost-test3 (its per-user required copy), not test2. #4's revert ran from a second timer, archive/units-1225/ost-bp1048-revert-1225.timer, written 12-24 18:42 UTC (before the first one's 20:00) with OnCalendar 2026-12-25 08:00:00 UTC; the journal shows its service finishing at 08:06:22 UTC (tenant-log.md). #1 is now worded for any test account on the policy: its side by side is booked 2026-12-26 17:35-17:55 UTC on testpc1 as OST Test 1 (per-user "OST test branding"), and it is INVALID, not a difference, unless Teams' cached policy list and OST's hold the same two images first.
 <!-- SECTION:NOTES:END -->

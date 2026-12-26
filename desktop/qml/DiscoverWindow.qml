@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // Quick views ▸ Discover ▸ Open in new window (Teams desktop 26304,
@@ -12,6 +13,9 @@ import QtQuick.Window
 // opens (a channel, a picture, Tell us why) goes to the main window.
 Window {
     id: win
+    // Another account, or a refused sign-in (accountGone): the feed it shows is the
+    // account before's, so the window closes.
+    Connections { target: Backends.chat; function onAccountGone() { win.close() } }
     property bool pinned: false
     /// Your name (the feed's Reply in thread).
     property string myName: ""

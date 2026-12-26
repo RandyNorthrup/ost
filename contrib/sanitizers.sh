@@ -8,7 +8,8 @@
 #   contrib/sanitizers.sh miri   # the pure-Rust modules under Miri
 #
 # From the repository root, with nightly Rust (rust-src and miri
-# components), clang, and the desktop's build dependencies installed
+# components), clang with its sanitizer runtimes (Debian/Ubuntu:
+# libclang-rt-dev), and the desktop's build dependencies installed
 # (desktop/packaging/build-deb.sh --deps-only). SANITIZER_TOOLCHAIN picks
 # the nightly (default "nightly"); CARGO_BUILD_JOBS limits the build.
 #

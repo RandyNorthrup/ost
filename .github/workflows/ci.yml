@@ -174,6 +174,10 @@ jobs:
       # job runs for a workflow-only change too.
       - name: Every apt install goes through tools/ci/apt-install.sh
         run: sh tools/lint/lint.sh apt
+      # Every curl takes --retry-all-errors and writes to a file (a reset
+      # connection failed builds at once; tools/lint/curl_retries.py).
+      - name: Every curl retries any error, into a file
+        run: sh tools/lint/lint.sh curl
   audit:
     # The dependency policy (SECURITY.md, "Dependency policy";
     # tools/ci/dependency-audit.sh): every crate in Cargo.lock against the
@@ -213,7 +217,7 @@ jobs:
         run: |
           d=$RUNNER_TEMP/about
           mkdir -p "$d/bin"
-          curl -fsSL --retry 3 -o "$d/about.tar.gz" "$CARGO_ABOUT_URL"
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$d/about.tar.gz" "$CARGO_ABOUT_URL"
           echo "$CARGO_ABOUT_SHA256  $d/about.tar.gz" | sha256sum -c -
           tar -xzf "$d/about.tar.gz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-about'
           echo "$d/bin" >> "$GITHUB_PATH"
@@ -564,6 +568,15 @@ jobs:
             QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 120 target/debug/ost-desktop --harness-modes-check 2>&1) || rc=$?
           echo "$out" | grep -E "HARNESS-MODES|HarnessMode_" || true
           echo "$out" | grep -q "HARNESS-MODES ok " && [ "$rc" = 0 ] || { echo "::error::a harness mode file didn't load (exit $rc; above)"; exit 1; }
+          # And a broken one fails it by its exit status, not only its FAILED line (TASK-1136): a copy
+          # of the QML with one mode file's import broken, loaded through OST_QML_DIR.
+          q=$(mktemp -d); cp -r desktop/qml "$q/qml"; m=$(ls "$q"/qml/HarnessMode_*.qml | head -n 1)
+          sed -i '0,/^import /s//import NoSuchModuleForTheCheck 1.0\nimport /' "$m"
+          rc=0
+          out=$(HOME="$home" XDG_CONFIG_HOME="$home/c2" XDG_CACHE_HOME="$home/k2" XDG_DATA_HOME="$home/d2" XDG_STATE_HOME="$home/s2" XDG_RUNTIME_DIR="$home/run" OST_QML_DIR="$q/qml" \
+            QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 timeout 120 target/debug/ost-desktop --harness-modes-check 2>&1) || rc=$?
+          echo "$out" | grep -E "HARNESS-MODES" || true
+          echo "$out" | grep -q "HARNESS-MODES FAILED .*$(basename "$m")" && [ "$rc" = 1 ] || { echo "::error::a broken $(basename "$m") didn't fail the check with exit 1 (exit $rc)"; exit 1; }
       # The harness modes that need no account (TASK-0942): each mode
       # file with a "// harness-no-account:" line runs as it says, offscreen
       # in a never-signed-in home of its own, against this build, and fails
@@ -733,11 +746,23 @@ jobs:
       # build.rs adds it only with the test-harness feature.
       - name: Harness QML is left out
         run: |
+          # Each OUT_DIR: build/ost-desktop-<hash>/out, or
+          # build/ost-desktop/<hash>/out with cargo 1.100 and later
+          # (TASK-1199). Only folders that exist: grep exits 2 for a missing
+          # one even when it finds a match, which `if` reads as none.
           out=target/release/build
-          grep -rqs --include='*.qrc' 'qml/Main.qml' $out/ost-desktop-*/out \
+          dirs=
+          for d in $out/ost-desktop-*/out $out/ost-desktop/*/out; do
+            if [ -d "$d" ]; then dirs="$dirs $d"; fi
+          done
+          # (No folder at all: grep -r would read the checkout instead.)
+          [ -n "$dirs" ] || { echo "::error::found no build script output folder of ost-desktop"; exit 1; }
+          # shellcheck disable=SC2086
+          grep -rqs --include='*.qrc' 'qml/Main.qml' $dirs \
             || { echo "::error::found no QML module resource list to check"; exit 1; }
+          # shellcheck disable=SC2086
           if grep -rls --include='*.qrc' -e 'HarnessScript.qml' -e 'HarnessTimers.qml' -e 'HarnessTests.qml' -e 'HarnessMode' -e 'KeysTest.qml' -e 'KbDialogTest.qml' \
-               -e 'MenuKeysTest.qml' -e 'ThreadOpenTest.qml' -e 'FlyoutsTest.qml' -e 'QuickViewsTest.qml' -e 'OpenPerfTest.qml' -e 'PerfTest.qml' -e 'DrivePerfTest.qml' -e 'VideoItemTest.qml' $out/ost-desktop-*/out; then
+               -e 'MenuKeysTest.qml' -e 'ThreadOpenTest.qml' -e 'FlyoutsTest.qml' -e 'QuickViewsTest.qml' -e 'OpenPerfTest.qml' -e 'PerfTest.qml' -e 'DrivePerfTest.qml' -e 'VideoItemTest.qml' $dirs; then
             echo "::error::a release build compiled the test harness's QML"; exit 1
           fi
           if grep -qa 'ost-harness-script' target/release/ost-desktop; then

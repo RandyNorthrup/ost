@@ -3,6 +3,8 @@
 
 use cxx_qt_build::{CxxQtBuilder, QmlFile, QmlModule};
 
+#[path = "src/cargo_profile_dir.rs"]
+mod cargo_profile_dir;
 #[path = "src/qml_cache_key.rs"]
 mod qml_cache_key;
 #[path = "src/qml_list.rs"]
@@ -109,6 +111,7 @@ fn main() {
         "qml/DraftsView.qml",
         "qml/ActivityView.qml",
         "qml/SettingsView.qml",
+        "qml/TokenStoreCard.qml",
         "qml/EmojiPicker.qml",
         "qml/PresenceBadge.qml",
         "qml/MenuPopup.qml",
@@ -149,6 +152,7 @@ fn main() {
         "qml/GuestAvatar.qml",
         "qml/LobbyToast.qml",
         "qml/MeetingTile.qml",
+        "qml/TileGlow.qml",
         "qml/ReactionSprite.qml",
         "qml/BotAvatar.qml",
         "qml/BotCardActions.qml",
@@ -271,6 +275,8 @@ fn main() {
         "qml/ForwardSelectBar.qml",
         "qml/ForwardSelection.qml",
         "qml/SelectCheck.qml",
+        "qml/RepeatChoiceRadio.qml",
+        "qml/RepeatChoiceList.qml",
         "qml/LeaveSelectionDialog.qml",
         "qml/MessageText.qml",
         "qml/CodeBoxes.qml",
@@ -1158,8 +1164,17 @@ fn build_websso_plugin(cxx: Option<std::process::Command>) {
         cmd.arg("-L").arg(dir);
     }
     // Every symbol resolved at this link (none left for the process to
-    // supply), and no symbol table or debug sections to carry.
-    cmd.args(["-Wl,-z,defs", "-Wl,--as-needed", "-s"]);
+    // supply), and no symbol table or debug sections to carry. Under the
+    // sanitizers (contrib/sanitizers.sh puts -fsanitize= in CXXFLAGS) the
+    // plugin's __asan_*/__ubsan_* calls are left for the runtime in the
+    // executable that loads it, so -z defs would refuse the link.
+    let sanitized = cmd
+        .get_args()
+        .any(|a| a.to_string_lossy().starts_with("-fsanitize="));
+    if !sanitized {
+        cmd.arg("-Wl,-z,defs");
+    }
+    cmd.args(["-Wl,--as-needed", "-s"]);
     cmd.args([
         "-lQt6WebEngineQuick",
         "-lQt6WebEngineCore",
@@ -1173,13 +1188,11 @@ fn build_websso_plugin(cxx: Option<std::process::Command>) {
         status.success(),
         "building src/websso_plugin.cpp failed: {cmd:?}"
     );
-    // Beside ost-desktop: OUT_DIR is
-    // <target>/[<triple>/]<profile>/build/<crate>-<hash>/out.
-    let beside = std::path::Path::new(&std::env::var("OUT_DIR").expect("OUT_DIR"))
-        .ancestors()
-        .nth(3)
-        .map(|profile| profile.join("libost-websso.so"))
-        .expect("OUT_DIR is inside cargo's target folder");
+    // Beside ost-desktop, in cargo's profile folder (src/cargo_profile_dir.rs).
+    let out_dir = std::env::var("OUT_DIR").expect("OUT_DIR");
+    let beside = cargo_profile_dir::profile_dir(std::path::Path::new(&out_dir))
+        .unwrap_or_else(|e| panic!("{e}: the identity broker's plugin has nowhere to go"))
+        .join("libost-websso.so");
     std::fs::copy(&out, &beside).unwrap_or_else(|e| panic!("{}: {e}", beside.display()));
 }
 

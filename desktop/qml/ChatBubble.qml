@@ -77,7 +77,7 @@ Item {
             width: 20; height: 20
             FluentIcon { anchors.centerIn: parent; name: bb.icon; size: 20; color: bbh.hovered ? bb.th.text : bb.th.textSecondary }
             HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: bb.clicked() }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: bb.clicked() }
             ToolTip.visible: bbh.hovered
             ToolTip.delay: 250
             ToolTip.text: bb.tip

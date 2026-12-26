@@ -443,6 +443,10 @@ pub(crate) enum TabSlot {
 pub(crate) struct TabAnswers {
     asked: [u64; 2],
     whole: [(String, String); 2],
+    /// The last whole answer's text in each slot (for `whole`'s
+    /// conversation): a refresh whose read fails shows it again, with the
+    /// error (TASK-1119).
+    shown: [String; 2],
 }
 
 /// One answer for a tab slot: the account and conversation it's for,
@@ -464,7 +468,9 @@ impl TabAnswers {
     }
     /// `ticket`'s answer's text, if it goes into `slot`: not when a later
     /// load's answer is there or coming, nor an early one for the account's
-    /// conversation the slot already has a whole answer for.
+    /// conversation the slot already has a whole answer for. An error for
+    /// that conversation (a refresh whose read failed) keeps the tabs it
+    /// shows, with the error added; a first load's error shows no tabs.
     pub(crate) fn take(&mut self, slot: TabSlot, ticket: u64, answer: TabAnswer) -> Option<String> {
         let i = slot as usize;
         if self.asked[i] != ticket {
@@ -476,17 +482,37 @@ impl TabAnswers {
                 return None;
             }
         } else if answer.failed {
-            // (An error shows no tabs: the next load's early answer goes in.)
+            if self.whole[i] == whose
+                && let Some(kept) = with_error(&self.shown[i], &answer.text)
+            {
+                return Some(kept);
+            }
+            // (No tabs shown: the next load's early answer goes in.)
             self.whole[i] = Default::default();
+            self.shown[i].clear();
         } else {
             self.whole[i] = whose;
+            self.shown[i] = answer.text.clone();
         }
         Some(answer.text)
     }
     /// `slot` shows no tabs any more: its next load is a first one.
     pub(crate) fn forget(&mut self, slot: TabSlot) {
         self.whole[slot as usize] = Default::default();
+        self.shown[slot as usize].clear();
     }
+}
+
+/// The tabs answer `shown` with `failed`'s error added (its "error", else
+/// "failed"); None when `shown` isn't an answer object.
+fn with_error(shown: &str, failed: &str) -> Option<String> {
+    let mut kept: serde_json::Value = serde_json::from_str(shown).ok()?;
+    let error = serde_json::from_str::<serde_json::Value>(failed)
+        .ok()
+        .and_then(|v| v.get("error").cloned())
+        .unwrap_or_else(|| json!("failed"));
+    kept.as_object_mut()?.insert("error".into(), error);
+    Some(kept.to_string())
 }
 
 /// The signed-in account, as teams-cli names it for a chat's tabs.

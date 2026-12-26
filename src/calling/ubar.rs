@@ -989,6 +989,12 @@ pub struct Facts {
     pub ppt_viewing: bool,
     /// A personal account's call (Teams for personal use).
     pub personal: bool,
+    /// ECS `calling.enableCallHealthForMeetings` as this account's reply
+    /// sets it (None: not set). Teams 26334 hides Call health without it
+    /// (`shouldEnableCallHealth`, and the button's `Vn`: reason
+    /// disabledForMeetings); its work config turns it on, its consumer
+    /// config doesn't set it.
+    pub call_health_flag: Option<bool>,
     /// The other side put the call on hold (Teams' RemoteHold: everything
     /// not marked `isOnHold` is disabled, as on your own hold).
     pub remote_hold: bool,
@@ -1035,6 +1041,12 @@ pub struct Facts {
     /// No microphone to use (none connected, or the chosen one gone:
     /// Teams' "no device selected").
     pub no_mic: bool,
+    /// The meeting has muted us and gives no way to ask it to unmute us
+    /// (Teams' `isServerMuted` with `canUnmuteSelf` false: no unmute
+    /// link). Only the meeting's mute counts: muted by ourselves, or no
+    /// link yet (a 1:1 call, a call whose links haven't come), the mic
+    /// stays usable (TASK-1149).
+    pub cannot_unmute_self: bool,
     /// No audio device at all, microphone or speaker (Teams'
     /// areDevicesAvailable false).
     pub no_audio_devices: bool,
@@ -1068,6 +1080,10 @@ pub enum MicReason {
     /// "No Device Selected": no microphone to use (measured on testpc1,
     /// Teams 26304 with speakers and no microphone, 2026-12-09).
     NoDeviceSelected,
+    /// The meeting has muted us and we can't ask it to unmute us ("Unable
+    /// to unmute yourself.": Teams'
+    /// calling_microphone_disabled_cannot_unmute_self).
+    CannotUnmuteSelf,
     /// IP audio off by policy outside a 1:1 call ("Microphone disabled due
     /// to policy.").
     Policy,
@@ -1166,6 +1182,8 @@ impl Facts {
             Some(MicReason::NoDevices)
         } else if self.no_mic {
             Some(MicReason::NoDeviceSelected)
+        } else if self.cannot_unmute_self {
+            Some(MicReason::CannotUnmuteSelf)
         } else if self.av_over_ip_blocked && !self.p2p {
             Some(MicReason::Policy)
         } else {
@@ -1322,16 +1340,33 @@ impl Facts {
             "MeetingHelpButton" => self.is_meeting() || self.group_call(),
             // More ▸ Report a concern (a security report about the meeting).
             "ReportMeetingButton" => self.is_meeting() && !self.town_hall && !self.webinar,
-            // Settings ▸ Call health (every call: the media path counts
-            // its streams in any call).
-            "CallHealth" => true,
+            // Settings ▸ Call health: no call kind of its own in Teams
+            // 26334 (any call that isn't a broadcast), but ECS'
+            // enableCallHealthForMeetings must be on. Teams' work config
+            // (config-prod) has it on, the consumer config (config-life)
+            // doesn't set it, so a personal account has no Call health
+            // unless ECS' reply turns it on (TASK-1190's bundle reading).
+            "CallHealth" => self.call_health_flag.unwrap_or(!self.personal),
             // Settings ▸ Accessibility settings (the in-meeting pane).
             "AccessibilitySettingsButton" | "MuteNotificationsButton" | "ChatBubblesButton" => {
                 self.is_meeting() || self.group_call()
             }
             // The new controls keep Video effects and Audio settings in
-            // Settings ▸, so it shows in every call.
-            "SettingsMenuControl" => self.is_meeting() || self.group_call() || self.centered,
+            // Settings ▸, so it shows in every call. A work 1:1 call has it
+            // too, with Call health its only row (Teams 26334, cb1226s,
+            // 2026-12-26: More ▸ Settings ▸ Call health; TASK-1185), and so
+            // does a 1:1 with a phone number: Teams' Settings ▸ is shown
+            // while a row of it is, and Call health doesn't look at the
+            // call's kind (oneToOnePstn lists both; TASK-1190's bundle
+            // reading). A test call, voicemail and a personal account's 1:1
+            // (`centered` is the user's new-controls setting, not the
+            // account's kind) weren't read: they stay without Settings ▸.
+            "SettingsMenuControl" => {
+                self.is_meeting()
+                    || self.group_call()
+                    || self.centered
+                    || self.p2p && !self.echo && !self.voicemail && !self.personal
+            }
             // The new controls' More: Join info ▸ (Meeting info, Call
             // health) and Settings ▸ Hide me / Optimize for room (the old
             // controls keep those two in View ▸ More options).
@@ -2348,6 +2383,192 @@ mod tests {
             .collect()
     }
 
+    /// A work 1:1 call's More as Teams 26334 shows it (cb1226s leg A,
+    /// 2026-12-26, testpc1 and testpc2, A-menus-*.json): Video effects and
+    /// settings, Audio settings, then Settings ▸ with Call health as its only
+    /// row, and Park Call after them (TASK-1185). Before, a 1:1's More had
+    /// no Call health at all (Settings ▸ hidden takes its rows with it).
+    #[test]
+    fn a_work_one_to_one_more_has_settings_with_call_health() {
+        let a = arrange(
+            &Facts {
+                p2p: true,
+                can_park: true,
+                ..Default::default()
+            },
+            &|_| 56.0,
+            17.0,
+            5000.0,
+        );
+        let flat: Vec<String> = more_names(&a).concat();
+        let at = |n: &str| flat.iter().position(|x| x == n);
+        let settings = a
+            .more
+            .iter()
+            .flat_map(|s| &s.items)
+            .find(|i| i.name == "SettingsMenuControl")
+            .expect("Settings ▸ in a work 1:1 call's More");
+        let rows: Vec<Vec<&str>> = settings
+            .sections
+            .iter()
+            .map(|s| s.items.iter().map(|i| i.name.as_str()).collect())
+            .filter(|s: &Vec<&str>| !s.is_empty())
+            .collect();
+        assert_eq!(
+            rows,
+            [vec!["CallHealth"]],
+            "Settings ▸ holds Call health only"
+        );
+        assert_eq!(
+            at("CallHealth"),
+            None,
+            "Call health isn't a row of More: {flat:?}"
+        );
+        let (fx, audio, set) = (
+            at("CameraEffectsButton").expect("Video effects and settings"),
+            at("AudioSettingsButton").expect("Audio settings"),
+            at("SettingsMenuControl").expect("Settings ▸"),
+        );
+        assert!(fx < audio && audio < set, "Teams' order: {flat:?}");
+        if let Some(park) = at("CallParkButton") {
+            assert!(set < park, "Park Call after Settings ▸: {flat:?}");
+        }
+        // A 1:1 with a phone number has the same Settings ▸ with Call
+        // health (Teams 26334's bundle: Settings ▸ shows while a row of it
+        // does, and Call health doesn't look at the call's kind; TASK-1190).
+        let phone = arrange(
+            &Facts {
+                p2p: true,
+                pstn: true,
+                ..Default::default()
+            },
+            &|_| 56.0,
+            17.0,
+            5000.0,
+        );
+        let flat = more_names(&phone).concat();
+        let settings = phone
+            .more
+            .iter()
+            .flat_map(|s| &s.items)
+            .find(|i| i.name == "SettingsMenuControl")
+            .unwrap_or_else(|| panic!("a phone 1:1 has Settings ▸ in More: {flat:?}"));
+        let rows: Vec<Vec<&str>> = settings
+            .sections
+            .iter()
+            .map(|s| s.items.iter().map(|i| i.name.as_str()).collect())
+            .filter(|s: &Vec<&str>| !s.is_empty())
+            .collect();
+        assert_eq!(
+            rows,
+            [vec!["CallHealth"]],
+            "a phone 1:1's Settings ▸ holds Call health only"
+        );
+        // A personal account's 1:1 (old controls) wasn't read in Teams:
+        // unchanged, no Settings ▸ and no Call health in More.
+        let flat = more_names(&arrange(
+            &Facts {
+                p2p: true,
+                personal: true,
+                ..Default::default()
+            },
+            &|_| 56.0,
+            17.0,
+            5000.0,
+        ))
+        .concat();
+        assert!(
+            !flat.iter().any(|n| n == "SettingsMenuControl"),
+            "a personal 1:1 keeps its More as it was: {flat:?}"
+        );
+        assert!(
+            !flat.iter().any(|n| n == "CallHealth"),
+            "a personal 1:1 keeps its More without Call health: {flat:?}"
+        );
+    }
+
+    /// Every name in More, its menus' rows included.
+    fn more_everywhere(a: &Arranged) -> Vec<String> {
+        fn walk(items: &[MenuItem], out: &mut Vec<String>) {
+            for i in items {
+                out.push(i.name.clone());
+                for s in &i.sections {
+                    walk(&s.items, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for s in &a.more {
+            walk(&s.items, &mut out);
+        }
+        out
+    }
+
+    /// Call health follows ECS' calling.enableCallHealthForMeetings, which
+    /// Teams 26334's work config turns on and its consumer config doesn't
+    /// set: a personal account's meetings and group calls have no Call
+    /// health unless ECS' reply turns it on, and a work account's lose it
+    /// when ECS turns it off (TASK-1190's bundle reading).
+    #[test]
+    fn call_health_follows_ecs_and_a_personal_account_has_none_without_it() {
+        let has = |f: &Facts| {
+            more_everywhere(&arrange(f, &|_| 56.0, 17.0, 5000.0))
+                .iter()
+                .any(|n| n == "CallHealth")
+        };
+        let meeting = Facts {
+            scheduled: true,
+            ..Default::default()
+        };
+        let group = Facts::default();
+        for (what, f) in [
+            ("a meeting", meeting.clone()),
+            ("a meeting with the new controls", new_controls_meeting()),
+            ("a group call", group.clone()),
+        ] {
+            assert!(has(&f), "{what} on a work account has Call health");
+            assert!(
+                !has(&Facts {
+                    personal: true,
+                    ..f.clone()
+                }),
+                "{what} on a personal account has no Call health"
+            );
+            assert!(
+                has(&Facts {
+                    personal: true,
+                    call_health_flag: Some(true),
+                    ..f.clone()
+                }),
+                "{what} on a personal account has Call health when ECS turns it on"
+            );
+            assert!(
+                !has(&Facts {
+                    call_health_flag: Some(false),
+                    ..f.clone()
+                }),
+                "{what} on a work account has no Call health when ECS turns it off"
+            );
+        }
+        // A work 1:1's Settings ▸ holds only Call health: with ECS turning
+        // it off the menu is empty and leaves More altogether.
+        let off = more_everywhere(&arrange(
+            &Facts {
+                p2p: true,
+                call_health_flag: Some(false),
+                ..Default::default()
+            },
+            &|_| 56.0,
+            17.0,
+            5000.0,
+        ));
+        assert!(
+            !off.iter()
+                .any(|n| n == "SettingsMenuControl" || n == "CallHealth"),
+            "a work 1:1 with Call health off has no Settings ▸ at all in More: {off:?}"
+        );
+    }
+
     #[test]
     fn new_controls_bar_as_teams_on_winpc() {
         // Teams on winpc with New meeting controls on (2026-11-16): Mic,
@@ -3228,6 +3449,30 @@ mod tests {
             ..m.clone()
         };
         assert_eq!(nd.mic_reason(), Some(MicReason::NoDevices));
+        // Muted by the meeting with no way to ask: after the devices,
+        // before the policy (TASK-1149).
+        let shut = Facts {
+            cannot_unmute_self: true,
+            av_over_ip_blocked: true,
+            ..m.clone()
+        };
+        assert_eq!(shut.mic_reason(), Some(MicReason::CannotUnmuteSelf));
+        assert_eq!(
+            Facts {
+                no_mic: true,
+                ..shut.clone()
+            }
+            .mic_reason(),
+            Some(MicReason::NoDeviceSelected)
+        );
+        assert_eq!(
+            Facts {
+                mic_restricted: true,
+                ..shut.clone()
+            }
+            .mic_reason(),
+            Some(MicReason::Restricted)
+        );
         let pol = Facts {
             av_over_ip_blocked: true,
             ..m.clone()

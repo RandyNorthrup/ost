@@ -615,7 +615,7 @@ pub async fn set_editor_options(opts: &Value) -> Result<Value> {
 pub async fn add_master_category(name: &str, color: i64) -> Result<()> {
     let name = name.trim();
     if name.is_empty() {
-        bail!("A category needs a name");
+        return Err(super::calendar::for_the_person("A category needs a name"));
     }
     let body = json!({
         "request": {
@@ -1191,13 +1191,16 @@ async fn owa_upload(action: &str, request: &Value, bytes: Vec<u8>) -> Result<Val
         .await
         .with_context(|| format!("{action} failed"))?;
     let status = resp.status();
-    let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        bail!(
-            "{action}: {status} {}",
-            text.chars().take(300).collect::<String>()
-        );
+        return Err(super::calendar::refused_answer(resp, |t| {
+            format!(
+                "{action}: {status} {}",
+                t.chars().take(300).collect::<String>()
+            )
+        })
+        .await);
     }
+    let text = resp.text().await.unwrap_or_default();
     let v: Value = serde_json::from_str(&text).unwrap_or_default();
     Ok(v.get("Body").cloned().unwrap_or(v))
 }

@@ -509,7 +509,7 @@ Item {
             color: qph.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
             FluentIcon { anchors.centerIn: parent; name: qr.modelData.pinned ? "pin-16-filled" : "pin-16"; size: 16; color: root.th.onFill(hcFill1, root.ink) }
             HoverHandler { id: qph; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: actions.pinLibrary(qr.modelData, !qr.modelData.pinned) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: actions.pinLibrary(qr.modelData, !qr.modelData.pinned) }
             ToolTip.visible: qph.hovered; ToolTip.delay: 300
             ToolTip.text: (qr.modelData.pinned ? qsTr("Unpin %1 from Quick access") : qsTr("Pin %1 to Quick access")).arg(qr.modelData.label)
             Accessible.role: Accessible.Button
@@ -1521,7 +1521,7 @@ Item {
                     required property var modelData
                     visible: sh.pillMode !== "menu"
                     name: modelData.label; mode: sh.pillMode
-                    icon: modelData.icon; picked: root.pills.indexOf(modelData.id) >= 0
+                    icon: modelData.icon; picked: root.pills.indexOf(modelData.id) >= 0; toggle: true
                     aria: root.pillAria(modelData.id)
                     onClicked: root.togglePill(modelData.id)
                 }
@@ -1588,6 +1588,9 @@ Item {
         property bool more: false
         property bool chevron: false
         property bool picked: false
+        // A filter a press turns on or off ("All" and More aren't): assistive
+        // tech then hears whether it is on (TASK-1206).
+        property bool toggle: false
         /// "labels", "icons" or "menu" (SpartanHeader.pillMode).
         property string mode: "icons"
         property string aria: name
@@ -1617,6 +1620,7 @@ Item {
         TapHandler { onTapped: pill.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: aria
+        Accessible.checkable: toggle
         Accessible.checked: picked
     }
     /// A pill's menu (180 wide, 32 tall items: a check at 6, the icon at 30,
@@ -1681,6 +1685,7 @@ Item {
                         }
                         Accessible.role: pm.radio ? Accessible.RadioButton : Accessible.CheckBox
                         Accessible.name: mf.modelData.id ? root.pillAria(mf.modelData.id) : qsTr("Filter by All files")
+                        Accessible.checkable: true
                         Accessible.checked: mf.on
                     }
                 }
@@ -2012,7 +2017,7 @@ Item {
                     color: sr.sel ? root.accent : root.th.surface
                     border.width: sr.sel ? 0 : 1; border.color: root.strong
                     FluentIcon { visible: sr.sel; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(srCircle, "white") }
-                    TapHandler { onTapped: root.toggle(sr.modelData) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.toggle(sr.modelData) }
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: sr.modelData.title || sr.modelData.name
                     Accessible.checked: sr.sel
@@ -2234,7 +2239,7 @@ Item {
                     }
                 }
                 HoverHandler { id: chh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: chips.openFile(chip.f) }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: chips.openFile(chip.f) }
                 Accessible.role: Accessible.Button
                 Accessible.name: (chip.f.visual_title || chip.f.title || chip.f.name) + " " + chip.f.kind + (chip.f.shared_day ? " " + qsTr("Shared %1").arg(chip.f.shared_day) : "")
             }
@@ -2367,7 +2372,7 @@ Item {
             color: tile.sel ? root.accent : root.th.surface
             border.width: tile.sel ? 0 : 1; border.color: root.strong
             FluentIcon { visible: tile.sel; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(hcFill7, "white") }
-            TapHandler { onTapped: root.toggle(tile.modelData) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.toggle(tile.modelData) }
             Accessible.role: Accessible.CheckBox
             Accessible.name: tile.modelData.name
             Accessible.checked: tile.sel

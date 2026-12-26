@@ -2267,6 +2267,97 @@ pub fn reaction_emoji(key: &str) -> &'static str {
 pub struct TimelinePage {
     pub messages: Vec<MessageView>,
     pub older: Option<String>,
+    /// The newest page's `syncState` (a link): read later, it gives what
+    /// changed since ([`read_messages_delta`], TASK-0917).
+    pub sync: Option<String>,
+    /// The newest message id the service gave, one the timeline doesn't
+    /// show too (someone else's deleted message): the chat list's row may
+    /// still name it (TASK-0917).
+    pub newest: Option<u64>,
+    /// The oldest message id the service gave, shown or not: where the
+    /// history read reaches (TASK-0917).
+    pub oldest: Option<u64>,
+}
+
+/// Each conversation's writes from this run that change what its timeline
+/// or thread shows (a message sent, edited, deleted or reacted to; its
+/// thread's properties or members), counted as each goes and as its answer
+/// comes: a copy kept before one isn't current after it (TASK-0917, Codex
+/// on #824: an edit's reload kept showing the old text until its push).
+/// Your read position and other conversation properties don't count.
+fn writes() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> =
+        std::sync::OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// How many writes to `chat` ([`writes`]) this run has seen.
+pub fn writes_to(chat: &str) -> u64 {
+    writes()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(chat)
+        .copied()
+        .unwrap_or_default()
+}
+
+/// The client's write hook: `url` (not a read) is on its way or answered.
+pub(crate) fn wrote(_client: &TeamsClient, method: &reqwest::Method, url: &str) {
+    if method == reqwest::Method::GET {
+        return;
+    }
+    let path = url.split('?').next().unwrap_or_default();
+    let id_after = |marker: &str| {
+        path.split(marker)
+            .nth(1)
+            .map(|rest| crate::text::percent_decode(rest.split('/').next().unwrap_or_default()))
+    };
+    // (Saved, followed and reminder marks too, `/rcmetadata`: an open from
+    // the kept copy reuses its marks; Codex on #824.)
+    // (Remove chat history too, `clearHistoryTime`: a warm open would show
+    // the removed messages again; Codex on #824. Not your read position,
+    // mute or bookmark, the conversation's other properties.)
+    let query = url.split_once('?').map_or("", |(_, q)| q);
+    let cleared = path.contains("/conversations/")
+        && path.ends_with("/properties")
+        && query.split('&').any(|p| p == "name=clearHistoryTime");
+    let chat = if path.contains("/conversations/")
+        && (path.contains("/messages") || path.contains("/rcmetadata") || cleared)
+    {
+        id_after("/conversations/")
+    } else if path.contains("/threads/")
+        && (path.contains("/properties") || path.contains("/members"))
+    {
+        id_after("/threads/")
+    } else {
+        None
+    };
+    if let Some(chat) = chat.filter(|c| !c.is_empty()) {
+        *writes()
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(chat)
+            .or_default() += 1;
+    }
+}
+
+/// An older-page link meaning "the newest page again, then its own link":
+/// a timeline kept on disk cut to its newest messages no longer reaches the
+/// link its read gave (TASK-0917, Codex on #824).
+pub const NEWEST_PAGE_AGAIN: &str = "@newest-page-again";
+
+/// The numeric message ids in a messages reply, shown or not.
+fn raw_ids(v: &serde_json::Value) -> impl Iterator<Item = u64> + '_ {
+    v.get("messages")
+        .and_then(|m| m.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m.get("id").and_then(|i| i.as_str())?.parse::<u64>().ok())
+}
+
+/// The newest numeric message id in a messages reply, shown or not.
+fn newest_raw_id(v: &serde_json::Value) -> Option<u64> {
+    raw_ids(v).max()
 }
 
 /// One message by id (for a pinned message that isn't loaded).
@@ -2365,13 +2456,45 @@ pub async fn read_timeline_page(
     let v: serde_json::Value = resp.json().await.context("Messages reply")?;
     let body_ms = body_start.elapsed().as_secs_f64() * 1000.0;
     let views_start = std::time::Instant::now();
+    let mut out = page_views(client, chat_id, &v);
+    let views_ms = views_start.elapsed().as_secs_f64() * 1000.0;
+    let names_start = std::time::Instant::now();
+    name_events(client, chat_id, &mut out).await;
+    // Timing of a conversation's open (TASK-0457): counts and times only.
+    tracing::debug!(
+        target: "ost_perf",
+        body_ms,
+        views_ms,
+        names_ms = names_start.elapsed().as_secs_f64() * 1000.0,
+        messages = out.len(),
+        "page: body read and parsed, messages viewed, event names"
+    );
+    let older = v.get("_metadata").and_then(backward_token);
+    // (The newest page's: an older page's isn't where a delta starts.)
+    let sync = sync_state
+        .is_none()
+        .then(|| v.pointer("/_metadata/syncState").and_then(|s| s.as_str()))
+        .flatten()
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    Ok(TimelinePage {
+        messages: out,
+        older,
+        newest: sync_state.is_none().then(|| newest_raw_id(&v)).flatten(),
+        oldest: sync_state.is_none().then(|| raw_ids(&v).min()).flatten(),
+        sync,
+    })
+}
+
+/// A messages reply's messages as the timeline shows them, oldest first.
+/// A channel keeps everyone's deleted messages as tombstones: Teams' post
+/// view (a post's reply chain, TASK-0409) and a posts channel's list
+/// (TASK-0410) show "This message has been deleted." for each; a chat shows
+/// only its sender's. (A threads channel is shown as a chat, so the app
+/// drops them there again, by the channel's layout.)
+fn page_views(client: &TeamsClient, chat_id: &str, v: &serde_json::Value) -> Vec<MessageView> {
     let me = client.self_mri().unwrap_or_default();
     let own_name = client.display_name().unwrap_or_default();
-    // A channel keeps everyone's deleted messages as tombstones: Teams'
-    // post view (a post's reply chain, TASK-0409) and a posts channel's
-    // list (TASK-0410) show "This message has been deleted." for each; a
-    // chat shows only its sender's. (A threads channel is shown as a chat,
-    // so the app drops them there again, by the channel's layout.)
     let tombstones = keeps_tombstones(chat_id);
     let mut out: Vec<MessageView> = v
         .get("messages")
@@ -2388,23 +2511,133 @@ pub async fn read_timeline_page(
     if let Some(raw) = v.get("messages").and_then(|m| m.as_array()) {
         attach_recaps(raw, &mut out, jiff::Timestamp::now());
     }
-    let views_ms = views_start.elapsed().as_secs_f64() * 1000.0;
-    let names_start = std::time::Instant::now();
-    name_events(client, chat_id, &mut out).await;
-    // Timing of a conversation's open (TASK-0457): counts and times only.
-    tracing::debug!(
-        target: "ost_perf",
-        body_ms,
-        views_ms,
-        names_ms = names_start.elapsed().as_secs_f64() * 1000.0,
-        messages = out.len(),
-        "page: body read and parsed, messages viewed, event names"
-    );
-    let older = v.get("_metadata").and_then(backward_token);
-    Ok(TimelinePage {
-        messages: out,
-        older,
+    out
+}
+
+/// What changed in a chat since a `syncState` of its newest page
+/// ([`TimelinePage::sync`]): each message the service changed since, new,
+/// edited, reacted to or deleted, at its latest version (the TASK-0917
+/// probe, 2026-12-20), by id; None for one the timeline doesn't show.
+#[derive(Debug, Default)]
+pub struct MessagesDelta {
+    pub changed: Vec<(String, Option<MessageView>)>,
+    /// The `syncState` to read the next delta from.
+    pub sync: Option<String>,
+    /// As many as one answer holds: more may have changed than it says.
+    pub full: bool,
+    /// The newest message id among them, shown or not.
+    pub newest: Option<u64>,
+}
+
+/// The delta link `sync` if it is this chat's on this account's chat
+/// service (it was kept on disk; the account's token goes with it).
+fn delta_url(client: &TeamsClient, chat_id: &str, sync: &str) -> Option<reqwest::Url> {
+    let url = reqwest::Url::parse(sync).ok()?;
+    let base = reqwest::Url::parse(&client.chat_service_url()).ok()?;
+    let path = crate::text::percent_decode_strict(url.path())?;
+    (url.scheme() == base.scheme()
+        && url.host_str() == base.host_str()
+        && url.port_or_known_default() == base.port_or_known_default()
+        && path == format!("/v1/users/ME/conversations/{chat_id}/messages")
+        && url
+            .query_pairs()
+            .any(|(k, v)| k == "syncState" && !v.is_empty()))
+    .then_some(url)
+}
+
+/// Read what changed in `chat_id` since `sync` (TASK-0917: a chat's first
+/// open after a start, from its kept copy). An error (a syncState the
+/// service no longer takes answers 400) means: read the newest page.
+pub async fn read_messages_delta(
+    client: &TeamsClient,
+    chat_id: &str,
+    sync: &str,
+) -> Result<MessagesDelta> {
+    let Some(url) = delta_url(client, chat_id, sync) else {
+        anyhow::bail!("not this chat's messages delta");
+    };
+    let v: serde_json::Value = client
+        .chat_get(url.as_str())
+        .await?
+        .json()
+        .await
+        .context("Messages delta reply")?;
+    let raw: Vec<&serde_json::Value> = v
+        .get("messages")
+        .and_then(|m| m.as_array())
+        .into_iter()
+        .flatten()
+        .collect();
+    // (A recording or transcript folds into its call's ended row, which
+    // the delta needn't carry: read in full then; Codex on #824.)
+    let recap = raw.iter().any(|m| {
+        matches!(
+            m.get("messagetype").and_then(|t| t.as_str()),
+            Some("RichText/Media_CallRecording" | "RichText/Media_CallTranscript")
+        )
+    });
+    // (Its page size, else the one the newest page was read with.)
+    let size = url
+        .query_pairs()
+        .find(|(k, _)| k == "pageSize")
+        .and_then(|(_, n)| n.parse::<usize>().ok())
+        .unwrap_or(PAGE_SIZE);
+    let mut views = page_views(client, chat_id, &v);
+    name_events(client, chat_id, &mut views).await;
+    let mut shown: std::collections::HashMap<String, MessageView> =
+        views.into_iter().map(|m| (m.id.clone(), m)).collect();
+    let mut changed = Vec::new();
+    for m in &raw {
+        if let Some(id) = m.get("id").and_then(|i| i.as_str())
+            && !changed
+                .iter()
+                .any(|c: &(String, Option<MessageView>)| c.0 == id)
+        {
+            changed.push((id.to_string(), shown.remove(id)));
+        }
+    }
+    Ok(MessagesDelta {
+        changed,
+        sync: v
+            .pointer("/_metadata/syncState")
+            .and_then(|s| s.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string),
+        full: recap || raw.len() >= size.max(1),
+        newest: newest_raw_id(&v),
     })
+}
+
+/// `kept` (a kept timeline, oldest first) with a delta's changes: a message
+/// it has is replaced, or dropped when the timeline shows it no more; a new
+/// one is added unless it is older than where the kept history reaches
+/// (`floor`, the read's oldest message, shown or not; else the oldest kept
+/// one): outside what was kept. Oldest first again.
+pub fn apply_delta(
+    kept: &mut Vec<MessageView>,
+    changed: Vec<(String, Option<MessageView>)>,
+    floor: Option<u64>,
+) {
+    let num = |id: &str| id.parse::<u64>().ok();
+    let oldest = floor.or_else(|| kept.iter().filter_map(|m| num(&m.id)).min());
+    for (id, view) in changed {
+        match kept.iter().position(|m| m.id == id) {
+            Some(i) => match view {
+                Some(v) => kept[i] = v,
+                None => {
+                    kept.remove(i);
+                }
+            },
+            None => {
+                if let Some(v) = view
+                    && oldest.is_none_or(|o| num(&id).is_some_and(|n| n >= o))
+                {
+                    kept.push(v);
+                }
+            }
+        }
+    }
+    sort_by_arrival(kept);
 }
 
 /// How long Teams offers Undo after a delete (its `KE`: a day from the
@@ -3670,9 +3903,12 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         (sized_lines(&m), p)
     };
     // Pictures stay where they were written (Teams keeps the order).
-    let (head, flow) = split_flow(&marked, &pic_tags, |tag| {
+    let (head, flow) = split_flow(&unknown_pic_marks_dropped(&marked), &pic_tags, |tag| {
         if is_loop_link(tag) {
             return attr(tag, "href").map(FlowRef::Loop);
+        }
+        if tag.starts_with("img") && !shown_as_picture(tag) {
+            return Some(FlowRef::Text(picture_as_text(tag)));
         }
         let src = attr(tag, "src")?;
         if tag.starts_with("video") {
@@ -4119,6 +4355,45 @@ pub fn sanitize_note_html(html: &str) -> String {
 /// `<img src="ost-pic:N">`, N counting from 0 in document order.
 const PIC_SRC: &str = "ost-pic:";
 
+/// The edit box's stand-in for a picture of your message it can't take
+/// (no AMS id, or not a Teams picture): an edit is refused while it is
+/// there, never saved without the picture unsaid.
+pub const KEPT_PIC_SRC: &str = "ost-kept:";
+
+/// sanitize_core's mark (edit form only) where a picture is shown as its
+/// alt text.
+const UNKNOWN_PIC: &str = "ost-unknown-pic:";
+
+/// `marked` without its [`UNKNOWN_PIC`] marks: what the message shows.
+fn unknown_pic_marks_dropped(marked: &str) -> String {
+    marked.replace(&format!("<!--{UNKNOWN_PIC}-->"), "")
+}
+
+/// `marked` with a stand-in ([`KEPT_PIC_SRC`]) before each picture shown
+/// only as its alt text.
+fn unknown_pics_kept(marked: &str) -> String {
+    let mark = format!("<!--{UNKNOWN_PIC}-->");
+    let mut out = String::with_capacity(marked.len());
+    for (n, part) in marked.split(&mark).enumerate() {
+        if n > 0 {
+            out.push_str(&kept_stand_in(1000 + n, 0, 0));
+        }
+        out.push_str(part);
+    }
+    out
+}
+
+/// A [`KEPT_PIC_SRC`] stand-in `n`, `w` x `h` fitted into 240 x 180, or
+/// 120 x 90 without a size (never a dot nobody sees).
+fn kept_stand_in(n: usize, w: u32, h: u32) -> String {
+    let (w, h) = if w == 0 || h == 0 {
+        (120, 90)
+    } else {
+        fit(w, h, 240, 180)
+    };
+    format!("<img src=\"{KEPT_PIC_SRC}{n}\" width=\"{w}\" height=\"{h}\">")
+}
+
 fn pic_marker(n: usize) -> String {
     format!("<img src=\"{PIC_SRC}{n}\">")
 }
@@ -4246,6 +4521,8 @@ fn sanitize_core(
                 if mark_pics {
                     out.push_str(&pic_marker(pics.len()));
                     pics.push(tag.to_string());
+                } else if !shown_as_picture(tag) {
+                    out.push_str(&picture_as_text(tag));
                 }
                 continue;
             }
@@ -4299,6 +4576,12 @@ fn sanitize_core(
                     escape(&attr(tag, "title").unwrap_or_default())
                 ));
                 continue;
+            }
+            // Any other picture shows as its alt text. For the edit form it
+            // is marked as well (an HTML comment, which nothing shows), so
+            // an edit can't save the message without it unsaid.
+            if mark_pics {
+                out.push_str(&format!("<!--{UNKNOWN_PIC}-->"));
             }
             if let Some(alt) = attr(tag, "alt") {
                 out.push_str(&escape(&alt));
@@ -4766,6 +5049,7 @@ fn split_flow(
                     loop_url: Some(url),
                     ..Default::default()
                 }),
+                Some(FlowRef::Text(html)) => flow.push(text_part(format!("<p>{html}</p>"))),
                 None => {}
             }
             rest = &at[end..];
@@ -4788,6 +5072,8 @@ enum FlowRef {
     Video(usize),
     /// A Loop link unfurled in place (its URL).
     Loop(String),
+    /// A picture the client can't show, as its text ([`picture_as_text`]).
+    Text(String),
 }
 
 /// A marked tag that is a FluidAutoEmbedLink (`sanitize_core`).
@@ -4848,7 +5134,7 @@ pub fn edit_form(
     pics: &[String],
     mentions: &[(String, String)],
 ) -> (String, Vec<ComposeMedia>) {
-    let tokens = mentions_as_tokens(marked, mentions);
+    let tokens = unknown_pics_kept(&mentions_as_tokens(marked, mentions));
     let marked = tokens.as_str();
     let mut media: Vec<ComposeMedia> = Vec::new();
     let mut add = |m: ComposeMedia| {
@@ -4901,6 +5187,7 @@ pub fn edit_form(
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
                 {
+                    out.push_str(&kept_stand_in(n, num("width"), num("height")));
                     continue;
                 }
                 format!("{IMAGE_SRC}{id}")
@@ -4930,6 +5217,11 @@ pub fn edit_form(
                 height: num("height"),
                 ..Default::default()
             });
+        } else if src.starts_with(KEPT_PIC_SRC) {
+            // A picture the edit box can't take (unknown_pics_kept): its
+            // stand-in, with nothing to send it as, so Done refuses the edit
+            // (lost_pictures) until it is deleted.
+            out.push_str(tag);
         } else if let Some(doc) = src.strip_prefix(CUSTOM_EMOJI_SRC) {
             out.push_str(tag);
             add(ComposeMedia {
@@ -5356,29 +5648,48 @@ fn inline_images(html: &str) -> Vec<InlineImage> {
         let end = rest[i..].find('>').map(|e| i + e).unwrap_or(rest.len());
         let tag = &rest[i..end];
         rest = &rest[end..];
-        if !tag.contains("AMSImage") {
-            continue;
-        }
-        let Some(url) = attr(tag, "src") else {
-            continue;
-        };
-        if !is_ams_url(&url) {
-            continue;
-        }
-        let id = attr(tag, "itemid").unwrap_or_default();
-        if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            continue;
-        }
-        let num = |k: &str| attr(tag, k).and_then(|v| v.parse().ok()).unwrap_or(0);
-        out.push(InlineImage {
-            id,
-            url,
-            width: num("width"),
-            height: num("height"),
-            local_path: String::new(),
-        });
+        out.extend(inline_image(tag));
     }
     out
+}
+
+/// One `<img>` tag as an inline picture: an AMS picture with a usable id
+/// at an AMS address; None for any other tag.
+fn inline_image(tag: &str) -> Option<InlineImage> {
+    if !tag.contains("AMSImage") {
+        return None;
+    }
+    let url = attr(tag, "src").filter(|u| is_ams_url(u))?;
+    let id = attr(tag, "itemid").unwrap_or_default();
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return None;
+    }
+    let num = |k: &str| attr(tag, k).and_then(|v| v.parse().ok()).unwrap_or(0);
+    Some(InlineImage {
+        id,
+        url,
+        width: num("width"),
+        height: num("height"),
+        local_path: String::new(),
+    })
+}
+
+/// Whether the client shows this exact `<img>` tag from a message's
+/// `images` ([`inline_images`]) or `media` ([`message_media`]). One that
+/// looks like a picture but isn't (an AMS picture without a usable id or
+/// address) is shown as [`picture_as_text`] instead, never dropped
+/// (TASK-1139: a message of only that was hidden).
+fn shown_as_picture(tag: &str) -> bool {
+    media_kind(tag).is_some() || inline_image(tag).is_some()
+}
+
+/// A picture the client can't show, as text: its description, or "Image"
+/// without one; escaped, and nothing of its address or id (never fetched
+/// or linked).
+fn picture_as_text(tag: &str) -> String {
+    let alt = attr(tag, "alt").unwrap_or_default();
+    let alt = alt.split_whitespace().collect::<Vec<_>>().join(" ");
+    html_escape(if alt.is_empty() { "Image" } else { &alt })
 }
 
 /// Teams video clips: `<video itemtype="…/AMSVideo" src="https://*.asm.skype.com/v1/objects/{id}/views/video" data-duration="PT16.3S">`.
@@ -6332,17 +6643,235 @@ pub async fn mark_read(
     Ok(())
 }
 
+/// Why Teams reads no read horizons for the chat whatever its members, as
+/// 26334's membersConsumptionHorizon resolver decides before it asks
+/// (TASK-0916): you've turned read receipts off (`receipts_on`; Teams takes
+/// an unset preference as on); your notes, a chat being made, a preview
+/// thread; a channel (Teams shows no read receipts there). None:
+/// it depends on the members ([`not_read_for_members`]). Decided before any
+/// request, so none is made for it (Codex on #980).
+pub fn not_read_whatever_the_members(chat_id: &str, receipts_on: bool) -> Option<&'static str> {
+    if !receipts_on {
+        return Some("read receipts off");
+    }
+    if chat_id == "48:notes" {
+        return Some("your notes");
+    }
+    if chat_id == "newchat" {
+        return Some("a chat being made");
+    }
+    if chat_id.contains("preview-") {
+        return Some("a preview thread");
+    }
+    if chat_id.ends_with("@thread.tacv2") {
+        return Some("a channel");
+    }
+    None
+}
+
+/// Why Teams reads no read horizons for a chat with these members: a chat
+/// of one, a 1:1 with a bot, a group over [`MAX_ROSTER`] (TASK-0916).
+pub fn not_read_for_members(members: &[String]) -> Option<&'static str> {
+    if members.len() < 2 {
+        return Some("a chat of one");
+    }
+    if members.len() <= 2 && members.iter().any(|m| m.starts_with("28:")) {
+        return Some("a 1:1 with a bot");
+    }
+    if members.len() > MAX_ROSTER {
+        return Some("over the roster limit");
+    }
+    None
+}
+
+/// Whether Teams reads a chat's members' read horizons
+/// ([`not_read_whatever_the_members`], [`not_read_for_members`]).
+pub fn reads_horizons(chat_id: &str, members: &[String], receipts_on: bool) -> bool {
+    not_read_whatever_the_members(chat_id, receipts_on).is_none()
+        && not_read_for_members(members).is_none()
+}
+
+/// Whether your read receipts are on, as last read or saved here (no
+/// request: Teams reads the preference from its store; unknown or unset is
+/// on). Another property written since doesn't make it unknown (Codex on
+/// #980: Seen was asked for and shown with receipts off).
+fn receipts_on_as_known(client: &TeamsClient) -> bool {
+    super::user_props::known(client, "readReceiptsEnabled")
+        .is_none_or(|r| !r.trim().eq_ignore_ascii_case("false"))
+}
+
 /// How far the other members of a chat have read (Teams' Seen rule over
 /// `/threads/{id}/consumptionhorizons` and the chat's members). Teams only
 /// publishes horizons for members who have read receipts on, so a member
-/// without one means "not shared": `None`, as Teams has it.
+/// without one means "not shared": `None`, as Teams has it. A chat Teams
+/// doesn't read them for ([`reads_horizons`]) is `None` with no request,
+/// but when only its members decide it and they aren't known yet: then the
+/// roster and the horizons are asked together and the horizons dropped.
 pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Option<SeenRule>> {
-    use super::missing::{What, asked, found_missing, known_missing};
-    // (Refused once, "You don't have access to this": no read receipts in
-    // this chat, and not asked again until a push names it; TASK-0916.)
+    peer_read_horizon_among(client, chat_id, None).await
+}
+
+/// The chat's members as its read horizons were last read with (an open
+/// from a kept copy takes them from there: TASK-0917).
+pub fn kept_members(chat_id: &str) -> Option<Vec<String>> {
+    kept_horizons()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(chat_id)
+        .map(|(_, _, m)| m.clone())
+}
+
+/// [`peer_read_horizon`] with the chat's members known (`kept`: a kept
+/// copy's, with the thread stamp they were kept at), so its thread isn't
+/// read for them (TASK-0917: Teams' open reads the read horizons alone).
+/// They count only while the chat list gives the same roster version
+/// ([`super::chat::roster_version_is`]), and after what this run knows. Known
+/// members go into the same decision as any others: receipts switched off
+/// since, or the chat past [`MAX_ROSTER`], reads nothing and keeps no Seen.
+pub async fn peer_read_horizon_among(
+    client: &TeamsClient,
+    chat_id: &str,
+    kept: Option<(Vec<String>, &str)>,
+) -> Result<Option<SeenRule>> {
+    use super::missing::{What, known_missing};
+    // (Refused once, "You don't have access to this", and not asked again
+    // until a push names it; TASK-0916.)
     if known_missing(client, What::ReadHorizons(chat_id)) {
+        return Ok(not_read(chat_id));
+    }
+    // (Nothing about the members decides it: no horizons request, and the
+    // open waits for nothing; Codex on #980. The typing limit still gets
+    // the roster's count: as known, else, in a chat that can have one with
+    // only read receipts off, read alone in the background.)
+    // (What this run knows first: a 1:1's id, or a roster read or pushed
+    // since, is never older than a kept copy, which may be the last run's.)
+    let kept = kept
+        .filter(|(m, stamp)| !m.is_empty() && super::chat::roster_version_is(chat_id, stamp))
+        .map(|(m, _)| m);
+    let known = known_member_ids_now(client, chat_id).or(kept);
+    if let Some(why) = not_read_whatever_the_members(chat_id, receipts_on_as_known(client)) {
+        match known {
+            Some(members) => note_roster(chat_id, members.len()),
+            None if not_read_whatever_the_members(chat_id, true).is_none() => {
+                count_roster_in_background(client, chat_id);
+            }
+            None => {}
+        }
+        tracing::debug!(chat = chat_id, why, "read horizons not read, as Teams");
+        return Ok(not_read(chat_id));
+    }
+    let changes = super::chat::roster_changes(chat_id);
+    // (A Seen taken back while this read is on its way isn't kept again.)
+    let forgets = seen_forgets(chat_id);
+    // Members known (a 1:1's id, or kept): decided at once. Not yet known:
+    // the roster and the horizons are asked together, as before, so an
+    // open's round takes no longer for it; the horizons are used only where
+    // the members let Teams ask.
+    let (members, horizons) = match known {
+        Some(members) => {
+            if let Some(why) = not_read_for_members(&members) {
+                note_roster(chat_id, members.len());
+                tracing::debug!(
+                    chat = chat_id,
+                    members = members.len(),
+                    why,
+                    "read horizons not read, as Teams"
+                );
+                return Ok(not_read(chat_id));
+            }
+            let horizons = read_horizons(client, chat_id).await?;
+            (members, horizons)
+        }
+        None => {
+            let (members, horizons) = tokio::join!(
+                chat_member_ids(client, chat_id),
+                read_horizons(client, chat_id)
+            );
+            let members = members?;
+            if not_read_for_members(&members).is_some() {
+                note_roster(chat_id, members.len());
+                return Ok(not_read(chat_id));
+            }
+            (members, horizons?)
+        }
+    };
+    // (The roster changed while the horizons were on their way: the one
+    // read since then, when there is one, not this older one; a read still
+    // on its way sets it when it answers. Codex on #980.)
+    let members = if super::chat::roster_changes(chat_id) != changes {
+        super::chat::known_member_ids(chat_id).unwrap_or(members)
+    } else {
+        members
+    };
+    note_roster(chat_id, members.len());
+    let Some(text) = horizons else {
+        return Ok(not_read(chat_id));
+    };
+    let me = client.self_mri().unwrap_or_default();
+    let rule = peer_horizon(&text, &me, &members);
+    // The Seen was taken back since this read began (a roster read after a
+    // change failed, [`forget_seen`]): this answer is out of date, kept
+    // nowhere and no Seen. Looked at under the kept horizons' lock, which
+    // forget_seen holds while it counts (Codex on #980).
+    let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    if seen_forgets(chat_id) != forgets {
         return Ok(None);
     }
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+        kept.insert(chat_id.to_string(), (v, me, members));
+    }
+    Ok(rule)
+}
+
+/// No Seen for the chat, and none kept: horizons read at an earlier open
+/// don't outlive this open's "not read" (receipts switched off since, the
+/// chat grown past 20, refused), as Teams' query answers null then and its
+/// hook shows no Seen (139267 626375); a pushed receipt then reads nothing
+/// either, until an open reads them again.
+fn not_read(chat_id: &str) -> Option<SeenRule> {
+    kept_horizons()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(chat_id);
+    None
+}
+
+/// A chat's members if known with no request: a work account's 1:1 (its
+/// id; a personal account's 1:1 ids don't spell MRIs), or as last read.
+fn known_member_ids_now(client: &TeamsClient, chat_id: &str) -> Option<Vec<String>> {
+    if !client.is_personal()
+        && let Some(pair) = one_on_one_members(chat_id)
+    {
+        return Some(pair);
+    }
+    super::chat::known_member_ids(chat_id).filter(|m| !m.is_empty())
+}
+
+/// A chat's roster read in a task of its own, only for its count (the
+/// typing limit over [`MAX_ROSTER`]): noted unless the roster changed
+/// meanwhile; a failure is a debug line. The task's handle, for tests.
+fn count_roster_in_background(client: &TeamsClient, chat_id: &str) -> tokio::task::JoinHandle<()> {
+    let client = client.detached();
+    let chat = chat_id.to_string();
+    let changes = super::chat::roster_changes(&chat);
+    tokio::spawn(async move {
+        match chat_member_ids(&client, &chat).await {
+            Ok(m) if super::chat::roster_changes(&chat) == changes => note_roster(&chat, m.len()),
+            Ok(_) => {}
+            Err(e) => {
+                tracing::debug!(chat, error = %format!("{e:#}"), "roster for the typing limit not read")
+            }
+        }
+    })
+}
+
+fn note_roster(chat_id: &str, n: usize) {
+    rosters().lock().unwrap().insert(chat_id.to_string(), n);
+}
+
+/// A chat's read horizons reply (None: refused, kept as missing).
+async fn read_horizons(client: &TeamsClient, chat_id: &str) -> Result<Option<String>> {
+    use super::missing::{What, asked, found_missing};
     let at = asked(What::ReadHorizons(chat_id));
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
@@ -6352,27 +6881,15 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
     let resp = match client.chat_get(&url).await {
         Ok(r) => r,
         Err(e) if format!("{e:#}").contains("HTTP 403") => {
-            tracing::debug!(chat = chat_id, "read horizons refused: none in this chat");
+            tracing::debug!(chat = chat_id, "read horizons refused");
             found_missing(client, What::ReadHorizons(chat_id), at);
             return Ok(None);
         }
         Err(e) => return Err(e),
     };
-    let text = resp.text().await.context("Consumption horizons reply")?;
-    let me = client.self_mri().unwrap_or_default();
-    let members = chat_member_ids(client, chat_id).await?;
-    rosters()
-        .lock()
-        .unwrap()
-        .insert(chat_id.to_string(), members.len());
-    let rule = peer_horizon(&text, &me, &members);
-    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-        kept_horizons()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(chat_id.to_string(), (v, me, members));
-    }
-    Ok(rule)
+    Ok(Some(
+        resp.text().await.context("Consumption horizons reply")?,
+    ))
 }
 
 /// Each chat's members' read horizons as last read (the reply, you, its
@@ -6405,6 +6922,53 @@ pub fn kept_seen_rule(chat_id: &str) -> Option<Option<SeenRule>> {
     let kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
     let (v, me, members) = kept.get(chat_id)?;
     Some(peer_horizon(&v.to_string(), me, members))
+}
+
+/// The chat's kept horizons dropped, so it shows no Seen: its roster
+/// couldn't be read after a change, and the old one's Seen would be wrong
+/// (Codex on #980). True when some were kept. Counted
+/// ([`seen_forgets`]), so a read that began before can't bring its Seen
+/// back.
+pub fn forget_seen(chat_id: &str) -> bool {
+    let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    *forgets()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(chat_id.to_string())
+        .or_default() += 1;
+    kept.remove(chat_id).is_some()
+}
+
+/// How often the chat's Seen was taken back ([`forget_seen`]): noted when a
+/// read begins, a change by its end means its own Seen answer is out of
+/// date (Codex on #980).
+pub fn seen_forgets(chat_id: &str) -> u64 {
+    forgets()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(chat_id)
+        .copied()
+        .unwrap_or(0)
+}
+
+fn forgets() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    static FORGETS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> =
+        std::sync::OnceLock::new();
+    FORGETS.get_or_init(Default::default)
+}
+
+/// The Seen rule after the chat's members changed (an AddMember or a
+/// DeleteMember while it is open), from its read horizons as last read and
+/// the new roster, as Teams recomputes its read receipts from the chat's
+/// current members (299105 `w`): one more member makes Seen go (over 20, or
+/// with no horizon yet); one fewer can bring it back. None when the
+/// horizons weren't read (Teams asks again only at the next open).
+pub fn seen_after_roster(chat_id: &str, members: Vec<String>) -> Option<Option<SeenRule>> {
+    note_roster(chat_id, members.len());
+    let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    let (v, me, kept_members) = kept.get_mut(chat_id)?;
+    *kept_members = members;
+    Some(peer_horizon(&v.to_string(), me, kept_members))
 }
 
 /// The chat's Seen rule after a member's pushed read receipt (`user`'s
@@ -6464,15 +7028,9 @@ pub fn seen_after_receipt(
 /// A chat's members' MRIs: a 1:1 chat's two from its id, else the ones read
 /// last, else from the chat service.
 pub async fn chat_member_ids(client: &TeamsClient, chat_id: &str) -> Result<Vec<String>> {
-    // (A work account's: a personal account's 1:1 ids don't spell MRIs.)
-    if !client.is_personal()
-        && let Some(pair) = one_on_one_members(chat_id)
-    {
-        return Ok(pair);
-    }
-    match super::chat::known_member_ids(chat_id) {
-        Some(m) if !m.is_empty() => Ok(m),
-        _ => super::chat::thread_member_ids(client, chat_id).await,
+    match known_member_ids_now(client, chat_id) {
+        Some(m) => Ok(m),
+        None => super::chat::thread_member_ids(client, chat_id).await,
     }
 }
 
@@ -6843,6 +7401,11 @@ pub async fn set_read_receipts_enabled(client: &TeamsClient, on: bool) -> Result
             &serde_json::json!({ "readReceiptsEnabled": if on { "true" } else { "false" } }),
         )
         .await?;
+    super::user_props::note_saved(
+        client,
+        "readReceiptsEnabled",
+        if on { "true" } else { "false" },
+    );
     Ok(())
 }
 
@@ -7226,6 +7789,14 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
             ("ul" | "ol" | "li", false) => {
                 out.push('<');
                 out.push_str(&name);
+                // A numbered list's first number, when not 1 (TASK-1171).
+                if name == "ol"
+                    && let Some(n) = editor_attr(tag, "start")
+                        .and_then(|v| v.trim().parse::<u32>().ok())
+                        .filter(|n| *n > 1)
+                {
+                    out.push_str(&format!(" start=\"{n}\""));
+                }
                 out.push('>');
             }
             ("ul" | "ol" | "li", true) => {
@@ -7568,7 +8139,7 @@ fn attr_escaped(v: &str) -> String {
 
 /// An attribute's value as it was before the export escaped it (`&amp;`,
 /// `&lt;`, `&gt;`, `&quot;`, `&#39;`), in one pass.
-fn attr_unescaped(v: &str) -> String {
+pub(crate) fn attr_unescaped(v: &str) -> String {
     let mut out = String::with_capacity(v.len());
     let mut rest = v;
     while let Some(i) = rest.find('&') {
@@ -11286,6 +11857,10 @@ mod review_m9_tests {
 }
 
 #[cfg(test)]
+#[path = "messages_unshown_pic_tests.rs"]
+mod unshown_pic_tests;
+
+#[cfg(test)]
 #[path = "messages_net_tests.rs"]
 mod net_tests;
 
@@ -11385,3 +11960,105 @@ pub fn recovered_push_session(json: &str) -> Option<u64> {
         .ok()
         .and_then(|v| v.get(RECOVERED).and_then(|r| r.as_u64()))
 }
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod delta_tests {
+    use super::*;
+
+    fn view(id: &str) -> MessageView {
+        MessageView {
+            id: id.to_string(),
+            text: format!("m{id}"),
+            ..Default::default()
+        }
+    }
+
+    /// TASK-0917 (Codex on #824): a message restored older than the oldest
+    /// one shown (someone else's deleted one, which isn't shown) is taken
+    /// in when the read history reached it; otherwise it's outside the
+    /// copy.
+    #[test]
+    fn a_delta_takes_in_what_the_kept_history_reaches() {
+        let restored = || vec![("99".to_string(), Some(view("99")))];
+        let mut kept = vec![view("100"), view("101")];
+        apply_delta(&mut kept, restored(), Some(98));
+        let ids: Vec<&str> = kept.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["99", "100", "101"]);
+        let mut kept = vec![view("100"), view("101")];
+        apply_delta(&mut kept, restored(), None);
+        assert_eq!(kept.len(), 2);
+        // A deleted one goes; an edited one is replaced.
+        let mut kept = vec![view("100"), view("101")];
+        let mut edited = view("100");
+        edited.text = "edited".into();
+        apply_delta(
+            &mut kept,
+            vec![("101".into(), None), ("100".into(), Some(edited))],
+            None,
+        );
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].text, "edited");
+    }
+
+    /// TASK-0917 (Codex on #824): the writes that change what a
+    /// conversation's timeline or thread shows are counted; your read
+    /// position and reads aren't.
+    #[test]
+    fn writes_to_a_conversations_messages_or_thread_are_counted() {
+        let client = TeamsClient::for_tests(crate::test_support::signed_in_config());
+        let chat = "19:writes-unit0917@thread.v2";
+        let seg = "19%3Awrites-unit0917%40thread.v2";
+        let base = "https://amer.ng.msg.teams.microsoft.com/v1";
+        let before = writes_to(chat);
+        wrote(
+            &client,
+            &reqwest::Method::GET,
+            &format!("{base}/users/ME/conversations/{seg}/messages"),
+        );
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{base}/users/ME/conversations/{seg}/properties?name=consumptionhorizon"),
+        );
+        assert_eq!(writes_to(chat), before);
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{base}/users/ME/conversations/{seg}/messages/1"),
+        );
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{base}/threads/{seg}/properties?name=pinnedItems"),
+        );
+        assert_eq!(writes_to(chat), before + 2);
+        // Saved, followed and reminder marks too (Codex on #824).
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{base}/users/ME/conversations/{seg}/rcmetadata/1"),
+        );
+        assert_eq!(writes_to(chat), before + 3);
+        // Remove chat history too; the conversation's mute and bookmark
+        // aren't (Codex on #824).
+        for name in ["alerts", "consumptionHorizonBookmark"] {
+            wrote(
+                &client,
+                &reqwest::Method::PUT,
+                &format!("{base}/users/ME/conversations/{seg}/properties?name={name}"),
+            );
+        }
+        assert_eq!(writes_to(chat), before + 3);
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{base}/users/ME/conversations/{seg}/properties?name=clearHistoryTime"),
+        );
+        assert_eq!(writes_to(chat), before + 4);
+    }
+}
+
+#[cfg(test)]
+#[path = "messages_edit_keeps_tests.rs"]
+mod edit_keeps_tests;

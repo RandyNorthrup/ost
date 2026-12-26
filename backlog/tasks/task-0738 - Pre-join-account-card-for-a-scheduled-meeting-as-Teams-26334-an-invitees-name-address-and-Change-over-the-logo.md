@@ -5,9 +5,9 @@ title: >-
   name, address and Change over the logo)
 status: Done
 assignee:
-  - '@claude-meetx'
+  - '@meetx-agent'
 created_date: '2026-12-12T07:08:00Z'
-updated_date: '2026-12-13T16:57:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - calls
   - pre-join

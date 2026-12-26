@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtCore
 import "calendar_layout.js" as CalLayout
@@ -10,6 +11,7 @@ import "meet_now.js" as MeetNow
 import "local_date.mjs" as LocalDate
 import "html_text.mjs" as HtmlText
 import "new_meeting_options.mjs" as PaneOptions
+import "section_cycle.mjs" as SectionCycle
 
 // The Calendar app, laid out as Teams' calendar (its Outlook-hosted
 // calendar, measured in Teams on the web as ost-test1, 2026-11-17, at 1x;
@@ -467,7 +469,8 @@ Item {
     signal calendarAction(string op, string argsJson)
     /// The calendar backend (Main's calendarBackend): its
     /// keptRepeatText(argsJson) gives the form's words for a series' kept
-    /// repeat (TASK-1065).
+    /// repeat (TASK-1065), keptSeriesRule(argsJson) the rule a save sends
+    /// for Outlook's time line (TASK-1159).
     property var keptRepeatSource: null
     /// A channel meeting's "+" (Add a tab): its tabs' home
     /// ("<channel>;messageid=<post>") and its team.
@@ -837,9 +840,13 @@ Item {
             // window meanwhile keeps its draft.)
             if (op === "schedule" && form && form.poppedOut && formPopout) formPopout.close()
             loadExtraEvents()
-            // (A new meeting whose picked options weren't all set: said
-            // until it's closed.)
-            if (op === "schedule") noteOptionsNotSet(r)
+        }
+        // A new meeting's picked options, set after its form closed, and
+        // the notice's Try again (TASK-1091).
+        else if (op === "newMeetingOptions" || op === "retryMeetingOptions") {
+            noteMeetingOptions(r, error)
+            // (An options dialog open on that meeting shows what it has now.)
+            if (form) form.optionsAnswered(r, error)
         }
         // A change made elsewhere (Teams' push): the other calendars shown
         // are read again with yours.
@@ -944,7 +951,7 @@ Item {
             else togglePane()
             return true
         }
-        if (a.act === "region") { focusRegion(a.arg); return true }
+        if (a.act === "region") { sectionStep(a.arg); return true }
         if (a.act === "print") { openOutlookCommand(["Print"]); return true }
         if (a.act === "forward") {
             // The focused event, when it's a meeting.
@@ -963,14 +970,51 @@ Item {
         }
         return false
     }
-    /// F6 / Shift+F6 / Ctrl+Shift+Tab: the side pane, the toolbar and the
-    /// grid in turn.
-    function focusRegion(by) {
-        const regions = [paneInline || paneOverlayOpen ? paneFlick : null, todayBtn, gridKeys].filter(x => !!x && x.visible)
-        let i = regions.findIndex(r => r.activeFocus || (r === gridKeys && root.tileFocused()))
-        i = ((i < 0 ? (by > 0 ? -1 : 0) : i) + by + regions.length) % regions.length
-        regions[i].forceActiveFocus()
+    /// Ctrl+Shift+Tab (a calendar key): the window's section before
+    /// (Main.qml cycleSection; F6 and Shift+F6 are the window's own).
+    signal sectionStep(int by)
+    /// The calendar's F6 sections, in Main.qml's sections() (TASK-1111):
+    /// each [its root, focus it]. The side pane (when shown), the toolbar
+    /// and the grid (its day heads, tiles and keyboard) or the month; an
+    /// event's form open over them, the form alone.
+    function sections() {
+        if (formLayer.visible) return [[formLayer, root.enterForm]]
+        const out = []
+        if (paneInline || paneOverlayOpen) out.push([paneFlick, root.enterPane])
+        out.push([bar, root.enterToolbar])
+        if (monthView) out.push([monthArea, root.enterMonth])
+        else out.push([gridArea, root.enterGrid])
+        return out
     }
+    /// Ctrl+F6 and Ctrl+Shift+F6 inside the calendar (TASK-1111; Teams
+    /// 26334's calendar, calorder6 2026-12-26): its own sections round,
+    /// grid → date selector → toolbar and back, without leaving the
+    /// calendar. F6 and Shift+F6 stay the window's (sections() in its
+    /// cycle), so the keyboard always has a way out. Anywhere else, or with
+    /// an event's form open, Ctrl+F6 is the window's too.
+    function ownSections() {
+        if (formLayer.visible) return []
+        const s = sections()
+        return s.slice(-1).concat(s.slice(0, -1))
+    }
+    function ownSectionKey(e) {
+        if (e.key !== Qt.Key_F6 || !(e.modifiers & Qt.ControlModifier) || (e.modifiers & Qt.AltModifier)) return false
+        const s = ownSections(), f = Window.activeFocusItem
+        return s.length > 1 && !SectionCycle.inPopup(f) && s.some(x => SectionCycle.within(f, x[0]))
+    }
+    // (The window's Ctrl+F6 shortcut gives way while the keyboard is in a
+    // section of the calendar's own: the key comes here instead.)
+    Keys.onShortcutOverride: e => { if (ownSectionKey(e)) e.accepted = true }
+    Keys.onPressed: e => {
+        if (!ownSectionKey(e)) return
+        SectionCycle.cycle(ownSections(), () => Window.activeFocusItem, (e.modifiers & Qt.ShiftModifier) ? -1 : 1)
+        e.accepted = true
+    }
+    function enterForm() { const f = needForm(); if (f) f.forceActiveFocus(Qt.TabFocusReason) }
+    function enterPane() { paneFlick.forceActiveFocus(Qt.TabFocusReason) }
+    function enterToolbar() { todayBtn.forceActiveFocus(Qt.TabFocusReason) }
+    function enterMonth() { const n = monthArea.nextItemInFocusChain(true); if (n) n.forceActiveFocus(Qt.TabFocusReason) }
+    function enterGrid() { gridKeys.forceActiveFocus(Qt.TabFocusReason) }
     /// Test hooks (--cal-drag, --cal-keys): drag `subject`'s tile `cols`
     /// columns and `dy` px (or its `edge` handle); a calendar key.
     function dragForTest(subject, cols, dy, edge) {
@@ -982,7 +1026,6 @@ Item {
     }
     function keyForTest(name, alt, ctrl, shift) { return runKey(CalLayout.keyAction(name, alt, ctrl, shift)) }
     function focusForTest() { const f = Window.activeFocusItem; return f === gridKeys ? "grid " + gridKeys.Accessible.name : f && f.ev ? "tile " + f.ev.subject : f ? String(f) : "none" }
-    function tileFocused() { for (let i = 0; i < eventRepeater.count; i++) { const t = eventRepeater.itemAt(i); if (t && t.activeFocus) return true } return false }
     /// A key event's name for keyAction.
     function keyName(k) {
         if (k >= Qt.Key_0 && k <= Qt.Key_9) return String(k - Qt.Key_0)
@@ -1206,9 +1249,18 @@ Item {
         return keptRepeatSource ? keptRepeatSource.keptRepeatText(JSON.stringify({
             read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString() })) : ""
     }
+    /// Outlook's time line for a series' kept repeat (TASK-1159): the same
+    /// arguments to the rule a save sends ({pattern, range}, `last` for a
+    /// numbered one), null for none.
+    function keptSeriesRule(kept, r, start) {
+        if (!keptRepeatSource || !keptRepeatSource.keptSeriesRule) return null
+        const t = keptRepeatSource.keptSeriesRule(JSON.stringify({
+            read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString() }))
+        try { return t ? JSON.parse(t) : null } catch (e) { return null }
+    }
     function sentRecurrence(r, start) {
         const pattern = { patternType: r.patternType }
-        for (const k of ["daily", "weekly", "monthly", "yearly"]) if (r[k]) pattern[k] = r[k]
+        for (const k of ["daily", "weekly", "monthly", "yearly", "relativeMonthly", "relativeYearly"]) if (r[k]) pattern[k] = r[k]
         const range = { startDate: root.isoLocal(root.midnight(r.range && r.range.startDate ? r.range.startDate : start)) }
         if (r.range && r.range.endDate) range.endDate = root.isoLocal(root.midnight(r.range.endDate))
         return { pattern: pattern, range: range }
@@ -1299,7 +1351,7 @@ Item {
     // grid and its tiles take them first): keyAction's.
     Repeater {
         model: ["Alt+Shift+1", "Alt+Shift+2", "Alt+Shift+3", "Alt+Shift+4", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7",
-                "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Alt+Up", "Alt+Down", "Alt+PgUp", "Alt+PgDown", "Alt+Shift+Y", "Alt+F1", "F6", "Shift+F6", "Ctrl+Shift+Tab", "Ctrl+P"]
+                "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Alt+Up", "Alt+Down", "Alt+PgUp", "Alt+PgDown", "Alt+Shift+Y", "Alt+F1", "Ctrl+Shift+Tab", "Ctrl+P"]
         Item {
             id: keyItem
             required property string modelData
@@ -1945,7 +1997,7 @@ Item {
                                     name: parent.st === 2 ? "checkbox-checked-20-filled" : parent.st === 1 ? "checkbox-indeterminate-20" : "checkbox-unchecked-20"
                                     color: root.calPrimary
                                 }
-                                TapHandler { onTapped: root.togglePaneGroup(grp.modelData) }
+                                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.togglePaneGroup(grp.modelData) }
                                 Accessible.role: Accessible.CheckBox
                                 Accessible.name: qsTr("Select all calendars")
                                 Accessible.checked: st === 2
@@ -1975,7 +2027,7 @@ Item {
                                 color: gMoreH.hovered || groupMenu.forGroup === grp.modelData.key ? theme.pick("#E8EBFA", "#3D3E78", "#1AEBFF") : "transparent"
                                 FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.paneText }
                                 HoverHandler { id: gMoreH; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: groupMenu.openFor(grp.modelData, gMore) }
+                                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: groupMenu.openFor(grp.modelData, gMore) }
                                 activeFocusOnTab: true
                                 Keys.onReturnPressed: groupMenu.openFor(grp.modelData, gMore)
                                 Keys.onSpacePressed: groupMenu.openFor(grp.modelData, gMore)
@@ -2974,7 +3026,7 @@ Item {
                         FluentIcon { visible: joinTile.iconOnly; anchors.centerIn: parent; name: "video-16"; size: 16; color: theme.onFill(joinTile, joinTile.live ? "white" : theme.textSecondary) }
                         Text { id: jt; visible: !joinTile.iconOnly; anchors.centerIn: parent; text: qsTr("Join"); font.family: theme.font; font.pixelSize: 12; color: theme.onFill(joinTile, joinTile.live ? "white" : theme.textSecondary) }
                         HoverHandler { id: jth; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.joinMeeting(evTile.ev.join_url, evTile.ev.subject || qsTr("Meeting")) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.joinMeeting(evTile.ev.join_url, evTile.ev.subject || qsTr("Meeting")) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Join Teams meeting")
                     }
@@ -3749,7 +3801,7 @@ Item {
         /// Answer (Teams: RespondToCalendarEvent); a series answer goes to its series.
         function respond(response, wholeSeries, msg) {
             const id = wholeSeries && ev.series_master_id ? ev.series_master_id : ev.id
-            root.calendarAction("respond", JSON.stringify({ id: id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: !!wholeSeries, response: response, send: emailOrganizer, note: msg !== undefined ? msg : noteRef.text }))
+            root.calendarAction("respond", JSON.stringify({ id: id, subject: ev.subject || "", event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: !!wholeSeries, response: response, send: emailOrganizer, note: msg !== undefined ? msg : noteRef.text }))
             close()
         }
         // Outlook's peek card as Teams' calendar draws it now (Teams on the
@@ -4580,7 +4632,7 @@ Item {
         readonly property date startAt: { const d = new Date(day); d.setHours(0, startMin, 0, 0); return d }
         readonly property date endAt: new Date(startAt.getTime() + minutes * 60000)
         function send() {
-            root.calendarAction("propose", JSON.stringify({ event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc },
+            root.calendarAction("propose", JSON.stringify({ subject: ev.subject || "", event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc },
                 response: response, start: root.isoLocal(startAt), end: root.isoLocal(endAt), send: true, note: proposeNoteRef ? proposeNoteRef.text : "" }))
         }
         readonly property var times: { const out = []; for (let m = 0; m < 1440; m += 30) { const d = new Date(2000, 0, 1, 0, m); out.push([String(m), theme.time(d)]) } return out }
@@ -4731,7 +4783,7 @@ Item {
         else if (a === "copy") backend.copyText(e.join_url)
         else if (a === "owa:Propose new time" && !objectId) proposeDialog.openFor(e, "Tentative")
         else if (a.startsWith("owa:")) openOwaItem(e, a.slice(4))
-        else if (a.startsWith("rsvp:")) calendarAction("respond", JSON.stringify({ id: id, event: { id: id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: a.slice(5), send: true, note: "" }))
+        else if (a.startsWith("rsvp:")) calendarAction("respond", JSON.stringify({ id: id, subject: e.subject || "", event: { id: id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: a.slice(5), send: true, note: "" }))
         else if (a.startsWith("charm:")) calendarAction("charm", JSON.stringify({ id: id, charm: parseInt(a.slice(6)) }))
         else if (a.startsWith("showAs:")) calendarAction("patchEvent", JSON.stringify({ id: id, patch: { showAs: a.slice(7) } }))
         else if (a.startsWith("cat:")) {
@@ -5670,6 +5722,8 @@ Item {
         Window {
             id: cw
             property string url: ""
+            // Another account (accountGone): the account before's event page closes.
+            Connections { target: Backends.chat; function onAccountGone() { cw.close() } }
             title: qsTr("New event | Calendar")
             width: root.Window.window ? root.Window.window.width : 1280
             height: root.Window.window ? root.Window.window.height : 680
@@ -5760,11 +5814,11 @@ Item {
     property var personalAnswer: null
     function personalRespond(e, response) {
         root.personalAnswer = { id: e.id, response: ({ Accept: "accepted", Tentative: "tentativelyAccepted", Decline: "declined" })[response] || "" }
-        root.calendarAction("respond", JSON.stringify({ id: e.id, event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: response, send: true, note: "" }))
+        root.calendarAction("respond", JSON.stringify({ id: e.id, subject: e.subject || "", event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: response, send: true, note: "" }))
     }
     /// Remove from calendar (an invitee's cancelled meeting): the page's by
     /// iCalUID (and Teams' toast), the card's by objectId.
-    function personalRemove(e, card) { root.calendarAction("personalRemove", JSON.stringify({ id: e.id || "", icalUid: e.ical_uid || "", card: !!card })) }
+    function personalRemove(e, card) { root.calendarAction("personalRemove", JSON.stringify({ id: e.id || "", subject: e.subject || "", icalUid: e.ical_uid || "", card: !!card })) }
     // Teams for personal use's event card (teams.live.com, 2026-11-29): 290
     // wide, radius 8: "My calendar" (14, #616161) with Expand (open the
     // page) at the right, the title 20/28 semibold, the day and times (14,
@@ -5988,16 +6042,34 @@ Item {
         }
     }
 
-    // A new meeting's options that weren't confirmed as set (TASK-1091):
-    // the meeting exists; one line per meeting, each naming its options,
-    // kept until Close (a later answer only adds). The meeting's subject
-    // comes with its answer, so answers in any order name their own.
+    // A new meeting's options that weren't set (TASK-1091): the meeting
+    // exists; one line per meeting (by its join link), each naming its
+    // options, with Try again (the same picks, that meeting only), kept
+    // until Close. A meeting that's gone, or whose options were changed
+    // since, says so instead, without Try again, and its line goes by
+    // itself after a while: nothing is left to do about it.
     property var optionsNotSet: []
-    /// A schedule answer's options not set, noted (also for a Calendar
-    /// window closed before its answer came: Main.qml, calendar_place.mjs).
-    function noteOptionsNotSet(r) {
-        const names = PaneOptions.notSet(r, { lobby: qsTr("Who can bypass the lobby?"), record: qsTr("Record and transcribe automatically") })
-        if (names) optionsNotSet = optionsNotSet.concat([{ subject: (r.meetingOptions && r.meetingOptions.subject) || "", options: names }])
+    /// A "newMeetingOptions" or "retryMeetingOptions" answer, noted (also
+    /// for a Calendar window closed before its answer came: Main.qml,
+    /// calendar_place.mjs).
+    function noteMeetingOptions(r, error) {
+        optionsNotSet = PaneOptions.noticeAfter(optionsNotSet, r, error || "", { lobby: qsTr("Who can bypass the lobby?"), record: qsTr("Record and transcribe automatically") })
+        if (optionsNotSet.some(l => l.state === "gone" || l.state === "changed" || l.state === "noTeams")) optionsNoticeExpiry.restart()
+    }
+    /// A line's Try again: its meeting named once more (the backend sets
+    /// the picks still kept for it).
+    function retryMeetingOptions(line) {
+        const args = PaneOptions.retryArgs(line)
+        if (!args) return
+        optionsNotSet = optionsNotSet.map(l => l.joinUrl === line.joinUrl ? Object.assign({}, l, { state: "retrying" }) : l)
+        if (form) form.optionsRetrying(line.joinUrl)
+        root.calendarAction("retryMeetingOptions", JSON.stringify(args))
+    }
+    Timer {
+        id: optionsNoticeExpiry
+        objectName: "optionsNoticeExpiry"
+        interval: 12000
+        onTriggered: root.optionsNotSet = root.optionsNotSet.filter(l => l.state !== "gone" && l.state !== "changed" && l.state !== "noTeams")
     }
     Rectangle {
         id: optionsNotice
@@ -6015,14 +6087,47 @@ Item {
             spacing: 4
             Repeater {
                 model: root.optionsNotSet
-                Text {
+                Item {
+                    id: optionsLine
                     required property var modelData
+                    readonly property string subject: modelData.subject || qsTr("(No title)")
+                    readonly property bool canRetry: modelData.state === "failed" || modelData.state === "retrying"
                     width: parent.width
-                    wrapMode: Text.Wrap; textFormat: Text.PlainText
-                    text: qsTr("\u201c%1\u201d was created, but these options weren't confirmed as set: %2. Check them in the meeting's Meeting options.")
-                        .arg(modelData.subject || qsTr("(No title)")).arg(modelData.options)
-                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
-                    Accessible.role: Accessible.AlertMessage; Accessible.name: text
+                    height: Math.max(lineText.implicitHeight, canRetry ? 28 : 0)
+                    Text {
+                        id: lineText
+                        objectName: "optionsNotSetLine"
+                        width: parent.width - (optionsLine.canRetry ? tryAgain.width + 12 : 0)
+                        anchors.verticalCenter: parent.verticalCenter
+                        wrapMode: Text.Wrap; textFormat: Text.PlainText
+                        text: optionsLine.modelData.state === "noTeams"
+                              ? qsTr("\u201c%1\u201d was created without a Teams meeting, so its options weren't set.").arg(optionsLine.subject)
+                              : optionsLine.modelData.state === "gone"
+                              ? qsTr("\u201c%1\u201d no longer exists or no longer has a Teams meeting, so its options can't be set.").arg(optionsLine.subject)
+                              : optionsLine.modelData.state === "nothingLeft"
+                              ? qsTr("OST has nothing left to set for \u201c%1\u201d. Check its options in the meeting's Meeting options.").arg(optionsLine.subject)
+                              : optionsLine.modelData.state === "changed"
+                              ? qsTr("The options of \u201c%1\u201d were changed since, so nothing was set. Check them in the meeting's Meeting options.").arg(optionsLine.subject)
+                              : qsTr("\u201c%1\u201d was created, but these options weren't set: %2.").arg(optionsLine.subject).arg(optionsLine.modelData.options)
+                                + (optionsLine.modelData.lobby ? " " + qsTr("Until then, your organization's lobby setting applies.") : "")
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                        Accessible.role: Accessible.AlertMessage; Accessible.name: text
+                    }
+                    CardButton {
+                        id: tryAgain
+                        objectName: "optionsTryAgain"
+                        visible: optionsLine.canRetry
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        enabled: optionsLine.modelData.state === "failed"
+                        opacity: enabled ? 1 : 0.6
+                        label: optionsLine.modelData.state === "retrying" ? qsTr("Trying again\u2026") : qsTr("Try again")
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                        Keys.onSpacePressed: clicked()
+                        Accessible.name: qsTr("Try again: set the options of %1").arg(optionsLine.subject)
+                        onClicked: root.retryMeetingOptions(optionsLine.modelData)
+                    }
                 }
             }
         }
@@ -6130,7 +6235,7 @@ Item {
                     onRespond: (response, send, msg, series) => {
                         const e = form.event
                         const id = series && e.series_master_id ? e.series_master_id : e.id
-                        root.calendarAction("respond", JSON.stringify({ id: id, event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: !!series, response: response, send: send, note: msg }))
+                        root.calendarAction("respond", JSON.stringify({ id: id, subject: e.subject || "", event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: !!series, response: response, send: send, note: msg }))
                         root.closeForm()
                     }
                     onJoin: root.joinMeeting(form.event.join_url, form.event.subject || qsTr("Meeting"))
@@ -6140,9 +6245,9 @@ Item {
                     // invitation by yours.
                     onForwardMeeting: (people, note) => {
                         const team = String(form.event.calendar_id || "").startsWith("group:") ? String(form.event.calendar_id).replace(/^group:/, "") : ""
-                        root.calendarAction("forward", JSON.stringify({ team: team, id: form.event.id || "", people: people, note: note }))
+                        root.calendarAction("forward", JSON.stringify({ team: team, id: form.event.id || "", subject: form.event.subject || "", people: people, note: note }))
                     }
-                    onAddToCalendar: root.calendarAction("addToMyCalendar", JSON.stringify({ group: String(form.event.calendar_id || "").replace(/^group:/, ""), id: form.event.id }))
+                    onAddToCalendar: root.calendarAction("addToMyCalendar", JSON.stringify({ group: String(form.event.calendar_id || "").replace(/^group:/, ""), id: form.event.id, subject: form.event.subject || "" }))
                 }
             }
         }
@@ -6215,6 +6320,10 @@ Item {
                 Qt.callLater(() => fw.destroy())
             }
             Connections { target: form; function onClosed() { if (form.poppedOut) fw.close() } }
+            // Another account (accountGone): the account before's event
+            // form closes with its window and goes, not kept in the
+            // calendar (its edits and its Discard question with it).
+            Connections { target: Backends.chat; function onAccountGone() { fw.close(); root.closeForm(); formLoader.active = false } }
         }
     }
     // Make sure the form never covers a calendar it didn't start from.

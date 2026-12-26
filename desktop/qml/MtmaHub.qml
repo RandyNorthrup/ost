@@ -464,6 +464,7 @@ Item {
                                 TapHandler { onTapped: root.pill = pillBox.on ? "" : pillBox.modelData.key }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.label
+                                Accessible.checkable: true
                                 Accessible.checked: on
                             }
                         }
@@ -756,6 +757,7 @@ Item {
         Accessible.role: mr.checkable ? Accessible.CheckBox : Accessible.MenuItem
         Accessible.name: label
         Accessible.description: disabled ? disabledTip : ""
+        Accessible.checkable: mr.checkable
         Accessible.checked: checked
     }
     // One activity or chat (Teams' list entry: 8 in; a 6 px dot column, the
@@ -841,7 +843,7 @@ Item {
                         border.width: 0.67; border.color: root.th.stroke
                         Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: callButton.modelData; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(callButton, root.th.text) }
                         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: callButton.index === 0 ? en.callBack() : en.chatWith() }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: callButton.index === 0 ? en.callBack() : en.chatWith() }
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData
                     }

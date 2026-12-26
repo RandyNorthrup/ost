@@ -3,9 +3,9 @@ id: TASK-0715
 title: Live captions pane height as Teams
 status: Done
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-12T01:06:00Z'
-updated_date: '2026-12-12T06:02:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - calls
   - captions

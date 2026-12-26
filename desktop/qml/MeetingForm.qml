@@ -17,6 +17,8 @@ import "meeting_join.mjs" as MeetingJoin
 import "activity_meeting.mjs" as ActivityMeeting
 import "series_kept.mjs" as SeriesKept
 import "new_meeting_options.mjs" as PaneOptions
+import "repeat_choices.mjs" as RepeatChoices
+import "key_press.mjs" as KeyPress
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -206,7 +208,8 @@ Item {
     /// What says a series' kept repeat as its save would send it
     /// (CalendarView, through the calendar backend; TASK-1065): an object
     /// whose keptRepeatText(kept, recurrence as the form sends it, start)
-    /// gives the words, "" for none.
+    /// gives the words, "" for none, and keptSeriesRule(the same) the rule
+    /// a save sends for Outlook's time line (TASK-1159), null for none.
     property var keptRepeatSource: null
     property string location: ""
     /// Teams' location chips (a channel meeting's page lists each place,
@@ -557,7 +560,11 @@ Item {
         // (This and following: the series' own rule from this event's day,
         // still the one read, so a moved Start date keeps it; TASK-1015,
         // TASK-1065.)
-        const f = makeRecurrence(r.unit, r.interval, r.days, dayStart(startAt), r.end)
+        // (Its day choice is the rule's own on this day: "the last
+        // Thursday" from January 28 stays the last, not the fourth.)
+        const day = dayStart(startAt)
+        const choice = r.choice && (r.graph ? RepeatChoices.readChoice(r.graph.pattern, day) : RepeatChoices.follow(r.choice, day))
+        const f = makeRecurrence(r.unit, r.interval, r.days, day, r.end, choice)
         SeriesKept.keepRead(r, f, false)
         return f
     }
@@ -613,7 +620,16 @@ Item {
     /// The repeat as the form opened it (an update sends it to the series
     /// only when it changed, as Outlook's Edit series does).
     property string recurrenceAtLoad: ""
-    function recurrenceKey(r) { return r ? JSON.stringify([r.unit, r.interval, r.days, fmtDate(r.start), r.end ? fmtDate(r.end) : ""]) : "" }
+    /// A repeat's key: what an update sends of it (sentRecurrence: its rule,
+    /// with the weekday or date its day choice names, and its range) and the
+    /// choice the panel shows, so a series whose words change can't keep the
+    /// key it was read with (a day choice following a new day; TASK-1098).
+    function recurrenceKey(r) {
+        if (!r) return ""
+        const sent = sentRecurrence(r)
+        sent.range = [fmtDate(r.start), r.end ? fmtDate(r.end) : ""]
+        return JSON.stringify([sent, r.unit, r.days, SeriesKept.choiceKey(r.choice)])
+    }
     readonly property bool recurrenceEdited: existing && recurrenceKey(recurrence) !== recurrenceAtLoad
     /// The attendees, title, times and place as the form opened them.
     property string attendeesAtLoad: ""
@@ -767,6 +783,10 @@ Item {
     // ── opening ─────────────────────────────────────────────────────
     function reset() {
         loading = true
+        // (What a meeting's picks answered is kept: it's checked against
+        // the meeting shown, so another meeting's form ignores it. Options
+        // asked for on the meeting before isn't opened on this one.)
+        optionsWanted = false
         editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""
         allDay = false; recurrence = null; location = ""; online = true; onlineExplicit = false
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
@@ -963,7 +983,11 @@ Item {
         // after it ("2026-11-27T00:00:00") by its date.
         const days = (p.daysOfWeek || []).map(d => dayNames.map(n => n.toLowerCase()).indexOf(String(d).toLowerCase())).filter(i => i >= 0)
         const parse = t => { if (!t || t.startsWith("0001")) return null; var a = String(t).slice(0, 10).split("-"); return new Date(+a[0], +a[1] - 1, +a[2]) }
-        const read = makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null)
+        // (A month's or year's day as read: by date, the start's place, or
+        // null for a rule the form can't show as it is, "the first weekday"
+        // or day 31 read from April 30, which then stays as read; TASK-1098.)
+        const choice = unit === "month" || unit === "year" ? RepeatChoices.readChoice(p, s) : undefined
+        const read = makeRecurrence(unit, p.interval || 1, days.length ? days : [s.getDay()], parse(rg.startDate) || dayStart(s), rg.type === "endDate" ? parse(rg.endDate) : null, choice, dayStart(s))
         // (As read: the form shows "the fourth Thursday" as a day of the
         // month and "12 times" as no end; while its unit and weekdays stay,
         // an update sends the series' own rule, TASK-1065.)
@@ -975,19 +999,120 @@ Item {
     /// time panel's pickers): a series' rule as read stays while its unit and
     /// weekdays do, marked with what changed (TASK-1065); a new unit or
     /// weekday is a new rule, the form's.
-    function repeatTo(unit, interval, days, start, end) {
-        return SeriesKept.marked(recurrence, makeRecurrence(unit, interval, days, start, end))
+    /// A month's or year's day choice stays while the unit does, following a
+    /// moved start (TASK-1098); a new unit starts by date, and a new yearly
+    /// repeat is every year (Teams' form has no number with year, TASK-1096).
+    /// The series' day stays while its range's start does; a new start is
+    /// the new day; `ownDay`, where given, is the day.
+    function repeatTo(unit, interval, days, start, end, choice, ownDay) {
+        const was = recurrence, sameUnit = !!was && was.unit === unit
+        const day = ownDay || (was && +was.start === +start ? was.day || start : start)
+        if (choice === undefined && sameUnit)
+            choice = was.choice && +was.start !== +start ? Object.assign(RepeatChoices.follow(was.choice, day), { followed: true }) : was.choice
+        if (unit === "year" && !sameUnit) interval = 1
+        return SeriesKept.marked(recurrence, makeRecurrence(unit, interval, days, start, end, choice, day))
+    }
+    /// TASK-1098: a NEW event's relative day choices stay off until a
+    /// measurement shows how the middle tier, through which OST creates
+    /// events, reads Teams' relativeMonthly and relativeYearly (its bundle
+    /// has the shape; numbers or names decides the day a meeting lands on).
+    readonly property bool relativeForNew: false
+    /// Where a month's or year's day choices can be sent: your own event's
+    /// update goes through Outlook, whose RelativeMonthlyRecurrence Teams'
+    /// event page sends (calrel2, 2026-12-24); a channel meeting, a team's
+    /// event and a personal account's aren't measured.
+    readonly property bool relativeOffered: !channel && !personalAccount && !teamCalendarEvent
+        && (existing ? true : relativeForNew && !targetCalendar)
+    // Teams' words for the choices (its calendar strings).
+    readonly property var placeLabels: [qsTr("first", "calendar:k6v5lz7kv"), qsTr("second", "calendar:k4g7eu30f"), qsTr("third", "calendar:k1e0xbtes"),
+        qsTr("fourth", "calendar:kx96l58t"), qsTr("last", "calendar:k2kegx8zl")]
+    /// A choice's words, from the rule it makes on day `d`.
+    function choiceLabel(c, unit, d) {
+        const k = RepeatChoices.ruleDay(RepeatChoices.rule(unit, 1, [d.getDay()], d, c))
+        if (k.place === undefined)
+            return unit === "year" ? qsTr("On %1 %2", "calendar:k3knob18o").arg(monthLabels[k.month - 1]).arg(k.date)
+                                   : qsTr("On day %1", "calendar:k2n27m287").arg(k.date)
+        return unit === "year" ? qsTr("On the %1 %2 of %3", "calendar:k27t3dmmr").arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(monthLabels[k.month - 1])
+                               : qsTr("On the %1 %2", "calendar:k7a6wwiaw").arg(placeLabels[k.place]).arg(dayLabels[k.weekday])
+    }
+    /// The radios for a month's or year's day choices of `r` (TASK-1098), as
+    /// Teams 26334's panel lists them under each other: their choice, words,
+    /// whether picked, which list ("panel" or "dialog"), and what they need
+    /// from the form (its theme, the pick), as a delegate reads none of its ids.
+    function choiceRows(r, where) {
+        return RepeatChoices.choices(r.day).map(c => {
+            // (A `var`: a `const` in a nested function cuts qmllint short.)
+            var row = { c: c, text: choiceLabel(c, r.unit, r.day), where: where, th: root.th,
+                          on: SeriesKept.choiceKey(r.choice) === SeriesKept.choiceKey(c) }
+            row.pick = () => choicePicked(row)
+            return row
+        })
+    }
+    function choicePicked(row) {
+        if (row.where === "panel") { pickChoice(row.c); return }
+        // (Set recurrence: "last" on a fourth-week day that isn't the
+        // month's last starts the series a week later, and an end before
+        // that day moves as a moved Start date moves it (SeriesStart's
+        // afterMove), or the repeat would end before it starts. What Teams
+        // does with an Until before the new day isn't measured.)
+        const first = RepeatChoices.firstDay(row.c, recDialog.day)
+        if (+first !== +recDialog.day) {
+            const moved = SeriesStart.afterMove({ start: recDialog.start, end: recDialog.end, from: recDialog.day, to: first })
+            recDialog.start = first
+            recDialog.day = first
+            recDialog.dayMoved = true
+            if (moved) recDialog.end = moved.end
+        }
+        recDialog.choice = row.c
+    }
+    /// Set recurrence's Save: its repeat, and the Start date where the
+    /// series' first day moved ("last" on a fourth-week day; TASK-1098):
+    /// where a choice picked in it moved the day, whatever was picked last
+    /// ("On day 31" after "last" from the 24th: the dialog showed day 31).
+    function saveDialogRepeat() {
+        recurrence = recDialog.kept()
+        if (recDialog.day && +recDialog.day !== +dayStart(startAt)
+                && (recDialog.dayMoved || RepeatChoices.firstDay(recurrence.choice, dayStart(startAt)).getTime() === recDialog.day.getTime())) {
+            const n = new Date(startAt)
+            n.setFullYear(recDialog.day.getFullYear(), recDialog.day.getMonth(), recDialog.day.getDate())
+            setStart(n)
+        }
+        markDirty()
+        recDialog.close()
+    }
+    /// A choice picked in the time panel. "Last" on a fourth-week day that
+    /// isn't the month's last starts a week later: the Start date moves
+    /// there, so the form shows the series' real first day before it's sent.
+    function pickChoice(c) {
+        const r = recurrence
+        if (!r) return
+        const first = RepeatChoices.firstDay(c, r.day)
+        recurrence = repeatTo(r.unit, r.interval, r.days, r.start, r.end, c)
+        if (+first !== +r.day) {
+            const n = new Date(startAt)
+            n.setFullYear(first.getFullYear(), first.getMonth(), first.getDate())
+            setStart(n)
+        }
+        markDirty()
     }
     /// A repeat as the form sends it.
     function sentRecurrence(r) {
-        return r ? { patternType: r.patternType, daily: r.daily, weekly: r.weekly, monthly: r.monthly, yearly: r.yearly, range: { startDate: r.start, endDate: r.end } } : null
+        return r ? { patternType: r.patternType, daily: r.daily, weekly: r.weekly, monthly: r.monthly, yearly: r.yearly, relativeMonthly: r.relativeMonthly,
+                     relativeYearly: r.relativeYearly, range: { startDate: r.start, endDate: r.end } } : null
     }
-    function makeRecurrence(unit, interval, days, start, end) {
-        const r = { unit: unit, interval: Math.max(1, interval), days: days.slice().sort(), start: start, end: end }
-        if (unit === "day") { r.patternType = 1; r.daily = { interval: r.interval } }
-        else if (unit === "week") { r.patternType = 2; r.weekly = { interval: r.interval, daysOfTheWeek: r.days } }
-        else if (unit === "month") { r.patternType = 3; r.monthly = { interval: r.interval, dayOfMonth: start.getDate() } }
-        else { r.patternType = 5; r.yearly = { interval: r.interval, month: start.getMonth() + 1, dayOfMonth: start.getDate() } }
+    /// `choice` (a month or year): {by: "date"} (the default), {by:
+    /// "relative", place} (TASK-1098), or null for a series' rule the form
+    /// can't show, sent as read.
+    /// `day`: the series' own day, whose date, weekday and place a month's or
+    /// year's rule and its choices name: the event's date as read, which a
+    /// range can start before (a range from Wed Dec 23 whose first meeting is
+    /// Thu Dec 24 is "the fourth Thursday"); `start` stays the range's own.
+    /// Without one, the range's start.
+    function makeRecurrence(unit, interval, days, start, end, choice, day) {
+        // (The one rule: RepeatChoices.rule, which every reader takes.)
+        const d = day || start
+        const r = RepeatChoices.rule(unit, interval, days, d, choice)
+        r.start = start; r.end = end; r.day = d
         r.range = { startDate: start, endDate: end }
         return r
     }
@@ -1019,11 +1144,24 @@ Item {
         if (r.unit === "week")
             return e ? qsTr("Occurs every %n weeks on %1 starting %2 until %3", "calendar:k6ebbtba8_mf", n).arg(daysText(d)).arg(s).arg(e)
                      : qsTr("Occurs every %n weeks on %1 starting %2", "calendar:k5i6xu768_mf", n).arg(daysText(d)).arg(s)
+        // (The day the rule names: RepeatChoices.ruleDay, as saved.)
+        const k = RepeatChoices.ruleDay(r)
+        if (r.unit === "month" && k.place !== undefined)
+            return e ? qsTr("Occurs every %n months on the %1 %2 starting %3 until %4", "calendar:kfwe4jw_mf", n).arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(s).arg(e)
+                     : qsTr("Occurs every %n months on %1 %2 starting %3", "calendar:kf3xr5x8_mf", n).arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(s)
+        if (r.unit === "year" && k.place !== undefined)
+            return e ? qsTr("Occurs every year on the %1 %2 of %3 until %4", "calendar:k6kos6gqf").arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(monthLabels[k.month - 1]).arg(e)
+                     : qsTr("Occurs every year on the %1 %2 of %3", "calendar:k6ev9xdo7").arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(monthLabels[k.month - 1])
         if (r.unit === "month")
-            return e ? qsTr("Occurs every %n months on day %1 starting %2 until %3", "calendar:kcfcx7stk_mf", n).arg(r.start.getDate()).arg(s).arg(e)
-                     : qsTr("Occurs every %n months on day %1 starting %2", "calendar:kdvq913fc_mf", n).arg(r.start.getDate()).arg(s)
-        return e ? qsTr("Occurs every year on day %1 of %2 until %3").arg(r.start.getDate()).arg(monthLabels[r.start.getMonth()]).arg(e)
-                 : qsTr("Occurs every year on day %1 of %2").arg(r.start.getDate()).arg(monthLabels[r.start.getMonth()])
+            return e ? qsTr("Occurs every %n months on day %1 starting %2 until %3", "calendar:kcfcx7stk_mf", n).arg(k.date).arg(s).arg(e)
+                     : qsTr("Occurs every %n months on day %1 starting %2", "calendar:kdvq913fc_mf", n).arg(k.date).arg(s)
+        // (Teams' form has no count with year; a series read every 2 years
+        // that Teams' words don't reach names its count.)
+        if (n !== 1)
+            return e ? qsTr("Occurs every %n years on day %1 of %2 starting %3 until %4", "", n).arg(k.date).arg(monthLabels[k.month - 1]).arg(s).arg(e)
+                     : qsTr("Occurs every %n years on day %1 of %2 starting %3", "", n).arg(k.date).arg(monthLabels[k.month - 1]).arg(s)
+        return e ? qsTr("Occurs every year on day %1 of %2 until %3").arg(k.date).arg(monthLabels[k.month - 1]).arg(e)
+                 : qsTr("Occurs every year on day %1 of %2").arg(k.date).arg(monthLabels[k.month - 1])
     }
 
     // ── the form, as submit() sends it ──────────────────────────────
@@ -1121,6 +1259,168 @@ Item {
     // a menu or dialog open over the form keeps its own Esc.)
     Shortcut { sequences: ["Ctrl+Return", "Ctrl+Enter"]; enabled: root.visible && !root.readOnly && root.primaryKind === "send" && root.primaryEnabled; onActivated: root.primaryAction() }
     Keys.onEscapePressed: e => { if (!discardDialog.visible) { root.requestClose(); e.accepted = true } }
+    // ── the keyboard's Tab order (TASK-1095) ─────────────────────────
+    // Teams 26334's New meeting (TASK-0857's walk, 2026-12-24): from Add
+    // title, Tab goes through the attendees, Response options, the date
+    // and time, Open scheduler, the location and the Teams meeting switch
+    // into the body, then the form's buttons; Shift+Tab back. OST's form
+    // (its own fields, not Outlook's page) in that order for every
+    // control it shows: the fields top to bottom, each a stop of its own
+    // (`tabStop`), the body's format buttons after the body (Shift+Tab
+    // in the body goes to the Online meeting switch, as Teams'), then
+    // Send or Save and Close, the header's tabs, the command bar and the
+    // options pane, as they show. (Their order after the body wasn't read
+    // in Teams.) The calendar picker above the title comes last, before
+    // it. In the body Tab and Ctrl+Tab type a tab, as Teams' body does;
+    // F6 is the window's.
+    // With another tab open (Scheduling Assistant) the fields' part is
+    // hidden and the chain is the header's buttons, the tabs, the bar and
+    // the pane, so the keyboard gets back to Details. Outlook's page has
+    // none of its own.
+    // The stops are ours (tabStop) and those Qt's own Tab reaches
+    // (activeFocusOnTab: the repeat row's, an invitation's Show meeting
+    // info, Shared's list), in the tree's order. With the fields hidden
+    // (another tab, an invitation) the open page's stops come after the
+    // tabs. Qt's Tab out of its own stops lands on pageStart or pageEnd,
+    // which hand it back to the chain.
+    function tabChain() {
+        if (root.outlookPage) return []
+        const all = []
+        const walk = it => {
+            if (!it || !it.visible) return
+            if (it.enabled && it.width > 0 && it.height > 0 && (it.tabStop === true || it.activeFocusOnTab === true)) all.push(it)
+            // (var, not let, in a nested function: qmllint, tools/lint/qmllint.py.)
+            for (var i = 0; i < it.children.length; i++) walk(it.children[i])
+        }
+        walk(root)
+        const inside = (it, o) => { for (var p = it; p; p = p.parent) if (p === o) return true; return false }
+        const part = o => all.filter(it => inside(it, o))
+        if (!fields.visible) {
+            const own = [headerButtons, tabRow, bar, optionsPane]
+            const page = all.filter(it => !own.some(o => inside(it, o)))
+            return part(headerButtons).concat(part(tabRow), page, part(bar), part(optionsPane))
+        }
+        const body = part(fields), fmt = part(fmtBar)
+        const ordered = body.filter(it => fmt.indexOf(it) < 0)
+        const e = ordered.indexOf(editor)
+        if (e >= 0) ordered.splice(e + 1, 0, ...fmt)
+        else ordered.push(...fmt)
+        // (The calendar picker, above the title, last.)
+        const pick = ordered.indexOf(calPick)
+        if (pick >= 0) ordered.push(...ordered.splice(pick, 1))
+        return ordered.concat(part(headerButtons), part(tabRow), part(bar), part(optionsPane))
+    }
+    /// Add an agenda: the body, with an Agenda list when it is empty.
+    function addAgenda() {
+        editor.forceActiveFocus()
+        if (editor.length === 0) { editor.insert(0, "<b>" + qsTr("Agenda") + "</b><ul><li></li></ul>"); root.markDirty() }
+    }
+    /// Tab (1) or Shift+Tab (-1) from where the keyboard is: the next
+    /// stop of tabChain(), round; from anywhere else in the form the
+    /// title, or with another tab open that tab. False when the form has
+    /// no chain (Outlook's page).
+    function tabStep(by) {
+        const f = root.Window.activeFocusItem
+        // (Not from outside the form: a dialog's menu, its opener in the
+        // dialog. Tab stays Qt's there.)
+        if (!f || !root.treeInside(f, root)) return false
+        const c = tabChain()
+        if (!c.length) return false
+        // (A list that follows a field goes with it.)
+        channelPicker.close()
+        let at = -1
+        for (let i = 0; i < c.length; i++) {
+            for (let p = f; p; p = p.parent) if (p === c[i]) { at = i; break }
+            if (at >= 0) break
+        }
+        // (Inside a page's item that isn't a stop: on from its place in
+        // the page; past its ends, the stops either side of the page.)
+        let from = -1
+        const own = [headerButtons, tabRow, bar, optionsPane]
+        if (at < 0 && f !== root && !fields.visible && !own.some(o => root.treeInside(f, o))) {
+            const page = c.filter(x => !own.some(o => root.treeInside(x, o)))
+            if (page.length && by > 0) {
+                const n = page.find(x => root.treeBefore(f, x))
+                from = n ? c.indexOf(n) : (c.indexOf(page[page.length - 1]) + 1) % c.length
+            } else if (page.length) {
+                let n = null
+                for (const x of page) if (root.treeBefore(x, f)) n = x
+                from = n ? c.indexOf(n) : (c.indexOf(page[0]) - 1 + c.length) % c.length
+            }
+        }
+        const next = at >= 0 ? c[((at + by) % c.length + c.length) % c.length] : from >= 0 ? c[from] : root.chainStart(c)
+        next.forceActiveFocus(Qt.TabFocusReason)
+        root.showStop(next)
+        return true
+    }
+    /// Whether `it` is `o` or inside it.
+    function treeInside(it, o) {
+        for (let p = it; p; p = p.parent) if (p === o) return true
+        return false
+    }
+    /// Whether `a` comes before `b` in the form's tree (depth first, as
+    /// Qt's Tab goes): the first parents where they part, in their
+    /// parent's children's order; a parent before what's inside it.
+    function treeBefore(a, b) {
+        // (var, not let, in a nested function: qmllint, tools/lint/qmllint.py.)
+        const up = x => { var l = []; for (var p = x; p; p = p.parent) l.unshift(p); return l }
+        const pa = up(a), pb = up(b)
+        let i = 0
+        while (i < pa.length && i < pb.length && pa[i] === pb[i]) i++
+        if (i === pa.length) return i < pb.length
+        if (i === pb.length || i === 0) return false
+        const kids = pa[i - 1].children
+        for (let k = 0; k < kids.length; k++) {
+            if (kids[k] === pa[i]) return true
+            if (kids[k] === pb[i]) return false
+        }
+        return false
+    }
+    /// Qt's Tab out of the open page's stops (pageStart, pageEnd): on
+    /// along the chain from the page's first (back) or last (on) stop; on
+    /// a page with no chain (Outlook's), on along Qt's.
+    function tabFromPage(by, mark) {
+        const c = tabChain()
+        const page = c.filter(x => x.tabStop !== true && x.activeFocusOnTab === true)
+        if (!c.length || !page.length) {
+            const n = mark.nextItemInFocusChain(by > 0)
+            if (n && n !== pageStart && n !== pageEnd) n.forceActiveFocus(Qt.TabFocusReason)
+            return
+        }
+        const at = c.indexOf(by > 0 ? page[page.length - 1] : page[0])
+        const next = c[((at + by) % c.length + c.length) % c.length]
+        next.forceActiveFocus(Qt.TabFocusReason)
+        root.showStop(next)
+    }
+    /// Where the chain starts from outside it: the title, else the open
+    /// tab's own stop, else its first.
+    function chainStart(c) {
+        if (c.indexOf(titleInput) >= 0) return titleInput
+        for (let i = 0; i < c.length; i++) {
+            if (c[i].on !== true) continue
+            for (let p = c[i].parent; p; p = p.parent) if (p === tabRow) return c[i]
+        }
+        return c[0]
+    }
+    /// The stop scrolled into sight in the form's scroller.
+    function showStop(it) {
+        for (let p = it.parent; p; p = p.parent) if (p === scroller.contentItem) {
+            const y = it.mapToItem(scroller.contentItem, 0, 0).y
+            if (y < scroller.contentY) scroller.contentY = Math.max(0, y - 8)
+            else if (y + it.height > scroller.contentY + scroller.height) scroller.contentY = Math.min(scroller.contentHeight - scroller.height, y + it.height - scroller.height + 8)
+            return
+        }
+    }
+    Keys.onTabPressed: e => { if (!(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.tabStep(e.modifiers & Qt.ShiftModifier ? -1 : 1)) e.accepted = true }
+    Keys.onBacktabPressed: e => { if (!(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.tabStep(-1)) e.accepted = true }
+    /// Enter or Space on a stop that is a button, a switch or a list:
+    /// `act`, as a click would.
+    function pressKey(e, act) {
+        if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier)) return
+        if (e.key !== Qt.Key_Space && e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter) return
+        if (KeyPress.acts(e)) act()
+        e.accepted = true
+    }
     function requestClose() {
         if (!root.readOnly && (root.dirty || root.outlookChanged)) discardDialog.open()
         else root.closed()
@@ -1347,25 +1647,37 @@ Item {
                     }
                     Rectangle { visible: tabItem.on; x: 8; y: parent.height - 3; width: tabLabel.implicitWidth + (tabItem.menuable ? 18 : 0); height: 3; radius: 1.5; color: theme.brand }
                     HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            if (tabItem.menuable) { addedTabChevronMenu.tab = tabItem.added; addedTabChevronMenu.parent = tabItem; addedTabChevronMenu.x = 0; addedTabChevronMenu.y = tabItem.height; addedTabChevronMenu.open(); return }
-                            root.openTab(tabItem.modelData[0])
-                        }
+                    // A click and Return, Enter or Space do the same:
+                    // the open added tab's chevron menu, else the tab
+                    // opens (Codex on #1043: the keys only reopened it).
+                    TapHandler { onTapped: tabItem.press() }
+                    function press() {
+                        if (tabItem.menuable) tabItem.menuAt(addedTabChevronMenu, 0, tabItem.height)
+                        else tabItem.openIt()
                     }
+                    function openIt() { root.openTab(tabItem.modelData[0]) }
+                    function menuAt(m, x, y) { m.tab = tabItem.added; m.parent = tabItem; m.x = x; m.y = y; m.open() }
                     // An added tab's menu on a right click (Open in
                     // browser, Rename, Settings, About this tab, Move left,
                     // Move right, Remove); on the open tab its chevron's
                     // (Teams' tab list shows the open tab's submenu there).
+                    // By keyboard (Menu key, Shift+F10) at the tab's lower
+                    // left corner.
+                    function contextMenu(x, y) { tabItem.menuAt(tabItem.menuable ? addedTabChevronMenu : addedTabMenu, x, y) }
                     readonly property var added: root.addedTab(modelData[0])
                     TapHandler {
                         acceptedButtons: Qt.RightButton
                         enabled: !!tabItem.added
-                        onTapped: (ev) => {
-                            const m = tabItem.menuable ? addedTabChevronMenu : addedTabMenu
-                            m.tab = tabItem.added; m.parent = tabItem; m.x = ev.position.x; m.y = ev.position.y; m.open()
-                        }
+                        onTapped: (ev) => tabItem.contextMenu(ev.position.x, ev.position.y)
                     }
+                    property bool tabStop: true
+                    Accessible.focusable: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) tabItem.press() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) tabItem.press() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) tabItem.press() }
+                    // (The Menu key and Shift+F10: the right click's menu.)
+                    Keys.onPressed: e => { if (tabItem.added && (e.key === Qt.Key_Menu || e.key === Qt.Key_F10 && e.modifiers === Qt.ShiftModifier)) { e.accepted = true; if (KeyPress.acts(e)) tabItem.contextMenu(0, tabItem.height) } }
+                    FocusRing {}
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData[1]
                     Accessible.selected: on
@@ -1379,12 +1691,17 @@ Item {
                 Text { id: tabMoreText; x: 2; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: "+" + tabRow.hidden.length; font.family: theme.font; font.pixelSize: 14; color: tabMoreHover.hovered ? theme.text : theme.textSecondary }
                 HoverHandler { id: tabMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: tabMoreMenu.open() }
+                property bool tabStop: true
+                Accessible.focusable: true
+                Keys.onPressed: e => root.pressKey(e, () => tabMoreMenu.open())
+                FocusRing {}
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("%1 more tabs.").arg(tabRow.hidden.length)
                 // (An added tab has its menu beside its row: Teams'
                 // tab-item-with-submenu, the name then a chevron.)
                 MenuPopup {
                     id: tabMoreMenu
+                    tabOut: by => root.tabStep(by)
                     x: 5; y: parent.height + 5
                     items: tabRow.hidden.map(i => {
                         var t = root.addedTab(root.tabNames[i][0])
@@ -1410,6 +1727,10 @@ Item {
                 }
                 HoverHandler { id: addTabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.addTabRequested(root.tabHome) }
+                property bool tabStop: true
+                Accessible.focusable: true
+                Keys.onPressed: e => root.pressKey(e, () => root.addTabRequested(root.tabHome))
+                FocusRing {}
                 ToolTip.visible: addTabHover.hovered
                 ToolTip.delay: 500
                 ToolTip.text: qsTr("Add a tab")
@@ -1418,6 +1739,7 @@ Item {
             }
             MenuPopup {
                 id: addedTabMenu
+                tabOut: by => root.tabStep(by)
                 property var tab: null
                 items: tab ? root.addedTabMenuItems(tab) : []
                 onPicked: i => root.addedTabAction(root.addedTabEntries(addedTabMenu.tab)[i].key, addedTabMenu.tab)
@@ -1429,6 +1751,7 @@ Item {
             // last or last before "+N").
             MenuPopup {
                 id: addedTabChevronMenu
+                tabOut: by => root.tabStep(by)
                 property var tab: null
                 items: tab ? root.addedTabChevronItems(tab) : []
                 onPicked: i => root.addedTabAction(root.addedTabChevronEntries(addedTabChevronMenu.tab)[i].key, addedTabChevronMenu.tab)
@@ -1521,6 +1844,7 @@ Item {
                     onClicked: obAnswerMenu.open()
                     MenuPopup {
                         id: obAnswerMenu
+                        tabOut: by => root.tabStep(by)
                         y: obAnswer.height + 1
                         readonly property var answers: [
                             { r: "Accept", key: "accepted", label: qsTr("Accept"), icon: "checkmark-20", iconColor: theme.hc("#498205", "#3FF23F") },
@@ -1567,6 +1891,7 @@ Item {
                     onClicked: obRespMoreMenu.open()
                     MenuPopup {
                         id: obRespMoreMenu
+                        tabOut: by => root.tabStep(by)
                         y: obRespMore.height + 1
                         items: [{ label: qsTr("Tentative"), icon: "question-circle-20" }]
                         onPicked: i => { if (root.isSeries) { seriesMenu.response = "Tentative"; seriesMenu.parent = obRespMore; seriesMenu.y = obRespMore.height + 4; seriesMenu.open() } else root.respond("Tentative", true, "", false) }
@@ -1594,6 +1919,7 @@ Item {
                     onClicked: { if (chevron) pageCancelMenu2.open(); else root.openCancel(root.seriesScoped ? root.scope : "") }
                     MenuPopup {
                         id: pageCancelMenu2
+                        tabOut: by => root.tabStep(by)
                         y: obCancel.height + 1
                         items: [{ label: qsTr("This event") }, { label: qsTr("This and all following events") }, { label: qsTr("All events in the series") }]
                         onPicked: i => root.openCancel(["occurrence", "following", "series"][i])
@@ -1607,6 +1933,7 @@ Item {
                     onClicked: obShareMenu.open()
                     MenuPopup {
                         id: obShareMenu
+                        tabOut: by => root.tabStep(by)
                         y: obShare.height + 1
                         items: [{ label: qsTr("Forward this event"), icon: "arrow-forward-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }]
                             .concat(root.event.join_url ? [{ label: qsTr("Copy join link"), icon: "link-20" }] : [])
@@ -1625,6 +1952,7 @@ Item {
                     onClicked: obShowAsMenu.open()
                     MenuPopup {
                         id: obShowAsMenu
+                        tabOut: by => root.tabStep(by)
                         y: obShowAs.height + 1
                         radioColumn: true; radioLabelX: 26
                         items: ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"].map(k => ({ label: root.outlookShowAs[k], checked: root.showAs === k }))
@@ -1639,6 +1967,7 @@ Item {
                     onClicked: obReminderMenu.open()
                     MenuPopup {
                         id: obReminderMenu
+                        tabOut: by => root.tabStep(by)
                         y: obReminder.height + 1
                         radioColumn: true; radioLabelX: 26
                         items: root.reminderChoices.map(m => ({ label: root.reminderLabel(m), checked: root.reminder === m }))
@@ -1656,6 +1985,7 @@ Item {
                     onClicked: obCatsMenu.open()
                     MenuPopup {
                         id: obCatsMenu
+                        tabOut: by => root.tabStep(by)
                         y: obCats.height + 1
                         radioColumn: true; radioLabelX: 50
                         items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
@@ -1679,6 +2009,7 @@ Item {
                     onClicked: obPrivateMenu.open()
                     MenuPopup {
                         id: obPrivateMenu
+                        tabOut: by => root.tabStep(by)
                         y: obPrivate.height + 1
                         radioColumn: true; radioLabelX: 26
                         items: [{ label: qsTr("Private"), checked: root.sensitivity === "private" }, { label: qsTr("Not private"), checked: root.sensitivity !== "private" }]
@@ -1701,6 +2032,7 @@ Item {
                     onClicked: obMoreMenu.open()
                     MenuPopup {
                         id: obMoreMenu
+                        tabOut: by => root.tabStep(by)
                         y: obMore.height + 1
                         // What the bar folded, first, in its order (a menu
                         // as its submenu), then the "…"'s own.
@@ -1754,6 +2086,7 @@ Item {
                 }
                 MenuPopup {
                     id: pageCancelMenu
+                    tabOut: by => root.tabStep(by)
                     y: cancelBarBtn.height
                     items: [{ label: qsTr("This event") }, { label: qsTr("This and all following events") }, { label: qsTr("All events in the series") }]
                     onPicked: i => root.openCancel(["occurrence", "following", "series"][i])
@@ -1804,6 +2137,7 @@ Item {
                 onClicked: showAsMenu.open()
                 MenuPopup {
                     id: showAsMenu
+                    tabOut: by => root.tabStep(by)
                     y: showAsBtn.height
                     items: ["Free", "WorkingElsewhere", "Tentative", "Busy", "Oof"].map(k => ({ label: root.showAsLabels[k], checked: root.showAs === k }))
                     onPicked: i => {
@@ -1824,6 +2158,7 @@ Item {
                 onClicked: pageCategoryMenu.open()
                 MenuPopup {
                     id: pageCategoryMenu
+                    tabOut: by => root.tabStep(by)
                     y: pageCategoryBtn.height
                     items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
                     onPicked: i => {
@@ -1847,6 +2182,7 @@ Item {
                 onClicked: newReminderMenu.open()
                 MenuPopup {
                     id: newReminderMenu
+                    tabOut: by => root.tabStep(by)
                     y: newReminderBtn.height
                     items: root.reminderChoices.map(m => ({ label: root.reminderLabel(m), checked: root.reminder === m }))
                     onPicked: i => { root.reminder = root.reminderChoices[i]; root.markDirty() }
@@ -1861,6 +2197,7 @@ Item {
                 onClicked: categoryMenu.open()
                 MenuPopup {
                     id: categoryMenu
+                    tabOut: by => root.tabStep(by)
                     y: categoryBtn.height
                     items: (root.categories || []).map(c => ({ label: c.name, tag: root.categoryTag(c.color), checked: root.eventCategories.indexOf(c.name) >= 0, persist: true }))
                     onPicked: i => {
@@ -1880,6 +2217,7 @@ Item {
                 onClicked: newPrivateMenu.open()
                 MenuPopup {
                     id: newPrivateMenu
+                    tabOut: by => root.tabStep(by)
                     y: newPrivateBtn.height
                     items: [{ label: qsTr("Private"), checked: root.sensitivity === "private" }, { label: qsTr("Not private"), checked: root.sensitivity !== "private" }]
                     onPicked: i => { root.sensitivity = i === 0 ? "private" : "normal"; root.markDirty() }
@@ -1915,14 +2253,53 @@ Item {
             "1440": qsTr("1 day before"), "10080": qsTr("1 week before") }[String(m)]
         return l || qsTr("%1 minutes before").arg(m)
     }
-    /// Series on a one-off event: weekly on its weekday, until the last
-    /// such weekday within six months (Outlook's default).
+    /// Series on a one-off event: weekly on its weekday, until Outlook's
+    /// default end where Teams opens Outlook's form (TASK-1147).
     function defaultSeries() {
-        const d = SeriesStart.defaultSeries(startAt)
+        const d = SeriesStart.defaultSeries(startAt, defaultEnds)
         return makeRecurrence(d.unit, 1, d.days, d.start, d.end)
+    }
+    /// Whether a new repeat gets an end of its own (TASK-1147): Teams 26334
+    /// opens Outlook's form for your own calendar's events, which gives a
+    /// series one; its own New meeting window (a channel meeting's) gives
+    /// none, and a team's calendar or a personal account's isn't measured.
+    readonly property bool defaultEnds: !channel && !channelForm && !personalAccount && !teamCalendarEvent
+    /// Whether repeatPhrase's words are proven for a rule: every 1 (Teams'
+    /// own words, read in tl1 and cal62b). Any other count (every 2 months,
+    /// every 3 weeks on two days, every 2 years) says the summary's words,
+    /// which name it, in the repeat row and the time line alike; "Occurs on
+    /// day 28 of every month" for every 2 months would be false. So does a
+    /// series' rule kept as read that the form can't show (no day choice:
+    /// day 31 read from April 30): the summary says the rule a save keeps,
+    /// not the form's "day 30".
+    function phraseProven(r) { return !!r && r.interval === 1 && !(r.choice === null && SeriesKept.keptArgs(r)) }
+    /// Outlook's words for the repeat in its time panel, without the times
+    /// ("Occurs every day", "Occurs every Wednesday").
+    function repeatPhrase(r) {
+        if (!phraseProven(r)) return summary(r)
+        // (The day the rule names, as saved; a relative one by the week of
+        // the month in the words tl1 read for Teams' form, as a kept one.)
+        const k = RepeatChoices.ruleDay(r)
+        return r.unit === "day" ? (r.interval === 1 ? qsTr("Occurs every day") : qsTr("Occurs every %1 days").arg(r.interval))
+            : r.unit === "week" ? (r.interval === 1 ? qsTr("Occurs every %1").arg(daysText(r.days)) : qsTr("Occurs every %1 weeks on %2").arg(r.interval).arg(daysText(r.days)))
+            : r.unit === "month" ? (k.place !== undefined ? qsTr("Occurs every %1 %2", "the time line: the week of the month, then the weekday").arg(placeLabels[k.place]).arg(dayLabels[k.weekday])
+                                                          : qsTr("Occurs on day %1 of every month").arg(k.date))
+            : k.place !== undefined ? qsTr("Occurs every year on the %1 %2 of %3").arg(placeLabels[k.place]).arg(dayLabels[k.weekday]).arg(monthLabels[k.month - 1])
+            : qsTr("Occurs every %1 %2").arg(monthLabels[k.month - 1]).arg(k.date)
+    }
+    /// The repeat's own unit picked in Outlook's panel: anew from the Start
+    /// date with that unit's default end, as Outlook's form does; without
+    /// default ends only the unit changes.
+    function pickUnit(u) {
+        const r = recurrence
+        if (u === r.unit || !defaultEnds) { recurrence = repeatTo(u, r.interval, r.days, r.start, r.end); markDirty(); return }
+        const a = SeriesStart.afterUnit(u, r.interval, startAt, r.end, true)
+        recurrence = repeatTo(a.unit, a.interval, a.days, a.start, a.end)
+        markDirty()
     }
     MenuPopup {
         id: seriesMenu
+        tabOut: by => root.tabStep(by)
         property string response: ""
         // (What the RSVP popover chose: Notify organizer and its email.
         // Back to sending, with no note, once it closes.)
@@ -1934,6 +2311,15 @@ Item {
         onClosed: Qt.callLater(function () { seriesMenu.send = true; seriesMenu.note = "" })
     }
 
+    // Qt's Tab out of the pages' own stops lands here: back to the chain
+    // (tabFromPage). Before the pages, and after them (pageEnd).
+    Item {
+        id: pageStart
+        // (Not on Outlook's page: no chain there, Qt's Tab as it was.)
+        activeFocusOnTab: !root.outlookPage
+        Accessible.ignored: true
+        onActiveFocusChanged: if (activeFocus) root.tabFromPage(-1, pageStart)
+    }
     // ── the fields ──────────────────────────────────────────────────
     Flickable {
         id: scroller
@@ -2181,6 +2567,10 @@ Item {
                         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.text }
                         HoverHandler { id: noticeX; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.noticeClosed = true }
+                        property bool tabStop: true
+                        Accessible.focusable: true
+                        Keys.onPressed: e => root.pressKey(e, () => { root.noticeClosed = true; root.tabStep(1) })
+                        FocusRing {}
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Dismiss notice bar")
                     }
                 }
@@ -2262,10 +2652,15 @@ Item {
                     FluentIcon { anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.textStrong }
                     HoverHandler { id: cpH; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: calPickMenu.open() }
+                    property bool tabStop: true
+                    Accessible.focusable: true
+                    Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { calPickMenu.open(); e.accepted = true } else root.pressKey(e, () => calPickMenu.open()) }
+                    FocusRing {}
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: calendarRow.picked ? qsTr("%1 (%2)").arg(calendarRow.picked.name).arg(root.mailbox) : ""
                     MenuPopup {
                         id: calPickMenu
+                        tabOut: by => root.tabStep(by)
                         y: parent.height + 2
                         items: root.targetCalendars.map(c => ({ label: qsTr("%1 (%2)").arg(c.name).arg(root.mailbox), checked: c.id === (calendarRow.picked ? calendarRow.picked.id : "") }))
                         onPicked: i => { root.targetCalendar = root.targetCalendars[i].id; root.markDirty() }
@@ -2283,6 +2678,9 @@ Item {
                     focused: titleInput.activeFocus
                     TextInput {
                         id: titleInput
+                        property bool tabStop: true
+                        Accessible.focusable: true
+                        Accessible.role: Accessible.EditableText
                         // (Outlook's form: in its title row, 16 px.)
                         parent: root.outlookEdit ? oTitleSlot : titleBox
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -2318,6 +2716,9 @@ Item {
                                 focused: guestInput.activeFocus
                                 TextInput {
                                     id: guestInput
+                                    property bool tabStop: true
+                                    Accessible.focusable: true
+                                    Accessible.role: Accessible.EditableText
                                     x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                                     font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true; selectByMouse: true
                                     text: (root.guests[guestRow.index] || {})[guestBox.modelData[0]] || ""
@@ -2346,6 +2747,10 @@ Item {
                         }
                         HoverHandler { id: addGuestHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.guests = root.guests.concat([{ name: "", email: "" }]) }
+                        property bool tabStop: true
+                        Accessible.focusable: true
+                        Keys.onPressed: e => root.pressKey(e, () => { root.guests = root.guests.concat([{ name: "", email: "" }]) })
+                        FocusRing {}
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Add additional external guest")
                     }
                 }
@@ -2381,11 +2786,14 @@ Item {
                                     status: root.availabilityText(root.chipAvailability(modelData))
                                     statusColor: root.availabilityColor(root.chipAvailability(modelData))
                                     removable: !root.readOnly && !root.attendeesLocked
-                                    onRemove: root.required = root.required.filter((_, j) => j !== index)
+                                    onRemove: byKey => root.removePerson(false, index, byKey)
                                 }
                             }
                             TextInput {
                                 id: peopleInput
+                                property bool tabStop: true
+                                Accessible.focusable: true
+                                Accessible.role: Accessible.EditableText
                                 visible: !root.readOnly && !root.attendeesLocked
                                 width: Math.max(160, reqFlow.width - reqFlow.rowEnd); height: 44
                                 verticalAlignment: TextInput.AlignVCenter
@@ -2394,6 +2802,8 @@ Item {
                                 clip: true; selectByMouse: true
                                 onTextEdited: { if (text.trim().length >= 2) root.searchPeople(text.trim()); suggest.target = peopleInput; suggest.optionalField = false }
                                 Keys.onReturnPressed: suggest.pickFirst(peopleInput, false)
+                                // (Esc closes the suggestions, not the form.)
+                                Keys.onEscapePressed: e => { e.accepted = suggest.visible; if (suggest.visible) suggest.target = null }
                                 Keys.onEnterPressed: suggest.pickFirst(peopleInput, false)
                                 Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text && root.required.length) { root.required = root.required.slice(0, -1); e.accepted = true } }
                                 Accessible.name: qsTr("Add required attendees")
@@ -2445,11 +2855,14 @@ Item {
                                     status: root.availabilityText(root.chipAvailability(modelData))
                                     statusColor: root.availabilityColor(root.chipAvailability(modelData))
                                     removable: !root.readOnly && !root.attendeesLocked
-                                    onRemove: root.optional = root.optional.filter((_, j) => j !== index)
+                                    onRemove: byKey => root.removePerson(true, index, byKey)
                                 }
                             }
                             TextInput {
                                 id: optionalInput
+                                property bool tabStop: true
+                                Accessible.focusable: true
+                                Accessible.role: Accessible.EditableText
                                 visible: !root.readOnly && !root.attendeesLocked
                                 width: Math.max(160, optFlow.width - optFlow.rowEnd); height: 44
                                 verticalAlignment: TextInput.AlignVCenter
@@ -2458,6 +2871,7 @@ Item {
                                 clip: true; selectByMouse: true
                                 onTextEdited: { if (text.trim().length >= 2) root.searchPeople(text.trim()); suggest.target = optionalInput; suggest.optionalField = true }
                                 Keys.onReturnPressed: suggest.pickFirst(optionalInput, true)
+                                Keys.onEscapePressed: e => { e.accepted = suggest.visible; if (suggest.visible) suggest.target = null }
                                 Keys.onEnterPressed: suggest.pickFirst(optionalInput, true)
                                 Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text && root.optional.length) { root.optional = root.optional.slice(0, -1); e.accepted = true } }
                                 Accessible.name: qsTr("Add optional attendees")
@@ -2516,6 +2930,9 @@ Item {
                         spacing: 10
                         DatePickerField {
                             id: startDate
+                            property bool tabStop: true
+                            Accessible.focusable: true
+                            Accessible.role: Accessible.ComboBox
                             width: 134; height: 32
                             filled: true; format: "M/d/yyyy"
                             date: root.startAt
@@ -2527,7 +2944,7 @@ Item {
                             visible: !root.allDay
                             value: root.startAt
                             accessible: qsTr("Start time")
-                            onOpenList: timeList.show(startTime, false)
+                            onOpenList: byKey => { timeList.keyOpened = byKey; timeList.show(startTime, false) }
                             onTyped: t => { const d = root.parseTime(t, root.startAt); if (d) root.setStart(d) }
                         }
                         Item {
@@ -2536,6 +2953,9 @@ Item {
                         }
                         DatePickerField {
                             id: endDate
+                            property bool tabStop: true
+                            Accessible.focusable: true
+                            Accessible.role: Accessible.ComboBox
                             width: 134; height: 32
                             filled: true; format: "M/d/yyyy"
                             date: root.endAt
@@ -2548,7 +2968,7 @@ Item {
                             visible: !root.allDay
                             value: root.endAt
                             accessible: qsTr("End time")
-                            onOpenList: timeList.show(endTime, true)
+                            onOpenList: byKey => { timeList.keyOpened = byKey; timeList.show(endTime, true) }
                             onTyped: t => { const d = root.parseTime(t, root.endAt); if (d) root.setEnd(d) }
                         }
                         Text {
@@ -2584,7 +3004,14 @@ Item {
                             font.family: theme.font; font.pixelSize: 12; color: theme.brandLink
                             font.underline: suggHover.hovered
                             HoverHandler { id: suggHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { root.startAt = sugg.s; root.endAt = sugg.e; root.markDirty() } }
+                            function take() { root.startAt = sugg.s; root.endAt = sugg.e; root.markDirty() }
+                            TapHandler { onTapped: sugg.take() }
+                            property bool tabStop: true
+                            Accessible.focusable: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sugg.take() }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sugg.take() }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sugg.take() }
+                            FocusRing {}
                             Accessible.role: Accessible.Button
                             Accessible.name: text
                         }
@@ -2611,12 +3038,17 @@ Item {
                     FluentIcon { visible: root.repeatEditable; x: repeatLabel.x + repeatLabel.implicitWidth + 8; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.onFill(repeatBox, theme.textSecondary) }
                     HoverHandler { id: repeatHover; enabled: root.repeatEditable; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: root.repeatEditable; onTapped: repeatMenu.open() }
+                    property bool tabStop: root.repeatEditable
+                    Accessible.focusable: root.repeatEditable
+                    Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { repeatMenu.open(); e.accepted = true } else root.pressKey(e, () => repeatMenu.open()) }
+                    FocusRing {}
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: qsTr("Recurrence")
                     // Your series keeps a repeat: Outlook's series form has
                     // no "Does not repeat" (winpc, 2026-11-23).
                     MenuPopup {
                         id: repeatMenu
+                        tabOut: by => root.tabStep(by)
                         y: repeatBox.height + 2
                         rowHeight: 34
                         items: [qsTr("Does not repeat"), qsTr("Every weekday (Mon - Fri)"), qsTr("Daily"), qsTr("Weekly"), qsTr("Monthly"), qsTr("Yearly"), qsTr("Custom")]
@@ -2647,6 +3079,9 @@ Item {
                     }
                     TextInput {
                         id: channelInput
+                        property bool tabStop: true
+                        Accessible.focusable: true
+                        Accessible.role: Accessible.EditableText
                         visible: !root.channel
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
@@ -2654,6 +3089,8 @@ Item {
                         onTextEdited: channelPicker.show()
                         onActiveFocusChanged: if (activeFocus) channelPicker.show()
                         Keys.onReturnPressed: channelPicker.pickFirst()
+                        // (Esc closes the channel list, not the form.)
+                        Keys.onEscapePressed: e => { e.accepted = channelPicker.opened; channelPicker.close() }
                         Keys.onEnterPressed: channelPicker.pickFirst()
                         Accessible.name: qsTr("Add channel")
                         Text { visible: !channelInput.text; text: qsTr("Add channel"); color: theme.textSecondary; font: channelInput.font }
@@ -2665,6 +3102,10 @@ Item {
                         FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.textSecondary }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { root.channel = null; root.markDirty() } }
+                        property bool tabStop: true
+                        Accessible.focusable: true
+                        Keys.onPressed: e => root.pressKey(e, () => { root.channel = null; root.markDirty(); channelInput.forceActiveFocus(Qt.TabFocusReason) })
+                        FocusRing {}
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Remove channel")
                     }
@@ -2743,6 +3184,7 @@ Item {
                             Text { x: 33; y: 15; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.placeStatus(locChip.modelData); font.family: theme.font; font.pixelSize: 10; font.weight: Font.DemiBold
                                    color: locChip.modelData.room ? root.availabilityColor(root.chipAvailability(locChip.modelData)) : theme.textStrong }
                             Item {
+                                id: locRemove
                                 // (A room goes only where its removal is sent: a
                                 // channel meeting's page; elsewhere the update keeps
                                 // the booking, so the chip stays.)
@@ -2750,7 +3192,15 @@ Item {
                                 anchors.right: parent.right; width: 30; height: parent.height
                                 FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.text }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: root.removePlace(locChip.index) }
+                                // (By key, the focus goes on to the location field.)
+                                function removeIt(byKey) { root.removePlaceAt(locChip.index, byKey) }
+                                TapHandler { onTapped: locRemove.removeIt(false) }
+                                property bool tabStop: true
+                                Accessible.focusable: true
+                                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
+                                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
+                                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
+                                FocusRing {}
                                 Accessible.role: Accessible.Button
                                 Accessible.name: locChip.modelData.room ? qsTr("Remove %1, availability %2").arg(locChip.modelData.name).arg(root.placeStatus(locChip.modelData)) : qsTr("Remove %1").arg(locChip.modelData.name)
                             }
@@ -2765,6 +3215,9 @@ Item {
                     }
                     TextInput {
                         id: locationInput
+                        property bool tabStop: true
+                        Accessible.focusable: true
+                        Accessible.role: Accessible.EditableText
                         // (Outlook's form: its location field, after
                         // the place.)
                         parent: root.outlookEdit ? oLocSlot : locSlot
@@ -2823,6 +3276,10 @@ Item {
                         Text { id: poLabel; anchors.centerIn: parent; text: qsTr("Meeting options"); font.family: theme.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: theme.text }
                         HoverHandler { id: poHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.openPersonalOptions() }
+                        property bool tabStop: true
+                        Accessible.focusable: true
+                        Keys.onPressed: e => root.pressKey(e, () => root.openPersonalOptions())
+                        FocusRing {}
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Meeting options")
                         Accessible.onPressAction: root.openPersonalOptions()
@@ -2868,10 +3325,15 @@ Item {
                             FluentIcon { x: 79; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 10; color: theme.textStrong }
                             HoverHandler { id: styleHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: styleMenu.open() }
+                            property bool tabStop: true
+                            Accessible.focusable: true
+                            Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { styleMenu.open(); e.accepted = true } else root.pressKey(e, () => styleMenu.open()) }
+                            FocusRing {}
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Rich style")
                             MenuPopup {
                                 id: styleMenu
+                                tabOut: by => root.tabStep(by)
                                 y: styleBtn.height
                                 items: [{ label: qsTr("Paragraph") }, { label: qsTr("Heading 1") }, { label: qsTr("Heading 2") }, { label: qsTr("Heading 3") }]
                                 onPicked: i => { if (i > 0) root.wrapSelection("<h" + i + ">", "</h" + i + ">") }
@@ -2893,6 +3355,13 @@ Item {
                     }
                     TextEdit {
                         id: editor
+                        property bool tabStop: !editor.readOnly
+                        Accessible.focusable: !editor.readOnly
+                        // (Tab and Ctrl+Tab type a tab here, as Teams'
+                        // meeting body does; Shift+Tab goes back. A chat's
+                        // compose box differs on purpose: Ctrl+Tab there
+                        // types nothing in Teams 26334, compose's reading
+                        // of 2026-12-25.)
                         // Outlook's form: in its body card (black text; an
                         // invitation's #616161, read-only).
                         parent: root.outlookEdit ? oBodySlot : root.outlookRead ? oReadBody : root.inviteLayout ? inviteBody : detailsBox
@@ -2947,6 +3416,8 @@ Item {
                             }
                         }
                         Keys.onPressed: e => {
+                            if (!editor.readOnly && e.key === Qt.Key_Tab && (e.modifiers & Qt.ControlModifier) && !(e.modifiers & (Qt.AltModifier | Qt.ShiftModifier))) { editor.insert(editor.cursorPosition, "<span style=\"white-space:pre\">\t</span>"); e.accepted = true; return }
+                            if (!editor.readOnly && (e.key === Qt.Key_Backtab || (e.key === Qt.Key_Tab && (e.modifiers & Qt.ShiftModifier)))) { e.accepted = root.tabStep(-1); return }
                             if (e.modifiers & Qt.ControlModifier) {
                                 if (e.key === Qt.Key_B) { root.wrapSelection("<b>", "</b>"); e.accepted = true }
                                 else if (e.key === Qt.Key_I) { root.wrapSelection("<i>", "</i>"); e.accepted = true }
@@ -2972,7 +3443,11 @@ Item {
                     color: agendaHover.hovered ? theme.pick("#EBEBEB", "#1F1F1F", "#000000") : theme.inputFilled
                     Text { x: 13; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Add an agenda"); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(agendaBox, theme.text) }
                     HoverHandler { id: agendaHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { editor.forceActiveFocus(); if (editor.length === 0) { editor.insert(0, "<b>" + qsTr("Agenda") + "</b><ul><li></li></ul>"); root.markDirty() } } }
+                    TapHandler { onTapped: root.addAgenda() }
+                    property bool tabStop: true
+                    Accessible.focusable: true
+                    Keys.onPressed: e => root.pressKey(e, () => root.addAgenda())
+                    FocusRing {}
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Add an agenda")
                 }
@@ -3098,6 +3573,10 @@ Item {
             // The fields' card.
             FluentSurface {
                 id: formCard
+                // (Over the cards after it while the time panel, a surface of
+                // its own, reaches down over them: a series' repeat row,
+                // Until and Remove end date included, TASK-1147.)
+                z: root.timeOpen ? 1 : 0
                 width: parent.width; height: formRows.y + formRows.height + 12
                 depth: 2; radius: 8; color: root.pageCard; borderColor: "transparent"
                 Column {
@@ -3486,10 +3965,23 @@ Item {
                 // surface 749 wide at 52 under the time row.
                 OutlookTimePanel {
                     id: timePanel
+                    tabOut: by => root.tabStep(by)
                     visible: root.timeOpen && root.outlookEdit
                     x: 52; y: formRows.y + oTimeRow.y + 40 + 4
                     width: parent.width - 64
                     z: 5
+                    choicesHeight: panelChoices.offered ? panelChoices.height : 0
+                    // A month's or year's day choices, where the weekdays
+                    // are for a week (TASK-1098).
+                    RepeatChoiceList {
+                        id: panelChoices
+                        x: 239.11; y: timePanel.repeatY
+                        // (Its own condition, not `visible`: the radios are
+                        // made while the panel is closed too.)
+                        readonly property bool offered: timePanel.repeatShown && root.recurrence !== null && (root.recurrence.unit === "month" || root.recurrence.unit === "year") && root.relativeOffered
+                        visible: offered
+                        rows: offered ? root.choiceRows(root.recurrence, "panel") : []
+                    }
                 }
             }
 
@@ -3548,11 +4040,12 @@ Item {
                                     color: achipMoreHover.hovered || achipMenu.opened ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                                     FluentIcon { anchors.centerIn: parent; name: "chevron-down-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                                     HoverHandler { id: achipMoreHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: achipMenu.open() }
+                                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: achipMenu.open() }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("More actions")
                                     MenuPopup {
                                         id: achipMenu
+                                        // (No tabOut: Outlook's page has no chain.)
                                         x: -60; y: achipMore.height + 6
                                         items: [{ label: qsTr("Preview"), icon: "eye-20" }, { label: qsTr("Download"), icon: "arrow-download-20" }, { label: qsTr("Remove attachment"), icon: "dismiss-20" }]
                                         onPicked: i => {
@@ -3625,6 +4118,7 @@ Item {
                                 onClicked: attachMenu.open()
                                 MenuPopup {
                                     id: attachMenu
+                                    tabOut: by => root.tabStep(by)
                                     y: -height - 2
                                     header: Component { Text { leftPadding: 8; topPadding: 6; bottomPadding: 6; text: qsTr("Attach from"); font.family: theme.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: theme.textStrong } }
                                     items: [{ label: qsTr("Browse this computer"), icon: "folder-20" }, { label: qsTr("OneDrive"), icon: "onedrive-color" },
@@ -3841,6 +4335,13 @@ Item {
         }
     }
 
+    Item {
+        id: pageEnd
+        activeFocusOnTab: !root.outlookPage
+        Accessible.ignored: true
+        onActiveFocusChanged: if (activeFocus) root.tabFromPage(1, pageEnd)
+    }
+
     // ── Options / Tracking pane ─────────────────────────────────────
     Item {
         id: optionsPane
@@ -3879,6 +4380,7 @@ Item {
             Accessible.name: qsTr("More options")
             MenuPopup {
                 id: trackMoreMenu
+                tabOut: by => root.tabStep(by)
                 y: trackMore.height + 1
                 items: [{ label: qsTr("Search attendees"), icon: "search-16" }, { label: qsTr("Sort attendees A to Z"), icon: "text-sort-ascending-16" }, { label: qsTr("Sort attendees Z to A"), icon: "text-sort-descending-16" },
                         { separator: true }, { label: qsTr("Copy attendee names"), icon: "copy-20" }, { label: qsTr("Copy all tracking information"), icon: "copy-20" }, { label: qsTr("Download as CSV"), icon: "copy-20" }]
@@ -3893,6 +4395,10 @@ Item {
             FluentIcon { anchors.centerIn: parent; name: root.outlookPage ? "panel-right-contract-20" : root.paneShown ? "panel-right-20" : "panel-right-expand-20"; size: 20; color: theme.onFill(hcFill2, root.outlookPage ? theme.textStrong : theme.textSecondary) }
             HoverHandler { id: collapseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.togglePane() }
+            property bool tabStop: true
+            Accessible.focusable: true
+            Keys.onPressed: e => root.pressKey(e, () => root.togglePane())
+            FocusRing {}
             Accessible.role: Accessible.Button
             Accessible.name: (root.existing ? qsTr("Tracking") : qsTr("Options")) + ", " + (root.paneShown ? qsTr("Visible", "calendar:k6nd3g73t") : qsTr("Hidden", "calendar:k3fucthaz"))
         }
@@ -3905,6 +4411,7 @@ Item {
             // present, Record and transcribe automatically, Meeting chat.
             Text { visible: root.virtualAppointment && root.vaOptionsSettable; text: qsTr("Who can present"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
+                tabOut: by => root.tabStep(by)
                 visible: root.virtualAppointment && root.vaOptionsSettable
                 value: root.vaPresenters
                 options: [["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["Specific people", qsTr("Specific people")], ["People in my org and guests", qsTr("People in my org and guests")], ["Everyone", qsTr("Everyone")]]
@@ -3922,6 +4429,7 @@ Item {
             }
             PaneDropdown {
                 id: lobbyDrop
+                tabOut: by => root.tabStep(by)
                 objectName: "lobbyBypassDropdown"
                 visible: !root.virtualAppointment && root.meetingOptionsOffered
                 value: root.lobbyBypass
@@ -3934,6 +4442,7 @@ Item {
             Text { visible: root.meetingOptionsOffered; text: qsTr("Record and transcribe automatically"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
                 id: recordDrop
+                tabOut: by => root.tabStep(by)
                 objectName: "recordAutoDropdown"
                 visible: root.meetingOptionsOffered
                 value: root.recordAuto
@@ -3944,6 +4453,7 @@ Item {
             Item { visible: root.virtualAppointment && root.vaOptionsSettable; width: 1; height: 12 }
             Text { visible: root.virtualAppointment && root.vaOptionsSettable; text: qsTr("Meeting chat"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
+                tabOut: by => root.tabStep(by)
                 visible: root.virtualAppointment && root.vaOptionsSettable
                 value: root.vaChat
                 options: [["On", qsTr("On", "calling:kar4y63pl")], ["In-meeting only", qsTr("In meeting only")], ["Off", qsTr("Off")]]
@@ -4219,6 +4729,18 @@ Item {
         else setPlaces(places.concat([{ name: t, address: "", room: false }]))
         locationInput.text = ""; markDirty()
     }
+    /// A person's chip removed (the optional ones' or the required
+    /// ones'); by key the focus goes to the field first (the new list
+    /// takes the chip away), by mouse it stays.
+    function removePerson(optional, i, byKey) {
+        if (byKey) (optional ? optionalInput : peopleInput).forceActiveFocus(Qt.TabFocusReason)
+        if (optional) root.optional = root.optional.filter((_, j) => j !== i)
+        else root.required = root.required.filter((_, j) => j !== i)
+    }
+    function removePlaceAt(i, byKey) {
+        removePlace(i)
+        if (byKey) locationInput.forceActiveFocus(Qt.TabFocusReason)
+    }
     function removePlace(i) {
         // (Removed before the rooms are known: a room of that name stays
         // off when they come in.)
@@ -4244,8 +4766,8 @@ Item {
     }
     function pickRepeat(i) {
         if (i === 0) { if (!seriesScoped) { recurrence = null; markDirty() } return }
-        const p = SeriesStart.preset(i, startAt, recurrence)
-        if (p) recDialog.openWith(p.unit, p.interval, p.days, p.start, p.end)
+        const p = SeriesStart.preset(i, startAt, recurrence, defaultEnds)
+        if (p) recDialog.openWith(p.unit, p.interval, p.days, p.start, p.end, recurrence && recurrence.unit === p.unit ? recurrence.choice : undefined, p.day)
     }
 
     // ── popups ──────────────────────────────────────────────────────
@@ -4384,8 +4906,22 @@ Item {
             const p = b.mapToItem(root, 0, b.height)
             x = p.x; y = p.y + 2
             open()
+            list.currentIndex = Math.max(0, timeList.current)
             list.positionViewAtIndex(Math.max(0, current), ListView.Center)
         }
+        // The keyboard (TASK-1095): opened with Alt+Down, the list takes
+        // the focus; Up and Down move, Enter picks, Esc closes; the focus
+        // goes back to its box (the popup gives it back to where it was).
+        // Opened by a click, it leaves the focus where it is.
+        property bool keyOpened: false
+        focus: timeList.keyOpened
+        function pick(i) {
+            const it = timeList.items[i]
+            if (!it) return
+            if (timeList.isEnd) root.setEnd(it.d); else root.setStart(it.d)
+            timeList.close()
+        }
+        onClosed: timeList.keyOpened = false
         readonly property var items: {
             const out = []
             if (isEnd) {
@@ -4418,15 +4954,22 @@ Item {
             model: timeList.items
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            focus: true
+            keyNavigationEnabled: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) timeList.pick(currentIndex) }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) timeList.pick(currentIndex) }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) timeList.pick(currentIndex) }
             delegate: Rectangle {
                 id: tRow
                 required property var modelData
                 required property int index
                 width: timeList.width; height: 32
                 color: index === timeList.current ? theme.pick("#EBEBEB", "#383838", "#000000") : tHover.hovered ? theme.menuHover : "transparent"
-                Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: tRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(tRow, theme.text) }
+                Text { id: tRowText; x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: tRow.modelData.label; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(tRow, theme.text) }
                 HoverHandler { id: tHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { if (timeList.isEnd) root.setEnd(tRow.modelData.d); else root.setStart(tRow.modelData.d); timeList.close() } }
+                TapHandler { onTapped: timeList.pick(tRow.index) }
+                // (The keyboard's row, in its words' colour.)
+                Rectangle { visible: tRow.ListView.isCurrentItem && tRow.ListView.view.activeFocus; anchors.fill: parent; anchors.margins: 2; radius: 4; color: "transparent"; border.width: 2; border.color: tRowText.color }
                 Accessible.role: Accessible.ListItem
                 Accessible.name: tRow.modelData.label
             }
@@ -4451,11 +4994,21 @@ Item {
         property int interval: 1
         property var days: []
         property date start: new Date()
+        /// The series' own day (the form's makeRecurrence `day`): its range
+        /// can start before it.
+        property date day: new Date()
+        /// Whether a choice picked here moved `day` (Save moves the Start
+        /// date there).
+        property bool dayMoved: false
         property var end: null
-        function openWith(u, n, d, s, e) { unit = u; interval = n; days = d.slice(); start = s; end = e; open() }
-        readonly property var draft: root.makeRecurrence(unit, interval, days.length ? days : [start.getDay()], start, end)
-        /// The draft as saved: a series' rule as read stays (TASK-1065).
-        function kept() { return root.repeatTo(unit, interval, days.length ? days : [start.getDay()], start, end) }
+        /// A month's or year's day choice (TASK-1098; undefined: by date).
+        property var choice: undefined
+        function openWith(u, n, d, s, e, c, sd) { unit = u; interval = n; days = d.slice(); start = s; day = sd || s; dayMoved = false; end = e; choice = c; open() }
+        readonly property var draft: root.makeRecurrence(unit, interval, days.length ? days : [day.getDay()], start, end, choice, day)
+        /// The draft as saved, its choice and day as its radios show them (a
+        /// unit changed and back is by date, not the series' old choice): a
+        /// series' rule as read stays (TASK-1065).
+        function kept() { return root.repeatTo(unit, interval, days.length ? days : [day.getDay()], start, end, draft.choice, day) }
         contentItem: Column {
             spacing: 18
             Text { text: qsTr("Set recurrence"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; color: theme.text }
@@ -4463,6 +5016,8 @@ Item {
                 spacing: 12
                 Text { width: 100; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Repeat every"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
                 Rectangle {
+                    // (No number with year, TASK-1096.)
+                    visible: !(recDialog.unit === "year" && recDialog.interval === 1)
                     width: 46; height: 32; radius: 4; color: theme.inputFilled
                     TextInput {
                         anchors.fill: parent; horizontalAlignment: TextInput.AlignHCenter; verticalAlignment: TextInput.AlignVCenter
@@ -4484,9 +5039,18 @@ Item {
                     Accessible.name: qsTr("Repeat unit")
                     MenuPopup {
                         id: unitMenu
+                        // (No tabOut: in a dialog Tab goes on along Qt's chain.)
                         y: unitBox.height + 2
                         items: [qsTr("Day"), qsTr("Week"), qsTr("Month"), qsTr("Year")].map(l => ({ label: l }))
-                        onPicked: i => recDialog.unit = ["day", "week", "month", "year"][i]
+                        onPicked: i => {
+                            const u = ["day", "week", "month", "year"][i]
+                            if (u !== recDialog.unit) {
+                                recDialog.choice = undefined; if (u === "year") recDialog.interval = 1
+                                // (A new unit's default end, from the Start date, TASK-1147.)
+                                if (root.defaultEnds) recDialog.end = SeriesStart.defaultEnd(u, recDialog.start)
+                            }
+                            recDialog.unit = u
+                        }
                     }
                 }
             }
@@ -4517,6 +5081,13 @@ Item {
                     }
                 }
             }
+            RepeatChoiceList {
+                id: dialogChoices
+                x: 106
+                readonly property bool offered: (recDialog.unit === "month" || recDialog.unit === "year") && root.relativeOffered
+                visible: offered
+                rows: offered ? root.choiceRows(recDialog.draft, "dialog") : []
+            }
             Row {
                 spacing: 12
                 Text { width: 100; horizontalAlignment: Text.AlignRight; anchors.verticalCenter: parent.verticalCenter; text: qsTr("End"); font.family: theme.font; font.pixelSize: 14; color: theme.text }
@@ -4543,7 +5114,7 @@ Item {
                 anchors.right: parent.right
                 spacing: 8
                 FormButton { label: qsTr("Cancel"); onClicked: recDialog.close() }
-                FormButton { primary: true; label: qsTr("Save"); onClicked: { root.recurrence = recDialog.kept(); root.markDirty(); recDialog.close() } }
+                FormButton { primary: true; label: qsTr("Save"); onClicked: root.saveDialogRepeat() }
             }
         }
     }
@@ -4600,6 +5171,12 @@ Item {
         property var people: []
         property bool needSomeone: false
         function openFor() { people = []; needSomeone = false; forwardNote.text = ""; forwardInput.text = ""; open() }
+        /// A person's chip removed; by key the focus goes to the field
+        /// first (the new list takes the chip away).
+        function removeAt(i, byKey) {
+            if (byKey) forwardInput.forceActiveFocus(Qt.TabFocusReason)
+            forwardDialog.people = forwardDialog.people.filter((_, j) => j !== i)
+        }
         function add(p) {
             const mail = (p.address || "").trim()
             if (!mail || people.some(x => x.address.toLowerCase() === mail.toLowerCase())) return
@@ -4696,7 +5273,7 @@ Item {
                             name: modelData.name; mail: modelData.address
                             status: root.availabilityText(root.availability(modelData.address))
                             statusColor: root.availabilityColor(root.availability(modelData.address))
-                            onRemove: forwardDialog.people = forwardDialog.people.filter((_, j) => j !== index)
+                            onRemove: byKey => forwardDialog.removeAt(index, byKey)
                         }
                     }
                     TextInput {
@@ -4933,6 +5510,7 @@ Item {
                 Accessible.name: qsTr("Response")
                 MenuPopup {
                     id: respMenu
+                    // (No tabOut: in a dialog Tab goes on along Qt's chain.)
                     y: respBox.height + 2
                     width: 152
                     items: [["Accept", qsTr("Accept")], ["Decline", qsTr("Decline")], ["Tentative", qsTr("Tentative")], ["Follow", qsTr("Follow")]].map(l => ({ label: l[1], checked: rsvpDialog.response === l[0] }))
@@ -5305,7 +5883,7 @@ Item {
     property alias meetingOptionsForTest: meetingOptions
     function prefill(subject, body) { titleInput.text = subject || ""; setBody(body || ""); markDirty() }
     function pickRepeatForTest(i) { pickRepeat(i) }
-    function saveRecurrenceForTest(end) { if (end) recDialog.end = new Date(end); root.recurrence = recDialog.kept(); markDirty(); recDialog.close() }
+    function saveRecurrenceForTest(end) { if (end) recDialog.end = new Date(end); saveDialogRepeat() }
     /// A weekly repeat on these weekdays (0 = Sunday), keeping its start and end.
     function setWeeklyDaysForTest(days) {
         const r = recurrence
@@ -5540,6 +6118,15 @@ Item {
         const series = !!recurrence && !(isSeries && scope === "occurrence")
         return JSON.stringify([allMails(), startAt.getTime(), endAt.getTime(), series ? recurrenceKey(recurrence) : ""])
     }
+    /// A series as the suggestions ask for it: its rule as saved
+    /// (RepeatChoices.suggestionPattern) and its range, local midnights.
+    function suggestionRecurrence(r) {
+        const p = n => (n < 10 ? "0" : "") + n
+        const off = -r.start.getTimezoneOffset(), sign = off >= 0 ? "+" : "-", ao = Math.abs(off)
+        const zone = sign + p(Math.floor(ao / 60)) + ":" + p(ao % 60)
+        return { pattern: RepeatChoices.suggestionPattern(r), range: r.end ? { type: "endDate", startDate: isoDay(r.start) + "T00:00:00" + zone, endDate: isoDay(r.end) + "T00:00:00" + zone }
+                                                                           : { type: "noEnd", startDate: isoDay(r.start) + "T00:00:00" + zone } }
+    }
     function askSuggestions() {
         if (!outlookEdit || !timeOpen || allDay || required.length + optional.length === 0) { if (required.length + optional.length === 0) timeSuggestions = []; return }
         const key = suggestionsWant()
@@ -5551,14 +6138,7 @@ Item {
                        attendees: required.map(a => ({ address: a.address })).concat(optional.map(a => ({ address: a.address, optional: true }))) }
         const r = recurrence
         if (r && !(isSeries && scope === "occurrence")) {
-            const off = -r.start.getTimezoneOffset(), sign = off >= 0 ? "+" : "-", ao = Math.abs(off)
-            const zone = sign + p(Math.floor(ao / 60)) + ":" + p(ao % 60)
-            const pattern = { type: ({ day: "daily", week: "weekly", month: "absoluteMonthly", year: "absoluteYearly" })[r.unit], interval: r.interval, firstDayofWeek: "Sunday" }
-            if (r.unit === "week") pattern.daysOfWeek = r.days.slice()
-            if (r.unit === "month" || r.unit === "year") pattern.dayOfMonth = r.start.getDate()
-            if (r.unit === "year") pattern.month = r.start.getMonth() + 1
-            args.recurrence = { pattern: pattern, range: r.end ? { type: "endDate", startDate: isoDay(r.start) + "T00:00:00" + zone, endDate: isoDay(r.end) + "T00:00:00" + zone }
-                                                         : { type: "noEnd", startDate: isoDay(r.start) + "T00:00:00" + zone } }
+            args.recurrence = suggestionRecurrence(r)
         } else {
             // From the event's start: 9 days to look in, the best of 5.
             const to = new Date(startAt); to.setDate(to.getDate() + 9)
@@ -5575,13 +6155,14 @@ Item {
     onStartAtChanged: {
         const was = startSeen, r = recurrence
         startSeen = new Date(startAt)
-        const moved = r && SeriesStart.afterMove({ loading: loading, occurrence: isSeries && scope === "occurrence", start: r.start, end: r.end, from: was, to: startAt })
+        const moved = r && SeriesStart.afterMove({ loading: loading, occurrence: isSeries && scope === "occurrence", start: r.day || r.start, end: r.end, from: was, to: startAt })
         if (moved) {
-            // (A series as read stays so: only its range's dates move, the
-            // pattern stays the one read, TASK-1015. Its reading and what was
-            // already changed of it go with it, TASK-1065; moving the Start
-            // date adds no mark of its own.)
-            recurrence = SeriesKept.keepRead(r, makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end))
+            // (A series as read stays so: its reading and what was already
+            // changed of it go with it, TASK-1065. A day's or week's keeps
+            // its pattern and only its range's dates move, TASK-1015; a
+            // month's or year's day follows the new start, as the form shows
+            // it and Teams sends it, a new start of its own, TASK-1098.)
+            recurrence = SeriesKept.startMoved(SeriesKept.keepRead(r, makeRecurrence(r.unit, r.interval, r.days, moved.start, moved.end, r.choice && RepeatChoices.follow(r.choice, moved.start))))
         }
         if (timeOpen) suggestTimer.restart()
     }
@@ -5615,13 +6196,35 @@ Item {
         else if (op === "attachmentFile" && !error && r.path) { if (!r.download) backend.openLocalPath(r.path) }
         // (Preview of a kind it won't open, a program or a page: why.)
         else if (op === "attachmentFile" && error) backend.statusText = error
+        // (Another meeting's answer, one opened before this: neither its
+        // values nor its Facilitator are this meeting's, and its Apply
+        // would write here. A failed read or Apply changes nothing: what
+        // the dialog shows and says stays.)
+        // (A failure names its meeting too: another meeting's, opened
+        // before this one, changes nothing here.)
+        else if ((op === "eventOptions" || op === "setEventOptions" || op === "eventFacilitator") && (r.joinUrl || "") !== (event.join_url || "")) return
+        // (A failed read: Options, if asked for, isn't opened by a later
+        // answer nobody asked for.)
+        else if (op === "eventOptions" && error) optionsWanted = false
         else if ((op === "eventOptions" || op === "setEventOptions") && !error) {
             if (r.facilitator !== undefined && r.facilitator !== null) facilitatorOn = r.facilitator
             // (The dialog takes the options by name.)
             const byName = {}
             for (const o of r.options || []) byName[o.name] = o
+            // (Applied: the names applied and confirmed are set now,
+            // whatever the picks' answer said of them; one the answer
+            // didn't confirm stays said. Each answer names what its own
+            // Apply sent: a second Apply may go before the first answers.)
+            if (op === "setEventOptions" && optionsSavedHere) {
+                const applied = r.applied || [], refused = r.unconfirmed || []
+                optionsSaved = Object.assign({}, optionsSaved, { notSet: optionsSaved.notSet.filter(n => applied.indexOf(n) < 0 || refused.indexOf(n) >= 0) })
+            }
+            // (An Apply's answer lays nothing over: the meeting's values.)
+            showPicksState(op === "eventOptions" ? (r.beingSet || []) : optionsSavedHere ? [] : null)
             if (optionsWanted) { optionsWanted = false; meetingOptions.options = byName; meetingOptions.people = r; meetingOptions.open() }
-            else if (op === "setEventOptions") { meetingOptions.options = byName; meetingOptions.people = r }
+            // (Open: any answer for its meeting shows the values as they are
+            // now. The dialog's unsaved changes stay: they're shown over these.)
+            else if (op === "setEventOptions" || meetingOptions.visible) { meetingOptions.options = byName; meetingOptions.people = r }
         }
         else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && r.draft !== undefined && r.draft !== personalDraft) return
         else if ((op === "personalMeetingOptions" || op === "setPersonalMeetingOptions") && !error) {
@@ -5644,6 +6247,48 @@ Item {
         else if (op === "editorOptions" || op === "setEditorOptions") editorSettings.answer(op, r, error)
     }
     property bool optionsWanted: false
+    /// This meeting's picks, answered (TASK-1091): { joinUrl, notSet: the
+    /// names not set }, kept from the answer on, the dialog open or not, so
+    /// that every later read of the meeting is taken by it, in whatever
+    /// order the answers come; kept when another meeting is opened and this
+    /// one again. null: not answered (or being set again).
+    property var optionsSaved: null
+    /// optionsSaved when it's this form's meeting's, else null.
+    readonly property var optionsSavedHere: optionsSaved && event && optionsSaved.joinUrl === event.join_url ? optionsSaved : null
+    /// A new meeting's picks answered (a "newMeetingOptions" or Try again
+    /// answer and its error). For this form's meeting it's kept, and an
+    /// options dialog open or on its way reads the meeting again; another
+    /// meeting's answer is left alone.
+    function optionsAnswered(answer, error) {
+        const joinUrl = (answer || {}).joinUrl || ""
+        if (!joinUrl || !event || event.join_url !== joinUrl) return
+        optionsSaved = { joinUrl: joinUrl, notSet: PaneOptions.notSetNames(answer, error) }
+        // (Open: said at once, until the read comes.)
+        if (meetingOptions.visible) showPicksState(null)
+        if (meetingOptions.visible || optionsWanted) calendarCall("eventOptions", { joinUrl: joinUrl })
+    }
+    /// A Try again started for that meeting: its picks are being set again
+    /// (the next read says so), so what was answered is forgotten.
+    function optionsRetrying(joinUrl) {
+        if (optionsSaved && optionsSaved.joinUrl === joinUrl) optionsSaved = null
+    }
+    /// The dialog's "being set" and "not set" lines for an answer: `being`
+    /// the names a read laid over the values (null: no new read). Once the
+    /// picks were answered nothing is being set; the names not set are
+    /// said, as picked if a read still lays them over (or did, and no read
+    /// has come since).
+    function showPicksState(being) {
+        const saved = optionsSavedHere
+        if (!saved) {
+            if (being !== null) { meetingOptions.beingSet = being; meetingOptions.notSet = []; meetingOptions.notSetPicked = false }
+            return
+        }
+        const shown = being !== null ? being : meetingOptions.beingSet
+        const picked = saved.notSet.some(n => shown.indexOf(n) >= 0)
+        meetingOptions.notSetPicked = being !== null ? picked : (picked || (meetingOptions.notSetPicked && saved.notSet.length > 0))
+        meetingOptions.beingSet = []
+        meetingOptions.notSet = saved.notSet
+    }
     /// A OneDrive file's link at the cursor, as Outlook's Share link and
     /// Upload and share put it (captured 2026-11-24): its read-only link
     /// entity, `<a … class="OWAAutoLink eScj0 none" data-loopstyle="linkonly"
@@ -5709,14 +6354,47 @@ Item {
         const showSeries = outlookEdit && !!recurrence && (!isSeries || scope !== "occurrence")
         if (!showSeries) return allDay ? day + " " + qsTr("All day") : day + " " + fmtTime(startAt) + " - " + fmtTime(endAt)
         const r = recurrence
-        const head = r.unit === "day" ? (r.interval === 1 ? qsTr("Occurs every day") : qsTr("Occurs every %1 days").arg(r.interval))
-            : r.unit === "week" ? (r.interval === 1 ? qsTr("Occurs every %1").arg(daysText(r.days)) : qsTr("Occurs every %1 weeks on %2").arg(r.interval).arg(daysText(r.days)))
-            : r.unit === "month" ? qsTr("Occurs day %1 of every month").arg(r.start.getDate())
-            : qsTr("Occurs every %1 %2").arg(monthLabels[r.start.getMonth()]).arg(r.start.getDate())
+        // (A series' rule kept as read by the week of the month, TASK-1065:
+        // Outlook's words for the rule a save sends, as Teams 26334's form
+        // says them, not the form's lossy reading of it; TASK-1159. One
+        // Outlook's words aren't measured for says Teams' sentence for it,
+        // the repeat box's. Any other rule: the form's own words.)
+        const kept = keptRepeatSource && keptRepeatSource.keptSeriesRule ? SeriesKept.keptArgs(r) : null
+        const rule = kept ? keptRepeatSource.keptSeriesRule(kept, sentRecurrence(r), startAt) : null
+        const keptHead = rule ? outlookKeptHead(rule.pattern || {}) : ""
+        if (!keptHead && rule && /^relative/.test((rule.pattern || {}).type || "")) return summary(r)
+        // (A rule repeatPhrase's words aren't proven for: Teams' sentence,
+        // the repeat box's, as the repeat row says it.)
+        if (!keptHead && !phraseProven(r)) return summary(r)
+        const head = keptHead ? keptHead : repeatPhrase(r)
+        const range = keptHead && rule.range ? rule.range : null
+        const start = range && graphDay(range.startDate) || r.start
+        const end = !range ? r.end : range.type === "numbered" ? graphDay(rule.last) : range.type === "endDate" ? graphDay(range.endDate) : null
         const when = allDay ? "" : " " + qsTr("from %1 to %2").arg(fmtTime(startAt)).arg(fmtTime(endAt))
-        const from = " " + qsTr("effective %1").arg(theme.fmtDate(r.start, "ddd M/d/yyyy"))
-        const until = r.end ? " " + qsTr("until %1").arg(theme.fmtDate(r.end, "ddd M/d/yyyy")) : ""
+        const from = " " + qsTr("effective %1").arg(theme.fmtDate(start, "ddd M/d/yyyy"))
+        const until = end ? " " + qsTr("until %1").arg(theme.fmtDate(end, "ddd M/d/yyyy")) : ""
         return head + when + from + until
+    }
+    /// A Graph day ("2027-01-28") as a local midnight, null for none.
+    function graphDay(iso) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "")
+        return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null
+    }
+    /// Outlook's head words for a kept rule by the week of the month (Graph's
+    /// pattern), as Teams 26334's event form says them (tl1, 2026-12-26:
+    /// "Occurs every fourth Thursday", "Occurs every last Thursday", "Occurs
+    /// every year on the fourth Thursday of January"); "" for any other
+    /// (a count, or more than one weekday, isn't measured).
+    function outlookKeptHead(p) {
+        const days = p.daysOfWeek || []
+        const d = days.length === 1 ? ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(String(days[0]).toLowerCase()) : -1
+        const nth = ({ first: qsTr("first"), second: qsTr("second"), third: qsTr("third"), fourth: qsTr("fourth"), last: qsTr("last") })[p.index || "first"]
+        if (d < 0 || !nth || (p.interval || 1) !== 1) return ""
+        if (p.type === "relativeMonthly")
+            return qsTr("Occurs every %1 %2", "the time line: the week of the month, then the weekday").arg(nth).arg(dayLabels[d])
+        if (p.type === "relativeYearly" && p.month >= 1 && p.month <= 12)
+            return qsTr("Occurs every year on the %1 %2 of %3").arg(nth).arg(dayLabels[d]).arg(monthLabels[p.month - 1])
+        return ""
     }
     FileDialog {
         id: pictureDialog
@@ -5766,6 +6444,7 @@ Item {
     // Options: Teams' Meeting options dialog for the event's meeting.
     MeetingOptionsDialog {
         id: meetingOptions
+        objectName: "meetingOptionsDialog"
         onApply: changes => {
             if (root.personalMeeting && !root.existing) root.calendarCall("setPersonalMeetingOptions", { meeting: root.personalMeeting, changes: changes, draft: root.personalDraft })
             else root.calendarCall("setEventOptions", { joinUrl: root.event.join_url, changes: changes })
@@ -5917,7 +6596,9 @@ Item {
             color: !osw.enabledState ? theme.disabled : osw.on ? theme.onFill(osw, "white") : theme.textSecondary
         }
         HoverHandler { enabled: osw.enabledState; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: osw.enabledState; onTapped: osw.toggled() }
+        // ReleaseWithinBounds: the click is the switch's alone, not also its
+        // row's (which toggles the same option): TASK-1207.
+        TapHandler { enabled: osw.enabledState; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: osw.toggled() }
         Accessible.role: Accessible.CheckBox
         Accessible.name: osw.accessible
         Accessible.checked: osw.on
@@ -6010,12 +6691,23 @@ Item {
     // weekday circles 43 apart from 239, Until and its date, Remove).
     component OutlookTimePanel: FluentSurface {
         id: otp
+        /// Tab out of its menus: MenuPopup's tabOut.
+        property var tabOut: null
         depth: 16; radius: 4; color: theme.surface
         readonly property bool seriesForm: root.seriesScoped && root.scope !== "occurrence"
         readonly property real repeatY: seriesForm ? 91.67 : 141
         readonly property bool repeatShown: !!root.recurrence && !(root.seriesScoped && root.scope === "occurrence")
         property alias suggestItem: suggestBox
-        readonly property real fieldsBottom: repeatShown ? repeatY + 35 : 93.67 + 32
+        // (A month's or year's day choices under the repeat row, TASK-1098.)
+        property real choicesHeight: 0
+        readonly property real choicesExtra: repeatShown ? Math.max(0, choicesHeight - 32) : 0
+        // (The repeat row on two lines in a panel too narrow for one, as
+        // Teams 26334 lays it out with the options pane open: T1, testpc2,
+        // 2026-12-25, its second line 74 down; TASK-1154. One line needs
+        // 715.71: Remove end date at 672.04, 27 wide, and the panel's 16.67
+        // margin, 672.04 + 27 + 16.67.)
+        readonly property bool repeatWrapped: width < 715.71
+        readonly property real fieldsBottom: repeatShown ? repeatY + Math.max(repeatWrapped ? 74 : 35, 35 + choicesExtra) : 93.67 + 32
         // Time suggestions (winpc 2026-11-24): the heading 12 under All
         // day (15 under a repeat), its rows 44 under the heading.
         readonly property bool suggestionsShown: root.required.length + root.optional.length > 0 && !root.allDay
@@ -6104,18 +6796,70 @@ Item {
         }
         // The repeat (a series, or a one-off made recurring).
         Item {
+            id: repeatRow
             visible: !!root.recurrence && !(root.seriesScoped && root.scope === "occurrence")
-            y: otp.repeatY; width: parent.width; height: 35
+            y: otp.repeatY; width: parent.width; height: otp.repeatWrapped ? 74 : 35
             readonly property var r: root.recurrence
+            // Teams 26334 in a panel too narrow for one line (the options
+            // pane open; T1, testpc2, 2026-12-25): Repeat every, the number
+            // and the unit on the first; the weekday circles 42 down from 18.67,
+            // 43 apart, then Until and its date (the date at 352.67, 38.67
+            // down) and Remove end date right after it, on the second.
+            // (Without circles the second line starts with Until: not
+            // measured.) Wide, all of it on one line as measured before.
+            readonly property bool wrapped: otp.repeatWrapped
+            readonly property real circlesX: wrapped ? 18.67 : 239.11
+            readonly property real circlesY: wrapped ? 42 : 0
+            readonly property real untilX: !wrapped ? 542.11 : r && r.unit === "week" ? 321.75 : 18.67
+            readonly property real lineY: wrapped ? 42.67 : 0
+            // (One weekday on or off, as its circle does.)
+            // (Every change of the row's rule goes through setRule.)
+            function setRule(unit, interval, days, start, end) { root.recurrence = root.repeatTo(unit, interval, days, start, end); root.markDirty() }
+            function toggleDay(d) {
+                const r = repeatRow.r, days = r.days.slice(), k = days.indexOf(d)
+                if (k >= 0) { if (days.length > 1) days.splice(k, 1) } else days.push(d)
+                repeatRow.setRule(r.unit, r.interval, days, r.start, r.end)
+            }
+            // (The control that had the focus is hidden by the change: the
+            // focus goes on to the one that takes its place, "Choose an end
+            // date" for Remove end date and Until's field for a date picked
+            // from "Choose an end date". A click gives neither the focus.)
+            function removeEnd() {
+                const had = removeEndButton.activeFocus, r = repeatRow.r
+                repeatRow.setRule(r.unit, r.interval, r.days, r.start, null)
+                if (had) chooseEnd.forceActiveFocus(Qt.TabFocusReason)
+            }
+            readonly property Theme th: root.th
+            // (Fluent's keyboard outline, strokeFocus2.)
+            readonly property color ring: repeatRow.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+            // (The repeat in Outlook's words and its end's date, for Until.)
+            readonly property string phrase: r ? root.repeatPhrase(r) : ""
+            // (The summary's words name their own end.)
+            readonly property bool proven: root.phraseProven(r)
+            readonly property string endText: r && r.end ? repeatRow.th.fmtDate(r.end, "MMM d, yyyy") : ""
             Text { x: 18.67; y: 4; height: 26; verticalAlignment: Text.AlignVCenter; text: qsTr("Repeat every"); font.family: theme.font; font.pixelSize: 12; color: theme.pick("#707070", "#ADADAD", "#FFFFFF") }
             Rectangle {
                 id: everyBox
+                // (Teams' form has no number with year, TASK-1096; a series
+                // read every 2 years shows its own.)
+                visible: !(parent.r && parent.r.unit === "year" && parent.r.interval === 1)
                 x: 90.84; y: 2; width: 49.55; height: 28; radius: 4; color: theme.inputFilled
                 Text { x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? parent.parent.r.interval : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { x: 25.56; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 TapHandler { onTapped: everyMenu.open() }
+                // (A Tab stop, Enter and Space open it, Fluent's 2 px outline;
+                // Teams names it Interval.)
+                activeFocusOnTab: true
+                Keys.onSpacePressed: everyMenu.open()
+                Keys.onReturnPressed: everyMenu.open()
+                Keys.onEnterPressed: everyMenu.open()
+                Rectangle { visible: everyBox.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
+                Accessible.role: Accessible.ComboBox
+                Accessible.name: qsTr("Interval")
+                Accessible.onPressAction: everyMenu.open()
                 MenuPopup {
                     id: everyMenu
+                    tabOut: otp.tabOut
                     y: everyBox.height + 2
                     items: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(n => ({ label: String(n), checked: !!root.recurrence && root.recurrence.interval === n }))
                     onPicked: i => { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, i + 1, r.days, r.start, r.end); root.markDirty() }
@@ -6123,15 +6867,24 @@ Item {
             }
             Rectangle {
                 id: unitBox2
-                x: 150.4; y: 2; width: 73.72; height: 28; radius: 4; color: theme.inputFilled
+                x: everyBox.visible ? 150.4 : 90.84; y: 2; width: 73.72; height: 28; radius: 4; color: theme.inputFilled
                 Text { x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? ({ day: qsTr("day"), week: qsTr("week"), month: qsTr("month"), year: qsTr("year") })[parent.parent.r.unit] : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { x: 49.71; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 TapHandler { onTapped: unitMenu2.open() }
+                activeFocusOnTab: true
+                Keys.onSpacePressed: unitMenu2.open()
+                Keys.onReturnPressed: unitMenu2.open()
+                Keys.onEnterPressed: unitMenu2.open()
+                Rectangle { visible: unitBox2.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
+                Accessible.role: Accessible.ComboBox
+                Accessible.name: qsTr("Unit of time")
+                Accessible.onPressAction: unitMenu2.open()
                 MenuPopup {
                     id: unitMenu2
+                    tabOut: otp.tabOut
                     y: unitBox2.height + 2
                     items: [qsTr("day"), qsTr("week"), qsTr("month"), qsTr("year")].map((l, i) => ({ label: l, checked: !!root.recurrence && root.recurrence.unit === ["day", "week", "month", "year"][i] }))
-                    onPicked: i => { const r = root.recurrence; root.recurrence = root.repeatTo(["day", "week", "month", "year"][i], r.interval, r.days, r.start, r.end); root.markDirty() }
+                    onPicked: i => root.pickUnit(["day", "week", "month", "year"][i])
                 }
             }
             Repeater {
@@ -6142,45 +6895,88 @@ Item {
                     required property int modelData
                     required property int index
                     readonly property bool on: !!root.recurrence && root.recurrence.days.indexOf(modelData) >= 0
-                    x: 239.11 + index * 43; y: 0; width: 32; height: 32; radius: 16
+                    // (The row once: inside the delegate, its id is another scope's.)
+                    readonly property var row: repeatRow
+                    x: row.circlesX + index * 43; y: row.circlesY; width: 32; height: 32; radius: 16
                     color: on ? theme.checkedFill : theme.pick("#EDEBE9", "#3D3D3D", "#000000")
                     Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: Qt.locale().dayName(wd.modelData, Locale.NarrowFormat); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(wd, wd.on ? "white" : theme.pick("#201F1E", "#FFFFFF", "#FFFFFF")) }
-                    TapHandler {
-                        onTapped: {
-                            const r = root.recurrence, d = r.days.slice(), k = d.indexOf(wd.modelData)
-                            if (k >= 0) { if (d.length > 1) d.splice(k, 1) } else d.push(wd.modelData)
-                            root.recurrence = root.repeatTo(r.unit, r.interval, d, r.start, r.end); root.markDirty()
-                        }
-                    }
+                    TapHandler { onTapped: wd.row.toggleDay(wd.modelData) }
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: wd.row.toggleDay(wd.modelData)
+                    Keys.onReturnPressed: wd.row.toggleDay(wd.modelData)
+                    Keys.onEnterPressed: wd.row.toggleDay(wd.modelData)
+                    Rectangle { visible: wd.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 18; color: "transparent"; border.width: 2; border.color: wd.row.ring }
+                    Accessible.onToggleAction: wd.row.toggleDay(wd.modelData)
+                    Accessible.onPressAction: wd.row.toggleDay(wd.modelData)
                     Accessible.role: Accessible.CheckBox
                     Accessible.name: root.dayLabels[wd.modelData]
                     Accessible.checked: wd.on
                 }
             }
-            Text { x: 542.11; y: 4; height: 27.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Until"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            // Until and its date; with no end Outlook's "Choose an end date"
+            // link in their place (T1, testpc2, 2026-12-25: 110 x 20, the
+            // brand's link colour, named for the repeat; TASK-1147).
+            Text { visible: !!parent.r && !!parent.r.end; x: repeatRow.untilX; y: repeatRow.lineY + 4; height: 27.33; verticalAlignment: Text.AlignVCenter; text: qsTr("Until"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+            Item {
+                id: chooseEnd
+                visible: !!parent.r && !parent.r.end
+                x: repeatRow.untilX; y: repeatRow.lineY + 3.67; width: 110; height: 20
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Choose an end date"); font.family: theme.font; font.pixelSize: 12; color: theme.brandLink }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                TapHandler { onTapped: untilPicker.openPicker() }
+                // (A Tab stop, Enter and Space open it, Fluent's 2 px outline.)
+                activeFocusOnTab: true
+                Keys.onSpacePressed: untilPicker.openPicker()
+                Keys.onReturnPressed: untilPicker.openPicker()
+                Keys.onEnterPressed: untilPicker.openPicker()
+                Rectangle { visible: chooseEnd.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
+                Accessible.role: Accessible.Button
+                Accessible.name: parent.r ? qsTr("%1. Choose an end date.").arg(parent.phrase) : ""
+                Accessible.onPressAction: untilPicker.openPicker()
+            }
             Rectangle {
                 id: untilBox
-                x: 573.03; y: -4; width: 99.01; height: 35.33; radius: 4; color: theme.inputFilled
-                Text { x: 6.67; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r && parent.parent.r.end ? theme.fmtDate(parent.parent.r.end, "MMM d, yyyy") : qsTr("Select date"); font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
+                visible: !!parent.r && !!parent.r.end
+                x: repeatRow.untilX + 30.92; y: repeatRow.lineY - 4; width: 99.01; height: 35.33; radius: 4; color: theme.inputFilled
+                Text { x: 6.67; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.endText; font.family: theme.font; font.pixelSize: 12; color: theme.textSecondary }
                 FluentIcon { x: 77.35; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 10; color: theme.textSecondary }
                 TapHandler { onTapped: untilPicker.openPicker() }
-                DatePickerField {
-                    id: untilPicker
-                    bare: true; width: untilBox.width; height: untilBox.height
-                    date: root.recurrence && root.recurrence.end ? root.recurrence.end : root.startAt
-                    minDate: root.startAt
-                    onPicked: d => { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, r.interval, r.days, r.start, d); root.markDirty() }
-                }
+                activeFocusOnTab: true
+                Keys.onSpacePressed: untilPicker.openPicker()
+                Keys.onReturnPressed: untilPicker.openPicker()
+                Keys.onEnterPressed: untilPicker.openPicker()
+                Rectangle { visible: untilBox.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("End date")
+                Accessible.name: !parent.endText ? "" : parent.proven ? qsTr("%1 until %2").arg(parent.phrase).arg(parent.endText) : parent.phrase
+                Accessible.onPressAction: untilPicker.openPicker()
+            }
+            // (The picker outside the box: the link opens it too.)
+            DatePickerField {
+                id: untilPicker
+                x: untilBox.x; y: untilBox.y
+                bare: true; width: untilBox.width; height: untilBox.height
+                date: root.recurrence && root.recurrence.end ? root.recurrence.end : root.startAt
+                minDate: root.startAt
+                onPicked: d => {
+                    const had = chooseEnd.activeFocus, r = repeatRow.r
+                    repeatRow.setRule(r.unit, r.interval, r.days, r.start, d)
+                    if (had) untilBox.forceActiveFocus(Qt.TabFocusReason)
+                }
             }
             Item {
+                id: removeEndButton
                 visible: !!parent.r && !!parent.r.end
-                x: 672.04; y: -4; width: 27; height: 34
+                x: repeatRow.untilX + 129.93; y: repeatRow.lineY - 4; width: 27; height: 34
                 FluentIcon { x: 6; y: 11; name: "delete-16"; size: 16; color: theme.brandLink }
-                TapHandler { onTapped: { const r = root.recurrence; root.recurrence = root.repeatTo(r.unit, r.interval, r.days, r.start, null); root.markDirty() } }
+                TapHandler { onTapped: repeatRow.removeEnd() }
+                activeFocusOnTab: true
+                Keys.onSpacePressed: repeatRow.removeEnd()
+                Keys.onReturnPressed: repeatRow.removeEnd()
+                Keys.onEnterPressed: repeatRow.removeEnd()
+                Rectangle { visible: removeEndButton.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Remove end date")
+                Accessible.onPressAction: repeatRow.removeEnd()
             }
         }
         // Time suggestions: the calendar glyph (20) at 16.67, "Time
@@ -6288,6 +7084,14 @@ Item {
         FluentIcon { visible: !!fr.icon; x: root.outlookPage ? 18 : 38; y: Math.min(fr.height, root.outlookPage ? 40 : 32) / 2 - 10; name: fr.icon; size: 20; color: theme.textSecondary }
         Item { id: slot; x: root.outlookPage ? 52 : 74; width: fr.width - (root.outlookPage ? 52 : 74); height: fr.height }
     }
+    // The keyboard's focus outline on a stop (as FormButton's): 2 px,
+    // 2 outside it, shown while it has the focus (TASK-1095).
+    component FocusRing: Rectangle {
+        anchors.fill: parent; anchors.margins: -2
+        radius: 6
+        color: "transparent"; border.width: 2; border.color: theme.text
+        visible: !!parent && parent.activeFocus
+    }
     // Teams' filled input: #F5F5F5, radius 4, a 2 px brand line when focused.
     component FieldBox: Rectangle {
         id: fb
@@ -6323,12 +7127,15 @@ Item {
         }
         HoverHandler { id: btnHover; enabled: btn.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: btn.enabledState; onTapped: btn.clicked() }
-        // (In a dialog: Tab between them, Enter or Space to press.)
+        // (In a dialog: Tab between them, Enter or Space to press. On the
+        // form, a stop of its Tab order: tabChain.)
+        property bool tabStop: true
+        Accessible.focusable: true
         property bool tabbable: false
         activeFocusOnTab: tabbable
-        Keys.onReturnPressed: if (enabledState) clicked()
-        Keys.onEnterPressed: if (enabledState) clicked()
-        Keys.onSpacePressed: if (enabledState) clicked()
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
         Rectangle { visible: btn.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: btn.radius + 2; color: "transparent"; border.width: 2; border.color: theme.text }
         Accessible.role: Accessible.Button
         Accessible.name: btn.label
@@ -6343,6 +7150,9 @@ Item {
         property bool chevron: false
         property bool strong: false
         property bool checked: false
+        // An on/off button (none of the bar's are yet): assistive tech then
+        // hears whether it is on (TASK-1206).
+        property bool toggle: false
         property bool enabledState: true
         signal clicked()
         width: bbRow.implicitWidth + 18; height: 40; radius: 4
@@ -6365,8 +7175,16 @@ Item {
         }
         HoverHandler { id: bbHover; enabled: bb.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: bb.enabledState; onTapped: bb.clicked() }
+        property bool tabStop: bb.enabledState
+        Accessible.focusable: bb.enabledState
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
+        Keys.onDownPressed: e => { e.accepted = bb.chevron && !!(e.modifiers & Qt.AltModifier); if (e.accepted) bb.clicked() }
+        FocusRing {}
         Accessible.role: Accessible.Button
         Accessible.name: bb.accessible || bb.label
+        Accessible.checkable: bb.toggle
         Accessible.checked: bb.checked
     }
     // Outlook's command bar button: 31 tall, padding 0 7, a 20 px glyph,
@@ -6484,6 +7302,12 @@ Item {
         color: theme.brandLink
         HoverHandler { id: lbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lb.clicked() }
+        property bool tabStop: true
+        Accessible.focusable: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) lb.clicked() }
+        FocusRing {}
         Accessible.role: Accessible.Link
         Accessible.name: lb.label
     }
@@ -6506,6 +7330,12 @@ Item {
         }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: sw.toggled() }
+        property bool tabStop: true
+        Accessible.focusable: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sw.toggled() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sw.toggled() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sw.toggled() }
+        FocusRing { radius: 12 }
         Accessible.role: Accessible.CheckBox
         Accessible.name: sw.accessible
         Accessible.checked: sw.on
@@ -6522,7 +7352,8 @@ Item {
         property string status
         property color statusColor
         property bool removable: true
-        signal remove()
+        // (byKey: removed from the keyboard, the focus goes to the field.)
+        signal remove(bool byKey)
         width: fpcPill.width + 10; height: 44
         Rectangle {
             id: fpcPill
@@ -6537,7 +7368,13 @@ Item {
                 anchors.right: parent.right; width: 30; height: parent.height
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 11; color: theme.text }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: fpc.remove() }
+                TapHandler { onTapped: fpc.remove(false) }
+                property bool tabStop: true
+                Accessible.focusable: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) fpc.remove(true) }
+                FocusRing {}
                 Accessible.role: Accessible.Button
                 Accessible.name: fpc.status ? qsTr("Remove %1, availability %2").arg(fpc.name).arg(fpc.status) : qsTr("Remove %1").arg(fpc.name)
             }
@@ -6554,7 +7391,8 @@ Item {
         property string status
         property color statusColor
         property bool removable: true
-        signal remove()
+        // (byKey: removed from the keyboard, the focus goes to the field.)
+        signal remove(bool byKey)
         width: pcRow.implicitWidth + (removable ? 34 : 12); height: 42; radius: 4
         color: "transparent"
         Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 36; radius: 18; color: theme.surface }
@@ -6575,7 +7413,13 @@ Item {
             width: 20; height: parent.height
             FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: theme.textSecondary }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: pc.remove() }
+            TapHandler { onTapped: pc.remove(false) }
+            property bool tabStop: true
+            Accessible.focusable: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pc.remove(true) }
+            FocusRing {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Remove %1").arg(pc.name)
         }
@@ -6587,13 +7431,17 @@ Item {
         id: tb
         property date value
         property string accessible
-        signal openList()
+        signal openList(bool byKey)
         signal typed(string text)
         width: 100; height: 32; radius: 4
         color: theme.inputFilled
         Rectangle { visible: tbInput.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; color: theme.brand }
         TextInput {
             id: tbInput
+            property bool tabStop: true
+            Accessible.focusable: true
+            // (Its list on Alt+Down, as a combobox's.)
+            Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted) tb.openList(true) }
             x: 12; width: parent.width - 46; anchors.verticalCenter: parent.verticalCenter
             text: theme.fmtTime(tb.value, "h:mm AP")
             font.family: theme.font; font.pixelSize: 14; color: theme.textStrong
@@ -6608,7 +7456,7 @@ Item {
             x: parent.width - 34; width: 34; height: parent.height
             FluentIcon { anchors.centerIn: parent; name: "chevron-down-20"; size: 16; color: theme.textSecondary }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: tb.openList() }
+            TapHandler { onTapped: tb.openList(false) }
         }
     }
     component FmtButton: Rectangle {
@@ -6622,6 +7470,12 @@ Item {
         FluentIcon { anchors.centerIn: parent; name: fbt.icon; size: 16; color: theme.onFill(fbt, fbt.enabledState ? theme.textStrong : theme.disabled) }
         HoverHandler { id: fbtHover; enabled: fbt.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: fbt.enabledState; onTapped: fbt.clicked() }
+        property bool tabStop: fbt.enabledState
+        Accessible.focusable: fbt.enabledState
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
+        FocusRing {}
         ToolTip.visible: fbtHover.hovered
         ToolTip.text: fbt.tip
         ToolTip.delay: 600
@@ -6661,6 +7515,8 @@ Item {
     // The Options pane's dropdowns: 244 x 32, white with a #D1D1D1 border.
     component PaneDropdown: Rectangle {
         id: pd
+        /// Tab out of its menu: MenuPopup's tabOut.
+        property var tabOut: null
         property string value
         /// [[value, label]]: the value is kept and sent, the label shown.
         property var options: []
@@ -6672,10 +7528,18 @@ Item {
         FluentIcon { anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pdMenu.open() }
+        property bool tabStop: true
+        Accessible.focusable: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
+        Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted) pdMenu.open() }
+        FocusRing {}
         Accessible.role: Accessible.ComboBox
         Accessible.name: pd.accessible
         MenuPopup {
             id: pdMenu
+            tabOut: pd.tabOut
             y: pd.height + 2
             items: pd.options.map(o => ({ label: o[1], checked: o[0] === pd.value }))
             onPicked: i => pd.chosen(pd.options[i][0])

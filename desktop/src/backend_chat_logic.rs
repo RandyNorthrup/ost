@@ -68,16 +68,39 @@ pub(super) fn displayed(conversation: &str, chat: Option<&str>, channels: &[Stri
         || channels.iter().any(|c| in_conversation(conversation, c))
 }
 
+/// scheduledJson's rows: `list`'s shown in `chat` or `channels`, each
+/// with what its cancel came to (TASK-1178; `stale`: the last read failed).
 pub(super) fn scheduled_json(
     list: &[Scheduled],
     chat: Option<&str>,
     channels: &[String],
+    stale: bool,
 ) -> String {
-    let shown: Vec<_> = list
+    let mut rows: Vec<Value> = list
         .iter()
         .filter(|s| displayed(&s.conversation, chat, channels))
+        .filter_map(|s| serde_json::to_value(s).ok())
         .collect();
-    serde_json::to_string(&shown).unwrap_or_else(|_| "[]".into())
+    crate::scheduled_cancels::decorate(&mut rows, stale, |c| displayed(c, chat, channels));
+    serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into())
+}
+
+/// scheduledJson's rows again (`json`, as shown), with what the cancels
+/// came to now (TASK-1178).
+pub(super) fn redecorated(
+    json: &str,
+    chat: Option<&str>,
+    channels: &[String],
+    stale: bool,
+) -> String {
+    let mut rows: Vec<Value> = serde_json::from_str::<Vec<Value>>(json)
+        .unwrap_or_default()
+        .into_iter()
+        // (A sent-first row is put back by decorate while it's kept.)
+        .filter(|r| r["cancel"].as_str() != Some("sent"))
+        .collect();
+    crate::scheduled_cancels::decorate(&mut rows, stale, |c| displayed(c, chat, channels));
+    serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into())
 }
 
 pub(super) async fn localize_scheduled(client: &TeamsClient, list: &mut [Scheduled]) {
@@ -317,6 +340,11 @@ pub(crate) fn apply_pushed_message(chats: &mut Vec<Value>, id: &str, msg: &Value
         row["activity"] = json!(activity(&row).map_or(n, |a| a.max(n)));
     }
     row["time"] = json!(time);
+    // (Its newest message's id: whether its kept timeline is current,
+    // TASK-0917; Codex on #824.)
+    if let Some(id) = msg["id"].as_str() {
+        row["lastId"] = json!(id);
+    }
     // (It has a last message now: listed, as in Teams; TASK-0890.)
     row["noLastMessage"] = json!(false);
     row["sender"] = json!(msg["imdisplayname"].as_str());
@@ -678,14 +706,14 @@ mod tests {
     #[test]
     fn a_pushed_message_updates_its_row() {
         let mut chats = rows();
-        assert!(apply_pushed_message(
-            &mut chats,
-            "19:b",
-            &message("2026-12-13T17:00:22.123Z", "hello")
-        ));
+        let mut pushed = message("2026-12-13T17:00:22.123Z", "hello");
+        pushed["id"] = json!("1797900000001");
+        assert!(apply_pushed_message(&mut chats, "19:b", &pushed));
         let ids: Vec<_> = chats.iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["48:notes", "19:b", "19:a", "19:h", "19:e"]);
         assert_eq!(chats[1]["time"], "2026-12-13T17:00:22.123Z");
+        // (Its newest message's id too: TASK-0917's kept copy follows it.)
+        assert_eq!(chats[1]["lastId"], "1797900000001");
         assert_eq!(chats[1]["sender"], "OST Test 3");
         assert_eq!(chats[1]["preview"], "hello");
         assert_eq!(chats[1]["previewSystem"], false);

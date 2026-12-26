@@ -1045,7 +1045,7 @@ Item {
             Backends.files.driveAction(root.tag + "rename", JSON.stringify(target), JSON.stringify({ name: n }))
         }
         Rectangle {
-            y: 33.67; width: parent.width - extText.width; height: 32; radius: 4
+            y: 33.67; width: parent.width - (renameDialog.ext ? extText.implicitWidth : 0); height: 32; radius: 4
             color: root.th.pick("#FFFFFF", "#292929", "#000000")
             border.width: 0.67; border.color: root.line
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: nameInput.activeFocus ? 2 : root.th.tableBorder; radius: 1; color: nameInput.activeFocus ? root.accent : root.strong }
@@ -1061,7 +1061,7 @@ Item {
         Text {
             id: extText
             anchors.right: parent.right
-            y: 33.67; width: renameDialog.ext ? implicitWidth : 0
+            y: 33.67; visible: !!renameDialog.ext
             leftPadding: 5; rightPadding: 5; topPadding: 10
             textFormat: Text.PlainText
             text: renameDialog.ext
@@ -1110,7 +1110,7 @@ Item {
                 color: rsh.hovered ? root.th.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : "transparent"
                 FluentIcon { anchors.centerIn: parent; size: 16; name: "arrow-sync-16"; color: root.th.onFill(hcFillRs, rsh.hovered ? root.th.pick("#242424", "#FFFFFF") : sugg.fg) }
                 HoverHandler { id: rsh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: renameDialog.suggest() }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: renameDialog.suggest() }
                 ToolTip.visible: rsh.hovered
                 ToolTip.text: qsTr("Get new suggestions")
                 Accessible.role: Accessible.Button
@@ -1210,6 +1210,7 @@ Item {
                                 ToolTip.text: modelData[1]
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData[1]
+                                Accessible.checkable: true
                                 Accessible.checked: pressed
                             }
                         }
@@ -2405,7 +2406,7 @@ Item {
         readonly property bool pinned: !!lib && lib.pinned
         FluentIcon { anchors.centerIn: parent; name: pb.pinned ? "pin-16-filled" : "pin-16"; size: 16; color: root.th.onFill(pb, root.ink) }
         HoverHandler { id: pbh; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.pinLibrary(pb.lib, !pb.pinned) }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.pinLibrary(pb.lib, !pb.pinned) }
         ToolTip.visible: pbh.hovered; ToolTip.delay: 300
         ToolTip.text: lib ? (pinned ? qsTr("Unpin %1 from Quick access") : qsTr("Pin %1 to Quick access")).arg(lib.label) : ""
         Accessible.role: Accessible.Button

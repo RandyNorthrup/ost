@@ -23,6 +23,9 @@ import QtQuick.Controls
 //   the window under the title row, which reads the app's own name.
 Window {
     id: win
+    // Another account, or a refused sign-in (accountGone): the tab it shows is the
+    // account before's, so the window closes.
+    Connections { target: Backends.chat; function onAccountGone() { win.close() } }
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// The tab, as the backend lists it (Tab: id, name, app_id, kind,

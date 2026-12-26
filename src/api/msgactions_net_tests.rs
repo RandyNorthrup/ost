@@ -517,6 +517,18 @@ async fn a_thread_without_pins_has_none_and_a_failed_read_pins_nothing() {
     assert!(server.requests().iter().all(|r| r.method == "GET"));
 }
 
+/// TASK-0917: a chat with no thread (a 1:1 chat's answers 404) has no pins,
+/// not an error.
+#[tokio::test]
+async fn a_chat_with_no_thread_has_no_pins() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:aaaa_bbbb@unq.gbl.spaces";
+    let thread = format!("{CHAT}/v1/threads/19%3Aaaaa_bbbb%40unq.gbl.spaces");
+    server.json("GET", &thread, 404, json!({ "errorCode": 404 }));
+    assert!(pinned_ids(&client, chat).await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn readers_are_the_members_whose_horizon_passed_the_message() {
     let server = MockServer::start();
@@ -1115,6 +1127,36 @@ async fn a_call_invitee_is_not_added_to_a_meeting_chat_or_when_the_chat_cant_be_
         .unwrap_err();
     assert!(format!("{e:#}").contains("The call's chat"));
     assert!(server.requests().iter().all(|r| r.method == "GET"));
+}
+
+/// A meeting's own chat, a breakout room's (a meeting thread: its id as
+/// a room's join link gave it) or a channel, known by its id: the invitee
+/// isn't added and the chat isn't read for it, even while the chat
+/// service throttles (HTTP 429).
+#[tokio::test]
+async fn a_call_invitee_to_a_meeting_or_channel_reads_no_chat() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.json(
+        "GET",
+        CHAT,
+        429,
+        json!({ "message": "API calls quota exceeded!" }),
+    );
+    for thread in [
+        "19:meeting_q@thread.v2",
+        "19:meeting_Zjcx@thread.v2",
+        "19:c@thread.tacv2",
+        "19:s@thread.skype",
+    ] {
+        assert!(
+            !add_call_invitee_to_chat(&client, thread, "8:orgid:x")
+                .await
+                .unwrap(),
+            "{thread}"
+        );
+    }
+    assert!(server.requests_to(CHAT).is_empty(), "the chat was read");
 }
 
 #[tokio::test]

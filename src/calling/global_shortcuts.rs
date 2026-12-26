@@ -235,6 +235,15 @@ async fn listen(
         .receive_name_owner_changed_with_args(&[(0, PORTAL_NAME)])
         .await
         .context("the portal's owner")?;
+    // Activations are listened for before anything is bound (TASK-0620): a
+    // key pressed while the bind is being answered, or between the answer
+    // and the loop below, is kept by the stream and handled in the loop,
+    // after `bound`. Subscribing after the bind lost it (at sign-in and
+    // after the portal restarts).
+    let mut stream = portal
+        .receive_activated()
+        .await
+        .context("GlobalShortcuts Activated")?;
     let session = portal
         .create_session(Default::default())
         .await
@@ -263,10 +272,6 @@ async fn listen(
             .map(|s| s.id().to_string())
             .collect(),
     );
-    let mut stream = portal
-        .receive_activated()
-        .await
-        .context("GlobalShortcuts Activated")?;
     // The session lives as long as this loop; its activations are the only
     // ones this connection gets (the portal sends them to the session's
     // owner).

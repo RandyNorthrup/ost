@@ -19,6 +19,27 @@ pub(crate) fn take_from(args: &mut Value) -> String {
         .unwrap_or_default()
 }
 
+/// A failed action's answer: the meeting it was for, as its success names
+/// it, so the page that asked tells its own failure from another
+/// meeting's (TASK-1091): a meeting's options by its join link, a personal
+/// meeting's by the form's draft and the meeting. Other actions: "".
+pub(crate) fn failed_answer(op: &str, args: &Value) -> String {
+    match op {
+        "eventOptions" | "setEventOptions" | "eventFacilitator" => {
+            json!({ "joinUrl": args["joinUrl"].as_str().unwrap_or_default() }).to_string()
+        }
+        "personalMeetingOptions" | "setPersonalMeetingOptions" => {
+            let meeting = args
+                .get("meeting")
+                .filter(|m| m.is_object())
+                .cloned()
+                .unwrap_or(Value::Null);
+            json!({ "draft": args["draft"], "meeting": meeting }).to_string()
+        }
+        _ => String::new(),
+    }
+}
+
 /// The status line's text while a calendar action runs; "" for an action
 /// that shows none.
 pub(crate) fn busy_text(op: &str) -> String {
@@ -52,6 +73,228 @@ pub(crate) fn changes_events(op: &str) -> bool {
         "personalRemove",
     ]
     .contains(&op)
+}
+
+/// A calendar write the server refused, in words (TASK-1174): what wasn't
+/// saved and what the person can do, in Teams' own sentences (its calendar
+/// toasts, by their ids), with the meeting's title where the action names
+/// one. The status code and the server's answer are the log's
+/// (refusal_detail), never the screen's. "" for an action that isn't a
+/// write (changes_events).
+pub(crate) fn refused_words(op: &str, args: &Value) -> String {
+    use teams_cli::i18n::tr_id;
+    if !changes_events(op) {
+        return String::new();
+    }
+    // (The title as the call names it, or as its event does: a cancel
+    // sends the whole event.)
+    let subject = [&args["subject"], &args["event"]["subject"]]
+        .into_iter()
+        .find_map(|v| v.as_str().map(str::trim).filter(|t| !t.is_empty()))
+        .map(str::to_string);
+    // (Teams' sentence with the title, else the one without; each a
+    // literal tr_id call, so desktop/i18n/l10n.py's gen keys it.)
+    let named = |with_title: String, fallback: String| match &subject {
+        Some(t) => with_title.replace("%1", t),
+        None => fallback,
+    };
+    let problem = || {
+        tr_id(
+            "We ran into a problem. Try again later.",
+            "calendar:k5sog7tgz",
+        )
+    };
+    match op {
+        "schedule" => tr_id(
+            "We could not schedule this meeting. Please try again.",
+            "calendar:kaodisrb8",
+        ),
+        "update" => tr_id(
+            "We could not update this meeting. Please try again.",
+            "calendar:ka2ftpeut",
+        ),
+        "cancel" => named(
+            tr_id(
+                "Unable to cancel '%1'. Close and try again.",
+                "calendar:k309omxfc",
+            ),
+            tr_id(
+                "Unable to cancel the event. Let’s try again later.",
+                "calendar:k4vcgfqgc",
+            ),
+        ),
+        // (A proposed new time is an answer too.)
+        "respond" | "propose" => {
+            let rsvp = || {
+                tr_id(
+                    "Couldn’t RSVP to the event. Try again.",
+                    "calendar:kcm0f1j96",
+                )
+            };
+            match args["response"].as_str().unwrap_or_default() {
+                "Accept" => named(
+                    tr_id(
+                        "Unable to accept '%1'. Close and try again.",
+                        "calendar:k8mdmh17a",
+                    ),
+                    rsvp(),
+                ),
+                "Decline" => named(
+                    tr_id(
+                        "Unable to decline '%1'. Close and try again.",
+                        "calendar:kcuyxclkm",
+                    ),
+                    rsvp(),
+                ),
+                _ => named(
+                    tr_id(
+                        "Unable to respond to '%1'. Close and try again.",
+                        "calendar:ka9nkhgzu",
+                    ),
+                    rsvp(),
+                ),
+            }
+        }
+        "addToMyCalendar" => named(
+            tr_id(
+                "Unable to add '%1' to your calendar. Close and try again.",
+                "calendar:kaliil4js",
+            ),
+            problem(),
+        ),
+        // (Teams' toast for it is its title alone: its body says what to
+        // do.)
+        "forward" => match &subject {
+            Some(t) => format!(
+                "{}. {}",
+                tr_id("Couldn't forward %1", "calendar:k9vlweia7").replace("%1", t),
+                tr_id("Please try again.", "meetingCollaboration:k2yuqgp3f")
+            ),
+            None => problem(),
+        },
+        "personalRemove" => named(
+            tr_id(
+                "Unable to delete '%1'. Close and try again.",
+                "calendar:k9gqqupzd",
+            ),
+            problem(),
+        ),
+        "newCategory" => tr_id(
+            "Unable to update categories for this event",
+            "calendar:k2hahmr9o",
+        ),
+        // (patchEvent, charm, emailReminders: a change saved at once.)
+        _ => tr_id("Couldn’t update event. Try again.", "calendar:k7ncith3p"),
+    }
+}
+
+/// A refused write for the log: the status code and the server's answer
+/// (its first 600 characters, on one line), or the error's own words.
+pub(crate) fn refusal_detail(e: &anyhow::Error) -> String {
+    match e
+        .chain()
+        .find_map(|c| c.downcast_ref::<teams_cli::api::client::HttpError>())
+    {
+        Some(h) => {
+            let body: String = h
+                .body
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(600)
+                .collect();
+            format!("HTTP {}: {body}", h.status)
+        }
+        None => teams_cli::api::client::error_detail(e, 600),
+    }
+}
+
+/// What a write that failed shows (TASK-1174), `refused` being Teams'
+/// sentence for it (refused_words):
+/// - words OST wrote for the person (api::calendar::ForThePerson, such as
+///   KEPT_REPEAT_REFUSED: trying again never helps) as they are;
+/// - None when the request may have been made with no answer back (timed
+///   out or cut off after it was sent, a gateway's 502 or 504, or a 408),
+///   from any service (Outlook's actions, the answers and proposed times
+///   sent through it, the middle tier, Graph): the caller
+///   keeps today's words for that ("The connection timed out"), since "try
+///   again" could make a second meeting: OST's create doesn't send the
+///   same TransactionId again, which Teams' does;
+/// - Teams' overload sentence when the service answered ApplicationThrottled
+///   (Teams 26334's calendar error map, by the answer's error code, not its
+///   status);
+/// - else `refused`: a status code (an expired sign-in's 401 too, which
+///   Teams' map leaves to the action's own sentence) never reaches the
+///   screen.
+pub(crate) fn refusal_words(e: &anyhow::Error, refused: String) -> Option<String> {
+    use teams_cli::api::client::HttpError;
+    use teams_cli::i18n::tr_id;
+    if let Some(p) = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<teams_cli::api::calendar::ForThePerson>())
+    {
+        return Some(p.0.clone());
+    }
+    if let Some(h) = e.chain().find_map(|c| c.downcast_ref::<HttpError>()) {
+        // (408, 502, 504: maybe saved. A 503, with a Retry-After or not, is
+        // the service refusing before the work: a refusal like the others.)
+        if teams_cli::api::calendar::open_outcome_status(h.status) {
+            return None;
+        }
+        if service_code(&h.body).as_deref() == Some("ApplicationThrottled") {
+            return Some(tr_id(
+                "This request couldn't be completed due to a temporary system overload. Please try again.",
+                "calendar:k1eyttcbb",
+            ));
+        }
+        return Some(refused);
+    }
+    match e.chain().find_map(|c| c.downcast_ref::<reqwest::Error>()) {
+        // (No connection made: nothing was sent.)
+        Some(r) if r.is_connect() => Some(refused),
+        Some(_) => None,
+        None => Some(refused),
+    }
+}
+
+/// The words a failed write shows (refusal_words), and whether its
+/// outcome is open: then today's words for it (open_outcome_words).
+pub(crate) fn failed_write_shown(e: &anyhow::Error, refused: String) -> (String, bool) {
+    match refusal_words(e, refused) {
+        Some(w) => (w, false),
+        None => (open_outcome_words(e), true),
+    }
+}
+
+/// An open outcome's words: today's (display_error's), never a status
+/// code: a gateway's 502 (and a 408) says what display_error says for a 504
+/// ("The service didn't answer in time"), not "(HTTP 502)".
+fn open_outcome_words(e: &anyhow::Error) -> String {
+    use teams_cli::api::client::{HttpError, display_error};
+    let gateway = e
+        .chain()
+        .filter_map(|c| c.downcast_ref::<HttpError>())
+        .any(|h| teams_cli::api::calendar::open_outcome_status(h.status));
+    if gateway {
+        let slow = HttpError {
+            status: 504,
+            url: String::new(),
+            body: String::new(),
+            retry_after: None,
+        };
+        return display_error(&anyhow::Error::new(slow), 200);
+    }
+    display_error(e, 200)
+}
+
+/// The error code in a service's answer: the middle tier's `errorCode`,
+/// Graph's and Outlook's `error.code`.
+fn service_code(body: &str) -> Option<String> {
+    let v: Value = serde_json::from_str(body).ok()?;
+    [&v["errorCode"], &v["error"]["code"]]
+        .into_iter()
+        .find_map(|c| c.as_str().map(str::to_string))
 }
 
 /// The events just made, with a successful change to one of them applied
@@ -339,10 +582,402 @@ pub fn kept_repeat_text(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
     }
 }
 
+/// The rule a save sends for a series' kept repeat, for Outlook's time
+/// line (TASK-1159): `kept_repeat_text`'s arguments as JSON to Graph's
+/// `{pattern, range}` (and `last` for a numbered one), "" for none.
+pub fn kept_series_rule(args_json: &str) -> String {
+    let a: Value = serde_json::from_str(args_json).unwrap_or_default();
+    if !a["read"].is_object() {
+        return String::new();
+    }
+    let mark = |i: usize| a["marks"][i].as_bool().unwrap_or(false);
+    teams_cli::api::calendar::kept_series_rule(
+        &a["read"],
+        &a["recurrence"],
+        [mark(0), mark(1), mark(2)],
+    )
+    .to_string()
+}
+
+/// The account whose kept meeting options a start sets (TASK-1091): the
+/// signed-in client's own, as the new meeting's picks were kept under it.
+/// The backend's copy (`mine`) only when the client names none: at a
+/// start it's set after the sign-in is said, so it may still be empty, or
+/// another account's. None when neither names one: nothing is resumed.
+pub(crate) fn options_account(client: Option<String>, mine: &str) -> Option<String> {
+    client
+        .map(|m| m.to_ascii_lowercase())
+        .filter(|m| !m.is_empty())
+        .or_else(|| Some(mine.to_string()).filter(|m| !m.is_empty()))
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    // TASK-1174: the middle tier's answer to a new yearly repeat, as
+    // captured (2026-12-25 22:12:48 UTC; the log kept its first 200
+    // characters).
+    const MT_REFUSED: &str = r#"{"errorCode":"ErrorInvalidRequest","message":"Failed to execute Office365 backend request CreateEventRequest_User. Request Method: POST, Response Status Code: BadRequest, Response Err"#;
+
+    fn refused(status: u16, body: &str) -> anyhow::Error {
+        anyhow::Error::new(teams_cli::api::client::HttpError {
+            status,
+            url: "https://example.invalid/v2.0/me/calendars/default/events?isOnlineMeeting=true"
+                .into(),
+            body: body.into(),
+            retry_after: None,
+        })
+        .context("Create event")
+    }
+
+    // #1: a refused write says in words what wasn't saved and what to do;
+    // the status code and the server's JSON are the log's, not the screen's.
+    #[test]
+    fn a_refused_create_says_so_in_words_and_logs_the_answer() {
+        let e = refused(400, MT_REFUSED);
+        let words = refused_words("schedule", &json!({ "form": { "subject": "Plan" } }));
+        assert_eq!(
+            words,
+            "We could not schedule this meeting. Please try again."
+        );
+        for raw in [
+            "400",
+            "Bad Request",
+            "errorCode",
+            "ErrorInvalidRequest",
+            "{",
+        ] {
+            assert!(!words.contains(raw), "{raw} on screen: {words}");
+        }
+        let log = refusal_detail(&e);
+        assert!(
+            log.starts_with("HTTP 400: {\"errorCode\":\"ErrorInvalidRequest\""),
+            "{log}"
+        );
+        assert!(log.contains("CreateEventRequest_User"), "{log}");
+        assert!(
+            !log.contains("example.invalid"),
+            "no URL in the log line: {log}"
+        );
+    }
+
+    // #1: every write has its words, none with a status code; the meeting's
+    // title where Teams' sentence names it; not a write: none.
+    #[test]
+    fn every_refused_write_has_teams_words() {
+        let plan = json!({ "subject": "Plan" });
+        let cases = [
+            (
+                "update",
+                json!({}),
+                "We could not update this meeting. Please try again.",
+            ),
+            (
+                "cancel",
+                json!({ "event": { "subject": "Plan" } }),
+                "Unable to cancel 'Plan'. Close and try again.",
+            ),
+            (
+                "cancel",
+                json!({ "event": {} }),
+                "Unable to cancel the event. Let’s try again later.",
+            ),
+            (
+                "respond",
+                json!({ "subject": "Plan", "response": "Accept" }),
+                "Unable to accept 'Plan'. Close and try again.",
+            ),
+            (
+                "respond",
+                json!({ "subject": "Plan", "response": "Decline" }),
+                "Unable to decline 'Plan'. Close and try again.",
+            ),
+            (
+                "respond",
+                json!({ "subject": "Plan", "response": "Tentative" }),
+                "Unable to respond to 'Plan'. Close and try again.",
+            ),
+            (
+                "respond",
+                json!({ "response": "Accept" }),
+                "Couldn’t RSVP to the event. Try again.",
+            ),
+            (
+                "propose",
+                json!({ "subject": "Plan", "response": "Tentative" }),
+                "Unable to respond to 'Plan'. Close and try again.",
+            ),
+            (
+                "addToMyCalendar",
+                plan.clone(),
+                "Unable to add 'Plan' to your calendar. Close and try again.",
+            ),
+            (
+                "forward",
+                plan.clone(),
+                "Couldn't forward Plan. Please try again.",
+            ),
+            (
+                "forward",
+                json!({}),
+                "We ran into a problem. Try again later.",
+            ),
+            (
+                "personalRemove",
+                plan.clone(),
+                "Unable to delete 'Plan'. Close and try again.",
+            ),
+            (
+                "newCategory",
+                json!({}),
+                "Unable to update categories for this event",
+            ),
+            ("patchEvent", json!({}), "Couldn’t update event. Try again."),
+            ("charm", json!({}), "Couldn’t update event. Try again."),
+            (
+                "emailReminders",
+                json!({}),
+                "Couldn’t update event. Try again.",
+            ),
+        ];
+        for (op, args, want) in cases {
+            assert_eq!(refused_words(op, &args), want, "{op} {args}");
+        }
+        for op in [
+            "respond",
+            "addToMyCalendar",
+            "schedule",
+            "update",
+            "cancel",
+            "forward",
+            "propose",
+            "charm",
+            "patchEvent",
+            "emailReminders",
+            "newCategory",
+            "personalRemove",
+        ] {
+            assert!(changes_events(op));
+            let w = refused_words(op, &plan);
+            assert!(
+                !w.is_empty() && !w.chars().any(|c| c.is_ascii_digit()),
+                "{op}: {w}"
+            );
+        }
+        assert_eq!(refused_words("detail", &plan), "");
+        assert_eq!(refused_words("availability", &plan), "");
+    }
+
+    // Each sentence is keyed to its Teams id in ids.json (so it is shown
+    // in the app language): the same English, the same id.
+    #[test]
+    fn the_refused_words_are_keyed_to_teams_ids() {
+        let ids: Vec<Value> = serde_json::from_str(teams_cli::i18n::IDS).unwrap();
+        let src = include_str!("backend_calendar_logic.rs");
+        let start = src.find("pub(crate) fn refused_words").unwrap();
+        let end = src[start..].find("\n}\n").unwrap() + start;
+        let body = &src[start..end];
+        // (Every id literal, with the English literal before it.)
+        let quoted: Vec<&str> = body.split('"').skip(1).step_by(2).collect();
+        let is_id = |q: &str| {
+            q.split_once(':').is_some_and(|(ns, k)| {
+                !ns.is_empty()
+                    && !k.is_empty()
+                    && q.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || c == ':' || c == '_')
+            })
+        };
+        let mut n = 0;
+        for w in quoted.windows(2).filter(|w| is_id(w[1])) {
+            let (english, id) = (w[0], w[1]);
+            assert!(
+                ids.iter()
+                    .any(|r| r[0] == english && r[1] == id && r[2] == id),
+                "ids.json has no row [{english:?}, {id:?}, {id:?}, …]"
+            );
+            n += 1;
+        }
+        assert!(n >= 15, "the sentences found: {n}");
+    }
+
+    // The log line of an error that isn't an HTTP answer: its own words.
+    #[test]
+    fn a_refusal_without_an_answer_logs_its_words() {
+        let e = anyhow::anyhow!("Unknown calendar action x");
+        assert_eq!(refusal_detail(&e), "Unknown calendar action x");
+    }
+
+    // TASK-1174, the coordinator's review: words OST wrote for the person
+    // get through as they are; trying again never helps with them.
+    #[test]
+    fn a_kept_repeat_refusal_arrives_word_for_word() {
+        use teams_cli::api::calendar::{KEPT_REPEAT_REFUSED, for_the_person};
+        let refused = refused_words("update", &json!({ "subject": "Plan" }));
+        let e = for_the_person(KEPT_REPEAT_REFUSED).context("update");
+        assert_eq!(
+            refusal_words(&e, refused.clone()).as_deref(),
+            Some(KEPT_REPEAT_REFUSED)
+        );
+        // (The same words as a plain error are a refusal like any other.)
+        let e = anyhow::anyhow!(KEPT_REPEAT_REFUSED);
+        assert_eq!(refusal_words(&e, refused.clone()), Some(refused));
+    }
+
+    // The bails that carry a status or a service's code show Teams' words
+    // with no code: the code goes to the log (refusal_detail).
+    #[test]
+    fn a_refusal_with_a_code_shows_no_code() {
+        let refused = refused_words("cancel", &json!({ "event": { "subject": "Plan" } }));
+        for text in [
+            "The meeting wasn't cancelled (500 Internal Server Error)",
+            "The event wasn't removed (404 Not Found)",
+            "The event wasn't updated (409 Conflict)",
+            "Outlook refused it (\"ErrorItemNotFound\")",
+            "Outlook said 400 Bad Request: ErrorInvalidRequest",
+            "Outlook didn't set the charm: ErrorAccessDenied",
+            "Your response wasn't sent (400 Bad Request): no",
+            "Couldn't forward the meeting (403 Forbidden): no",
+        ] {
+            let shown = refusal_words(&anyhow::anyhow!(text.to_string()), refused.clone()).unwrap();
+            assert_eq!(shown, refused, "{text}");
+            assert!(!shown.chars().any(|c| c.is_ascii_digit()), "{shown}");
+        }
+        // An expired sign-in: Teams' map leaves it to the action's words.
+        let e: anyhow::Error = refused_http(401, "{}");
+        assert_eq!(refusal_words(&e, refused.clone()), Some(refused.clone()));
+        // Asked to wait: Teams' overload words for ApplicationThrottled
+        // (the answer's code, as Teams' map reads it); another 429 is a
+        // refusal like any other.
+        let e = refused_http(
+            429,
+            r#"{"error":{"code":"ApplicationThrottled","message":"x"}}"#,
+        );
+        assert_eq!(
+            refusal_words(&e, refused.clone()).as_deref(),
+            Some(
+                "This request couldn't be completed due to a temporary system overload. Please try again."
+            )
+        );
+        let e = refused_http(429, r#"{"errorCode":"ApplicationThrottled"}"#);
+        assert!(
+            refusal_words(&e, refused.clone())
+                .unwrap()
+                .contains("overload")
+        );
+        let e = refused_http(429, "busy");
+        assert_eq!(refusal_words(&e, refused.clone()), Some(refused));
+    }
+
+    fn refused_http(status: u16, body: &str) -> anyhow::Error {
+        anyhow::Error::new(teams_cli::api::client::HttpError {
+            status,
+            url: "https://example.test/x".into(),
+            body: body.into(),
+            retry_after: None,
+        })
+    }
+
+    // A request that may have been made with no answer back: today's words
+    // ("The connection timed out"), never "try again", which could make a
+    // second meeting. One never sent (no connection) is "not saved".
+    #[tokio::test]
+    async fn a_timeout_after_sending_keeps_todays_words() {
+        let refused = refused_words("schedule", &json!({}));
+        // (A server that takes the request and never answers.)
+        let quiet = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = quiet.local_addr().unwrap();
+        let held = tokio::spawn(async move {
+            let mut kept = Vec::new();
+            loop {
+                let (s, _) = quiet.accept().await.unwrap();
+                kept.push(s);
+            }
+        });
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_millis(300))
+            .build()
+            .unwrap();
+        let e: anyhow::Error = client
+            .post(format!("http://{at}/events"))
+            .body("{}")
+            .send()
+            .await
+            .unwrap_err()
+            .into();
+        held.abort();
+        assert_eq!(refusal_words(&e, refused.clone()), None);
+        // (A gateway's 502 or 504: the same.)
+        assert_eq!(refusal_words(&refused_http(504, ""), refused.clone()), None);
+        assert_eq!(refusal_words(&refused_http(502, ""), refused.clone()), None);
+        // (A 408 too; a 503, with a Retry-After or not, is a refusal before
+        // the work.)
+        assert_eq!(refusal_words(&refused_http(408, ""), refused.clone()), None);
+        assert_eq!(
+            refusal_words(&refused_http(503, ""), refused.clone()),
+            Some(refused.clone())
+        );
+        // What the screen finally shows for them: no status code, no "try
+        // again".
+        for (what, e) in [
+            ("timeout", e),
+            ("504", refused_http(504, "")),
+            ("502", refused_http(502, "")),
+        ] {
+            let (shown, open) = failed_write_shown(&e, refused.clone());
+            assert!(open, "{what}: not open");
+            assert!(!shown.is_empty(), "{what}: no words");
+            assert!(
+                !shown.chars().any(|c| c.is_ascii_digit()),
+                "{what}: {shown}"
+            );
+            assert!(
+                !shown.to_lowercase().contains("try again"),
+                "{what}: {shown}"
+            );
+        }
+        // (Nobody there: nothing was sent.)
+        let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = gone.local_addr().unwrap();
+        drop(gone);
+        let e: anyhow::Error = client
+            .post(format!("http://{at}/events"))
+            .send()
+            .await
+            .unwrap_err()
+            .into();
+        assert_eq!(refusal_words(&e, refused.clone()), Some(refused));
+    }
+
+    // TASK-1091 (third review of #954): a failed options read or Apply
+    // names its meeting, as its success does, so a late failure for one
+    // meeting isn't taken as another's.
+    #[test]
+    fn a_failed_options_answer_names_its_meeting() {
+        let link = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_A%40thread.v2/0";
+        for op in ["eventOptions", "setEventOptions", "eventFacilitator"] {
+            let v: Value =
+                serde_json::from_str(&failed_answer(op, &json!({ "joinUrl": link, "on": true })))
+                    .unwrap();
+            assert_eq!(v, json!({ "joinUrl": link }), "{op}");
+        }
+        let meeting = json!({ "links": { "join": "https://teams.live.com/meet/1" } });
+        let v: Value = serde_json::from_str(&failed_answer(
+            "setPersonalMeetingOptions",
+            &json!({ "meeting": meeting, "draft": 3, "changes": {} }),
+        ))
+        .unwrap();
+        assert_eq!(v, json!({ "draft": 3, "meeting": meeting }));
+        // (A new personal meeting not made yet: its draft alone.)
+        let v: Value = serde_json::from_str(&failed_answer(
+            "personalMeetingOptions",
+            &json!({ "draft": 4 }),
+        ))
+        .unwrap();
+        assert_eq!(v, json!({ "draft": 4, "meeting": null }));
+        assert_eq!(failed_answer("schedule", &json!({ "joinUrl": link })), "");
+    }
 
     // TASK-1065: the form's words for a kept repeat come back through the
     // invokable's JSON; none without a start.
@@ -366,6 +1001,51 @@ mod tests {
         let mut none = args.clone();
         none["start"] = json!("");
         assert_eq!(kept_repeat_text(&none.to_string(), &pst), "");
+    }
+
+    // TASK-1159: Outlook's time line asks for the rule a save sends through
+    // the invokable's JSON (the same arguments); none without a rule read.
+    #[test]
+    fn a_kept_repeat_gives_the_rule_its_save_sends() {
+        let args = json!({
+            "read": {"pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth"},
+                     "range": {"type": "numbered", "startDate": "2026-12-24", "numberOfOccurrences": 12}},
+            "recurrence": {"pattern": {"patternType": 3, "monthly": {"interval": 2, "dayOfMonth": 24}},
+                           "range": {"startDate": "2026-12-24T00:00:00-08:00"}},
+            "marks": [true, false, false],
+            "start": "2026-12-24T19:00:00.000Z"
+        });
+        let rule: Value = serde_json::from_str(&kept_series_rule(&args.to_string())).unwrap();
+        assert_eq!(rule["pattern"]["type"], json!("relativeMonthly"));
+        assert_eq!(rule["pattern"]["index"], json!("fourth"));
+        assert_eq!(rule["pattern"]["interval"], json!(2));
+        // Every 2 months from Dec 24 2026, 12 times: the 12th is Oct 26 2028.
+        assert_eq!(rule["last"], json!("2028-10-26"));
+        let mut none = args.clone();
+        none["read"] = Value::Null;
+        assert_eq!(kept_series_rule(&none.to_string()), "");
+        assert_eq!(kept_series_rule("not json"), "");
+    }
+
+    /// TASK-1091: a start resumes the picks under the signed-in client's
+    /// account, also before the backend has its copy (or has another
+    /// account's), and nothing at all when no account is known.
+    #[test]
+    fn kept_picks_resume_under_the_signed_in_account() {
+        assert_eq!(
+            options_account(Some("8:orgid:AB-1".into()), ""),
+            Some("8:orgid:ab-1".to_string())
+        );
+        assert_eq!(
+            options_account(Some("8:orgid:ab-1".into()), "8:orgid:old-2"),
+            Some("8:orgid:ab-1".to_string())
+        );
+        assert_eq!(
+            options_account(None, "8:orgid:ab-1"),
+            Some("8:orgid:ab-1".to_string())
+        );
+        assert_eq!(options_account(Some(String::new()), ""), None);
+        assert_eq!(options_account(None, ""), None);
     }
 
     #[test]

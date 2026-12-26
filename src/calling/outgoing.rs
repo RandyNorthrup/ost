@@ -372,16 +372,45 @@ impl OutgoingCall {
         self.server_muted.load(std::sync::atomic::Ordering::Relaxed)
     }
 
+    /// Whether the meeting can be asked to unmute us: it gives an unmute
+    /// link (a conversation update takes it away when attendees' mics are
+    /// turned off, and gives it back when they're on again).
+    pub fn can_ask_unmute(&self) -> bool {
+        self.unmute_link.is_some()
+    }
+
+    /// The meeting has muted us and can't be asked to unmute us: Teams
+    /// then disables the Mic button ("Unable to unmute yourself."). Our
+    /// own mute, or no link without the meeting's mute (a 1:1 call, links
+    /// not come yet), never shuts it (TASK-1149).
+    pub fn cannot_unmute_self(&self) -> bool {
+        self.is_server_muted() && !self.can_ask_unmute()
+    }
+
+    /// The unmute link from a conversationUpdate ([`updated_unmute_link`]).
+    /// Only this link (TASK-1152). Whether it changed.
+    pub fn apply_unmute_link(&mut self, event: &serde_json::Value) -> bool {
+        let Some(link) = updated_unmute_link(event) else {
+            return false;
+        };
+        let changed = link != self.unmute_link;
+        self.unmute_link = link;
+        changed
+    }
+
     /// Tell the conversation we muted or unmuted, as Teams does: muting,
     /// and unmuting ourselves, go in our endpoint state
     /// (updateEndpointState); unmuting after the meeting muted us asks the
     /// meeting (its unmute link, `mediaTypes: ["audio"]`).
     pub fn publish_mute_request(&self, muted: bool) -> Request<()> {
         let net = self.net();
-        if !muted
-            && self.is_server_muted()
-            && let Some(link) = self.unmute_link.clone()
-        {
+        if !muted && self.is_server_muted() {
+            // No unmute link (the meeting turned attendees' mics off):
+            // nothing to ask, and nothing told either, which would show
+            // the others an unmuted mic that stays shut.
+            let Some(link) = self.unmute_link.clone() else {
+                return Box::pin(std::future::ready(Ok(())));
+            };
             let body = serde_json::json!({ "from": self.me.0, "mediaTypes": ["audio"] });
             return Box::pin(async move {
                 net.post(&link, &body, "Unmute").await?;
@@ -3344,6 +3373,16 @@ impl OutgoingCall {
         self.has_audio() && !self.is_no_audio()
     }
 
+    /// Whether the mic is shut here by your own doing: your mute, "Don't use
+    /// audio", or (`hold_counts`) a hold of ours, never the other side's.
+    /// What a call that takes over from this one (a replacement, a
+    /// transfer's new call) starts with, so its mic doesn't open by itself;
+    /// `is_muted` stays your mute alone, for what the window shows and the
+    /// meeting is told (Codex on #981).
+    pub fn mic_shut(&self, hold_counts: bool) -> bool {
+        self.is_muted() || self.is_no_audio() || (hold_counts && self.is_held())
+    }
+
     /// The call is the one shown again (back from a breakout room, from a
     /// move that failed, from a held call's place): its mute and its audio
     /// as the window shows them (the choices made last; None, not known:
@@ -4017,6 +4056,11 @@ pub fn callee_mri_for_chat(chat_id: &str, my_oid: &str) -> Option<String> {
         .strip_prefix("19:")?
         .strip_suffix("@unq.gbl.spaces")?;
     let (a, b) = inner.split_once('_')?;
+    // Exactly one other person: two ids, neither empty, not the same, one
+    // of them yours.
+    if my_oid.is_empty() || a.is_empty() || b.is_empty() || a.eq_ignore_ascii_case(b) {
+        return None;
+    }
     let other = if a.eq_ignore_ascii_case(my_oid) {
         b
     } else if b.eq_ignore_ascii_case(my_oid) {
@@ -4250,7 +4294,7 @@ async fn ic3_post(
 }
 
 /// POST JSON to a Teams service link; the JSON reply (Null when empty).
-async fn cc_post(
+pub(super) async fn cc_post(
     http: &reqwest::Client,
     skype_token: &str,
     url: &str,
@@ -4539,7 +4583,11 @@ fn leave_body(from: &serde_json::Value) -> serde_json::Value {
 }
 
 /// Teams' updateEndpointState body: who we are, and whether we're muted.
-fn endpoint_state_body(from: &serde_json::Value, muted: bool, seq: u64) -> serde_json::Value {
+pub(super) fn endpoint_state_body(
+    from: &serde_json::Value,
+    muted: bool,
+    seq: u64,
+) -> serde_json::Value {
     serde_json::json!({
         "from": from,
         "endpointState": {
@@ -4992,6 +5040,31 @@ fn not_bot_body(
 
 /// A conversation link (`leave`, `publishState`, `removeState`…) from the
 /// create response.
+/// A conversationUpdate's unmute link, as Teams takes it
+/// (processConversationServiceUpdate: `links.unmute`, or none): an update
+/// that carries its links gives it (`Some(Some)`) or takes it away
+/// (`Some(None)`); one without links, or another conversation's, leaves it
+/// (`None`); a link that isn't the service's counts as none. For a placed
+/// call and an answered one alike (TASK-1152, TASK-1149).
+pub(crate) fn updated_unmute_link(event: &serde_json::Value) -> Option<Option<String>> {
+    if !event["callAgentPath"]
+        .as_str()
+        .is_some_and(|p| p.starts_with("conversation/conversationUpdate"))
+    {
+        return None;
+    }
+    let links = event.pointer("/body/links")?.as_object()?;
+    // (As conversation_link: our token goes there, so only the service's
+    // own link counts.)
+    Some(
+        links
+            .get("unmute")
+            .and_then(|l| l.as_str())
+            .filter(|l| super::incoming::is_service_link(l))
+            .map(str::to_string),
+    )
+}
+
 fn conversation_link(create_response: &str, name: &str) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(create_response).ok()?;
     v.pointer(&format!("/links/{name}"))
@@ -5472,9 +5545,43 @@ pub async fn place_call(
     start(thread_id, Target::Person(callee_mri, video), cancel).await
 }
 
-/// The other person in a one-on-one chat whose id is a thread's.
+/// The person a 1:1 chat's own id names as its other member
+/// ([`callee_mri_for_chat`]), unless what we already hold says it isn't a
+/// person: a chat the chat list knows as a bot's (the same id shape, the
+/// other end a `28:` app), or members as last read whose other one isn't
+/// that person. No read: None leaves it to the chat's members.
+pub fn person_callee_for_chat(chat_id: &str, my_oid: &str) -> Option<String> {
+    if crate::api::known_bot_chat(chat_id) {
+        return None;
+    }
+    let callee = callee_mri_for_chat(chat_id, my_oid)?;
+    let me = crate::identity::user_mri(my_oid);
+    match crate::api::known_member_ids(chat_id) {
+        Some(members) => {
+            let others: Vec<&String> = members
+                .iter()
+                .filter(|m| !m.eq_ignore_ascii_case(&me))
+                .collect();
+            matches!(others.as_slice(), [one] if one.eq_ignore_ascii_case(&callee))
+                .then_some(callee)
+        }
+        None => Some(callee),
+    }
+}
+
+/// The other person in a one-on-one chat whose id is a thread's. A 1:1
+/// chat's own id (`19:<oid>_<oid>@unq.gbl.spaces`) names them, so it's
+/// read from there and the chat service isn't asked: a throttled member
+/// read (HTTP 429) mustn't end a call to a known person before it rings.
 pub async fn thread_callee(thread_id: &str) -> Result<String> {
     let client = crate::api::client::TeamsClient::new().await?;
+    let my_oid = client
+        .self_mri()
+        .and_then(|m| crate::identity::work_object_id(&m).map(str::to_string))
+        .unwrap_or_default();
+    if let Some(callee) = person_callee_for_chat(thread_id, &my_oid) {
+        return Ok(callee);
+    }
     let others = crate::api::files::call_member_mris(&client, thread_id).await?;
     match others.as_slice() {
         [one] => Ok(one.clone()),
@@ -5687,19 +5794,23 @@ impl MeetingLink {
         let (thread, message) = path.split_once('/')?;
         let thread = crate::text::percent_decode_strict(thread)?;
         let message = crate::text::percent_decode_strict(message.trim_end_matches('/'))?;
-        // A scheduled meeting's chat (`@thread.v2`), or the channel a
-        // channel meeting was started in (`@thread.tacv2`, the meeting
-        // keyed by its post's message id).
-        let body = thread.strip_prefix("19:").and_then(|t| {
-            t.strip_suffix("@thread.v2")
-                .or_else(|| t.strip_suffix("@thread.tacv2"))
-        });
-        let valid_thread = body.is_some_and(|b| {
-            !b.is_empty()
-                && b.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "_-=".contains(c))
-        });
-        if !valid_thread || message.is_empty() || !message.bytes().all(|b| b.is_ascii_digit()) {
+        let (body, kind) = thread.strip_prefix("19:")?.split_once('@')?;
+        if body.is_empty() || message.is_empty() || !message.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        // Legacy channels share their suffix with chats. Require a channel ID and a real post.
+        let valid = match kind {
+            "thread.v2" | "thread.tacv2" => body
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-=".contains(c)),
+            "thread.skype" => {
+                body.len() == 32
+                    && body.bytes().all(|b| b.is_ascii_hexdigit())
+                    && message.bytes().any(|b| b != b'0')
+            }
+            _ => false,
+        };
+        if !valid {
             return None;
         }
         // context={"Tid":"…","Oid":"…"}, percent-encoded.
@@ -6941,6 +7052,9 @@ async fn start_tagged(
     let surl = format!("{}/x{call_tag}/", surl.trim_end_matches('/'));
 
     let mut local = LocalAudio::prepare().await?;
+    // abs-send-time and REMB only for a call to a person (with or without
+    // video built in).
+    local.one_to_one = matches!(target, Target::Person(..) | Target::PersonWith(..));
     let offer = if let (Target::Person(_, video), true) = (&target, cfg!(feature = "video")) {
         local.receive_video = true;
         local.camera_on = *video;
@@ -7230,7 +7344,12 @@ async fn start_tagged(
     }
     // What we keep of our offer for re-answers: without the transport-wide
     // extension when the answer dropped it.
-    let kept_offer = super::webrtc_audio::offer_to_keep(&offer, local.twcc);
+    let kept_offer = super::webrtc_audio::offer_to_keep(
+        &offer,
+        local.twcc,
+        local.abs_id().is_some(),
+        local.remb_on(),
+    );
     // Preheated: held from the first frame (as set_held below). Joined
     // without audio: without it from the first frame (it isn't a hold: a
     // resume mustn't bring it back).
@@ -7976,6 +8095,51 @@ mod tests {
     }
 
     #[test]
+    fn a_bots_chat_or_other_known_members_give_no_callee_from_the_id() {
+        let me = "aaaa0000-0000-4000-8000-000000000001";
+        let other = "bbbb0000-0000-4000-8000-000000000002";
+        let chat = |n: u8| format!("19:{me}_{other}{n}@unq.gbl.spaces");
+        // Nothing held about the chat: the id's person.
+        assert_eq!(
+            person_callee_for_chat(&chat(1), me).as_deref(),
+            Some(format!("8:orgid:{other}1").as_str())
+        );
+        // The chat list knows it as a bot's: none (the members decide).
+        crate::api::note_bot_chat(&chat(2));
+        assert!(person_callee_for_chat(&chat(2), me).is_none());
+        // Members as last read: the bot (28:) is the other one; or that
+        // person is: taken.
+        crate::api::remember_members(
+            &chat(3),
+            vec![format!("8:orgid:{me}"), format!("28:{other}3")],
+        );
+        assert!(person_callee_for_chat(&chat(3), me).is_none());
+        crate::api::remember_members(
+            &chat(4),
+            vec![format!("8:orgid:{me}"), format!("8:orgid:{other}4")],
+        );
+        assert_eq!(
+            person_callee_for_chat(&chat(4), me).as_deref(),
+            Some(format!("8:orgid:{other}4").as_str())
+        );
+    }
+
+    #[test]
+    fn a_1to1_id_names_exactly_one_other_person_or_no_callee() {
+        // Yours twice, one id missing, or no signed-in id: no callee from
+        // the id (the chat's members are read instead, as before).
+        assert!(callee_mri_for_chat("19:aaaa-1_aaaa-1@unq.gbl.spaces", "aaaa-1").is_none());
+        assert!(callee_mri_for_chat("19:AAAA-1_aaaa-1@unq.gbl.spaces", "aaaa-1").is_none());
+        assert!(callee_mri_for_chat("19:_bbbb-2@unq.gbl.spaces", "").is_none());
+        assert!(callee_mri_for_chat("19:aaaa-1_@unq.gbl.spaces", "aaaa-1").is_none());
+        assert!(callee_mri_for_chat("19:aaaa-1_bbbb-2@unq.gbl.spaces", "").is_none());
+        assert_eq!(
+            callee_mri_for_chat("19:AAAA-1_bbbb-2@unq.gbl.spaces", "aaaa-1").as_deref(),
+            Some("8:orgid:bbbb-2")
+        );
+    }
+
+    #[test]
     fn group_chats_are_told_apart() {
         assert!(is_group_chat("19:abc@thread.v2"));
         assert!(!is_group_chat("19:meeting_abc@thread.v2"));
@@ -8043,17 +8207,6 @@ mod tests {
             .is_none()
         );
         assert!(MeetingLink::parse("https://teams.microsoft.com/meet/299487569045?p=x").is_none());
-        // A channel meeting: the channel's thread and the meeting post.
-        let c = MeetingLink::parse("https://teams.microsoft.com/l/meetup-join/19%3aekCPvoD9glVOIeBqbQQXdfV-vTnBPkGFtas97c_IYnA1%40thread.tacv2/1794372973956?context=%7b%22Tid%22%3a%222716d134-5614-4856-a48d-2002edd9a570%22%2c%22Oid%22%3a%224287e791-1b98-4963-8b94-281c50472683%22%7d").unwrap();
-        assert_eq!(
-            c.thread_id,
-            "19:ekCPvoD9glVOIeBqbQQXdfV-vTnBPkGFtas97c_IYnA1@thread.tacv2"
-        );
-        assert_eq!(c.message_id, "1794372973956");
-        assert!(
-            MeetingLink::parse("https://teams.microsoft.com/l/meetup-join/19%3a%40thread.tacv2/1")
-                .is_none()
-        );
     }
 
     #[test]
@@ -8247,8 +8400,20 @@ mod tests {
 }
 
 #[cfg(test)]
+#[path = "outgoing_link_tests.rs"]
+mod link_tests;
+
+#[cfg(test)]
 #[path = "outgoing_net_tests.rs"]
 mod net_tests;
+
+/// A placed meeting call over the test server, for tests here and the
+/// desktop's.
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[doc(hidden)]
+#[path = "outgoing_call_tests.rs"]
+pub mod test_call;
 
 #[cfg(test)]
 #[path = "outgoing_join_by_id_tests.rs"]

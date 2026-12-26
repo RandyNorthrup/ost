@@ -4,6 +4,7 @@ title: 'A new Teams meeting''s Options: Teams'' whole Meeting options, with ever
 status: To Do
 assignee: []
 created_date: '2026-12-24T11:32:00Z'
+updated_date: '2026-12-26T03:11:00Z'
 labels:
   - calendar
   - parity
@@ -32,3 +33,9 @@ OST's new-meeting pane offers two of the options with fewer values, and no way t
 - [ ] #3 A value the person did not pick is neither shown as the meeting's nor sent; what a discarded form leaves behind is decided and written down
 - [ ] #4 Tests: each value's mapping, and the options dialog opening on values read from the meeting; each with a red drill
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+The lobby value name is proven against the service (2026-12-26 03:03 UTC, OST main 3e65df624 as ost-test1, ~/.cache/ost-agents/callbar/bpath/out-0300): calendarAction("setEventOptions", {id, joinUrl, changes: {AutoAdmittedUsers: "OrganizerOnly"}}) on a meeting made by backend.createEvent with no guests: before EveryoneInCompany, applied [AutoAdmittedUsers], none unconfirmed, eventOptions read back OrganizerOnly (41 options).
+<!-- SECTION:NOTES:END -->

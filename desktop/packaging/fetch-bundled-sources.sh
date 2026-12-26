@@ -91,9 +91,13 @@ snapshot() {
   [ -n "$SERIES" ] || { echo "error: no Ubuntu series in /etc/os-release" >&2; return 1; }
   [ -s "$KEYRING" ] || { echo "error: no Ubuntu archive keyring ($KEYRING)" >&2; return 1; }
   q="$LP?ws.op=getPublishedSources&exact_match=true&source_name=$(jq -rn --arg s "$s_src" '$s|@uri')&version=$(jq -rn --arg s "$s_ver" '$s|@uri')"
-  whens=$(curl -fsSL --retry 3 "$q" | jq -r --arg s "/$SERIES" \
+  # To a file, not a pipe: a retry can't take back what a failed try
+  # already wrote to a pipe.
+  curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$S/.launchpad.json" "$q" || { echo "error: can't read Launchpad's publications of $s_src $s_ver" >&2; return 1; }
+  whens=$(jq -r --arg s "/$SERIES" \
     '[.entries[] | select((.distro_series_link // "" | endswith($s)) and (.pocket == "Release" or .pocket == "Updates" or .pocket == "Security"))
-      | .date_published // empty] | unique | .[]')
+      | .date_published // empty] | unique | .[]' "$S/.launchpad.json")
+  rm -f "$S/.launchpad.json"
   [ -n "$whens" ] || { echo "error: Launchpad has no $s_src $s_ver published in $SERIES, $SERIES-updates or $SERIES-security" >&2; return 1; }
   tries=""
   for when in $whens; do
@@ -165,7 +169,7 @@ fi
 rd="$S/appimage-type2-runtime_$RT"
 mkdir -p "$rd"
 while read -r sum name url; do
-  if curl -fsSL --retry 3 -o "$rd/$name" "$url" && printf '%s  %s\n' "$sum" "$rd/$name" | sha256sum -c --quiet -; then
+  if curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$rd/$name" "$url" && printf '%s  %s\n' "$sum" "$rd/$name" | sha256sum -c --quiet -; then
     echo "AppImage runtime $RT: $name"
   else
     echo "error: no checked $name for the AppImage runtime ($url)" >&2
@@ -192,7 +196,7 @@ while IFS='|' read -r name ver url sum by; do
   if [ -z "$script" ] || ! grep -qF "$sum" "$SRC_DIR/$script"; then
     echo "error: $name $ver: \"$by\" names no script here that pins $sum (this checkout isn't the release's)" >&2
     echo "$name" >> "$S/.upfailed"
-  elif curl -fsSL --retry 3 -o "$ud/${url##*/}" "$url" && printf '%s  %s\n' "$sum" "$ud/${url##*/}" | sha256sum -c --quiet -; then
+  elif curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$ud/${url##*/}" "$url" && printf '%s  %s\n' "$sum" "$ud/${url##*/}" | sha256sum -c --quiet -; then
     cp "$SRC_DIR/$script" "$ud/"
     # A build of OST's own from that source (OST's QtWebEngine): the
     # recipe folder "Built by" names, with its patches, and the licence

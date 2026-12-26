@@ -319,6 +319,7 @@ async fn presence_lookups_go_in_batches_and_survive_a_failed_one() {
 /// The endpoint state is the process's, so its whole life runs in one test.
 #[tokio::test]
 async fn the_endpoint_is_published_kept_alive_and_removed_as_teams_does() {
+    let _state = TEST_STATE.lock().await;
     let server = MockServer::start();
     server.sign_in();
     mint(&server);

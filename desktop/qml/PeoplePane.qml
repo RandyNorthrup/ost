@@ -716,6 +716,7 @@ Rectangle {
                 }
                 HoverHandler { id: actionHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
                     onTapped: {
                         if (sectionItem.entry.key === "here" || sectionItem.entry.key === "presenters") root.muteAll()
                         else if (sectionItem.entry.key === "lobby" && sectionItem.entry.action === qsTr("Chat")) root.chatLobby()

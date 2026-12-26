@@ -3,10 +3,11 @@ id: TASK-0917
 title: >-
   Opening a chat from what OST kept, as Teams' own store: the newest page and
   the thread kept across opens and starts
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-19T15:42:00Z'
-updated_date: '2026-12-24T12:52:00Z'
+updated_date: '2026-12-26T06:44:00Z'
 labels:
   - performance
   - 0.6.1
@@ -31,10 +32,29 @@ TASK-0849's re-run (2026-12-19 13:20 UTC): for ten opens Teams 26334 read 1 mess
 - [ ] #4 A test or coverage flow counts the opens' requests, and a re-measure of the ten opens on testpc2 is no higher than Teams
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Teams 26334 opens a chat from its own store: in TASK-0849's re-run it read read horizons (5 of 9 chats), wrote your read, and read one page; no thread, rcmetadata or conversation. OST (after TASK-0916) reads, on each open, the page, the conversation (shared with the suggestions), the read horizons, rcmetadata and the thread. Plan, each step measured:
+1. The page: OST already shows the kept timeline at once (timeline_cache on disk, server_timelines in the run). Read the newest page only when the kept one is not current: its newest message is not the chat list row's lastMessage (the list is kept current by pushes and list loads), pushes were lost since it was kept (the push channel's message loss, Lagged), or nothing is kept.
+2. The thread (pins, members, layout, meeting): kept per chat, in the run and on disk with the timeline, with the thread's version (threadProperties.version in the list row). Read only when the version moved on or a thread push came.
+3. The conversation (facts, your read position, suggested replies): taken from the list row's properties where it has them (consumptionhorizon, the suggestions from pushes, TASK-0879); read only for what the row lacks.
+4. rcmetadata (saved, followed, reminders): kept per chat. Writes here (the client hook) and pushes to 48:saved, 48:threads or 48:reminders make it read again.
+5. Read horizons and your read: as Teams (horizons on open, then pushes; the read PUT).
+6. Kept data follows the kept chat list's rules (owner-only, by account, set aside after a refused token, deleted on sign-out or another account's sign-in).
+7. Tests: opens against the mock services count requests (current kept copy: no page, thread, rcmetadata or conversation read); each change kind while not open, or while OST was closed, shows changed. Then re-measure ten opens against Teams on testpc2.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
+2026-12-20 23:12-23:21 UTC probe (examples/msg_delta.rs on probe-0917, not for merge; test5 posting, test6 reading; linuxlt, throwaway profiles signed out and removed, keyring entries checked gone): the newest page's _metadata.syncState (a URL) read later answers 200 with each message changed since at its latest version: a new message, an older one edited (edittime, new version), deleted (deletetime, no content, new version) and reacted to (emotions, new version); one syncState read after all four gave 3 (edit and reaction folded in). Each answer has the next syncState. A changed syncState answers HTTP 400; one older than 45 s untried. Test chat: "OST TEST 917 delta" (test5, test6), 19:8e36c7dce3a74d11969c82a22a73dd76@thread.v2, left empty (the probe's messages deleted and read back gone). Option B (approved): a first open after a start reads this delta instead of the full open.
+
+2026-12-21: option B built (a chat's first open after a start reads the messages delta from the syncState kept with its copy on disk; pins and members kept while the list's thread version holds), option A kept (in-run opens from this run's copy). PR #824. ghbuild: clippy; full harness tests 666 passed, one unrelated flake (the picture cache's sweep-scaling test at 16.6x, its bound raised to 25x by #819). Live check against main on linuxlt to come (5 chats cold and warm, 3 rounds; staleness in OST TEST 908: a message, an edit, a delete, a pin while closed; own read marks keep the thread version).
+
 Live run 2026-12-24 12:10-12:24 UTC on testpc2 (#824 at 65298a68d, debug build):
 - #2 staleness in OST TEST 908: all six legs shown as expected (message, reaction, member added and removed, renamed and back); each first open after a start read the delta, each open after a push read the page.
 - #4 five chats: OST 33 requests for five cold opens (all from the kept copy by delta), 22 for five warm opens (all kept); Teams desktop opened only two of the five (one read-horizons request an open): three of test1's chats have no row by that name in test2's Teams list. Not yet a complete comparison; next run picks chats both sides list by the same title.
+
+Remove chat history (Codex on #824, at 301e51ee8): a load of the chat that is already running when its history is removed can still write the file once more; the next open then reads the conversation and hides it, and the write count keeps that copy from being used warm.
 <!-- SECTION:NOTES:END -->

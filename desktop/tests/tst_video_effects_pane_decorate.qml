@@ -7,8 +7,9 @@ import com.ost.desktop
 import "../qml" as Ost
 
 // Decorate in the video effects pane (VideoEffectsPane.qml, TASK-0778).
-// Generate with your camera off starts the pane's preview (the still is
-// taken from it). Codex on #970: that preview must end when Decorate goes,
+// Decorate shows your camera from when it opens (in a meeting from Start
+// on), with your camera off through the pane's preview (Generate's still is
+// taken from it), mirrored with Mirror my video (TASK-0778 #4). Codex on #970: that preview must end when Decorate goes,
 // whichever way it goes (back, saved, another tab, the pane closed), before
 // joining and in a meeting, or the camera keeps running while it reads off.
 // A preview you had on already stays on. And in a meeting the pane's own
@@ -157,6 +158,84 @@ Item {
             v.back()
             wait(100)
             verify(pane.previewing, "your preview stays on")
+        }
+
+        // TASK-0778 #4: Decorate shows your camera from when it opens, as
+        // Teams 26334 (before this, only from Generate on).
+        function test_decorate_opens_with_your_camera() {
+            open(false)
+            verify(!pane.previewing)
+            pane.styleMyRoomOpen = true
+            tryVerify(() => view().visible)
+            tryVerify(() => pane.previewing, 1000, "the preview starts as Decorate opens")
+            verify(pane.decoratePreview)
+            compare(lastPreview(), true)
+            compare(callBackend.mockCalls.filter(c => c[0] === "styleMyRoomGenerate").length, 0, "nothing generated")
+            view().back()
+            tryVerify(() => !pane.previewing, 1000, "and stops with it")
+            compare(lastPreview(), false)
+        }
+        // In a meeting Teams asks first: no preview at its confirmation (the
+        // box isn't shown there); Start turns your meeting video off, and
+        // then Decorate's preview shows, once the call has turned it off.
+        function test_in_a_meeting_from_start_on_data() {
+            return [{ tag: "video on", cameraOn: true }, { tag: "video off", cameraOn: false }]
+        }
+        function test_in_a_meeting_from_start_on(d) {
+            open(true)
+            pane.cameraOn = d.cameraOn
+            pane.styleMyRoomOpen = true
+            const v = view()
+            tryVerify(() => v.visible)
+            compare(v.phase, "confirm")
+            wait(50)
+            verify(!pane.previewing, "nothing at the confirmation")
+            let off = 0, on = 0
+            pane.turnOffVideo.connect(() => ++off)
+            pane.turnOnVideo.connect(() => ++on)
+            v.videoOff()
+            v.phase = "choose"
+            compare(off, 1)
+            if (d.cameraOn) {
+                wait(50)
+                verify(!pane.previewing, "not while your meeting video is on")
+                // The call turns your camera off a moment later.
+                pane.cameraOn = false
+            }
+            tryVerify(() => pane.previewing, 1000, "the preview once your video is off")
+            verify(pane.decoratePreview)
+            // The preview stays yours: the pane's only way to the meeting's
+            // camera is turnOnVideo (CallWindow's pressCamera), never sent;
+            // and the only camera call is the local preview's.
+            compare(on, 0, "nothing turned your meeting video on")
+            const cams = callBackend.mockCalls.map(c => c[0]).filter(n => /camera|video(on|send)/i.test(n))
+            compare(cams.filter(n => n !== "setCameraPreview"), [], "only the local preview: " + cams)
+            verify(!pane.cameraOn)
+            pane.visible = false
+            tryVerify(() => !pane.previewing)
+            compare(lastPreview(), false)
+        }
+        // Mirror my video: Decorate's box is mirrored like your own video
+        // (your camera and the picture selected to preview), and not when
+        // it's off.
+        function test_decorates_box_follows_mirror_my_video() {
+            const was = videoEffects.mirror
+            open(false)
+            pane.styleMyRoomOpen = true
+            const v = view()
+            tryVerify(() => v.visible)
+            const box = findChild(v, "styleMyRoomVideo")
+            verify(box)
+            videoEffects.mirror = true
+            compare(box.transform[0].xScale, -1)
+            v.results = [{ key: "style-my-room-1", mood: "fancy" }]
+            v.selected = "style-my-room-1"
+            v.phase = "results"
+            compare(box.source, "style-my-room-1")
+            compare(box.transform[0].xScale, -1, "the picture selected to preview too")
+            videoEffects.mirror = false
+            compare(box.transform[0].xScale, 1)
+            videoEffects.mirror = was
         }
 
         // Codex on #970: the pane's footer (Preview, Apply and turn on video)

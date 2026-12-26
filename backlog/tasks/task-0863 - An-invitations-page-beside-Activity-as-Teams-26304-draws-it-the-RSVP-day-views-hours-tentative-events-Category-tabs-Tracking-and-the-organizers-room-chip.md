@@ -5,9 +5,10 @@ title: >-
   view's hours, tentative events, Category, tabs, Tracking, and the organizer's
   room chip
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-17T06:24:00Z'
-updated_date: '2026-12-20T19:41:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - parity
   - desktop
@@ -59,3 +60,9 @@ cal38 (testpc2, WSL only, 2026-12-20 18:14-18:23 UTC; test5 invited by test6, mo
 
 cal39 (testpc2, WSL only, 2026-12-20 19:33-19:40 UTC; test5 invited by test6, moved 21:00-21:30 to 21:30-22:00 UTC, deleted after): Activity's page for the update showed the banner in Light, Dark and High contrast (ACTCAL open … "banner": true), its colours, edge and the struck-through old time as Teams 26334's in cal34. Where it sits (under OST's own read-only fields) and how wide it is follow the page's details area, which a follow-up task covers. AC #2 checked: the command bar (cal32, cal34), the tabs and Tracking (cal36) and the banner (cal39) side by side with Teams.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. An invitation's page beside Activity as Teams 26304: the RSVP popover's day view opening half an hour before the meeting with Teams' hatched edge for unanswered ones (73c968743, b66ae7bbf), the command bar with Category after Show as, Teams' tabs and the Tracking pane, and the organizer's room chip with its availability, removable with the update sent (a74f7eb09). Checked live (cal32-cal39). The page's details area still differs from Teams' and is left to a follow-up task, as the notes say.
+<!-- SECTION:FINAL_SUMMARY:END -->

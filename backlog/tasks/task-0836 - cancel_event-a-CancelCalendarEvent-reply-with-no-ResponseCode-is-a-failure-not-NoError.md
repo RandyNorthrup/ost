@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-15T15:40:00Z'
-updated_date: '2026-12-24T06:19:00Z'
+updated_date: '2026-12-25T19:42:00Z'
 labels:
   - calendar
   - outlook
@@ -45,3 +45,9 @@ cal56 (2026-12-23 19:19 UTC, Teams desktop 26334.1708.5530.6563, test2, New even
 
 #918 merged into main (9953e13df, 2026-12-24 06:18 UTC); every criterion holds there.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. An Outlook reply without a ResponseCode is a failure, not NoError, for cancel_event and the other owa_action callers (send_event_update, save_now, attach_file, delete_attachment) (7bc6e867a). calendar_net_tests cover an empty body, HTML and JSON without a code, NoError and an error code; harness-tests run 51281252884 passed 1421/0, and the red drill (run 51285801763) failed exactly the five tests. Merged with #918 (9953e13df).
+<!-- SECTION:FINAL_SUMMARY:END -->

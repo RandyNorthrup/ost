@@ -5,9 +5,9 @@ title: >-
   the Flatpak
 status: In Progress
 assignee:
-  - '@claude'
+  - '@ci-agent'
 created_date: '2026-12-14T00:27:00Z'
-updated_date: '2026-12-19T15:11:00Z'
+updated_date: '2026-12-25T22:15:00Z'
 labels:
   - packaging
   - qtwebengine

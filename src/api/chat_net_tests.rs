@@ -785,7 +785,12 @@ async fn messages_are_sent_as_teams_sends_them() {
         .unwrap();
     // Nothing to send: no request.
     send_html_with_client(&client, chat, "   ").await.unwrap();
+    // (A message sent changes the chat; typing changes nothing kept:
+    // TASK-0917, Codex on #824.)
+    let writes = super::super::messages::writes_to(chat);
+    assert!(writes > 0);
     send_typing(&client, chat).await.unwrap();
+    assert_eq!(super::super::messages::writes_to(chat), writes);
     let sent = server.requests_to(&url);
     assert_eq!(sent.len(), 3);
     let plain = sent[0].json();
@@ -2122,6 +2127,92 @@ async fn the_chat_list_as_teams_lists_it() {
         );
     }
 
+    // 6. A first sign-in's names while the chat service asks to wait
+    // longer than the gate waits out (TASK-1031; put back after the merge
+    // of 0.6.4 into main dropped it, on TASK-0868's paced reads): the four
+    // reads refused,
+    // nothing more is sent (on 0.6.3 the rest were asked again 3 s on, and
+    // the retry the moment the wait ended drew the longest hold), the names
+    // read before are kept, and the list comes back without waiting out the
+    // hold: shown by the reads made and the hold still running, no clock
+    // limit. (A block of
+    // this test: the older slices it keeps for ten minutes are the
+    // process's.)
+    {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        mock_aad(&server, "test-mt");
+        let ids: Vec<String> = (0..12)
+            .map(|i| format!("19:hold-net1031-{i}@thread.v2"))
+            .collect();
+        server.json(
+            "GET",
+            CSA,
+            200,
+            json!({"conversations": ids.iter().map(|id| json!({"id": id,
+                "threadProperties": {"threadType": "chat", "rosterVersion": "1"}})).collect::<Vec<_>>()}),
+        );
+        let members = json!({"members": [{"id": me_mri()}, {"id": ANN}, {"id": BEN}]});
+        for (i, id) in ids.iter().enumerate() {
+            match i / 4 {
+                // The second four refused with a 140 s wait (far more than
+                // the 2 s waited out), then read.
+                1 => {
+                    server.sequence(
+                        "GET",
+                        &thread_url(id),
+                        vec![
+                            Reply::json(429, json!({})).header("retry-after", "140"),
+                            Reply::json(200, members.clone()),
+                        ],
+                    );
+                }
+                _ => {
+                    server.json("GET", &thread_url(id), 200, members.clone());
+                }
+            }
+        }
+        mock_short_profiles(
+            &server,
+            SHORT_PROFILE,
+            vec![
+                json!({"mri": ANN, "displayName": "Ann Alpha", "givenName": "Ann", "surname": "Alpha"}),
+                json!({"mri": BEN, "displayName": "Ben Beta", "givenName": "Ben", "surname": "Beta"}),
+            ],
+        );
+        server.json(
+            "POST",
+            "https://graph.microsoft.com/v1.0/$batch",
+            200,
+            json!({"responses": []}),
+        );
+        let chats = list_chats_data(&client, 50).await.unwrap();
+        // Back without waiting out the hold (by what it did, no clock
+        // limit): each refused read asked once, none after them.
+        let sent = |i: usize| server.requests_to(&thread_url(&ids[i])).len();
+        for i in 0..8 {
+            assert_eq!(sent(i), 1, "chat {i}");
+        }
+        for i in 8..12 {
+            assert_eq!(sent(i), 0, "chat {i}");
+        }
+        for id in &ids[..4] {
+            assert_eq!(find(&chats, id).name, "Ann and Ben");
+        }
+        for id in &ids[4..] {
+            assert_ne!(find(&chats, id).name, "Ann and Ben");
+        }
+        // The rest left for a read after the hold, and the hold still
+        // running when the list came back (the gate's own value): not waited
+        // out.
+        assert!(chat_names_left());
+        let hold = chat_names_hold().expect("names left: the hold's time");
+        assert!(
+            hold > std::time::Duration::from_secs(100),
+            "the hold not waited out: {hold:?}"
+        );
+    }
+
     // 7. A cold start with 9 untitled and 5 named group chats (TASK-0868: a
     // first sign-in read every group chat's thread within a minute and the
     // chat service held every call for over two minutes): no named chat's
@@ -2192,6 +2283,7 @@ async fn the_chat_list_as_teams_lists_it() {
             );
         }
         assert!(!chat_names_left());
+        assert_eq!(chat_names_hold(), None);
         for id in &untitled {
             assert_eq!(find(&chats, id).name, "Ann and Ben");
         }
@@ -2234,6 +2326,14 @@ async fn the_chat_list_as_teams_lists_it() {
         }
         assert!(server.requests_to(&thread_url(&later[8])).is_empty());
         assert!(chat_names_left());
+        // (And how much of the hold that left them is to run: the desktop
+        // reads the list again a few seconds after it, TASK-1031.)
+        let hold = chat_names_hold().expect("names left: the hold's time");
+        assert!(
+            hold > std::time::Duration::from_secs(20)
+                && hold <= crate::api::client::chat_gate::MAX_HOLD,
+            "{hold:?}"
+        );
     }
 
     // 8. An untitled chat whose member read finds no members, or that the
@@ -2467,6 +2567,17 @@ async fn the_chat_list_as_teams_lists_it() {
         assert!(started.elapsed() > budget, "{:?}", started.elapsed());
         assert_eq!(server.requests_to(CSA).len(), 2);
     }
+
+    // 15. Names a list read left are that sign-in's (TASK-1031): after a
+    // sign-out or another account's sign-in, none are left to read for.
+    // (Last: the sign-out is this thread's for the rest of the test.)
+    TITLES_LEFT.store(true, std::sync::atomic::Ordering::SeqCst);
+    *TITLES_LEFT_GATE.lock().unwrap() = Some((CSA.to_string(), crate::auth::session()));
+    assert_eq!(chat_names_hold(), Some(std::time::Duration::ZERO));
+    crate::auth::oauth::sign_out_on_this_thread();
+    assert_eq!(chat_names_hold(), None, "another sign-in's names");
+    TITLES_LEFT.store(false, std::sync::atomic::Ordering::SeqCst);
+    *TITLES_LEFT_GATE.lock().unwrap() = None;
 
     KEPT_NAMES_DIR.with(|d| *d.borrow_mut() = None);
     let _ = std::fs::remove_dir_all(&dir);

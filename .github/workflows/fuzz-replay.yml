@@ -74,6 +74,7 @@ on:
       - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
+      - src/api/no_text.rs
       - src/api/outbox.rs
       - src/api/personal_files.rs
       - src/api/podcast.rs
@@ -117,6 +118,7 @@ on:
       - src/auth/token_cache.rs
       - src/auth/token_hosts.rs
       - src/auth/tokens.rs
+      - src/calling/abs_send_time.rs
       - src/calling/active_speakers.rs
       - src/calling/ai_interpreter.rs
       - src/calling/apm.rs
@@ -142,6 +144,7 @@ on:
       - src/calling/device_health.rs
       - src/calling/display.rs
       - src/calling/e2ee.rs
+      - src/calling/endpoint_state.rs
       - src/calling/frames.rs
       - src/calling/global_shortcuts.rs
       - src/calling/ice.rs
@@ -170,7 +173,10 @@ on:
       - src/calling/recorder.rs
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
+      - src/calling/recv_bwe.rs
+      - src/calling/recv_report.rs
       - src/calling/relays.rs
+      - src/calling/remb.rs
       - src/calling/reoffer_pace.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
@@ -295,6 +301,7 @@ on:
       - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
+      - src/api/no_text.rs
       - src/api/outbox.rs
       - src/api/personal_files.rs
       - src/api/podcast.rs
@@ -338,6 +345,7 @@ on:
       - src/auth/token_cache.rs
       - src/auth/token_hosts.rs
       - src/auth/tokens.rs
+      - src/calling/abs_send_time.rs
       - src/calling/active_speakers.rs
       - src/calling/ai_interpreter.rs
       - src/calling/apm.rs
@@ -363,6 +371,7 @@ on:
       - src/calling/device_health.rs
       - src/calling/display.rs
       - src/calling/e2ee.rs
+      - src/calling/endpoint_state.rs
       - src/calling/frames.rs
       - src/calling/global_shortcuts.rs
       - src/calling/ice.rs
@@ -391,7 +400,10 @@ on:
       - src/calling/recorder.rs
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
+      - src/calling/recv_bwe.rs
+      - src/calling/recv_report.rs
       - src/calling/relays.rs
+      - src/calling/remb.rs
       - src/calling/reoffer_pace.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs

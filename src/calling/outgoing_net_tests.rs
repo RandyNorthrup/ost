@@ -12,142 +12,11 @@ use super::super::meeting_options;
 use super::*;
 use crate::test_support::{ME_OID, MockServer, Reply, Request, signed_in_config};
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::AtomicU64;
 
-/// The conversation's links live under it (each `…/<name>/`, so none is a
-/// prefix of another).
-const CONV: &str =
-    "https://api.flightproxy.teams.microsoft.com/api/v2/ep/conv-usea-01.conv.skype.com/conv/c1";
-/// The call controller's (our leg's) links.
-const LEG: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/cc/legs/l1";
-/// Our Trouter callback base and endpoint.
-const SURL: &str = "https://pub-ent-usea-01-t.trouter.teams.microsoft.com/v4/f/abc/x1234/";
-const EP: &str = "ep-1";
-const CALL_ID: &str = "chain-1";
+use super::test_call::{CALL_ID, CONV, EP, LEG, SURL, call, cb, l, leg, me, me_mri};
+
 const NOT_TEAMS: &str = "https://evil.example.com/conv/c1/x/";
-
-fn l(name: &str) -> String {
-    format!("{CONV}/{name}/")
-}
-
-fn leg(name: &str) -> String {
-    format!("{LEG}/{name}/")
-}
-
-fn cb(path: &str) -> String {
-    signaling::trouter_callback(SURL, EP, path)
-}
-
-fn me_mri() -> String {
-    format!("8:orgid:{ME_OID}")
-}
-
-fn me() -> Value {
-    json!({
-        "id": me_mri(),
-        "displayName": "Test User",
-        "endpointId": EP,
-        "participantId": "part-1",
-        "languageId": "en-US",
-    })
-}
-
-/// A meeting call with every link, as the join response gives them. Call
-/// after [`MockServer::start`] (its client goes to the server).
-fn call() -> OutgoingCall {
-    OutgoingCall {
-        http: crate::auth::token_hosts::http_client(),
-        media_descriptions: Some((l("updateMediaDescriptions"), AtomicU64::new(1))),
-        leg_move: LegMove::default(),
-        call_id: CALL_ID.into(),
-        call_tag: "1234".into(),
-        tags: MediaTags::default(),
-        joined_roster: Vec::new(),
-        joined_compliance: Vec::new(),
-        reduced_bots: Vec::new(),
-        departed_bots: Vec::new(),
-        skype_token: "test-skype".into(),
-        end_url: Some(leg("end")),
-        call_leg: Some(leg("callLeg")),
-        media: None,
-        me: (me(), cb("call/mediaAcknowledgement/")),
-        callbacks: (SURL.into(), EP.into()),
-        hold_link: Some(leg("hold")),
-        resume_link: None,
-        transfer_link: Some(leg("transfer")),
-        replace_link: Some(leg("replace")),
-        answered_by: Some("Callee".into()),
-        renegotiation_link: Some(leg("mediaRenegotiation")),
-        remote_legs: std::collections::HashMap::new(),
-        state_links: (Some(l("publishState")), Some(l("removeState"))),
-        hand: None,
-        sign_state_id: None,
-        state_seq: 0,
-        all_participants: Some(l("getAllParticipants")),
-        admit_links: (Some(l("admit")), Some(l("admitAll"))),
-        remove_link: Some(l("removeParticipant")),
-        properties_link: Some(l("updateParticipantProperties")),
-        role_link: Some(l("updateParticipantRole")),
-        settings_link: Some(l("updateMeetingSettings")),
-        notification_link: Some(l("notificationLinks")),
-        registered: json!({
-            "roster": { "type": "Delta", "rosterUpdate": cb("conversation/rosterUpdate/") },
-            "links": {
-                "conversationEnd": cb("conversation/conversationEnd/"),
-                "conversationUpdate": cb("conversation/conversationUpdate/"),
-            },
-        }),
-        relinked: Relinked::at((SURL.into(), EP.into())),
-        group_links: (Some(l("joinMeetingGroup")), Some(l("leaveMeetingGroup"))),
-        interpretation: Default::default(),
-        capability: Default::default(),
-        recorder: Default::default(),
-        ai_indicator: false,
-        recording_consent: Default::default(),
-        meet_now: false,
-        meeting_info: None,
-        artifacts_link: Some(l("getArtifacts")),
-        controller: Some(CONV.into()),
-        invite_url: Some("https://teams.microsoft.com/meet/123?p=x".into()),
-        mute_link: Some(l("mute")),
-        metadata_link: Some(l("updateEndpointMetadata")),
-        add_participant_link: Some(l("addParticipant")),
-        meeting_states_link: Some(l("updateMeetingStates")),
-        event: Default::default(),
-        live_state_link: Some(l("updateMeetingLiveState")),
-        layout_link: Some(l("setMeetingLayout")),
-        layout_seq: 0,
-        add_modality_link: Some(l("addParticipantAndModality")),
-        content_link: Some(l("addModality")),
-        my_content: None,
-        joined_content: Default::default(),
-        dial_in: None,
-        phone_audio: Default::default(),
-        call_me: None,
-        room_pending: None,
-        invited: Vec::new(),
-        group_call: false,
-        group_message_id: None,
-        timers: Default::default(),
-        notes: Default::default(),
-        notes_organizer: format!("org-oid@{}", crate::test_support::TENANT),
-        thread_id: "19:meeting_abc@thread.v2".into(),
-        lobby_thread: None,
-        unmute_link: Some(l("unmute")),
-        server_muted: AtomicBool::new(false),
-        message_link: Some(l("sendMessage")),
-        endpoint_state: Some((l("updateEndpointState"), AtomicU64::new(0))),
-        in_lobby: false,
-        meeting_started: true,
-        leave_link: Some(l("leave")),
-        streaming: false,
-        stream: None,
-        preheated: false,
-        joined_details: None,
-        join_checks: Default::default(),
-        ops: Default::default(),
-    }
-}
 
 /// A server with a signed-in user whose conversation links all answer
 /// 200 `{}`.
@@ -328,6 +197,114 @@ async fn unmuting_after_the_meeting_muted_us_asks_the_meeting() {
     // Muting again goes in our endpoint state, server mute or not.
     c.publish_mute(true).await.unwrap();
     assert_eq!(server.requests_to(&l("updateEndpointState")).len(), 1);
+}
+
+// TASK-1152: with no unmute link (the meeting turned attendees' mics
+// off) an unmute while server-muted sends nothing at all: no ask, and no
+// endpoint state showing the others an unmuted mic that stays shut.
+#[tokio::test]
+async fn meeting_unmute_without_its_link_sends_nothing() {
+    let server = server();
+    let mut c = call();
+    c.set_server_muted(true);
+    c.unmute_link = None;
+    assert!(!c.can_ask_unmute());
+    c.publish_mute(false).await.unwrap();
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+    // Muting still goes in our endpoint state.
+    c.publish_mute(true).await.unwrap();
+    assert_eq!(server.requests_to(&l("updateEndpointState")).len(), 1);
+}
+
+// TASK-1152: the unmute link follows the conversation's updates, as in
+// Teams: joined while attendees' mics were off (no link), an update that
+// gives it lets a click ask; one that takes it away leaves a click asking
+// nothing; one without links (or another conversation's) leaves it.
+#[tokio::test]
+async fn meeting_unmute_link_follows_the_conversations_updates() {
+    let server = server();
+    let mut c = call();
+    c.unmute_link = None;
+    c.set_server_muted(true);
+    // A recorded conversationUpdate's shape (trimmed).
+    let update = |links: serde_json::Value| {
+        json!({ "callAgentPath": "conversation/conversationUpdate/", "body": {
+            "sequenceNumber": 12, "state": { "isMultiParty": true },
+            "links": links } })
+    };
+    c.publish_mute(false).await.unwrap();
+    assert!(server.requests().is_empty());
+    let allowed = update(json!({ "mute": l("mute"), "unmute": l("unmute"),
+        "updateEndpointState": l("updateEndpointState") }));
+    assert!(c.apply_unmute_link(&allowed));
+    assert!(c.can_ask_unmute());
+    c.publish_mute(false).await.unwrap();
+    assert_eq!(server.requests_to(&l("unmute")).len(), 1);
+    // No links object, or another conversation's update: kept.
+    let mut bare = update(json!({}));
+    bare["body"].as_object_mut().unwrap().remove("links");
+    assert!(!c.apply_unmute_link(&bare));
+    let mut watched = update(json!({ "mute": l("mute") }));
+    watched["callAgentPath"] = "subscription/conversationUpdate/".into();
+    assert!(!c.apply_unmute_link(&watched));
+    assert!(c.can_ask_unmute());
+    // Attendees' mics off again: no link, a click asks nothing.
+    assert!(c.apply_unmute_link(&update(json!({ "mute": l("mute") }))));
+    assert!(!c.can_ask_unmute());
+    c.publish_mute(false).await.unwrap();
+    assert_eq!(server.requests().len(), 1, "{:?}", server.requests());
+    // A link that isn't the service's counts as none (our token would go
+    // there): a click asks nothing.
+    let plain = l("unmute").replacen("https://", "http://", 1);
+    for link in ["https://example.com/unmute", plain.as_str(), ""] {
+        assert!(c.apply_unmute_link(&allowed), "{link}");
+        c.apply_unmute_link(&update(json!({ "unmute": link })));
+        assert!(!c.can_ask_unmute(), "{link}");
+        c.publish_mute(false).await.unwrap();
+        assert_eq!(
+            server.requests().len(),
+            1,
+            "{link}: {:?}",
+            server.requests()
+        );
+    }
+}
+
+// TASK-1149: a placed call's Mic button is shut only while the meeting has
+// muted us without an unmute link, and opens at once when the link comes
+// or the meeting lifts its mute; no link alone (a 1:1 call, links not come
+// yet) shuts nothing.
+#[test]
+fn cannot_unmute_self_only_when_the_meeting_muted_us() {
+    let mut c = call();
+    c.unmute_link = None;
+    assert!(!c.cannot_unmute_self(), "no link, not muted by the meeting");
+    c.set_server_muted(true);
+    assert!(c.cannot_unmute_self());
+    let update = |links: serde_json::Value| {
+        json!({ "callAgentPath": "conversation/conversationUpdate/", "body": {
+            "sequenceNumber": 12, "links": links } })
+    };
+    assert!(c.apply_unmute_link(&update(json!({ "unmute": l("unmute") }))));
+    assert!(!c.cannot_unmute_self(), "the link came");
+    assert!(c.apply_unmute_link(&update(json!({ "mute": l("mute") }))));
+    assert!(c.cannot_unmute_self());
+    c.set_server_muted(false);
+    assert!(!c.cannot_unmute_self(), "the meeting lifted its mute");
+}
+
+// TASK-1152: the meeting refusing the ask is an error to the click (which
+// then leaves nothing pending), and tells no endpoint state either.
+#[tokio::test]
+async fn meeting_unmute_refused_fails_and_tells_nothing() {
+    let server = server();
+    server.json("POST", &l("unmute"), 403, json!({}));
+    let c = call();
+    c.set_server_muted(true);
+    assert!(c.can_ask_unmute());
+    assert!(c.publish_mute(false).await.is_err());
+    assert_eq!(server.requests_to(&l("unmute")).len(), 1);
+    assert!(server.requests_to(&l("updateEndpointState")).is_empty());
 }
 
 #[tokio::test]
@@ -2763,6 +2740,37 @@ async fn a_one_on_one_thread_names_its_other_member() {
     assert!(err_text(thread_callee(group).await).contains("Not a one-on-one chat"));
 }
 
+#[tokio::test]
+async fn a_1to1_chat_id_names_the_callee_while_the_chat_service_throttles() {
+    let server = MockServer::start();
+    server.sign_in();
+    let threads = "https://amer.ng.msg.teams.microsoft.com/v1/threads/";
+    server.json(
+        "GET",
+        threads,
+        429,
+        json!({ "errorCode": 429, "message": "API calls quota exceeded!" }),
+    );
+    // The chat's own id names the other person: no read, no 429.
+    let one = format!("19:{ME_OID}_bbbbbbbb-0000-4000-8000-000000000002@unq.gbl.spaces");
+    assert_eq!(
+        thread_callee(&one).await.unwrap(),
+        "8:orgid:bbbbbbbb-0000-4000-8000-000000000002"
+    );
+    assert_eq!(server.requests_to(threads).len(), 0);
+    // An id that doesn't name exactly one other person: the members are
+    // read, as before.
+    server.json(
+        "GET",
+        threads,
+        200,
+        json!({ "members": [ { "id": me_mri() }, { "id": "8:orgid:c" } ] }),
+    );
+    let twice = format!("19:{ME_OID}_{ME_OID}@unq.gbl.spaces");
+    assert_eq!(thread_callee(&twice).await.unwrap(), "8:orgid:c");
+    assert_eq!(server.requests_to(threads).len(), 1);
+}
+
 /// A signed-in user whose region names the conversation service.
 fn with_conversation_service(server: &MockServer) {
     let mut c = signed_in_config();
@@ -3590,4 +3598,44 @@ async fn a_missing_first_push_registers_the_callbacks_again_where_they_are() {
     // Without a notificationLinks link: nothing to send.
     c.notification_link = None;
     assert!(c.links_update_here().is_none());
+}
+
+/// Codex on #981: a placed call's "Don't use audio" without a mute of its
+/// own is no mute (is_muted), but the mic a call that takes over from it
+/// starts with (a replacement's answer, a transfer's new call) is shut, as
+/// with a hold of ours (not the other side's; not while a merge or consult
+/// of ours holds it). Muted only: as before; nothing: open.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_placed_calls_no_audio_hands_a_shut_mic_to_the_call_after_it() {
+    use super::super::webrtc_audio::session_tests as media;
+    let (la, lb) = (media::local(43, false).await, media::local(44, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (ours, _peer) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = call();
+    c.media = Some(ours);
+    // muted, no audio, held by us, held by them, hold counts, handed on shut
+    for (muted, no_audio, held, theirs, hold_counts, shut) in [
+        (false, true, false, false, true, true),
+        (true, false, false, false, true, true),
+        (true, true, false, false, true, true),
+        (false, false, false, false, true, false),
+        (false, false, true, false, true, true),
+        (false, false, false, true, true, false),
+        (false, false, true, false, false, false),
+        (true, false, true, false, false, true),
+    ] {
+        c.set_muted(muted);
+        c.set_no_audio(no_audio);
+        c.set_held(held);
+        c.media.as_ref().unwrap().set_held_by_peer(theirs);
+        assert_eq!(c.is_muted(), muted, "is_muted is your mute alone");
+        assert_eq!(
+            c.mic_shut(hold_counts),
+            shut,
+            "placed call (muted {muted}, no audio {no_audio}, held by us {held}, by them \
+             {theirs}, hold counts {hold_counts}): the mic handed on"
+        );
+    }
 }

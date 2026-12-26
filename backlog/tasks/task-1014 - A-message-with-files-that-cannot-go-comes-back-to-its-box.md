@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-23T00:21:00Z'
-updated_date: '2026-12-23T02:44:00Z'
+updated_date: '2026-12-25T19:43:00Z'
 labels:
   - chat
   - compose
@@ -66,4 +66,6 @@ Round 2 (coordinator review):
 Round 3 (coordinator review): a posts channel's reply boxes (ChannelPosts, PostThread) keep no drafts, so a reply's text would still have been lost there. A reply box opening empty now takes its post's kept draft (DraftKeys.takeKept: setDraftState with draftJson); the draft stays kept until the box is empty again (sent or emptied: ComposeBox onEmptyChanged -> DraftKeys.boxEmptied), so a box closed by accident gets it back next time. PostThread skips it for a threads channel (its Conversation keeps the draft) and forgets the key when it switches posts. "Its text is in Drafts." is now said for any reply with text. --draft-reply-test=<channel> covers a posts channel too.
 
 Box fixes (2026-12-23 UTC): the first commit did not compile (send_files_in moved editor_html before files_back_draft borrowed it; now editor_html.as_ref().filter). Round 3 added one unqualified chatBackend access in ChannelPosts, PostThread and ComposeBox each; each offsets it by reading a context JSON property once where it read it twice (same behaviour). no_network_means_not_sent kept its listener bound (the request timed out instead of being refused); it closes the port first now.
+
+2026-12-25: not a duplicate of TASK-0999 (meetx), though alike in title: this one is a message with files that cannot be sent at Send; TASK-0999 is a scheduled message Teams does not take afterwards. Both give the message back to its box the same way.
 <!-- SECTION:NOTES:END -->

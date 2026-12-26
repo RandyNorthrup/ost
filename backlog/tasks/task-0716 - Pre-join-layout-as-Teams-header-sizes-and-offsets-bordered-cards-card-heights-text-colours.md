@@ -5,9 +5,9 @@ title: >-
   heights, text colours
 status: Done
 assignee:
-  - '@claude-meetx'
+  - '@meetx-agent'
 created_date: '2026-12-12T01:06:00Z'
-updated_date: '2026-12-12T08:19:00Z'
+updated_date: '2026-12-25T22:28:00Z'
 labels:
   - calls
   - pre-join

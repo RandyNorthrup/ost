@@ -196,8 +196,10 @@ Rectangle {
         }
         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pill.clicked() }
-        Accessible.role: Accessible.Button
+        // One filter of the row; the "more" pill opens a menu.
+        Accessible.role: chevron ? Accessible.Button : Accessible.RadioButton
         Accessible.name: label
+        Accessible.checkable: !chevron
         Accessible.checked: chosen
     }
     Item {

@@ -132,16 +132,20 @@ fn a_refresh_of_the_conversation_shown_gets_no_early_answer() {
             "{slot:?}"
         );
         assert!(answer(&mut answers, slot, s, switched, Kind::Whole, "all").is_some());
-        // A load that ends in an error shows no tabs: the next one's early
-        // answer goes in.
+        // A first load that ends in an error shows no tabs: the next one's
+        // early answer goes in.
+        let fresh = ("test2", "19:meeting_c@thread.v2");
         let failed = answers.ask(slot);
-        assert!(answer(&mut answers, slot, failed, switched, Kind::Error, "error").is_some());
+        assert!(answer(&mut answers, slot, failed, fresh, Kind::Error, "error").is_some());
         let retry = answers.ask(slot);
         assert!(
-            answer(&mut answers, slot, retry, switched, Kind::Early, "thread's").is_some(),
+            answer(&mut answers, slot, retry, fresh, Kind::Early, "thread's").is_some(),
             "{slot:?}: early after an error"
         );
-        assert!(answer(&mut answers, slot, retry, switched, Kind::Whole, "all").is_some());
+        assert!(answer(&mut answers, slot, retry, fresh, Kind::Whole, "all").is_some());
+        let back = answers.ask(slot);
+        assert!(answer(&mut answers, slot, back, switched, Kind::Early, "thread's").is_some());
+        assert!(answer(&mut answers, slot, back, switched, Kind::Whole, "all").is_some());
         // The slot emptied (the call window joining the same meeting again):
         // the next load is a first one.
         answers.forget(slot);
@@ -165,6 +169,143 @@ fn a_refresh_of_the_conversation_shown_gets_no_early_answer() {
             answer(&mut answers, slot, added, switched, Kind::Early, "thread's"),
             None,
             "{slot:?}"
+        );
+    }
+}
+
+/// A tabs answer as the loaders write it, for `chat`.
+fn tabs_json(chat: &str, names: &[&str]) -> String {
+    serde_json::json!({ "channel": chat, "kind": "chat", "tabs": names.iter().map(|n| serde_json::json!({ "name": n })).collect::<Vec<_>>() }).to_string()
+}
+
+/// An error answer as the loaders write it (a chat's carries "tabs": [],
+/// a channel's none).
+fn error_json(chat: &str, kind: &str, error: &str) -> String {
+    if kind == "chat" {
+        serde_json::json!({ "channel": chat, "kind": "chat", "tabs": [], "error": error })
+            .to_string()
+    } else {
+        serde_json::json!({ "channel": chat, "kind": "channel", "error": error }).to_string()
+    }
+}
+
+/// The tab names and the error in an answer's text.
+fn read(text: &str) -> (Vec<String>, Option<String>) {
+    let v: serde_json::Value = serde_json::from_str(text).unwrap();
+    let names = v["tabs"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|t| t["name"].as_str().unwrap_or("").to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    (names, v["error"].as_str().map(str::to_string))
+}
+
+#[test]
+fn a_refresh_whose_read_fails_keeps_the_tabs_shown_with_the_error() {
+    for (slot, kind) in [
+        (TabSlot::Conversation, "chat"),
+        (TabSlot::Conversation, "channel"),
+        (TabSlot::Meeting, "chat"),
+    ] {
+        let mut answers = TabAnswers::default();
+        let chat = ("test1", "19:a@thread.v2");
+        let first = answers.ask(slot);
+        let shown = tabs_json(chat.1, &["Polls", "Site"]);
+        assert!(answer(&mut answers, slot, first, chat, Kind::Whole, &shown).is_some());
+        // A tab renamed, then the read fails (throttled): the tabs stay,
+        // with the error.
+        let refresh = answers.ask(slot);
+        let got = answer(
+            &mut answers,
+            slot,
+            refresh,
+            chat,
+            Kind::Error,
+            &error_json(chat.1, kind, "HTTP 429"),
+        )
+        .expect("an answer");
+        assert_eq!(
+            read(&got),
+            (
+                vec!["Polls".to_string(), "Site".to_string()],
+                Some("HTTP 429".to_string())
+            ),
+            "{slot:?} {kind}"
+        );
+        // Still the whole answer for that chat: the next refresh's early
+        // answer is dropped, its whole one goes in.
+        let next = answers.ask(slot);
+        assert_eq!(
+            answer(&mut answers, slot, next, chat, Kind::Early, "thread's"),
+            None,
+            "{slot:?} {kind}"
+        );
+        let fresh = tabs_json(chat.1, &["Site"]);
+        assert_eq!(
+            answer(&mut answers, slot, next, chat, Kind::Whole, &fresh).as_deref(),
+            Some(fresh.as_str())
+        );
+        // Failing again keeps what the last whole answer showed.
+        let again = answers.ask(slot);
+        let got = answer(
+            &mut answers,
+            slot,
+            again,
+            chat,
+            Kind::Error,
+            &error_json(chat.1, kind, "offline"),
+        )
+        .unwrap();
+        assert_eq!(
+            read(&got),
+            (vec!["Site".to_string()], Some("offline".to_string())),
+            "{slot:?} {kind}"
+        );
+    }
+}
+
+#[test]
+fn a_first_load_whose_read_fails_shows_no_tabs_and_the_error() {
+    for (slot, kind) in [
+        (TabSlot::Conversation, "chat"),
+        (TabSlot::Conversation, "channel"),
+        (TabSlot::Meeting, "chat"),
+    ] {
+        let mut answers = TabAnswers::default();
+        let a = ("test1", "19:a@thread.v2");
+        let first = answers.ask(slot);
+        let shown = tabs_json(a.1, &["Polls"]);
+        assert!(answer(&mut answers, slot, first, a, Kind::Whole, &shown).is_some());
+        // Another conversation's first load fails: its error alone, never
+        // the first one's tabs.
+        let b = ("test1", "19:b@thread.v2");
+        let load = answers.ask(slot);
+        let error = error_json(b.1, kind, "HTTP 503");
+        let got = answer(&mut answers, slot, load, b, Kind::Error, &error).unwrap();
+        assert_eq!(got, error, "{slot:?} {kind}");
+        assert_eq!(read(&got), (vec![], Some("HTTP 503".to_string())));
+        // The same conversation for another account is a first load too.
+        let other = ("test2", a.1);
+        let load = answers.ask(slot);
+        let error = error_json(a.1, kind, "HTTP 401");
+        assert_eq!(
+            answer(&mut answers, slot, load, other, Kind::Error, &error).as_deref(),
+            Some(error.as_str()),
+            "{slot:?} {kind}"
+        );
+        // And after the slot was emptied (forget), a load of the first one.
+        let load = answers.ask(slot);
+        assert!(answer(&mut answers, slot, load, a, Kind::Whole, &shown).is_some());
+        answers.forget(slot);
+        let load = answers.ask(slot);
+        let error = error_json(a.1, kind, "offline");
+        assert_eq!(
+            answer(&mut answers, slot, load, a, Kind::Error, &error).as_deref(),
+            Some(error.as_str()),
+            "{slot:?} {kind}: after forget"
         );
     }
 }

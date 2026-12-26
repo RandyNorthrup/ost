@@ -1,10 +1,11 @@
 ---
 id: TASK-1096
 title: New event's repeat offers a number with year; Teams' form has none
-status: To Do
+status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T12:01:00Z'
+updated_date: '2026-12-25T15:47:00Z'
 labels:
   - desktop
   - calendar
@@ -26,3 +27,11 @@ Teams 26334's New event form (calrel1, 2026-12-24, testpc1/test1: y_form.png, y_
 - [ ] #3 Teams' panel with year is confirmed with its unit menu closed (cal62b's check, 2026-12-24) and its version recorded
 - [ ] #4 QML or node tests pin the hidden number for year and the kept words, with a red drill
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. With the day-of-month choices task (branch task-1098-relative-repeat): the time panel and Set recurrence hide the number while a year repeats every year; picking year sets interval 1.
+2. A series read every 2 years keeps its number shown and kept (Outlook refuses a yearly count; the kept-repeat message).
+3. Tests for the hidden number and the kept words, with a red drill; #3 from rel1's step T or a later read.
+<!-- SECTION:PLAN:END -->

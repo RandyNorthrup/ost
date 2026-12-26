@@ -3,9 +3,11 @@ id: TASK-1080
 title: >-
   A channel reply that can't go comes back to its box, never under another
   account
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-24T06:48:00Z'
+updated_date: '2026-12-25T19:43:00Z'
 labels:
   - compose
   - chat
@@ -24,6 +26,12 @@ Found in the coordinator's review of the 0.6.5 send batch (2026-12-24). A channe
 <!-- AC:BEGIN -->
 - [ ] #1 The reply's sign-in session at Send is carried through the upload: changed, nothing is sent or given back
 - [ ] #2 Pictures that can't upload, or a refusal once they're up: the reply is back in its thread's box or draft with its HTML, pictures, quote, delivery option, schedule, clip and clip files, a Loop component as its link
-- [ ] #3 upload_compose_pictures (no failure path) is gone; every upload has one
+- [x] #3 upload_compose_pictures (no failure path) is gone; every upload has one
 - [ ] #4 Tests: the give-back built from the reply (a pure function), the order of the checks, red drills
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+2026-12-25 check: aa541a18f (a channel reply that can't go comes back to its box; session at Send; reply_back) is on main, Released in v0.6.5 (#939, merged into main by #960). #3 ticked: upload_compose_pictures is gone, the only mention on main and on v0.6.5 is the test that asserts it (desktop/src/backend_chat_send_paths_tests.rs:572). #1, #2, #4: their tests and drill verdicts are not recorded here yet.
+<!-- SECTION:NOTES:END -->

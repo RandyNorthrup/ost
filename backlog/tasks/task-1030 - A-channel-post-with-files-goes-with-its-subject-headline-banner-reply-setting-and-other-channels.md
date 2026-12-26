@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-23T14:06:00Z'
-updated_date: '2026-12-24T04:00:00Z'
+updated_date: '2026-12-25T19:45:00Z'
 labels:
   - compose
   - channels
@@ -37,4 +37,8 @@ Live 2026-12-24 03:46-03:50 UTC (testpc1, Teams desktop as OST Test 1, OST Test 
 - Announcement, picture banner: the picture goes to AMS at Post time, not when the dialog's Done is pressed: POST asyncgw /v1/objects/ {type "pish/image", permissions {<channel>: ["read"]}, sharingMode "Inline"}, PUT .../content/imgpsh (the bytes), then the message POST ~0.5 s later with amsreferences [<object id>] and the card content {imageData {origImage, croppedImage}: {src https://us-api.asm.skype.com/v1/objects/<id>/views/imgpsh_fullsize, imageWidth, imageHeight, imageAltText "", id}}, appName "AnnouncementBanner". subject "" when no subheading.
 - Other channels: composer + (Actions and apps) > "Post in other channels" > Post in: This channel / Multiple channels; the + chip opens "Choose channels" (source ticked and greyed, Update). The send is NOT a chatsvc POST: POST csa/amer/api/v1/teams/users/me/crossposts {message (the same message body, postType Standard, no crossPostChannels field inside), parentChannelId, channelIds [<others>], amsStorageLocations {}}, answer 201 {crossPostId, parentMessageId, parentMessageOriginalArrivalTime, failedChannelIds {}}. The file stays in the source channel's folder only (nothing copied to the other channel's folder); the copy in the other channel has its own id.
 - Deleting a cross-post asks "Delete this message?" with "Delete it from all 2 channels"; ticked, Teams sends DELETE csa/.../crossposts/<crossPostId> (204) and the post leaves both channels (the source's parent is gone from the list, not "deleted"). A normal post's delete has no confirm (softDelete, "This message has been deleted." + Undo).
+
+Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #1 live evidence recorded but the notes don't show a file in the same message as subject/title/cards; confirm from the raw capture. #2 NOT BUILT (ComposeSend still refuses filesWithPost, a7419f442; files.rs sends empty subject/title/cards; no cross-post on the files path). #3 NOT BUILT (files_back_draft has no post fields). #4 NOT BUILT.
+
+Backlog collection 2026-12-25 (meetx): not a duplicate of TASK-1024 (a post coming back to its box keeps its fields); this one is a new post with files sent with them. Both stay.
 <!-- SECTION:NOTES:END -->

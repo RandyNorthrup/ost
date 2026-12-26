@@ -934,3 +934,9 @@ fn an_oversized_pps_is_not_kept() {
 
 #[path = "vaapi_h264_dec_slice_tests.rs"]
 mod slice_tests;
+
+#[path = "vaapi_h264_dec_sets_tests.rs"]
+mod sets_tests;
+
+#[path = "vaapi_h264_dec_marking_tests.rs"]
+mod marking_tests;

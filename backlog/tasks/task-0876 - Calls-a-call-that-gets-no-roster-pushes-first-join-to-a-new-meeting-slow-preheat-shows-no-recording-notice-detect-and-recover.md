@@ -5,9 +5,9 @@ title: >-
   preheat) shows no recording notice; detect and recover
 status: In Progress
 assignee:
-  - '@claude'
+  - '@calls-agent'
 created_date: '2026-12-17T17:18:00Z'
-updated_date: '2026-12-24T17:45:00Z'
+updated_date: '2026-12-25T22:15:00Z'
 labels:
   - calling
   - compliance

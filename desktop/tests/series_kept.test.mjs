@@ -98,3 +98,48 @@ test("a kept repeat asks for the words of the rule as read, with what its save s
     assert.equal(K.keptArgs(firstMonday12()), null);
     assert.equal(K.keptArgs(null), null);
 });
+
+test("a series read with a day choice stays as read only while that choice does (TASK-1098)", () => {
+    const fourth = { by: "relative", place: 3 };
+    const withChoice = (r, c) => Object.assign(r, { choice: c });
+    // "The fourth Thursday" from Thu Dec 24, 2026, opened.
+    const was = withChoice(read("month", [4], at(2026, 12, 24)), fourth);
+    // The same choice and a new count: still the read rule.
+    assert.equal(K.marked(was, withChoice(makeRecurrence("month", 2, [4], was.start, null), { ...fourth })).read, true);
+    // "Last" picked instead: a new rule, the form's.
+    assert.equal(K.marked(was, withChoice(makeRecurrence("month", 1, [4], was.start, null), { by: "relative", place: 4 })).read, undefined);
+    // By date picked: a new rule.
+    assert.equal(K.marked(was, withChoice(makeRecurrence("month", 1, [4], was.start, null), { by: "date" })).read, undefined);
+    // Only following a moved start: still the read rule, its start marked.
+    const moved = K.marked(was, withChoice(makeRecurrence("month", 1, [4], at(2026, 12, 31), null), { by: "relative", place: 4, followed: true }));
+    assert.equal(moved.read, true);
+    assert.equal(moved.startSet, true);
+    // A rule the form can't show (null) stays as read while untouched.
+    const odd = withChoice(read("month", [1, 2, 3, 4, 5], at(2027, 2, 1)), null);
+    assert.equal(K.marked(odd, withChoice(makeRecurrence("month", 2, [1, 2, 3, 4, 5], odd.start, null), null)).read, true);
+    assert.equal(K.choiceKey(null), "");
+    assert.equal(K.choiceKey({ by: "date" }), "date");
+    assert.equal(K.choiceKey(fourth), "relative:3");
+});
+
+test("a month's or year's series moved by the Start date takes the new start's day; a day's, a week's or an unshowable rule keeps its own (TASK-1098)", () => {
+    const moved = (unit, choice) => {
+        const r = Object.assign(makeRecurrence(unit, 1, unit === "week" ? [4] : [], at(2026, 12, 31), null), { choice: choice });
+        return K.startMoved(K.keepRead(Object.assign(read(unit, r.days, at(2026, 12, 24)), { choice: choice, graph: { pattern: {} } }), r));
+    };
+    // The radio shows the new start's day, and the save sends it (Teams'
+    // calrel2: Last for Dec 31): a new start.
+    for (const [unit, choice] of [["month", { by: "relative", place: 4 }], ["month", { by: "date" }], ["year", { by: "relative", place: 4 }], ["year", { by: "date" }]]) {
+        const r = moved(unit, choice);
+        assert.equal(r.startSet, true, `${unit} ${choice.by}`);
+        assert.equal(K.flags(r, true).recurrenceStartSet, true);
+        assert.deepEqual(K.keptArgs(r).marks, [false, false, true]);
+    }
+    // Only the range moves (TASK-1015).
+    assert.equal(moved("week", null).startSet, undefined);
+    assert.equal(moved("day", null).startSet, undefined);
+    // "The first weekday" (no choice): the rule as read, not one guessed.
+    assert.equal(moved("month", null).startSet, undefined);
+    // A repeat OST made has no rule as read to keep.
+    assert.equal(K.startMoved(makeRecurrence("month", 1, [], at(2026, 12, 31), null)).startSet, undefined);
+});

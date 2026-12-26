@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-20T21:56:00Z'
+updated_date: '2026-12-25T17:28:00Z'
 labels:
   - perf
   - calls
@@ -26,3 +27,9 @@ TASK-0867 compared OST with Teams web in Chrome on the same machine (linuxlt, 20
 - [ ] #2 Both sides' sent and received sizes, frame rates and bitrates from getStats next to each leg's CPU; OST sends at least what Teams web sends and receives the same sender's full size, or the leg says why not
 - [ ] #3 CPU per sent megapixel a second and per sent plus received megapixel a second for both, OST's decoder (GPU or OpenH264) named; OST at or below Teams web per pixel, or what remains listed with its cause
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): all three open (live), blocked: #652 (692414f45) and #659 (6593810e1) are on main, TASK-0925 is still In Progress. The run (linuxlt QUIET, OST and Teams web in Chrome, two accounts, legs O1 T1 T2 O2) is about 60 min once 0925 is on main.
+<!-- SECTION:NOTES:END -->

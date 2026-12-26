@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-21T14:10:00Z'
-updated_date: '2026-12-23T02:05:00Z'
+updated_date: '2026-12-25T19:40:00Z'
 labels:
   - desktop
   - chat
@@ -64,4 +64,6 @@ Live check 2026-12-22 13:14-13:26 UTC (linuxlt, test3 profile meetx3, test1 send
 - Main's chat-list phases (4 starts with Qt's start-up marks; ms after the start command): first chat-list request at 493-1417 (QML ready ~600, first frame ~1000); the CSA endpoint 401 (140-340 ms) and the chatsvcagg 401 (150-300 ms) before the endpoint that works; reading 486 chats in 12 pages 900-1200 ms; the meeting-chat-kinds read 430-640 ms; to "overview loaded" ~300 ms; shown 20-80 ms later. The two refused endpoints cost ~0.4-0.6 s of every start: a separate task.
 
 Built so far (PR #891, 064a2af40): the socket starts alongside the chat list's load. Boxes: the full suite on testpc2, e4e3fabea: 4045 passed; 1 failed (the port-9 test, fixed in 064a2af40); both clippys green. net::timing_tests 5/5 on macmini with the fix, both clippys green. CI green, Codex clean. AC #1 and #3 hold. AC #2 holds against main (12-round ABBA above). Still open: the Teams leg, i.e. OST's check-to-socket time against Teams desktop's 184 ms. OST's log doesn't time its Trouter check request, so this needs one more start with the net timing on (the check request and the socket's open in one log).
+
+- 2026-12-25: the v4/c check's log (8cc07c286, branch task-0944-check-log) is not on main; the slot that measures criterion #3 reads it. Its PR comes after the P2P video subscription's.
 <!-- SECTION:NOTES:END -->

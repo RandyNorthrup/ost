@@ -225,6 +225,29 @@ pub fn known_one_on_one_thread(chat_id: &str) -> bool {
         .is_some_and(|s| s.contains(chat_id))
 }
 
+/// One-on-one chats the chat list knows as a bot's ([`ChatInfo::bot`]):
+/// their id has the same shape as a person's 1:1 (`19:{you}_{bot's app
+/// id}@unq.gbl.spaces`), so a call can't take its callee from the id.
+static BOT_CHATS: std::sync::RwLock<Option<std::collections::HashSet<String>>> =
+    std::sync::RwLock::new(None);
+
+/// Whether the chat list knows `chat_id` as a one-on-one chat with a bot.
+pub fn known_bot_chat(chat_id: &str) -> bool {
+    BOT_CHATS
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|s| s.contains(chat_id))
+}
+
+pub(crate) fn note_bot_chat(chat_id: &str) {
+    BOT_CHATS
+        .write()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .insert(chat_id.to_string());
+}
+
 /// What a chat's `alerts` property says of its mute, as Teams reads it
 /// (module 141703's tp): "false" muted, "true" not, anything else nothing.
 fn alerts_muted(alerts: Option<&str>) -> Option<bool> {
@@ -900,6 +923,10 @@ pub fn live_call(
 
 #[derive(Debug, Deserialize)]
 struct NativeMessage {
+    /// Its id (a row's newest message: whether a kept timeline is current,
+    /// TASK-0917).
+    #[serde(default)]
+    id: Option<String>,
     #[serde(rename = "composetime")]
     compose_time: Option<String>,
     #[serde(rename = "originalarrivaltime")]
@@ -943,7 +970,8 @@ pub fn row_preview(
 /// A chat's last message as the chat list previews it (Teams' messaging
 /// 390776 `u`): system events and media get Teams' own words ("Bot
 /// added", "Sent an image", …, flagged `true` so they show in italics);
-/// anything else is its text.
+/// anything else is its text. A message without text: what it is by the
+/// banner's detector (api::no_text), in the list's words (TASK-1140).
 pub fn list_preview(
     content: &str,
     messagetype: &str,
@@ -1011,17 +1039,70 @@ pub fn list_preview(
         }
         _ => {}
     }
-    let trimmed = content.trim();
-    if trimmed.starts_with("<img") && trimmed.ends_with('>') && trimmed.matches('<').count() == 1 {
-        return own(tr_id("Sent an image", "messaging:k8l5b8qq8"));
-    }
-    if content.contains("<video") && content.contains("</video>") {
+    // (Teams' order: a clip wins over any text, when its element holds no
+    // other tag, /<video[^>]*>[^<>]*<\/video>/: shared worker 544677.)
+    if inline_video(content) {
         return own(tr_id("🎥 Video", "messaging:kmpyz4yc"));
+    }
+    let text = strip_html(content);
+    if !text.trim().is_empty() {
+        return (text, false);
+    }
+    // No text: Teams' list words for what it is (shared worker 8156198,
+    // 544677, 838596), by the same detector as the banner's (TASK-1140):
+    // what the content shows first, then what its properties carry.
+    use super::no_text::{Kind, emoji_text, kind};
+    let emoji = emoji_text(content);
+    if !emoji.is_empty() {
+        return (emoji, false);
+    }
+    match kind(messagetype, content, None, "") {
+        // (A picture in <p>, a bare one, a sticker: Teams cleans each to
+        // one <img />.)
+        Kind::Picture => return own(tr_id("Sent an image", "messaging:k8l5b8qq8")),
+        // (Teams writes this one in code, untranslated.)
+        Kind::Gif => return own("📷 GIF".to_string()),
+        _ => {}
     }
     if forwarded {
         return own(tr_id("Forwarded a message", "messaging:k9d6qptd8"));
     }
-    (strip_html(content), false)
+    match kind(messagetype, content, properties, "") {
+        Kind::File => own(tr_id("Sent a file", "messaging:k8dmr6j2d")),
+        Kind::Voice => own(tr_id("🎙 Audio message", "messaging:k71ajif3e")),
+        Kind::Location => own(tr_id("📍 Location", "messaging:k9murfeyx")),
+        _ if loop_card(properties) => own(tr_id("Loop component", "messaging:kdnv8u7ph")),
+        // Nothing to name and only spaces (an &nbsp;): no preview, as Teams'
+        // list ("").
+        _ => (String::new(), false),
+    }
+}
+
+/// Teams' list test for a clip: `<video …>`, text only, `</video>`.
+fn inline_video(content: &str) -> bool {
+    content.match_indices("<video").any(|(at, _)| {
+        let rest = &content[at..];
+        rest.find('>').is_some_and(|gt| {
+            let inner = &rest[gt + 1..];
+            inner
+                .find(['<', '>'])
+                .is_some_and(|end| inner[end..].starts_with("</video>"))
+        })
+    })
+}
+
+/// A Loop component sent as a card (Teams' list, shared worker 838596).
+fn loop_card(properties: Option<&serde_json::Value>) -> bool {
+    let cards = match properties.and_then(|p| p.get("cards")) {
+        Some(serde_json::Value::String(s)) => serde_json::from_str(s).unwrap_or_default(),
+        Some(v) => v.clone(),
+        None => serde_json::Value::Null,
+    };
+    cards.as_array().is_some_and(|c| {
+        c.iter().any(|c| {
+            c["contentType"].as_str() == Some("application/vnd.microsoft.card.fluidEmbedCard")
+        })
+    })
 }
 
 fn between<'a>(s: &'a str, a: &str, b: &str) -> Option<&'a str> {
@@ -1529,6 +1610,25 @@ pub fn chat_names_left() -> bool {
     TITLES_LEFT.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// The chat-service gate whose hold left the names ([`TITLES_LEFT`]), and
+/// the sign-in whose list read left them.
+static TITLES_LEFT_GATE: std::sync::Mutex<Option<(String, u64)>> = std::sync::Mutex::new(None);
+
+/// When the last list read left untitled chats unnamed ([`chat_names_left`]):
+/// how much of the hold that left them is still to run (zero once it has
+/// ended). None when it left none, or when another sign-in's read left
+/// them (an account changed since). The desktop reads the list again a few
+/// seconds after it (TASK-1031). Names are left only by the chat service's
+/// refusals (429), so there is always a hold to wait for.
+pub fn chat_names_hold() -> Option<std::time::Duration> {
+    if !chat_names_left() {
+        return None;
+    }
+    let gate = TITLES_LEFT_GATE.lock().unwrap_or_else(|e| e.into_inner());
+    let (url, session) = gate.as_ref()?;
+    (*session == crate::auth::session()).then(|| super::client::chat_gate::remaining(url))
+}
+
 /// Members were noted since the kept names were last saved.
 static TITLE_MEMBERS_NOTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -1959,6 +2059,8 @@ async fn generated_titles(
             "chat names left for a later list read (the chat service asked to wait)"
         );
     }
+    *TITLES_LEFT_GATE.lock().unwrap_or_else(|e| e.into_inner()) =
+        (left > 0).then(|| (gate.clone(), crate::auth::session()));
     TITLES_LEFT.store(left > 0, std::sync::atomic::Ordering::SeqCst);
     // Their short profiles (one request per 50 people not known lately).
     let wanted: Vec<String> = members.values().flatten().cloned().collect();
@@ -2257,21 +2359,41 @@ pub fn thread_picture(thread: &str) -> Option<String> {
 
 pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec<String>> {
     // (One read shared with the thread's other readers asking meanwhile:
-    // a chat's open asked for it three times at once, TASK-0881.)
-    let v = super::thread_read::thread_view(client, thread).await?;
-    let ids: Vec<String> = v
-        .get("members")
-        .and_then(|m| m.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|m| {
-            m.get("id")
-                .and_then(|i| i.as_str())
-                .map(|i| i.to_ascii_lowercase())
-        })
-        .collect();
+    // a chat's open asked for it three times at once, TASK-0881. One asked
+    // before a roster change and answered after it isn't taken: read again,
+    // up to three times; Codex on #980.)
+    let mut tries = 0;
+    let (v, ids) = loop {
+        let changes = roster_changes(thread);
+        let v = super::thread_read::thread_view(client, thread).await?;
+        let ids: Vec<String> = v
+            .get("members")
+            .and_then(|m| m.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|m| {
+                m.get("id")
+                    .and_then(|i| i.as_str())
+                    .map(|i| i.to_ascii_lowercase())
+            })
+            .collect();
+        // (Kept only if no roster change came since it was asked, looked
+        // at under the kept rosters' lock: a forget after that drops it.)
+        if remember_members_unchanged(thread, &ids, changes) {
+            break (v, ids);
+        }
+        tries += 1;
+        tracing::debug!(
+            thread,
+            tries,
+            "chat members read before a roster change: read again"
+        );
+        anyhow::ensure!(
+            tries < 3,
+            "{thread}: its roster kept changing while it was read"
+        );
+    };
     tracing::debug!(thread, members = ids.len(), "chat members read");
-    remember_members(thread, ids.clone());
     note_title_members(thread, &ids);
     // A group chat's own picture (Teams' Change profile picture): its
     // `picture` property names the stored image ("URL@{address}").
@@ -2341,6 +2463,10 @@ fn cfet_thread(thread: &str) -> bool {
         .is_some_and(|(s, _)| s.contains(thread))
 }
 
+/// Set `thread`'s roster as last read, for tests (the chat's own reads
+/// keep theirs through [`remember_members_unchanged`]).
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn remember_members(thread: &str, ids: Vec<String>) {
     KNOWN_MEMBERS
         .lock()
@@ -2398,6 +2524,77 @@ pub fn known_member_ids(thread: &str) -> Option<Vec<String>> {
         .as_ref()?
         .get(thread)
         .cloned()
+}
+
+/// Chats' roster changes seen here (a pushed AddMember or DeleteMember, a
+/// thread update), by chat: a roster read asked before one isn't taken
+/// ([`thread_member_ids`]; Codex on #980).
+static ROSTER_CHANGES: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
+
+/// How many roster changes of `thread` were seen here ([`forget_members`]).
+pub fn roster_changes(thread: &str) -> u64 {
+    ROSTER_CHANGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(thread).copied())
+        .unwrap_or(0)
+}
+
+/// Keep `ids` as `thread`'s roster unless a roster change was seen since
+/// `changes` ([`roster_changes`]) was taken: compared under the kept
+/// rosters' lock, which [`forget_members`] takes after counting its change,
+/// so a forget either is seen here or drops what was kept (Codex on #980).
+fn remember_members_unchanged(thread: &str, ids: &[String], changes: u64) -> bool {
+    let mut known = KNOWN_MEMBERS.lock().unwrap_or_else(|e| e.into_inner());
+    if roster_changes(thread) != changes {
+        return false;
+    }
+    known
+        .get_or_insert_with(Default::default)
+        .insert(thread.to_string(), ids.to_vec());
+    true
+}
+
+/// Forget a chat's roster as last read: something changed it (a thread
+/// update, someone added or removed), and its next reader reads it again
+/// (TASK-0916), with a request of its own: not one on its way since before
+/// the change, and a read that was isn't taken (Codex on #980).
+pub fn forget_members(thread: &str) {
+    *ROSTER_CHANGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(thread.to_string())
+        .or_default() += 1;
+    super::thread_read::read_afresh_everywhere(thread);
+    if let Some(m) = KNOWN_MEMBERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        m.remove(thread);
+    }
+}
+
+/// Whether a roster kept with `stamp` (a thread stamp, `version/rosterVersion`)
+/// is the chat's as the chat list last gave it: the same roster version, as
+/// Teams' store keeps a chat's `memberIds` by it. Not known, or none kept:
+/// no (TASK-0917 on TASK-0916). Nor once this run has seen the chat's roster
+/// change ([`roster_changes`]): a chat-list answer asked before the change
+/// may give the old version again, so from then on the roster is read (once,
+/// then known) instead.
+pub fn roster_version_is(thread: &str, stamp: &str) -> bool {
+    let kept = stamp.split_once('/').map_or("", |(_, r)| r);
+    !kept.is_empty()
+        && roster_changes(thread) == 0
+        && ROSTER_VERSIONS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|r| r.get(thread).cloned())
+            .is_some_and(|v| v.trim_matches('"') == kept)
 }
 
 /// A chat member as Teams lists people (the mention picker, the roster).
@@ -3905,7 +4102,8 @@ pub async fn send_typing(client: &TeamsClient, chat_id: &str) -> Result<()> {
     // Teams' body exactly (sendTypingIndicator, worker inner_c `DP`;
     // TASK-0616): no display name, contenttype "Application/Message".
     let body = typing_body();
-    client.chat_post(&url, &body).await?;
+    // (It changes nothing kept: TASK-0917.)
+    client.chat_post_ephemeral(&url, &body).await?;
     Ok(())
 }
 
@@ -3992,6 +4190,23 @@ pub async fn bot_chat(client: &TeamsClient, bot_id: &str) -> Option<(String, boo
 
 /// Chat metadata for TUI display.
 #[allow(dead_code)]
+/// A thread's version and roster version from its properties as the chat
+/// list gives them (`version/rosterVersion`), "" when it gives neither: the
+/// thread's pins and members change only with them (TASK-0917).
+fn thread_stamp(extra: &std::collections::HashMap<String, serde_json::Value>) -> String {
+    let v = |k: &str| match extra.get(k) {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    };
+    let (version, roster) = (v("version"), v("rosterVersion"));
+    if version.is_empty() && roster.is_empty() {
+        String::new()
+    } else {
+        format!("{version}/{roster}")
+    }
+}
+
 #[derive(Default)]
 pub struct ChatInfo {
     pub id: String,
@@ -3999,6 +4214,14 @@ pub struct ChatInfo {
     /// A direct chat still missing both a directory name and a peer byline.
     pub name_unresolved: bool,
     pub is_group: bool,
+    /// The newest message's id, as the list gave it ("" without one): a
+    /// chat whose kept timeline ends with it opens from what was kept
+    /// (TASK-0917).
+    pub last_message_id: String,
+    /// Its thread's version and roster version as the list gave them ("/"
+    /// without): a chat's pins and members kept from an open stand while it
+    /// is the same (TASK-0917).
+    pub thread_version: String,
     pub last_message_time: Option<String>,
     pub last_message_sender: Option<String>,
     pub last_message_preview: Option<String>,
@@ -4876,6 +5099,9 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         let untitled_chat = untitled_ids.contains(id.as_str());
         let member_title = titles.get(&id).cloned().unwrap_or_default();
         let bot = bot_one_on_one(&id, conv);
+        if bot {
+            note_bot_chat(&id);
+        }
         let peer_oid = own_oid.as_deref().and_then(|me| other_member_oid(&id, me));
         let mut name_unresolved = false;
         let mut name = if let Some(other) = peer_oid.filter(|_| !is_group && !has_topic(conv)) {
@@ -5133,6 +5359,16 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             name_unresolved,
             is_group,
             named,
+            last_message_id: conv
+                .last_message
+                .as_ref()
+                .and_then(|m| m.id.clone())
+                .unwrap_or_default(),
+            thread_version: conv
+                .thread_properties
+                .as_ref()
+                .map(|p| thread_stamp(&p.extra))
+                .unwrap_or_default(),
             last_message_time: last_time,
             last_message_sender: last_sender,
             last_message_preview: last_preview,
@@ -5749,6 +5985,29 @@ mod older_slice_tests {
         // Nothing more to take: no change.
         assert!(!refresh_older(&mut older, &first));
         assert_eq!(older.len(), 3);
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod thread_stamp_tests {
+    use super::thread_stamp;
+    use serde_json::json;
+
+    /// TASK-0917: a thread's version and roster version, as text or
+    /// numbers; none when the list gives neither.
+    #[test]
+    fn a_threads_stamp_is_its_version_and_roster_version() {
+        let props = |v: serde_json::Value| {
+            serde_json::from_value::<std::collections::HashMap<String, serde_json::Value>>(v)
+                .unwrap()
+        };
+        assert_eq!(
+            thread_stamp(&props(json!({ "version": "1797", "rosterVersion": 1798 }))),
+            "1797/1798"
+        );
+        assert_eq!(thread_stamp(&props(json!({ "version": 5 }))), "5/");
+        assert_eq!(thread_stamp(&props(json!({ "topic": "x" }))), "");
     }
 }
 
@@ -6786,6 +7045,73 @@ mod list_preview_tests {
             list_preview("", "RichText/Html", Some(&fwd)).0,
             "Forwarded a message"
         );
+    }
+
+    /// TASK-1140: a message without text in Teams' list words (namespace
+    /// messaging), by the banner's detector; the text first.
+    #[test]
+    fn a_message_without_text_previews_in_teams_list_words() {
+        let html = |c: &str| list_preview(c, "RichText/Html", None);
+        let picture_in_p = r#"<p><img itemtype="http://schema.skype.com/AMSImage" src="https://x/views/imgo"></p>"#;
+        assert_eq!(html(picture_in_p), ("Sent an image".into(), true));
+        let sticker = r#"<img src="https://x/stickerassets/a.gif" alt="hi" itemtype="http://schema.skype.com/Sticker">"#;
+        assert_eq!(html(sticker), ("Sent an image".into(), true));
+        let gif = "<p>&nbsp;</p><img src=\"https://media3.giphy.com/x/giphy.gif\" alt=\"Cat (GIF Image)\"><p>&nbsp;</p>";
+        assert_eq!(html(gif), ("📷 GIF".into(), true));
+        // The text first: a picture with text is its text.
+        // (The text as the list's other text: untrimmed here, " " before the
+        // picture kept; the row shows it trimmed.)
+        let with = picture_in_p.replace("<p><img", "<p>look <img");
+        let (t, own) = html(&with);
+        assert_eq!((t.trim(), own), ("look", false));
+        // An emoticon is no picture: it is its character (§5c).
+        let emoji = r#"<p><img itemtype="http://schema.skype.com/Emoji" itemid="smile" src="https://x/s.png" alt="🙂"></p>"#;
+        assert_eq!(html(emoji), ("🙂".into(), false));
+        // From the properties, when there's no text.
+        let files = serde_json::json!({ "files": "[{\"itemid\":\"1\"}]" });
+        assert_eq!(
+            list_preview("", "RichText/Html", Some(&files)),
+            ("Sent a file".into(), true)
+        );
+        assert_eq!(
+            list_preview("<p>see this</p>", "RichText/Html", Some(&files)),
+            ("see this".into(), false)
+        );
+        let voice = serde_json::json!({ "cards": "[{\"cardClientId\":\"c1\",\"contentType\":\"application/vnd.microsoft.card.audio\"}]" });
+        assert_eq!(
+            list_preview(
+                "<p><span itemtype=\"http://schema.skype.com/InputExtension\" itemid=\"c1\"></span></p>",
+                "RichText/Html",
+                Some(&voice)
+            ),
+            ("🎙 Audio message".into(), true)
+        );
+        let place = serde_json::json!({ "cards": "[{\"cardClientId\":\"bfb101ece45946be988be560a74322f2\"}]" });
+        assert_eq!(
+            list_preview("", "RichText/Html", Some(&place)),
+            ("📍 Location".into(), true)
+        );
+        // A Loop component sent as a card.
+        let fluid = serde_json::json!({ "cards": "[{\"contentType\":\"application/vnd.microsoft.card.fluidEmbedCard\"}]" });
+        assert_eq!(
+            list_preview("", "RichText/Html", Some(&fluid)),
+            ("Loop component".into(), true)
+        );
+        // A clip wins over its text, as in Teams; not a <video> holding
+        // other tags.
+        assert_eq!(
+            html(r#"<p>watch</p><video src="v.mp4" controls>clip</video>"#),
+            ("🎥 Video".into(), true)
+        );
+        assert_eq!(
+            html(r#"<p>watch</p><video><source src="v.mp4"></video>"#),
+            ("watch".into(), false)
+        );
+        // A custom emoticon is `:alt:`.
+        let custom = r#"<img itemtype="http://schema.skype.com/CustomEmoji" src="https://x/c.png" alt="cat">"#;
+        assert_eq!(html(custom), (":cat:".into(), false));
+        // An empty message stays empty in the list (Teams: "").
+        assert_eq!(html("<p>&nbsp;</p>"), (String::new(), false));
     }
 
     #[test]

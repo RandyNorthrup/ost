@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-24T08:42:00Z'
-updated_date: '2026-12-25T01:01:00Z'
+updated_date: '2026-12-25T12:43:00Z'
 labels:
   - desktop
   - calls
@@ -25,7 +25,7 @@ On wlroots compositors a layer-shell window mapped with keyboard interactivity o
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 On Hyprland and sway, the sharing control bar, the windows made by ost_item_layer_prepare and the annotation window appear without taking the keyboard from the window being typed in; checked with a keyboard trace in the compositor sandbox for each window
-- [ ] #2 A single click in a field of these windows (the sharing bar menus' search) still takes the keyboard and typing lands there, on Hyprland, sway and KWin
+- [x] #2 A single click in a field of these windows (the sharing bar menus' search) still takes the keyboard and typing lands there, on Hyprland, sway and KWin
 - [x] #3 A check that fails when one of these windows maps with on-demand (red drill)
 <!-- AC:END -->
 
@@ -68,4 +68,12 @@ On wlroots compositors a layer-shell window mapped with keyboard interactivity o
 - OBSOLETE, do not build from them: the 2026-12-24 22:10 conditions for a fix that sets EXCLUSIVE during the press (and the two added later: only on compositors that need it; safe if OST hangs). The exclusive way is out, by the measurement of 2026-12-24 above (Exclusive (1) on demand, dropped): at 1 a click elsewhere doesn't take the keyboard back (Hyprland routes it to the layer; sway takes the keyboard straight back to it, as seat.c seat_set_focus does while has_exclusive_layer is set), so an OST stuck at that moment would hold the whole desktop's keyboard; and 1 to 2 loses the keys at once on sway. Hyprland: no click works with ON_DEMAND asked only after the press (Press only, above).
 
 - 2026-12-25 00:05 UTC (sway sandbox, linuxlt, no account): the probe without OST again, focus_follows_mouse yes and no: a click on a layer window is never lost (delivered in all four legs); at none (0) the click gives no keyboard, at on-demand (2) it does. The banner's part is in TASK-0802's notes. The Give control menu legs (v2, the two branch builds, focus_follows_mouse no, typing away, a click in the other window) are kept with the slot's outputs, for the text focus work.
+
+- s1152 (2026-12-25 11:54-11:58 UTC, build m1225 = main ef4901c70 with #945, linuxlt sandboxes, no account), read from each leg's Wayland trace:
+  - #2 met: one click in Give control's search takes the keyboard and the 10 letters typed with the pointer over the menu land there, on Hyprland (follow_mouse default and 2), sway and nested KWin.
+  - KWin, after that: OST asks for no keyboard when the pointer leaves the menu (committed), and KWin sends no keyboard leave, so the 5 letters typed with the pointer off went into the search as well, Escape went to the bar and closed the menu, and 5 letters after Escape went to the bar with no field: lost. On sway and Hyprland those went to the main window. Its own task.
+  - #1 still open. Hyprland: the suggestion and the annotation window map without the keyboard (60 of 60 on main); the suggestion's resting-pointer half wasn't exercised (Hyprland sent OST no pointer enter). Sway: the suggestion is green in both halves (on-demand under the pointer, 60 on main), but the annotation window took the keyboard with no click: OST made it on-demand as the pointer moved over it (it covers the screen), sway gave it the keyboard 74 ms later, 13 of 60 letters went there, and the click meant for the window below landed on it (20 of 20 letters there). The fix: on-demand only while a tool or one of its fields is in use.
+
+- Correction to s1152's sway reading above: "the click meant for the window below" wasn't meant for the window below. Outside Whiteboard's click-through mode Teams' annotation window has the shared screen's bounds and takes every click (Teams 26334, the annotation container's onStartClickthroughMode / onStopClickthroughMode: updateSize to the toolbar, then back to the bounds); in that leg the board never loaded, so it never asked for click-through. The click landing on the annotation window is Teams' behaviour; the 20 letters going there after it are the fault.
+- Fix built (branch task-1085-annotation-keys): while the window takes every click, the pointer says nothing; on-demand only once pressed in and while it holds the keyboard, and a press again once the keyboard has gone elsewhere; in click-through mode its toolbar follows the pointer as the other layer windows do. Unit tests in window_tool.rs; live before and after in a later sandbox slot.
 <!-- SECTION:NOTES:END -->

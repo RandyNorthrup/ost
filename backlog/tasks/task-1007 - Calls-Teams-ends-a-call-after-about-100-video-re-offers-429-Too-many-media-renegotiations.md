@@ -5,9 +5,9 @@ title: >-
   renegotiations)
 status: In Progress
 assignee:
-  - '@claude-calls'
+  - '@calls-agent'
 created_date: '2026-12-22T18:08:00Z'
-updated_date: '2026-12-25T04:23:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - calls
   - video

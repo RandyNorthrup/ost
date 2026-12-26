@@ -5,9 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
-import QtWebEngine
 import com.ost.desktop
-import "pinned_nav.mjs" as PinnedNav
 
 // Teams' intelligent recap of a meeting, which its recap card opens in a
 // window of its own (measured on winpc 2026-11-20 from "Event group: OST
@@ -31,8 +29,14 @@ import "pinned_nav.mjs" as PinnedNav
 // on AI summary (Teams' defaultRightTab).
 Window {
     id: win
+    // Another account, or a refused sign-in (accountGone): the recap it shows is the
+    // account before's, so the window closes.
+    Connections { target: Backends.chat; function onAccountGone() { win.close() } }
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
+    /// OST's shared web profile (Main's webAppsProfile) for the player's
+    /// page, looked up once.
+    readonly property var webProfile: webAppsProfile
     /// The recap card's recap (api::recaps::RecapRef as JSON).
     property var recap: ({})
     /// "transcript", "mentions" (a mention on Meeting Recaps' Home), "notes"
@@ -342,23 +346,22 @@ Window {
                 width: parent.width; height: Math.min(414, parent.height - 160)
                 topLeftRadius: 8; topRightRadius: 8
                 color: "#242424"
-                WebEngineView {
-                    id: playerView
+                // The player page (PinnedPlayerWeb.qml: its own site only, and
+                // OST's passkey dialog), by its address and only while there
+                // is a recording to play: Qt WebEngine is loaded once a web
+                // page is first shown (TASK-0492), and a recap without a
+                // recording starts no web engine.
+                Loader {
+                    id: playerLoader
                     anchors.fill: parent
-                    visible: !!win.data_ && !!win.data_.player
-                    url: win.data_ && win.data_.player ? win.data_.player : ""
-                    settings.javascriptCanOpenWindows: false
-                    settings.localContentCanAccessRemoteUrls: false
-                    onNewWindowRequested: req => { const u = req.requestedUrl.toString(); if (u.indexOf("https://") === 0) Backends.core.openExternal(u) }
-                    // The player stays on its own site (pinned_nav.mjs); a
-                    // link off it opens in the browser.
-                    onNavigationRequested: req => {
-                        const u = req.url.toString()
-                        if (PinnedNav.navigation(u, req.isMainFrame, PinnedNav.originOf(win.data_ && win.data_.player || "")) !== "reject") return
-                        req.reject()
-                        if (req.isMainFrame && req.navigationType === WebEngineNavigationRequest.LinkClickedNavigation && u.indexOf("https://") === 0) Backends.core.openExternal(u)
-                    }
-                    Component.onCompleted: profile = webAppsProfile.shared()
+                    active: !!win.data_ && !!win.data_.player
+                    readonly property string player: win.data_ && win.data_.player ? win.data_.player : ""
+                    // (Its file again each time it's made: a Loader's
+                    // initial properties serve one load only.)
+                    Component.onCompleted: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: win.webProfile, backend: Backends.core })
+                    onActiveChanged: if (active) setSource("PinnedPlayerWeb.qml", { player: player, webProfile: win.webProfile, backend: Backends.core }); else source = ""
+                    // Another recording in the same window: the page follows.
+                    Binding { target: playerLoader.item; property: "player"; value: playerLoader.player; when: playerLoader.status === Loader.Ready }
                 }
                 BusyIndicator { anchors.centerIn: parent; running: win.loading; visible: running }
                 // Teams' Manage (RecapOnePlayerManageButton) over the
@@ -895,7 +898,7 @@ Window {
                                         color: moreHover.hovered ? win.th.menuHover : "transparent"
                                         FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: win.th.onFill(moreBtn, win.th.textStrong) }
                                         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: win.openTemplateMenu(moreBtn, card.modelData) }
+                                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: win.openTemplateMenu(moreBtn, card.modelData) }
                                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Actions")
                                     }
                                 }

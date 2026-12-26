@@ -40,9 +40,13 @@ status=0
 nviews=$(tr ',' '\n' <<<"$views" | grep -c .) nsizes=$(tr ',' '\n' <<<"$sizes" | grep -c .)
 planned=$((nviews * nsizes))
 printf 'scan\tfindings\tby kind\n' > "$out/summary.tsv"
+# QML's disk cache on, as the app runs, in a new folder of this sweep's (removed at the end): a
+# cache from another build or another --qml folder is never read (TASK-1136).
+qcache=$(mktemp -d "${TMPDIR:-/tmp}/ost-sweep-qmlcache.XXXXXX")
+trap 'rm -rf "$qcache"' EXIT
 for theme in ${themes//,/ }; do
   dir="$out/$theme"; mkdir -p "$dir"; log="$dir/ost.log"
-  env ${profile:+OST_PROFILE=$profile} ${qml:+OST_QML_DIR=$qml} QML_DISABLE_DISK_CACHE=1 BROWSER=/bin/true \
+  env ${profile:+OST_PROFILE=$profile} ${qml:+OST_QML_DIR=$qml} QML_DISK_CACHE_PATH="$qcache" BROWSER=/bin/true \
       OST_CAMERA_DEVICE="${OST_CAMERA_DEVICE:-/dev/video99}" \
       timeout "$tmo" nice -n 10 "$bin" --overlap-test "--overlap-views=$views" "--overlap-sizes=$sizes" \
       "--overlap-wait=$wait" "--overlap-out=$dir" "--theme=$theme" ${extra[@]+"${extra[@]}"} >"$log" 2>&1 &

@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import com.ost.desktop
 
 // Teams' "Why set my work location automatically?" dialog (Settings ▸
 // Privacy ▸ Manage my work location ▸ "Learn about automatically setting a
@@ -19,7 +20,7 @@ Popup {
     id: root
     /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
     readonly property Theme th: theme
-    onAboutToShow: inside.active = true
+    onAboutToShow: { inside.active = true; answered = false }
     parent: Overlay.overlay
     modal: true; focus: true
     padding: 0
@@ -27,6 +28,14 @@ Popup {
     property bool settingOn: false
     /// "Set my location automatically" was chosen.
     signal turnOn()
+    /// Closed without it ("Not now", "Got it", Esc). Not when the account
+    /// changed while it was open (#976): it was the account before's, and
+    /// its closing (the popups go with the account) is no answer of the
+    /// next one's.
+    signal dismissed()
+    property bool answered: false
+    onClosed: if (!answered) { answered = true; dismissed() }
+    Connections { target: Backends.chat; function onAccountGone() { root.answered = true } }
     width: 600; height: buttonsBottom + 24.67
     // Where the buttons end (the dialog's height follows them).
     property real buttonsBottom: 0
@@ -109,7 +118,7 @@ Popup {
                         Accessible.onPressAction: db.clicked()
                     }
                     DialogButton { visible: !root.settingOn; label: qsTr("Not now"); onClicked: root.close() }
-                    DialogButton { visible: !root.settingOn; primary: true; label: qsTr("Set my location automatically"); onClicked: { root.close(); root.turnOn() } }
+                    DialogButton { visible: !root.settingOn; primary: true; label: qsTr("Set my location automatically"); onClicked: { root.answered = true; root.close(); root.turnOn() } }
                     DialogButton { visible: root.settingOn; primary: true; label: qsTr("Got it"); onClicked: root.close() }
                 }
             }

@@ -5,9 +5,9 @@ title: >-
   policy: logo, image, accent colour)
 status: Done
 assignee:
-  - '@claude-meetx'
+  - '@meetx-agent'
 created_date: '2026-12-13T19:06:00Z'
-updated_date: '2026-12-18T16:47:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - calls
   - meetings

@@ -270,6 +270,17 @@ pub fn wrote(client: &TeamsClient, method: &reqwest::Method, url: &str) {
     }
 }
 
+/// Every account's next read of `thread` sends a request of its own, even
+/// while one is on its way: its roster changed (a pushed AddMember or
+/// DeleteMember, a thread update), and a read asked before that isn't
+/// shared after it (Codex on #980).
+pub fn read_afresh_everywhere(thread: &str) {
+    let part = format!("/v1/threads/{}?", super::path_segment(thread));
+    if let Some(map) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        map.retain(|k, _| !k.contains(&part));
+    }
+}
+
 /// The next read of `thread` sends a request of its own, even while one is
 /// on its way (a read before a write: a pin's list).
 pub fn read_afresh(client: &TeamsClient, thread: &str) {

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-17T00:36:00Z'
-updated_date: '2026-12-17T01:38:00Z'
+updated_date: '2026-12-25T19:43:00Z'
 labels:
   - bug
   - desktop
@@ -43,4 +43,6 @@ Built so far (the #671 PR):
 - Background loops wait for the gate (wait_for_chat_gate) instead of being refused through a hold.
 - Root cause confirmed by Randy's 0.6.0 log (field agent, 2026-12-16): the gate held at 19:22:14Z after 6 chat opens in 17 s, then every open failed 19:23:21-19:23:58.
 - Still to see: AC #1 and #2 on a live throttle (the 0.6.1 candidate on Randy's device).
+
+2026-12-25 check: still true. #1 and #2 need a live chat-service throttle, still not seen; no slot is booked for it. The rest is unchanged.
 <!-- SECTION:NOTES:END -->

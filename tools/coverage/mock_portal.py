@@ -30,7 +30,10 @@ that may use the camera.
   person, 2 refused, as a Request's Response) and the triggers the person
   picked ({id: trigger}); Activate(id) sends Activated, then Deactivated,
   for that shortcut to every session that bound it and returns how many it
-  went to; Sessions() lists the sessions with what they bound.
+  went to; SetActivateOnBind(id) makes the next bind that binds <id> send
+  Activated for it to that session while answering, before the bind's
+  Response (a key pressed as the keys are bound; "" for none); Sessions()
+  lists the sessions with what they bound.
 - With OST_MOCK_PORTAL_REQUIRE_REGISTRATION=1 in its environment, the
   Camera and GlobalShortcuts calls are refused (org.freedesktop.portal.Error.NotAllowed) on a
   connection that hasn't registered OST's ID, so a missing registration
@@ -108,6 +111,7 @@ class Portal(dbus.service.Object):
         self.sessions = {}
         self.bind_response = 0
         self.picked = {}
+        self.activate_on_bind = ""
 
     def respond(self, sender, options, response, results):
         """A Request at the caller's path for options' handle_token,
@@ -202,6 +206,13 @@ class Portal(dbus.service.Object):
         for i, props in shortcuts:
             trigger = self.picked.get(str(i), str(props.get("preferred_trigger", "")))
             session.bound[str(i)] = (str(props.get("description", "")), trigger)
+        # A press while the keys are being bound: Activated goes out now,
+        # before this call's reply and well before the Request's Response.
+        if self.activate_on_bind and self.activate_on_bind in session.bound:
+            now = dbus.UInt64(int(GLib.get_monotonic_time() / 1000))
+            none = dbus.Dictionary({}, signature="sv")
+            self.Activated(dbus.ObjectPath(str(session_handle)), self.activate_on_bind, now, none)
+            self.activate_on_bind = ""
         return self.respond(sender, options, 0, {"shortcuts": self.shortcut_list(session.bound)})
 
     @dbus.service.method(SHORTCUTS, in_signature="oa{sv}", out_signature="o", sender_keyword="sender")
@@ -222,6 +233,10 @@ class Portal(dbus.service.Object):
     def SetBindAnswer(self, response, triggers):  # noqa: N802
         self.bind_response = int(response)
         self.picked = {str(k): str(v) for k, v in triggers.items()}
+
+    @dbus.service.method(CONTROL, in_signature="s", out_signature="")
+    def SetActivateOnBind(self, shortcut_id):  # noqa: N802
+        self.activate_on_bind = str(shortcut_id)
 
     @dbus.service.method(CONTROL, in_signature="s", out_signature="u")
     def Activate(self, shortcut_id):  # noqa: N802

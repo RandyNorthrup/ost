@@ -433,7 +433,7 @@ Rectangle {
                                 color: moreHover.hovered ? root.th.menuHover : "transparent"
                                 FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill4, root.th.textStrong) }
                                 HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: roomMenu.open() }
+                                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: roomMenu.open() }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Open room options")
                                 MenuPopup {

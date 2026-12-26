@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T04:26:00Z'
+updated_date: '2026-12-26T05:35:00Z'
 labels:
   - build
   - ci
@@ -25,3 +26,9 @@ TASK-0891 found the build script archive of ost-desktop (~1,000 objects, 1-2.5 G
 - [ ] #2 The archive step re-measured on testpc1 with that cc, as in TASK-0891 (the last build's objects archived the way cc now does): its time against the 1,204 s
 - [ ] #3 If testpc1's archive step is then a few minutes at most, rustcheck_pr_check.sh no longer leaves testpc1 out for QML or desktop/build.rs PRs (shared-script rule; its test updated); otherwise the skip stays and the numbers are noted
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- State check 2026-12-26 (main babc5d5f7): nothing built, so To Do is right. cc 1.16.0 (crates.io, 2026-12-25) contains cc-rs#2188 (GitHub compare 191911a74...cc-v1.16.0: 13 ahead, 0 behind); main locks cc 1.14.0. Missing: all three criteria, starting with #1 (cargo update -p cc to 1.16.0, box-tested). Owner: ci.
+<!-- SECTION:NOTES:END -->

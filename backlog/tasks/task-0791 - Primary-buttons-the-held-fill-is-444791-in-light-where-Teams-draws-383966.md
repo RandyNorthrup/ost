@@ -3,9 +3,9 @@ id: TASK-0791
 title: 'Primary buttons: the held fill is #444791 in light where Teams draws #383966'
 status: In Progress
 assignee:
-  - '@claude'
+  - '@shell-agent'
 created_date: '2026-12-13T22:47:00Z'
-updated_date: '2026-12-24T06:06:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - qml
   - bug

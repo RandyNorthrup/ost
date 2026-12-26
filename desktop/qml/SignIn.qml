@@ -11,6 +11,9 @@ import "sign_in_sso.mjs" as SignInSso
 // once that's done. A failure shows under the page's own header area.
 Rectangle {
     id: root
+    // The sign-in page's own popups (a security key's PIN) stay when the
+    // account changes (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepsAccount: true
     /// Microsoft's sign-in page, while a sign-in is running.
     property string page
     property var webProfile

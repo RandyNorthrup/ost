@@ -3,9 +3,9 @@ id: TASK-0774
 title: 'Sign-in: use a passkey from the browser or a password manager (issue #402)'
 status: In Progress
 assignee:
-  - '@claude'
+  - '@shell-agent'
 created_date: '2026-12-13T17:16:00Z'
-updated_date: '2026-12-15T13:04:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - sign-in
   - desktop

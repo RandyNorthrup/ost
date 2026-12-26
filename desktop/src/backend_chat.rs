@@ -58,6 +58,10 @@ pub mod qobject {
         #[qproperty(QString, activity_json)]
         /// Unread Activity items, for the rail badge.
         #[qproperty(i32, activity_unread)]
+        /// The feed and its badge are the ones kept from the last run, not
+        /// read yet (TASK-0909): shown, never announced (the missed count
+        /// leaves them out).
+        #[qproperty(bool, activity_kept)]
         /// Older Activity is there to load (within Teams' 30 days).
         #[qproperty(bool, activity_more)]
         #[qproperty(QString, chats_json)]
@@ -415,6 +419,10 @@ pub mod qobject {
         /// Cancel a scheduled message (Teams' Delete on it).
         #[qinvokable]
         fn cancel_scheduled(self: Pin<&mut ChatBackend>, id: &QString);
+        /// A scheduled message's row note is read: its cancel failed, or
+        /// it was sent before the cancel could go (TASK-1178).
+        #[qinvokable]
+        fn dismiss_cancel_note(self: Pin<&mut ChatBackend>, id: &QString);
         /// A Find in chat file result's ··· action: "download" or
         /// "favorite" (Teams' Download and Favorite), by its address.
         #[qinvokable]
@@ -854,6 +862,18 @@ pub mod qobject {
             chat_id: &QString,
             options_json: &QString,
         );
+        /// A refused sign-in (draftsDue, Codex on #976): what a box holds
+        /// (JSON {text, html, media, quote, importance, scheduleAt, post,
+        /// took}) kept under `key` beside the draft kept there
+        /// (box_beside_kept). "" when nothing was kept (sealed, or nothing
+        /// in the box), "own" when the draft is the box's alone, "joined"
+        /// when another's is kept with it.
+        #[qinvokable]
+        fn keep_box_beside(
+            self: Pin<&mut ChatBackend>,
+            key: &QString,
+            box_json: &QString,
+        ) -> QString;
         /// A message kept in its box (refused at Send, or held with its
         /// clip): its quote, delivery option and schedule (JSON {quote,
         /// importance, scheduleAt}) into its chat's draft, whatever it
@@ -875,6 +895,11 @@ pub mod qobject {
         /// {text, editHtml, editMedia, time}).
         #[qinvokable]
         fn draft_json(self: Pin<&mut ChatBackend>, chat_id: &QString) -> QString;
+        /// A kept compose box's quote (JSON) back in its box, as the chat's
+        /// meeting allows now (identity_mask::shown_quote_json); null for
+        /// what isn't a quote.
+        #[qinvokable]
+        fn shown_quote(self: &ChatBackend, chat_id: &QString, quote_json: &QString) -> QString;
         /// Another device's draft for this chat (Teams' "Saved draft"):
         /// `use_it` puts it in place of this one, else it is discarded.
         #[qinvokable]
@@ -1294,6 +1319,23 @@ pub mod qobject {
         /// drafts): its compose box loads it again if untouched.
         #[qsignal]
         fn draft_arrived(self: Pin<&mut ChatBackend>, chat_id: QString);
+        /// Another account's load or sign-in (Codex on #976): every window
+        /// holding a conversation of the account before closes, its box
+        /// with it, while the drafts are sealed.
+        #[qsignal]
+        fn account_gone(self: Pin<&mut ChatBackend>);
+        /// A refused sign-in, first (Codex on #976): a chat's box saves
+        /// what it holds whole now, its draft and its options, as leaving
+        /// its chat does, before the boxes kept beside a draft (draftsDue),
+        /// so nothing replaces those after them.
+        #[qsignal]
+        fn boxes_save_due(self: Pin<&mut ChatBackend>);
+        /// A refused sign-in, before its seal (Codex on #976): every box
+        /// that keeps its text beside a draft (a post's reply box, a
+        /// channel's window's new post) keeps it now, after boxesSaveDue,
+        /// as it is still the same account's.
+        #[qsignal]
+        fn drafts_due(self: Pin<&mut ChatBackend>);
         /// A chat's suggested replies arrived (JSON SuggestionSet or "null").
         #[qsignal]
         fn smart_replies_ready(self: Pin<&mut ChatBackend>, chat_id: QString, json: QString);
@@ -1488,7 +1530,9 @@ pub(crate) fn meeting_chat_settings_changed() {
     });
 }
 pub(crate) fn set_chats_json(v: QString) {
-    CHAT.with(|o| o.show_chats(&v.to_string()));
+    CHAT.with(|o| {
+        o.show_chats(&v.to_string());
+    });
 }
 /// The list's load failed with nothing to show (Teams' load error and
 /// Retry), or loaded again.
@@ -1585,9 +1629,34 @@ pub(crate) fn seal_signed_out_drafts() {
         o.as_mut().rust_mut().returned_files.clear();
     });
 }
-/// Signed in: drafts written again (`unseal_drafts`).
+/// A refused sign-in that needs the sign-in page: the drafts in memory go
+/// and none are written until the next sign-in tells whose (`seal_drafts`).
+/// The account's files, and its messages' returned files, stay for it.
+pub(crate) fn seal_drafts_for_sign_in() {
+    CHAT.with(|mut o| seal_drafts(&mut o.as_mut().rust_mut().drafts));
+}
+/// Whether a roamed-draft request may go, or a drafts list be taken in,
+/// with this sign-in (TASK-1153): only the draft's own account's, and not
+/// while the drafts are sealed. A sign-in that can't be told
+/// (`same_account` says None) sends and takes nothing either; the draft
+/// stays as it is here.
+pub(crate) fn draft_roams_as(
+    me: Option<&teams_cli::identity::AccountIdentity>,
+    writer: &str,
+    sealed: bool,
+) -> bool {
+    !sealed && me.and_then(|me| me.same_account(writer)) == Some(true)
+}
+const DRAFTS_LEFT_ALONE: &str =
+    "not the drafts' own account's sign-in, or not told yet: left alone";
+/// Signed in: drafts written again (`unseal_drafts`), and this account's
+/// shown.
 pub(crate) fn unseal_drafts_signed_in() {
-    CHAT.with(|mut o| unseal_drafts(&mut o.as_mut().rust_mut().drafts));
+    CHAT.with(|mut o| {
+        if unseal_drafts(&mut o.as_mut().rust_mut().drafts) {
+            o.as_mut().publish_drafts();
+        }
+    });
 }
 pub(crate) fn current_chat_name() -> QString {
     CHAT.with(|o| o.current_chat_name().clone())
@@ -1781,6 +1850,9 @@ pub struct ChatRust {
     reminders_saving: HashMap<String, bool>,
     activity_json: QString,
     activity_unread: i32,
+    /// The feed and badge shown are the last run's, kept until this
+    /// session's first read (TASK-0909).
+    activity_kept: bool,
     activity_more: bool,
     /// The older feed page's token (the chat service's syncState), and
     /// whether it is being read.
@@ -1790,9 +1862,9 @@ pub struct ChatRust {
     pub(super) activity_paged: bool,
     /// Activity items already seen (no banner for them again), once the
     /// first read set them: api::activity::banner_key, so a second reply
-    /// or reaction folded into an item banners as Teams' does.
-    activity_bannered: HashSet<String>,
-    activity_read_once: bool,
+    /// or reaction folded into an item banners as Teams' does. Reads only:
+    /// the kept feed shown at start isn't in it (TASK-0909).
+    activity_seen: super::kept_start::FeedSeen,
     reminders_set_at: HashMap<String, i64>,
     chats_json: QString,
     messages_json: QString,
@@ -1846,6 +1918,17 @@ pub struct ChatRust {
     scheduled_json: QString,
     window_scheduled_json: QString,
     scheduled_loads: chat_logic::ScheduledLoads,
+    /// The chat whose scheduled messages scheduledJson shows (TASK-1178):
+    /// kept while that chat's list is read again, emptied for another.
+    scheduled_chat: String,
+    /// The last read of the chat's (or the windows') scheduled messages
+    /// failed: what they show may be out of date (TASK-1178).
+    scheduled_stale: bool,
+    window_scheduled_stale: bool,
+    /// The sign-in session whose kept cancels were looked at (TASK-1178):
+    /// once per session, so a cancel a renewal stopped while the account
+    /// wasn't known yet is taken up by the new session's first list.
+    cancels_resumed: Option<u64>,
     /// The next message from the compose goes at this time (Schedule
     /// message), epoch ms.
     pub(super) next_schedule_ms: Option<i64>,
@@ -2961,6 +3044,176 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
     }
 }
 
+/// A refused sign-in (draftsDue, Codex on #976): what a box holds (`back`:
+/// {text, html (RichText's export), media, quote, importance, scheduleAt,
+/// post, owns, took}) kept under its key beside `kept`, the draft kept
+/// there now, so nothing typed is lost: two boxes with the same key (a
+/// post's reply box under it and its thread's window), or a channel's
+/// window's new post and the channel's own draft.
+/// - The box's own draft (`owns`: it took it or an earlier refusal kept it
+///   as its own, and the draft is still the text it had, `took`): replaced
+///   as a whole, its options with it.
+/// - Else never replaced. When the draft holds all of the box (its text
+///   whole or as the first or last part, each picture, its formatting, its
+///   post fields) and no option set otherwise, it stays as it is, an
+///   option it lacks taken from the box. Else the box's first and the kept
+///   one whole after it, the pictures of both (as a message that couldn't
+///   go, [`returned_draft`]); the box's quote, delivery option, schedule and
+///   post fields over the kept ones, the kept ones where it has none.
+/// - A draft holds one post's fields: with two posts' fields the kept ones
+///   stay and the box's title goes into its text; its theme, picture, reply
+///   permission and cross-post don't.
+///
+/// None when the box holds nothing to keep (no text, no picture, no post
+/// field). With whether the draft isn't the box's own.
+pub(super) fn box_beside_kept(
+    mut back: serde_json::Value,
+    kept: Option<Draft>,
+) -> Option<(Draft, bool)> {
+    let text = back["text"].as_str().unwrap_or_default().trim().to_string();
+    let pictures = back["media"].as_array().is_some_and(|m| !m.is_empty());
+    let box_post = post_of(&back).filter(|p| post_set(Some(p)));
+    if text.is_empty() && !pictures && box_post.is_none() {
+        return None;
+    }
+    let mut kept = kept.unwrap_or_default();
+    let kept_text = kept.text.trim().to_string();
+    let took = back["took"].as_str().unwrap_or_default().trim().to_string();
+    let none_kept = kept_text.is_empty()
+        && kept.html.is_empty()
+        && kept.media.is_empty()
+        && kept.edit_html.is_empty()
+        && !post_set(kept.post.as_ref());
+    // The box's own draft: it says so (it took it, or an earlier refusal
+    // kept it as its own), and the draft is still what it had (another box
+    // kept beside it since: not its own any more). Equal text alone isn't
+    // ownership (Codex on #976).
+    let owns = back["owns"].as_bool().unwrap_or(false)
+        && (none_kept || (!took.is_empty() && kept_text == took));
+    back["richExport"] = true.into();
+    if owns {
+        // Replaced as a whole: the box is right about its options too, a
+        // quote or time it took and then removed stays removed (only its
+        // roaming place stays).
+        kept.text.clear();
+        kept.html.clear();
+        kept.media.clear();
+        kept.edit_html.clear();
+        kept.edit_media.clear();
+        kept.quote = None;
+        kept.importance.clear();
+        kept.schedule_ms = 0;
+        kept.post = None;
+        return Some((returned_draft(back, kept), false));
+    }
+    if none_kept {
+        // (Options kept with no text stay where the box set none.)
+        return Some((returned_draft(back, kept), false));
+    }
+    // (One post's fields per draft: where the kept one has others, they
+    // stay, and the box's title goes before its text.)
+    let box_post = match box_post {
+        Some(p) if post_set(kept.post.as_ref()) && kept.post.as_ref() != Some(&p) => {
+            title_into_text(&mut back, &p);
+            back["post"] = serde_json::Value::Null;
+            None
+        }
+        p => p,
+    };
+    let text = back["text"].as_str().unwrap_or_default().trim().to_string();
+    // Not its own: never replaced. Left as it is only when the draft holds
+    // all of the box already (kept beside another's at an earlier refusal,
+    // or the same composition); else both, whole. Twice rather than lost.
+    let quote = serde_json::from_value::<api::messages::Quote>(back["quote"].clone()).ok();
+    let importance = back["importance"].as_str().unwrap_or_default().to_string();
+    let schedule_ms = back["scheduleAt"].as_i64().unwrap_or(0);
+    // (An option set otherwise in each: both, the box's over it.)
+    let options_differ = quote
+        .as_ref()
+        .is_some_and(|q| kept.quote.as_ref().is_some_and(|k| k != q))
+        || (!importance.is_empty() && !kept.importance.is_empty() && kept.importance != importance)
+        || (schedule_ms > 0 && kept.schedule_ms > 0 && kept.schedule_ms != schedule_ms);
+    if !options_differ && kept_holds_box(&back, &kept, &text, box_post.as_ref()) {
+        // (An option the kept draft lacks: the box's.)
+        if kept.quote.is_none() {
+            kept.quote = quote;
+        }
+        if kept.importance.is_empty() {
+            kept.importance = importance;
+        }
+        if kept.schedule_ms <= 0 {
+            kept.schedule_ms = schedule_ms;
+        }
+        return Some((kept, true));
+    }
+    Some((returned_draft(back, kept), true))
+}
+
+/// A post's title (its subject and title) as the first line of the box's
+/// text and HTML.
+fn title_into_text(back: &mut serde_json::Value, post: &serde_json::Value) {
+    let title = ["subject", "title"]
+        .iter()
+        .map(|k| post[k].as_str().unwrap_or_default().trim())
+        .filter(|t| !t.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    if title.is_empty() {
+        return;
+    }
+    let text = back["text"].as_str().unwrap_or_default().trim().to_string();
+    back["text"] = format!("{title}\n{text}").trim_end().into();
+    let html = back["html"].as_str().unwrap_or_default().to_string();
+    let head = api::outbox::plain_html(&title);
+    let html = match html
+        .find("<body")
+        .and_then(|i| html[i..].find('>').map(|j| i + j + 1))
+    {
+        Some(at) => format!("{}{head}{}", &html[..at], &html[at..]),
+        None => format!("{head}{html}"),
+    };
+    back["html"] = html.into();
+}
+
+/// Whether the kept draft holds everything of the box: its text (whole,
+/// or as the first or last part from an earlier refusal), each of its
+/// pictures, its formatting (its body's HTML in the draft's) and its post
+/// fields.
+fn kept_holds_box(
+    back: &serde_json::Value,
+    kept: &Draft,
+    text: &str,
+    box_post: Option<&serde_json::Value>,
+) -> bool {
+    let kept_text = kept.text.trim();
+    let text_in = text.is_empty()
+        || kept_text == text
+        || kept_text.starts_with(&format!("{text}\n"))
+        || kept_text.ends_with(&format!("\n{text}"));
+    let key = |m: &serde_json::Value| {
+        let f = |k: &str| m[k].as_str().unwrap_or_default().to_string();
+        let at = ["path", "url", "id", "src"]
+            .iter()
+            .map(|k| f(k))
+            .find(|v| !v.is_empty())
+            .unwrap_or_default();
+        format!("{}|{at}", f("kind"))
+    };
+    let kept_media: Vec<String> = kept.media.iter().chain(&kept.edit_media).map(key).collect();
+    let media_in = back["media"]
+        .as_array()
+        .is_none_or(|m| m.iter().all(|m| kept_media.contains(&key(m))));
+    let body = body_of(back["html"].as_str().unwrap_or_default()).trim();
+    let kept_html = if kept.edit_html.is_empty() {
+        &kept.html
+    } else {
+        &kept.edit_html
+    };
+    let format_in = body.is_empty() || body_of(kept_html).contains(body);
+    let post_in = box_post.is_none_or(|p| kept.post.as_ref() == Some(p));
+    text_in && media_in && format_in && post_in
+}
+
 /// The box's draft as saved over `old`: its roaming place and any other
 /// device's draft stay, the box's own form replaces one taken from another
 /// device, and a message that came back keeps its quote, delivery option
@@ -3446,6 +3699,15 @@ pub(super) fn keep_options_in_draft(d: &mut Draft, options: &serde_json::Value) 
     changed
 }
 
+impl ChatRust {
+    /// The open chat's waiting retry, if any, goes no more
+    /// ([`messages_retry_due`]): another chat opened, a load worked, the
+    /// pane's Retry asked now (0.6.4's clear_messages_retry, TASK-1029).
+    pub(super) fn drop_messages_retry(&mut self) {
+        self.messages_retry_seq += 1;
+    }
+}
+
 /// Whether a retry asked for `chat` (its number `seq`, asked under the
 /// sign-in `asked`) still goes: the same chat open, no newer retry or other
 /// chat since, and the same sign-in (`now`; none after a sign-out).
@@ -3637,6 +3899,136 @@ fn body_of(html: &str) -> &str {
         .rfind("</body>")
         .map_or(html.len(), |i| start + i);
     &html[start..end]
+}
+
+/// A push's batch for the open chat, ready to apply (TASK-0849).
+pub(super) struct PushBatch {
+    /// The messages as a page shows them (None: one a page doesn't show as
+    /// it came; the page is read again).
+    pub(super) views: Option<Vec<api::messages::MessageView>>,
+    pub(super) versions: Vec<Option<u64>>,
+    /// The Seen rule the receipts moved (None: no receipt).
+    pub(super) seen: Option<Option<api::messages::SeenRule>>,
+    pub(super) new_messages: bool,
+}
+
+/// What a push says of the open chat, made ready without its roster: a
+/// slow or throttled roster read never holds its messages back (TASK-0916).
+/// Read receipts move the Seen rule from the chat's horizons as last read
+/// (read now when they weren't).
+pub(super) async fn prepare_push(
+    chat_id: &str,
+    messages: Vec<serde_json::Value>,
+    receipts: &[teams_cli::event_hub::Receipt],
+) -> PushBatch {
+    let versions: Vec<Option<u64>> = messages.iter().map(message_version).collect();
+    let new_messages = !messages.is_empty();
+    let views = if messages.is_empty() {
+        Some(Vec::new())
+    } else {
+        pushed_views(chat_id, messages).await
+    };
+    let mut seen = None;
+    for r in receipts {
+        seen = api::messages::seen_after_receipt(chat_id, &r.user, &r.horizon, r.visibility_time);
+        if seen.is_none() {
+            break;
+        }
+    }
+    if !receipts.is_empty() && seen.is_none() {
+        note_unapplied(&["read receipt before the horizons were read".to_string()]);
+        if let Ok(client) = TeamsClient::new().await {
+            seen = retry_throttled(|| api::messages::peer_read_horizon(&client, chat_id))
+                .await
+                .ok();
+        }
+    }
+    PushBatch {
+        views,
+        versions,
+        seen,
+        new_messages,
+    }
+}
+
+/// The chat's roster read again after a pushed AddMember or DeleteMember,
+/// and its kept horizons' members set to it: true when there is a Seen
+/// rule to apply ([`api::messages::kept_seen_rule`]), false when the
+/// horizons aren't kept (TASK-0916). A roster that couldn't be read takes
+/// the Seen back, always true: no Seen then, never the old roster's, also
+/// none a read on its way would have shown (Codex on #980).
+pub(super) async fn roster_after_push(chat_id: &str) -> bool {
+    let members = match TeamsClient::new().await {
+        Ok(client) => retry_throttled(|| api::thread_member_ids(&client, chat_id))
+            .await
+            .ok(),
+        Err(_) => None,
+    };
+    match members {
+        Some(members) => api::messages::seen_after_roster(chat_id, members).is_some(),
+        None => {
+            // (Applied to the open chat even when no horizons were kept: a
+            // Seen it shows from a read on its way goes too.)
+            super::forget_seen(chat_id);
+            true
+        }
+    }
+}
+
+/// What a push does for the open chat (`e`, its events as
+/// `ChatPush::chat_events` classifies them; TASK-0849, TASK-0916).
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct OpenPush {
+    /// Read in full (a pin, a thread update, history removed).
+    pub(super) full: bool,
+    /// Applied in place from the push.
+    pub(super) applied: bool,
+    /// Its newest page read again (something the push can't apply).
+    pub(super) page_again: bool,
+    /// Someone added or removed: the Seen rule follows the new roster
+    /// ([`seen_from_new_roster`]) whichever way the messages go, the
+    /// roster read again (a full read reads it itself).
+    pub(super) roster: bool,
+}
+
+pub(super) fn open_push(e: &teams_cli::event_hub::ChatEvents) -> OpenPush {
+    let full = e.full;
+    let applied = !full && e.unapplied.is_empty();
+    OpenPush {
+        full,
+        applied,
+        page_again: !full && !applied,
+        roster: !full && e.roster_changed,
+    }
+}
+
+/// After an AddMember or a DeleteMember pushed into the open chat: its
+/// roster read again, then the Seen rule taken from the kept horizons and
+/// that roster (TASK-0916). Applied after the push's messages, which don't
+/// wait for the roster; only while the chat is still the open one, and from
+/// the kept horizons as they stand when it's applied, so a receipt pushed
+/// meanwhile isn't undone; nothing when an open since didn't read them.
+async fn seen_from_new_roster(qt: cxx_qt::CxxQtThread<qobject::ChatBackend>, chat_id: String) {
+    if !roster_after_push(&chat_id).await {
+        return;
+    }
+    let _ = qt.queue(move |mut this| {
+        if this.rust().current_chat_id.to_string() != chat_id {
+            return;
+        }
+        // (None kept, the roster unread: no Seen, also none shown already.)
+        let rule = api::messages::kept_seen_rule(&chat_id).unwrap_or(None);
+        if let Some(x) = open_extras().lock().unwrap().get_mut(&chat_id) {
+            x.seen = rule;
+        }
+        let taken_back = rule.is_none() && super::take_back_seen(&chat_id);
+        if let Some((changed, _)) =
+            apply_pushed_to_open(&chat_id, &[], Some(rule), std::time::Instant::now())
+            && (changed || taken_back)
+        {
+            this.as_mut().publish_open_timeline();
+        }
+    });
 }
 
 impl qobject::ChatBackend {
@@ -4671,6 +5063,9 @@ impl qobject::ChatBackend {
         if !ACTIVITY_READ.start() {
             return;
         }
+        // (The sign-in this read is for: its page is kept for that one
+        // only, and shown only while it lasts, TASK-0909.)
+        let session = super::kept_start::session();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -4694,12 +5089,16 @@ impl qobject::ChatBackend {
                 // item's own bold state is separate.
                 // (a personal account's feed is a thread of its own,
                 // known once the feed is read)
+                // (None: the position couldn't be read, TASK-0909.)
                 let seen = match api::activity::feed_conversation(&client) {
-                    Some(feed) => api::messages::my_read_horizon(&client, &feed)
-                        .await
-                        .unwrap_or(None)
-                        .unwrap_or(0),
-                    None => 0,
+                    Some(feed) => match api::messages::my_read_horizon(&client, &feed).await {
+                        Ok(h) => Some(h.unwrap_or(0)),
+                        Err(e) => {
+                            tracing::warn!("activity read position: {}", short_error(&e));
+                            None
+                        }
+                    },
+                    None => Some(0),
                 };
                 anyhow::Ok((items, seen, older))
             }
@@ -4707,11 +5106,21 @@ impl qobject::ChatBackend {
             let again = ACTIVITY_READ.finish();
             match result {
                 Ok((items, seen, older)) => {
-                    let unread = items
-                        .iter()
-                        .filter(|i| i.id.parse::<u64>().is_ok_and(|id| id > seen))
-                        .count() as i32;
+                    let ids: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
                     let _ = qt.queue(move |mut this| {
+                        if !super::kept_start::lands(session) {
+                            return;
+                        }
+                        // (A read begun before Activity was opened counts
+                        // from where it was opened to, TASK-0909.)
+                        let seen = super::kept_start::seen_for(session, seen);
+                        // (An unknown read position leaves the badge as it
+                        // was, not every item counted as new.)
+                        let unread = super::kept_start::badge_after_read(
+                            &ids,
+                            seen,
+                            this.rust().activity_unread,
+                        );
                         // Older pages already read stay under the newest
                         // (Teams' feed only grows at the top), with their
                         // token.
@@ -4745,9 +5154,17 @@ impl qobject::ChatBackend {
                                 this.as_mut().rust_mut().activity_paged = false;
                             }
                         }
+                        // (The page as read is kept for the next start,
+                        // with a known read position only, as the view
+                        // shows it: never a name the meeting hides.)
+                        let page = serde_json::to_string(&list[..items.len().min(list.len())])
+                            .unwrap_or_else(|_| "[]".into());
+                        let page = super::kept_start::as_the_views_show(&page, "thread_id", None);
+                        super::kept_start::keep_feed(session, &page, seen);
                         let json = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
                         // Count first, so anything reacting to the feed sees it.
                         this.as_mut().set_activity_unread(unread);
+                        this.as_mut().set_activity_kept(false);
                         this.as_mut().show_activity(&json);
                         this.as_mut().set_activity_more(older.is_some());
                         this.as_mut().rust_mut().activity_older = older;
@@ -4773,23 +5190,21 @@ impl qobject::ChatBackend {
         mut self: Pin<&mut Self>,
         items: &[api::activity::ActivityItem],
     ) {
-        let first = !self.rust().activity_read_once;
+        // (Only what reads bring: the kept feed shown at start isn't read,
+        // so it announces nothing, and changes nothing after; TASK-0909.)
+        let keys: Vec<String> = items.iter().map(api::activity::banner_key).collect();
+        let announce: HashSet<String> = self
+            .as_mut()
+            .rust_mut()
+            .activity_seen
+            .read(&keys)
+            .into_iter()
+            .collect();
         let fresh: Vec<&api::activity::ActivityItem> = items
             .iter()
-            .filter(|i| {
-                !self
-                    .rust()
-                    .activity_bannered
-                    .contains(&api::activity::banner_key(i))
-            })
+            .filter(|i| announce.contains(&api::activity::banner_key(i)))
             .collect();
-        {
-            let mut r = self.as_mut().rust_mut();
-            r.activity_read_once = true;
-            r.activity_bannered
-                .extend(items.iter().map(api::activity::banner_key));
-        }
-        if first || fresh.is_empty() {
+        if fresh.is_empty() {
             return;
         }
         let all: serde_json::Value =
@@ -5312,6 +5727,11 @@ impl qobject::ChatBackend {
             .filter_map(|i| i["id"].as_str().map(str::to_string))
             .max_by_key(|id| id.parse::<u64>().unwrap_or(0));
         let Some(newest) = newest else { return };
+        // (Kept so: closing now doesn't bring the badge back at the next
+        // start, TASK-0909.)
+        if let Ok(seen) = newest.parse::<u64>() {
+            super::kept_start::set_seen(seen);
+        }
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -5340,6 +5760,7 @@ impl qobject::ChatBackend {
             return;
         }
         item["unread"] = json!(false);
+        super::kept_start::set_item_unread(&id, false);
         // A mention: its Mentions record is read too (Teams' read coherence).
         let mention = (item["kind"].as_str() == Some("mention")
             && !core_get(|b| *b.personal_account()))
@@ -5389,6 +5810,8 @@ impl qobject::ChatBackend {
             return;
         }
         self.as_mut().rust_mut().activity_paging = true;
+        // (Not shown once its sign-in has ended, TASK-0909.)
+        let session = super::kept_start::session();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -5398,6 +5821,9 @@ impl qobject::ChatBackend {
             .await;
             let _ = qt.queue(move |mut this| {
                 this.as_mut().rust_mut().activity_paging = false;
+                if !super::kept_start::lands(session) {
+                    return;
+                }
                 match result {
                     Ok((page, older)) => {
                         this.as_mut().rust_mut().activity_paged = true;
@@ -5440,6 +5866,7 @@ impl qobject::ChatBackend {
             return;
         };
         item["unread"] = json!(true);
+        super::kept_start::set_item_unread(&id, true);
         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
         self.as_mut().show_activity(&text);
         runtime().spawn(async move {
@@ -5465,6 +5892,7 @@ impl qobject::ChatBackend {
         if items.len() == before {
             return;
         }
+        super::kept_start::remove_item(&id);
         let text = serde_json::to_string(&items).unwrap_or_else(|_| "[]".into());
         self.as_mut().show_activity(&text);
         let qt = self.qt_thread();
@@ -5521,29 +5949,11 @@ impl qobject::ChatBackend {
             super::prefetch_photos(list.iter().take(40).filter_map(chat_picture_id).collect());
         }
         let text = serde_json::to_string(&list).unwrap_or_else(|_| "[]".into());
-        self.as_mut().show_chats(&text);
-        // (Kept for the next start: at most every 30 s.)
-        static KEPT_AT: AtomicU64 = AtomicU64::new(0);
-        let now_s = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or_default();
-        if core_signed_in()
-            && !list.is_empty()
-            && now_s.saturating_sub(KEPT_AT.load(Ordering::Relaxed)) >= 30
-            && let Some(me) = my_mri()
-            && let Some(path) = kept_chat_list_path()
-        {
-            KEPT_AT.store(now_s, Ordering::Relaxed);
-            // (Written only if this account is still signed in by then: a
-            // sign-out removes the file, and nothing begun before it may
-            // write it back.)
-            let session = teams_cli::auth::session();
-            runtime().spawn_blocking(move || {
-                teams_cli::auth::save_in_session(session, || {
-                    write_kept_chat_list(&path, &me, &text)
-                })
-            });
+        let shown = self.as_mut().show_chats(&text);
+        // (Kept for the next start, as the view shows it: written at most
+        // every 30 s.)
+        if core_signed_in() && !list.is_empty() {
+            super::kept_start::keep_chats(&super::kept_start::kept_as_shown(shown, "id"));
         }
         // Draft names come from the chat list.
         self.as_mut().publish_drafts();
@@ -6690,11 +7100,7 @@ impl qobject::ChatBackend {
         } else {
             m.sender_name.clone()
         };
-        let preview: String = if prefs.previews {
-            m.text.chars().take(NOTIFICATION_BODY_CHARS).collect()
-        } else {
-            tr("Message preview hidden")
-        };
+        let preview = banner_preview(prefs.previews, m.label, &m.text);
         let mention = mentioned && prefs.personal_mention_banners;
         let (title, subtitle, text) = if mention {
             let title = if m.root_id.is_some() {
@@ -7399,10 +7805,49 @@ impl qobject::ChatBackend {
     }
 
     /// The chat list (`json`) shown, a meeting's chat in it as that meeting
-    /// allows: its last sender and preview (TASK-0642).
-    pub(super) fn show_chats(self: Pin<&mut Self>, json: &str) {
+    /// allows: its last sender and preview (TASK-0642). What it published,
+    /// which is what the next start keeps.
+    pub(super) fn show_chats(self: Pin<&mut Self>, json: &str) -> String {
         let shown = identity_mask::scrub_by_chat(json, "id", Some("sender"));
         self.set_chats_json(QString::from(shown.as_str())); // identity_mask: the chokepoint
+        shown
+    }
+
+    /// Activity as an account signing out leaves it: no feed, no badge,
+    /// nothing announced yet (the next account's first read announces
+    /// nothing, as a start's).
+    pub(super) fn forget_activity(mut self: Pin<&mut Self>) {
+        self.as_mut().set_activity_unread(0);
+        self.as_mut().set_activity_kept(false);
+        self.as_mut().set_activity_more(false);
+        {
+            let mut r = self.as_mut().rust_mut();
+            r.activity_older = None;
+            r.activity_paged = false;
+            r.activity_seen = super::kept_start::FeedSeen::default();
+        }
+        self.as_mut().show_activity("[]");
+    }
+
+    /// The Activity feed kept from the last run (`items`, read up to
+    /// `seen`) shown at start with its badge, until a read or a push moves
+    /// it on (TASK-0909). Shown only: no banner, sound, meeting wake or
+    /// missed count comes from it (those come from reads).
+    pub(super) fn show_kept_activity(mut self: Pin<&mut Self>, items: &str, seen: u64) {
+        if super::kept_start::feed_shows(&self.rust().activity_raw)
+            || self.rust().activity_seen.has_read()
+        {
+            return;
+        }
+        let ids: Vec<String> = serde_json::from_str::<Vec<serde_json::Value>>(items)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|i| i["id"].as_str().map(str::to_string))
+            .collect();
+        self.as_mut().set_activity_kept(true);
+        self.as_mut()
+            .set_activity_unread(super::kept_start::unread_of(&ids, seen));
+        self.as_mut().show_activity(items);
     }
 
     /// The activity feed (`json`) shown, each item about a meeting's chat
@@ -8021,16 +8466,34 @@ impl qobject::ChatBackend {
         });
     }
 
+    pub fn shown_quote(&self, chat_id: &QString, quote_json: &QString) -> QString {
+        // identity_mask: shown_quote_json masks it as the chat is now
+        QString::from(
+            identity_mask::shown_quote_json(&chat_id.to_string(), &quote_json.to_string()).as_str(),
+        )
+    }
+
     pub fn edit_draft_json(&self, message_id: &QString) -> QString {
         let id = message_id.to_string();
+        // (A scheduled message's, by its row id alone, with where it goes:
+        // TASK-1001.)
+        let chat = if crate::edit_drafts::is_scheduled(&id) {
+            crate::edit_drafts::scheduled_chat(&id).unwrap_or_default()
+        } else {
+            self.chat_of(&id)
+        };
         // identity_mask: its quote as the chat's meeting allows (shown_json)
-        crate::edit_drafts::shown_json(&self.chat_of(&id), &id)
+        crate::edit_drafts::shown_json(&chat, &id)
             .map(|j| QString::from(j.as_str()))
             .unwrap_or_default()
     }
 
     pub fn drop_edit_draft(self: Pin<&mut Self>, message_id: &QString) {
         let id = message_id.to_string();
+        if crate::edit_drafts::is_scheduled(&id) {
+            crate::edit_drafts::drop_scheduled(&id);
+            return;
+        }
         crate::edit_drafts::drop_draft(&self.chat_of(&id), &id);
     }
 
@@ -8304,42 +8767,22 @@ impl qobject::ChatBackend {
     ) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let versions: Vec<Option<u64>> = messages.iter().map(message_version).collect();
-            let new_messages = !messages.is_empty();
-            let views = if messages.is_empty() {
-                Some(Vec::new())
-            } else {
-                pushed_views(&chat_id, messages).await
-            };
-            // The Seen rule the receipts moved, from the chat's horizons as
-            // last read (read now when they weren't).
-            let mut seen = None;
-            for r in &receipts {
-                seen = api::messages::seen_after_receipt(
-                    &chat_id,
-                    &r.user,
-                    &r.horizon,
-                    r.visibility_time,
-                );
-                if seen.is_none() {
-                    break;
-                }
-            }
-            if !receipts.is_empty() && seen.is_none() {
-                note_unapplied(&["read receipt before the horizons were read".to_string()]);
-                if let Ok(client) = TeamsClient::new().await {
-                    seen = retry_throttled(|| api::messages::peer_read_horizon(&client, &chat_id))
-                        .await
-                        .ok();
-                }
-            }
-            if let Some(Some(rule)) = seen
+            let PushBatch {
+                views,
+                versions,
+                seen,
+                new_messages,
+            } = prepare_push(&chat_id, messages, &receipts).await;
+            if let Some(rule) = seen
                 && let Some(x) = open_extras().lock().unwrap().get_mut(&chat_id)
             {
-                x.seen = Some(rule);
+                x.seen = rule;
             }
             let _ = qt.queue(move |mut this| {
+                // (Not applied, the chat left meanwhile: its kept copy is
+                // behind the push after all, TASK-0917; Codex on #824.)
                 if this.rust().current_chat_id.to_string() != chat_id {
+                    super::note_chats_pushed(std::slice::from_ref(&chat_id));
                     return;
                 }
                 let Some(views) = views else {
@@ -8356,6 +8799,7 @@ impl qobject::ChatBackend {
                 };
                 let Some((changed, newest)) = apply_pushed_to_open(&chat_id, &views, seen, arrived)
                 else {
+                    super::note_chats_pushed(std::slice::from_ref(&chat_id));
                     return;
                 };
                 if changed {
@@ -8542,11 +8986,14 @@ impl qobject::ChatBackend {
         let mut open_page_again = false;
         let mut open_full = false;
         if let Some(e) = events.into_iter().find(|e| e.conversation_id == current) {
-            if e.full {
+            let plan = open_push(&e);
+            if plan.full {
                 // (A pin, a thread update, history removed: what the full
-                // read's other parts bring; Codex on #726.)
+                // read's other parts bring; Codex on #726. Its roster is
+                // read again with it, for its Seen; TASK-0916.)
+                teams_cli::api::forget_members(&current);
                 open_full = true;
-            } else if e.unapplied.is_empty() {
+            } else if plan.applied {
                 open_applied = true;
                 if !e.messages.is_empty() || !e.receipts.is_empty() {
                     self.as_mut()
@@ -8555,6 +9002,18 @@ impl qobject::ChatBackend {
             } else {
                 note_unapplied(&e.unapplied);
                 open_page_again = true;
+            }
+            // Someone added or removed (AddMember and DeleteMember come
+            // as events the page shows, so their page is read again): the
+            // roster as kept is forgotten, for any read from now on, and
+            // read again for the Seen rule, which follows it once it
+            // answers; the page doesn't wait for it (TASK-0916; the push
+            // path never saw these before, Codex on #980).
+            if plan.roster {
+                teams_cli::api::forget_members(&current);
+                let qt = self.qt_thread();
+                let chat = current.clone();
+                runtime().spawn(seen_from_new_roster(qt, chat));
             }
         }
         let mut list_changed = !applied.is_empty() || settled_rows;
@@ -8571,6 +9030,26 @@ impl qobject::ChatBackend {
         // chat's rcmetadata may exist now; TASK-0916.)
         if ids.iter().any(|i| i == "48:drafts") {
             api::missing::changed(api::missing::What::Drafts);
+        }
+        // (The chats it names have kept copies behind theirs, but for the
+        // open chat when it applied in place; Saved, followed threads or
+        // reminders: kept saved marks may be behind. TASK-0917.)
+        {
+            let named: Vec<String> = ids
+                .iter()
+                .filter(|i| !i.starts_with("48:"))
+                .filter(|i| !(open_applied && **i == current))
+                .cloned()
+                .collect();
+            if !named.is_empty() {
+                super::note_chats_pushed(&named);
+            }
+            if ids
+                .iter()
+                .any(|i| i == "48:saved" || i == "48:threads" || i == "48:reminders")
+            {
+                super::note_rc_pushed();
+            }
         }
         // (A chat a push names may have changed its members: its read
         // horizons, refused before, are asked for again.)
@@ -8821,10 +9300,8 @@ impl qobject::ChatBackend {
                         let shown = std::time::Instant::now();
                         clear_status_after_success();
                         // (Untitled chats a throttle left unnamed: named by
-                        // a later read, TASK-0868.)
-                        if api::chat_names_left() {
-                            this.as_mut().reload_chats_soon(false);
-                        }
+                        // a read after the hold, TASK-0868, TASK-1031.)
+                        this.as_mut().reload_chats_after_hold();
                         this.as_mut().rust_mut().chats = chats;
                         for w in api::meeting_wake::woken_since(teams_cli::auth::session(), since) {
                             apply_woken(&mut this.as_mut().rust_mut().chats, &w);
@@ -8848,6 +9325,36 @@ impl qobject::ChatBackend {
                 }
                 if AGAIN.swap(false, Ordering::SeqCst) {
                     this.as_mut().reload_chats();
+                }
+            });
+        });
+    }
+
+    /// Group chats a chat-service hold left unnamed (TASK-1031): the list
+    /// is read once more [`NAMES_AFTER_HOLD`] after the hold ends, once per
+    /// hold, under the same sign-in, so it doesn't go with the open chat's
+    /// own retry (a second or two after the end: messages_retry_wait). A
+    /// timer that ends under another sign-in arms itself again for that one
+    /// when its own list read left names. (0.6.4's, which the merge of
+    /// 0.6.4 into main dropped for a read after every list read that left
+    /// names.)
+    pub(super) fn reload_chats_after_hold(self: Pin<&mut Self>) {
+        static ARMED: AtomicBool = AtomicBool::new(false);
+        let Some(wait) = arm_names_read(&ARMED, api::chat_names_hold()) else {
+            return;
+        };
+        let session = teams_cli::auth::session();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(wait).await;
+            let _ = qt.queue(move |mut this| {
+                if names_read_goes(&ARMED, session, teams_cli::auth::session()) {
+                    tracing::info!("chat list read again for the names a hold left");
+                    this.reload_chats();
+                } else {
+                    // (Another sign-in since: armed again for it if its own
+                    // list read left names, else nothing.)
+                    this.as_mut().reload_chats_after_hold();
                 }
             });
         });
@@ -8984,9 +9491,15 @@ impl qobject::ChatBackend {
         self.as_mut().set_chat_read_to(QString::default());
         self.as_mut().load_chat_members();
         self.as_mut().load_chat_meeting();
-        self.as_mut().set_scheduled_json(QString::from("[]"));
-        self.as_mut().rust_mut().scheduled_after_load = true;
         let id = chat_id.to_string();
+        // (The same chat chosen again keeps its scheduled messages until
+        // they're read again; another chat's never show, TASK-1178.)
+        if self.rust().scheduled_chat != id {
+            self.as_mut().rust_mut().scheduled_chat = id.clone();
+            self.as_mut().rust_mut().scheduled_stale = false;
+            self.as_mut().set_scheduled_json(QString::from("[]"));
+        }
+        self.as_mut().rust_mut().scheduled_after_load = true;
         if self.is_channel_conversation(&id) {
             self.as_mut().check_channel_layout(id);
         }
@@ -9043,7 +9556,14 @@ impl qobject::ChatBackend {
     /// and those of the channels shown in windows of their own.
     pub(super) fn load_scheduled(mut self: Pin<&mut Self>) {
         let chat = self.rust().current_chat_id.to_string();
-        self.as_mut().set_scheduled_json(QString::from("[]"));
+        // (The chat's last list stays until the service answers, a failed
+        // read keeps it, marked: a message still waiting never looks gone,
+        // TASK-1178. Another chat's never shows.)
+        if self.rust().scheduled_chat != chat {
+            self.as_mut().rust_mut().scheduled_chat = chat.clone();
+            self.as_mut().rust_mut().scheduled_stale = false;
+            self.as_mut().set_scheduled_json(QString::from("[]"));
+        }
         self.load_scheduled_for((!chat.is_empty() && !chat.starts_with("48:")).then_some(chat));
     }
 
@@ -9065,6 +9585,13 @@ impl qobject::ChatBackend {
             .rust_mut()
             .scheduled_loads
             .publish(chat.is_some());
+        // (The kept cancels read before any row shows: theirs say
+        // "Cancelling…" from the first list on, also if this read fails;
+        // and this read's start, after which a deleted message's row may
+        // go once the list doesn't have it; TASK-1178.)
+        crate::scheduled_cancels::open(state_file(CANCELS_STEM));
+        let started = crate::scheduled_cancels::tick();
+        let started_ms = teams_cli::clock::now_ms();
         let me = my_mri().unwrap_or_default();
         let name = core_user_name();
         let qt = self.qt_thread();
@@ -9073,12 +9600,29 @@ impl qobject::ChatBackend {
                 Ok(pair) => pair,
                 Err(e) => {
                     tracing::debug!("scheduled messages unavailable: {}", short_error(&e));
+                    // (Not answered: what's shown stays, said to be maybe
+                    // out of date, TASK-1178.)
+                    let _ = qt.queue(move |mut this| {
+                        let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
+                        if chat_current && chat.is_some() {
+                            this.as_mut().rust_mut().scheduled_stale = true;
+                        }
+                        if windows {
+                            this.as_mut().rust_mut().window_scheduled_stale = true;
+                        }
+                        this.as_mut().redecorate_scheduled();
+                    });
                     return;
                 }
             };
             let mut list = api::scheduled::scheduled_from(&page, &me, &name);
             let _ = qt.queue(move |mut this| {
                 this.as_mut().apply_roamed(&page);
+                this.as_mut().return_gone_scheduled_edits(&page);
+                crate::scheduled_cancels::forget_cancelled(&page, started, started_ms);
+                // (An answered list: cancels kept from an earlier run go
+                // now, once per sign-in session, TASK-1178.)
+                this.as_mut().resume_cancels(&page);
                 let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
                 let chat = chat
                     .filter(|id| chat_current && *id == this.rust().current_chat_id.to_string());
@@ -9091,9 +9635,11 @@ impl qobject::ChatBackend {
                 };
                 list.retain(|s| chat_logic::displayed(&s.conversation, chat.as_deref(), &channels));
                 if windows {
+                    this.as_mut().rust_mut().window_scheduled_stale = false;
                     this.as_mut().show_window_scheduled(&list);
                 }
                 if let Some(id) = &chat {
+                    this.as_mut().rust_mut().scheduled_stale = false;
                     this.as_mut().show_chat_scheduled(id, &list);
                 }
                 if list.is_empty() {
@@ -9119,12 +9665,42 @@ impl qobject::ChatBackend {
         });
     }
 
+    /// The kept edits of scheduled messages that have gone by `page` (sent
+    /// at their time as they were, or deleted elsewhere:
+    /// edit_drafts::scheduled_gone), back in their chat's box as its
+    /// draft, and said (TASK-1001): never lost without a word, never sent
+    /// by themselves.
+    pub(super) fn return_gone_scheduled_edits(mut self: Pin<&mut Self>, page: &serde_json::Value) {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        for (chat, back) in crate::edit_drafts::take_gone_scheduled(page, now_ms) {
+            let draft = crate::edit_drafts::as_box_draft(&back);
+            let returned = self.as_mut().give_back(RichBack {
+                chat,
+                open: false,
+                session: back.session,
+                clip: serde_json::Value::Null,
+                clip_files: Vec::new(),
+                draft,
+                loop_as_link: false,
+            });
+            if returned {
+                core_status(QString::from(tr(
+                    "Your scheduled message was sent or deleted before your edit was saved. Your edit is in the chat's message box.",
+                )));
+            }
+        }
+    }
+
     fn show_chat_scheduled(
         mut self: Pin<&mut Self>,
         chat: &str,
         list: &[api::scheduled::Scheduled],
     ) {
-        let json = chat_logic::scheduled_json(list, Some(chat), &[]);
+        self.as_mut().rust_mut().scheduled_chat = chat.to_string();
+        let stale = self.rust().scheduled_stale;
+        let json = chat_logic::scheduled_json(list, Some(chat), &[], stale);
         if self.rust().scheduled_json.to_string() != json {
             self.as_mut()
                 .set_scheduled_json(QString::from(json.as_str()));
@@ -9140,7 +9716,8 @@ impl qobject::ChatBackend {
         let channels = chat_logic::window_channels(&self.rust().thread_windows, |c| {
             self.is_channel_conversation(c)
         });
-        let json = chat_logic::scheduled_json(list, None, &channels);
+        let json =
+            chat_logic::scheduled_json(list, None, &channels, self.rust().window_scheduled_stale);
         if self.rust().window_scheduled_json.to_string() != json {
             self.as_mut()
                 .set_window_scheduled_json(QString::from(json.as_str()));
@@ -9286,40 +9863,251 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn cancel_scheduled(self: Pin<&mut Self>, id: &QString) {
+    pub fn cancel_scheduled(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        // A channel reply's leaves its tombstone in the thread (TASK-0442).
-        let tomb = [
+        let rows: Vec<serde_json::Value> = [
             self.rust().scheduled_json.to_string(),
             self.rust().window_scheduled_json.to_string(),
         ]
         .iter()
         .filter_map(|j| serde_json::from_str::<Vec<serde_json::Value>>(j).ok())
         .flatten()
-        .find(|s| s["id"].as_str() == Some(id.as_str()))
-        .and_then(|s| draft_tombstone(&s));
+        .collect();
+        let Some(row) = rows
+            .into_iter()
+            .find(|s| s["id"].as_str() == Some(id.as_str()))
+        else {
+            return;
+        };
+        // (Delete on a message sent first: its note is done with. A cancel
+        // that failed goes again; one on its way isn't sent twice.)
+        if row["cancel"].as_str() == Some("sent") {
+            self.dismiss_cancel_note(&QString::from(id.as_str()));
+            return;
+        }
+        if crate::scheduled_cancels::cancelling(&id) {
+            return;
+        }
+        let Some(account) = signed_in_account() else {
+            return;
+        };
+        crate::scheduled_cancels::open(state_file(CANCELS_STEM));
+        let mut kept = row.clone();
+        if let Some(o) = kept.as_object_mut() {
+            o.remove("cancel");
+            o.remove("stale");
+        }
+        let pending = crate::scheduled_cancels::Pending {
+            id: id.clone(),
+            conversation: row["conversation"].as_str().unwrap_or_default().to_string(),
+            send_at_ms: row["send_at_ms"].as_i64().unwrap_or_default(),
+            account,
+            row: kept,
+            // (Deleted here: an unsaved edit of it, TASK-1001's, is held
+            // with the cancel, out of the kept edits, so a list read while
+            // the cancel waits doesn't give the deleted words back; back
+            // under the message only if the cancel fails for good.)
+            edit: crate::edit_drafts::take_scheduled(&format!(
+                "{}{id}",
+                crate::edit_drafts::SCHEDULED
+            )),
+        };
+        crate::scheduled_cancels::add(pending.clone());
+        self.as_mut().redecorate_scheduled();
+        self.run_cancel(pending, true);
+    }
+
+    /// Send a kept cancel (TASK-1178): through a hold and after a 429, as
+    /// Teams' does; its row says what it came to. One worker per cancel.
+    /// Each try goes with the sign-in as it is then (its tokens renewed if
+    /// they lapsed in a long wait), and only if that sign-in's own account
+    /// is the one the cancel was made in. The wait ends at a new sign-in
+    /// session: a sign-out or another account (the cancel goes with the
+    /// account's other kept state), or a renewal of the same account
+    /// (sent again with it: restart_stopped_cancel); a quit keeps it, sent
+    /// at the next start if the message still waits.
+    /// (`clicked`: Delete chosen now, not a cancel kept from an earlier run.)
+    fn run_cancel(self: Pin<&mut Self>, p: crate::scheduled_cancels::Pending, clicked: bool) {
+        if !crate::scheduled_cancels::start_running(&p.id) {
+            return;
+        }
+        // A channel reply's leaves its tombstone in the thread (TASK-0442).
+        let tomb = draft_tombstone(&p.row);
+        let session = teams_cli::auth::session();
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let still = move || teams_cli::auth::session() == session;
+            let account = p.account.as_str();
             let result = async {
-                let client = TeamsClient::new().await?;
-                api::scheduled::cancel(&client, &id).await
+                let client = cancel_client(account).await?;
+                // (A live check's hold, test-harness builds only.)
+                #[cfg(feature = "test-harness")]
+                if clicked {
+                    crate::harness_hold::before("cancel", &client.chat_service_url());
+                }
+                #[cfg(not(feature = "test-harness"))]
+                let _ = clicked;
+                let renew = move || cancel_client(account);
+                api::scheduled::cancel_waiting(&client, renew, &p.id, p.send_at_ms, still).await
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(()) => {
-                    if let Some(tomb) = tomb {
-                        deleted_drafts().lock().unwrap().push(tomb);
-                        this.as_mut().refresh_lies();
+            if result
+                .as_ref()
+                .err()
+                .is_some_and(api::client::user_action::stopped)
+            {
+                let _ = qt.queue(move |this| this.restart_stopped_cancel(p));
+                return;
+            }
+            let _ = qt.queue(move |mut this| {
+                crate::scheduled_cancels::stop_running(&p.id);
+                // (Its unsaved edit: back under the message if the cancel
+                // failed for good, else forgotten; answer. Back under the
+                // sign-in now if it's still the cancel's account (a
+                // renewal moves the session), else under the cancel's own
+                // session, which counts as gone.)
+                let edit_session = if signed_in_account()
+                    .is_some_and(|me| crate::scheduled_cancels::same_account(&me, &p.account))
+                {
+                    teams_cli::auth::session()
+                } else {
+                    session
+                };
+                use crate::scheduled_cancels::{State, answer, cancelled_now};
+                match result {
+                    Ok(api::scheduled::Cancelled::Done) => {
+                        answer(&p.id, Some(cancelled_now()), edit_session);
+                        if let Some(tomb) = tomb {
+                            deleted_drafts().lock().unwrap().push(tomb);
+                            this.as_mut().refresh_lies();
+                        }
                     }
-                    this.as_mut().load_scheduled()
+                    Ok(api::scheduled::Cancelled::SentFirst) => {
+                        answer(&p.id, Some(State::SentFirst), edit_session);
+                        core_status(QString::from(tr(
+                            "The message was sent before it could be canceled.",
+                        )));
+                    }
+                    Err(e) => {
+                        answer(&p.id, Some(State::Failed), edit_session);
+                        core_status(QString::from(
+                            crate::failed_actions::Refused::CancelScheduled
+                                .line(&e, &short_error)
+                                .as_str(),
+                        ));
+                    }
                 }
-                Err(e) => core_status(QString::from(
-                    crate::failed_actions::Refused::CancelScheduled
-                        .line(&e, &short_error)
-                        .as_str(),
-                )),
+                this.as_mut().redecorate_scheduled();
+                this.as_mut().load_scheduled();
             });
         });
+    }
+
+    /// A kept cancel whose wait a new sign-in session stopped before it
+    /// went (TASK-1178), by scheduled_cancels::when_stopped: sent again if
+    /// the sign-in's own account is still the cancel's (a renewal), gone if
+    /// it's another's, left for the new session's resume if not known yet;
+    /// nothing if a sign-out or another account cleared it. Its worker has
+    /// ended, so nothing goes twice.
+    fn restart_stopped_cancel(mut self: Pin<&mut Self>, p: crate::scheduled_cancels::Pending) {
+        use crate::scheduled_cancels::{Stopped, answer, cancelling, stop_running, when_stopped};
+        stop_running(&p.id);
+        let me = signed_in_account();
+        let decision = when_stopped(cancelling(&p.id), me.as_deref(), &p.account);
+        tracing::info!(draft = %p.id, ?decision, "kept cancel's wait stopped by a new sign-in");
+        match decision {
+            Stopped::Again => self.run_cancel(p, false),
+            Stopped::Forget => {
+                // (Forgotten with its unsaved edit, never sent with
+                // another account's sign-in.)
+                answer(&p.id, None, teams_cli::auth::session());
+                self.as_mut().redecorate_scheduled();
+            }
+            Stopped::Later => self.as_mut().rust_mut().cancels_resumed = None,
+            Stopped::Nothing => {}
+        }
+    }
+
+    /// Cancels kept from an earlier run of this account (TASK-1178), once
+    /// the drafts list was answered (`page`), judged by at_start: one the
+    /// list proves gone after its time was sent before the cancel could go
+    /// (its row says so), before it cancelled elsewhere; any other (waiting,
+    /// or not known: no list, a full page) is cancelled now.
+    fn resume_cancels(mut self: Pin<&mut Self>, page: &serde_json::Value) {
+        let session = teams_cli::auth::session();
+        if self.rust().cancels_resumed == Some(session) {
+            return;
+        }
+        // (The sign-in's own account, its token's: never another's kept
+        // cancels.)
+        let Some(account) = signed_in_account() else {
+            return;
+        };
+        self.as_mut().rust_mut().cancels_resumed = Some(session);
+        crate::scheduled_cancels::open(state_file(CANCELS_STEM));
+        let now = teams_cli::clock::now_ms();
+        let mut said = false;
+        for p in crate::scheduled_cancels::pending_of(&account) {
+            use crate::scheduled_cancels::{AtStart, State, answer, at_start};
+            // (Its worker still on its way: it answers, or restarts itself.)
+            if crate::scheduled_cancels::running(&p.id) {
+                continue;
+            }
+            let decision = at_start(&p, page, now);
+            // (What the list said decides it; a live check reads this.)
+            tracing::info!(draft = %p.id, ?decision, "kept cancel at start");
+            match decision {
+                AtStart::Send => self.as_mut().run_cancel(p, false),
+                AtStart::SentFirst => {
+                    answer(&p.id, Some(State::SentFirst), teams_cli::auth::session());
+                    said = true;
+                }
+                // (Gone before its time: cancelled after all.)
+                AtStart::Cancelled => {
+                    answer(&p.id, None, teams_cli::auth::session());
+                }
+            }
+        }
+        if said {
+            core_status(QString::from(tr(
+                "A message you canceled was sent before the cancel could reach Teams.",
+            )));
+        }
+    }
+
+    pub fn dismiss_cancel_note(mut self: Pin<&mut Self>, id: &QString) {
+        if crate::scheduled_cancels::dismiss(&id.to_string()) {
+            self.as_mut().redecorate_scheduled();
+        }
+    }
+
+    /// scheduledJson and windowScheduledJson again from what they show,
+    /// with what the cancels came to now (TASK-1178).
+    fn redecorate_scheduled(mut self: Pin<&mut Self>) {
+        let chat = self.rust().scheduled_chat.clone();
+        let json = chat_logic::redecorated(
+            &self.rust().scheduled_json.to_string(),
+            Some(chat.as_str()),
+            &[],
+            self.rust().scheduled_stale,
+        );
+        if self.rust().scheduled_json.to_string() != json {
+            self.as_mut()
+                .set_scheduled_json(QString::from(json.as_str()));
+        }
+        let channels = chat_logic::window_channels(&self.rust().thread_windows, |c| {
+            self.is_channel_conversation(c)
+        });
+        let json = chat_logic::redecorated(
+            &self.rust().window_scheduled_json.to_string(),
+            None,
+            &channels,
+            self.rust().window_scheduled_stale,
+        );
+        if self.rust().window_scheduled_json.to_string() != json {
+            self.as_mut()
+                .set_window_scheduled_json(QString::from(json.as_str()));
+        }
     }
 
     pub fn edit_scheduled(
@@ -9388,6 +10176,16 @@ impl qobject::ChatBackend {
             .to_string();
         // (Its quote, as the edit box still has it.)
         let quote = self.quote_from_view(&timeline, quote_json);
+        // (Kept as rebuilt from the stored message, never the box's masked
+        // view; shown masked again by edit_draft_json.)
+        let kept_quote = crate::edit_drafts::kept_quote(&quote);
+        // (Its time and delivery option as scheduled, kept with a refused
+        // edit: TASK-1001.)
+        let was_at_ms = found
+            .as_ref()
+            .and_then(|s| s["send_at_ms"].as_i64())
+            .unwrap_or(0);
+        let kept_importance = importance.clone();
         let mut o = new_outgoing(
             &self.rust().teams_json,
             &timeline,
@@ -9411,45 +10209,64 @@ impl qobject::ChatBackend {
         let none_removed = |k: &str| extras[k].as_array().is_none_or(|a| a.is_empty());
         let (keep_clips, keep_loop) = (none_removed("removedClips"), none_removed("removedLoops"));
         let id = id.to_string();
+        // What the edit box held, back in it when the edit isn't saved
+        // (refused, throttled, offline): 0.6.0 to 0.6.7 closed the box at
+        // Done and said only "Failed to edit scheduled message", and the
+        // edit was gone (TASK-1001). Kept by its row's id, with the
+        // conversation it goes to.
+        let row = format!("{}{id}", crate::edit_drafts::SCHEDULED);
+        let back = crate::edit_drafts::scheduled_back(
+            editor_html.to_string(),
+            kept_quote,
+            media_json.to_string(),
+            &extras_json.to_string(),
+            at_ms,
+            was_at_ms,
+            kept_importance,
+        );
+        let went_to = o.conversation_id.clone();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut o = o;
             let result = async {
                 let client = TeamsClient::new().await?;
-                let page = api::drafts::page(&client).await?;
-                if let Some(d) = page["drafts"]
-                    .as_array()
-                    .and_then(|a| a.iter().find(|m| m["id"].as_str() == Some(id.as_str())))
-                {
-                    let (clips, refs, kept_loop) =
-                        api::scheduled::kept_parts(d, keep_clips, keep_loop);
-                    if !clips.is_empty() {
-                        // (A clip goes before the text, after a quote.)
-                        let quote = o
-                            .quote
-                            .as_ref()
-                            .map(api::messages::quote_html)
-                            .unwrap_or_default();
-                        let text = o
-                            .content
-                            .strip_prefix(quote.as_str())
-                            .unwrap_or(&o.content)
-                            .to_string();
-                        o.content = format!("{quote}{clips}{text}");
-                    }
-                    o.ams_references.extend(refs);
-                    if o.loop_component.is_none() {
-                        o.loop_component = kept_loop;
-                    }
-                }
-                api::scheduled::edit(&client, &id, &o, at_ms).await
+                // (A live check's hold, test-harness builds only.)
+                #[cfg(feature = "test-harness")]
+                crate::harness_hold::before("edit", &client.chat_service_url());
+                // Only onto the draft still waiting, with what it holds
+                // (its files, link previews, cards, a post's subject and
+                // announcement) carried over: TASK-1165. Sent, cancelled
+                // or not found: no PUT, and the edit comes back as a
+                // refused one does.
+                api::scheduled::edit_draft(
+                    &client, &id, &mut o, at_ms, was_at_ms, keep_clips, keep_loop,
+                )
+                .await
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(()) => this.as_mut().load_scheduled(),
-                Err(e) => {
-                    tracing::warn!("scheduled edit failed: {}", short_error(&e));
-                    core_status(QString::from(tr("Failed to edit scheduled message")))
+            let _ = qt.queue(move |mut this| {
+                // (Saved, its kept edit goes; not saved, it's kept and
+                // the person told where to find it, as for any edit; after
+                // a sign-out, neither.)
+                let tell = crate::edit_drafts::settle(&went_to, &row, back, &result);
+                match result {
+                    Ok(()) => this.as_mut().load_scheduled(),
+                    Err(e) => {
+                        tracing::warn!("scheduled edit failed: {}", short_error(&e));
+                        let gone = e
+                            .downcast_ref::<api::scheduled::NotWaiting>()
+                            .is_some_and(|n| n.gone);
+                        if tell && gone {
+                            // (Sent or deleted: the list read again gives
+                            // it back in the chat's box, with its words.)
+                            this.as_mut().load_scheduled();
+                        } else if tell {
+                            this.as_mut().edit_not_saved(
+                                QString::from(went_to.as_str()),
+                                QString::from(row.as_str()),
+                            );
+                        }
+                    }
                 }
             });
         });
@@ -11748,13 +12565,16 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                // (A copy kept on disk, cut short, reads the newest page
+                // again for its own older link: TASK-0917.)
+                let again = token == api::messages::NEWEST_PAGE_AGAIN;
                 crate::open_timing::timed(
                     "req: older page",
                     api::messages::read_timeline_page(
                         &client,
                         &chat_id,
                         api::messages::PAGE_SIZE,
-                        Some(&token),
+                        (!again).then_some(token.as_str()),
                     ),
                 )
                 .await
@@ -11787,7 +12607,7 @@ impl qobject::ChatBackend {
     /// that worked, another chat opened).
     pub(super) fn clear_messages_error(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().messages_failures = 0;
-        self.as_mut().rust_mut().messages_retry_seq += 1;
+        self.as_mut().rust_mut().drop_messages_retry();
         if !self.rust().messages_error.is_empty() {
             self.as_mut().set_messages_error(QString::default());
         }
@@ -11826,7 +12646,7 @@ impl qobject::ChatBackend {
 
     /// The pane's Retry: the open chat's messages, asked for again now.
     pub fn retry_messages(mut self: Pin<&mut Self>) {
-        self.as_mut().rust_mut().messages_retry_seq += 1;
+        self.as_mut().rust_mut().drop_messages_retry();
         if self.rust().messages_retry_at != 0 {
             self.as_mut().set_messages_retry_at(0);
         }
@@ -11913,10 +12733,25 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().messages_load_again_full = false;
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
+        // (Its row's newest message and thread version: whether its kept
+        // copy is current, and its kept pins and members, TASK-0917.)
+        let row = self
+            .rust()
+            .chats
+            .iter()
+            .find(|c| c["id"].as_str() == Some(chat_id.as_str()))
+            .map(|c| super::RowNow {
+                last: c["lastId"].as_str().map(str::to_string),
+                thread: c["threadVersion"].as_str().map(str::to_string),
+            })
+            .unwrap_or_default();
         crate::open_timing::mark("reload: spawn", 0.0, 0);
+        // (A Seen taken back from here on: the kept timeline, which has it
+        // right, is shown after this load's own; Codex on #980.)
+        let forgets = api::messages::seen_forgets(&chat_id);
         runtime().spawn(async move {
             let wanted = chat_id.clone();
-            let result = load_messages(chat_id, tombstones, page_only).await;
+            let result = load_messages(chat_id, tombstones, page_only, row).await;
             tracing::info!(ok = result.is_ok(), "messages loaded");
             crate::open_timing::mark("load: done", 0.0, 0);
             let _ = qt.queue(move |mut this| {
@@ -11968,8 +12803,9 @@ impl qobject::ChatBackend {
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
                         this.as_mut().recover_direct_title(&wanted);
                         // (A message shown from a push after this load kept
-                        // its timeline is in the kept one, not in `json`.)
-                        if has_pushed(&wanted) {
+                        // its timeline is in the kept one, not in `json`;
+                        // so is a Seen taken back since the load began.)
+                        if has_pushed(&wanted) || api::messages::seen_forgets(&wanted) != forgets {
                             this.as_mut().publish_open_timeline();
                         }
                         this.as_mut().set_messages_cached(false);
@@ -12196,6 +13032,11 @@ impl qobject::ChatBackend {
         chat_id: &QString,
         options_json: &QString,
     ) -> bool {
+        // (Sealed: nothing kept, see store_draft; said, unless the box is
+        // the account before's leaving its chat.)
+        if drafts_sealed() {
+            return sealed_options_kept();
+        }
         let options: serde_json::Value =
             serde_json::from_str(&options_json.to_string()).unwrap_or_default();
         let id = chat_id.to_string();
@@ -12207,7 +13048,35 @@ impl qobject::ChatBackend {
         kept
     }
 
+    pub fn keep_box_beside(mut self: Pin<&mut Self>, key: &QString, box_json: &QString) -> QString {
+        let id = key.to_string();
+        if id.is_empty() || drafts_sealed() {
+            return QString::default();
+        }
+        let back: serde_json::Value =
+            serde_json::from_str(&box_json.to_string()).unwrap_or_default();
+        let kept = self.as_mut().drafts_mut().get(&id).cloned();
+        let Some((draft, joined)) = box_beside_kept(back, kept.clone()) else {
+            return QString::default();
+        };
+        let how = QString::from(if joined { "joined" } else { "own" });
+        // (Nothing new in the box: the draft stays as it is.)
+        if kept.as_ref() == Some(&draft) {
+            return how;
+        }
+        self.as_mut().drafts_mut().insert(id.clone(), draft);
+        if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
+            tracing::warn!("saving drafts failed: {}", short_error(&e));
+        }
+        self.as_mut().publish_drafts();
+        self.as_mut().roam_draft(id);
+        how
+    }
+
     pub fn set_draft_options(mut self: Pin<&mut Self>, chat_id: &QString, options_json: &QString) {
+        if drafts_sealed() {
+            return;
+        }
         let box_options: serde_json::Value =
             serde_json::from_str(&options_json.to_string()).unwrap_or_default();
         let id = chat_id.to_string();
@@ -12240,7 +13109,8 @@ impl qobject::ChatBackend {
         html: String,
         media: Vec<serde_json::Value>,
     ) {
-        if id.is_empty() {
+        // (Sealed: the box is the account's before, leaving its chat.)
+        if id.is_empty() || drafts_sealed() {
             return;
         }
         let drafts = self.as_mut().drafts_mut();
@@ -12276,11 +13146,15 @@ impl qobject::ChatBackend {
     /// has no id there yet, PUT when it has, DELETE once it is sent or
     /// cleared. Only where enableRoamMessageDraft is on, as in Teams.
     pub(super) fn roam_draft(mut self: Pin<&mut Self>, chat: String) {
-        if !api::drafts::roaming_enabled() || chat.starts_with("48:") {
+        // (Sealed: never with the next account's tokens.)
+        if !api::drafts::roaming_enabled() || chat.starts_with("48:") || drafts_sealed() {
             return;
         }
         let now = teams_cli::clock::now_ms();
         let name = core_user_name();
+        // Whose draft it is: the window's account; its requests go only
+        // with that account's sign-in (TASK-1153).
+        let writer = my_mri().unwrap_or_default();
         // (A post's fields alone, no text yet, don't roam: as none.)
         let draft = self
             .as_mut()
@@ -12336,6 +13210,13 @@ impl qobject::ChatBackend {
                 .and_then(|s| s.id.clone());
             let result: anyhow::Result<Option<String>> = async {
                 let client = TeamsClient::new().await?;
+                // After every wait (the 400 ms, the chat's turn, the
+                // sign-in read), last before the request, a delete's too:
+                // another account may have signed in meanwhile (TASK-1153).
+                anyhow::ensure!(
+                    draft_roams_as(client.identity(), &writer, drafts_sealed()),
+                    DRAFTS_LEFT_ALONE
+                );
                 match (&form, &id) {
                     (None, None) => Ok(None),
                     (None, Some(id)) => {
@@ -12566,15 +13447,32 @@ impl qobject::ChatBackend {
         if !api::drafts::roaming_enabled() {
             return;
         }
+        // The window's account's drafts, read and taken in only while it
+        // is the one signed in (TASK-1153).
+        let reader = my_mri().unwrap_or_default();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
+                anyhow::ensure!(
+                    draft_roams_as(client.identity(), &reader, drafts_sealed()),
+                    DRAFTS_LEFT_ALONE
+                );
                 api::drafts::page(&client).await
             }
             .await;
             let _ = qt.queue(move |this| match result {
-                Ok(page) => this.apply_roamed(&page),
+                Ok(page) => {
+                    // Asked again after the reply's wait: a list read for
+                    // the account before isn't taken into another's.
+                    let stored = teams_cli::config::Config::load().ok();
+                    let signed = stored.as_ref().and_then(|c| c.identity());
+                    if draft_roams_as(signed, &reader, drafts_sealed()) {
+                        this.apply_roamed(&page);
+                    } else {
+                        tracing::warn!("drafts list: {DRAFTS_LEFT_ALONE}");
+                    }
+                }
                 Err(e) => tracing::debug!("drafts unavailable: {}", short_error(&e)),
             });
         });
@@ -12954,7 +13852,11 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                api::msgactions::clear_chat_history(&client, &id).await
+                let cleared = api::msgactions::clear_chat_history(&client, &id).await?;
+                // (Removed: what is kept of its messages goes too. On a
+                // failed removal nothing does.)
+                forget_removed_history(&id);
+                anyhow::Ok(cleared)
             }
             .await;
             let _ = qt.queue(move |mut this| {
@@ -16072,6 +16974,40 @@ pub(super) fn take_own_read_echo(chat: &str, horizon: Option<&str>) -> bool {
     echo
 }
 
+/// How long after a chat-service hold that left group chats unnamed the
+/// list is read again for them (TASK-1031): later than the open chat's own
+/// retry after the same hold ([`messages_retry_wait`], at most 2 s after
+/// it), so the two don't go out together.
+pub(super) const NAMES_AFTER_HOLD: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// When the list is read again for the names a hold left, `hold` being
+/// what is left of it ([`NAMES_AFTER_HOLD`]).
+pub(super) fn names_read_after(hold: std::time::Duration) -> std::time::Duration {
+    hold + NAMES_AFTER_HOLD
+}
+
+/// The names a hold left, read once per hold ([`ChatBackend::reload_chats_after_hold`]):
+/// how long to wait, when `armed` wasn't already and some were left
+/// (`hold`, from api::chat_names_hold); None when none were left or a read
+/// is already waiting.
+pub(super) fn arm_names_read(
+    armed: &AtomicBool,
+    hold: Option<std::time::Duration>,
+) -> Option<std::time::Duration> {
+    let hold = hold?;
+    if armed.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    Some(names_read_after(hold))
+}
+
+/// The wait armed by [`arm_names_read`] over: armed no more, and whether
+/// the read goes (the sign-in it was armed under, `asked`, is the one now).
+pub(super) fn names_read_goes(armed: &AtomicBool, asked: u64, now: u64) -> bool {
+    armed.store(false, Ordering::SeqCst);
+    asked == now
+}
+
 /// How long before the open chat's messages are asked for again after
 /// `failures` failed loads in a row (issue #671): a throttle's own wait (the
 /// chat-service gate opening, at most its 144 s hold), a second more and a
@@ -16355,12 +17291,20 @@ fn new_chat_steps(answer: &NewChatAnswer) -> &'static [NewChatStep] {
 mod new_chat_tests;
 
 #[cfg(test)]
+#[path = "backend_chat_scheduled_tests.rs"]
+mod scheduled_tests;
+
+#[cfg(test)]
 #[path = "backend_chat_reach_tests.rs"]
 mod reach_tests;
 
 #[cfg(test)]
 #[path = "backend_chat_upload_tests.rs"]
 mod upload_tests;
+
+#[cfg(test)]
+#[path = "backend_chat_roam_account_tests.rs"]
+mod roam_account_tests;
 
 /// A compose picture's failed upload as its log line names it: the
 /// service's HTTP status, a file error's kind, or how the connection

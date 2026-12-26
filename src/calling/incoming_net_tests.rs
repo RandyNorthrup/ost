@@ -73,6 +73,7 @@ fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
         call_leg: None,
         keep_alive: None,
         audio: None,
+        sdes_mic: Default::default(),
         webrtc: None,
         video: None,
         started: Instant::now(),
@@ -88,6 +89,9 @@ fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
         recorder: Default::default(),
         invited: Vec::new(),
         ops: Default::default(),
+        endpoint_state: None,
+        server_muted: Default::default(),
+        unmute_link: None,
     }
     .with_conversation()
 }
@@ -2138,4 +2142,542 @@ async fn a_meetings_invitation_is_answered_as_a_meeting_and_hung_up_without_medi
     let leg = server.requests_to(&cc("leg"));
     assert_eq!(leg.len(), 1);
     assert_eq!(leg[0].method, "DELETE");
+}
+
+/// TASK-1131: an answer with the mute handed in by whoever answers (the
+/// window, the toast, a headset): a mute click while it connects (our
+/// answer posted, the caller's media not yet up) leaves the answered call
+/// muted, on that same flag; and an answer muted by the setting ("mute
+/// when answering") starts muted and stays so.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn an_answer_keeps_a_mute_clicked_while_it_connects() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    let server = MockServer::start();
+    server.sign_in();
+    let _ep = Endpoint::set();
+    accept_with_leg(&server);
+    // (microphone on, the flag's start, a click while it connects)
+    let cases = [(true, false, Some(true)), (false, false, None)];
+    for (n, (microphone_on, start, click)) in cases.into_iter().enumerate() {
+        let answer_url = cc(&format!("answer-{n}"));
+        server.json("POST", &answer_url, 200, json!({}));
+        let caller = webrtc_audio::LocalAudio::prepare().await.unwrap();
+        let offer = caller.offer_sdp();
+        let mut invitation = legacy(Some(&offer));
+        invitation["callInvitation"]["links"]["mediaAnswer"] = json!(answer_url);
+        let call = IncomingCall::parse(&invitation.to_string()).unwrap();
+        let mute = Arc::new(AtomicBool::new(start));
+        let handed = mute.clone();
+        let answering = tokio::spawn(async move {
+            webrtc_audio::with_call_mute(handed, auth().answer(call, false, microphone_on)).await
+        });
+        let answer = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            loop {
+                if let Some(r) = server.requests_to(&answer_url).first() {
+                    break r.json();
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("our answer is posted");
+        // Connecting: our answer out, the caller's media not yet up.
+        if let Some(c) = click {
+            mute.store(c, SeqCst);
+        }
+        let sdp = answer["mediaAnswer"]["mediaContent"]["blob"]
+            .as_str()
+            .expect("an SDP answer")
+            .to_string();
+        let ours = webrtc_audio::WebRtcOffer::parse(&sdp).expect("a DTLS-SRTP answer");
+        let theirs = tokio::time::timeout(
+            std::time::Duration::from_secs(30),
+            webrtc_audio::WebRtcAudioSession::start_as_offerer(caller, ours),
+        )
+        .await
+        .expect("the caller connects in time")
+        .expect("the caller's media connects");
+        let active = tokio::time::timeout(std::time::Duration::from_secs(30), answering)
+            .await
+            .expect("answered in time")
+            .unwrap()
+            .expect("the call is answered");
+        let what = if click.is_some() {
+            "a mute clicked while the answer connected was set back"
+        } else {
+            "an answer muted by the setting isn't muted"
+        };
+        assert!(active.webrtc.as_ref().unwrap().is_muted(), "{what}");
+        assert!(mute.load(SeqCst), "{what} (the flag handed in)");
+        assert!(
+            active.mute_flag().is_some_and(|f| Arc::ptr_eq(&f, &mute)),
+            "the answered call's mute isn't the flag handed in"
+        );
+        drop(theirs);
+    }
+}
+
+/// An answered call whose audio is SDES media (an offer without DTLS),
+/// its mic as the answer left it (`muted`). A peer answers its checks.
+async fn sdes_call(muted: bool) -> ActiveCall {
+    let creds = |u: &str| ice::IceCredentials {
+        ufrag: u.into(),
+        pwd: uuid::Uuid::new_v4().simple().to_string(),
+    };
+    let keys = |seed: u8| {
+        srtp::SdesKeys::Cm(srtp::SrtpKeyingMaterial {
+            master_key: std::array::from_fn(|i| seed.wrapping_add(i as u8)),
+            master_salt: std::array::from_fn(|i| seed.wrapping_add(2 * i as u8)),
+            tag: 1,
+        })
+    };
+    let (ours, theirs) = (creds("ua"), creds("ub"));
+    let peer = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let peer_addr = peer.local_addr().unwrap();
+    let pwd = theirs.pwd.clone();
+    tokio::spawn(async move {
+        let mut buf = [0u8; 1500];
+        while let Ok((n, from)) = peer.recv_from(&mut buf).await {
+            if ice::is_stun_request(&buf[..n]) {
+                ice::answer_check(&peer, &buf[..n], from, &pwd).await;
+            }
+        }
+    });
+    let candidate = ice::IceCandidate {
+        foundation: "1".into(),
+        component: 1,
+        transport: ice::Transport::Udp,
+        priority: 100,
+        address: peer_addr.ip().to_string(),
+        port: peer_addr.port(),
+        candidate_type: ice::CandidateType::Host,
+        raddr: None,
+        rport: None,
+    };
+    let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let media =
+        MediaSession::start_with_ice_on(socket, &[candidate], &ours, &theirs, &keys(3), &keys(5))
+            .await
+            .unwrap();
+    media.set_muted(muted);
+    let mut call = active(notification(legacy(None)), None);
+    call.audio = Some(media);
+    call.sdes_mic = SdesMic::muted_at_start(muted);
+    call
+}
+
+/// Whether the SDES media sends the mic (its one flag, which the send loop
+/// reads).
+fn sdes_sends(call: &ActiveCall) -> bool {
+    !call.audio.as_ref().unwrap().is_muted()
+}
+
+// Codex on #979 (0.6.6): "Don't use audio" on an SDES call was the media's
+// mute flag only. The call said it had audio again (is_no_audio read the
+// WebRTC media alone), a headset's unmute opened the mic, and so did a
+// resume after it. Each of the three keeps the mic shut until it is lifted
+// itself, in any order.
+#[tokio::test]
+async fn an_sdes_calls_no_audio_keeps_the_mic_shut_whatever_comes_after() {
+    // No audio, then a headset's unmute.
+    let c = sdes_call(false).await;
+    assert!(sdes_sends(&c) && c.audio_on());
+    c.set_no_audio(true);
+    assert!(c.is_no_audio() && !c.audio_on());
+    assert!(!c.is_muted(), "no audio isn't your mute");
+    c.set_muted(false);
+    assert!(!sdes_sends(&c), "a headset's unmute opened the mic");
+    assert!(c.is_no_audio());
+
+    // No audio, then hold and resume.
+    let c = sdes_call(false).await;
+    c.set_no_audio(true);
+    c.set_held(true);
+    assert!(!sdes_sends(&c));
+    c.set_held(false);
+    assert!(!sdes_sends(&c), "a resume opened the mic");
+    assert!(c.is_no_audio());
+
+    // Muted, no audio, then audio on again: still muted.
+    let c = sdes_call(true).await;
+    assert!(!sdes_sends(&c) && c.is_muted());
+    c.set_no_audio(true);
+    c.set_no_audio(false);
+    assert!(c.audio_on() && c.is_muted());
+    assert!(!sdes_sends(&c), "audio on again lifted your mute");
+    c.set_muted(false);
+    assert!(sdes_sends(&c));
+
+    // Held, then muted and unmuted: still held; resumed, it sends.
+    let c = sdes_call(false).await;
+    c.set_held(true);
+    c.set_muted(true);
+    c.set_muted(false);
+    assert!(!sdes_sends(&c), "an unmute lifted the hold");
+    c.set_held(false);
+    assert!(sdes_sends(&c));
+
+    // Shown again with audio off, then unmuted: still shut; shown again
+    // with audio on, it sends.
+    let c = sdes_call(false).await;
+    c.shown_again(None, Some(false));
+    c.shown_again(Some(false), None);
+    assert!(!sdes_sends(&c) && c.is_no_audio());
+    c.shown_again(Some(false), Some(true));
+    assert!(sdes_sends(&c) && c.audio_on());
+}
+
+// Codex on #981: "Don't use audio" without a mute of your own is no mute
+// (is_muted), but what a call that takes over hands on (a replacement's
+// answer, a transfer's new call) is the mic as it is shut here: else the
+// new call's mic opened by itself. A hold of ours shuts it too, not the
+// other side's, and not while a merge or consult of ours holds the call
+// (`hold_counts` false). Muted only: as before; nothing: open.
+const MIC_HANDED_ON: [MicRow; 8] = [
+    // muted, no audio, held by us, held by them, hold counts, handed on shut
+    (false, true, false, false, true, true),
+    (true, false, false, false, true, true),
+    (true, true, false, false, true, true),
+    (false, false, false, false, true, false),
+    (false, false, true, false, true, true),
+    (false, false, false, true, true, false),
+    (false, false, true, false, false, false),
+    (true, false, true, false, false, true),
+];
+type MicRow = (bool, bool, bool, bool, bool, bool);
+
+#[tokio::test]
+async fn an_sdes_calls_no_audio_hands_a_shut_mic_to_the_call_after_it() {
+    // (An SDES call has no hold of the other side's to tell.)
+    for (muted, no_audio, held, _, hold_counts, shut) in MIC_HANDED_ON.into_iter().filter(|r| !r.3)
+    {
+        let c = sdes_call(muted).await;
+        c.set_no_audio(no_audio);
+        c.set_held(held);
+        assert_eq!(c.is_muted(), muted, "SDES: is_muted is your mute alone");
+        assert_eq!(
+            c.mic_shut(hold_counts),
+            shut,
+            "SDES call (muted {muted}, no audio {no_audio}, held {held}, hold counts \
+             {hold_counts}): the mic handed on"
+        );
+    }
+}
+
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_webrtc_calls_no_audio_hands_a_shut_mic_to_the_call_after_it() {
+    use crate::calling::webrtc_audio::session_tests as media;
+    let (la, lb) = (media::local(41, false).await, media::local(42, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&webrtc_audio::WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (_caller, ours) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = active(notification(legacy(None)), None);
+    c.webrtc = Some(ours);
+    for (muted, no_audio, held, theirs, hold_counts, shut) in MIC_HANDED_ON {
+        c.set_muted(muted);
+        c.set_no_audio(no_audio);
+        c.set_held(held);
+        c.webrtc.as_ref().unwrap().set_held_by_peer(theirs);
+        assert_eq!(c.is_muted(), muted, "WebRTC: is_muted is your mute alone");
+        assert_eq!(
+            c.mic_shut(hold_counts),
+            shut,
+            "WebRTC call (muted {muted}, no audio {no_audio}, held by us {held}, by them \
+             {theirs}, hold counts {hold_counts}): the mic handed on"
+        );
+    }
+}
+
+// --- TASK-1143: an answered call's mute, as the others are told it -----
+
+/// An answered call whose attach's conversation answer has the endpoint
+/// state link (`cc("conv/state")`).
+fn stating_call() -> ActiveCall {
+    ActiveCall::answered_for_tests(json!({ "updateEndpointState": cc("conv/state") }))
+}
+
+/// Each endpoint state sent: (isMuted, its sequence number), in order.
+fn told(server: &MockServer) -> Vec<(bool, u64)> {
+    server
+        .requests_to(&cc("conv/state"))
+        .iter()
+        .map(|r| {
+            let b = r.json();
+            let s = &b["endpointState"];
+            (
+                s["state"]["isMuted"].as_bool().unwrap(),
+                s["endpointStateSequenceNumber"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+/// A test server signed in, whose endpoint state link answers with
+/// `first` (after `delay`), then 200 at once.
+fn state_server(first: u16, delay: std::time::Duration) -> MockServer {
+    let server = MockServer::start();
+    server.sign_in();
+    let n = std::sync::atomic::AtomicUsize::new(0);
+    server.on("POST", &cc("conv/state"), move |_| {
+        if n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            std::thread::sleep(delay);
+            return crate::test_support::Reply::json(first, json!({}));
+        }
+        crate::test_support::Reply::json(200, json!({}))
+    });
+    server
+}
+
+// Teams' body (updateEndpointState): who we are, the state, a rising
+// sequence number.
+#[tokio::test]
+async fn answered_mute_told_in_teams_body() {
+    let server = state_server(200, std::time::Duration::ZERO);
+    let call = stating_call();
+    call.tell_mute(true).await.unwrap();
+    call.tell_mute(false).await.unwrap();
+    assert_eq!(told(&server), [(true, 1), (false, 2)]);
+    let body = server.requests_to(&cc("conv/state"))[0].json();
+    assert_eq!(body["from"]["id"], "8:orgid:me");
+    assert_eq!(body["from"]["endpointId"], "ep-1");
+}
+
+// Two quick clicks, the first's request slow (and, the second time,
+// failing): the last click's state is what stands, sent after the first;
+// a click that a newer one overtook before its turn isn't sent at all.
+#[tokio::test]
+async fn answered_mute_told_last_after_quick_clicks() {
+    for first in [200, 500] {
+        let server = state_server(first, std::time::Duration::from_millis(400));
+        let call = stating_call();
+        let a = tokio::spawn(call.tell_mute(true));
+        // The first is out (and slow) before the next clicks.
+        while server.requests_to(&cc("conv/state")).is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+        let b = tokio::spawn(call.tell_mute(false));
+        let c = tokio::spawn(call.tell_mute(true));
+        let d = tokio::spawn(call.tell_mute(false));
+        let first_went = a.await.unwrap();
+        assert_eq!(first_went.is_ok(), first == 200, "{first}");
+        for t in [b, c, d] {
+            t.await.unwrap().unwrap();
+        }
+        assert_eq!(
+            told(&server),
+            [(true, 1), (false, 2)],
+            "first answered {first}: not the last state at the end"
+        );
+    }
+}
+
+// A call answered without an attach (a legacy invitation) has no link:
+// nothing is sent (its log says so once).
+#[tokio::test]
+async fn answered_mute_told_nowhere_without_the_link() {
+    let server = state_server(200, std::time::Duration::ZERO);
+    let call = active(notification(legacy(None)), Some(me()))
+        .with_endpoint_state(&auth().http, "test-skype");
+    call.tell_mute(true).await.unwrap();
+    // Nor a meeting answer whose links have none.
+    let call = ActiveCall::answered_for_tests(json!({ "updateEndpointMetadata": cc("meta") }));
+    call.tell_mute(true).await.unwrap();
+    assert!(server.requests_to(CC).is_empty(), "{:?}", told(&server));
+}
+
+// A first request that never answers holds the later tells back for
+// its limit only (not the client's minute): the next click is sent then,
+// with a higher sequence number than the one that hangs.
+#[tokio::test]
+async fn answered_mute_told_after_a_request_that_never_answers() {
+    let server = state_server(200, std::time::Duration::from_secs(30));
+    let call = stating_call().with_tell_limit(std::time::Duration::from_millis(300));
+    let started = std::time::Instant::now();
+    let a = tokio::spawn(call.tell_mute(true));
+    while server.requests_to(&cc("conv/state")).is_empty() {
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    call.tell_mute(false).await.unwrap();
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "the next click waited {:?} for a request that hangs",
+        started.elapsed()
+    );
+    let hung = a.await.unwrap().unwrap_err().to_string();
+    assert!(hung.contains("no answer"), "{hung}");
+    assert_eq!(told(&server), [(true, 1), (false, 2)]);
+}
+
+// What else changes the mic tells what a placed call tells today: hold
+// and "Don't use audio" send no endpoint state. Then a mute tells your
+// mute alone, whatever those two say. (An answered call doesn't follow
+// the meeting's mute yet: nothing to tell there.)
+#[tokio::test]
+async fn answered_mute_told_for_hold_and_no_audio_as_a_placed_calls() {
+    let server = state_server(200, std::time::Duration::ZERO);
+    let call = stating_call();
+    call.set_held(true);
+    assert!(told(&server).is_empty(), "hold told a state");
+    call.set_no_audio(true);
+    assert!(told(&server).is_empty(), "no audio told a state");
+    call.tell_mute(false).await.unwrap();
+    assert_eq!(told(&server), [(false, 1)], "your mute isn't what was told");
+}
+
+// --- TASK-1149: an answered call follows the meeting's mute -------------
+
+/// An answered call whose conversation has the endpoint state link (and
+/// the unmute link, with `unmute`), its server answering both.
+fn meeting_muted_call(server: &MockServer, unmute: bool) -> ActiveCall {
+    server.json("POST", &cc("conv/unmute"), 200, json!({}));
+    let mut links = json!({ "updateEndpointState": cc("conv/state") });
+    if unmute {
+        links["unmute"] = json!(cc("conv/unmute"));
+    }
+    ActiveCall::answered_for_tests(links)
+}
+
+// Muted by the meeting: only ask_unmute (a click's) asks it, with Teams'
+// body and no state told; telling the state (as storing the call or the
+// meeting's own turns do) never asks.
+#[tokio::test]
+async fn answered_meeting_mute_asks_only_for_a_click() {
+    let server = state_server(200, std::time::Duration::ZERO);
+    let call = meeting_muted_call(&server, true);
+    assert_eq!(call.endpoint_id(), Some("ep-1"));
+    call.set_server_muted(true);
+    assert!(call.can_ask_unmute());
+    call.tell_mute(true).await.unwrap();
+    call.tell_mute(false).await.unwrap();
+    assert_eq!(told(&server), [(true, 1), (false, 2)]);
+    assert!(
+        server.requests_to(&cc("conv/unmute")).is_empty(),
+        "a tell asked"
+    );
+    call.ask_unmute().expect("an ask").await.unwrap();
+    let asked = server.requests_to(&cc("conv/unmute"));
+    assert_eq!(asked.len(), 1, "the meeting wasn't asked");
+    assert_eq!(
+        asked[0].json(),
+        json!({ "from": asked[0].json()["from"], "mediaTypes": ["audio"] })
+    );
+    assert_eq!(asked[0].json()["from"]["id"], "8:orgid:me");
+    assert_eq!(
+        told(&server),
+        [(true, 1), (false, 2)],
+        "the ask told a state"
+    );
+}
+
+// The answered call's unmute link follows the conversation's updates the
+// way a placed call's does: given, taken away, kept by an update without
+// links; another call's update (its callback tag) and a link that isn't
+// the service's change nothing / count as none. Without it nothing is
+// asked.
+#[tokio::test]
+async fn answered_meeting_mute_link_follows_the_conversations_updates() {
+    let server = state_server(200, std::time::Duration::ZERO);
+    let mut call = meeting_muted_call(&server, false);
+    call.set_server_muted(true);
+    assert!(!call.can_ask_unmute());
+    assert!(call.ask_unmute().is_none());
+    // A recorded conversationUpdate's shape (trimmed), with the call's tag.
+    let update = |links: serde_json::Value| {
+        json!({ "callAgentPath": "conversation/conversationUpdate/", "callTag": "a1b2c3d4e5f6",
+            "body": { "sequenceNumber": 12, "links": links } })
+    };
+    let allowed = update(json!({ "mute": cc("conv/mute"), "unmute": cc("conv/unmute") }));
+    let mut other = allowed.clone();
+    other["callTag"] = "0f3a9b2c4d5e".into();
+    assert!(!call.apply_unmute_link(&other), "another call's update");
+    assert!(!call.can_ask_unmute());
+    assert!(call.apply_unmute_link(&allowed));
+    call.ask_unmute().expect("an ask").await.unwrap();
+    assert_eq!(server.requests_to(&cc("conv/unmute")).len(), 1);
+    let mut bare = allowed.clone();
+    bare["body"].as_object_mut().unwrap().remove("links");
+    assert!(!call.apply_unmute_link(&bare));
+    assert!(call.can_ask_unmute());
+    for link in ["https://example.com/unmute", ""] {
+        assert!(
+            call.apply_unmute_link(&update(json!({ "unmute": link }))),
+            "{link}"
+        );
+        assert!(call.ask_unmute().is_none(), "{link}");
+        assert!(call.apply_unmute_link(&allowed));
+    }
+    assert!(call.apply_unmute_link(&update(json!({ "mute": cc("conv/mute") }))));
+    assert!(call.ask_unmute().is_none());
+    assert_eq!(
+        server.requests_to(CC).len(),
+        1,
+        "{:?}",
+        server.requests_to(CC)
+    );
+}
+
+// The Mic button is shut only by the meeting: without a link but not muted
+// by the meeting (a 1:1 call, a group call before its links come), it
+// stays usable; muted by the meeting without the link it's shut, and
+// opens at once when the link comes or the meeting lifts its mute. Our
+// own mute isn't read at all: these calls have no media to mute, so the
+// source says it (TASK-1149).
+#[tokio::test]
+async fn answered_cannot_unmute_self_only_when_the_meeting_muted_us() {
+    let server = state_server(200, std::time::Duration::ZERO);
+    let one_to_one = ActiveCall::answered_for_tests(json!({}));
+    assert!(!one_to_one.cannot_unmute_self(), "a 1:1 call without links");
+    let mut call = meeting_muted_call(&server, false);
+    assert!(
+        !call.cannot_unmute_self(),
+        "no unmute link yet, not muted by the meeting"
+    );
+    call.set_server_muted(true);
+    assert!(call.cannot_unmute_self());
+    let update = |links: serde_json::Value| {
+        json!({ "callAgentPath": "conversation/conversationUpdate/", "callTag": "a1b2c3d4e5f6",
+            "body": { "sequenceNumber": 12, "links": links } })
+    };
+    assert!(call.apply_unmute_link(&update(json!({ "unmute": cc("conv/unmute") }))));
+    assert!(!call.cannot_unmute_self(), "the link came");
+    assert!(call.apply_unmute_link(&update(json!({ "mute": cc("conv/mute") }))));
+    assert!(call.cannot_unmute_self());
+    call.set_server_muted(false);
+    assert!(!call.cannot_unmute_self(), "the meeting lifted its mute");
+    assert!(server.requests_to(CC).is_empty());
+    for (file, src) in [
+        ("incoming.rs", include_str!("incoming.rs")),
+        ("outgoing.rs", include_str!("outgoing.rs")),
+    ] {
+        let f = &src[src.find("pub fn cannot_unmute_self(").expect(file)..];
+        let body = &f[..f.find("\n    }\n").expect(file)];
+        assert!(
+            !body.contains("is_muted()"),
+            "{file}: our own mute never shuts the button"
+        );
+    }
+}
+
+// The meeting can be asked only when the ask can be sent: the unmute link
+// without the call's conversation (no updateEndpointState: no client or
+// token) can't, so a click leaves nothing pending.
+#[test]
+fn answered_meeting_mute_can_ask_only_what_it_can_send() {
+    // (links) -> can ask
+    let rows = [
+        (
+            json!({ "unmute": cc("conv/unmute"), "updateEndpointState": cc("conv/state") }),
+            true,
+        ),
+        (json!({ "unmute": cc("conv/unmute") }), false),
+        (json!({ "updateEndpointState": cc("conv/state") }), false),
+    ];
+    for (links, can) in rows {
+        let call = ActiveCall::answered_for_tests(links.clone());
+        assert_eq!(call.can_ask_unmute(), can, "{links}");
+        assert_eq!(call.ask_unmute().is_some(), can, "{links}");
+    }
 }

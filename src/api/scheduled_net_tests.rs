@@ -92,9 +92,15 @@ async fn a_post_for_other_channels_is_never_scheduled() {
     let err = schedule(&client, &o, 1_794_326_400_000).await.unwrap_err();
     assert!(err.to_string().contains("other channels"), "{err}");
     assert!(
-        edit(&client, "1794321304556", &o, 1_794_326_400_000)
-            .await
-            .is_err()
+        edit(
+            &client,
+            "1794321304556",
+            &o,
+            1_794_326_400_000,
+            &Kept::default()
+        )
+        .await
+        .is_err()
     );
     assert!(server.requests_to(DRAFTS).is_empty());
     assert!(
@@ -118,9 +124,15 @@ async fn edit_and_cancel_address_the_draft() {
     let url = format!("{DRAFTS}/1794321304556");
     server.on("PUT", &url, |_| Reply::status(200));
     server.on("DELETE", &url, |_| Reply::status(200));
-    edit(&client, "1794321304556", &outgoing(), 1_794_326_400_000)
-        .await
-        .unwrap();
+    edit(
+        &client,
+        "1794321304556",
+        &outgoing(),
+        1_794_326_400_000,
+        &Kept::default(),
+    )
+    .await
+    .unwrap();
     cancel(&client, "1794321304556").await.unwrap();
     let sent = server.requests_to(&url);
     assert_eq!(sent[0].method, "PUT");
@@ -129,6 +141,8 @@ async fn edit_and_cancel_address_the_draft() {
     assert_eq!(b["message"]["id"], "1794321304556");
     assert_eq!(b["message"]["properties"]["draftId"], "1794321304556");
     assert!(b["message"]["properties"]["edittime"].as_i64().unwrap() > 1_794_000_000_000);
+    // (No files kept: the body's own, none.)
+    assert_eq!(b["message"]["properties"]["files"], "[]");
     assert_eq!(sent[1].method, "DELETE");
     assert_eq!(
         sent[1].header("authentication"),
@@ -136,7 +150,11 @@ async fn edit_and_cancel_address_the_draft() {
     );
 
     // Not a draft id: nothing sent.
-    assert!(edit(&client, "1/x", &outgoing(), 1).await.is_err());
+    assert!(
+        edit(&client, "1/x", &outgoing(), 1, &Kept::default())
+            .await
+            .is_err()
+    );
     assert!(cancel(&client, "").await.is_err());
     assert_eq!(server.requests().len(), 2);
     server.on("DELETE", &url, |_| Reply::status(404));
@@ -209,4 +227,342 @@ fn kept_parts_edge_cases() {
     assert_eq!(object(Some(&json!("not json"))), serde_json::Value::Null);
     assert_eq!(send_at(&json!({"sendAt": "12"})), Some(12));
     assert_eq!(send_at(&json!({"sendAt": true})), None);
+}
+
+/// A scheduled message Teams made with a file (TASK-1165): its edit's PUT
+/// carries the draft's files over byte for byte, in the form it holds them.
+#[tokio::test]
+async fn an_edit_keeps_the_drafts_files_as_they_are() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let url = format!("{DRAFTS}/1794321304557");
+    server.on("PUT", &url, |_| Reply::status(200));
+    let as_string = r#"[{"@type":"http://schema.skype.com/File","version":2,"id":"7a1c","baseUrl":"https://contoso-my.sharepoint.com/personal/a/","type":"txt","title":"plan.txt","state":"active","objectUrl":"https://contoso-my.sharepoint.com/personal/a/Documents/Microsoft%20Teams%20Chat%20Files/plan.txt","providerData":"","itemid":"7a1c","fileName":"plan.txt","fileType":"txt","fileInfo":{"itemId":null,"fileUrl":"https://contoso-my.sharepoint.com/personal/a/Documents/Microsoft%20Teams%20Chat%20Files/plan.txt","siteUrl":"https://contoso-my.sharepoint.com/personal/a/","serverRelativeUrl":"","shareUrl":"","shareId":""},"fileChicletState":{"serviceName":"p2p","state":"active"}}]"#;
+    let draft = json!({"id": "1794321304557", "content": "<p>with a file</p>",
+        "properties": {"files": as_string, "draftId": "1794321304557"}});
+    let mut o = outgoing();
+    let kept = onto_draft(&mut o, &draft, true, true);
+    edit(&client, "1794321304557", &o, 1_794_326_400_000, &kept)
+        .await
+        .unwrap();
+    let b = server.requests_to(&url)[0].json();
+    assert_eq!(
+        b["message"]["properties"]["files"],
+        json!(as_string),
+        "the same string, byte for byte"
+    );
+    assert_eq!(b["message"]["content"], outgoing().content, "the new text");
+}
+
+/// An edit goes only onto its draft still waiting (TASK-1165): the
+/// drafts list is read first; sent or cancelled (a tombstone, or missing
+/// once its time has passed) or not found, no PUT at all.
+#[tokio::test]
+async fn an_edit_is_put_only_onto_its_waiting_draft() {
+    let now = crate::clock::now_ms();
+    let (past, future) = (now - 60_000, now + 3_600_000);
+    let waiting = json!({"id": "1794321304559", "content": "<p>at two</p>",
+        "properties": {"files": "[{\"title\":\"plan.txt\"}]", "subject": "Plans"}});
+    let tomb = json!({"id": "1794321304559", "content": "", "properties": {"deletetime": 1}});
+    let other = json!({"id": "1794321304560", "content": "<p>other</p>"});
+    for (name, page, at, made) in [
+        ("waiting", json!({"drafts": [waiting]}), future, Ok(())),
+        ("tombstone", json!({"drafts": [tomb]}), future, Err(true)),
+        (
+            "missing, its time passed",
+            json!({"drafts": [other.clone()]}),
+            past,
+            Err(true),
+        ),
+        ("missing", json!({"drafts": [other]}), future, Err(false)),
+    ] {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let url = format!("{DRAFTS}/1794321304559");
+        let p = page.clone();
+        server.on("GET", DRAFTS, move |_| Reply::json(200, p.clone()));
+        server.on("PUT", &url, |_| Reply::status(200));
+        let mut o = outgoing();
+        let r = edit_draft(&client, "1794321304559", &mut o, future, at, true, true).await;
+        let puts = server.requests_to(&url);
+        match made {
+            Ok(()) => {
+                r.unwrap();
+                assert_eq!(puts.len(), 1, "{name}");
+                let b = puts[0].json();
+                assert_eq!(
+                    b["message"]["properties"]["files"],
+                    "[{\"title\":\"plan.txt\"}]"
+                );
+                assert_eq!(b["message"]["properties"]["subject"], "Plans");
+            }
+            Err(gone) => {
+                let e = r.unwrap_err();
+                assert_eq!(
+                    e.downcast_ref::<NotWaiting>(),
+                    Some(&NotWaiting { gone }),
+                    "{name}"
+                );
+                assert!(puts.is_empty(), "{name}: no PUT");
+            }
+        }
+        assert_eq!(
+            server
+                .requests_to(DRAFTS)
+                .iter()
+                .filter(|r| r.method == "GET")
+                .count(),
+            1,
+            "{name}: the list read once"
+        );
+    }
+}
+
+// A cancel is Teams' DELETE: no body and no content type, where OST's sent
+// `null` as JSON (TASK-1178).
+#[tokio::test]
+async fn a_cancel_goes_without_a_body_as_teams_sends_it() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let url = format!("{DRAFTS}/1798242986651");
+    server.on("DELETE", &url, |_| Reply::status(200));
+    cancel(&client, "1798242986651").await.unwrap();
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 1);
+    assert!(sent[0].body.is_empty(), "{:?}", sent[0].text());
+    assert_eq!(sent[0].header("content-type"), None);
+}
+
+fn later() -> i64 {
+    crate::clock::now_ms() + 3_600_000
+}
+
+/// The client each try of a cancel takes (TASK-1178): the test's sign-in,
+/// as it is then.
+fn fresh(server: &MockServer) -> impl Fn() -> std::future::Ready<Result<TeamsClient>> + '_ {
+    move || std::future::ready(Ok(server.sign_in()))
+}
+
+/// The hold ends here, not in another test given this server's port.
+async fn open_gate(url: &str) {
+    use crate::api::client::chat_gate;
+    tokio::time::sleep(chat_gate::remaining(url)).await;
+    chat_gate::note(url, 200, None);
+}
+
+// A cancel someone chose waits out the chat service's hold, as Teams'
+// transport does, where a plain call is refused at once without reaching
+// the service; a 429 is asked again; it reaches the service once it may
+// (TASK-1178).
+#[tokio::test]
+async fn a_cancel_under_a_hold_waits_it_out_and_goes() {
+    use crate::api::client::chat_gate;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let url = format!("{DRAFTS}/1798242986651");
+    server.sequence(
+        "DELETE",
+        &url,
+        vec![
+            Reply::json(429, json!({})).header("retry-after", "1"),
+            Reply::status(200),
+        ],
+    );
+    // A hold another call met (3 s: longer than a call waits out).
+    chat_gate::note(&url, 429, Some(std::time::Duration::from_secs(3)));
+    let e = cancel(&client, "1798242986651").await.unwrap_err();
+    assert!(format!("{e:#}").contains("throttled"), "{e:#}");
+    assert!(server.requests_to(&url).is_empty());
+    let started = std::time::Instant::now();
+    let got = cancel_waiting(&client, fresh(&server), "1798242986651", later(), || true)
+        .await
+        .unwrap();
+    assert_eq!(got, Cancelled::Done);
+    // The hold, then the 429's wait (1 s), then the DELETE that took.
+    assert!(started.elapsed() >= std::time::Duration::from_secs(3));
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 2);
+    assert!(sent.iter().all(|r| r.method == "DELETE"));
+    // Its time not come: the list isn't read.
+    assert!(server.requests_to(&format!("{DRAFTS}?")).is_empty());
+    open_gate(&url).await;
+}
+
+// A wait ended (a quit, a sign-out, another account) sends nothing, and says
+// so (TASK-1178).
+#[tokio::test]
+async fn a_cancel_whose_wait_is_ended_sends_nothing() {
+    use crate::api::client::{chat_gate, user_action};
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let url = format!("{DRAFTS}/1798242986651");
+    server.on("DELETE", &url, |_| Reply::status(200));
+    chat_gate::note(&url, 429, Some(std::time::Duration::from_secs(3)));
+    let asked = std::time::Instant::now();
+    let still = move || asked.elapsed() < std::time::Duration::from_millis(600);
+    let e = cancel_waiting(&client, fresh(&server), "1798242986651", later(), still)
+        .await
+        .unwrap_err();
+    assert!(user_action::stopped(&e), "{e:#}");
+    assert!(asked.elapsed() < std::time::Duration::from_secs(2));
+    assert!(server.requests().is_empty());
+    open_gate(&url).await;
+}
+
+// The message's time came while its cancel waited: the drafts list is read
+// first and judged as an edit judges it (TASK-1165's edit_onto). Only a list
+// that proves it gone (a whole list without it, its draft emptied) means it
+// was sent: nothing is deleted. Still listed, or not known (the service had
+// no list: a kept 404; a full page of other drafts), the DELETE goes: a
+// cancel never sent is the harm (TASK-1178).
+#[tokio::test]
+async fn a_cancel_whose_time_came_goes_unless_the_list_proves_it_sent() {
+    let id = "1798242986651";
+    let draft = |id: &str, content: &str| {
+        json!({"id": id, "messagetype": "RichText/Html", "content": content,
+             "from": "https://x/contacts/8:orgid:me", "composetime": "2026-11-10T14:50:52.301Z",
+             "originalarrivaltime": "2026-11-10T14:50:52.301Z",
+             "draftType": "ScheduledDraft", "innerThreadId": "19:a@thread.v2", "draftDetails": {"sendAt": 1000}})
+    };
+    let full: Vec<_> = (0..200)
+        .map(|n| draft(&format!("17970000{n:05}"), "<p>a box draft</p>"))
+        .collect();
+    for (name, list, sent_first) in [
+        (
+            "a whole list without it",
+            Some(json!({"drafts": [draft("17", "<p>x</p>")]})),
+            true,
+        ),
+        (
+            "its draft emptied",
+            Some(json!({"drafts": [draft(id, "")]})),
+            true,
+        ),
+        (
+            "still listed",
+            Some(json!({"drafts": [draft(id, "<p>x</p>")]})),
+            false,
+        ),
+        ("no list (404)", None, false),
+        (
+            "a full page of others",
+            Some(json!({"drafts": full})),
+            false,
+        ),
+    ] {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let url = format!("{DRAFTS}/{id}");
+        server.on("DELETE", &url, |_| Reply::status(200));
+        match list {
+            Some(l) => server.json("GET", DRAFTS, 200, l),
+            None => server.json("GET", DRAFTS, 404, json!({})),
+        };
+        let past = crate::clock::now_ms() - 1;
+        let got = cancel_waiting(&client, fresh(&server), id, past, || true)
+            .await
+            .unwrap();
+        let deletes = server.requests_to(&url).len();
+        if sent_first {
+            assert_eq!(got, Cancelled::SentFirst, "{name}");
+            assert_eq!(deletes, 0, "{name}: nothing deleted");
+        } else {
+            assert_eq!(got, Cancelled::Done, "{name}");
+            assert_eq!(deletes, 1, "{name}: the DELETE went");
+        }
+    }
+}
+
+// The DELETE's own 404 or 410 says the draft is gone: cancelled (elsewhere)
+// before its time, sent after it; never "couldn't cancel", whose message
+// would still go (TASK-1178). Another refusal is one.
+#[tokio::test]
+async fn a_cancels_404_is_gone_not_a_failure() {
+    let id = "1798242986652";
+    for (status, at, got) in [
+        (404, later(), Ok(Cancelled::Done)),
+        (410, later(), Ok(Cancelled::Done)),
+        (404, crate::clock::now_ms() - 1, Ok(Cancelled::SentFirst)),
+        (403, later(), Err(())),
+    ] {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let url = format!("{DRAFTS}/{id}");
+        server.on("DELETE", &url, move |_| Reply::json(status, json!({})));
+        // (Its time passed: the list read can't prove it gone.)
+        server.json("GET", DRAFTS, 404, json!({}));
+        let r = cancel_waiting(&client, fresh(&server), id, at, || true).await;
+        assert_eq!(r.map_err(|_| ()), got, "{status}");
+        assert_eq!(server.requests_to(&url).len(), 1, "{status}");
+    }
+}
+
+// Each try of a cancel goes with the sign-in as it is then, taken after the
+// wait: tokens that lapsed in a long hold are renewed, and the account is
+// checked from the same read as the token (TASK-1178).
+#[tokio::test]
+async fn each_try_of_a_cancel_takes_the_sign_in_as_it_is_then() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let url = format!("{DRAFTS}/1798242986653");
+    server.sequence(
+        "DELETE",
+        &url,
+        vec![
+            Reply::json(429, json!({})).header("retry-after", "1"),
+            Reply::status(200),
+        ],
+    );
+    let taken = AtomicUsize::new(0);
+    let renew = || {
+        taken.fetch_add(1, Ordering::Relaxed);
+        std::future::ready(Ok(server.sign_in()))
+    };
+    let got = cancel_waiting(&client, renew, "1798242986653", later(), || true)
+        .await
+        .unwrap();
+    assert_eq!(got, Cancelled::Done);
+    assert_eq!(server.requests_to(&url).len(), 2);
+    assert_eq!(taken.load(Ordering::Relaxed), 2, "a client per try");
+    open_gate(&url).await;
+}
+
+// Another account signs in while a cancel waits out a hold: the try right
+// after the wait finds the sign-in isn't the cancel's account (its renew
+// says so, from the same read as the token) and nothing goes, not even
+// once with the other account's token (TASK-1178).
+#[tokio::test]
+async fn a_cancel_sends_nothing_once_another_account_signed_in() {
+    use crate::api::client::{chat_gate, user_action};
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let url = format!("{DRAFTS}/1798242986654");
+    server.on("DELETE", &url, |_| Reply::status(200));
+    chat_gate::note(&url, 429, Some(std::time::Duration::from_secs(3)));
+    let other = || {
+        std::future::ready(Err::<TeamsClient, _>(anyhow::Error::from(
+            user_action::Stopped,
+        )))
+    };
+    let e = cancel_waiting(&client, other, "1798242986654", later(), || true)
+        .await
+        .unwrap_err();
+    assert!(user_action::stopped(&e), "{e:#}");
+    assert!(server.requests_to(&url).is_empty(), "no DELETE at all");
+    open_gate(&url).await;
+}
+
+// Teams' chat transport's backoff between retries: 1 s doubling, at most
+// 300 s; four retries (TASK-1178).
+#[test]
+fn a_persons_action_retries_as_teams_transport_does() {
+    use crate::api::client::user_action::{RETRIES, backoff};
+    use std::time::Duration;
+    assert_eq!(RETRIES, 4);
+    assert_eq!(backoff(1), Duration::from_secs(1));
+    assert_eq!(backoff(4), Duration::from_secs(8));
+    assert_eq!(backoff(9), Duration::from_secs(256));
+    assert_eq!(backoff(10), Duration::from_secs(300));
+    assert_eq!(backoff(40), Duration::from_secs(300));
 }

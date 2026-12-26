@@ -69,15 +69,32 @@ enum Backend {
 
 /// OpenH264 for live calls: constrained baseline (what WebRTC peers
 /// decode everywhere), a keyframe every `keyframe_every` frames so a
-/// receiver that lost packets recovers, frame skipping off.
+/// receiver that lost packets recovers, frame skipping off, and no
+/// keyframes of its own on a "new scene" (TASK-1176).
 fn soft_realtime(fps: f32, bitrate_kbps: u32, keyframe_every: u32) -> Result<Encoder> {
+    soft_encoder(fps, bitrate_kbps, keyframe_every, false)
+}
+
+/// OpenH264's scene-change detection (on unless turned off) reads a busy
+/// or noisy picture, such as a camera in low light, as a new scene in
+/// every few frames and makes each a keyframe: in a live call on a snowy
+/// test picture one every 17 frames (0.57 s), each 170-190 kB at 960x540,
+/// against a 1.1 Mbit/s target. A call's keyframes come at the period and
+/// when the peer asks.
+fn soft_encoder(
+    fps: f32,
+    bitrate_kbps: u32,
+    keyframe_every: u32,
+    scene_change_detect: bool,
+) -> Result<Encoder> {
     let api = OpenH264API::from_source();
     let config = EncoderConfig::new()
         .max_frame_rate(FrameRate::from_hz(fps))
         .bitrate(BitRate::from_bps(bitrate_kbps * 1000))
         .profile(Profile::Baseline)
         .intra_frame_period(IntraFramePeriod::from_num_frames(keyframe_every))
-        .skip_frames(false);
+        .skip_frames(false)
+        .scene_change_detect(scene_change_detect);
     Encoder::with_api_config(api, config).context("Failed to create openh264 encoder")
 }
 

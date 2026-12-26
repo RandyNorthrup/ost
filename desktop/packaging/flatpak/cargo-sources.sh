@@ -22,7 +22,7 @@ SRC=$(cd "$(dirname "$0")/../../.." && pwd)
 G=$(mktemp -d)
 trap 'rm -rf "$G"' EXIT
 mkdir -p "$G/bin"
-curl -fsSL --retry 3 -o "$G/bin/flatpak-cargo-generator.py" "$GENERATOR_URL"
+curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$G/bin/flatpak-cargo-generator.py" "$GENERATOR_URL"
 echo "$GENERATOR_SHA256  $G/bin/flatpak-cargo-generator.py" | sha256sum -c --quiet -
 python3 -I -m venv "$G/venv"
 # -I: a container image's PYTHONPATH (its own site-packages) stays out.

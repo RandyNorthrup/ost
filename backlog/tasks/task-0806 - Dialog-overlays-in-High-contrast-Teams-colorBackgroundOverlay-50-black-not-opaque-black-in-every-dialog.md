@@ -5,9 +5,9 @@ title: >-
   not opaque black, in every dialog
 status: Done
 assignee:
-  - '@claude-meetx'
+  - '@meetx-agent'
 created_date: '2026-12-14T06:13:00Z'
-updated_date: '2026-12-14T06:14:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - desktop
   - parity

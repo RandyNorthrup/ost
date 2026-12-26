@@ -5,9 +5,9 @@ title: >-
   presenter role limits and hidden attendee names
 status: In Progress
 assignee:
-  - '@claude'
+  - '@meetx-agent'
 created_date: '2026-12-09T01:06:00Z'
-updated_date: '2026-12-22T06:01:00Z'
+updated_date: '2026-12-25T22:28:00Z'
 labels:
   - parity
   - desktop
@@ -152,4 +152,6 @@ Built so far (2026-12-17, PR #425; merged as a partial):
     - the role items (Make an attendee or presenter, Remove from meeting), which the presenter-role-reduction page lists too.
   - The window: test-infra arms the revert as a systemd timer first, then sets the value. The capability is per meeting and read at join, so both test2 clients leave and rejoin, and each reads its capability: OST's calls.callPresenterLimited and Teams' meetingCapability over CDP, read-only. Then the after picture of the same list. Then the revert, and test-infra's read-back.
   - Clean-up: every client leaves, the meeting is ended and deleted, the guest's Chrome profile is removed, and Teams desktop ends on Light, muted.
+
+Built so far: branch parked/task-0642-meetings-policy (13 commits on 2026-12-11's main, tip 6dfef6901): meeting policy reads (a missing switch is off, absent keys as Teams 26304, the last policy kept), the full meeting's screen and view-only notice, pre-join camera off under the policy, hidden attendee names per participant, review fixes. On main only #6 is done. The pieces are taken over by hand onto a fresh branch from main, one criterion at a time, each ticked as it lands.
 <!-- SECTION:NOTES:END -->

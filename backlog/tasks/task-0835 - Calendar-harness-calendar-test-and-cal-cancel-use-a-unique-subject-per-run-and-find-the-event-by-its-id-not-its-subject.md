@@ -5,9 +5,9 @@ title: >-
   run and find the event by its id, not its subject
 status: Done
 assignee:
-  - '@test-infra'
+  - '@test-infra-agent'
 created_date: '2026-12-15T15:40:00Z'
-updated_date: '2026-12-20T17:45:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - calendar
   - harness

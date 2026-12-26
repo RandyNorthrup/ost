@@ -67,6 +67,13 @@ the slowest one, so it adds nothing to CI's wall time.
   past.
 - Reset the state each test changes in `init()`; Qt runs the `test_`
   functions in name order.
+- A test of the local day (a date's name, a time at midnight UTC) can't
+  fail in CI, which runs in UTC. Give the file a zone of its own with a
+  line of its own, `// qml-test-tz: PST8PDT,M3.2.0,M11.1.0`; the script
+  runs that file with `TZ` set to it. A POSIX rule like that one needs no
+  tzdata in the runner. Check the zone took in the test too
+  (`getTimezoneOffset()`), so a runner that ignored it can't pass it
+  (TASK-1160, [tst_meeting_dates_local_day.qml](../../desktop/tests/tst_meeting_dates_local_day.qml)).
 - Check that it fails without the behaviour it tests: break the component
   (one line at a time) and run it.
 

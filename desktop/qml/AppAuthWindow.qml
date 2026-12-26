@@ -29,6 +29,9 @@ import "app_auth_domain.mjs" as AuthDomain
 // app isn't asked again.
 Window {
     id: win
+    // Another account, or a refused sign-in (accountGone): the app sign-in it shows is the
+    // account before's, so the window closes.
+    Connections { target: Backends.chat; function onAccountGone() { win.close() } }
     property string url: ""
     /// The app's validDomains.
     property var validDomains: []

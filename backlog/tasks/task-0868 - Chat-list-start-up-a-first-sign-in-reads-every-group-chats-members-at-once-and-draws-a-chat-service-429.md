@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-17T12:19:00Z'
-updated_date: '2026-12-24T21:18:00Z'
+updated_date: '2026-12-25T17:13:00Z'
 labels:
   - bug
   - performance
@@ -31,6 +31,8 @@ Found in TASK-0849's measurement setup (2026-12-17 12:11 UTC, OST Test 2, a new 
 - [x] #2 Untitled group chats' members (for their generated names) are read through the chat-service gate a few at a time, the rows shown in the list first, after the names kept on disk, so a first sign-in can't send 100+ thread reads in a burst
 - [x] #3 A test counts the thread reads of a cold start with N untitled and M named group chats (none for the named ones, the untitled ones paced) and fails on the code before the fix
 - [ ] #4 What Teams 26304 reads at its cold start for named and untitled groups is recorded in the task, and OST's pacing is no faster
+- [ ] #5 A desktop-side test: a list read that leaves names because of a hold leads to exactly one more read, not before the hold's end and at most 30 s after the last read began; red without the chat_names_left() branch
+- [ ] #6 Live: a fresh sign-in on a main build has no chat name missing 60 s after the hold's end (rides with the next slot that signs in fresh on main)
 <!-- AC:END -->
 
 ## Implementation Plan

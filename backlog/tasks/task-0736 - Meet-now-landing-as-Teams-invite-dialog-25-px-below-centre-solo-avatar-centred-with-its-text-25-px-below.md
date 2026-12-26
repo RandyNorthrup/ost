@@ -5,9 +5,9 @@ title: >-
   centred with its text 25 px below
 status: Done
 assignee:
-  - '@claude-meetx'
+  - '@meetx-agent'
 created_date: '2026-12-12T05:21:00Z'
-updated_date: '2026-12-12T08:26:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - calls
 dependencies: []

@@ -9,20 +9,26 @@ import QtQuick
 // a warning alert in its own top-most window, centred on the work area 70
 // down from its top; the Stack glyph, the title, "You can stop it from
 // appearing when you minimize the meeting window. Turn it back on anytime
-// in More > Settings > Accessibility.", the primary [Hide window] (the
-// StackOff glyph, focused) and Close. Hide window turns on "Hide Call
-// Monitor when minimizing meeting window". It goes when dismissed, acted
-// on, or when the call monitor goes (the meeting window shown again, the
-// call over).
+// in More > Settings > Accessibility.", the primary [Hide window]
+// (focused; no glyph: Teams passes StackOff with the action, but its UFD
+// renderer draws only an action's text) and Close. Hide window turns on
+// "Hide Call Monitor when minimizing meeting window". It goes when
+// dismissed, acted on, or when the call monitor goes (the meeting window
+// shown again, the call over).
 Window {
     id: sw
+    // A call's window goes on as it is when the account changes: its popups
+    // stay (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepsAccount: true
     signal hideWindow()
     // (It takes focus, as Teams' does, so it works from the keyboard:
     // Hide window focused, Tab to Close, Escape dismisses.)
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
     title: qsTr("Don't need the floating window?") + " | OST"
-    width: Math.ceil(card.width + 16); height: Math.ceil(card.height + 16)
+    // The window is the alert (Teams 26334's: 280 wide, 136 high with this
+    // text, testpc1 2026-12-26), with no margin for a shadow.
+    width: Math.ceil(card.width); height: Math.ceil(card.height)
     // Teams' floating UFD: centred, 70 down from the work area's top.
     readonly property int topGap: 70
     readonly property var scr: sw.screen
@@ -45,12 +51,11 @@ Window {
 
     CallAlert {
         id: card
-        x: 8; y: 8
+        floatingLayout: true
         icon: "stack-20"
         title: qsTr("Don't need the floating window?")
         text: qsTr("You can stop it from appearing when you minimize the meeting window. Turn it back on anytime in More > Settings > Accessibility.")
         actionText: qsTr("Hide window")
-        actionIcon: "stack-off-20-filled"
         actionPrimary: true
         onDismissed: sw.close()
         onAction: { sw.hideWindow(); sw.close() }

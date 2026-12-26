@@ -36,6 +36,12 @@ struct Stored {
     /// The conversation ("<chat id>", or "<channel>;messageid=<post>").
     key: String,
     messages: Vec<MessageView>,
+    /// What an open needs besides the messages, from the full read they
+    /// came with (its facts, pins, saved marks, the older page's link), so
+    /// a chat whose kept timeline is current opens from it with no read
+    /// (TASK-0917). Opaque here; kept across saves that don't give it.
+    #[serde(default)]
+    open: Option<serde_json::Value>,
 }
 
 /// This build of OST: its version and its executable's size and time, so
@@ -59,8 +65,16 @@ fn build_tag() -> &'static str {
     })
 }
 
+/// Tests' folder (none: tests keep nothing on disk), for every thread: a
+/// load keeps its timeline from a blocking task.
+#[cfg(test)]
+pub(crate) static TEST_DIR: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
 /// This profile's folder: `$XDG_CACHE_HOME/ost/timelines[-<profile>]`.
 fn dir() -> Option<PathBuf> {
+    #[cfg(test)]
+    return TEST_DIR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    #[allow(unreachable_code)]
     let base = teams_cli::api::disk_cache::base()?;
     Some(match teams_cli::config::profile() {
         Some(p) => base.join(format!("timelines-{p}")),
@@ -113,10 +127,15 @@ fn stored(key: &str, owner: &str, timeline: &[MessageView]) -> Stored {
         owner: owner.to_ascii_lowercase(),
         key: key.to_string(),
         messages,
+        open: None,
     }
 }
 
-fn parse(bytes: &[u8], key: &str, owner: &str) -> Option<Vec<MessageView>> {
+fn parse(
+    bytes: &[u8],
+    key: &str,
+    owner: &str,
+) -> Option<(Vec<MessageView>, Option<serde_json::Value>)> {
     let s: Stored = serde_json::from_slice(bytes).ok()?;
     (s.format == FORMAT
         && s.version == build_tag()
@@ -124,7 +143,7 @@ fn parse(bytes: &[u8], key: &str, owner: &str) -> Option<Vec<MessageView>> {
         && s.owner == owner.to_ascii_lowercase()
         && s.key == key
         && !s.messages.is_empty())
-    .then_some(s.messages)
+    .then_some((s.messages, s.open))
 }
 
 /// The writes and the clears, one at a time, with the number of clears so
@@ -136,31 +155,92 @@ pub fn generation() -> u64 {
     *GENERATION.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Keep `timeline` as `key`'s last one (off the GUI thread: it writes),
-/// unless the timelines were cleared since `generation`. An empty one
+/// The next snapshot's number: taken where a timeline is read for keeping
+/// (under the lock it changes under), so writes that run out of order on
+/// the blocking pool keep the newest (Codex on #824: an older snapshot
+/// written last took the newer file's syncState, which would hide from the
+/// next delta what it missed).
+pub fn snapshot() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Each kept file's newest snapshot written (by folder and key).
+fn written() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> =
+        std::sync::OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+/// Keep `timeline` (snapshot number `snapshot`) as `key`'s last one (off
+/// the GUI thread: it writes), unless the timelines were cleared since
+/// `generation` or a newer snapshot of it was written already. An empty one
 /// (history removed, its last message deleted) forgets the kept one.
-pub fn save(generation: u64, key: &str, owner: &str, timeline: &[MessageView]) {
+pub fn save(generation: u64, snapshot: u64, key: &str, owner: &str, timeline: &[MessageView]) {
+    save_open(generation, snapshot, key, owner, timeline, None);
+}
+
+/// [`save`], with what an open of it needs besides the messages (`open`;
+/// None keeps what the file had).
+pub fn save_open(
+    generation: u64,
+    snapshot: u64,
+    key: &str,
+    owner: &str,
+    timeline: &[MessageView],
+    open: Option<serde_json::Value>,
+) {
     if owner.is_empty() {
         return;
     }
     let Some(dir) = dir() else { return };
-    save_at(&dir, generation, key, owner, timeline);
+    save_at(&dir, generation, snapshot, key, owner, timeline, open);
 }
 
-fn save_at(dir: &Path, generation: u64, key: &str, owner: &str, timeline: &[MessageView]) {
+fn save_at(
+    dir: &Path,
+    generation: u64,
+    snapshot: u64,
+    key: &str,
+    owner: &str,
+    timeline: &[MessageView],
+    open: Option<serde_json::Value>,
+) {
     let g = GENERATION.lock().unwrap_or_else(|e| e.into_inner());
     if *g != generation {
         return;
     }
-    save_in(dir, key, owner, timeline);
+    {
+        let mut w = written().lock().unwrap_or_else(|e| e.into_inner());
+        let last = w.entry(format!("{}|{key}", dir.display())).or_default();
+        if *last > snapshot {
+            return;
+        }
+        *last = snapshot;
+    }
+    save_in(dir, key, owner, timeline, open);
 }
 
-fn save_in(dir: &Path, key: &str, owner: &str, timeline: &[MessageView]) {
+fn save_in(
+    dir: &Path,
+    key: &str,
+    owner: &str,
+    timeline: &[MessageView],
+    open: Option<serde_json::Value>,
+) {
     if timeline.is_empty() {
         let _ = std::fs::remove_file(dir.join(file_name(key)));
         return;
     }
-    let Ok(bytes) = serde_json::to_vec(&stored(key, owner, timeline)) else {
+    let mut kept = stored(key, owner, timeline);
+    kept.open = open.or_else(|| {
+        std::fs::read(dir.join(file_name(key)))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Stored>(&b).ok())
+            .filter(|s| s.key == key && s.owner == kept.owner && s.version == kept.version)
+            .and_then(|s| s.open)
+    });
+    let Ok(bytes) = serde_json::to_vec(&kept) else {
         return;
     };
     if let Err(e) = teams_cli::private_fs::write_private(&dir.join(file_name(key)), &bytes) {
@@ -172,10 +252,20 @@ fn save_in(dir: &Path, key: &str, owner: &str, timeline: &[MessageView]) {
 
 /// `key`'s last timeline, if this account kept one.
 pub fn load(key: &str, owner: &str) -> Option<Vec<MessageView>> {
+    load_in(&dir()?, key, owner).map(|(t, _)| t)
+}
+
+/// [`load`], with what an open of it needs besides the messages, if that
+/// was kept with them.
+pub fn load_open(key: &str, owner: &str) -> Option<(Vec<MessageView>, Option<serde_json::Value>)> {
     load_in(&dir()?, key, owner)
 }
 
-fn load_in(dir: &Path, key: &str, owner: &str) -> Option<Vec<MessageView>> {
+fn load_in(
+    dir: &Path,
+    key: &str,
+    owner: &str,
+) -> Option<(Vec<MessageView>, Option<serde_json::Value>)> {
     let bytes = std::fs::read(dir.join(file_name(key))).ok()?;
     parse(&bytes, key, owner)
 }
@@ -190,6 +280,30 @@ pub fn clear() {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => tracing::warn!("couldn't remove {}: {e}", dir.display()),
         }
+    }
+}
+
+/// Forget `key`'s kept timeline (its history removed): its file goes, and a
+/// save of a snapshot taken before this one can't bring it back (TASK-0917,
+/// Codex on #824).
+pub fn forget(key: &str) {
+    let Some(dir) = dir() else { return };
+    forget_at(&dir, key);
+}
+
+fn forget_at(dir: &Path, key: &str) {
+    // (Under the lock a save writes under: none is half way.)
+    let _g = GENERATION.lock().unwrap_or_else(|e| e.into_inner());
+    let fence = snapshot();
+    {
+        let mut w = written().lock().unwrap_or_else(|e| e.into_inner());
+        let last = w.entry(format!("{}|{key}", dir.display())).or_default();
+        *last = (*last).max(fence);
+    }
+    match std::fs::remove_file(dir.join(file_name(key))) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => tracing::warn!("couldn't remove a kept timeline: {e}"),
     }
 }
 
@@ -241,8 +355,8 @@ mod tests {
     fn round_trip_keeps_the_newest_without_visit_marks() {
         let d = tmp();
         let timeline: Vec<_> = (0..150).map(|i| msg(&i.to_string())).collect();
-        save_in(&d, "19:a@thread.v2", "8:orgid:me", &timeline);
-        let back = load_in(&d, "19:a@thread.v2", "8:orgid:me").unwrap();
+        save_in(&d, "19:a@thread.v2", "8:orgid:me", &timeline, None);
+        let back = load_in(&d, "19:a@thread.v2", "8:orgid:me").unwrap().0;
         assert_eq!(back.len(), KEEP_MESSAGES);
         assert_eq!(back.first().unwrap().id, "50");
         assert_eq!(back.last().unwrap().id, "149");
@@ -254,7 +368,7 @@ mod tests {
     #[test]
     fn another_owner_or_conversation_sees_nothing() {
         let d = tmp();
-        save_in(&d, "19:a@thread.v2", "8:orgid:me", &[msg("1")]);
+        save_in(&d, "19:a@thread.v2", "8:orgid:me", &[msg("1")], None);
         assert!(load_in(&d, "19:a@thread.v2", "8:orgid:other").is_none());
         assert!(load_in(&d, "19:a@thread.v2", "").is_none());
         assert!(load_in(&d, "19:b@thread.v2", "8:orgid:me").is_none());
@@ -275,10 +389,85 @@ mod tests {
         let before = generation();
         // (A clear: the generation moves on.)
         *GENERATION.lock().unwrap() += 1;
-        save_at(&d, before, "k", "me", &[msg("1")]);
+        save_at(&d, before, snapshot(), "k", "me", &[msg("1")], None);
         assert!(load_in(&d, "k", "me").is_none());
-        save_at(&d, generation(), "k", "me", &[msg("1")]);
+        save_at(&d, generation(), snapshot(), "k", "me", &[msg("1")], None);
         assert!(load_in(&d, "k", "me").is_some());
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// TASK-0917 (Codex on #824): writes run on the blocking pool in any
+    /// order; an older snapshot landing after a newer one is dropped, so it
+    /// can't take the newer file's syncState.
+    #[test]
+    fn an_older_snapshot_written_late_is_dropped() {
+        let d = tmp();
+        let (older, newer) = (snapshot(), snapshot());
+        let open = serde_json::json!({ "sync": "s2" });
+        save_at(
+            &d,
+            generation(),
+            newer,
+            "k",
+            "me",
+            &[msg("1"), msg("2")],
+            Some(open),
+        );
+        save_at(&d, generation(), older, "k", "me", &[msg("1")], None);
+        let (t, o) = load_in(&d, "k", "me").unwrap();
+        assert_eq!(t.len(), 2);
+        assert_eq!(o.unwrap()["sync"], "s2");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// TASK-0917 (Codex on #824): a chat whose history was removed has its
+    /// file go, and a save whose snapshot was taken before (on its way on
+    /// the blocking pool) doesn't bring it back; a later one is kept.
+    #[test]
+    fn a_forgotten_timeline_stays_gone_after_a_late_save() {
+        let d = tmp();
+        save_at(&d, generation(), snapshot(), "k", "me", &[msg("1")], None);
+        let late = snapshot();
+        forget_at(&d, "k");
+        assert!(load_in(&d, "k", "me").is_none());
+        save_at(&d, generation(), late, "k", "me", &[msg("1")], None);
+        assert!(
+            load_in(&d, "k", "me").is_none(),
+            "a late save brought it back"
+        );
+        save_at(&d, generation(), snapshot(), "k", "me", &[msg("2")], None);
+        assert_eq!(load_in(&d, "k", "me").unwrap().0[0].id, "2");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// TASK-0917: what an open needs besides the messages is kept with
+    /// them, and a later save that doesn't give it (messages shown from a
+    /// push) keeps it.
+    #[test]
+    fn what_an_open_needs_stays_with_the_messages() {
+        let d = tmp();
+        let open = serde_json::json!({ "pinned": ["7"], "older": "token" });
+        save_in(
+            &d,
+            "19:o@thread.v2",
+            "8:orgid:me",
+            &[msg("1")],
+            Some(open.clone()),
+        );
+        assert_eq!(
+            load_in(&d, "19:o@thread.v2", "8:orgid:me").unwrap().1,
+            Some(open.clone())
+        );
+        save_in(
+            &d,
+            "19:o@thread.v2",
+            "8:orgid:me",
+            &[msg("1"), msg("2")],
+            None,
+        );
+        let (t, kept) = load_in(&d, "19:o@thread.v2", "8:orgid:me").unwrap();
+        assert_eq!(t.len(), 2);
+        assert_eq!(kept, Some(open));
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -304,8 +493,8 @@ mod tests {
     #[test]
     fn an_empty_timeline_forgets_the_kept_one() {
         let d = tmp();
-        save_in(&d, "k", "me", &[msg("1")]);
-        save_in(&d, "k", "me", &[]);
+        save_in(&d, "k", "me", &[msg("1")], None);
+        save_in(&d, "k", "me", &[], None);
         assert!(load_in(&d, "k", "me").is_none());
         assert!(!d.join(file_name("k")).exists());
         std::fs::remove_dir_all(&d).unwrap();
@@ -326,7 +515,7 @@ mod tests {
     fn trim_keeps_the_most_recent_files() {
         let d = tmp();
         for i in 0..5 {
-            save_in(&d, &format!("k{i}"), "me", &[msg("1")]);
+            save_in(&d, &format!("k{i}"), "me", &[msg("1")], None);
             // (Distinct modification times.)
             let t = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1000 + i);
             std::fs::File::options()
@@ -349,7 +538,7 @@ mod tests {
     fn files_are_owner_only() {
         use std::os::unix::fs::PermissionsExt;
         let d = tmp().join("sub");
-        save_in(&d, "k", "me", &[msg("1")]);
+        save_in(&d, "k", "me", &[msg("1")], None);
         let mode = std::fs::metadata(d.join(file_name("k")))
             .unwrap()
             .permissions()

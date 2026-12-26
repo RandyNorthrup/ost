@@ -130,10 +130,20 @@ Item {
             reloadSoon.restart()
             return
         }
+        // (None on its way: the account changed since, see onAccountGone.)
+        if (!root.uploading) return
         if (error) { console.warn("personal tab upload:", error); root.toastRequested({ text: qsTr("Couldn't upload the file. Please try again."), intent: "error" }); root.next(); return }
         if (v.storage_full) { root.storageFull = true; root.queue = []; root.uploading = ""; return }
         if (v.conflict) { conflictDialog.name = v.conflict; conflictDialog.path = v.path; conflictDialog.open(); return }
         root.next()
+    }
+    // Another account (#976): the files waiting were picked for the account
+    // before's chat and nothing more goes up, the dialog's closing (the
+    // popups go with the account) and an upload finishing after it
+    // starting none (uploadDone with none uploading).
+    Connections {
+        target: Backends.chat
+        function onAccountGone() { root.queue = []; root.uploading = ""; conflictDialog.answered = true; reloadSoon.stop() }
     }
     function uploadForTest(paths) { root.upload(paths) }
     function conflictForTest() { return conflictDialog.opened ? { name: conflictDialog.name } : null }
@@ -379,7 +389,8 @@ Item {
                 color: moreHover.hovered ? root.th.menuHover : "transparent"
                 FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: root.th.brand }
                 HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { rowMenu.file = row.modelData; const p = more.mapToItem(root, 0, more.height + 4); rowMenu.x = p.x; rowMenu.y = p.y; rowMenu.open() } }
+                // (the menu only, not the row's open too: TASK-1207)
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { rowMenu.file = row.modelData; const p = more.mapToItem(root, 0, more.height + 4); rowMenu.x = p.x; rowMenu.y = p.y; rowMenu.open() } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("More options")
             }
@@ -470,7 +481,9 @@ Item {
         color: checked ? root.th.brandFill : "transparent"
         border.color: checked ? root.th.brand : root.th.textSecondary; border.width: 1
         FluentIcon { visible: ck.checked; anchors.centerIn: parent; size: 16; name: "checkmark-16"; color: root.th.textOnBrand }
-        TapHandler { onTapped: ck.toggled() }
+        // ReleaseWithinBounds: the click selects and nothing else; the file
+        // row around it would open the file on the same click: TASK-1207.
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: ck.toggled() }
         Accessible.role: Accessible.CheckBox
         Accessible.checked: ck.checked
         Accessible.name: qsTr("Select")

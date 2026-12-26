@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-11T18:16:00Z'
+updated_date: '2026-12-25T19:41:00Z'
 labels:
   - parity
   - desktop
@@ -53,3 +53,9 @@ AC #7 live (2026-12-11, meeting 'OST TEST pp 603 lobby rooms' organized by ost-t
 
 AC #7 live, Stop all spotlights (2026-12-11, same meeting; OST organizer on testpc2 --prejoin-review=spotlights, Teams desktop 26304 as a second organizer endpoint, OST Test 3 from testpc1): OST spotlighted itself and OST Test 3 (no cameras needed); with two spotlights its People pane ··· offered Stop all spotlights, which asked 'Stop spotlighting all videos?' / 'The videos will no longer be highlighted for everyone in the meeting.' / Cancel, Stop spotlighting (confirmed: spotlights 2 -> 0). Teams desktop's More actions at the same moment: Download attendance list, Stop all spotlights, Lock the meeting; its dialog has the same title, text and buttons at the same 600 px width. Teams' More actions never list Mute all (it's the In this meeting header's button), so OST's ··· no longer does either (this PR).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. The meeting People pane as Teams builds it: Teams' sections in order with counts (empty ones hidden, RSVP status under Others invited), See more past 20 rows, PSTN people after you, the search box focused on open, and the roster's roles, mute and hands at join (5c2fa7889). AC #7's gaps from the 12-08 recheck were closed and checked live on 2026-12-11 against Teams desktop: Stop all spotlights asks Teams' confirmation, and Lock the meeting is greyed while a breakout room exists (eaa283c6e, bc3c30fc9).
+<!-- SECTION:FINAL_SUMMARY:END -->

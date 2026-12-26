@@ -623,6 +623,8 @@ Item {
         color: "black"
         title: qsTr("Video Clip")
         onClosing: root.fullScreen = false
+        // Another account (accountGone): the clip is the account before's.
+        Connections { target: Backends.chat; function onAccountGone() { root.fullScreen = false } }
         Loader {
             id: fullVideoLoader
             active: false

@@ -23,7 +23,9 @@ The one detector is `desktop/qml/overlap_check.mjs` `findOverlaps` (TASK-0785, w
 rules from TASK-0787), which the chat's and the Calendar's harness checks call too. It walks a
 Qt Quick item tree in paint order and reports text over text (by glyph boxes), text or a picture
 over a picture, an opaque fill painted over text or a picture, text past its box (no elide), past
-the side of a list or past the window. Its options add the rules for whole-window scans:
+the side of a list or past the window. Where an opaque fill painted between two items hides the
+lower one over all of where they cross, only the fill's cover is reported: a flyout's name over the
+message under the flyout isn't text over text (TASK-1197). Its options add the rules for whole-window scans:
 
 | option | adds |
 |---|---|
@@ -47,6 +49,14 @@ allowed ones with reasons). With `--overlap-out=<dir>` (or `--shots=`) it also s
 
 - In an rc or tl command file (`--rc-commands=`, `--tl-commands=`): `overlap <name> [json options]`,
   `size <W>x<H>`, `view <app>|chat:<id>|chat-unnamed[:<id>]`.
+- `js <expr>` in an rc command file logs `RC js <json>` (the expression's value; needs
+  `QML_XHR_ALLOW_FILE_READ=1`). It runs once, in a throwaway object made in the harness's context
+  (TASK-0916). Builds from before that (all 0.6.x releases) evaluate it as a binding,
+  which runs again whenever something it read changes: there put side effects (sending, opening a
+  chat, making a window) only inside `Qt.callLater(() => …)` (on 2026-12-24 a `sendFirstMessages(…)`
+  called straight from `js` on such a build sent every message twice). Either way, what the
+  expression makes lives in the throwaway object's context and stops working when the command ends:
+  to keep a window, load it through one of the harness's Loaders (`ccamTest.setSource(url, props)`).
 - A sweep (a scan that cannot run logs `OVERLAP-SKIP`, and the sweep fails unless every planned
   scan left its report): `--overlap-test --overlap-views=chat,calendar --overlap-sizes=1280x800,1000x720
   --overlap-out=<dir> --theme=dark` scans each view at each size and quits.

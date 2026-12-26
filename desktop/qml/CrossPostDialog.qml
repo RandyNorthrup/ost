@@ -175,6 +175,7 @@ Popup {
                             }
                         }
                         Accessible.role: row.isTeam ? Accessible.Button : Accessible.CheckBox
+                        Accessible.checkable: !row.isTeam
                         Accessible.checked: row.ticked
                         Accessible.name: row.isTeam ? qsTr("Team, %1").arg(row.modelData.team.name) : qsTr("Channel, %1").arg(label.text)
                     }

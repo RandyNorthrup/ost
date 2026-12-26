@@ -191,5 +191,27 @@ Item {
             compare(emoji.count, 1, "the press itself does")
             root.box.funOpen = false
         }
+
+        // Discard by keyboard: Shift+Tab from the message to the format bar's
+        // Discard, Enter, the dialog's Discard; the bar goes with the draft,
+        // and the focus is back in the message, not lost with it.
+        function test_discard_by_keys_leaves_the_focus_in_the_message() {
+            root.box.formatting = true
+            const input = focused()
+            compare(String(input.Accessible.name), root.box.placeholder, "the message has the focus")
+            keyClick(Qt.Key_Backtab)
+            compare(focused().objectName, "formatDiscard", "Shift+Tab from the message: Discard")
+            keyClick(Qt.Key_Return)
+            let dialogDiscard = null
+            tryVerify(() => {
+                const all = [], walk = it => { all.push(it); for (const k of it.children || []) walk(k) }
+                walk(root.Window.contentItem)
+                dialogDiscard = all.find(it => it.visible && String(it.Accessible.name) === "Discard" && it.objectName !== "formatDiscard")
+                return !!dialogDiscard
+            }, 2000, "the Discard draft dialog")
+            mouseClick(dialogDiscard)
+            tryVerify(() => !root.box.formatting, 1000, "the bar goes")
+            tryCompare(root.Window, "activeFocusItem", input, 1000, "the focus is back in the message")
+        }
     }
 }

@@ -3,9 +3,9 @@ id: TASK-0655
 title: Bundle a patched, minimal FFmpeg in the AppImage
 status: In Progress
 assignee:
-  - '@claude-security'
+  - '@ci-agent'
 created_date: '2026-12-09T15:02:00Z'
-updated_date: '2026-12-14T06:57:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - security
 dependencies: []

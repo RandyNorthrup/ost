@@ -4,9 +4,10 @@ title: >-
   New meeting form: the time row and formatting buttons run past the form on an
   800 px window
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-14T04:30:00Z'
-updated_date: '2026-12-15T12:25:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - layout
@@ -33,3 +34,9 @@ At OST's narrowest window, 800x600 (current main, with #543's merged detector), 
 <!-- SECTION:NOTES:BEGIN -->
 Live (2026-12-14 11:29-11:32 UTC / 03:29-03:32 PT, cal21 = this branch, testpc2 WSL, OST Test 2, 800x600, Light): --cal-overlaps over the 13 surfaces: 0 findings, form 0 and assistant 0 (main had form 1 here); the form's capture (f16_form_l) shows the time row wrapped, All day on its own line under the dates, nothing past the form's edge. Dark and High contrast live (2026-12-15 14:56-15:02 UTC / 06:56-07:02 PT, cal21, testpc2 WSL, OST Test 2, 800x600, --cal-theme): form 0 and assistant 0 in both (captures f23_f578d_ov-form, f23_f578h_ov-form: the time row, All day under the dates, nothing past the form's edge). The two other findings in both, Work week's and Week's "text runs past the window", are a long-titled test event's title inside its clipped tile at the window's edge (the grid, not this form). AC #3 checked.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. New meeting's form fits at 800x600 and wider: the time row and the formatting buttons wrap onto a second line and their boxes grow with them. --cal-overlaps found 0 on the form and the assistant at 800x600 in Light (2026-12-14; main had 1) and in Dark and High contrast (2026-12-15), on the calendar agent's build cal21 (testpc2, OST Test 2).
+<!-- SECTION:FINAL_SUMMARY:END -->

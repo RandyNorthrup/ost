@@ -2,9 +2,10 @@
 id: TASK-0926
 title: Run the harness flows on pull requests, not only on main
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-20T19:03:00Z'
-updated_date: '2026-12-21T01:31:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - ci
   - testing
@@ -47,3 +48,9 @@ Recommended: (b). Coverage keeps its instrumented flows for the coverage figures
 
 - AC #4: the CI agent reviewed #815 and approved it at 622efc3d8 (2026-12-21), after its one required change (agent-build.yml's TEST_FEATURES as CI's, so ghbuild's harness-tests builds make ost-mock-services too) and its optional one (no python3 fallback).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. The harness flows run in CI's Build and test on every pull request that changes desktop/, src/, the flows or the mock services, on the PR's own non-coverage build and its mock services, in POSIX sh (992e0a5ad, f06a46e12, 4ddfabdb7, 583c4cfa5). The step adds 254-291 s (run 50690052919). The red drill #816 failed the new check (run 50704229502). The CI agent approved #815 at 622efc3d8 after its change to agent-build.yml's test features (3e01c7e15).
+<!-- SECTION:FINAL_SUMMARY:END -->

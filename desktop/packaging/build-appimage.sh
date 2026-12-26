@@ -82,10 +82,12 @@ EXCLUDELIST_SHA256=50db0f894f34b169c47a5cbc0c17dbab61e9edebca5bc8269a1e6ac1bf4bd
 # A busy GitHub answers 503 for minutes at a time, and three quick retries
 # (1, 2 and 4 s) gave up on one (#760's second build): eight retries back
 # off 1 s to 128 s, about 4 minutes in all, and wait as long as a
-# Retry-After asks. The hash check below stays the only judge of the file.
+# Retry-After asks. --retry-all-errors retries a reset or refused
+# connection too, which --retry alone gives up on at once. The hash check
+# below stays the only judge of the file.
 fetch() {
   if [ ! -f "$3" ]; then
-    curl -fsSL --retry 8 --retry-connrefused --connect-timeout 30 -o "$3.part" "$1"
+    curl -fsSL --retry 8 --retry-all-errors --connect-timeout 30 -o "$3.part" "$1"
     mv "$3.part" "$3"
   fi
   if ! printf '%s  %s\n' "$2" "$3" | sha256sum -c --quiet -; then

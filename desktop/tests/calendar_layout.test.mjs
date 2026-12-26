@@ -126,7 +126,9 @@ test("Teams' calendar keys", () => {
     assert.deepEqual(L.keyAction("Home", false, false, false), { act: "today" });
     assert.deepEqual(L.keyAction("Y", true, false, true), { act: "today" });
     assert.deepEqual(L.keyAction("F1", true, false, false), { act: "pane" });
-    assert.deepEqual(L.keyAction("F6", false, false, true), { act: "region", arg: -1 });
+    // F6 and Shift+F6 are the window's (TASK-1111): never the calendar's.
+    assert.equal(L.keyAction("F6", false, false, false), null);
+    assert.equal(L.keyAction("F6", false, false, true), null);
     assert.deepEqual(L.keyAction("Tab", false, true, true), { act: "region", arg: -1 });
     assert.deepEqual(L.keyAction("P", false, true, false), { act: "print" });
     assert.deepEqual(L.keyAction("F", true, true, false), { act: "forward" });

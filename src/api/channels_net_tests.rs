@@ -232,29 +232,68 @@ async fn hiding_and_showing_a_channel_write_favorite_and_interest() {
     server.on("PUT", &conv(CH), |_| Reply::status(200));
     server.on("PUT", &member, |_| Reply::status(200));
 
-    // Hide General: its favourite, your interest, then favorite.
+    // Hide General: its favourite and your interest, as Teams' showChannel
+    // resolver; no plain favorite write for General.
     set_hidden(&client, CH, true, true).await.unwrap();
     let r = sent(&server);
-    assert_eq!(r.len(), 3);
+    assert_eq!(r.len(), 2);
     assert_eq!(r[0].json(), json!({"isGeneralChannelFavorite": "false"}));
     assert_eq!(r[1].url, member);
     skype(&r[1]);
     assert_eq!(r[1].json(), json!({"interest": "NotInterested"}));
-    assert_eq!(r[2].json(), json!({"favorite": "false"}));
 
-    // Show General: no favorite write.
+    // Show General: the same two.
     set_hidden(&client, CH, true, false).await.unwrap();
     let r = sent(&server);
-    assert_eq!(r.len(), 5);
-    assert_eq!(r[3].json(), json!({"isGeneralChannelFavorite": "true"}));
-    assert_eq!(r[4].json(), json!({"interest": "Interested"}));
+    assert_eq!(r.len(), 4);
+    assert_eq!(r[2].json(), json!({"isGeneralChannelFavorite": "true"}));
+    assert_eq!(r[3].json(), json!({"interest": "Interested"}));
 
     // Show another channel: interest and favorite.
     set_hidden(&client, CH, false, false).await.unwrap();
     let r = sent(&server);
-    assert_eq!(r.len(), 7);
-    assert_eq!(r[5].json(), json!({"interest": "Interested"}));
-    assert_eq!(r[6].json(), json!({"favorite": "true"}));
+    assert_eq!(r.len(), 6);
+    assert_eq!(r[4].json(), json!({"interest": "Interested"}));
+    assert_eq!(r[5].json(), json!({"favorite": "true"}));
+}
+
+/// GitHub #614: a legacy team with no owner refuses the interest write
+/// after its General channel's visibility was saved. The hide stands and
+/// isn't reported as failed; any other refusal still is, and so is a
+/// refused visibility write.
+#[tokio::test]
+async fn hiding_general_in_an_ownerless_legacy_team_succeeds() {
+    const LEGACY: &str = "19:0123456789abcdef0123456789abcdef@thread.skype";
+    let (server, client) = start();
+    let me = client.self_mri().unwrap();
+    let member = format!(
+        "{}/members/{}",
+        thread(LEGACY),
+        super::super::path_segment(&me)
+    );
+    let ownerless = json!({"errorCode": 201, "message": "{\"subCode\":\"StoreInvalidInput\",\"message\":\"The resource group has no owner.\"}"});
+    server.on("PUT", &conv(LEGACY), |_| Reply::status(200));
+    server.json("PUT", &member, 400, ownerless.clone());
+    set_hidden(&client, LEGACY, true, true).await.unwrap();
+    assert!(
+        sent(&server)
+            .iter()
+            .any(|r| r.json() == json!({"isGeneralChannelFavorite": "false"}))
+    );
+    // Not for another channel: its favorite would be left unwritten.
+    assert!(set_hidden(&client, LEGACY, false, true).await.is_err());
+    // Another refusal of the interest write is still an error.
+    server.json(
+        "PUT",
+        &member,
+        400,
+        json!({"errorCode": 201, "message": "NotInterested is not allowed"}),
+    );
+    assert!(set_hidden(&client, LEGACY, true, true).await.is_err());
+    // So is a refused visibility write.
+    server.on("PUT", &conv(LEGACY), |_| Reply::status(403));
+    server.json("PUT", &member, 400, ownerless);
+    assert!(set_hidden(&client, LEGACY, true, true).await.is_err());
 }
 
 #[tokio::test]

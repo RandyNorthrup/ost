@@ -2,9 +2,10 @@
 id: TASK-0761
 title: Chat list pane colour in Dark as Teams 26334 (#121212)
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-12T08:47:00Z'
-updated_date: '2026-12-15T08:10:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - parity
   - desktop
@@ -37,3 +38,9 @@ theme.pane is every list pane's colour; check whether Teams' other mid-nav panes
 
 - Correction (2026-12-15 08:10 UTC): the 04:41 UTC pixels came from Teams 26304, not 26334. Teams' own updater rolled testpc2 back from 26334 at 04:39:28 UTC, and 26304 is now the reference build everywhere. So the #121212 measured on 26334 (2026-12-12) wasn't wrong; it was 26334's value. 26304 draws #1A1A1A, which main has, and #516 (#121212) is closed for that reason.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. No code change. Real pixels on testpc2 (2026-12-15) showed Teams 26304, the reference build, draws the Dark chat list pane #1A1A1A, which main's theme.pane already was; the #121212 came from 26334, and #516 (which set it) was closed. The criteria record 26304's value; other panes sharing theme.pane stay as they are.
+<!-- SECTION:FINAL_SUMMARY:END -->

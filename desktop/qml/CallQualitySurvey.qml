@@ -129,7 +129,7 @@ Rectangle {
                         }
                         HoverHandler { id: th2; cursorShape: Qt.PointingHandCursor }
                         TapHandler { id: th; onTapped: root.rate(thumbItem.modelData.rating) }
-                        Accessible.role: Accessible.Button
+                        Accessible.role: Accessible.RadioButton
                         Accessible.name: thumbItem.modelData.label
                         Accessible.checked: root.rating === thumbItem.modelData.rating
                         Accessible.onPressAction: root.rate(thumbItem.modelData.rating)
@@ -270,6 +270,7 @@ Rectangle {
                             TapHandler { enabled: !reason.box; onTapped: { const t = Object.assign({}, root.ticked); t[reason.modelData.id] = !reason.checked; root.ticked = t } }
                             Accessible.role: reason.box ? Accessible.Grouping : Accessible.CheckBox
                             Accessible.name: reason.modelData.label
+                            Accessible.checkable: !reason.box
                             Accessible.checked: reason.checked
                         }
                     }

@@ -5,9 +5,9 @@ title: >-
   else
 status: Done
 assignee:
-  - '@test-infra'
+  - '@test-infra-agent'
 created_date: '2026-12-15T18:23:00Z'
-updated_date: '2026-12-19T10:33:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - calendar
   - harness

@@ -1,11 +1,11 @@
 ---
 id: TASK-0289
 title: 'Work accounts: chats with personal-account people'
-status: To Do
+status: In Progress
 assignee:
-  - '@tperH'
+  - '@compose-agent'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-12-14T06:57:00Z'
+updated_date: '2026-12-26T05:38:00Z'
 labels:
   - personal-accounts
 dependencies:
@@ -13,6 +13,7 @@ dependencies:
 references:
   - docs/research/personal-accounts-features.md
   - docs/research/personal-accounts-protocol.md
+priority: medium
 ---
 
 ## Description
@@ -75,6 +76,10 @@ Built so far: everything in PR #68 (merged 2026-11-27): names/pictures via fetch
 - Left for AC #2: unchanged. OST's search > External row > sticky thread path is built and was verified from the found-person step (by MRI) and with a real discoverable account's lookup; only an end-to-end run from a typed test address is missing, and it needs a personal test account whose email Microsoft lets be searchable (the switch doesn't persist on these new accounts; a different or older account, or Microsoft support, may be needed).
 
 - 2026-12-05 (@limits0550): Known limit, blocked outside our control: AC #2 needs Microsoft's people search (externalsearchv3) to return a personal account's address, and the personal test accounts' email discoverability setting doesn't persist, so the search answers []. Documented in CHANGELOG [Unreleased] Known limits and docs/help/get-started/personal-accounts.md (Limits).
+
+Status check (2026-12-25 backlog collection): To Do is kept on purpose. #1 and #3 are built and on main (d06a88220, d597f20b3). #2 waits on a live check: a work user starting a chat by email with a discoverable personal account. Its assignee @tperH no longer runs, and the owners list names nobody, so the task waits for an owner and a slot.
+
+State check 2026-12-26 (main babc5d5f7): In Progress, not To Do: #1 and #3 are built, proven live and on main (PR #68), and the task has an owner (@compose-agent). #2 stays open: blocked outside our control, as the 2026-12-05 note says (Microsoft's people search returns no personal test account's address, their discoverability doesn't persist); it needs a discoverable personal test account, never a real person's.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

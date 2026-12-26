@@ -426,6 +426,53 @@ mod tests {
             arg: *const core::ffi::c_char,
         ) -> RichOwned;
         fn ost_rich_test_autoformat(text: *const core::ffi::c_char, pos: i32) -> RichOwned;
+        fn ost_rich_test_edit_html(html: *const core::ffi::c_char) -> RichOwned;
+    }
+
+    /// Teams' own list shapes (TASK-1171), each the same structure out of
+    /// every way a message leaves the box: an edit (Qt's import, then the
+    /// export), the send (the export through teams_html_with_media), and a
+    /// draft kept and brought back (compose_blocks, then the importer).
+    const NESTED: &[&str] = &[
+        "<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>",
+        "<ol><li>one<ol><li>two</li></ol></li><li>three</li></ol>",
+        "<ol><li>one<ul><li>dot</li></ul></li><li>two</li></ol>",
+        "<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li><li>d</li></ul>",
+        "<ol start=\"3\"><li>three</li><li>four</li></ol>",
+        "<ul><li>a<ul><li>b</li></ul></li></ul><p>between</p><ol><li>one</li></ol>",
+        // (Text around it: a table at the very start or end gets an empty
+        // paragraph beside it, as the box always has. The export also puts
+        // one empty paragraph after a table, TASK-1180's own change: left
+        // out of the comparison below, which is about the list in the
+        // cell.)
+        "<p>a</p><table><tbody><tr><td><ul><li>x<ul><li>y</li></ul></li></ul></td></tr></tbody></table><p>b</p>",
+    ];
+
+    fn edit_html(html: &str) -> String {
+        let h = CString::new(html).unwrap();
+        // SAFETY: a NUL-terminated string; the result is freed by `take`.
+        take(unsafe { ost_rich_test_edit_html(h.as_ptr()) }).to_string()
+    }
+
+    fn draft_html(html: &str) -> String {
+        blocks_to_html(&teams_cli::api::compose_blocks::compose_blocks_json(html))
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    fn nested_lists_keep_their_structure_every_way_out() {
+        let mut wrong = Vec::new();
+        for shape in NESTED {
+            let edited = edit_html(shape);
+            let sent = teams_cli::api::messages::teams_html_with_media(&edited, &[]).0;
+            let drafted = draft_html(&edited);
+            for (way, got) in [("edit", &edited), ("send", &sent), ("draft", &drafted)] {
+                let got = got.replacen("</table><p>&nbsp;</p>", "</table>", 1);
+                if got != *shape {
+                    wrong.push(format!("{way}: {shape}\n   -> {got}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
 
     /// Teams' autoformat on a document of `text` with the cursor at `pos`
@@ -651,6 +698,7 @@ mod tests {
         // One test (one thread) for everything needing Qt's GUI parts.
         formatting_commands();
         markdown_autoformat();
+        nested_lists_keep_their_structure_every_way_out();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).
         let html = blocks_to_html(

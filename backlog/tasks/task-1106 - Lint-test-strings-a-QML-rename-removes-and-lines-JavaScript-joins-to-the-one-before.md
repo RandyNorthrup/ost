@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-24T15:25:00Z'
-updated_date: '2026-12-24T15:36:00Z'
+updated_date: '2026-12-26T01:40:00Z'
 labels:
   - lint
   - ci
@@ -30,6 +30,12 @@ Two kinds of breakage that qmllint and the QML tests miss, both found late in th
 - [x] #3 Both have unit tests with the real red examples (#929's link_gate.rs and SearchView.qml lines, round 3c's draft_keys.test.mjs), and the checker flags round 3c's broken state
 - [x] #4 lint.sh runs them (asi_paren in qml; qml_text_strings as the new qmltext part, in CI's Changed files job, which has the base's history)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Follow-up 2026-12-26 (ci, from calendar on #994): qml_text_strings took a test's QML file names from its whole source, comments included, so a file that only named a QML file in prose was checked against it (calendar.rs's doc comment "as MeetingForm.qml sends them": 68 false hits). Names now come only from the file's string literals (include_str!, readFileSync, read_to_string arguments), which the lexers already read without comments. Against v0.6.5 the hits go from 20 to 1; the 19 dropped were all comment-only mentions of HarnessTimers.qml. Test: test_a_qml_file_named_only_in_a_comment_is_not_read, red with the old rule.
+<!-- SECTION:NOTES:END -->
 
 ## Final Summary
 

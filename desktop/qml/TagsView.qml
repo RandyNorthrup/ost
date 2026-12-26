@@ -441,7 +441,7 @@ Item {
         color: ibHover.hovered ? view.th.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: view.th.onFill(ib, ibHover.hovered ? view.th.brand : view.th.textStrong) }
         HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: ib.clicked() }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: ib.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: label
         ToolTip.visible: ibHover.hovered

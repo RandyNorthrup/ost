@@ -325,7 +325,7 @@ Rectangle {
                             color: joinH.hovered ? tab.th.brandHover : tab.th.brandFill
                             Text { id: joinText; anchors.centerIn: parent; text: qsTr("Join"); font.family: tab.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: tab.th.onFill(joinBtn, tab.th.textOnBrand) }
                             HoverHandler { id: joinH; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: tab.joinMeeting(tile.m) }
+                            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: tab.joinMeeting(tile.m) }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Join")
                         }

@@ -47,6 +47,42 @@ extern "C" int ost_close_popups_for_masking() noexcept
     return closed;
 }
 
+/// Whether `o` or what it is declared in says it keeps across an account
+/// change (`keepsAccount`: the sign-in page).
+static bool underKeepsAccount(QObject *o)
+{
+    for (QObject *p = o ? o->parent() : nullptr; p; p = p->parent())
+        if (p->property("keepsAccount").toBool())
+            return true;
+    return false;
+}
+
+/// Another account, or a refused sign-in (Codex on #976): close every open
+/// popup, as what it shows or holds is the account before's; called after
+/// draftsDue, so the boxes have kept their text (no popup holds a box that
+/// draftsDue saves). Not in a window that goes on (a call's,
+/// `keepsAccount`), not under the sign-in page (`keepsAccount`), not one of
+/// the sign-in's own (`keepOnAccountChange`). How many closed. The Qt thread.
+extern "C" int ost_close_popups_for_account() noexcept
+{
+    int closed = 0;
+    const auto windows = QGuiApplication::topLevelWindows();
+    for (QWindow *w : windows) {
+        if (w->property("keepsAccount").toBool())
+            continue;
+        const auto all = w->findChildren<QObject *>();
+        for (QObject *o : all) {
+            if (!o->inherits("QQuickPopup") || !o->property("opened").toBool())
+                continue;
+            if (o->property("keepOnAccountChange").toBool() || underKeepsAccount(o))
+                continue;
+            if (QMetaObject::invokeMethod(o, "close"))
+                ++closed;
+        }
+    }
+    return closed;
+}
+
 extern "C" void ost_set_clipboard(const char *text, const char *html) noexcept
 {
     if (!onGuiThread())
@@ -1703,6 +1739,29 @@ extern "C" void ost_drop_file_selector(void *engine) noexcept
     if (selectors.isEmpty() || e->urlInterceptors().size() >= before)
         qWarning("QML file selector not removed (%d found); type loading keeps checking for +selector files",
                  int(selectors.size()));
+}
+
+// Test-harness builds: a top-level QML file that doesn't load (Main.qml,
+// the glue, net guard and video tests' files) ends the run at once, with
+// exit status 7 (main.rs's LOAD_FAILED_STATUS; TASK-1136). The engine has
+// already printed Qt's own error text ("QQmlApplicationEngine failed to
+// load component" and each error); without this the event loop ran on with
+// no window until the run's time limit.
+#include <QtCore/QCoreApplication>
+#include <QtCore/QUrl>
+
+extern "C" void ost_quit_on_load_failure(void *engine) noexcept
+{
+    if (!engine)
+        return;
+    auto *e = static_cast<QQmlApplicationEngine *>(engine);
+    QObject::connect(
+            e, &QQmlApplicationEngine::objectCreationFailed, e,
+            [](const QUrl &url) {
+                qCritical("ost-desktop: %s didn't load (Qt's errors above); quitting", qPrintable(url.toString()));
+                QCoreApplication::exit(7);
+            },
+            Qt::QueuedConnection);
 }
 
 // Development (test-harness builds): a crash (SIGSEGV, SIGBUS, SIGFPE,

@@ -3,10 +3,11 @@ id: TASK-1077
 title: >-
   A message with files keeps its pictures, formatting, mentions and quote, in
   the main box and in a pop-out
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-24T06:34:00Z'
-updated_date: '2026-12-24T09:07:00Z'
+updated_date: '2026-12-26T05:38:00Z'
 labels:
   - compose
   - files
@@ -25,7 +26,7 @@ Found in the send-path audit and the closing sweep (2026-12-24, at 14861816f). C
 <!-- AC:BEGIN -->
 - [ ] #1 A message with files from the main box, the post composer or the in-call pane goes with its pictures and emoji
 - [ ] #2 A message with files from a pop-out or an in-call private tab goes with its formatting, mentions, pictures and quote, as the main box sends it
-- [ ] #3 A plain-text message with files keeps the box's quote
+- [x] #3 A plain-text message with files keeps the box's quote
 - [ ] #4 Tests for each, red without the fix
 - [ ] #5 On main, the files send and the clip message each have a test that runs the path against the mock server, with the picture upload answering after the send would have gone: exactly one message goes, with the uploaded picture. A rewrite that keeps the behaviour must not break these tests (0.6.5 checks the source text instead)
 <!-- AC:END -->
@@ -34,4 +35,8 @@ Found in the send-path audit and the closing sweep (2026-12-24, at 14861816f). C
 
 <!-- SECTION:NOTES:BEGIN -->
 F2 and F3 confirmed in the code (coordinator, 2026-12-24). Built so far (compose, branch local-065-send on b3663b65a, not pushed; after the coordinator's review; tests written, QML drills red, Rust drills and GitHub runs pending, 2026-12-24): fd0000404 (with the quote).
+
+2026-12-25 check: 15355a4f2 (files messages keep pictures, emoji, quote and formatting, main window and chat window; the session at Send carried through the upload) is on main, Released in v0.6.5 (#939, merged into main by #960). Not ticked: the tests and drill verdicts per criterion are not recorded here; #5 (mock-server tests of the files send and the clip message on main) is open.
+
+State check 2026-12-26 (main babc5d5f7): #3 ticked: the_plain_files_send_keeps_its_quote (backend_chat_send_paths_tests.rs, on main with 15355a4f2, released in 0.6.5), red without the fix (drill f2-quote-dropped RED by drill-verdict, 2026-12-24). Not ticked: #1, the pictures' upload: drill f2-no-upload was NOT RED (the source-text tests don't catch it; #5 asks for the mock-server test); #2 has QML test_a_chat_windows_files_go_with_all_its_box_shows and Rust tests but no recorded drill, and the in-call private tab isn't covered; #4 not for each; #5 open. In Progress is right.
 <!-- SECTION:NOTES:END -->

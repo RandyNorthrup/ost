@@ -100,8 +100,91 @@ pub fn catalog() -> Vec<Entry> {
     catalog_cell().lock().unwrap().clone()
 }
 
+/// Where the backgrounds are kept: under the app's cache folder (Teams'
+/// catalog and its pictures, your organization's, meeting themes) and its
+/// data folder (your own).
+#[derive(Clone, Debug)]
+struct Roots {
+    cache: PathBuf,
+    data: PathBuf,
+}
+
+fn roots() -> Roots {
+    #[cfg(test)]
+    if let Some(r) = test_roots::current() {
+        return r;
+    }
+    Roots {
+        cache: crate::backend::cache_base(),
+        data: std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+            .unwrap_or_else(std::env::temp_dir),
+    }
+}
+
+/// Folders of the tests' own for [`roots`], and the effects' state (the
+/// background chosen and shown, your organization's backgrounds) theirs
+/// alone, while a test holds them.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod test_roots {
+    use super::Roots;
+    use std::path::Path;
+    use std::sync::Mutex;
+
+    static ROOTS: Mutex<Option<Roots>> = Mutex::new(None);
+    /// Held by the tests that use their own folders or the effects' state.
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    pub(super) fn current() -> Option<Roots> {
+        ROOTS.lock().unwrap().clone()
+    }
+
+    /// The backgrounds kept under `base` (`base/cache`, `base/data`) until
+    /// the guard goes, with none of your organization's loaded.
+    pub(crate) async fn under(base: &Path) -> Guard {
+        let lock = LOCK.lock().await;
+        *ROOTS.lock().unwrap() = Some(Roots {
+            cache: base.join("cache"),
+            data: base.join("data"),
+        });
+        super::forget_tenant();
+        no_background();
+        Guard { _lock: lock }
+    }
+
+    /// No background on the camera: a test doesn't start with the one an
+    /// earlier test left (a stopped animation's frames never move again).
+    fn no_background() {
+        let mut s = ost_vfx::current();
+        s.background = super::Background::None;
+        ost_vfx::set(s);
+    }
+
+    /// The effects' state for a test that isn't async (its folders the
+    /// app's own).
+    pub(crate) fn held() -> Guard {
+        let lock = LOCK.blocking_lock();
+        no_background();
+        Guard { _lock: lock }
+    }
+
+    pub(crate) struct Guard {
+        _lock: tokio::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            *ROOTS.lock().unwrap() = None;
+            // (A required one would be chosen for every test after.)
+            super::forget_tenant();
+        }
+    }
+}
+
 fn dir() -> PathBuf {
-    crate::backend::cache_base().join("backgrounds")
+    roots().cache.join("backgrounds")
 }
 
 /// The catalog's text from its answer's bytes: Teams' CDN may send it
@@ -152,11 +235,7 @@ pub async fn load_catalog() -> Vec<Entry> {
 /// Your own backgrounds (Teams desktop's Add new keeps them on the device:
 /// `<uuid>.jpeg` and `<uuid>_thumb.jpeg`).
 pub fn uploads_dir() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .unwrap_or_else(std::env::temp_dir)
-        .join("ost/backgrounds/uploads")
+    roots().data.join("ost/backgrounds/uploads")
 }
 
 /// One of your own backgrounds: its id (Teams names it by its uuid) and
@@ -650,7 +729,7 @@ pub fn enforce(c: Choice, e: &Enforcement) -> Choice {
 }
 
 fn tenant_dir() -> PathBuf {
-    crate::backend::cache_base().join("tenant-backgrounds")
+    roots().cache.join("tenant-backgrounds")
 }
 
 /// A safe file name for an object id.
@@ -988,7 +1067,7 @@ pub async fn theme_image(uri: &str) -> String {
 }
 
 fn theme_dir() -> PathBuf {
-    crate::backend::cache_base().join("meeting-themes")
+    roots().cache.join("meeting-themes")
 }
 
 /// A safe file name for a theme picture's object id.
@@ -1488,21 +1567,36 @@ fn play(path: &Path, generation: u64) -> anyhow::Result<()> {
     }
     let every = std::time::Duration::from_secs_f64(1.0 / fps.clamp(1.0, 30.0));
     let mut next = std::time::Instant::now() + every;
+    let mut rested = false;
     while GENERATION.load(Ordering::SeqCst) == generation {
         if !anim.in_use() {
             std::thread::sleep(std::time::Duration::from_millis(200));
-            next = std::time::Instant::now();
+            rested = true;
             continue;
         }
         let Some(frame) = player.next() else { break };
         anim.set_frame(frame);
         let now = std::time::Instant::now();
-        if next > now {
-            std::thread::sleep(next - now);
+        let until = frame_until(now, next, every, rested);
+        rested = false;
+        if until > now {
+            std::thread::sleep(until - now);
         }
-        next = next.max(now) + every;
+        next = until + every;
     }
     Ok(())
+}
+
+/// Until when the frame just shown (at `now`) stays: until `next`, as
+/// planned (at once when that has passed); after a rest, for a frame's
+/// time (`every`), not giving way at once to the frame after it.
+fn frame_until(
+    now: std::time::Instant,
+    next: std::time::Instant,
+    every: std::time::Duration,
+    rested: bool,
+) -> std::time::Instant {
+    if rested { now + every } else { next.max(now) }
 }
 
 #[cfg(test)]
@@ -2029,6 +2123,7 @@ mod tests {
     /// its background is the one in use.
     #[test]
     fn a_background_is_ready_only_once_its_own_choice_is_shown() {
+        let _held = test_roots::held();
         let id = "1b7136b3-71e1-4b1c-bf86-70fc7a066e42";
         *APPLIED.lock().unwrap() = Some(Choice::Catalog(id.into()));
         *FAILED.lock().unwrap() = None;
@@ -2070,3 +2165,7 @@ mod ws_tests;
 #[cfg(test)]
 #[path = "video_effects_more_tests.rs"]
 mod more_tests;
+
+#[cfg(test)]
+#[path = "video_effects_files_tests.rs"]
+mod files_tests;

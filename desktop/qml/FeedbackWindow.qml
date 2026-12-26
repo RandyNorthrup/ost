@@ -37,6 +37,9 @@ import QtQuick.Dialogs
 //   finish on GitHub.
 Window {
     id: win
+    // Another account, or a refused sign-in (accountGone): the account it names is the
+    // account before's, so the window closes.
+    Connections { target: Backends.chat; function onAccountGone() { win.close() } }
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     /// "problem" or "compliment".

@@ -21,10 +21,22 @@ Item {
     // The calendar backend's part: what it was asked.
     QtObject {
         id: backend
-        readonly property var log: ({ args: "" })
+        readonly property var log: ({ args: "", ruleArgs: "" })
         function keptRepeatText(argsJson) {
             log.args = argsJson
             return "Occurs on the second Monday of every month"
+        }
+        // (Rust's kept_series_rule: here the rule as read, with the `last`
+        // a test gives it.)
+        property string last: ""
+        // A new count (the first mark) is the form's, as Rust's kept_ews
+        // takes it.
+        function keptSeriesRule(argsJson) {
+            log.ruleArgs = argsJson
+            const a = JSON.parse(argsJson), rule = a.read
+            if (a.marks[0]) for (const k in a.recurrence.pattern) if (a.recurrence.pattern[k] && a.recurrence.pattern[k].interval) rule.pattern.interval = a.recurrence.pattern[k].interval
+            if (last) rule.last = last
+            return JSON.stringify(rule)
         }
     }
 
@@ -87,14 +99,15 @@ Item {
         // flags Rust keeps the rule by. (PR 2's CalendarView once forwarded
         // recurrenceChanged without them, and the rule went out as the
         // form's "day 24".)
-        function sentUpdate(change) {
+        function sentUpdate(change, series, startUtc) {
+            const g = series || fourthThursday, s = startUtc || "2026-12-24T18:00:00Z"
             const form = view.needForm()
             form.openEvent({
                 id: "AAMkSeriesMaster=", subject: "Plan", event_type: "seriesMaster", is_organizer: true,
-                start_utc: "2026-12-24T18:00:00Z", end_utc: "2026-12-24T18:30:00Z", recurrence: fourthThursday
+                start_utc: s, end_utc: s.replace(":00:00Z", ":30:00Z"), recurrence: g
             }, true, "series")
             compare(form.recurrence.read, true, "the rule as read")
-            compare(JSON.stringify(form.recurrence.graph), JSON.stringify(fourthThursday), "the rule kept as read")
+            compare(JSON.stringify(form.recurrence.graph), JSON.stringify(g), "the rule kept as read")
             const r = form.recurrence
             change(form, r)
             form.markDirty()
@@ -131,8 +144,9 @@ Item {
 
         // A count changed in the series' rule, then its Start date moved
         // (main's TASK-1015 moves the range with it): the rule is still the
-        // one read, with its changed count and its Graph rule; the move adds
-        // no new start of its own (merge of 0.6.5 into main).
+        // one read, with its changed count and its Graph rule. A month's day
+        // follows the new start, as the form shows it and Teams sends it
+        // (calrel2: Last for Dec 31), so the move is a new start (TASK-1098).
         function test_a_changed_count_stays_when_the_start_date_then_moves() {
             let graphAfter = null
             const f = sentUpdate((form, r) => {
@@ -144,9 +158,141 @@ Item {
             compare(JSON.stringify(graphAfter), JSON.stringify(fourthThursday), "the rule as read still")
             compare(f.recurrenceKept, true, "recurrenceKept")
             compare(f.recurrenceIntervalSet, true, "recurrenceIntervalSet: the count kept")
-            compare(f.recurrence.pattern.monthly.interval, 2, "the count sent")
-            compare(f.recurrenceStartSet, false, "recurrenceStartSet: the move is no new start")
+            // (The form reads "the fourth Thursday" as that, TASK-1098; moved
+            // to Dec 31 it follows to the last Thursday.)
+            compare(f.recurrence.pattern.relativeMonthly.interval, 2, "the count sent")
+            compare(f.recurrence.pattern.relativeMonthly.dayOfTheWeekIndex, 4, "the last Thursday, followed")
+            compare(f.recurrenceStartSet, true, "recurrenceStartSet: Rust sends the new start's place, as the radio shows it")
             compare(f.recurrenceRangeSet, false, "recurrenceRangeSet")
+        }
+
+        // Outlook's time line for a series kept as read (TASK-1159): Teams
+        // 26334's form's words (tl1, 2026-12-26, testpc1), not the form's
+        // lossy reading ("Occurs day 28 of every month …").
+        function timeLineOf(recurrence, last) {
+            view.keptRepeatSource = backend
+            backend.last = last || ""
+            backend.log.ruleArgs = ""
+            const form = view.needForm()
+            form.openEvent({
+                id: "AAMkSeriesMaster=", subject: "Plan", event_type: "seriesMaster", is_organizer: true,
+                start_utc: "2027-01-28T17:00:00Z", end_utc: "2027-01-28T17:30:00Z", recurrence: recurrence
+            }, true, "series")
+            verify(form.outlookEdit, "Outlook's form")
+            return form
+        }
+        function when(form) { return "from " + form.fmtTime(form.startAt) + " to " + form.fmtTime(form.endAt) }
+
+        function test_the_time_line_says_a_kept_series_in_outlooks_words_data() {
+            const thu = ["thursday"]
+            return [
+                { tag: "the fourth Thursday", pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: thu, index: "fourth" },
+                  range: { type: "noEnd", startDate: "2027-01-28" }, last: "",
+                  words: "Occurs every fourth Thursday %1 effective Thu 1/28/2027" },
+                { tag: "the last Thursday", pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: thu, index: "last" },
+                  range: { type: "noEnd", startDate: "2027-01-28" }, last: "",
+                  words: "Occurs every last Thursday %1 effective Thu 1/28/2027" },
+                { tag: "the fourth Thursday of January", pattern: { type: "relativeYearly", interval: 1, daysOfWeek: thu, index: "fourth", month: 1 },
+                  range: { type: "noEnd", startDate: "2027-01-28" }, last: "",
+                  words: "Occurs every year on the fourth Thursday of January %1 effective Thu 1/28/2027" },
+                { tag: "the fourth Thursday 12 times", pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: thu, index: "fourth" },
+                  range: { type: "numbered", startDate: "2027-01-28", numberOfOccurrences: 12 }, last: "2027-12-23",
+                  words: "Occurs every fourth Thursday %1 effective Thu 1/28/2027 until Thu 12/23/2027" },
+                { tag: "until a day", pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: thu, index: "fourth" },
+                  range: { type: "endDate", startDate: "2027-01-28", endDate: "2027-06-24" }, last: "",
+                  words: "Occurs every fourth Thursday %1 effective Thu 1/28/2027 until Thu 6/24/2027" },
+                // (Outlook's words for these aren't measured: Teams' sentence, the repeat box's.)
+                { tag: "every 2 months", pattern: { type: "relativeMonthly", interval: 2, daysOfWeek: thu, index: "fourth" },
+                  range: { type: "noEnd", startDate: "2027-01-28" }, last: "",
+                  words: "Occurs on the second Monday of every month" },
+                { tag: "two weekdays", pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: ["monday", "thursday"], index: "fourth" },
+                  range: { type: "noEnd", startDate: "2027-01-28" }, last: "",
+                  words: "Occurs on the second Monday of every month" }
+            ]
+        }
+        function test_the_time_line_says_a_kept_series_in_outlooks_words(d) {
+            const rule = { pattern: d.pattern, range: d.range }
+            const form = timeLineOf(rule, d.last)
+            compare(form.timeLine(), d.words.arg(when(form)))
+            const a = JSON.parse(backend.log.ruleArgs)
+            compare(a.read, rule, "asked with the rule as read")
+            compare(a.recurrence, view.sentRecurrence(form.sentRecurrence(form.recurrence), form.startAt), "and the rule as a save sends it")
+        }
+
+        // The person's own change to a kept series by the week of the month
+        // (TASK-1098): another place is a new rule, the form's, still in
+        // tl1's words; a new count keeps the rule as read, every 2 months,
+        // whose words aren't measured: Teams' sentence, the repeat box's.
+        function test_a_kept_series_with_a_new_place_or_count() {
+            const fourth = { pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: ["thursday"], index: "fourth" },
+                             range: { type: "noEnd", startDate: "2027-01-28" } }
+            let form = timeLineOf(fourth)
+            form.pickChoice({ by: "relative", place: 4 })
+            verify(!form.recurrence.read, "another place is a new rule")
+            compare(form.timeLine(), "Occurs every last Thursday %1 effective Thu 1/28/2027".arg(when(form)))
+            form = timeLineOf(fourth)
+            const r = form.recurrence
+            form.recurrence = form.repeatTo(r.unit, 2, r.days, r.start, r.end)
+            verify(form.recurrence.read && form.recurrence.intervalSet, "a new count keeps the rule as read")
+            compare(form.timeLine(), form.summary(form.recurrence))
+            compare(form.timeLine(), "Occurs on the second Monday of every month")
+            compare(JSON.parse(backend.log.ruleArgs).marks, [true, false, false])
+        }
+
+        // A rule the form reads whole keeps the form's own words.
+        function test_a_weekly_series_keeps_the_forms_words() {
+            const form = timeLineOf({ pattern: { type: "weekly", interval: 1, daysOfWeek: ["thursday"] }, range: { type: "noEnd", startDate: "2027-01-28" } })
+            compare(form.timeLine(), "Occurs every Thursday %1 effective Thu 1/28/2027".arg(when(form)))
+        }
+
+        // The form's own monthly words, as tl1's r4 has them ("Occurs on day
+        // 28 of every month from 12:00 PM to 12:30 PM effective Thu
+        // 1/28/2027"); every 2 months or years isn't "every month" or "every
+        // year": Teams' sentence, the repeat box's (Outlook's words for it
+        // aren't measured).
+        function test_a_monthly_series_by_date_says_its_interval_data() {
+            return [
+                { tag: "on day 28", pattern: { type: "absoluteMonthly", interval: 1, dayOfMonth: 28 } },
+                { tag: "every 2 months on day 28", pattern: { type: "absoluteMonthly", interval: 2, dayOfMonth: 28 } },
+                { tag: "every 2 years on January 28", pattern: { type: "absoluteYearly", interval: 2, dayOfMonth: 28, month: 1 } }
+            ]
+        }
+        function test_a_monthly_series_by_date_says_its_interval(d) {
+            const form = timeLineOf({ pattern: d.pattern, range: { type: "noEnd", startDate: "2027-01-28" } })
+            if (d.pattern.interval === 1)
+                compare(form.timeLine(), "Occurs on day 28 of every month %1 effective Thu 1/28/2027".arg(when(form)))
+            else {
+                compare(form.recurrence.interval, 2, "the form reads the interval")
+                compare(form.timeLine(), form.summary(form.recurrence))
+                verify(!/^Occurs (on day 28 of every month|every January 28)/.test(form.timeLine()), form.timeLine())
+            }
+        }
+
+        // A series by date ("day 24", as Graph reads it) moved to Dec 26:
+        // the radio says "On day 26" and the save sends the new start's day.
+        readonly property var day24: ({
+            pattern: { type: "absoluteMonthly", interval: 1, dayOfMonth: 24 },
+            range: { type: "numbered", startDate: "2026-12-24", numberOfOccurrences: 12 }
+        })
+        function test_a_series_by_date_moved_by_the_start_date_sends_the_new_day() {
+            const f = sentUpdate((form, r) => form.startAt = new Date(2026, 11, 26, 10, 0), day24)
+            compare(f.recurrenceKept, true, "recurrenceKept")
+            compare(f.recurrenceStartSet, true, "recurrenceStartSet")
+            compare(f.recurrence.pattern.monthly.dayOfMonth, 26, "the form's day, as its radio shows it")
+            compare(f.recurrenceIntervalSet, false)
+            compare(f.recurrenceRangeSet, false)
+        }
+
+        // "The first weekday of every month", a rule the form can't show,
+        // moved: its rule as read goes with the new start, none guessed.
+        readonly property var firstWeekday: ({
+            pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: ["monday", "tuesday", "wednesday", "thursday", "friday"], index: "first" },
+            range: { type: "numbered", startDate: "2027-02-01", numberOfOccurrences: 6 }
+        })
+        function test_an_unshowable_rule_moved_by_the_start_date_stays_as_read() {
+            const f = sentUpdate((form, r) => form.startAt = new Date(2027, 2, 1, 10, 0), firstWeekday, "2027-02-01T18:00:00Z")
+            compare(f.recurrenceKept, true, "recurrenceKept")
+            compare(f.recurrenceStartSet, false, "recurrenceStartSet: the rule as read, from the new start")
         }
 
         function test_without_a_source_there_are_no_words() {

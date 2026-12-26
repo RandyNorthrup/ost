@@ -72,7 +72,8 @@ Item {
             const a = words.log.last
             compare(a.kept.read, graph, "it is asked about the rule as read")
             compare(a.kept.marks, [false, false, false], "nothing changed")
-            compare(a.r.patternType, 3, "with the recurrence the form sends")
+            // ("The second Monday" read as that, TASK-1098.)
+            compare(a.r.patternType, 4, "with the recurrence the form sends")
             compare(a.start.getTime(), form.startAt.getTime(), "from the series' start")
         }
 

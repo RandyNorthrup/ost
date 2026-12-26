@@ -6,7 +6,11 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-20T20:11:00Z'
-labels: []
+updated_date: '2026-12-25T19:40:00Z'
+labels:
+  - meetings
+  - chat
+  - privacy
 dependencies: []
 priority: medium
 ---

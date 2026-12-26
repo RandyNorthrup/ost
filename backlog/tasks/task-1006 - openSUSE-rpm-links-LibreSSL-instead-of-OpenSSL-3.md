@@ -3,9 +3,9 @@ id: TASK-1006
 title: openSUSE rpm links LibreSSL instead of OpenSSL 3
 status: Done
 assignee:
-  - '@test-infra'
+  - '@test-infra-agent'
 created_date: '2026-12-22T17:08:00Z'
-updated_date: '2026-12-24T07:17:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels: []
 dependencies: []
 priority: medium

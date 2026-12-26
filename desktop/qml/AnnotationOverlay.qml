@@ -15,6 +15,9 @@ import QtQuick.Window
 // window shrinking to the toolbar does.
 Window {
     id: win
+    // A call's window goes on as it is when the account changes: its popups
+    // stay (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepsAccount: true
     title: "OST annotation"
     color: "transparent"
     flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool

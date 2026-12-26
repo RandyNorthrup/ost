@@ -21,6 +21,9 @@ import QtQuick.Controls
 // Pop in (or closing it) puts the captions back under the stage.
 Window {
     id: win
+    // A call's window goes on as it is when the account changes: its popups
+    // stay (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepsAccount: true
     /// The window's theme, typed: read it as win.th.<token> (TASK-0666).
     readonly property Theme th: theme
     property string meetingTitle: ""

@@ -172,7 +172,7 @@ Window {
     signal openView(string view)
     signal joinMeeting(string chatId, string chatName)
     signal joinMeetingUrl(string url, string title)
-    signal openSettings()
+    signal openSettings(string page)
     /// The incoming call's buttons (kind "call").
     signal acceptCall(bool video)
     signal declineCall()
@@ -247,6 +247,17 @@ Window {
     }
     /// Test hook: the sound player, once made.
     function soundForTest() { return soundLoader.item }
+    // Another account, or a refused sign-in (accountGone): the banners are
+    // the account before's, a quick reply being written with them. A call's
+    // stays: calls and meetings go on as they are.
+    Connections {
+        target: Backends.chat
+        function onAccountGone() {
+            for (const id of Object.keys(root.toasts)) if (root.toasts[id].kind !== "call") root.forget(id)
+            root.regenerate("")
+            Qt.callLater(root.keysStillHere)
+        }
+    }
     /// Take a banner away (its action ran, it was closed, or it timed out).
     function dismiss(id) {
         forget(id)
@@ -537,6 +548,11 @@ Window {
     // More options ▸ Go to Notification settings.
     component MoreButton: HeadButton {
         id: mb
+        /// The Settings page its one item goes to: a message's card has
+        /// "Go to Notification settings", a call's "Go to Call settings"
+        /// (Teams 26334's incoming 1:1 call toast, its More options read
+        /// in slot cb1226v: that one item).
+        property string settingsPage: "notifications"
         icon: "more-horizontal-20"; label: qsTr("More options")
         open: moreMenu.opened
         onClicked: moreMenu.opened ? moreMenu.close() : moreMenu.open()
@@ -555,11 +571,11 @@ Window {
                 Text {
                     id: settingsText
                     x: 36; anchors.verticalCenter: parent.verticalCenter
-                    text: qsTr("Go to Notification settings")
+                    text: mb.settingsPage === "calls" ? qsTr("Go to Call settings") : qsTr("Go to Notification settings")
                     font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill2, root.th.text)
                 }
                 HoverHandler { id: settingsHover; cursorShape: Qt.PointingHandCursor }
-                MouseArea { anchors.fill: parent; onClicked: { moreMenu.close(); root.openSettings() } }
+                MouseArea { anchors.fill: parent; onClicked: { moreMenu.close(); root.openSettings(mb.settingsPage) } }
                 Accessible.role: Accessible.MenuItem
                 Accessible.name: settingsText.text
             }
@@ -1069,7 +1085,7 @@ Window {
 
             Header {
                 visible: !root.compact
-                MoreButton {}
+                MoreButton { settingsPage: "calls" }
                 HeadButton { icon: "dismiss-20"; label: qsTr("Dismiss notification"); onClicked: cc.ignore() }
             }
             // Teams' header (notifications-app's calling notification:
@@ -1108,7 +1124,7 @@ Window {
                     visible: root.compact
                     anchors.right: parent.right; anchors.rightMargin: -4
                     height: 23.33
-                    MoreButton { small: true }
+                    MoreButton { small: true; settingsPage: "calls" }
                     HeadButton { small: true; icon: "dismiss-20"; label: qsTr("Dismiss notification"); onClicked: cc.ignore() }
                 }
                 Accessible.role: Accessible.StaticText
@@ -1151,7 +1167,7 @@ Window {
                     id: callButtons
                     visible: !cc.header
                     anchors.right: parent.right; height: parent.height
-                    MoreButton { small: true }
+                    MoreButton { small: true; settingsPage: "calls" }
                     HeadButton { small: true; icon: "dismiss-20"; label: qsTr("Dismiss notification"); onClicked: cc.ignore() }
                 }
             }

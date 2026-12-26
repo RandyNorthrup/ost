@@ -3,10 +3,11 @@ id: TASK-0995
 title: >-
   A clip's recordings are deleted once its message has gone and at sign-out
   (0.6.3)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-22T15:17:00Z'
-updated_date: '2026-12-24T06:10:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - compose
   - privacy
@@ -42,4 +43,6 @@ A rendered clip (clip-<ms>.mp4) and its recordings stay in ~/.cache/ost/recordin
 
 <!-- SECTION:NOTES:BEGIN -->
 Closing sweep 2026-12-24: on main: #4 1cc87ffd1 (account_files.rs::sign_out_never_deletes_an_edited_copy_it_couldnt_move); #5 9913019aa (private_fs.rs::removing_a_folder_never_follows_a_link_in_it, ::only_a_file_right_inside_is_removed, ::the_sweep_takes_only_ours_old_and_unneeded); #7 1cc87ffd1, 1834da202 (account_files.rs::sign_out_takes_what_can_be_fetched_again_and_nothing_of_yours, disk_cache.rs::a_fetched_file_the_sweeper_removed_is_fetched_again); #10 same sign-out test; #11 9dfaf0b58 (log_lint_tests.rs::log_lines_carry_no_account_content); #12, #13 117887baa (account_files.rs::earlier_versions_leftovers_go_once_and_only_those, ::an_unreadable_state_file_deletes_nothing). Not proven: #1 nothing lists what writes to the recordings folder; #2 recorder files are made 0600 only at upload or render (backend_chat.rs:4736-4742), edit parts and frames never, no test; #3 no test that a clip's files go into local_files at Send; #6 no recorded red drills; #8 no test of the 0700 folders at start (main.rs:414) or 0600 cache files; #9 no recorded GNOME and KDE check.
+
+Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #1 NOT BUILT (no list of writers in the notes). #2 folder MET (9913019aa, its_folders_are_made_owner_only_and_old_open_ones_closed), files NOT BUILT (edit parts and frame-*.jpg keep the umask's rights). #3 NO TEST (send path/settle). #6 open (no 'sent' test, no drills recorded). #8 NO TEST/part NOT BUILT: main.rs prepare_private_folders untested; custom_emoji_file and team_picture_changed write umask rights. #9 LIVE: GNOME and KDE session, OST Test 1 with a meeting today: Up next shown, gone after sign-out, gone after a quit once it ended, .desktop file 0600 and still launches.
 <!-- SECTION:NOTES:END -->

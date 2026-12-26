@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-14T00:29:00Z'
-updated_date: '2026-12-14T00:30:00Z'
+updated_date: '2026-12-25T19:41:00Z'
 labels:
   - security
   - dependencies
@@ -35,3 +35,9 @@ Dependabot alert 1: fontTools 4.33.0 to 4.60.1 can write arbitrary files and inj
 
 - (Dependabot closes alert 1 itself once this is on main.)
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. tools/fonts/requirements.txt pins fontTools 4.60.2 (GHSA-768j-98cg-p3fv) with its sdist and cp313 wheel hashes; build_ost_sans.py rebuilt all five OST Sans files byte-identical to ost-sans.sha256 and test_ost_sans.py passed (a3da03d9c). The build used only fontTools.ttLib, so 4.60.1 wasn't exploitable here.
+<!-- SECTION:FINAL_SUMMARY:END -->

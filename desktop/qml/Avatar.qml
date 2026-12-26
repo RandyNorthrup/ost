@@ -112,6 +112,7 @@ Rectangle {
         onHoveredChanged: if (root.th.hoverCard) { if (hovered) { backend.rememberPersonName(root.photoId, root.knownName); root.th.hoverCard.hoverEnter(root.photoId, root, root.knownName, root.presence) } else root.th.hoverCard.hoverLeave() }
     }
     TapHandler {
+        gesturePolicy: TapHandler.ReleaseWithinBounds
         enabled: root.opensProfile && root.photoId.indexOf("8:orgid:") === 0
         onTapped: { if (root.th.hoverCard) root.th.hoverCard.close(); backend.requestProfile(root.photoId, root.knownName, root.presence) }
     }

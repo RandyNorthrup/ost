@@ -304,6 +304,29 @@ def ostify(text, locale="en-us"):
 # ------------------------------------------------------------- OST's text
 
 
+# A Rust string literal's escapes: \u{…} (any number of hex digits up to
+# six), \x.., \n, \r, \t, \0, \\, \", \' and a backslash before a line
+# break (it and the next line's leading blanks drop out). Python's
+# unicode_escape knew only \uXXXX: a \u{201c} stopped `gen` for everyone.
+_RUST_ESC = re.compile(r"\\(u\{([0-9A-Fa-f]{1,6})\}|x([0-7][0-9A-Fa-f])|\n\s*|.)", re.S)
+_RUST_SIMPLE = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "\\": "\\", '"': '"', "'": "'"}
+
+
+def rust_unescape(text):
+    """The text a Rust string literal's body (between its quotes) stands for."""
+
+    def one(m):
+        code = m.group(2) or m.group(3)
+        if code:
+            return chr(int(code, 16))
+        e = m.group(1)
+        if e.startswith("\n"):
+            return ""
+        return _RUST_SIMPLE.get(e, "\\" + e)
+
+    return _RUST_ESC.sub(one, text)
+
+
 def qml_strings():
     """qsTr calls in OST's QML: {(source, disambiguation): [file:line]}."""
     found = collections.defaultdict(list)
@@ -339,7 +362,7 @@ def qml_strings():
                 if cut >= 0:
                     src = src[:cut]
                 for m in pat.finditer(src):
-                    s = m.group(1).encode().decode("unicode_escape").encode("latin-1").decode("utf-8")
+                    s = rust_unescape(m.group(1))
                     found[(s, m.group(2) or "")].append(f"{f}:{src.count(chr(10), 0, m.start()) + 1}")
     return found
 

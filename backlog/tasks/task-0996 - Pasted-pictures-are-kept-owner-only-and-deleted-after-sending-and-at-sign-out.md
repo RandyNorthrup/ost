@@ -1,10 +1,11 @@
 ---
 id: TASK-0996
 title: Pasted pictures are kept owner-only and deleted after sending and at sign-out
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-22T15:18:00Z'
-updated_date: '2026-12-24T06:10:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - compose
   - privacy
@@ -34,4 +35,6 @@ A pasted picture (and Attach media's) is written to ~/.cache/ost/pasted/<uuid>.p
 
 <!-- SECTION:NOTES:BEGIN -->
 Closing sweep 2026-12-24: on main: #1 9913019aa, beb312363 (private_fs.rs::each_profile_has_its_own_folder, ::a_new_file_is_owner_only_and_never_over_a_link); #2 1cc87ffd1, 117887baa (account_files.rs::its_own_unnamed_files_go_at_start, private_fs.rs::the_sweep_takes_only_ours_old_and_unneeded); #3 117887baa (::its_own_unnamed_files_go_at_start); #6 1834da202 (::drawn_pictures_are_the_profiles_own). Not proven: #4 no recorded red drills; #5 calendar attachments, Recognition capture and the voicemail folder untested (ab9bc897e tests feedback and open/ only); #7 no test that a sent message's pasted files go into local_files (backend_chat.rs:14281, :9258).
+
+Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #4 open (no end-to-end 'sent' test, no drills recorded). #5 NO TEST for calendar attachments, Recognition capture and voicemail (runtime wipe: every remove_account_root test passes runtime None); calendar attachments go through save_unique with umask rights. #7 NO TEST for 'once its message has gone' (send_rich_as local_files + settle); start and sign-out parts tested, at 1 h.
 <!-- SECTION:NOTES:END -->

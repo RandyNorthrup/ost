@@ -109,7 +109,7 @@ Item {
             color: chipMoreHover.hovered ? root.th.menuHover : "transparent"
             FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: root.th.onFill(chipMore, chipMoreHover.hovered ? root.th.textStrong : root.th.textSecondary) }
             HoverHandler { id: chipMoreHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.menuRequested(chipMore) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.menuRequested(chipMore) }
             ToolTip.visible: chipMoreHover.hovered
             ToolTip.delay: 500
             ToolTip.text: qsTr("More options")

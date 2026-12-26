@@ -7,6 +7,7 @@ import com.ost.desktop
 import QtQuick.Window
 import "calendar_place.mjs" as CalPlace
 import "collab_pane.mjs" as CollabPane
+import "section_cycle.mjs" as SectionCycle
 
 // One of Teams' own apps in a window of its own: the app bar menu's "Open
 // in new window" on Chat, Teams, Activity, Calls or Events (Teams' ECS
@@ -105,10 +106,45 @@ Window {
         if (!id) return
         if (isChannel) win.chatApi.openChannelWindow(id); else win.chatApi.openChatWindow(id)
     }
+    // Another account, or a refused sign-in (accountGone): what it shows is
+    // the account before's. The box lets go of its chat first (its 400 ms
+    // save never comes after), then the window closes, as a chat's own.
+    Connections { target: Backends.chat; function onAccountGone() { chat.draftChat = ""; win.close() } }
     onClosing: {
         closeShown()
         if (calendarToken) Backends.calendar.closeCalendarWindow(calendarKey)
     }
+
+    // Teams' section keys in this window too, as in Main.qml (TASK-1111):
+    // F6 / Ctrl+F6 the next section, Shift+F6 / Ctrl+Shift+F6 the one
+    // before; the calendar's Ctrl+Shift+Tab comes as its sectionStep.
+    // (Inside the calendar its Ctrl+F6 goes round the calendar's own
+    // sections: CalendarView ownSections; F6 stays this window's.)
+    Shortcut { sequences: ["Ctrl+F6", "F6"]; onActivated: win.cycleSection(1) }
+    Shortcut { sequences: ["Ctrl+Shift+F6", "Shift+F6"]; onActivated: win.cycleSection(-1) }
+    Connections {
+        target: calendarLoader.item
+        ignoreUnknownSignals: true
+        function onSectionStep(by) { win.cycleSection(by) }
+    }
+    /// This window's sections in F6 order, each [its root, focus it]
+    /// (section_cycle.mjs): the list or feed beside a chat, then the
+    /// chat's header and compose box, as Main.qml's; an app with sections
+    /// of its own offers them (the calendar's pane, toolbar and grid, or
+    /// its open form), another the app itself. (The title bar takes no
+    /// focus.)
+    function sections() {
+        const own = v => !v ? [] : typeof v.sections === "function" ? v.sections()
+            : [[v, () => typeof v.focusHeader === "function" ? v.focusHeader() : v.forceActiveFocus(Qt.TabFocusReason)]]
+        let list = own(side.item)
+        if (chat.visible)
+            list = list.concat([[chat.headerItem, () => chat.focusHeader()], [chat.composeBox, () => chat.focusCompose()]])
+        for (const l of [callsLoader, oneDriveLoader, calendarLoader, eventsLoader])
+            if (l.active) list = list.concat(own(l.item))
+        return list
+    }
+    // (section_cycle.mjs: a popup with the keyboard keeps it.)
+    function cycleSection(step) { return SectionCycle.cycle(win.sections(), () => win.activeFocusItem, step) }
 
     readonly property Item titleRowForTest: titleRow
     ChildWindowTitleBar {

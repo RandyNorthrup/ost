@@ -82,12 +82,14 @@ export function keyPressed(group, e, focused, vertical, rtl, press) {
     if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false;
     if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) {
         // Tab or Shift+Tab out: back in, the focus goes to the item it left,
-        // whether the arrows or a menu giving the focus back put it there.
+        // whether the arrows or a menu giving the focus back put it there;
+        // in a tab list with a selected item shown, to that one instead.
         const s = stops(group.items);
         const at = stopOf(group, s, focused);
         if (at) {
-            group.current = at;
-            group.lastIndex = s.indexOf(at);
+            const back = group.selected && s.includes(group.selected) ? group.selected : at;
+            group.current = back;
+            group.lastIndex = s.indexOf(back);
         }
         return false;
     }
@@ -103,7 +105,9 @@ export function keyPressed(group, e, focused, vertical, rtl, press) {
     }
     const next = vertical ? Qt.Key_Down : rtl ? Qt.Key_Left : Qt.Key_Right;
     const back = vertical ? Qt.Key_Up : rtl ? Qt.Key_Right : Qt.Key_Left;
-    if (e.key !== next && e.key !== back && e.key !== Qt.Key_Home && e.key !== Qt.Key_End) return false;
+    // (`homeEnd` false: Home and End aren't the group's; unset, they are.)
+    const homeEnd = group.homeEnd !== false;
+    if (e.key !== next && e.key !== back && !(homeEnd && (e.key === Qt.Key_Home || e.key === Qt.Key_End))) return false;
     const s = stops(group.items);
     if (s.length === 0) return false;
     // (Arrows only on the group's own items: on Send, a Tab stop beside the
@@ -124,4 +128,38 @@ export function keyPressed(group, e, focused, vertical, rtl, press) {
     }
     focusOn(group, s, s[n], e.key === back || e.key === Qt.Key_Home ? Qt.BacktabFocusReason : Qt.TabFocusReason);
     return true;
+}
+
+/// A popup's rows or grid by an arrow key (the format bar's menus and
+/// pickers, TASK-0857): the index the key moves the focus to from `at` (-1:
+/// none focused yet) among `n` stops, or -1 if the key doesn't move it.
+/// `cols` 1 is a list, as Fluent's menus: Down / Up go round, Home / End,
+/// Left / Right aren't moves. `cols` more than 1 is a grid after `lead`
+/// stops of a row each (the colour picker's No highlight above its
+/// swatches): Left / Right step in reading order, Down / Up a row, all
+/// stopping at the edges, Up from the grid's first row onto the last lead
+/// stop; Home and End the first and the last stop.
+export function gridStep(key, at, n, cols, lead = 0) {
+    if (n <= 0) return -1;
+    if (key === Qt.Key_Home) return 0;
+    if (key === Qt.Key_End) return n - 1;
+    if (at < 0 || at >= n) {
+        return key === Qt.Key_Down || key === Qt.Key_Right ? 0 : key === Qt.Key_Up || key === Qt.Key_Left ? n - 1 : -1;
+    }
+    if (cols <= 1) {
+        if (key === Qt.Key_Down) return (at + 1) % n;
+        if (key === Qt.Key_Up) return (at - 1 + n) % n;
+        return -1;
+    }
+    if (key === Qt.Key_Right) return Math.min(at + 1, n - 1);
+    if (key === Qt.Key_Left) return Math.max(at - 1, 0);
+    if (at < lead) {
+        if (key === Qt.Key_Down) return Math.min(at + 1, n - 1);
+        if (key === Qt.Key_Up) return Math.max(at - 1, 0);
+        return -1;
+    }
+    const g = at - lead;
+    if (key === Qt.Key_Down) return g + cols < n - lead ? at + cols : at;
+    if (key === Qt.Key_Up) return g - cols >= 0 ? at - cols : lead > 0 ? lead - 1 : at;
+    return -1;
 }

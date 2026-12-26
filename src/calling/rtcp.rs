@@ -19,24 +19,34 @@ const PT_SDES: u8 = 202;
 /// SDES item types.
 const SDES_CNAME: u8 = 1;
 
-/// Statistics for tracking received RTP packets (used to build RR blocks).
+/// What the call test received (its result's counts; the report blocks
+/// come from [`super::recv_report`]).
 #[derive(Debug, Clone, Default)]
 pub struct RtpRecvStats {
     pub packets_received: u32,
-    pub highest_seq: u32, // extended highest sequence number
-    pub jitter: u32,      // interarrival jitter (RFC 3550 A.8), fixed-point
-    pub last_sr_ntp: u32, // middle 32 bits of NTP timestamp from last SR
-    pub last_sr_recv_time: Option<std::time::Instant>,
-    pub packets_lost: u32,
-    pub expected_prior: u32,
-    pub received_prior: u32,
-    /// Previous packet's relative transit time (arrival minus RTP
-    /// timestamp, wrapping), once a packet has been seen.
-    prev_transit: Option<u32>,
-    /// The jitter estimate times 16 (RFC 3550 A.8's integer form, which
-    /// keeps the fractions `jitter` drops).
-    jitter_q4: u64,
+    pub highest_seq: u32,
 }
+
+/// One report block (RFC 3550 6.4.1): what we received of `ssrc`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReportBlock {
+    pub ssrc: u32,
+    /// Lost since the last report, of 256.
+    pub fraction: u8,
+    /// Lost in all (24 bits).
+    pub cumulative_lost: u32,
+    /// The extended highest sequence number (cycles << 16 | number).
+    pub highest_seq: u32,
+    /// Interarrival jitter, in the stream's RTP clock units.
+    pub jitter: u32,
+    /// The middle 32 bits of the NTP time of the sender's last report on
+    /// it, and the time since, in 1/65536 s (0 and 0 before one).
+    pub lsr: u32,
+    pub dlsr: u32,
+}
+
+/// Report blocks one SR or RR can carry (its 5-bit count).
+pub const MAX_REPORT_BLOCKS: usize = 31;
 
 /// Statistics for tracking sent RTP packets (used to build SR).
 #[derive(Debug, Clone, Default)]
@@ -88,181 +98,71 @@ pub fn ntp_timestamp() -> u64 {
     (secs << 32) | frac
 }
 
-/// Update interarrival jitter estimate (RFC 3550, appendix A.8).
-///
-/// `rtp_timestamp` is the RTP timestamp from the received packet.
-/// `arrival_clock` is a monotonic clock value in the same units as RTP timestamp (8kHz for PCMU).
-/// Both wrap, as RTP timestamps do, so the transit times are compared
-/// modulo 2^32.
-pub fn update_jitter(stats: &mut RtpRecvStats, rtp_timestamp: u32, arrival_clock: u32) {
-    let transit = arrival_clock.wrapping_sub(rtp_timestamp);
-    if let Some(prev) = stats.prev_transit {
-        // D(i-1, i): the difference of the two transit times, signed.
-        let d = u64::from((transit.wrapping_sub(prev) as i32).unsigned_abs());
-        // J(i) = J(i-1) + (|D(i-1,i)| - J(i-1)) / 16, in A.8's integer
-        // form on 16 * J: it falls again when |D| is below the estimate.
-        let j = stats.jitter_q4;
-        stats.jitter_q4 = (j + d - ((j + 8) >> 4)).min(u64::from(u32::MAX) << 4);
-        stats.jitter = (stats.jitter_q4 >> 4) as u32;
-    }
-    stats.prev_transit = Some(transit);
-}
-
-/// Build a compound RTCP Sender Report + SDES packet.
+/// Build a compound RTCP Sender Report + SDES packet, with a report
+/// block on each stream in `blocks` (the first 31).
 pub fn build_sender_report(
     send_stats: &RtpSendStats,
-    recv_stats: &RtpRecvStats,
-    remote_ssrc: u32,
+    blocks: &[ReportBlock],
     cname: &str,
 ) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(128);
+    let blocks = &blocks[..blocks.len().min(MAX_REPORT_BLOCKS)];
+    let mut buf = Vec::with_capacity(64 + 24 * blocks.len());
 
     let ntp = ntp_timestamp();
-    let ntp_hi = (ntp >> 32) as u32;
-    let ntp_lo = ntp as u32;
-
-    // --- SR packet ---
-    // RC=1 if we have a remote SSRC to report on, else RC=0
-    let rc: u8 = if remote_ssrc != 0 && recv_stats.packets_received > 0 {
-        1
-    } else {
-        0
-    };
-
-    // Header: V=2, P=0, RC, PT=200
-    buf.push(0x80 | rc);
+    // Header: V=2, P=0, RC, PT=200; its length is filled in below.
+    buf.push(0x80 | blocks.len() as u8);
     buf.push(PT_SR);
-
-    // Length placeholder (in 32-bit words minus 1)
-    let len_pos = buf.len();
-    buf.extend_from_slice(&[0, 0]); // filled later
-
-    // SSRC of sender
+    buf.extend_from_slice(&[0, 0]);
     buf.extend_from_slice(&send_stats.ssrc.to_be_bytes());
-
-    // NTP timestamp
-    buf.extend_from_slice(&ntp_hi.to_be_bytes());
-    buf.extend_from_slice(&ntp_lo.to_be_bytes());
-
-    // RTP timestamp (corresponding to NTP time)
+    // NTP timestamp, and the RTP timestamp it corresponds to.
+    buf.extend_from_slice(&((ntp >> 32) as u32).to_be_bytes());
+    buf.extend_from_slice(&(ntp as u32).to_be_bytes());
     buf.extend_from_slice(&send_stats.last_rtp_timestamp.to_be_bytes());
-
-    // Sender's packet count
     buf.extend_from_slice(&send_stats.packets_sent.to_be_bytes());
-
-    // Sender's octet count
     buf.extend_from_slice(&send_stats.bytes_sent.to_be_bytes());
+    push_blocks(&mut buf, blocks);
+    set_length(&mut buf, 0);
 
-    // Report block (if we have received packets from remote)
-    if rc == 1 {
-        // SSRC_1 (source being reported)
-        buf.extend_from_slice(&remote_ssrc.to_be_bytes());
-
-        // Fraction lost + cumulative lost
-        let expected = recv_stats
-            .highest_seq
-            .wrapping_sub(recv_stats.expected_prior);
-        let received_interval = recv_stats
-            .packets_received
-            .wrapping_sub(recv_stats.received_prior);
-        let lost_interval = expected.saturating_sub(received_interval);
-        let fraction = if expected > 0 {
-            ((lost_interval as u64 * 256) / expected as u64) as u8
-        } else {
-            0
-        };
-        let cumulative_lost = recv_stats.packets_lost & 0x00FFFFFF;
-        buf.push(fraction);
-        buf.push((cumulative_lost >> 16) as u8);
-        buf.push((cumulative_lost >> 8) as u8);
-        buf.push(cumulative_lost as u8);
-
-        // Extended highest sequence number received
-        buf.extend_from_slice(&recv_stats.highest_seq.to_be_bytes());
-
-        // Interarrival jitter
-        buf.extend_from_slice(&recv_stats.jitter.to_be_bytes());
-
-        // Last SR (middle 32 bits of NTP timestamp from last received SR)
-        buf.extend_from_slice(&recv_stats.last_sr_ntp.to_be_bytes());
-
-        // DLSR (delay since last SR, in 1/65536 seconds)
-        let dlsr = if let Some(recv_time) = recv_stats.last_sr_recv_time {
-            let elapsed = recv_time.elapsed();
-            let secs = elapsed.as_secs() as u32;
-            let frac = (elapsed.subsec_nanos() as u64 * 65536 / 1_000_000_000) as u32;
-            (secs << 16) | frac
-        } else {
-            0
-        };
-        buf.extend_from_slice(&dlsr.to_be_bytes());
-    }
-
-    // Fill SR length: (bytes after header / 4) - 1... actually length = (total_bytes/4) - 1
-    let sr_words = (buf.len() / 4) - 1;
-    buf[len_pos] = (sr_words >> 8) as u8;
-    buf[len_pos + 1] = sr_words as u8;
-
-    // --- SDES packet ---
     append_sdes(&mut buf, send_stats.ssrc, cname);
-
     buf
 }
 
-/// Build a compound RTCP Receiver Report + SDES packet.
-pub fn build_receiver_report(
-    local_ssrc: u32,
-    recv_stats: &RtpRecvStats,
-    remote_ssrc: u32,
-    cname: &str,
-) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(64);
-
-    let rc: u8 = if remote_ssrc != 0 && recv_stats.packets_received > 0 {
-        1
-    } else {
-        0
-    };
-
-    // Header
-    buf.push(0x80 | rc);
+/// Build a compound RTCP Receiver Report + SDES packet, with a report
+/// block on each stream in `blocks` (the first 31).
+pub fn build_receiver_report(local_ssrc: u32, blocks: &[ReportBlock], cname: &str) -> Vec<u8> {
+    let blocks = &blocks[..blocks.len().min(MAX_REPORT_BLOCKS)];
+    let mut buf = Vec::with_capacity(40 + 24 * blocks.len());
+    buf.push(0x80 | blocks.len() as u8);
     buf.push(PT_RR);
-    let len_pos = buf.len();
     buf.extend_from_slice(&[0, 0]);
-
     buf.extend_from_slice(&local_ssrc.to_be_bytes());
-
-    if rc == 1 {
-        buf.extend_from_slice(&remote_ssrc.to_be_bytes());
-
-        let fraction: u8 = 0;
-        let cumulative_lost = recv_stats.packets_lost & 0x00FFFFFF;
-        buf.push(fraction);
-        buf.push((cumulative_lost >> 16) as u8);
-        buf.push((cumulative_lost >> 8) as u8);
-        buf.push(cumulative_lost as u8);
-
-        buf.extend_from_slice(&recv_stats.highest_seq.to_be_bytes());
-        buf.extend_from_slice(&recv_stats.jitter.to_be_bytes());
-        buf.extend_from_slice(&recv_stats.last_sr_ntp.to_be_bytes());
-
-        let dlsr = if let Some(recv_time) = recv_stats.last_sr_recv_time {
-            let elapsed = recv_time.elapsed();
-            ((elapsed.as_secs() as u32) << 16)
-                | (elapsed.subsec_nanos() as u64 * 65536 / 1_000_000_000) as u32
-        } else {
-            0
-        };
-        buf.extend_from_slice(&dlsr.to_be_bytes());
-    }
-
-    let rr_words = (buf.len() / 4) - 1;
-    buf[len_pos] = (rr_words >> 8) as u8;
-    buf[len_pos + 1] = rr_words as u8;
+    push_blocks(&mut buf, blocks);
+    set_length(&mut buf, 0);
 
     append_sdes(&mut buf, local_ssrc, cname);
-
     buf
+}
+
+/// The report blocks, 24 bytes each.
+fn push_blocks(buf: &mut Vec<u8>, blocks: &[ReportBlock]) {
+    for b in blocks {
+        buf.extend_from_slice(&b.ssrc.to_be_bytes());
+        let lost = b.cumulative_lost & 0x00FF_FFFF;
+        buf.push(b.fraction);
+        buf.extend_from_slice(&lost.to_be_bytes()[1..]);
+        buf.extend_from_slice(&b.highest_seq.to_be_bytes());
+        buf.extend_from_slice(&b.jitter.to_be_bytes());
+        buf.extend_from_slice(&b.lsr.to_be_bytes());
+        buf.extend_from_slice(&b.dlsr.to_be_bytes());
+    }
+}
+
+/// The length field of the packet starting at `start` (32-bit words
+/// minus one).
+fn set_length(buf: &mut [u8], start: usize) {
+    let words = (buf.len() - start) / 4 - 1;
+    buf[start + 2] = (words >> 8) as u8;
+    buf[start + 3] = words as u8;
 }
 
 /// Append an SDES chunk to an RTCP compound packet.
@@ -380,8 +280,7 @@ mod tests {
             bytes_sent: 16000,
             last_rtp_timestamp: 16000,
         };
-        let recv = RtpRecvStats::default();
-        let buf = build_sender_report(&send, &recv, 0, "test@example.com");
+        let buf = build_sender_report(&send, &[], "test@example.com");
 
         // Should be parseable
         let blocks = parse_rtcp(&buf);
@@ -401,12 +300,12 @@ mod tests {
 
     #[test]
     fn test_build_and_parse_rr() {
-        let recv = RtpRecvStats {
-            packets_received: 50,
+        let block = ReportBlock {
+            ssrc: 0x11223344,
             highest_seq: 100,
             ..Default::default()
         };
-        let buf = build_receiver_report(0xAABBCCDD, &recv, 0x11223344, "test@host");
+        let buf = build_receiver_report(0xAABBCCDD, &[block], "test@host");
 
         let blocks = parse_rtcp(&buf);
         assert!(!blocks.is_empty());
@@ -416,17 +315,6 @@ mod tests {
             }
             other => panic!("Expected ReceiverReport, got {:?}", other),
         }
-    }
-
-    #[test]
-    fn test_update_jitter() {
-        let mut stats = RtpRecvStats::default();
-        // Simulate receiving packets with consistent timing
-        for i in 0..10u32 {
-            update_jitter(&mut stats, i * 160, i * 160);
-        }
-        // With perfect timing, jitter should be zero or very small
-        assert!(stats.jitter < 10, "jitter={}", stats.jitter);
     }
 }
 

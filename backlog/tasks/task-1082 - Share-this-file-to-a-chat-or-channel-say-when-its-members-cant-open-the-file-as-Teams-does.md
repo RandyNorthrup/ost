@@ -5,9 +5,9 @@ title: >-
   file, as Teams does
 status: To Do
 assignee:
-  - '@callbar'
+  - '@callbar-agent'
 created_date: '2026-12-24T06:57:00Z'
-updated_date: '2026-12-24T11:41:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - parity
   - desktop
@@ -67,4 +67,6 @@ OST at 14861816f: no such check on a sent file card.
 - The recipients are cut to inviteApiUserPayloadLimit (prod 100) when enableInviteCallRecipientsLimitForAllPermissions is on, or the call limit checks are on for an org-scope link. An empty list after filtering is not sent.
 - The answer's value[] has link.webUrl (or mainLink), id and failedRecipientResults[0].error.code (a partial success).
 - The card (583258) passes enableHeadlessPermissionAuthority to the check component (nS.CN, not in the cached chunks). That component's own Give access handler is still to read; the worker's shareFiles is the only invite caller in the worker.
+
+Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): not built: ShareFileDialog.qml:147-152 checks picked people only; no members check for a chat or channel or the posted card, no /invite in sharing.rs, none of Teams' texts. Before building, read the tenant's enableNewPermissionUI on a test PC (the notes say it is off in prod by default), about 10 min.
 <!-- SECTION:NOTES:END -->

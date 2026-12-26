@@ -19,7 +19,7 @@ fn pacific() -> TimeZone {
 
 /// The form for a new event on another calendar (MeetingForm.qml through
 /// CalendarView.qml: local times with their offset, the repeat's range as
-/// local midnights), in `zone` (the availability read's name, or none).
+/// local midnights, its pattern made by repeat_choices.mjs's rule), in `zone` (the availability read's name, or none).
 fn form(start: &str, end: &str, recurrence: serde_json::Value, zone: &str) -> MeetingForm {
     MeetingForm {
         calendar_id: "AAMk-cal_2".into(),

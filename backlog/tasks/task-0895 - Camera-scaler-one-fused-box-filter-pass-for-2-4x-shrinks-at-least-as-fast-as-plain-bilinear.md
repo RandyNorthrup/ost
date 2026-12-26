@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-19T02:53:00Z'
+updated_date: '2026-12-25T17:28:00Z'
 labels:
   - calls
   - video
@@ -29,3 +30,9 @@ The camera scaler (scale_plane, src/calling/webrtc_video.rs) halves a plane (2x2
 - [ ] #3 Exact halves (1280x720 to 640x360, 1920x1080 to 960x540) and shrinks under 2x keep their current speed and values (i420_scaling_matches_bilinear_sampling, the halving and checkerboard tests pass unchanged)
 - [ ] #4 A unit test pins the 2-4x quality numbers; the bench table goes in the PR
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): not built: scale_plane (webrtc_video.rs:2303-2319) still halves, then runs bilinear; no fused 2-4x box pass, no quality numbers pinned. The guard tests for #3 already exist (i420_scaling_matches_bilinear_sampling and the halving and checkerboard tests).
+<!-- SECTION:NOTES:END -->

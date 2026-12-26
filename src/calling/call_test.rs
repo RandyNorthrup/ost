@@ -947,6 +947,9 @@ fn spawn_media_leg(
     }));
     let recv_stats = Arc::new(Mutex::new(rtcp::RtpRecvStats::default()));
     let remote_ssrc = Arc::new(Mutex::new(0u32));
+    // What each leg receives, for its reports' blocks (as calls count it).
+    let audio_reports = super::recv_report::shared();
+    let video_reports = super::recv_report::shared();
 
     let video_ssrc = leg.video_ssrc;
     let video_send_stats = Arc::new(Mutex::new(rtcp::RtpSendStats {
@@ -1037,6 +1040,7 @@ fn spawn_media_leg(
         let socket = leg.audio_socket.clone();
         let srtp_ctx = leg.audio_srtp_ctx.clone();
         let recv_stats = recv_stats.clone();
+        let reports = audio_reports.clone();
         let remote_ssrc = remote_ssrc.clone();
         let recorder = recorder.clone();
         let loopback_tx = loopback_tx.clone();
@@ -1082,15 +1086,17 @@ fn spawn_media_leg(
                                 rtcp_data.len()
                             );
                             let blocks = rtcp::parse_rtcp(&rtcp_data);
-                            let mut rs = recv_stats.lock().await;
                             for block in &blocks {
                                 if let rtcp::RtcpBlock::SenderReport { ssrc, ntp_timestamp, sender_packet_count, sender_octet_count, .. } = block {
                                     tracing::info!(
                                         "[{}] RTCP SR from SSRC={:#010x}: pkt_count={} oct_count={}",
                                         label, ssrc, sender_packet_count, sender_octet_count
                                     );
-                                    rs.last_sr_ntp = ((*ntp_timestamp >> 16) & 0xFFFF_FFFF) as u32;
-                                    rs.last_sr_recv_time = Some(std::time::Instant::now());
+                                    reports.lock().unwrap_or_else(|e| e.into_inner()).on_sender_report(
+                                        *ssrc,
+                                        *ntp_timestamp,
+                                        std::time::Instant::now(),
+                                    );
                                 }
                             }
                             continue;
@@ -1103,6 +1109,14 @@ fn spawn_media_leg(
                         match srtp_result {
                             Ok(rtp_data) => {
                                 if let Ok(pkt) = rtp::decode(&rtp_data) {
+                                    reports.lock().unwrap_or_else(|e| e.into_inner()).on_rtp(
+                                        super::recv_report::Line::Audio,
+                                        pkt.ssrc,
+                                        pkt.sequence_number,
+                                        pkt.timestamp,
+                                        8_000,
+                                        std::time::Instant::now(),
+                                    );
                                     let mut rs = recv_stats.lock().await;
                                     rs.packets_received += 1;
                                     if pkt.sequence_number as u32 > rs.highest_seq {
@@ -1185,8 +1199,7 @@ fn spawn_media_leg(
         let socket = leg.audio_socket.clone();
         let srtp_ctx = leg.audio_srtp_ctx.clone();
         let send_stats = send_stats.clone();
-        let recv_stats = recv_stats.clone();
-        let remote_ssrc = remote_ssrc.clone();
+        let reports = audio_reports.clone();
         let dynamic_remote = dynamic_remote_addr.clone();
         let cname = cname.to_string();
         let label = label.clone();
@@ -1196,16 +1209,9 @@ fn spawn_media_leg(
             loop {
                 interval.tick().await;
                 let ss = send_stats.lock().await;
-                let rs = recv_stats.lock().await;
-                let rssrc = *remote_ssrc.lock().await;
-
-                let rtcp_packet = if ss.packets_sent > 0 {
-                    rtcp::build_sender_report(&ss, &rs, rssrc, &cname)
-                } else {
-                    rtcp::build_receiver_report(ss.ssrc, &rs, rssrc, &cname)
-                };
+                let line = super::recv_report::Line::Audio;
+                let rtcp_packet = report(&ss, &reports, line, &cname);
                 drop(ss);
-                drop(rs);
 
                 let mut ctx = srtp_ctx.lock().await;
                 match srtp::protect_rtcp(&mut ctx, &rtcp_packet) {
@@ -1324,6 +1330,7 @@ fn spawn_media_leg(
         let socket = leg.video_socket.clone();
         let vid_srtp = vid_srtp.clone();
         let vid_recv_stats = video_recv_stats.clone();
+        let vid_reports = video_reports.clone();
         let vid_remote_ssrc = video_remote_ssrc.clone();
         let vid_local_pwd = leg.video_local_pwd.clone();
         let label = label.clone();
@@ -1380,11 +1387,21 @@ fn spawn_media_leg(
                                 rtcp_data.len()
                             );
                             let blocks = rtcp::parse_rtcp(&rtcp_data);
-                            let mut rs = vid_recv_stats.lock().await;
                             for block in &blocks {
-                                if let rtcp::RtcpBlock::SenderReport { ntp_timestamp, .. } = block {
-                                    rs.last_sr_ntp = ((*ntp_timestamp >> 16) & 0xFFFF_FFFF) as u32;
-                                    rs.last_sr_recv_time = Some(std::time::Instant::now());
+                                if let rtcp::RtcpBlock::SenderReport {
+                                    ssrc,
+                                    ntp_timestamp,
+                                    ..
+                                } = block
+                                {
+                                    vid_reports
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .on_sender_report(
+                                            *ssrc,
+                                            *ntp_timestamp,
+                                            std::time::Instant::now(),
+                                        );
                                 }
                             }
                             continue;
@@ -1397,6 +1414,17 @@ fn spawn_media_leg(
                         match result {
                             Ok(rtp_data) => {
                                 if let Ok(pkt) = rtp::decode(&rtp_data) {
+                                    vid_reports
+                                        .lock()
+                                        .unwrap_or_else(|e| e.into_inner())
+                                        .on_rtp(
+                                            super::recv_report::Line::Camera,
+                                            pkt.ssrc,
+                                            pkt.sequence_number,
+                                            pkt.timestamp,
+                                            90_000,
+                                            std::time::Instant::now(),
+                                        );
                                     let mut rs = vid_recv_stats.lock().await;
                                     rs.packets_received += 1;
                                     if pkt.sequence_number as u32 > rs.highest_seq {
@@ -1481,8 +1509,7 @@ fn spawn_media_leg(
         let socket = leg.video_socket.clone();
         let vid_srtp = vid_srtp.clone();
         let vid_send_stats = video_send_stats.clone();
-        let vid_recv_stats = video_recv_stats.clone();
-        let vid_remote_ssrc = video_remote_ssrc.clone();
+        let vid_reports = video_reports.clone();
         let cname = cname.to_string();
         let label = label.clone();
         handles.push(tokio::spawn(async move {
@@ -1491,16 +1518,9 @@ fn spawn_media_leg(
             loop {
                 interval.tick().await;
                 let ss = vid_send_stats.lock().await;
-                let rs = vid_recv_stats.lock().await;
-                let rssrc = *vid_remote_ssrc.lock().await;
-
-                let rtcp_packet = if ss.packets_sent > 0 {
-                    rtcp::build_sender_report(&ss, &rs, rssrc, &cname)
-                } else {
-                    rtcp::build_receiver_report(ss.ssrc, &rs, rssrc, &cname)
-                };
+                let line = super::recv_report::Line::Camera;
+                let rtcp_packet = report(&ss, &vid_reports, line, &cname);
                 drop(ss);
-                drop(rs);
 
                 let mut ctx = vid_srtp.lock().await;
                 match srtp::protect_rtcp(&mut ctx, &rtcp_packet) {
@@ -1537,6 +1557,28 @@ struct CallAcceptanceResponse {
     /// URL for applying channel parameters (video send caps). Used later for video setup.
     #[allow(dead_code)]
     apply_channel_params_url: Option<String>,
+}
+
+/// The leg's periodic report: an SR once it sent, else an RR, with the
+/// blocks of what it received on `line`.
+fn report(
+    ss: &rtcp::RtpSendStats,
+    reports: &super::recv_report::Shared,
+    line: super::recv_report::Line,
+    cname: &str,
+) -> Vec<u8> {
+    if ss.packets_sent > 0 {
+        return super::recv_report::sender_report(reports, ss, line, cname);
+    }
+    let blocks = reports
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take_blocks(
+            line,
+            std::time::Instant::now(),
+            super::recv_report::Via::ReceiverReport,
+        );
+    rtcp::build_receiver_report(ss.ssrc, &blocks, cname)
 }
 
 /// Check a parsed JSON value for callEnd and return a descriptive string.

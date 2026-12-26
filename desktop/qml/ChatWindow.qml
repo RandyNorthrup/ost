@@ -90,6 +90,14 @@ Window {
         width: visible ? 360 : 0
         onClosed: chat.copilotHistoryOpen = false
     }
+    // Another account signed in here (Codex on #976): this window's chat
+    // is the account before's. Its box lets go of the chat first (no save
+    // of it can come after), then the window closes, while the drafts are
+    // sealed.
+    Connections {
+        target: Backends.chat
+        function onAccountGone() { chat.draftChat = ""; win.close() }
+    }
     Conversation {
         id: chat
         anchors { top: titleRow.bottom; left: parent.left; right: copilot.left; bottom: parent.bottom }

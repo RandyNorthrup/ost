@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-12T10:45:00Z'
-updated_date: '2026-12-15T04:08:00Z'
+updated_date: '2026-12-25T19:38:00Z'
 labels:
   - calendar
   - bug
@@ -36,3 +36,9 @@ Built (task-0768-schedule-shows): show_created puts the made event (created_even
 Tests (AC #4): backend_calendar_logic a_calendar_window_shows_a_made_event_until_its_read_has_it, a_made_event_waits_until_every_views_read_has_it, a_made_event_waits_a_minute_at_most_and_matches_by_id_without_a_uid, only_a_cancel_or_a_remove_ends_a_made_events_wait, a_change_to_a_made_event_shows_on_its_copy, a_change_to_a_made_event_ends_its_wait; calendar a_created_event_is_read_from_the_middle_tiers_answer_or_graphs; calendar_net_tests a_new_work_events_id_is_translated_to_its_immutable_id, a_new_event_keeps_its_answer_when_its_id_cant_be_translated.
 Live (AC #1, #2, #5), cal14 (this branch's head b39b5374) in testpc2's WSL as ost-test2, 1600 x 852, 2026-12-14 11:22 UTC (03:22 PT): 'OST TEST 768 head' scheduled (schedule ok 11:22:25.55); its card opened at once from the calendar (capture f16_sched_head: Wed 12/16/2026 1:00-1:30 PM); no range read after the create: the next read was live sync's ('calendar changed elsewhere: reloading the ranges shown' 11:22:26.5), and its read had the event (events 18 -> 19), which then stayed. Deleted in the cleanup at 11:47.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A meeting or event you schedule shows in the calendar as soon as the create call answers (show_created: the middle tier's or Graph's answer, a work event's id made immutable), stays as a pending copy through reads that lack it and gives way to the server's copy once a read has it; no range read follows the create, live sync reads the shown ranges when the server says the calendar changed. Tests: backend_calendar_logic a_calendar_window_shows_a_made_event_until_its_read_has_it and its three neighbours. Live: cal14 on testpc2 as ost-test2, 2026-12-14 11:22 UTC (notes).
+<!-- SECTION:FINAL_SUMMARY:END -->

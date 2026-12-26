@@ -228,6 +228,9 @@ impl calling::qobject::CallBackend {
     pub fn presenting_sharing_changed(mut self: Pin<&mut Self>) {
         let on = calling::call_sharing();
         if on {
+            // A new share: no remote-control session of an earlier one
+            // (its area was that share's).
+            stop_injector();
             let mode = sharing_mode(self.rust().presenting.mode, calling::call_camera_on());
             self.as_mut().rust_mut().presenting.published = mode;
             if mode != Mode::ContentOnly {
@@ -291,7 +294,7 @@ impl calling::qobject::CallBackend {
             roster: &roster,
             peer: self.call_peer_source(),
         };
-        let kind = self.rust().presenting.kind;
+        let kind = injector_source(calling::call_sharing(), self.rust().presenting.kind);
         let step = control_action(
             &mut self.as_mut().rust_mut().presenting.control,
             &action.to_string(),
@@ -407,7 +410,7 @@ impl calling::qobject::CallBackend {
     /// (`ost/screenControl/`'s body).
     pub(super) fn screen_control_event(mut self: Pin<&mut Self>, body: serde_json::Value) {
         let roster = self.control_roster();
-        let share_kind = self.rust().presenting.kind;
+        let share_kind = injector_source(calling::call_sharing(), self.rust().presenting.kind);
         let sources = Sources {
             roster: &roster,
             peer: self.call_peer_source(),

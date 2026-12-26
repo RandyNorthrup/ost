@@ -23,6 +23,21 @@
 //!   while we send less than the estimate allows; the rate its packets
 //!   arrived at raises the estimate. While the delay detector reads
 //!   overuse no probe goes out and a probe's result doesn't count.
+//!
+//! A 1:1 call may not negotiate transport-wide feedback at all: Teams
+//! desktop's 1:1 offers carry abs-send-time and `goog-remb` instead, and the
+//! peer's receive-side estimator reports what it measures as REMB (see
+//! `remb`; `recv_bwe` is ours). Then the estimate is also bounded by:
+//! - the peer's latest REMB (kept until the next one replaces it, as
+//!   libwebrtc does: a missing REMB stream on a congested link is no
+//!   reason to send at full rate);
+//! - without transport-wide feedback, a cap from the loss in the peer's
+//!   receiver reports (the same rule as the loss-based estimate above).
+//!
+//! The estimate is the lowest of what there is, the start rate until any
+//! feedback comes. Any feedback counts for `SendSide::estimate`'s rule
+//! (none SETTLE after the first packet: no estimate): transport-wide
+//! feedback, a REMB, or a receiver report on one of our streams.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -44,6 +59,22 @@ const HISTORY: Duration = Duration::from_secs(5);
 /// How long after the first feedback the estimate is taken as settled
 /// (from its start rate towards what the uplink takes).
 const SETTLE: Duration = Duration::from_secs(5);
+/// A peer's REMBs that haven't risen over REMB_RISE times where they
+/// stood for REMB_STEADY while we sent at least REMB_PUSH of them are its
+/// measurement of the link (`remb_holds`). A receive-side estimator still
+/// ramping up from its start rises about 8 % a second, so its REMBs start
+/// a new run within two. And it rises only while what arrives is over
+/// two thirds of it (libwebrtc's AimdRateControl: up to 1.5 times the
+/// throughput and 10 kbit/s), so one sent less never rises at all.
+const REMB_STEADY: Duration = Duration::from_secs(3);
+const REMB_RISE: f64 = 1.1;
+/// The most packets `recent` keeps (a second at about 50 Mbit/s).
+const RECENT_MAX: usize = 4096;
+/// A REMB counts only while we send at least this share of it. A
+/// libwebrtc-style peer's estimate rises only while it is under 1.5 times
+/// what arrives and 10 kbit/s, so under two thirds of it a sender holds it
+/// where it is by itself (ALR_RATIO's 0.65 is under that).
+const REMB_PUSH: f64 = 0.8;
 /// Probing: the first cluster's rate (times the start), a cluster's least
 /// packets and length, the padding each packet carries (RTP padding is at
 /// most 255 bytes), how long to wait for its feedback, when an answer is
@@ -112,6 +143,21 @@ pub fn shared(id: u8) -> Shared {
     Arc::new(Mutex::new(SendSide::new(id)))
 }
 
+/// A 1:1 call's send side as its SDP negotiated: the transport-wide
+/// sequence under id `twcc` (if any), abs-send-time under id `abs` (if
+/// any), and the peer's REMB and receiver reports counting when `remb`.
+/// With no transport-wide feedback the start rate holds until REMB or a
+/// report arrives.
+pub fn shared_with(twcc: Option<u8>, abs: Option<u8>, remb: bool) -> Shared {
+    // (Call health shows no estimate until feedback comes from such a
+    // peer, though the senders go by the start rate until then.)
+    CURRENT.store(
+        if twcc.is_some() { START_BPS as u64 } else { 0 },
+        Ordering::Relaxed,
+    );
+    Arc::new(Mutex::new(SendSide::with(twcc, abs, remb)))
+}
+
 /// Call ended: no estimate.
 pub fn reset() {
     CURRENT.store(0, Ordering::Relaxed);
@@ -176,6 +222,12 @@ struct Prober {
 pub struct SendSide {
     /// The call's transport-wide sequence extension id.
     id: u8,
+    /// Packets carry it, and the peer's feedback on it is expected.
+    twcc: bool,
+    /// The peer's transport-wide feedback has come: only then does the
+    /// transport-wide estimate count (a peer may agree to it and send
+    /// only REMB or receiver reports).
+    twcc_heard: bool,
     next_seq: u64,
     history: BTreeMap<u64, Sent>,
     /// The sequences in `history` no feedback has reported on yet (arrived
@@ -191,6 +243,34 @@ pub struct SendSide {
     /// send now, kbit/s by its SSRC: they split the estimate between them.
     video_wants: BTreeMap<u32, u32>,
     prober: Prober,
+    /// The abs-send-time extension's id when negotiated, and what its
+    /// timestamps count from.
+    abs: Option<u8>,
+    epoch: Instant,
+    /// The peer's REMB and receiver reports bound the estimate.
+    remb: bool,
+    latest_remb: Option<f64>,
+    /// When the current run of REMBs not rising started, and the REMB it
+    /// started at (`remb_holds`).
+    remb_run: Option<(Instant, f64)>,
+    /// Since when we have sent at least REMB_PUSH of the estimate while a
+    /// REMB bounds it (`remb_holds`).
+    remb_pushed: Option<Instant>,
+    /// What went over the last second (media, not probes; when, bytes),
+    /// with or without transport-wide feedback (`history` has packets
+    /// only with it).
+    recent: VecDeque<(Instant, usize)>,
+    /// A cap from the loss in the peer's receiver reports, used without
+    /// transport-wide feedback (which counts loss itself): None until a
+    /// report first cuts it, and kept from then on (grown back to MAX_BPS
+    /// it still bounds the estimate, rather than the start rate taking
+    /// over again).
+    report_loss_cap: Option<f64>,
+    last_report_loss: Option<Instant>,
+    /// The worst loss reported since the cap last took one.
+    report_loss_worst: f64,
+    /// The SSRCs we send on (whose report blocks count); empty: all.
+    own_ssrcs: Vec<u32>,
 }
 
 /// A send side under our own offers' id (`twcc::EXTENSION_ID`).
@@ -202,8 +282,15 @@ impl Default for SendSide {
 
 impl SendSide {
     pub fn new(id: u8) -> Self {
+        Self::with(Some(id), None, false)
+    }
+
+    /// A send side as negotiated: see [`shared_with`].
+    pub fn with(twcc: Option<u8>, abs: Option<u8>, remb: bool) -> Self {
         SendSide {
-            id,
+            id: twcc.unwrap_or(super::twcc::EXTENSION_ID),
+            twcc: twcc.is_some(),
+            twcc_heard: false,
             next_seq: 1,
             history: BTreeMap::new(),
             unreported: BTreeSet::new(),
@@ -212,7 +299,24 @@ impl SendSide {
             first_sent: None,
             video_wants: BTreeMap::new(),
             prober: Prober::default(),
+            abs,
+            epoch: Instant::now(),
+            remb,
+            latest_remb: None,
+            remb_run: None,
+            remb_pushed: None,
+            recent: VecDeque::new(),
+            report_loss_cap: None,
+            last_report_loss: None,
+            report_loss_worst: 0.0,
+            own_ssrcs: Vec::new(),
         }
+    }
+
+    /// The SSRCs this call sends on: only report blocks about them count
+    /// for the loss cap (a report also names streams of others).
+    pub fn set_ssrcs(&mut self, ssrcs: &[u32]) {
+        self.own_ssrcs = ssrcs.to_vec();
     }
 
     /// Video sender `ssrc` would send `kbps` (0: it stopped).
@@ -235,8 +339,9 @@ impl SendSide {
 
     /// The estimate as a sender goes by it: (bit/s, settled), or None when
     /// SETTLE has passed since the first packet without any feedback (a
-    /// peer that agreed to transport-wide feedback but doesn't send it:
-    /// the call has no estimate).
+    /// peer that agreed to feedback but doesn't send it: the call has no
+    /// estimate). Any feedback counts: transport-wide, a REMB, or a
+    /// receiver report on one of our streams.
     pub fn estimate(&self, now: Instant) -> Option<(u64, bool)> {
         let silent = self.first_feedback.is_none()
             && self
@@ -252,6 +357,73 @@ impl SendSide {
         self.estimate_bps() as u64
     }
 
+    /// Whether the estimate is the peer's measurement of a slow link, for
+    /// a 1:1 sender to follow below its own rate (`EstimateCap`): the
+    /// peer's REMB (or the loss cap from its reports, when lower) bounds
+    /// it, and its REMBs haven't risen for REMB_STEADY
+    /// of our sending at least REMB_PUSH of it. A REMB still ramping up
+    /// from the peer's start isn't one: a sender held to it would send too
+    /// little for it to ever rise. Nor is one under what we haven't sent
+    /// (audio alone, a still screen): it measured that, not the link.
+    pub fn remb_holds(&self, now: Instant) -> bool {
+        let (Some(remb), Some((since, _))) = (self.latest_remb, self.remb_run) else {
+            return false;
+        };
+        let est = self.estimate_bps();
+        let pushed = self.remb_pushed.filter(|_| self.pushing(est, now));
+        let Some(pushed) = pushed else {
+            return false;
+        };
+        // The peer's measurement bounds the estimate: its REMB, or the loss
+        // cap from its reports where that is lower (a lossy slow link),
+        // not the transport-wide estimate.
+        let measured = self
+            .report_loss_cap
+            .filter(|_| !self.twcc_heard)
+            .map_or(remb, |cap| cap.min(remb));
+        measured.clamp(MIN_BPS, MAX_BPS) <= est
+            && now.saturating_duration_since(since.max(pushed)) >= REMB_STEADY
+    }
+
+    /// What we sent over the second before `now` (media, not probes), in
+    /// bit/s, with or without transport-wide feedback.
+    fn media_bps(&self, now: Instant) -> f64 {
+        let bytes: usize = self
+            .recent
+            .iter()
+            .rev()
+            .take_while(|(at, _)| now.saturating_duration_since(*at) < Duration::from_secs(1))
+            .map(|(_, n)| n)
+            .sum();
+        bytes as f64 * 8.0
+    }
+
+    /// Whether what we send pushes against an estimate of `est`: a peer's
+    /// REMB under that is no measurement of the link, but of what we sent.
+    fn pushing(&self, est: f64, now: Instant) -> bool {
+        self.media_bps(now) >= REMB_PUSH * est
+    }
+
+    /// Note whether we push against the REMB now (`remb_pushed`).
+    fn note_push(&mut self, now: Instant) {
+        let pushing = self.latest_remb.is_some() && self.pushing(self.estimate_bps(), now);
+        if !pushing {
+            self.remb_pushed = None;
+        } else if self.remb_pushed.is_none() {
+            self.remb_pushed = Some(now);
+        }
+    }
+
+    /// A REMB of `bps` came: one over REMB_RISE times the REMB the run
+    /// started at starts a new run (`remb_holds`).
+    fn note_remb(&mut self, bps: f64, now: Instant) {
+        match self.remb_run {
+            Some((_, from)) if bps <= from * REMB_RISE => {}
+            _ => self.remb_run = Some((now, bps)),
+        }
+        self.note_push(now);
+    }
+
     /// Whether the estimate has had SETTLE of feedback to move from its
     /// start rate to what the uplink takes.
     pub fn settled(&self, now: Instant) -> bool {
@@ -260,7 +432,9 @@ impl SendSide {
     }
 
     /// Give an RTP packet (no extensions yet, as ours are built) its
-    /// transport-wide sequence number and remember when it went.
+    /// transport-wide sequence number and/or absolute send time, and
+    /// remember when it went. Call it where the packet is sent (after the
+    /// pacer's wait), as both stamp the time of this call.
     pub fn stamp(&mut self, rtp: &mut Vec<u8>, now: Instant) {
         self.stamp_as(rtp, now, None);
     }
@@ -278,8 +452,34 @@ impl SendSide {
     fn stamp_as(&mut self, rtp: &mut Vec<u8>, now: Instant, probe: Option<u32>) {
         self.first_sent.get_or_insert(now);
         let seq = self.next_seq;
-        self.next_seq += 1;
-        if add_extension(rtp, self.id, seq as u16) {
+        // One extension header holds what is negotiated.
+        let twcc = self.twcc.then_some((self.id, seq as u16));
+        let abs = self.abs.map(|id| {
+            (
+                id,
+                super::abs_send_time::timestamp(now.saturating_duration_since(self.epoch)),
+            )
+        });
+        // (An abs-send-time id that doesn't fit leaves the sequence alone.)
+        let stamped = super::abs_send_time::add_extensions(rtp, twcc, abs)
+            || (abs.is_some() && super::abs_send_time::add_extensions(rtp, twcc, None));
+        if probe.is_none() {
+            self.recent.push_back((now, rtp.len()));
+            while let Some(&(at, _)) = self.recent.front() {
+                if now.saturating_duration_since(at) <= Duration::from_secs(1)
+                    && self.recent.len() <= RECENT_MAX
+                {
+                    break;
+                }
+                self.recent.pop_front();
+            }
+            if self.remb {
+                self.note_push(now);
+            }
+        }
+        // The sequence advances with the packets that carry it.
+        if stamped && self.twcc {
+            self.next_seq += 1;
             self.history.insert(
                 seq,
                 Sent {
@@ -314,12 +514,52 @@ impl SendSide {
         bytes as f64 * 8.0
     }
 
-    /// This call's estimate (bit/s), from the estimator.
+    /// This call's estimate (bit/s): the lowest of the transport-wide one
+    /// (the estimator's delay- and loss-based, once its feedback has
+    /// come), the peer's latest REMB and the cap from its receiver reports
+    /// (until transport-wide feedback comes, which counts loss itself); the
+    /// start rate while there is none of them. (Nothing in it expires: the last REMB stands until
+    /// the next.)
     fn estimate_bps(&self) -> f64 {
-        self.estimator
-            .delay_bps
-            .min(self.estimator.loss_bps)
-            .clamp(MIN_BPS, MAX_BPS)
+        // The transport-wide estimator counts once its feedback has come,
+        // and until then while nothing else is known (its start rate).
+        let other = self.remb && (self.latest_remb.is_some() || self.report_loss_cap.is_some());
+        let mut est = (self.twcc_heard || (self.twcc && !other))
+            .then(|| self.estimator.delay_bps.min(self.estimator.loss_bps));
+        if self.remb {
+            if let Some(r) = self.latest_remb {
+                est = Some(est.map_or(r, |e| e.min(r)));
+            }
+            if let Some(cap) = self.report_loss_cap.filter(|_| !self.twcc_heard) {
+                est = Some(est.map_or(cap, |e| e.min(cap)));
+            }
+        }
+        est.unwrap_or(START_BPS).clamp(MIN_BPS, MAX_BPS)
+    }
+
+    /// Loss from a receiver report (the fraction of packets lost since the
+    /// last one), for a call without transport-wide feedback: over 10 %
+    /// cuts the cap by half the loss from the estimate, under 2 % lets it
+    /// grow back.
+    fn report_loss(&mut self, loss: f64, now: Instant) {
+        // Reports come per stream (audio's and video's separately): the
+        // worst since the cap last took one counts.
+        self.report_loss_worst = self.report_loss_worst.max(loss);
+        if self
+            .last_report_loss
+            .is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(900))
+        {
+            return;
+        }
+        self.last_report_loss = Some(now);
+        let loss = std::mem::take(&mut self.report_loss_worst);
+        if loss > 0.10 {
+            self.report_loss_cap = Some((self.estimate_bps() * (1.0 - 0.5 * loss)).max(MIN_BPS));
+        } else if loss < 0.02
+            && let Some(cap) = self.report_loss_cap.as_mut()
+        {
+            *cap = (*cap * 1.05).min(MAX_BPS);
+        }
     }
 
     /// A probe to send now, if one is due: the first once anything has
@@ -465,7 +705,8 @@ impl SendSide {
     }
 
     /// Feed a decrypted RTCP compound packet; returns the new estimate
-    /// when it held transport-wide feedback.
+    /// when it held transport-wide feedback, a REMB or (without
+    /// transport-wide feedback) a receiver report on one of our streams.
     pub fn on_rtcp(&mut self, rtcp: &[u8], now: Instant) -> Option<f64> {
         let before = self.estimate_bps();
         let latest = self.next_seq.saturating_sub(1);
@@ -498,7 +739,14 @@ impl SendSide {
                 got += usize::from(arrived.contains(&seq));
             }
         }
-        if reports.iter().any(|r| r.count > 0) {
+        if self.twcc && reports.iter().any(|r| r.count > 0) {
+            if !self.twcc_heard {
+                // Transport-wide feedback starting late (after REMB or
+                // reports): its estimator takes up the estimate the call
+                // has, rather than jumping back to the start rate.
+                self.estimator.delay_bps = self.estimate_bps();
+                self.twcc_heard = true;
+            }
             self.estimator.loss(got, want, now);
             // Feedback, even of losses only.
             self.first_feedback.get_or_insert(now);
@@ -557,12 +805,36 @@ impl SendSide {
                 updated = Some(self.estimate_bps());
             }
         }
-        if let Some(b) = updated {
+        let mut heard = updated.is_some();
+        if self.remb {
+            // (A compound packet with more than one: the lowest counts.)
+            if let Some(r) = super::remb::parse(rtcp).iter().map(|r| r.bitrate_bps).min() {
+                self.latest_remb = Some(r as f64);
+                self.note_remb(r as f64, now);
+                heard = true;
+            }
+            if !self.twcc_heard {
+                // The worst block on a stream of ours (all, when we don't
+                // know them) counts once.
+                let worst = super::remb::report_losses(rtcp)
+                    .into_iter()
+                    .filter(|(ssrc, _)| self.own_ssrcs.is_empty() || self.own_ssrcs.contains(ssrc))
+                    .map(|(_, loss)| loss)
+                    .reduce(f64::max);
+                if let Some(loss) = worst {
+                    self.report_loss(loss, now);
+                    heard = true;
+                }
+            }
+        }
+        // What the call goes by now, with every bound.
+        let current = heard.then(|| self.estimate_bps());
+        if let Some(b) = current {
             self.first_feedback.get_or_insert(now);
             self.note_drop(before, b, now);
             CURRENT.store(b as u64, Ordering::Relaxed);
         }
-        updated
+        current
     }
 
     /// The estimate went from `before` to `after`: a large drop while we
@@ -588,27 +860,7 @@ fn unwrap_seq(seq: u16, latest: u64) -> u64 {
 /// Append a one-byte header extension (the call's `id`, two bytes) to a
 /// packet without extensions. False when the packet already has some.
 pub fn add_extension(rtp: &mut Vec<u8>, id: u8, seq: u16) -> bool {
-    if rtp.len() < 12 || rtp[0] & 0x10 != 0 {
-        return false;
-    }
-    let cc = usize::from(rtp[0] & 0x0f);
-    let at = 12 + 4 * cc;
-    if rtp.len() < at {
-        return false;
-    }
-    rtp[0] |= 0x10;
-    let ext = [
-        0xBE,
-        0xDE,
-        0x00,
-        0x01,
-        (id << 4) | 1,
-        (seq >> 8) as u8,
-        seq as u8,
-        0x00,
-    ];
-    rtp.splice(at..at, ext);
-    true
+    super::abs_send_time::add_extensions(rtp, Some((id, seq)), None)
 }
 
 /// One transport-wide feedback: the `count` packets from `base` it

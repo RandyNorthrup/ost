@@ -3,10 +3,11 @@ id: TASK-0911
 title: >-
   Why Teams leaves two of OST Test 2's meeting chats out of its chat list (Chats
   badge 29 vs 27)
-status: In Progress
-assignee: []
+status: Done
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-19T10:10:00Z'
-updated_date: '2026-12-22T01:47:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - parity
   - desktop
@@ -62,3 +63,15 @@ Built so far (#806, 2026-12-20): Teams' meeting-chat mute (a chat's alerts, else
 
 AC #3 re-measured (2026-12-22 01:22 UTC, OST Test 2, in TASK-0894's live slot; c0707/out/c894w-20261222T011542Z/compare-web-before.txt): OST's Chats badge 26, fresh Teams web's (a new Chrome profile on winpc, signed in for the run) 26, and the same 26 chats by id. Teams desktop on testpc2 showed 34: its long-kept list holds 8 chats a fresh Teams doesn't list (six "OST and OST Test 3" group chats, "+1 +1 805-555-0100 and OST", "OST TEST 350 copy", the last with no last message in the chat service's list).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Two of OST Test 2 meeting chats were counted in OST Chats badge while Teams shows them muted and leaves them out of the badge. OST now applies Teams meeting-chat mute (#806, merged 6544ea516, and the RSVP-mode settings in 0227e6099).
+
+Changes:
+- A chat alerts property read as Teams reads it; a meeting chat without one takes Teams default: never muted when you made it (CSA creator), otherwise in RSVP mode muted unless your RSVP is Accepted, Tentative or Follow (Teams 26334, module 141703).
+- The maker and mute are kept from the CSA sync; the RSVP mode per chat from ECS flags as Teams desktop reads them; the default mute drives the row, the badge and the banners.
+
+Tests: unit tests for each condition (the four chats of the notes, your own chat). Re-measured live 2026-12-22: OST badge 26, fresh Teams web 26, the same 26 chats by id.
+<!-- SECTION:FINAL_SUMMARY:END -->

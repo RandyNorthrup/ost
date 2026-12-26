@@ -87,12 +87,224 @@ pub async fn schedule(client: &TeamsClient, o: &Outgoing, send_at_ms: i64) -> Re
         .unwrap_or_default())
 }
 
+/// The size of the drafts page asked for (`api::drafts::page`,
+/// `pageSize=200`).
+pub const DRAFTS_PAGE_SIZE: usize = 200;
+
+/// What an edit of a scheduled message goes onto, from the drafts page as
+/// read just before it (TASK-1165): only a draft that is still there and
+/// waiting gets the PUT. A tombstone (no content, or a `deletetime`: sent or
+/// cancelled), or a row missing from a page that is complete (under
+/// DRAFTS_PAGE_SIZE) once its own time (`was_at_ms`) has passed, is Gone;
+/// any other missing row, or a list that couldn't be had (`missing`, the
+/// service's 404), is Unknown. 0.6.0 to 0.6.7 sent the PUT all the same,
+/// without what the draft held, possibly onto a message already sent.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum EditOnto<'a> {
+    /// The draft, waiting: the edit goes onto it.
+    Draft(&'a serde_json::Value),
+    /// Sent or cancelled: no edit.
+    Gone,
+    /// Not in the list as read: no edit.
+    Unknown,
+}
+
+pub fn edit_onto<'a>(
+    page: &'a serde_json::Value,
+    id: &str,
+    was_at_ms: i64,
+    now_ms: i64,
+) -> EditOnto<'a> {
+    if page["missing"].as_bool() == Some(true) {
+        return EditOnto::Unknown;
+    }
+    let Some(drafts) = page["drafts"].as_array() else {
+        return EditOnto::Unknown;
+    };
+    if let Some(d) = drafts.iter().find(|m| m["id"].as_str() == Some(id)) {
+        let tombstone = d["content"].as_str().unwrap_or_default().is_empty()
+            || d["properties"].get("deletetime").is_some();
+        return if tombstone {
+            EditOnto::Gone
+        } else {
+            EditOnto::Draft(d)
+        };
+    }
+    if drafts.len() < DRAFTS_PAGE_SIZE && was_at_ms > 0 && was_at_ms <= now_ms {
+        EditOnto::Gone
+    } else {
+        EditOnto::Unknown
+    }
+}
+
+/// What a scheduled message's edit carries over from its draft as it
+/// holds it (TASK-1165): the edit's body is a whole new one, and 0.6.0 to
+/// 0.6.7 took off whatever it didn't build itself, without a word (a file,
+/// a link's preview, a card, a post's subject and announcement). Values in
+/// the draft's own form (a JSON string, an array), never rebuilt.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Kept {
+    /// `properties.files`, unchanged.
+    pub files: Option<serde_json::Value>,
+    /// `properties.links`: kept for the links still in the text
+    /// (links_still_in, at the body).
+    pub links: Option<serde_json::Value>,
+    /// `properties.cards`: all of them, or (its Loop taken out in the
+    /// edit) all but the Loop component, in their order.
+    pub cards: Option<serde_json::Value>,
+    /// A post's `properties.subject`, `title` and `replyPermission`, as
+    /// the draft has them.
+    pub post: serde_json::Map<String, serde_json::Value>,
+    /// The message's `postType` (Standard, Announcement).
+    pub post_type: Option<serde_json::Value>,
+    /// The draft's media-store references (a banner's picture, pictures,
+    /// clips), less those of clips the edit took out.
+    pub refs: Vec<String>,
+}
+
+/// Fit `o`, an edit's message, onto its scheduled `draft`: its recorded
+/// clips back before the text (after a quote) unless the edit took them
+/// out (`keep_clips`), its Loop component unless taken out (`keep_loop`),
+/// and the rest of what the draft holds (Kept) for edit_body.
+pub fn onto_draft(
+    o: &mut Outgoing,
+    draft: &serde_json::Value,
+    keep_clips: bool,
+    keep_loop: bool,
+) -> Kept {
+    let (clips, _, kept_loop) = kept_parts(draft, keep_clips, keep_loop);
+    if !clips.is_empty() {
+        let quote = o
+            .quote
+            .as_ref()
+            .map(super::messages::quote_html)
+            .unwrap_or_default();
+        let text = o
+            .content
+            .strip_prefix(quote.as_str())
+            .unwrap_or(&o.content)
+            .to_string();
+        o.content = format!("{quote}{clips}{text}");
+    }
+    if o.loop_component.is_none() {
+        o.loop_component = kept_loop;
+    }
+    // (A clip taken out: its references go with it.)
+    let (all_clips, _, _) = kept_parts(draft, true, false);
+    let refs = draft["amsreferences"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| r.as_str())
+        .filter(|r| !r.is_empty() && (keep_clips || !all_clips.contains(r)))
+        .map(str::to_string)
+        .collect();
+    let props = &draft["properties"];
+    let given = |k: &str| props.get(k).filter(|v| !v.is_null()).cloned();
+    let mut post = serde_json::Map::new();
+    for k in ["subject", "title", "replyPermission"] {
+        if let Some(v) = given(k) {
+            post.insert(k.into(), v);
+        }
+    }
+    Kept {
+        files: given("files"),
+        links: given("links"),
+        cards: given("cards").and_then(|c| {
+            if keep_loop {
+                Some(c)
+            } else {
+                in_form(&c, |items| {
+                    items.retain(|c| c["appId"] != "FluidEmbedCard");
+                })
+            }
+        }),
+        post,
+        post_type: draft.get("postType").filter(|v| !v.is_null()).cloned(),
+        refs,
+    }
+}
+
+/// A list the service gives as an array or as its JSON string, changed by
+/// `f` and given back in the same form; None for any other form.
+fn in_form(
+    v: &serde_json::Value,
+    f: impl FnOnce(&mut Vec<serde_json::Value>),
+) -> Option<serde_json::Value> {
+    match v {
+        serde_json::Value::String(s) => {
+            let mut items: Vec<serde_json::Value> = serde_json::from_str(s).ok()?;
+            f(&mut items);
+            Some(serde_json::Value::Array(items).to_string().into())
+        }
+        serde_json::Value::Array(a) => {
+            let mut items = a.clone();
+            f(&mut items);
+            Some(serde_json::Value::Array(items))
+        }
+        _ => None,
+    }
+}
+
+/// A draft's link previews (`links`) for the links still in the edited
+/// text (`content`), each unchanged: no preview for a link the edit took
+/// out. URLs compared with HTML's entities decoded. None for a form OST
+/// doesn't know (the body's own then, as before).
+pub fn links_still_in(links: &serde_json::Value, content: &str) -> Option<serde_json::Value> {
+    let text = super::messages::attr_unescaped(content);
+    in_form(links, |items| {
+        items.retain(|l| {
+            l["url"].as_str().is_some_and(|u| {
+                let u = super::messages::attr_unescaped(u);
+                !u.is_empty() && text.contains(&u)
+            })
+        });
+    })
+}
+
 /// Teams' PUT body for an edited scheduled message (measured, "OST TEST
 /// 93"): the same envelope, the message carrying the draft's id (as its id
-/// and draftId), the edit time and a new version.
-pub fn edit_body(id: &str, o: &Outgoing, send_at_ms: i64, now_ms: i64) -> serde_json::Value {
+/// and draftId), the edit time and a new version; and what the draft held
+/// that the edit keeps (`kept`, onto_draft).
+pub fn edit_body(
+    id: &str,
+    o: &Outgoing,
+    send_at_ms: i64,
+    now_ms: i64,
+    kept: &Kept,
+) -> serde_json::Value {
     let mut b = schedule_body(o, send_at_ms);
     let m = &mut b["message"];
+    if let Some(f) = &kept.files {
+        m["properties"]["files"] = f.clone();
+    }
+    let content = m["content"].as_str().unwrap_or_default().to_string();
+    if let Some(l) = kept
+        .links
+        .as_ref()
+        .and_then(|l| links_still_in(l, &content))
+    {
+        m["properties"]["links"] = l;
+    }
+    if let Some(c) = &kept.cards {
+        m["properties"]["cards"] = c.clone();
+    }
+    for (k, v) in &kept.post {
+        m["properties"][k.as_str()] = v.clone();
+    }
+    if let Some(t) = &kept.post_type {
+        m["postType"] = t.clone();
+    }
+    if !kept.refs.is_empty() {
+        let mut refs: Vec<serde_json::Value> =
+            m["amsreferences"].as_array().cloned().unwrap_or_default();
+        for r in &kept.refs {
+            if !refs.iter().any(|x| x.as_str() == Some(r.as_str())) {
+                refs.push(r.as_str().into());
+            }
+        }
+        m["amsreferences"] = refs.into();
+    }
     m["id"] = id.into();
     m["properties"]["draftId"] = id.into();
     m["properties"]["edittime"] = now_ms.into();
@@ -100,32 +312,176 @@ pub fn edit_body(id: &str, o: &Outgoing, send_at_ms: i64, now_ms: i64) -> serde_
     b
 }
 
-/// Change a scheduled message (its text or its time).
-pub async fn edit(client: &TeamsClient, id: &str, o: &Outgoing, send_at_ms: i64) -> Result<()> {
+/// Change a scheduled message (its text or its time), keeping what its
+/// draft held (`kept`, onto_draft).
+pub async fn edit(
+    client: &TeamsClient,
+    id: &str,
+    o: &Outgoing,
+    send_at_ms: i64,
+    kept: &Kept,
+) -> Result<()> {
     anyhow::ensure!(
         !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
         "Not a draft: {id}"
     );
     ensure_one_channel(o)?;
     let url = format!("{}/v1/users/ME/drafts/{id}", client.chat_service_url());
-    let body = edit_body(id, o, send_at_ms, crate::clock::now_ms());
+    let body = edit_body(id, o, send_at_ms, crate::clock::now_ms(), kept);
     client
         .chat_request(reqwest::Method::PUT, &url, &body)
         .await?;
     Ok(())
 }
 
-/// Cancel a scheduled message.
+/// An edit of a scheduled message not made because its draft isn't
+/// waiting (edit_onto): `gone` when it was sent or cancelled.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NotWaiting {
+    pub gone: bool,
+}
+
+impl std::fmt::Display for NotWaiting {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(if self.gone {
+            "the scheduled message was sent or deleted"
+        } else {
+            "the scheduled message isn't in your drafts"
+        })
+    }
+}
+
+impl std::error::Error for NotWaiting {}
+
+/// Edit scheduled message `id` (TASK-1165): the drafts list read first,
+/// and only a draft still waiting changed (edit_onto), with what it holds
+/// kept (onto_draft); else no PUT, and the error is NotWaiting.
+/// `was_at_ms`: its own time as listed.
+pub async fn edit_draft(
+    client: &TeamsClient,
+    id: &str,
+    o: &mut Outgoing,
+    send_at_ms: i64,
+    was_at_ms: i64,
+    keep_clips: bool,
+    keep_loop: bool,
+) -> Result<()> {
+    let page = super::drafts::page(client).await?;
+    let d = match edit_onto(&page, id, was_at_ms, crate::clock::now_ms()) {
+        EditOnto::Draft(d) => d,
+        EditOnto::Gone => return Err(NotWaiting { gone: true }.into()),
+        EditOnto::Unknown => return Err(NotWaiting { gone: false }.into()),
+    };
+    let kept = onto_draft(o, d, keep_clips, keep_loop);
+    edit(client, id, o, send_at_ms, &kept).await
+}
+
+/// Cancel a scheduled message: one `DELETE v1/users/ME/drafts/{id}` with
+/// no body, as Teams sends it (TASK-1178). Its outcome (the status, never
+/// the message) is logged.
 pub async fn cancel(client: &TeamsClient, id: &str) -> Result<()> {
     anyhow::ensure!(
         !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
         "Not a draft: {id}"
     );
     let url = format!("{}/v1/users/ME/drafts/{id}", client.chat_service_url());
-    client
-        .chat_request(reqwest::Method::DELETE, &url, &serde_json::Value::Null)
-        .await?;
-    Ok(())
+    match client.chat_delete(&url).await {
+        Ok(resp) => {
+            tracing::info!(
+                draft = id,
+                status = resp.status().as_u16(),
+                "scheduled message cancelled"
+            );
+            Ok(())
+        }
+        Err(e) => {
+            let status = e
+                .chain()
+                .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+                .map_or(0, |h| h.status);
+            tracing::info!(draft = id, status, "scheduled message not cancelled");
+            Err(e)
+        }
+    }
+}
+
+/// What a cancel came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cancelled {
+    /// Deleted (or already gone before its time: cancelled elsewhere).
+    Done,
+    /// Its time came while the cancel waited, and it's no longer
+    /// waiting: it was sent, and nothing was deleted.
+    SentFirst,
+}
+
+/// Cancel a scheduled message as the person's own action (TASK-1178): a
+/// hold is waited out and a 429 asked again, as Teams' transport does
+/// ([`super::client::user_action`]). Each try goes with the client
+/// `renew` gives at that moment, after any wait: the sign-in as it is then
+/// (its tokens renewed if they lapsed), which `renew` checks is still the
+/// cancel's account (from the same read as the token: an error there, such
+/// as [`super::client::user_action::Stopped`], ends it with nothing sent);
+/// `client` only names the chat service. Any try once its send time has
+/// come (a hold can last past it) reads the drafts list first and judges
+/// it as an edit does ([`edit_onto`]): only a list that proves it gone
+/// (its draft emptied, or a whole list without it) means it was sent
+/// before it could be cancelled ([`Cancelled::SentFirst`]), with no
+/// DELETE. Waiting or not known (a list the service didn't have, a full
+/// page): the DELETE goes, since on a gone draft it does no harm and a
+/// cancel never sent does. The DELETE's own 404 or 410 is gone too:
+/// cancelled before its time, sent after it. `still` ends the wait (a
+/// quit, a sign-out, another sign-in).
+pub async fn cancel_waiting<R, RF>(
+    client: &TeamsClient,
+    renew: R,
+    id: &str,
+    send_at_ms: i64,
+    still: impl Fn() -> bool,
+) -> Result<Cancelled>
+where
+    R: Fn() -> RF,
+    RF: std::future::Future<Output = Result<TeamsClient>>,
+{
+    let url = format!("{}/v1/users/ME/drafts/{id}", client.chat_service_url());
+    let renew = &renew;
+    super::client::user_action::run(&url, still, |_| async move {
+        let client = renew().await?;
+        let client = &client;
+        if crate::clock::now_ms() >= send_at_ms {
+            let page = super::drafts::page(client).await?;
+            if let EditOnto::Gone = edit_onto(&page, id, send_at_ms, crate::clock::now_ms()) {
+                tracing::info!(
+                    draft = id,
+                    "its time came during the wait: sent, not cancelled"
+                );
+                return Ok(Cancelled::SentFirst);
+            }
+        }
+        match cancel(client, id).await {
+            Err(e) if gone_status(&e) => Ok(gone_by(send_at_ms, crate::clock::now_ms())),
+            r => r.map(|()| Cancelled::Done),
+        }
+    })
+    .await
+}
+
+/// A DELETE's answer that the draft is gone (404, 410), as drafts::delete
+/// takes a box draft's 404.
+fn gone_status(e: &anyhow::Error) -> bool {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+        .is_some_and(|h| matches!(h.status, 404 | 410))
+}
+
+/// A gone scheduled message: cancelled (elsewhere) before its time, sent
+/// once its time `send_at_ms` has come.
+pub fn gone_by(send_at_ms: i64, now_ms: i64) -> Cancelled {
+    if now_ms >= send_at_ms {
+        Cancelled::SentFirst
+    } else {
+        Cancelled::Done
+    }
 }
 
 /// What a scheduled draft holds besides its text, for its edit to keep
@@ -263,6 +619,7 @@ pub async fn list(client: &TeamsClient, me: &str, own_name: &str) -> Result<Vec<
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn outgoing() -> Outgoing {
         Outgoing {
@@ -369,6 +726,244 @@ mod tests {
         assert!(clips.is_empty() && refs.is_empty() && lp.is_none());
     }
 
+    /// A scheduled announcement as Teams' drafts stream holds it, with
+    /// everything an edit has to keep at once (TASK-1165): a recorded clip,
+    /// two links (one the edit takes out), a file, a banner card, an
+    /// adaptive card and a Loop component, a subject, title and reply
+    /// permission, its post type and three media references.
+    const CLIP: &str = r#"<video controls="" itemtype="http://schema.skype.com/AMSVideo" itemid="0-wus-d1-clip" src="https://us-api.asm.skype.com/v1/objects/0-wus-d1-clip/views/video"></video>"#;
+    fn announcement() -> serde_json::Value {
+        let cards = json!([
+            {"appId": "Announcement", "cardClientId": "", "content": {"type": "AdaptiveCard", "body": [{"type": "Image", "url": "https://us-api.asm.skype.com/v1/objects/0-wus-d2-banner/views/imgo"}]}},
+            {"appId": "28:poll", "cardClientId": "c-2", "content": {"type": "AdaptiveCard", "body": [{"type": "TextBlock", "text": "Lunch?"}]}},
+            {"appId": "FluidEmbedCard", "cardClientId": "card-1", "content": {"componentUrl": "https://x/loop"}}
+        ]);
+        let links = json!([
+            {"@type": "http://schema.skype.com/HyperLink", "itemid": 0, "url": "https://x.example/a?b=1&c=2", "previewenabled": true, "preview": {"title": "A"}},
+            {"@type": "http://schema.skype.com/HyperLink", "itemid": 1, "url": "https://y.example/gone", "previewenabled": true, "preview": {"title": "Y"}}
+        ]);
+        json!({
+            "sequenceId": 7, "conversationid": "48:drafts", "draftType": "ScheduledDraft",
+            "innerThreadId": "19:general@thread.tacv2", "draftDetails": {"sendAt": "1794326400000"},
+            "id": "1794321304558", "clientmessageid": "1604876585425334945", "type": "Message",
+            "messagetype": "RichText/Html", "contenttype": "Text",
+            "content": format!("<p>&nbsp;</p>{CLIP}<p>Plans: https://x.example/a?b=1&amp;c=2 and https://y.example/gone</p>"),
+            "from": "8:orgid:4287e791-1b98-4963-8b94-281c50472683", "imdisplayname": "OST Test 1",
+            "composetime": "2026-11-10T14:00:00.000Z", "originalarrivaltime": "2026-11-10T14:00:00.000Z",
+            "version": "1794321300000",
+            "amsreferences": ["0-wus-d1-clip", "0-wus-d2-banner", "0-wus-d3-pic"],
+            "postType": "Announcement",
+            "properties": {
+                "importance": "", "subject": "Plans", "title": "Big news", "replyPermission": "Moderators",
+                "policyViolation": null, "cards": cards.to_string(), "links": links.to_string(),
+                "files": r#"[{"@type":"http://schema.skype.com/File","version":2,"id":"7a1c","title":"plan.txt","objectUrl":"https://contoso-my.sharepoint.com/personal/a/Documents/plan.txt"}]"#,
+                "mentions": "[]", "onbehalfof": null, "formatVariant": "TEAMS",
+                "draftId": "1794321304558", "edittime": 1_794_321_300_000_i64,
+                "blurHash": r#"[{"blurhash":"LEHV6nWB2yk8","imageId":"0-wus-d3-pic"}]"#
+            }
+        })
+    }
+    /// The edit of announcement(): its new text, as the edit box sends it.
+    fn its_edit() -> Outgoing {
+        let mut o = outgoing();
+        o.conversation_id = "19:general@thread.tacv2".into();
+        o.client_message_id = "1604876585425334945".into();
+        o.content = "<p>Plans moved: https://x.example/a?b=1&amp;c=2</p>".into();
+        o
+    }
+    fn list(v: &serde_json::Value) -> serde_json::Value {
+        object(Some(v))
+    }
+
+    /// Every key the draft holds is in the PUT as it was, but those named
+    /// here (a key OST forgets turns this red).
+    #[test]
+    fn an_edit_takes_nothing_off_that_it_doesnt_show() {
+        let draft = announcement();
+        let mut o = its_edit();
+        let kept = onto_draft(&mut o, &draft, true, true);
+        let b = edit_body(
+            "1794321304558",
+            &o,
+            1_794_326_400_000,
+            1_794_323_778_362,
+            &kept,
+        );
+        let m = &b["message"];
+        let allowed = [
+            // The drafts stream's own, not the message's.
+            "sequenceId",
+            "conversationid",
+            "draftType",
+            "draftDetails",
+            // The edit: its text, times and version.
+            "content",
+            "composetime",
+            "originalarrivaltime",
+            "version",
+            "edittime",
+            // Link previews for the links still in the text (below).
+            "links",
+            // Placeholders for pictures while they load: none in an edit.
+            "blurHash",
+        ];
+        let mut changed = Vec::new();
+        for (k, v) in draft.as_object().unwrap() {
+            if k == "properties" {
+                for (pk, pv) in v.as_object().unwrap() {
+                    if m["properties"][pk.as_str()] != *pv && !allowed.contains(&pk.as_str()) {
+                        changed.push(format!(
+                            "properties.{pk}: {pv} -> {}",
+                            m["properties"][pk.as_str()]
+                        ));
+                    }
+                }
+            } else if m[k.as_str()] != *v && !allowed.contains(&k.as_str()) {
+                changed.push(format!("{k}: {v} -> {}", m[k.as_str()]));
+            }
+        }
+        assert!(changed.is_empty(), "{changed:#?}");
+        // The edited text with its clip before it (and its Loop's span
+        // after it).
+        let content = m["content"].as_str().unwrap();
+        assert!(
+            content.starts_with(&format!(
+                "<p>&nbsp;</p>{CLIP}<p>Plans moved: https://x.example/a?b=1&amp;c=2</p>"
+            )),
+            "{content}"
+        );
+        // Only the preview of the link still there, unchanged.
+        let links = list(&m["properties"]["links"]);
+        assert_eq!(links, json!([list(&draft["properties"]["links"])[0]]));
+    }
+
+    /// Taken out in the edit: a Loop goes alone (the other cards stay in
+    /// their order), a clip goes with its reference (the others stay), a
+    /// link's preview goes with the link.
+    #[test]
+    fn what_the_edit_takes_out_goes_alone() {
+        let draft = announcement();
+        let mut o = its_edit();
+        o.content = "<p>No links now</p>".into();
+        let kept = onto_draft(&mut o, &draft, false, false);
+        let b = edit_body("1794321304558", &o, 1_794_326_400_000, 1, &kept);
+        let m = &b["message"];
+        let cards = list(&draft["properties"]["cards"]);
+        assert_eq!(list(&m["properties"]["cards"]), json!([cards[0], cards[1]]));
+        assert!(m["properties"]["cards"].is_string(), "in the draft's form");
+        assert_eq!(
+            m["amsreferences"],
+            json!(["0-wus-d2-banner", "0-wus-d3-pic"])
+        );
+        assert_eq!(m["content"], "<p>No links now</p>");
+        assert_eq!(m["properties"]["links"], "[]");
+        assert_eq!(m["properties"]["subject"], "Plans");
+        assert_eq!(m["postType"], "Announcement");
+        // New references join the kept ones once each.
+        o.ams_references = vec!["0-wus-d3-pic".into(), "0-wus-d9-new".into()];
+        let b = edit_body("1794321304558", &o, 1_794_326_400_000, 1, &kept);
+        assert_eq!(
+            b["message"]["amsreferences"],
+            json!(["0-wus-d3-pic", "0-wus-d9-new", "0-wus-d2-banner"])
+        );
+    }
+
+    /// Files, links and cards in the forms a draft can hold them: a JSON
+    /// string or an array goes in its form; a form OST doesn't know:
+    /// files unchanged, links and (a Loop taken out) cards as before
+    /// ("[]"). None given: the body's own.
+    #[test]
+    fn a_drafts_lists_keep_their_form() {
+        let o = outgoing();
+        for f in [
+            json!(r#"[{"title":"plan.txt","objectUrl":"https://x/plan.txt"}]"#),
+            json!([{"title": "plan.txt", "objectUrl": "https://x/plan.txt", "extra": {"k": 1}}]),
+            json!({"unknown": ["form", 1, null]}),
+        ] {
+            let draft = json!({"id": "1", "content": "<p>x</p>", "properties": {"files": f, "links": f, "cards": f}});
+            let mut e = o.clone();
+            let kept = onto_draft(&mut e, &draft, true, false);
+            assert_eq!(kept.files.as_ref(), Some(&f));
+            let b = edit_body("1", &e, 1_794_326_400_000, 1, &kept);
+            assert_eq!(b["message"]["properties"]["files"], f);
+            if f.is_object() {
+                assert_eq!(b["message"]["properties"]["links"], "[]");
+                assert_eq!(b["message"]["properties"]["cards"], "[]");
+            } else {
+                assert_eq!(
+                    b["message"]["properties"]["links"].is_string(),
+                    f.is_string()
+                );
+                assert_eq!(list(&b["message"]["properties"]["cards"]), list(&f));
+            }
+        }
+        for draft in [
+            json!({"id": "1", "properties": {}}),
+            json!({"id": "1"}),
+            json!({"id": "1", "properties": {"files": null, "links": null, "cards": null, "subject": null}, "postType": null}),
+        ] {
+            let mut e = o.clone();
+            let kept = onto_draft(&mut e, &draft, true, true);
+            assert_eq!(kept, Kept::default());
+            let b = edit_body("1", &e, 1_794_326_400_000, 1, &kept);
+            assert_eq!(b["message"]["properties"]["files"], "[]");
+            assert_eq!(b["message"]["properties"]["cards"], "[]");
+        }
+    }
+
+    /// The edit goes onto a draft still waiting, never onto a sent or
+    /// cancelled one, nor without the draft read.
+    #[test]
+    fn an_edit_goes_only_onto_its_waiting_draft() {
+        let past = 1_000;
+        let now = 2_000;
+        let future = 3_000;
+        let d = |extra: serde_json::Value| {
+            let mut m = json!({"id": "5", "content": "<p>x</p>", "properties": {}});
+            for (k, v) in extra.as_object().unwrap() {
+                if k == "deletetime" {
+                    m["properties"]["deletetime"] = v.clone();
+                } else {
+                    m[k.as_str()] = v.clone();
+                }
+            }
+            m
+        };
+        let page = json!({"drafts": [d(json!({}))]});
+        assert!(matches!(edit_onto(&page, "5", future, now), EditOnto::Draft(m) if m["id"] == "5"));
+        // (Still there and not emptied: waiting, even past its time.)
+        assert!(matches!(
+            edit_onto(&page, "5", past, now),
+            EditOnto::Draft(_)
+        ));
+        for tomb in [
+            d(json!({"content": ""})),
+            d(json!({"deletetime": 1_900})),
+            json!({"id": "5"}),
+        ] {
+            assert_eq!(
+                edit_onto(&json!({"drafts": [tomb]}), "5", future, now),
+                EditOnto::Gone
+            );
+        }
+        let others = json!({"drafts": [{"id": "6", "content": "<p>y</p>"}]});
+        assert_eq!(edit_onto(&others, "5", past, now), EditOnto::Gone);
+        assert_eq!(edit_onto(&others, "5", future, now), EditOnto::Unknown);
+        assert_eq!(edit_onto(&others, "5", 0, now), EditOnto::Unknown);
+        let full: Vec<_> = (0..DRAFTS_PAGE_SIZE)
+            .map(|i| json!({"id": (1000 + i).to_string(), "content": "<p>y</p>"}))
+            .collect();
+        assert_eq!(
+            edit_onto(&json!({"drafts": full}), "5", past, now),
+            EditOnto::Unknown
+        );
+        assert_eq!(
+            edit_onto(&json!({"drafts": [], "missing": true}), "5", past, now),
+            EditOnto::Unknown
+        );
+        assert_eq!(edit_onto(&json!({}), "5", past, now), EditOnto::Unknown);
+    }
+
     #[test]
     fn an_edit_is_teams_put() {
         let b = edit_body(
@@ -376,6 +971,7 @@ mod tests {
             &outgoing(),
             1_794_326_400_000,
             1_794_323_778_362,
+            &Kept::default(),
         );
         assert_eq!(b["draftType"], "ScheduledDraft");
         assert_eq!(b["message"]["id"], "1794323757462");

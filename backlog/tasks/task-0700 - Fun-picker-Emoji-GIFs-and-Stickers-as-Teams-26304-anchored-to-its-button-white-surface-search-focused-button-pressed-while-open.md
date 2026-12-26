@@ -5,9 +5,9 @@ title: >-
   focused search underline, Dark colours, button pressed while open
 status: In Progress
 assignee:
-  - '@claude'
+  - '@compose-agent'
 created_date: '2026-12-12T00:06:00Z'
-updated_date: '2026-12-14T06:57:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - parity
   - desktop
