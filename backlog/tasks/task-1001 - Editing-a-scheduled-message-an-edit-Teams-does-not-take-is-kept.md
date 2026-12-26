@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-22T16:42:00Z'
-updated_date: '2026-12-26T02:05:00Z'
+updated_date: '2026-12-26T11:04:00Z'
 labels:
   - compose
 dependencies: []
@@ -22,7 +22,7 @@ Saving the edit of a scheduled message sends it to Teams' drafts. When that requ
 <!-- AC:BEGIN -->
 - [ ] #1 An edit of a scheduled message that Teams does not take comes back in its edit box (in a chat, the threads pane, a thread window and a channel post), with its text, pictures, quote and time as edited
 - [ ] #2 The scheduled message stays as it was until an edit is taken
-- [ ] #3 A test fails the request (offline and 429) and finds the edit back in its box
+- [x] #3 A test fails the request (offline and 429) and finds the edit back in its box
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -37,4 +37,6 @@ meetx, 2026-12-25: found on v0.6.0 to 0.6.7. A refused, throttled or offline sch
 Backlog collection 2026-12-25 (meetx): not a duplicate of TASK-0999 (the first schedule send failing); this one is an edit of an already scheduled message. Both stay.
 
 Built so far (#1011): forward of 0.6.8's f88201a93 and its review rework (ci, 2026-12-26): a scheduled message's edit that isn't saved (refused, throttled, offline) is kept as the message's edit draft (edit_drafts) by its row id, and Edit on it brings back its words, pictures, quote and time; the notice keeps Teams' words and says how to get it back. If the message goes out or is deleted first, the kept words go back into its chat's box as a draft with no time and the person is told; the message counts as gone only when the drafts list shows it emptied or a whole list lacks it after its time (a 404 decides nothing). Tests: edit_drafts_tests.rs (an_edit_not_saved_is_kept_until_saved_cancelled_or_signed_out with a scheduled message refused with 429 and offline, a_gone_scheduled_messages_edit_comes_back_as_a_draft_with_no_time, a_scheduled_edits_time_goes_with_what_done_sent, a_scheduled_message_is_gone_only_when_the_list_says_so, only_gone_scheduled_messages_edits_are_taken), drafts_net_tests.rs (the drafts list read), tst_compose_edit_draft.qml (the kept edit comes back with its time; a passed time keeps the message's own). Open: #1's threads pane, thread window and channel post are not checked one by one, so the criteria stay unticked.
+
+State check 2026-12-26 (main 574489ec3): #3 ticked: desktop/src/edit_drafts_tests.rs an_edit_not_saved_is_kept_until_saved_cancelled_or_signed_out fails the scheduled edit's request with 429 and with no network and finds the edit kept by its row with its time (scheduleAt), and desktop/tests/tst_compose_edit_draft.qml test_a_scheduled_messages_kept_edit_comes_back_with_its_time finds a kept edit back in its box with its time; both on main, red-drilled on 0.6.8 (r1-r8, d5, d6). #1 open: the chat's box is tested; the threads pane, a thread window and a channel post aren't checked one by one. #2 open: no test reads the scheduled row after a refused edit (still its old text and time); the live check of 2026-12-25 (offline edit, OST and Teams web kept the old text and time) was before the fix.
 <!-- SECTION:NOTES:END -->
