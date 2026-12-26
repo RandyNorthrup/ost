@@ -6183,9 +6183,26 @@ fn a_hidden_name_meetings_chat_is_masked_before_joining() {
     assert!(alone.from_roster && alone.people.is_empty());
     assert!(keep_prejoin(alone));
     forget();
-    // Not over the call's own masking for that meeting.
+    // Not over the call's own masking for that meeting: a pre-join that
+    // would change what's kept for it (GONE masked as well) changes nothing
+    // while the call is up. (The same masking again would change nothing
+    // anyway: the call keeps its own.)
     set(mask(true, "attendee"));
     assert!(!keep_prejoin(mask(true, "attendee")));
+    let mut more = roster("attendee");
+    more.push(
+        json!({ "id": GONE, "name": "Gil Gone", "role": "attendee", "identity_masked": true }),
+    );
+    let kept = state().kept.clone();
+    assert!(!keep_prejoin(mask_of(
+        true,
+        &more,
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)"
+    )));
+    assert_eq!(state().kept, kept, "the call's masking stays what's kept");
     forget();
     // The pre-join's caller keeps it only for an attendee, and only for a
     // meeting whose capability hides names.
@@ -6386,28 +6403,40 @@ fn a_channels_kept_masks_stay_bounded_and_go_at_sign_out() {
 #[test]
 fn two_meetings_masks_for_one_chat_hide_what_either_hides() {
     let a = channel_mask(POST_A);
-    let mut b = mask_of(
-        true,
-        &roster("presenter"),
-        ME,
-        CHANNEL,
-        "Attendee",
-        "Attendee (%1)",
-    );
+    // In B, another meeting in the channel, Ann's identity shows beside
+    // "Attendee" and Bob isn't masked at all; in A Ann is hidden and Bob
+    // masked. (The two masks' people must differ, or this proves nothing.)
+    let mut r = roster("presenter");
+    r[1]["unmasked_name"] = json!("Ann Lee");
+    r[2] = json!({ "id": BOB, "name": "Bob Ray", "role": "attendee" });
+    let mut b = mask_of(true, &r, ME, CHANNEL, "Attendee", "Attendee (%1)");
     b.post = POST_B.into();
-    // Ann hidden in A; in B (a presenter's view) her identity shows.
-    let both = union(b.clone(), a.clone());
-    assert!(both.viewer_attendee);
-    assert_eq!(both.people.get(&canon(ANN)), a.people.get(&canon(ANN)));
-    for n in &a.hidden_names {
-        assert!(both.hidden_names.contains(n), "{n}");
+    assert!(matches!(b.people.get(&canon(ANN)), Some(Some(m)) if m.identity_shown));
+    assert_eq!(b.people.get(&canon(BOB)), Some(&None));
+    assert!(matches!(a.people.get(&canon(BOB)), Some(Some(_))));
+    // Either way round: as strict as either.
+    for both in [union(b.clone(), a.clone()), union(a.clone(), b.clone())] {
+        assert!(both.viewer_attendee);
+        assert_eq!(
+            both.people.get(&canon(ANN)),
+            Some(&Some(hidden())),
+            "Ann hidden, as in A"
+        );
+        assert_eq!(
+            both.people.get(&canon(BOB)),
+            a.people.get(&canon(BOB)),
+            "Bob masked, as in A"
+        );
+        for n in &a.hidden_names {
+            assert!(both.hidden_names.contains(n), "{n}");
+        }
+        assert!(
+            both.named
+                .iter()
+                .all(|n| a.named.contains(n) && b.named.contains(n))
+        );
+        assert_eq!(both.post, "");
     }
-    assert!(
-        both.named
-            .iter()
-            .all(|n| a.named.contains(n) && b.named.contains(n))
-    );
-    assert_eq!(both.post, "");
 }
 
 /// TASK-0901 (Codex): a preheat whose join answer says nothing of hiding
