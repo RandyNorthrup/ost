@@ -107,6 +107,34 @@ Item {
             compare(second.firstTry.transactionId, first.transactionId)
         }
 
+        // The meeting took a Save's update but not its patch (Codex on
+        // #1080): the next Save compares body and repeat with what that Save
+        // sent (A -> B taken, then back to A: A goes out as a change), the
+        // first Save's other values staying; another failure moves nothing.
+        function test_an_update_taken_moves_what_body_and_repeat_compare_with() {
+            const form = newForm()
+            form.setBody("<p>Agenda A</p>")
+            const first = scheduled(form)
+            verify(first.bodyHtml.indexOf("Agenda A") >= 0, first.bodyHtml)
+            view.actionDone("schedule", "", "The connection timed out")
+            form.setBody("<p>Agenda B</p>")
+            form.location = "Room 3"
+            const second = scheduled(form)
+            verify(second.firstTry.bodyHtml.indexOf("Agenda A") >= 0, "still the first Save's body")
+            view.actionDone("schedule", JSON.stringify({ updateTaken: true }),
+                            "This meeting was scheduled, but your latest changes weren't saved. Save again to send them.")
+            verify(form.visible, "still open")
+            form.setBody("<p>Agenda A</p>")
+            const third = scheduled(form)
+            verify(third.firstTry.bodyHtml.indexOf("Agenda B") >= 0, "B, what the meeting has now: " + third.firstTry.bodyHtml)
+            compare(third.firstTry.recurrence, second.recurrence, "the repeat as last sent")
+            compare(third.firstTry.location, "", "the first Save's other values")
+            compare(third.transactionId, first.transactionId, "the same id")
+            // (A failure that took nothing moves nothing.)
+            view.actionDone("schedule", "", "We could not schedule this meeting. Please try again.")
+            verify(scheduled(form).firstTry.bodyHtml.indexOf("Agenda B") >= 0)
+        }
+
         // "This meeting may already have been scheduled": the form stays
         // open and takes a new id; its next Save is a new create.
         function test_after_may_exist_the_next_save_is_a_new_create() {

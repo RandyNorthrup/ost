@@ -1348,6 +1348,11 @@ impl qobject::CalendarBackend {
                         // form's next Save is a new create, TASK-1213.)
                         let failed = if op2 == "schedule" && api::calendar::may_exist(&e) {
                             json!({ "renewTransactionId": true }).to_string()
+                        } else if op2 == "schedule" && api::calendar::update_taken(&e) {
+                            // (Its update went through, its patch didn't: the
+                            // form's next Save compares with what this one
+                            // sent, Codex on #1080.)
+                            json!({ "updateTaken": true }).to_string()
                         } else {
                             failed
                         };

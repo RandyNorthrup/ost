@@ -748,6 +748,10 @@ Item {
         // (The meeting may exist, not read back: the form's next Save is a
         // new create, TASK-1213.)
         if (op === "schedule" && error && r.renewTransactionId && form) form.renewTransactionId()
+        // (The meeting took this Save's update, its patch failed: the next
+        // Save compares body and repeat with what this one sent, Codex on
+        // #1080.)
+        if (op === "schedule" && error && r.updateTaken && form) form.updateTaken()
         if (op === "detail" && !error && personalLayer.visible && personalPage && personalPage.event && r.id === personalPage.event.id) personalPage.detail = r
         // (A personal account's answer, saved: the open page's RSVP names it;
         // a failed one leaves the page as it was.)
@@ -6234,6 +6238,7 @@ Item {
                             // (What the first Save sent, for a meeting that try
                             // made: TASK-1213.)
                             if (!form.firstTry) form.firstTry = JSON.stringify(out)
+                            form.lastSent = JSON.stringify(out)
                             out.firstTry = JSON.parse(form.firstTry)
                             // (The Options pane's picks, set once it's made: TASK-1091.)
                             root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {} }))

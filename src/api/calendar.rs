@@ -5412,6 +5412,24 @@ pub const MAY_EXIST: &str =
 pub const NOT_ALL_SAVED: &str =
     "This meeting was scheduled, but your latest changes weren't saved. Save again to send them.";
 
+/// On a [`NOT_ALL_SAVED`] whose update went through before the patch
+/// failed (Codex on #1080): the meeting now has this Save's body and
+/// repeat, so the form's next Save compares those with what it sent last,
+/// not with its first try's ([`update_taken`]).
+#[derive(Debug)]
+pub struct UpdateTaken;
+
+impl std::fmt::Display for UpdateTaken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the update went through")
+    }
+}
+
+/// Whether a failed Save's update went through first ([`UpdateTaken`]).
+pub fn update_taken(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<UpdateTaken>().is_some()
+}
+
 /// Whether `e` is [`MAY_EXIST`].
 pub fn may_exist(e: &anyhow::Error) -> bool {
     e.chain()
@@ -5990,7 +6008,9 @@ pub async fn schedule(
 /// event of its own then, only its Teams link, so the calendar's read shows
 /// it as updated. Not read back (a personal account, not found, the read
 /// failing), or the Teams meeting switch changed since: [`MAY_EXIST`].
-/// Read back, but the update or the patch failing: [`NOT_ALL_SAVED`].
+/// Read back, but the update or the patch failing: [`NOT_ALL_SAVED`]
+/// ([`UpdateTaken`] when the update went through before the patch failed).
+/// A series is changed as one (its master, not the occurrence read).
 async fn made_before(
     client: &TeamsClient,
     form: &MeetingForm,
@@ -6028,14 +6048,21 @@ async fn made_before(
         }
     };
     let id = ev["id"].as_str().unwrap_or_default().to_string();
-    // (The Teams meeting switch changed since the try that made it: no way
-    // to change that on the made meeting here, so it may be the other kind:
-    // not "made" silently.)
-    if form
-        .first_try
-        .as_ref()
-        .is_some_and(|f| f.online != form.online)
-    {
+    // (A series made: the read finds one of its occurrences; what changed
+    // goes to the series, Codex on #1080.)
+    let target = ev["seriesMasterId"]
+        .as_str()
+        .filter(|m| !m.is_empty())
+        .unwrap_or(&id)
+        .to_string();
+    // (The Teams meeting switch, or a virtual appointment's guests, changed
+    // since the try that made it: neither the update nor the patch can
+    // change them on the made meeting, so it may be the other kind or name
+    // the other guest: not "made" silently. Codex on #1080.)
+    if form.first_try.as_ref().is_some_and(|f| {
+        f.online != form.online
+            || virtual_appointment_info(&f.guests) != virtual_appointment_info(&form.guests)
+    }) {
         return Err(for_the_person(MAY_EXIST));
     }
     // (Its body and repeat as the first try sent them: the made event's
@@ -6054,7 +6081,7 @@ async fn made_before(
         tracing::warn!("a meeting made already: sending what changed failed ({e:#})");
         for_the_person(NOT_ALL_SAVED)
     };
-    let mut updated = update_from_form(client, &id, &now, false)
+    let mut updated = update_from_form(client, &target, &now, false)
         .await
         .map_err(not_saved)?;
     // Categories, reminder and Private, which the update doesn't send: as
@@ -6081,9 +6108,13 @@ async fn made_before(
             patch.insert("sensitivity".into(), s.into());
         }
         if !patch.is_empty() {
-            patch_event(client, &id, &serde_json::Value::Object(patch))
+            let taken = updated;
+            patch_event(client, &target, &serde_json::Value::Object(patch))
                 .await
-                .map_err(not_saved)?;
+                .map_err(|e| {
+                    let e = not_saved(e);
+                    if taken { e.context(UpdateTaken) } else { e }
+                })?;
             updated = true;
         }
     }

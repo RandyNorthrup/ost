@@ -518,6 +518,7 @@ async fn a_change_that_fails_after_the_read_back_says_so_and_the_next_save_sends
     let e = schedule(&client, &f, &me()).await.unwrap_err();
     assert!(!may_exist(&e), "{e:#}");
     assert_eq!(said(&e).as_deref(), Some(NOT_ALL_SAVED));
+    assert!(!update_taken(&e), "the update itself failed");
     // Save again, the same form and id: read back again, the change sent.
     let made = schedule(&client, &f, &me()).await.unwrap();
     assert_eq!(made["updated"], true);
@@ -545,4 +546,126 @@ async fn a_change_that_fails_after_the_read_back_says_so_and_the_next_save_sends
     let e = schedule(&client, &f, &me()).await.unwrap_err();
     assert!(!may_exist(&e), "{e:#}");
     assert_eq!(said(&e).as_deref(), Some(NOT_ALL_SAVED));
+}
+
+/// The update went through, the patch after it failed (Codex on #1080):
+/// the sentence, marked as taken, so the form compares its next Save's
+/// body with what this one sent. Body A -> B taken, then back to A: A goes
+/// out as a change (compared with the first try, A would look unchanged
+/// and the meeting would keep B).
+#[tokio::test]
+async fn a_patch_failing_after_the_update_was_taken_says_so_and_a_body_put_back_is_sent() {
+    let server = MockServer::start();
+    let client = web(&server);
+    made_already_with(&server, made_event("IMM-1"));
+    server.sequence(
+        "PATCH",
+        &format!("{GRAPH}/me/events/IMM-1"),
+        vec![
+            Reply::json(
+                403,
+                json!({"error": {"code": "ErrorAccessDenied", "message": "Access is denied."}}),
+            ),
+            Reply::json(200, json!({})),
+        ],
+    );
+    let mut f = form_with_ann();
+    f.body_html = "<p>Agenda B</p>".into();
+    f.categories = vec!["Red category".into()];
+    let e = schedule(&client, &f, &me()).await.unwrap_err();
+    assert_eq!(said(&e).as_deref(), Some(NOT_ALL_SAVED));
+    assert!(update_taken(&e), "the update went through: {e:#}");
+    assert!(!may_exist(&e));
+    let sent = updates_sent(&server);
+    assert_eq!(sent.len(), 1);
+    assert!(fields(&sent[0]).contains(&"Body".to_string()), "B sent");
+    // The form as it then compares (MeetingForm.updateTaken): the body as
+    // last sent; the person puts A back.
+    if let Some(first) = f.first_try.as_mut() {
+        first.body_html = "<p>Agenda B</p>".into();
+    }
+    f.body_html = "<p>Agenda</p>".into();
+    let made = schedule(&client, &f, &me()).await.unwrap();
+    assert_eq!(made["updated"], true);
+    let sent = updates_sent(&server);
+    assert_eq!(sent.len(), 2, "A sent");
+    assert!(
+        fields(&sent[1]).contains(&"Body".to_string()),
+        "{:?}",
+        fields(&sent[1])
+    );
+    let patches: Vec<_> = server
+        .requests_to(&format!("{GRAPH}/me/events/IMM-1"))
+        .into_iter()
+        .filter(|r| r.method == "PATCH")
+        .collect();
+    assert_eq!(patches.len(), 2, "the categories again");
+    assert_eq!(patches[1].json(), json!({"categories": ["Red category"]}));
+}
+
+/// A series made already: the read finds one of its occurrences, and what
+/// changed goes to the series (its master), the update and the patch both
+/// (Codex on #1080).
+#[tokio::test]
+async fn a_series_made_already_is_changed_as_one() {
+    let server = MockServer::start();
+    let client = web(&server);
+    let mut occurrence = made_event("IMM-1");
+    occurrence["type"] = json!("occurrence");
+    occurrence["seriesMasterId"] = json!("IMM-M");
+    made_already_with(&server, occurrence);
+    let mut master = made_event("IMM-M");
+    master["type"] = json!("seriesMaster");
+    server.json("GET", &format!("{GRAPH}/me/events/IMM-M?"), 200, master);
+    server.json("PATCH", &format!("{GRAPH}/me/events/IMM-M"), 200, json!({}));
+    let mut f = form_with_ann();
+    f.subject = "Plan B".into();
+    f.categories = vec!["Red category".into()];
+    let made = schedule(&client, &f, &me()).await.unwrap();
+    assert_eq!(made["updated"], true);
+    let sent = updates_sent(&server);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0]["Body"]["EventId"]["Id"], "IMM/M===",
+        "the series, not the occurrence"
+    );
+    let patched: Vec<_> = server
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "PATCH")
+        .map(|r| r.url)
+        .collect();
+    assert_eq!(patched, vec![format!("{GRAPH}/me/events/IMM-M")]);
+}
+
+/// A virtual appointment whose guest was corrected since the first try:
+/// neither the update nor the patch can change its guests, so it may name
+/// the other guest: MAY_EXIST, nothing sent (Codex on #1080).
+#[tokio::test]
+async fn a_virtual_appointments_guest_changed_since_may_exist() {
+    let server = MockServer::start();
+    let client = web(&server);
+    made_already_with(&server, made_event("IMM-1"));
+    let mut f = form_with_ann();
+    let guest = |mail: &str| FormGuest {
+        display_name: "Guest".into(),
+        email_address: mail.into(),
+    };
+    if let Some(first) = f.first_try.as_mut() {
+        first.guests = vec![guest("gest@example.test")];
+    }
+    f.guests = vec![guest("guest@example.test")];
+    let e = schedule(&client, &f, &me()).await.unwrap_err();
+    assert!(may_exist(&e), "{e:#}");
+    assert!(updates_sent(&server).is_empty());
+    assert!(server.requests().iter().all(|r| r.method != "PATCH"));
+    // The same guest as the first try: made, nothing to send.
+    let mut f = form_with_ann();
+    if let Some(first) = f.first_try.as_mut() {
+        first.guests = vec![guest("guest@example.test")];
+    }
+    f.guests = vec![guest("guest@example.test")];
+    let made = schedule(&client, &f, &me()).await.unwrap();
+    assert_eq!(made["madeBefore"], true);
+    assert!(updates_sent(&server).is_empty());
 }
