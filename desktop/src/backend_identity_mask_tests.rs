@@ -266,6 +266,7 @@ fn an_edit_draft_back_in_its_box_shows_its_quote_as_its_chat_allows() {
         importance: "high".into(),
         extras: "{}".into(),
         session: 0,
+        was_at_ms: 0,
     };
     let (other, msg) = ("19:other-edit-mask@thread.v2", "1797900000009");
     crate::edit_drafts::keep(THREAD, msg, back.clone());
