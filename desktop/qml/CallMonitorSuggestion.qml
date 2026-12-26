@@ -16,6 +16,9 @@ import QtQuick
 // call over).
 Window {
     id: sw
+    // A call's window goes on as it is when the account changes: its popups
+    // stay (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepsAccount: true
     signal hideWindow()
     // (It takes focus, as Teams' does, so it works from the keyboard:
     // Hide window focused, Tab to Close, Escape dismisses.)

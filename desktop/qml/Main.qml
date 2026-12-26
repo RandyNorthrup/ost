@@ -5011,6 +5011,8 @@ Window {
     // moves to the chat list's place and the post narrows beside the pane.
     LazyView {
         id: followedPostHolder
+        // (Its post is the account before's, accountGone: let go.)
+        Connections { target: followedPostHolder.item; ignoreUnknownSignals: true; function onAccountLetGo() { quickView.threadPick = null } }
         shown: quickView.visible && !!quickView.threadPick
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown
@@ -5145,6 +5147,8 @@ Window {
     }
     LazyView {
         id: activityPostHolder
+        // (Its post is the account before's, accountGone: let go.)
+        Connections { target: activityPostHolder.item; ignoreUnknownSignals: true; function onAccountLetGo() { window.activityPost = null } }
         shown: rail.current === "activity" && !!window.activityPost && activityView.selectedId.length > 0
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown

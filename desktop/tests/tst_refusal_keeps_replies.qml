@@ -94,6 +94,9 @@ Item {
         function splitReactions(reactions) { return { main: reactions || [], overflow: [] } }
     }
     Component { id: threadWindow; Ost.ThreadWindow {} }
+    // A thread in a pane of the main window (Followed threads, Activity).
+    Component { id: spy; SignalSpy {} }
+    Component { id: paneThread; Ost.PostThread { width: 600; height: 800; inPane: true } }
     Component { id: channelWindow; Ost.ChannelWindow {} }
     Component {
         id: postsComponent
@@ -280,7 +283,7 @@ Item {
         // refusal, then gone; the next account's refusal keeps nothing of
         // them, and the post opens with an empty box.
         function test_the_main_windows_reply_boxes_go_with_the_account() {
-            const view = postsComponent.createObject(top)
+            const view = createTemporaryObject(postsComponent, top)
             const box = view.openReplyForTest("200")
             box.setDraftState({ text: "the account before's reply" })
             const key = top.channel + ";messageid=200"
@@ -294,19 +297,38 @@ Item {
             chatBackend.draftsDue()
             compare(Object.keys(top.store).length, 0, "nothing in the next account's drafts")
             compare(view.openReplyForTest("200").plainText(), "", "the post opens with an empty box")
-            view.destroy()
         }
         // A closed box still waiting for its sent Loop component's title
         // goes too, at once.
         function test_a_box_waiting_for_its_loop_title_goes_with_the_account() {
-            const view = postsComponent.createObject(top)
+            const view = createTemporaryObject(postsComponent, top)
             const box = view.openReplyForTest("200")
             box.loopSending = { title: "" }
             view.closeReply("200")
             compare(view.loopBoxes.length, 1, "waiting for its title")
             refuse()
             compare(view.loopBoxes.length, 0, "gone with the account")
-            view.destroy()
+        }
+
+        // A thread in a pane of the main window (Followed threads, and
+        // Activity's post through the same handler): its reply is kept at
+        // the refusal, then the box is emptied and the pane lets go of the
+        // post; the next account keeps nothing of it.
+        function test_a_panes_thread_lets_the_account_go() {
+            // (Gone at the test's end even when it fails: a view left
+            // behind would keep its box at the other tests' draftsDue.)
+            const view = createTemporaryObject(paneThread, top, { channelId: top.channel, rootId: "100", teamName: "OST Test Team", channelName: "General" })
+            tryVerify(() => view.openedKey === top.threadKey)
+            const let_go = createTemporaryObject(spy, top, { target: view, signalName: "accountLetGo" })
+            view.composeForTest().setDraftState({ text: "a reply in the pane" })
+            refuse()
+            compare(top.store[top.threadKey].text, "a reply in the pane", "kept for the account before")
+            compare(view.composeForTest().plainText(), "", "the box emptied")
+            compare(let_go.count, 1, "the pane lets go of the post")
+            top.store = ({})
+            top.sealed = false
+            chatBackend.draftsDue()
+            compare(Object.keys(top.store).length, 0, "nothing in the next account's drafts")
         }
 
         // Whose draft it is (Codex on #976): a channel window's new post
@@ -338,7 +360,7 @@ Item {
             top.sealed = false
             const key = top.channel + ";messageid=200"
             top.store = ({ [key]: { text: "another box's", html: "", media: [] } })
-            const view = postsComponent.createObject(top)
+            const view = createTemporaryObject(postsComponent, top)
             const reply = view.openReplyForTest("200")
             compare(reply.plainText(), "another box's")
             reply.clear()
@@ -351,7 +373,6 @@ Item {
             chatBackend.draftsDue()
             compare(heldFor(key).owns, false, "kept beside another's: still not its own")
             compare(top.store[key].text, "its own reply\nanother box's", "once each")
-            view.destroy()
         }
     }
 }

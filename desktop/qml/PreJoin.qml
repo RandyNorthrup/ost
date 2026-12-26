@@ -15,6 +15,9 @@ import com.ost.desktop
 // Join now. Choices OST can't offer yet are shown disabled.
 Window {
     id: win
+    // A call's window goes on as it is when the account changes: its popups
+    // stay (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepsAccount: true
     // The theme and the backends Main.qml and Rust register, typed for this
     // window's newer code (qmllint sees them through these).
     readonly property Theme th: theme

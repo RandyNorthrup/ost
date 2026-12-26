@@ -1284,6 +1284,11 @@ mod tests {
                 .find("CHAT.with(|c| c.account_gone());")
                 .expect("its windows close, its boxes leaving");
         assert!(due < views && views < seal && seal < leaving && leaving < windows);
+        // (Its open popups too, after the boxes kept their text.)
+        let popups = f
+            .find("popups_of_the_account_go();")
+            .expect("its popups close");
+        assert!(windows < popups);
         // (The desktop's notifications too, but a call's.)
         let notes = f
             .find("crate::notify_bus::close_all_but_calls();")
@@ -1393,6 +1398,10 @@ mod tests {
         let gone = f.find("forget_shown_account();").expect("the views go");
         let leaving = f.find("while_leaving(|| {").expect("quietly, as leaving");
         assert!(seal < leaving && leaving < windows && windows < gone);
+        let popups = f
+            .find("popups_of_the_account_go();")
+            .expect("its popups close");
+        assert!(windows < popups && popups < gone);
         let open = f
             .find("open_this_accounts_drafts();")
             .expect("opened again");
@@ -1562,5 +1571,68 @@ mod tests {
             );
         }
         assert!(windows.len() >= 30, "the windows found: {windows:?}");
+        // A call's windows go on as they are: their popups stay at an
+        // account change (ost_close_popups_for_account), and a window
+        // that says so is one of the calls'.
+        for (n, why) in not {
+            let text = std::fs::read_to_string(dir.join(n)).unwrap();
+            let keeps = text.contains("readonly property bool keepsAccount: true");
+            assert_eq!(
+                keeps,
+                *why == CALL,
+                "{n}: keepsAccount only on a call's window"
+            );
+        }
+    }
+
+    /// The open popups go with the account (Codex on #976), but a call
+    /// window's, the sign-in page's and the sign-in's own: what the others
+    /// show or hold is the account before's. No popup holds a box that
+    /// draftsDue saves, so nothing typed there is kept first.
+    #[test]
+    fn the_popups_go_with_the_account() {
+        let native = include_str!("native.cpp");
+        let f = &native[native
+            .find("extern \"C\" int ost_close_popups_for_account() noexcept")
+            .expect("the closer")..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        for skip in [
+            "if (w->property(\"keepsAccount\").toBool())\n            continue;",
+            "if (o->property(\"keepOnAccountChange\").toBool() || underKeepsAccount(o))\n                continue;",
+            "if (!o->inherits(\"QQuickPopup\") || !o->property(\"opened\").toBool())",
+            "QMetaObject::invokeMethod(o, \"close\")",
+        ] {
+            assert!(f.contains(skip), "ost_close_popups_for_account: {skip}");
+        }
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("qml");
+        let read = |n: &str| std::fs::read_to_string(dir.join(n)).unwrap();
+        assert!(read("SignIn.qml").contains("readonly property bool keepsAccount: true"));
+        assert!(
+            read("PersonalRefusedDialog.qml")
+                .contains("readonly property bool keepOnAccountChange: true")
+        );
+        // The main window's thread panes let go of their post, after the
+        // thread's box kept its reply (draftsDue) and emptied.
+        let thread = read("PostThread.qml");
+        let gone = &thread[thread
+            .find("function onAccountGone() {")
+            .expect("the thread's")..];
+        let gone = &gone[..gone.find("\n        }\n").unwrap()];
+        let pane = gone
+            .find("if (!win.inPane) return")
+            .expect("in a pane only");
+        let reset = gone.find("win.resetCompose()").expect("the box emptied");
+        let left = gone.find("win.accountLetGo()").expect("the pane told");
+        assert!(pane < reset && reset < left);
+        let main = read("Main.qml");
+        for (holder, pick) in [
+            ("followedPostHolder", "quickView.threadPick = null"),
+            ("activityPostHolder", "window.activityPost = null"),
+        ] {
+            let wired = format!(
+                "        id: {holder}\n        // (Its post is the account before's, accountGone: let go.)\n        Connections {{ target: {holder}.item; ignoreUnknownSignals: true; function onAccountLetGo() {{ {pick} }} }}"
+            );
+            assert!(main.contains(&wired), "{holder}: {pick}");
+        }
     }
 }

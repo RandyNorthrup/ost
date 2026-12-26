@@ -16,6 +16,9 @@ import "call_bar.mjs" as CallBar
 // other person's avatar, their name chip and your own tile.
 Window {
     id: win
+    // A call's window goes on as it is when the account changes: its popups
+    // stay (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepsAccount: true
     // The side panes, made in the background 1.5 s after the window shows
     // for a call (so the first open is as quick as before: on linuxlt the
     // ones made 3 s into the call weren't all made by 6 s, TASK-0492) or at

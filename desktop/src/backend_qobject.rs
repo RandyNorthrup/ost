@@ -6325,6 +6325,7 @@ fn views_of_another_go() {
     // now, their boxes with them: what they save, sealed, keeps nothing.
     while_leaving(|| {
         CHAT.with(|c| c.account_gone());
+        popups_of_the_account_go();
         forget_shown_account();
     });
     // The desktop's notifications of the account before, but a call's.
@@ -6332,6 +6333,17 @@ fn views_of_another_go() {
     open_this_accounts_drafts();
     // (Its drafts' list: this account's, or none while sealed.)
     CHAT.with(|c| c.publish_drafts());
+}
+
+/// The open popups go with the account (Codex on #976): what they show or
+/// hold is the account before's. After draftsDue (the boxes have kept their
+/// text) and accountGone; a call's windows, the sign-in page and the
+/// sign-in's own keep theirs (ost_close_popups_for_account).
+fn popups_of_the_account_go() {
+    // SAFETY: on the Qt thread (the account's views go there); the function
+    // only reads the windows' objects and calls close.
+    let closed = unsafe { ost_close_popups_for_account() };
+    tracing::info!("another account: {closed} popups closed");
 }
 
 /// A refused sign-in that needs the sign-in page (the silent renewal
@@ -6351,6 +6363,7 @@ fn a_refused_accounts_windows_go() {
     chat::seal_drafts_for_sign_in();
     while_leaving(|| {
         CHAT.with(|c| c.account_gone());
+        popups_of_the_account_go();
     });
     // The desktop's notifications of the account before, but a call's.
     crate::notify_bus::close_all_but_calls();
