@@ -1937,10 +1937,10 @@ impl PrejoinMasking {
     /// The participant list asked for ([`Self::asked`]), for you (`me`):
     /// everyone in it whom no update named since, applied as an update
     /// would be (a joined call's seed_roster does the same). Not a
-    /// presenter now (made an attendee while it was asked for, or your
-    /// role not known), its real names go first, as the joined call's do
-    /// (roster::list_names_for_role; Codex). True when it changed the
-    /// roster.
+    /// presenter now (made an attendee while it was asked for; by the
+    /// roster's word, else the list's, else not known), its real names go
+    /// first, as the joined call's do (roster::list_names_for_role; Codex).
+    /// True when it changed the roster.
     pub(crate) fn answered(
         &mut self,
         mut list: Vec<teams_cli::calling::roster::Participant>,
