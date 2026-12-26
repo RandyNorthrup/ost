@@ -31,8 +31,11 @@ second with every file's time changed. Nothing is cached between the two.
 Both install the same Ubuntu packages: apt is pinned to one past state of
 the archive, [snapshot.ubuntu.com](https://snapshot.ubuntu.com/) as of an
 hour before the run started, by
-[`tools/ci/apt-snapshot.sh`](../../tools/ci/apt-snapshot.sh), which stops the
-build rather than fall back to the live archive. Before that (TASK-0948),
+[`tools/ci/apt-snapshot.sh`](../../tools/ci/apt-snapshot.sh). It checks the
+snapshot server with the runner's CA bundle, mounted read-only, as the
+recipe below does, so no package comes from today's archive. It stops the
+build rather than fall back to the live archive, and also when an installed
+package is newer than the snapshot's. Before that (TASK-0948),
 each build installed from the live archive, and an Ubuntu update that landed
 between the two made them bundle different packages (#843: krb5
 1.22.1-2ubuntu4.3 in one, 4.4 in the other), so the comparison failed on

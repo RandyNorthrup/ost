@@ -95,6 +95,11 @@ jobs:
       # the binary would differ from machine to machine
       # (docs/security/reproducible-builds.md).
       options: --tmpfs /cargo:exec,size=4g
+      # The runner's CA bundle, read-only: apt checks snapshot.ubuntu.com
+      # (HTTPS only) with it, so no ca-certificates (and no openssl or
+      # libssl) comes from today's archive (tools/ci/apt-snapshot.sh).
+      volumes:
+        - /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro
     # Each build now takes 100-108 minutes, the AppImage alone 47-54.
     timeout-minutes: 150
     strategy:
@@ -111,6 +116,9 @@ jobs:
       CARGO_HOME: /cargo
       CARGO_TARGET_DIR: ${{ github.workspace }}/${{ matrix.dir }}/target
       SNAPSHOT: ${{ needs.snapshot.outputs.time }}
+      # snapshot.ubuntu.com has no mirror for apt-prefetch.sh to fall back
+      # on: 15 minutes per try instead of 5 (as release.yml's backfill).
+      OST_APT_TRY_LIMIT: "900"
     defaults:
       run:
         working-directory: ${{ matrix.dir }}
@@ -126,10 +134,9 @@ jobs:
         run: find . -exec touch -h -d '2001-02-03 04:05:06' {} +
       - name: Build dependencies (as release.yml's ubuntu job)
         run: |
-          # (Azure's mirror only serves ca-certificates, which apt needs for
-          # snapshot.ubuntu.com; every package after it comes from the snapshot.)
-          if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
-          sh tools/ci/apt-snapshot.sh "$SNAPSHOT"
+          # Every package from snapshot.ubuntu.com as of $SNAPSHOT (no
+          # apt-mirror.sh here: the Azure mirror serves today's archive).
+          sh tools/ci/apt-snapshot.sh "$SNAPSHOT" /ca.crt
           sh desktop/packaging/build-deb.sh --deps-only
           sh tools/ci/apt-install.sh install -y -q --no-install-recommends curl file 7zip \
             patchelf nlohmann-json3-dev cimg-dev libpng-dev libjpeg-dev \
