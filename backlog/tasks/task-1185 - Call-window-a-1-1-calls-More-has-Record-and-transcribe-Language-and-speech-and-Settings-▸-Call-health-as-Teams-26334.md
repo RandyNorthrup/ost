@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T03:08:00Z'
-updated_date: '2026-12-26T06:31:00Z'
+updated_date: '2026-12-26T07:30:00Z'
 labels:
   - calls
 dependencies: []
@@ -44,5 +44,5 @@ Also on Teams 26334's 1:1 call window (cb1226s leg A, 2026-12-26 02:40 UTC), not
 
 First check (2026-12-26, OST main 5253c0934 and the Teams 26334 bundle): OST already has Video effects and settings, Audio settings, Park Call and Call health in a work 1:1 call; Call health is a row of More there, where Teams has it under Settings ▸ (OST shows SettingsMenuControl in meetings, group calls and centered only). Record and transcribe ▸ and Language and speech ▸ (live captions, RTT) are hidden in a work 1:1 call and can't work there yet: each is its own task (one for record and transcribe, one for live captions and RTT), each starting with a capture of Teams. This task keeps More's order, Settings ▸ Call health, and showing those two rows as Teams shows them until they work.
 
-Built so far (#1026): Settings ▸ shows in a work 1:1 call (src/calling/ubar.rs), with Call health as its only row, as Teams 26334 (cb1226s leg A); Call health is no longer a row of More there. A 1:1 with a phone number, a test call and voicemail weren't read and stay as they were. Test a_work_one_to_one_more_has_settings_with_call_health: green on ghbuild run 51904440478; red drill (rule removed) run 51906657555 fails at "Settings ▸ in a work 1:1 call's More"; all 33 ubar tests green (run 51906538347). Nothing ticked: #1 still needs Record and transcribe ▸ and Language and speech ▸ in a work 1:1 (their captures start in the 2026-12-26 13:05 UTC slot), #2 their behaviour or Teams' way of showing them, #3 the unit test and drill for the whole 1:1 rule set.
+Built so far (#1026): Settings ▸ shows in a work 1:1 call (src/calling/ubar.rs), with Call health as its only row, as Teams 26334 (cb1226s leg A). Before, a 1:1 call's More had no Call health at all (a hidden Settings ▸ takes its rows with it). A 1:1 with a phone number, a test call, voicemail and a personal account's 1:1 (`centered` is the user's new-controls setting, not the account's kind) weren't read and stay as they were, with no Settings ▸ and no Call health in More. Test a_work_one_to_one_more_has_settings_with_call_health checks the work 1:1 and that the phone and personal 1:1 are unchanged: all 33 ubar tests green on bd2c1a93d (ghbuild run 51913301635); red drills: the 1:1 rule removed fails at "Settings ▸ in a work 1:1 call's More" (run 51906657555), only the personal exclusion removed fails at "a personal 1:1 keeps its More as it was" (run 51913302486). Nothing ticked: #1 still needs Record and transcribe ▸ and Language and speech ▸ in a work 1:1 (their captures start in the 2026-12-26 13:05 UTC slot), #2 their behaviour or Teams' way of showing them, #3 the unit test and drill for the whole 1:1 rule set.
 <!-- SECTION:NOTES:END -->
