@@ -26,6 +26,11 @@ pub(crate) struct EditBack {
     /// sign-out is the last account's, kept for no one.
     #[serde(skip)]
     pub(crate) session: u64,
+    /// A scheduled message's own time when its edit was made (epoch ms; 0
+    /// for any other message): gone from a whole list only once that time
+    /// has passed (TASK-1001).
+    #[serde(skip)]
+    pub(crate) was_at_ms: i64,
 }
 
 fn kept() -> &'static Mutex<HashMap<(String, String), EditBack>> {
@@ -106,6 +111,133 @@ pub(crate) fn settle(
             teams_cli::auth::save_in_session(session, || keep(chat, message, back))
         }
     }
+}
+
+/// A scheduled message's row id (`scheduled:{draft id}`, the message
+/// list's): its edit draft is kept by that alone, with the conversation it
+/// goes to (TASK-1001). Its row is in no chat's timeline, so the chat it
+/// is edited from (the one shown, a thread window's) can't find it again.
+pub(crate) const SCHEDULED: &str = "scheduled:";
+
+/// Whether `message` is a scheduled message's row id.
+pub(crate) fn is_scheduled(message: &str) -> bool {
+    message.starts_with(SCHEDULED)
+}
+
+/// Where the kept edit of the scheduled message `message` goes (its
+/// conversation, the key shown_json masks its quote by).
+pub(crate) fn scheduled_chat(message: &str) -> Option<String> {
+    let k = kept().lock().ok()?;
+    k.keys().find(|(_, m)| m == message).map(|(c, _)| c.clone())
+}
+
+/// Forget the kept edit of the scheduled message `message`.
+pub(crate) fn drop_scheduled(message: &str) {
+    if let Ok(mut k) = kept().lock() {
+        k.retain(|(_, m), _| m != message);
+    }
+}
+
+/// The kept edits of scheduled messages that have gone (`page`, the
+/// drafts list as read; `now_ms`; scheduled_gone): sent at their time as
+/// they were, or deleted elsewhere, so Edit is gone with them. Taken out,
+/// with the conversation each went to, for its words to go back to that
+/// chat's box (never lost, never sent by themselves).
+pub(crate) fn take_gone_scheduled(
+    page: &serde_json::Value,
+    now_ms: i64,
+) -> Vec<(String, EditBack)> {
+    kept()
+        .lock()
+        .map(|mut k| gone_scheduled(&mut k, page, now_ms))
+        .unwrap_or_default()
+}
+
+pub(crate) fn gone_scheduled(
+    kept: &mut HashMap<(String, String), EditBack>,
+    page: &serde_json::Value,
+    now_ms: i64,
+) -> Vec<(String, EditBack)> {
+    let gone: Vec<(String, String)> = kept
+        .iter()
+        .filter(|((_, m), b)| {
+            m.strip_prefix(SCHEDULED)
+                .is_some_and(|id| scheduled_gone(page, id, b.was_at_ms, now_ms))
+        })
+        .map(|(key, _)| key.clone())
+        .collect();
+    gone.into_iter()
+        .filter_map(|key| kept.remove(&key).map(|b| (key.0, b)))
+        .collect()
+}
+
+/// Whether the scheduled message whose draft id is `id` has gone, by the
+/// drafts list (`page`): it stands there emptied (sent or deleted drafts
+/// stay in the stream so, with a delete time or no content); or the list
+/// is whole (under its page size: the stream also holds every roamed draft
+/// and those emptied ones, so a long history fills it) and it isn't in it
+/// and its own time (`was_at_ms`) has passed. A list that couldn't be had
+/// (`missing`, the service's 404) says nothing: it stays kept.
+pub(crate) fn scheduled_gone(
+    page: &serde_json::Value,
+    id: &str,
+    was_at_ms: i64,
+    now_ms: i64,
+) -> bool {
+    // (The same rule as the edit's own: api::scheduled::edit_onto.)
+    matches!(
+        teams_cli::api::scheduled::edit_onto(page, id, was_at_ms, now_ms),
+        teams_cli::api::scheduled::EditOnto::Gone
+    )
+}
+
+/// What a refused edit of a scheduled message held (TASK-1001), to come
+/// back in its edit box: its time too, in `extras` (`scheduleAt`, ms), as
+/// the box had it at Done; the message's own time then (`was_at_ms`) and
+/// its delivery option (`importance`, as it was scheduled).
+pub(crate) fn scheduled_back(
+    html: String,
+    quote: String,
+    media: String,
+    extras: &str,
+    at_ms: i64,
+    was_at_ms: i64,
+    importance: String,
+) -> EditBack {
+    let mut x: serde_json::Value = serde_json::from_str(extras).unwrap_or_default();
+    if !x.is_object() {
+        x = serde_json::json!({});
+    }
+    x["scheduleAt"] = serde_json::json!(at_ms);
+    EditBack {
+        html,
+        quote,
+        media,
+        importance,
+        extras: x.to_string(),
+        session: teams_cli::auth::session(),
+        was_at_ms,
+    }
+}
+
+/// A scheduled message's kept edit whose message went (or was deleted)
+/// as the draft of its chat's box (`draft_json`'s form): its words,
+/// pictures, quote and delivery option, with no time (that time has passed, or it was
+/// cancelled), so nothing goes until the person sends it. Its html is the
+/// edit box's RichText export (ComposeBox.formattedText), so it says
+/// `richExport`: read back as Qt's HTML, code blocks, quote blocks and
+/// inline code lost their form (returned_draft, Conversation's loadDraft).
+pub(crate) fn as_box_draft(back: &EditBack) -> serde_json::Value {
+    let parse = |s: &str| serde_json::from_str::<serde_json::Value>(s).ok();
+    serde_json::json!({
+        "text": teams_cli::api::strip_html(&back.html).trim(),
+        "html": back.html,
+        "media": parse(&back.media).filter(|m| m.is_array()).unwrap_or_else(|| serde_json::json!([])),
+        "quote": parse(&back.quote).filter(|q| q.is_object()).unwrap_or(serde_json::Value::Null),
+        "importance": if back.importance == "high" || back.importance == "urgent" { back.importance.as_str() } else { "" },
+        "scheduleAt": 0,
+        "richExport": true,
+    })
 }
 
 /// Sign-out: every edit draft goes.

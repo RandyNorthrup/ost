@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-24T04:01:00Z'
-updated_date: '2026-12-25T20:03:00Z'
+updated_date: '2026-12-26T05:38:00Z'
 labels:
   - compose
   - drafts
@@ -32,4 +32,6 @@ Teams keeps a draft's quote in its HTML: the compose card <card class="skipProof
 Priority high: today a quoted draft loses its quote both ways wherever roaming is on. OST to Teams: draft_teams_form leaves the quote out. Teams to OST: message_view reads the sent form's quote, not the draft's QuotedReplyCard card (nothing in src/api or desktop/src reads it). Comes right after TASK-1034.
 
 Built so far: branch parked/local-1058 (in ~/coding/ost), on a trial merge of the 0.6.4 line, not on main: be55bfead "a roamed draft carries its quote as Teams' does" (the QuotedReplyCard before the text, both directions), with the draft decision as a pure function (d114d49e1, 35173c46c). Missing: the port onto main (which already has the options part, c3fcd51ec), tests on main and drills.
+
+State check 2026-12-26 (main babc5d5f7): none of this task's code is on main (be55bfead is on parked/local-1058, on the 0.6.4 line; main has only the options part, c3fcd51ec, from another task), so no criterion can be proven yet; In Progress is right. Missing: the port onto main, tests and drills.
 <!-- SECTION:NOTES:END -->

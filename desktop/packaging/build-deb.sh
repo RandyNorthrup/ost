@@ -19,8 +19,12 @@ case "${1:-}" in --deps) deps=1; shift ;; --deps-only) deps=2; shift ;; esac
 V=${1:-0}
 SRC=$(cd "$(dirname "$0")/../.." && pwd)
 W=${2:-$SRC/target/deb}
-mkdir -p "$W"
-W=$(cd "$W" && pwd)
+# --deps-only builds nothing, so it makes no work dir (as root in a
+# container it left an empty root-owned target/deb in the mounted tree).
+if [ "$deps" != 2 ]; then
+  mkdir -p "$W"
+  W=$(cd "$W" && pwd)
+fi
 JOBS=${JOBS:-$(nproc)}
 # shellcheck source=/dev/null  # the build container's, read at run time
 . /etc/os-release

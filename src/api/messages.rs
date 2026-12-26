@@ -6410,17 +6410,204 @@ pub async fn mark_read(
     Ok(())
 }
 
+/// Why Teams reads no read horizons for the chat whatever its members, as
+/// 26334's membersConsumptionHorizon resolver decides before it asks
+/// (TASK-0916): you've turned read receipts off (`receipts_on`; Teams takes
+/// an unset preference as on); your notes, a chat being made, a preview
+/// thread; a channel (Teams shows no read receipts there). None:
+/// it depends on the members ([`not_read_for_members`]). Decided before any
+/// request, so none is made for it (Codex on #980).
+pub fn not_read_whatever_the_members(chat_id: &str, receipts_on: bool) -> Option<&'static str> {
+    if !receipts_on {
+        return Some("read receipts off");
+    }
+    if chat_id == "48:notes" {
+        return Some("your notes");
+    }
+    if chat_id == "newchat" {
+        return Some("a chat being made");
+    }
+    if chat_id.contains("preview-") {
+        return Some("a preview thread");
+    }
+    if chat_id.ends_with("@thread.tacv2") {
+        return Some("a channel");
+    }
+    None
+}
+
+/// Why Teams reads no read horizons for a chat with these members: a chat
+/// of one, a 1:1 with a bot, a group over [`MAX_ROSTER`] (TASK-0916).
+pub fn not_read_for_members(members: &[String]) -> Option<&'static str> {
+    if members.len() < 2 {
+        return Some("a chat of one");
+    }
+    if members.len() <= 2 && members.iter().any(|m| m.starts_with("28:")) {
+        return Some("a 1:1 with a bot");
+    }
+    if members.len() > MAX_ROSTER {
+        return Some("over the roster limit");
+    }
+    None
+}
+
+/// Whether Teams reads a chat's members' read horizons
+/// ([`not_read_whatever_the_members`], [`not_read_for_members`]).
+pub fn reads_horizons(chat_id: &str, members: &[String], receipts_on: bool) -> bool {
+    not_read_whatever_the_members(chat_id, receipts_on).is_none()
+        && not_read_for_members(members).is_none()
+}
+
+/// Whether your read receipts are on, as last read or saved here (no
+/// request: Teams reads the preference from its store; unknown or unset is
+/// on). Another property written since doesn't make it unknown (Codex on
+/// #980: Seen was asked for and shown with receipts off).
+fn receipts_on_as_known(client: &TeamsClient) -> bool {
+    super::user_props::known(client, "readReceiptsEnabled")
+        .is_none_or(|r| !r.trim().eq_ignore_ascii_case("false"))
+}
+
 /// How far the other members of a chat have read (Teams' Seen rule over
 /// `/threads/{id}/consumptionhorizons` and the chat's members). Teams only
 /// publishes horizons for members who have read receipts on, so a member
-/// without one means "not shared": `None`, as Teams has it.
+/// without one means "not shared": `None`, as Teams has it. A chat Teams
+/// doesn't read them for ([`reads_horizons`]) is `None` with no request,
+/// but when only its members decide it and they aren't known yet: then the
+/// roster and the horizons are asked together and the horizons dropped.
 pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Option<SeenRule>> {
-    use super::missing::{What, asked, found_missing, known_missing};
-    // (Refused once, "You don't have access to this": no read receipts in
-    // this chat, and not asked again until a push names it; TASK-0916.)
+    use super::missing::{What, known_missing};
+    // (Refused once, "You don't have access to this", and not asked again
+    // until a push names it; TASK-0916.)
     if known_missing(client, What::ReadHorizons(chat_id)) {
+        return Ok(not_read(chat_id));
+    }
+    // (Nothing about the members decides it: no horizons request, and the
+    // open waits for nothing; Codex on #980. The typing limit still gets
+    // the roster's count: as known, else, in a chat that can have one with
+    // only read receipts off, read alone in the background.)
+    if let Some(why) = not_read_whatever_the_members(chat_id, receipts_on_as_known(client)) {
+        match known_member_ids_now(client, chat_id) {
+            Some(members) => note_roster(chat_id, members.len()),
+            None if not_read_whatever_the_members(chat_id, true).is_none() => {
+                count_roster_in_background(client, chat_id);
+            }
+            None => {}
+        }
+        tracing::debug!(chat = chat_id, why, "read horizons not read, as Teams");
+        return Ok(not_read(chat_id));
+    }
+    let changes = super::chat::roster_changes(chat_id);
+    // (A Seen taken back while this read is on its way isn't kept again.)
+    let forgets = seen_forgets(chat_id);
+    // Members known (a 1:1's id, or kept): decided at once. Not yet known:
+    // the roster and the horizons are asked together, as before, so an
+    // open's round takes no longer for it; the horizons are used only where
+    // the members let Teams ask.
+    let (members, horizons) = match known_member_ids_now(client, chat_id) {
+        Some(members) => {
+            if let Some(why) = not_read_for_members(&members) {
+                note_roster(chat_id, members.len());
+                tracing::debug!(
+                    chat = chat_id,
+                    members = members.len(),
+                    why,
+                    "read horizons not read, as Teams"
+                );
+                return Ok(not_read(chat_id));
+            }
+            let horizons = read_horizons(client, chat_id).await?;
+            (members, horizons)
+        }
+        None => {
+            let (members, horizons) = tokio::join!(
+                chat_member_ids(client, chat_id),
+                read_horizons(client, chat_id)
+            );
+            let members = members?;
+            if not_read_for_members(&members).is_some() {
+                note_roster(chat_id, members.len());
+                return Ok(not_read(chat_id));
+            }
+            (members, horizons?)
+        }
+    };
+    // (The roster changed while the horizons were on their way: the one
+    // read since then, when there is one, not this older one; a read still
+    // on its way sets it when it answers. Codex on #980.)
+    let members = if super::chat::roster_changes(chat_id) != changes {
+        super::chat::known_member_ids(chat_id).unwrap_or(members)
+    } else {
+        members
+    };
+    note_roster(chat_id, members.len());
+    let Some(text) = horizons else {
+        return Ok(not_read(chat_id));
+    };
+    let me = client.self_mri().unwrap_or_default();
+    let rule = peer_horizon(&text, &me, &members);
+    // The Seen was taken back since this read began (a roster read after a
+    // change failed, [`forget_seen`]): this answer is out of date, kept
+    // nowhere and no Seen. Looked at under the kept horizons' lock, which
+    // forget_seen holds while it counts (Codex on #980).
+    let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    if seen_forgets(chat_id) != forgets {
         return Ok(None);
     }
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+        kept.insert(chat_id.to_string(), (v, me, members));
+    }
+    Ok(rule)
+}
+
+/// No Seen for the chat, and none kept: horizons read at an earlier open
+/// don't outlive this open's "not read" (receipts switched off since, the
+/// chat grown past 20, refused), as Teams' query answers null then and its
+/// hook shows no Seen (139267 626375); a pushed receipt then reads nothing
+/// either, until an open reads them again.
+fn not_read(chat_id: &str) -> Option<SeenRule> {
+    kept_horizons()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(chat_id);
+    None
+}
+
+/// A chat's members if known with no request: a work account's 1:1 (its
+/// id; a personal account's 1:1 ids don't spell MRIs), or as last read.
+fn known_member_ids_now(client: &TeamsClient, chat_id: &str) -> Option<Vec<String>> {
+    if !client.is_personal()
+        && let Some(pair) = one_on_one_members(chat_id)
+    {
+        return Some(pair);
+    }
+    super::chat::known_member_ids(chat_id).filter(|m| !m.is_empty())
+}
+
+/// A chat's roster read in a task of its own, only for its count (the
+/// typing limit over [`MAX_ROSTER`]): noted unless the roster changed
+/// meanwhile; a failure is a debug line. The task's handle, for tests.
+fn count_roster_in_background(client: &TeamsClient, chat_id: &str) -> tokio::task::JoinHandle<()> {
+    let client = client.detached();
+    let chat = chat_id.to_string();
+    let changes = super::chat::roster_changes(&chat);
+    tokio::spawn(async move {
+        match chat_member_ids(&client, &chat).await {
+            Ok(m) if super::chat::roster_changes(&chat) == changes => note_roster(&chat, m.len()),
+            Ok(_) => {}
+            Err(e) => {
+                tracing::debug!(chat, error = %format!("{e:#}"), "roster for the typing limit not read")
+            }
+        }
+    })
+}
+
+fn note_roster(chat_id: &str, n: usize) {
+    rosters().lock().unwrap().insert(chat_id.to_string(), n);
+}
+
+/// A chat's read horizons reply (None: refused, kept as missing).
+async fn read_horizons(client: &TeamsClient, chat_id: &str) -> Result<Option<String>> {
+    use super::missing::{What, asked, found_missing};
     let at = asked(What::ReadHorizons(chat_id));
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
@@ -6430,27 +6617,15 @@ pub async fn peer_read_horizon(client: &TeamsClient, chat_id: &str) -> Result<Op
     let resp = match client.chat_get(&url).await {
         Ok(r) => r,
         Err(e) if format!("{e:#}").contains("HTTP 403") => {
-            tracing::debug!(chat = chat_id, "read horizons refused: none in this chat");
+            tracing::debug!(chat = chat_id, "read horizons refused");
             found_missing(client, What::ReadHorizons(chat_id), at);
             return Ok(None);
         }
         Err(e) => return Err(e),
     };
-    let text = resp.text().await.context("Consumption horizons reply")?;
-    let me = client.self_mri().unwrap_or_default();
-    let members = chat_member_ids(client, chat_id).await?;
-    rosters()
-        .lock()
-        .unwrap()
-        .insert(chat_id.to_string(), members.len());
-    let rule = peer_horizon(&text, &me, &members);
-    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-        kept_horizons()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .insert(chat_id.to_string(), (v, me, members));
-    }
-    Ok(rule)
+    Ok(Some(
+        resp.text().await.context("Consumption horizons reply")?,
+    ))
 }
 
 /// Each chat's members' read horizons as last read (the reply, you, its
@@ -6483,6 +6658,53 @@ pub fn kept_seen_rule(chat_id: &str) -> Option<Option<SeenRule>> {
     let kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
     let (v, me, members) = kept.get(chat_id)?;
     Some(peer_horizon(&v.to_string(), me, members))
+}
+
+/// The chat's kept horizons dropped, so it shows no Seen: its roster
+/// couldn't be read after a change, and the old one's Seen would be wrong
+/// (Codex on #980). True when some were kept. Counted
+/// ([`seen_forgets`]), so a read that began before can't bring its Seen
+/// back.
+pub fn forget_seen(chat_id: &str) -> bool {
+    let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    *forgets()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(chat_id.to_string())
+        .or_default() += 1;
+    kept.remove(chat_id).is_some()
+}
+
+/// How often the chat's Seen was taken back ([`forget_seen`]): noted when a
+/// read begins, a change by its end means its own Seen answer is out of
+/// date (Codex on #980).
+pub fn seen_forgets(chat_id: &str) -> u64 {
+    forgets()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(chat_id)
+        .copied()
+        .unwrap_or(0)
+}
+
+fn forgets() -> &'static std::sync::Mutex<std::collections::HashMap<String, u64>> {
+    static FORGETS: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, u64>>> =
+        std::sync::OnceLock::new();
+    FORGETS.get_or_init(Default::default)
+}
+
+/// The Seen rule after the chat's members changed (an AddMember or a
+/// DeleteMember while it is open), from its read horizons as last read and
+/// the new roster, as Teams recomputes its read receipts from the chat's
+/// current members (299105 `w`): one more member makes Seen go (over 20, or
+/// with no horizon yet); one fewer can bring it back. None when the
+/// horizons weren't read (Teams asks again only at the next open).
+pub fn seen_after_roster(chat_id: &str, members: Vec<String>) -> Option<Option<SeenRule>> {
+    note_roster(chat_id, members.len());
+    let mut kept = kept_horizons().lock().unwrap_or_else(|e| e.into_inner());
+    let (v, me, kept_members) = kept.get_mut(chat_id)?;
+    *kept_members = members;
+    Some(peer_horizon(&v.to_string(), me, kept_members))
 }
 
 /// The chat's Seen rule after a member's pushed read receipt (`user`'s
@@ -6542,15 +6764,9 @@ pub fn seen_after_receipt(
 /// A chat's members' MRIs: a 1:1 chat's two from its id, else the ones read
 /// last, else from the chat service.
 pub async fn chat_member_ids(client: &TeamsClient, chat_id: &str) -> Result<Vec<String>> {
-    // (A work account's: a personal account's 1:1 ids don't spell MRIs.)
-    if !client.is_personal()
-        && let Some(pair) = one_on_one_members(chat_id)
-    {
-        return Ok(pair);
-    }
-    match super::chat::known_member_ids(chat_id) {
-        Some(m) if !m.is_empty() => Ok(m),
-        _ => super::chat::thread_member_ids(client, chat_id).await,
+    match known_member_ids_now(client, chat_id) {
+        Some(m) => Ok(m),
+        None => super::chat::thread_member_ids(client, chat_id).await,
     }
 }
 
@@ -6921,6 +7137,11 @@ pub async fn set_read_receipts_enabled(client: &TeamsClient, on: bool) -> Result
             &serde_json::json!({ "readReceiptsEnabled": if on { "true" } else { "false" } }),
         )
         .await?;
+    super::user_props::note_saved(
+        client,
+        "readReceiptsEnabled",
+        if on { "true" } else { "false" },
+    );
     Ok(())
 }
 
@@ -7646,7 +7867,7 @@ fn attr_escaped(v: &str) -> String {
 
 /// An attribute's value as it was before the export escaped it (`&amp;`,
 /// `&lt;`, `&gt;`, `&quot;`, `&#39;`), in one pass.
-fn attr_unescaped(v: &str) -> String {
+pub(crate) fn attr_unescaped(v: &str) -> String {
     let mut out = String::with_capacity(v.len());
     let mut rest = v;
     while let Some(i) = rest.find('&') {

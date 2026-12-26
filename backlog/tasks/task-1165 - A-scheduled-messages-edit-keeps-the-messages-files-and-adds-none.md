@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-25T17:53:00Z'
-updated_date: '2026-12-25T22:32:00Z'
+updated_date: '2026-12-26T03:28:00Z'
 labels:
   - bug
   - compose
@@ -34,4 +34,6 @@ A scheduled message's edit box offers Attach files, but edit_scheduled never sen
 
 <!-- SECTION:NOTES:BEGIN -->
 - Known limit (coordinator, 12-25): links_still_in matches with contains, so https://x/a counts as still there when only https://x/ab is.
+
+Built so far (#1016): on main, the 0.6.8 commits 1960af3a9 and f602b55a6 carried forward (87e820779, 189ca4beb): the edit keeps the draft's files byte for byte and everything else it doesn't show (link previews, cards, a post's fields, media references), reads the list first and changes only a draft still waiting; the edit box offers no Attach and sends no files or clip in a chat, a channel's posts and a post window. Tests: the scheduled API's own, the QML edit box in all three places and the node source test, as on the release branch (each drilled red there). AC #6 (live on Teams 26334) is still open.
 <!-- SECTION:NOTES:END -->

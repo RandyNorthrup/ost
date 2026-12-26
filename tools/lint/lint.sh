@@ -17,7 +17,8 @@
 #   js   ESLint (eslint.config.mjs) over the .js and .mjs files; needs
 #        `npm ci --prefix tools/lint` once
 #   sh   ShellCheck over every shell script
-#   py   Ruff (ruff.toml) over every Python tool
+#   py   Ruff (ruff.toml) over every Python tool, the Python tools' tests, and
+#        the desktop notices' icon list (third_party_notices.py --check-icons)
 #   cov  Rust test code is marked to stay out of the coverage figures
 #        (tools/lint/coverage_off.py; --fix there adds what's missing)
 #   spdx every source file starts with its copyright and licence lines
@@ -190,7 +191,11 @@ lint_py() {
   python3 -m unittest tools/testinfra/harness/test_ost_run_args.py || return 1
   # The overlap scan's pixel checks (bleed.py, seethrough.py) over synthetic windows. They need
   # Pillow (python3-pil), which the lint venv (Ruff only) hasn't: the system interpreter runs them.
-  /usr/bin/python3 -m unittest tools/testinfra/overlap/test_bleed.py tools/testinfra/overlap/test_seethrough.py
+  /usr/bin/python3 -m unittest tools/testinfra/overlap/test_bleed.py tools/testinfra/overlap/test_seethrough.py || return 1
+  # The desktop notices' list of each Fluent icon's source, without cargo-about: an icon added
+  # without its line fails here, not only in CI's Dependency audit (#922). Its tests first.
+  python3 -m unittest desktop/test_third_party_notices.py || return 1
+  python3 desktop/third_party_notices.py --check-icons
 }
 
 lint_cov() {
@@ -225,6 +230,15 @@ lint_apt() {
   sh tools/lint/apt_installs.sh
 }
 
+lint_curl() {
+  echo "== Every curl retries any error, into a file"
+  # --retry alone gives up on a reset connection at once (#1009's first
+  # build); a retry can't take back what a failed try wrote to a pipe
+  # (tools/lint/curl_retries.py, its tests first).
+  python3 -m unittest tools/lint/test_curl_retries.py || return 1
+  python3 tools/lint/curl_retries.py
+}
+
 lint_qmltext() {
   echo "== QML strings the tests read"
   # Rust and node tests read QML files as text; a rename that changes no
@@ -248,9 +262,9 @@ mkdir -p target
 status=0
 for part in "$@"; do
   case $part in
-    all) for p in qml cpp js sh py cov spdx tasks qmltext changelog apt; do "lint_$p" || status=1; done ;;
-    qml|cpp|js|sh|py|cov|spdx|tasks|qmltext|changelog|apt) "lint_$part" || status=1 ;;
-    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks, qmltext, changelog, apt or all)" >&2; exit 2 ;;
+    all) for p in qml cpp js sh py cov spdx tasks qmltext changelog apt curl; do "lint_$p" || status=1; done ;;
+    qml|cpp|js|sh|py|cov|spdx|tasks|qmltext|changelog|apt|curl) "lint_$part" || status=1 ;;
+    *) echo "unknown part: $part (qml, cpp, js, sh, py, cov, spdx, tasks, qmltext, changelog, apt, curl or all)" >&2; exit 2 ;;
   esac
 done
 exit $status

@@ -1229,6 +1229,7 @@ Item {
             readonly property bool scheduledReply: !!message && !!message.scheduled_at
             scheduleAt: scheduledReply ? message.scheduled_at : 0
             deliveryOptions: !scheduledReply
+            scheduledEdit: scheduledReply
             urgentOffered: false
             onSubmit: {
                 if (scheduledReply) Backends.chat.editScheduled(message.draft_id, message.client_message_id || "", formattedText(), JSON.stringify(mediaInUse()), String(Math.round(scheduleAt)), quote ? JSON.stringify(quote) : "", editExtras())

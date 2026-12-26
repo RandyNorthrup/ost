@@ -875,6 +875,11 @@ pub mod qobject {
         /// {text, editHtml, editMedia, time}).
         #[qinvokable]
         fn draft_json(self: Pin<&mut ChatBackend>, chat_id: &QString) -> QString;
+        /// A kept compose box's quote (JSON) back in its box, as the chat's
+        /// meeting allows now (identity_mask::shown_quote_json); null for
+        /// what isn't a quote.
+        #[qinvokable]
+        fn shown_quote(self: &ChatBackend, chat_id: &QString, quote_json: &QString) -> QString;
         /// Another device's draft for this chat (Teams' "Saved draft"):
         /// `use_it` puts it in place of this one, else it is discarded.
         #[qinvokable]
@@ -3637,6 +3642,136 @@ fn body_of(html: &str) -> &str {
         .rfind("</body>")
         .map_or(html.len(), |i| start + i);
     &html[start..end]
+}
+
+/// A push's batch for the open chat, ready to apply (TASK-0849).
+pub(super) struct PushBatch {
+    /// The messages as a page shows them (None: one a page doesn't show as
+    /// it came; the page is read again).
+    pub(super) views: Option<Vec<api::messages::MessageView>>,
+    pub(super) versions: Vec<Option<u64>>,
+    /// The Seen rule the receipts moved (None: no receipt).
+    pub(super) seen: Option<Option<api::messages::SeenRule>>,
+    pub(super) new_messages: bool,
+}
+
+/// What a push says of the open chat, made ready without its roster: a
+/// slow or throttled roster read never holds its messages back (TASK-0916).
+/// Read receipts move the Seen rule from the chat's horizons as last read
+/// (read now when they weren't).
+pub(super) async fn prepare_push(
+    chat_id: &str,
+    messages: Vec<serde_json::Value>,
+    receipts: &[teams_cli::event_hub::Receipt],
+) -> PushBatch {
+    let versions: Vec<Option<u64>> = messages.iter().map(message_version).collect();
+    let new_messages = !messages.is_empty();
+    let views = if messages.is_empty() {
+        Some(Vec::new())
+    } else {
+        pushed_views(chat_id, messages).await
+    };
+    let mut seen = None;
+    for r in receipts {
+        seen = api::messages::seen_after_receipt(chat_id, &r.user, &r.horizon, r.visibility_time);
+        if seen.is_none() {
+            break;
+        }
+    }
+    if !receipts.is_empty() && seen.is_none() {
+        note_unapplied(&["read receipt before the horizons were read".to_string()]);
+        if let Ok(client) = TeamsClient::new().await {
+            seen = retry_throttled(|| api::messages::peer_read_horizon(&client, chat_id))
+                .await
+                .ok();
+        }
+    }
+    PushBatch {
+        views,
+        versions,
+        seen,
+        new_messages,
+    }
+}
+
+/// The chat's roster read again after a pushed AddMember or DeleteMember,
+/// and its kept horizons' members set to it: true when there is a Seen
+/// rule to apply ([`api::messages::kept_seen_rule`]), false when the
+/// horizons aren't kept (TASK-0916). A roster that couldn't be read takes
+/// the Seen back, always true: no Seen then, never the old roster's, also
+/// none a read on its way would have shown (Codex on #980).
+pub(super) async fn roster_after_push(chat_id: &str) -> bool {
+    let members = match TeamsClient::new().await {
+        Ok(client) => retry_throttled(|| api::thread_member_ids(&client, chat_id))
+            .await
+            .ok(),
+        Err(_) => None,
+    };
+    match members {
+        Some(members) => api::messages::seen_after_roster(chat_id, members).is_some(),
+        None => {
+            // (Applied to the open chat even when no horizons were kept: a
+            // Seen it shows from a read on its way goes too.)
+            super::forget_seen(chat_id);
+            true
+        }
+    }
+}
+
+/// What a push does for the open chat (`e`, its events as
+/// `ChatPush::chat_events` classifies them; TASK-0849, TASK-0916).
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct OpenPush {
+    /// Read in full (a pin, a thread update, history removed).
+    pub(super) full: bool,
+    /// Applied in place from the push.
+    pub(super) applied: bool,
+    /// Its newest page read again (something the push can't apply).
+    pub(super) page_again: bool,
+    /// Someone added or removed: the Seen rule follows the new roster
+    /// ([`seen_from_new_roster`]) whichever way the messages go, the
+    /// roster read again (a full read reads it itself).
+    pub(super) roster: bool,
+}
+
+pub(super) fn open_push(e: &teams_cli::event_hub::ChatEvents) -> OpenPush {
+    let full = e.full;
+    let applied = !full && e.unapplied.is_empty();
+    OpenPush {
+        full,
+        applied,
+        page_again: !full && !applied,
+        roster: !full && e.roster_changed,
+    }
+}
+
+/// After an AddMember or a DeleteMember pushed into the open chat: its
+/// roster read again, then the Seen rule taken from the kept horizons and
+/// that roster (TASK-0916). Applied after the push's messages, which don't
+/// wait for the roster; only while the chat is still the open one, and from
+/// the kept horizons as they stand when it's applied, so a receipt pushed
+/// meanwhile isn't undone; nothing when an open since didn't read them.
+async fn seen_from_new_roster(qt: cxx_qt::CxxQtThread<qobject::ChatBackend>, chat_id: String) {
+    if !roster_after_push(&chat_id).await {
+        return;
+    }
+    let _ = qt.queue(move |mut this| {
+        if this.rust().current_chat_id.to_string() != chat_id {
+            return;
+        }
+        // (None kept, the roster unread: no Seen, also none shown already.)
+        let rule = api::messages::kept_seen_rule(&chat_id).unwrap_or(None);
+        if let Some(x) = open_extras().lock().unwrap().get_mut(&chat_id) {
+            x.seen = rule;
+        }
+        let taken_back = rule.is_none() && super::take_back_seen(&chat_id);
+        if let Some((changed, _)) =
+            apply_pushed_to_open(&chat_id, &[], Some(rule), std::time::Instant::now())
+            && (changed || taken_back)
+        {
+            this.as_mut().publish_open_timeline();
+        }
+    });
 }
 
 impl qobject::ChatBackend {
@@ -8017,16 +8152,34 @@ impl qobject::ChatBackend {
         });
     }
 
+    pub fn shown_quote(&self, chat_id: &QString, quote_json: &QString) -> QString {
+        // identity_mask: shown_quote_json masks it as the chat is now
+        QString::from(
+            identity_mask::shown_quote_json(&chat_id.to_string(), &quote_json.to_string()).as_str(),
+        )
+    }
+
     pub fn edit_draft_json(&self, message_id: &QString) -> QString {
         let id = message_id.to_string();
+        // (A scheduled message's, by its row id alone, with where it goes:
+        // TASK-1001.)
+        let chat = if crate::edit_drafts::is_scheduled(&id) {
+            crate::edit_drafts::scheduled_chat(&id).unwrap_or_default()
+        } else {
+            self.chat_of(&id)
+        };
         // identity_mask: its quote as the chat's meeting allows (shown_json)
-        crate::edit_drafts::shown_json(&self.chat_of(&id), &id)
+        crate::edit_drafts::shown_json(&chat, &id)
             .map(|j| QString::from(j.as_str()))
             .unwrap_or_default()
     }
 
     pub fn drop_edit_draft(self: Pin<&mut Self>, message_id: &QString) {
         let id = message_id.to_string();
+        if crate::edit_drafts::is_scheduled(&id) {
+            crate::edit_drafts::drop_scheduled(&id);
+            return;
+        }
         crate::edit_drafts::drop_draft(&self.chat_of(&id), &id);
     }
 
@@ -8300,39 +8453,16 @@ impl qobject::ChatBackend {
     ) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let versions: Vec<Option<u64>> = messages.iter().map(message_version).collect();
-            let new_messages = !messages.is_empty();
-            let views = if messages.is_empty() {
-                Some(Vec::new())
-            } else {
-                pushed_views(&chat_id, messages).await
-            };
-            // The Seen rule the receipts moved, from the chat's horizons as
-            // last read (read now when they weren't).
-            let mut seen = None;
-            for r in &receipts {
-                seen = api::messages::seen_after_receipt(
-                    &chat_id,
-                    &r.user,
-                    &r.horizon,
-                    r.visibility_time,
-                );
-                if seen.is_none() {
-                    break;
-                }
-            }
-            if !receipts.is_empty() && seen.is_none() {
-                note_unapplied(&["read receipt before the horizons were read".to_string()]);
-                if let Ok(client) = TeamsClient::new().await {
-                    seen = retry_throttled(|| api::messages::peer_read_horizon(&client, &chat_id))
-                        .await
-                        .ok();
-                }
-            }
-            if let Some(Some(rule)) = seen
+            let PushBatch {
+                views,
+                versions,
+                seen,
+                new_messages,
+            } = prepare_push(&chat_id, messages, &receipts).await;
+            if let Some(rule) = seen
                 && let Some(x) = open_extras().lock().unwrap().get_mut(&chat_id)
             {
-                x.seen = Some(rule);
+                x.seen = rule;
             }
             let _ = qt.queue(move |mut this| {
                 if this.rust().current_chat_id.to_string() != chat_id {
@@ -8538,11 +8668,14 @@ impl qobject::ChatBackend {
         let mut open_page_again = false;
         let mut open_full = false;
         if let Some(e) = events.into_iter().find(|e| e.conversation_id == current) {
-            if e.full {
+            let plan = open_push(&e);
+            if plan.full {
                 // (A pin, a thread update, history removed: what the full
-                // read's other parts bring; Codex on #726.)
+                // read's other parts bring; Codex on #726. Its roster is
+                // read again with it, for its Seen; TASK-0916.)
+                teams_cli::api::forget_members(&current);
                 open_full = true;
-            } else if e.unapplied.is_empty() {
+            } else if plan.applied {
                 open_applied = true;
                 if !e.messages.is_empty() || !e.receipts.is_empty() {
                     self.as_mut()
@@ -8551,6 +8684,18 @@ impl qobject::ChatBackend {
             } else {
                 note_unapplied(&e.unapplied);
                 open_page_again = true;
+            }
+            // Someone added or removed (AddMember and DeleteMember come
+            // as events the page shows, so their page is read again): the
+            // roster as kept is forgotten, for any read from now on, and
+            // read again for the Seen rule, which follows it once it
+            // answers; the page doesn't wait for it (TASK-0916; the push
+            // path never saw these before, Codex on #980).
+            if plan.roster {
+                teams_cli::api::forget_members(&current);
+                let qt = self.qt_thread();
+                let chat = current.clone();
+                runtime().spawn(seen_from_new_roster(qt, chat));
             }
         }
         let mut list_changed = !applied.is_empty() || settled_rows;
@@ -9075,6 +9220,7 @@ impl qobject::ChatBackend {
             let mut list = api::scheduled::scheduled_from(&page, &me, &name);
             let _ = qt.queue(move |mut this| {
                 this.as_mut().apply_roamed(&page);
+                this.as_mut().return_gone_scheduled_edits(&page);
                 let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
                 let chat = chat
                     .filter(|id| chat_current && *id == this.rust().current_chat_id.to_string());
@@ -9113,6 +9259,34 @@ impl qobject::ChatBackend {
                 });
             });
         });
+    }
+
+    /// The kept edits of scheduled messages that have gone by `page` (sent
+    /// at their time as they were, or deleted elsewhere:
+    /// edit_drafts::scheduled_gone), back in their chat's box as its
+    /// draft, and said (TASK-1001): never lost without a word, never sent
+    /// by themselves.
+    pub(super) fn return_gone_scheduled_edits(mut self: Pin<&mut Self>, page: &serde_json::Value) {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        for (chat, back) in crate::edit_drafts::take_gone_scheduled(page, now_ms) {
+            let draft = crate::edit_drafts::as_box_draft(&back);
+            let returned = self.as_mut().give_back(RichBack {
+                chat,
+                open: false,
+                session: back.session,
+                clip: serde_json::Value::Null,
+                clip_files: Vec::new(),
+                draft,
+                loop_as_link: false,
+            });
+            if returned {
+                core_status(QString::from(tr(
+                    "Your scheduled message was sent or deleted before your edit was saved. Your edit is in the chat's message box.",
+                )));
+            }
+        }
     }
 
     fn show_chat_scheduled(
@@ -9294,6 +9468,9 @@ impl qobject::ChatBackend {
         .flatten()
         .find(|s| s["id"].as_str() == Some(id.as_str()))
         .and_then(|s| draft_tombstone(&s));
+        // (Deleted here: an edit of it kept unsaved goes too, never back in
+        // a box as words the person just deleted; TASK-1001.)
+        let row = format!("{}{id}", crate::edit_drafts::SCHEDULED);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -9303,6 +9480,7 @@ impl qobject::ChatBackend {
             .await;
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => {
+                    crate::edit_drafts::drop_scheduled(&row);
                     if let Some(tomb) = tomb {
                         deleted_drafts().lock().unwrap().push(tomb);
                         this.as_mut().refresh_lies();
@@ -9384,6 +9562,16 @@ impl qobject::ChatBackend {
             .to_string();
         // (Its quote, as the edit box still has it.)
         let quote = self.quote_from_view(&timeline, quote_json);
+        // (Kept as rebuilt from the stored message, never the box's masked
+        // view; shown masked again by edit_draft_json.)
+        let kept_quote = crate::edit_drafts::kept_quote(&quote);
+        // (Its time and delivery option as scheduled, kept with a refused
+        // edit: TASK-1001.)
+        let was_at_ms = found
+            .as_ref()
+            .and_then(|s| s["send_at_ms"].as_i64())
+            .unwrap_or(0);
+        let kept_importance = importance.clone();
         let mut o = new_outgoing(
             &self.rust().teams_json,
             &timeline,
@@ -9407,45 +9595,61 @@ impl qobject::ChatBackend {
         let none_removed = |k: &str| extras[k].as_array().is_none_or(|a| a.is_empty());
         let (keep_clips, keep_loop) = (none_removed("removedClips"), none_removed("removedLoops"));
         let id = id.to_string();
+        // What the edit box held, back in it when the edit isn't saved
+        // (refused, throttled, offline): 0.6.0 to 0.6.7 closed the box at
+        // Done and said only "Failed to edit scheduled message", and the
+        // edit was gone (TASK-1001). Kept by its row's id, with the
+        // conversation it goes to.
+        let row = format!("{}{id}", crate::edit_drafts::SCHEDULED);
+        let back = crate::edit_drafts::scheduled_back(
+            editor_html.to_string(),
+            kept_quote,
+            media_json.to_string(),
+            &extras_json.to_string(),
+            at_ms,
+            was_at_ms,
+            kept_importance,
+        );
+        let went_to = o.conversation_id.clone();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut o = o;
             let result = async {
                 let client = TeamsClient::new().await?;
-                let page = api::drafts::page(&client).await?;
-                if let Some(d) = page["drafts"]
-                    .as_array()
-                    .and_then(|a| a.iter().find(|m| m["id"].as_str() == Some(id.as_str())))
-                {
-                    let (clips, refs, kept_loop) =
-                        api::scheduled::kept_parts(d, keep_clips, keep_loop);
-                    if !clips.is_empty() {
-                        // (A clip goes before the text, after a quote.)
-                        let quote = o
-                            .quote
-                            .as_ref()
-                            .map(api::messages::quote_html)
-                            .unwrap_or_default();
-                        let text = o
-                            .content
-                            .strip_prefix(quote.as_str())
-                            .unwrap_or(&o.content)
-                            .to_string();
-                        o.content = format!("{quote}{clips}{text}");
-                    }
-                    o.ams_references.extend(refs);
-                    if o.loop_component.is_none() {
-                        o.loop_component = kept_loop;
-                    }
-                }
-                api::scheduled::edit(&client, &id, &o, at_ms).await
+                // Only onto the draft still waiting, with what it holds
+                // (its files, link previews, cards, a post's subject and
+                // announcement) carried over: TASK-1165. Sent, cancelled
+                // or not found: no PUT, and the edit comes back as a
+                // refused one does.
+                api::scheduled::edit_draft(
+                    &client, &id, &mut o, at_ms, was_at_ms, keep_clips, keep_loop,
+                )
+                .await
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(()) => this.as_mut().load_scheduled(),
-                Err(e) => {
-                    tracing::warn!("scheduled edit failed: {}", short_error(&e));
-                    core_status(QString::from(tr("Failed to edit scheduled message")))
+            let _ = qt.queue(move |mut this| {
+                // (Saved, its kept edit goes; not saved, it's kept and
+                // the person told where to find it, as for any edit; after
+                // a sign-out, neither.)
+                let tell = crate::edit_drafts::settle(&went_to, &row, back, &result);
+                match result {
+                    Ok(()) => this.as_mut().load_scheduled(),
+                    Err(e) => {
+                        tracing::warn!("scheduled edit failed: {}", short_error(&e));
+                        let gone = e
+                            .downcast_ref::<api::scheduled::NotWaiting>()
+                            .is_some_and(|n| n.gone);
+                        if tell && gone {
+                            // (Sent or deleted: the list read again gives
+                            // it back in the chat's box, with its words.)
+                            this.as_mut().load_scheduled();
+                        } else if tell {
+                            this.as_mut().edit_not_saved(
+                                QString::from(went_to.as_str()),
+                                QString::from(row.as_str()),
+                            );
+                        }
+                    }
                 }
             });
         });
@@ -11910,6 +12114,9 @@ impl qobject::ChatBackend {
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
         crate::open_timing::mark("reload: spawn", 0.0, 0);
+        // (A Seen taken back from here on: the kept timeline, which has it
+        // right, is shown after this load's own; Codex on #980.)
+        let forgets = api::messages::seen_forgets(&chat_id);
         runtime().spawn(async move {
             let wanted = chat_id.clone();
             let result = load_messages(chat_id, tombstones, page_only).await;
@@ -11964,8 +12171,9 @@ impl qobject::ChatBackend {
                         crate::open_timing::mark("gui: set messages_json", watch.ms(), n);
                         this.as_mut().recover_direct_title(&wanted);
                         // (A message shown from a push after this load kept
-                        // its timeline is in the kept one, not in `json`.)
-                        if has_pushed(&wanted) {
+                        // its timeline is in the kept one, not in `json`;
+                        // so is a Seen taken back since the load began.)
+                        if has_pushed(&wanted) || api::messages::seen_forgets(&wanted) != forgets {
                             this.as_mut().publish_open_timeline();
                         }
                         this.as_mut().set_messages_cached(false);

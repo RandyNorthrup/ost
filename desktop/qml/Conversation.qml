@@ -1809,20 +1809,27 @@ Rectangle {
         // and after a restart), never carried into the next chat's message
         // (0.6.0 and 0.6.1 left them in the box for it) (TASK-0978).
         if (draftChat) composeSend.keepOptions(draftChat, root.composeState())
+        // They stay with the box's kept files and card too: a time set with
+        // files and no text (no draft to take it) came back without it, and
+        // Send sent the files at once (0.6.2 to 0.6.7, TASK-0978).
+        const leftOptions = draftChat ? BoxCard.leaveOptions(compose, root.quoting) : null
+        // Whether a draft of the chat took them just above (a pop-out's
+        // keepOptions stores none): only then is its draft right about them
+        // when the box comes back (Codex on #1010).
+        const optionsInDraft = !!draftChat && !root.popout && Backends.chat.draftJson(draftChat) !== ""
         root.quoting = null; compose.importance = ""; compose.scheduleAt = 0; root.sendOptionsFromDraft = false
         // A channel post's composer (its subject, headline, banner, reply
         // setting) is its channel's too, kept with its draft just above,
         // a draft of its own when it has no text yet (TASK-1024): the next
         // chat's composer starts empty and closed.
         compose.resetPost(); root.posting = false
-        if (draftChat) root.leaveBox(draftChat)
+        if (draftChat) root.leaveBox(draftChat, leftOptions, optionsInDraft)
         // (A thread view's chatId is its thread's key already: threadRoot,
         // bound to the same root, may not have followed it yet, and taken
         // from it a pane opening another thread showed and kept the last
         // one's reply there, 0.6.0 and 0.6.1.)
         draftChat = !chatId || String(chatId).indexOf(";messageid=") >= 0 || !root.threadRoot ? chatId : root.threadChannel + ";messageid=" + root.threadRoot
-        root.loadDraft()
-        root.arriveBox(draftChat)
+        root.arriveBox(draftChat, root.loadDraft())
         // Back in it before then: that message back in its box.
         const heldMessage = firstClip.arriving(draftChat)
         if (heldMessage) root.restoreFirstMessage(heldMessage)
@@ -1830,7 +1837,9 @@ Rectangle {
         if (root.perfOn) Backends.core.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
     // The chat's kept draft into the box, and another device's different
-    // one (Teams' roamed-draft conflict) onto its banner.
+    // one (Teams' roamed-draft conflict) onto its banner. Whether the chat
+    // has a draft (arriveBox: a draft that held the box's options at
+    // leaving and is still there is right about them as a whole).
     function loadDraft() {
         const kept = draftChat ? Backends.chat.draftJson(draftChat) : ""
         const d = kept ? JSON.parse(kept) : null
@@ -1845,6 +1854,7 @@ Rectangle {
         compose.draftConflict = !!(d && d.conflict)
         draftShown = draftKey(compose.draftState())
         postDraftText = root.isChannel ? compose.draftState().text.trim() : ""
+        return !!d
     }
     // A channel's new post kept as a draft while its composer is closed
     // (ChannelPosts' "Continue your draft").
@@ -4648,6 +4658,7 @@ Rectangle {
                     chatTitle: root.chatTopic || root.chatName
                     editTeamId: root.teamId; editTeamName: root.teamName
                     deliveryOptions: !msg.scheduledMsg
+                    scheduledEdit: msg.scheduledMsg
                     // (No files or clips in a chat with someone on Teams
                     // free, as in the main box.)
                     filesAllowed: !root.externalChat || (root.personal && root.youMadeIt)
@@ -7475,21 +7486,48 @@ Rectangle {
     // An app's card in the box (a poll picked here) is its chat's too, kept
     // with its files (TASK-0956): 0.6.4 left it in the box, and the next
     // chat's Send sent it there.
-    function leaveBox(chat) {
+    // Its quote, delivery option and time (`options`, BoxCard.leaveOptions)
+    // go with what it keeps, back with it, unless a draft that held them at
+    // leaving (`inDraft`) is still there: that draft is right as a whole,
+    // also where another view of the chat cleared its time or quote. A
+    // draft that came later (another device's: its text alone) or one
+    // that's gone takes nothing away (Codex on #1010).
+    function leaveBox(chat, options, inDraft) {
         // (Their uploads go on, for the chat they were attached in:
         // TASK-0618.)
         const k = { chat: root.filesChat, files: root.pendingFiles, conflicts: root.fileConflicts, reshared: root.reshared, keptCopies: root.keptCopies, uploaded: root.uploaded }
         k.card = BoxCard.leave(compose)
+        k.options = options || null
+        k.optionsInDraft = !!inDraft
         if (cloudAttach.leave(chat) || k.files.length || k.card) keptBoxes.keep(chat, k)
         else keptBoxes.take(chat)
         root.pendingFiles = []
     }
-    function arriveBox(chat) {
+    function arriveBox(chat, hasDraft) {
         cloudAttach.arrive(chat)
         // (The box's files upload for the chat now open, TASK-0618.)
         root.filesChat = root.chatId
         const k = keptBoxes.take(chat)
         if (k) BoxCard.arrive(compose, k.card)
+        if (k && k.options && !(k.optionsInDraft && hasDraft)) {
+            // Its quote as the chat's meeting allows now: the masking may
+            // have begun since it was kept (Codex on #1010).
+            const o = Object.assign({}, k.options)
+            if (o.quote) {
+                const q = Backends.chat.shownQuote(chat, JSON.stringify(o.quote))
+                o.quote = q ? JSON.parse(q) : null
+            }
+            // The box's own, not a draft's: a later loadDraft of this chat
+            // (another device's draft arriving) must not clear them; only a
+            // draft's own go with it (Codex on #1010).
+            const fromDraft = root.sendOptionsFromDraft
+            root.restoreSendOptions(o, true)
+            root.sendOptionsFromDraft = fromDraft
+            // A draft there now that didn't hold them (another device's,
+            // its text alone) takes them, so the next draft of this chat
+            // from there keeps them (taken_draft, TASK-1034).
+            if (hasDraft) composeSend.keepOptions(chat, root.composeState())
+        }
         if (!k || !k.files.length) { root.fileConflicts = ({}); root.reshared = ({}); root.keptCopies = ({}); root.uploaded = ({}); root.nextConflict() }
         else {
             root.fileConflicts = k.conflicts; root.reshared = k.reshared; root.keptCopies = k.keptCopies

@@ -82,37 +82,12 @@ Item {
         border.width: mt.hc ? 1 : 0.67; border.color: mt.hc ? mt.call.tileOutlineHighContrast : mt.th.tileBorder
         // Teams' camera-off background: four radial gradients, each an
         // ellipse to the farthest corner, CSS-style.
-        Canvas {
+        TileGlow {
             id: backdrop
             anchors.fill: parent
             // (None in High contrast: Teams' tiles are plain black there.)
             visible: !video.visible && !mt.hc
-            readonly property var spec: mt.call && mt.person.id !== undefined ? mt.call.tileBackground(mt.person.id || "me") : []
-            onSpecChanged: requestPaint()
-            onWidthChanged: requestPaint()
-            onHeightChanged: requestPaint()
-            onPaint: {
-                const ctx = getContext("2d")
-                ctx.reset()
-                const w = width, h = height
-                // Round the corners as the surface does.
-                ctx.beginPath(); ctx.roundedRect(0, 0, w, h, 6, 6); ctx.clip()
-                for (const g of spec) {
-                    const cx = w * g.x / 100, cy = h * g.y / 100
-                    const rx = Math.max(Math.abs(cx), Math.abs(w - cx)) * Math.SQRT2
-                    const ry = Math.max(Math.abs(cy), Math.abs(h - cy)) * Math.SQRT2
-                    if (rx <= 0 || ry <= 0) continue
-                    ctx.save()
-                    ctx.translate(cx, cy)
-                    ctx.scale(1, ry / rx)
-                    const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, rx)
-                    grad.addColorStop(0, g.color)
-                    grad.addColorStop(Math.min(1, g.stop / 100), "transparent")
-                    ctx.fillStyle = grad
-                    ctx.fillRect(-cx, -cy * rx / ry, w, h * rx / ry)
-                    ctx.restore()
-                }
-            }
+            spec: mt.call && mt.person.id !== undefined ? mt.call.tileBackground(mt.person.id || "me") : []
         }
         Avatar {
             id: tileAvatar
