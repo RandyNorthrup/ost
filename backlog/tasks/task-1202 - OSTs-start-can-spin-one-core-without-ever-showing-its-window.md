@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-26T08:06:00Z'
-updated_date: '2026-12-26T10:33:00Z'
+updated_date: '2026-12-26T12:25:00Z'
 labels:
   - bug
   - desktop
@@ -25,14 +25,17 @@ Seen once, in slot s1138b on 2026-12-26 (testpc1's WSL, WSLg), with the test-har
 - [ ] #2 Fixed, with a test that fails without the fix
 - [ ] #3 N starts in a row without a hang under the conditions that showed it (N from the rate found)
 - [ ] #4 SIGTERM ends OST within a few seconds even when its main thread is stuck before or outside the event loop, with its own test
-- [ ] #5 Quitting while a sound device comes or goes never ends in a crash
-- [ ] #6 OST's sounds and device lists work with Qt's PulseAudio backend: a chosen speaker that went plays on the default, a ring's speaker choice never blocks the main thread
+- [x] #5 Quitting while a sound device comes or goes never ends in a crash
+- [ ] #6 OST's sounds and device lists keep working through hot-plug, a changed default and a restarted sound server; the saved speaker is used again once it's back; a ring never holds the main thread for more than 200 ms, also with a stopped server
 <!-- AC:END -->
 
 ## Implementation Plan
 
 <!-- SECTION:PLAN:BEGIN -->
-1. Cause: forced reproduction with Qt's symbols (done); OST's own hang before/after on linuxlt. 2. Fix: Qt's PulseAudio backend when a Pulse socket is there and the user chose none; a chosen speaker only while PipeWire's list names it; SIGTERM guard (10 s) with its CI test; a test banning QAudioSink/QAudioSource. 3. Proof on linuxlt with the fix's build: >= 60 starts and >= 30 quits under device churn, 0 hangs, 0 crashes; sounds and device lists side by side with both backends (hot-plug, changed default, the chosen speaker gone and back, 4 s server stops); SIGTERM during a stuck load. 4. PR to main, then hotfix 0.6.10. 5. Qt reports filed by hand.
+1. Cause: forced reproduction with Qt's symbols (done); OST's own hang before/after on linuxlt (done: f variant 2/2).
+2. Fix: Qt's first audio device list made in main() after QGuiApplication, before the backend and the window's load, timed by a guard thread (8 s). The first start that stalls starts OST again once (instance socket released, the installed path, the same arguments with the link and --autostart, the user's Qt variables and the activation token restored, the marker out of the environment, no restart after a quit signal, CLOEXEC descriptors). A second stall: no third start; logged, the desktop told once over D-Bus, the notice withdrawn when the list is back. SIGTERM guard (10 s) with its CI test. A test banning Qt audio sinks and sources.
+3. Qt's own choice of backend stays: its PulseAudio backend never recovered after pipewire-pulse restarted (linuxlt, 2026-12-26: no sound from t=51 to the end), and aborts on an unreachable server.
+4. Tests: a harness stall switch (attempt 1; attempts 1+2; SIGTERM during the stall; link/--autostart and /proc fds across the restart) in tools/ci/audio-start-test.sh; drills: guard off, marker kept, arguments dropped. Proof: the forced gdb run, sp as the baseline.
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
@@ -43,4 +46,7 @@ Hypothesis (2026-12-26, not yet the cause; the stack decides): caller 3's log ha
 Status 2026-12-26 08:50 UTC: cause very likely, the stack is still outstanding. Qt Multimedia's PipeWire backend: QtPipeWire::QAudioDevices::QAudioDevices() (src/multimedia/pipewire/qpipewire_audiodevices.cpp) calls QAudioDeviceMonitor::getDeviceLists() (qpipewire_audiodevicemonitor.cpp), whose for(;;) around QAudioContextManager::syncRegistry() (qpipewire_audiocontextmanager.cpp, 3 s per sync, then "pw_core_sync timed out") has no limit. The same in Qt 6.10.2 (testpc1, linuxlt: libqt6multimedia6 6.10.2-2 with PipeWire 1.6.2, WirePlumber 0.5.13; the build links the system Qt), 6.11.x (the 0.6.8 Flatpak: org.kde.Platform 6.11), 6.12.1 (the 0.6.8 AppImage, fetch-qt.sh) and dev. In OST the constructor runs during engine.load, at Main.qml's MediaDevices { id: ringDevices } (not in a Loader), before Backend's Component.onCompleted. Workaround being weighed: QT_AUDIO_BACKEND=pulseaudio when a Pulse server answers (only Qt's own lists and playback use it; calls use cpal). Same message elsewhere: https://discuss.cachyos.org/t/fix-quickshell-noctalia-shell-freezing-on-startup-pw-core-sync-timed-out/34064 and https://riverbankcomputing.com/pipermail/pyqt/2026-April/046455.html . A Qt report is drafted, to be filed by hand once a reproduction and the stack are in.
 
 Status 2026-12-26 10:35 UTC: cause shown with a stack. Forced (gdb makes one record's pw_core_sync fail once, Qt 6.10.2 with symbols): 3 of 3 starts of a 20-line QMediaDevices program never return; Qt's QAudioContext thread at 100%, the main thread in pw_thread_loop_lock <- CoreEventDoneListener::asyncWait <- syncRegistry <- getDeviceLists (qpipewire_audiodevicemonitor.cpp:515) <- QAudioDevices ctor. OST itself (be65f3dcb, linuxlt): with pipewire-pulse stopped before the start, 2 of 2 starts hang with no window (main thread QSemaphore::tryAcquire <- QPlatformAudioDevices::create, pw_core_sync timed out x8, SIGTERM ignored) until pipewire-pulse continues; with device churn alone 0 of 89. Qt's PipeWire backend also crashes at exit under device churn (16 in 3248 starts of the small program; a static map destroyed before its thread stops); the PulseAudio backend 0 in 4501. Fix on branch task-1202-pulse-backend (local, box run queued): QT_AUDIO_BACKEND=pulseaudio when the user set none and a Pulse socket is there; a chosen speaker counts only while PipeWire's list still names it; SIGTERM not taken by the main thread within 10 s ends OST (tools/ci/quit-signal-guard-test.sh); a test bans QAudioSink/QAudioSource in OST (Qt's Pulse sink aborts if started right after the server restarts). Qt reports drafted (4), to be filed by hand.
+
+Status 2026-12-26 12:30 UTC: AC #5 ticked: exit_without_static_teardown() (desktop/src/main.rs) _exits after the teardown, so Qt's static teardown never runs at quit; today's exits on linuxlt: s and sp quits exit 0 through hot-plug, a changed default and a restarted sound server.
+Pulse switch dropped: Qt 6.10.2's Pulse backend went silent for good after pipewire-pulse restarted (17 x "Invalid PulseAudio context: Failed"); with forced PipeWire (sp) the saved speaker came back at t=85 and ring-to-stream was 0.02-0.04 s. Both s and sp held the main thread ~2.5 s at t=105 (pipewire stopped) through audioDevices() callers: its own task.
 <!-- SECTION:NOTES:END -->
