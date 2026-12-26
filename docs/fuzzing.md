@@ -29,6 +29,7 @@ crate turns on.
 | `remb` | REMB and receiver reports from the peer (RTCP), a REMB's round trip, and the send-side estimator they bound | `calling/remb.rs`, `send_bwe.rs` |
 | `abs_send_time` | The absolute send time header extension read from RTP and SDP, a stamp written and read back, and the receive-side estimator fed with packets | `calling/abs_send_time.rs`, `recv_bwe.rs` |
 | `data_packets` | A meeting's data channel packets put back together into messages; what waits stays within its limits | `calling/datapacket.rs` |
+| `p2p_video_sub` | A 1:1 peer's P2P video subscription messages: nothing over the length cap read, sizes and rates in range, only a newer one taken, and none waits past its turn | `calling/p2p_video_sub.rs` |
 | `h264_fua` | H.264 RTP payloads (single NAL, FU-A) reassembled | `calling/video.rs` |
 | `h264_depacketizer` | H.264 RTP payloads (single NAL, STAP-A, FU-A) put back in order, then into access units (needs `--features video`) | `calling/webrtc_video.rs` |
 | `h264_headers` | A received H.264 stream through the GPU decoder's parsers (SPS, PPS and slice headers) and its picture buffer, checking that no surface is lost or used twice (needs `--features video`, Linux) | `calling/vaapi_h264_dec.rs` |
