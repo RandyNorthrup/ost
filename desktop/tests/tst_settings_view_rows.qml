@@ -161,5 +161,17 @@ Item {
             v.pickResultForTest(1)
             compare(v.page, "notifications")
         }
+
+        // A call card's "Go to Call settings" (TASK-1187) with Settings open
+        // on another page: Calls, its top, no sub-page left over.
+        function test_a_launch_at_calls_leaves_the_page_that_was_open() {
+            const v = view()
+            v.pageForTest("privacy")
+            v.subPage = "blocked"
+            waitForRendering(v)
+            v.launchSection("calls")
+            compare(v.page, "calls")
+            compare(v.subPage, "")
+        }
     }
 }

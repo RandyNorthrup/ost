@@ -1504,7 +1504,8 @@ Window {
         onJoinMeeting: (chatId, chatName) => backend.joinFromNotification(chatId, chatName)
         // A scheduled meeting's start notification: its pre-join.
         onJoinMeetingUrl: (url, title) => needPreJoin().openFor(url, title, "", "")
-        onOpenSettings: window.launchSettings("notifications")
+        // A card's More options: Notification settings, or a call's Call settings.
+        onOpenSettings: page => window.launchSettings(page)
         onAcceptCall: video => callBackend.acceptCall(video)
         onDeclineCall: callBackend.declineCall()
         onAcceptWaitingCall: video => window.acceptWaitingCall(video)
