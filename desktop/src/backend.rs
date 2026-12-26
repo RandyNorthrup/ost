@@ -6181,7 +6181,7 @@ fn slot_owns_tag(slot: &CallSlot, tag: &str) -> bool {
 
 /// An answered call about to be stored takes the consent changes kept for
 /// it while it was answered (TASK-1200), under the slot's lock.
-pub(crate) fn adopt_early_consent(slot: &mut CallSlot, call: &mut ActiveCall) {
+fn adopt_early_consent(slot: &mut CallSlot, call: &mut ActiveCall) {
     for v in early_consent_for(slot, call.call_tag()) {
         call.apply_recording_consent(&v);
     }
@@ -6190,7 +6190,7 @@ pub(crate) fn adopt_early_consent(slot: &mut CallSlot, call: &mut ActiveCall) {
 /// The recording consent changes kept for the call with `tag`
 /// ([`CallSlot::keep_early_consent`]), its own only, in the order they
 /// came; the others go (TASK-1200).
-pub(crate) fn early_consent_for(slot: &mut CallSlot, tag: Option<&str>) -> Vec<serde_json::Value> {
+fn early_consent_for(slot: &mut CallSlot, tag: Option<&str>) -> Vec<serde_json::Value> {
     let early = std::mem::take(&mut slot.early_consent);
     let Some(tag) = tag else {
         return Vec::new();
@@ -6218,7 +6218,7 @@ fn consent_needed_on(slot: &CallSlot, queue: &OpQueue) -> bool {
 /// Our agreement to the recording of the call in the slot is needed and
 /// not given, as the call itself has it (under the slot's lock, before the
 /// window hears of it: TASK-1200). Nothing may open its mic meanwhile.
-pub(crate) fn consent_blocks(slot: &CallSlot) -> bool {
+fn consent_blocks(slot: &CallSlot) -> bool {
     slot.outgoing
         .as_ref()
         .is_some_and(|c| c.recording_consent_required())

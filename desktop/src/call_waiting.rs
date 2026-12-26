@@ -2048,8 +2048,10 @@ mod tests {
     // window hears of it; nothing opens its mic until we agree.
     #[test]
     fn an_answered_meetings_consent_shuts_its_mic_under_the_lock() {
-        let mut slot = CallSlot::default();
-        slot.active = Some(invited(false));
+        let mut slot = CallSlot {
+            active: Some(invited(false)),
+            ..Default::default()
+        };
         assert!(!consent_blocks(&slot));
         let state = super::super::consent_update(&mut slot, &recording_asks())
             .expect("the answered call's recording consent wasn't read");
@@ -2074,8 +2076,10 @@ mod tests {
         assert!(!consent_blocks(&slot));
 
         // Answered while it asks: the window shows it from the attach.
-        let mut slot = CallSlot::default();
-        slot.active = Some(invited(true));
+        let slot = CallSlot {
+            active: Some(invited(true)),
+            ..Default::default()
+        };
         assert!(consent_blocks(&slot));
         assert!(shown_consent(&slot).0.required(shown_consent(&slot).1));
         // No call: nothing.
@@ -2098,11 +2102,13 @@ mod tests {
             since_ms: 0,
             mute_untold: false,
         };
-        let mut slot = CallSlot::default();
-        slot.active = Some(ActiveCall::invited_for_tests(
-            serde_json::json!({ "links": {} }),
-            None,
-        ));
+        let mut slot = CallSlot {
+            active: Some(ActiveCall::invited_for_tests(
+                serde_json::json!({ "links": {} }),
+                None,
+            )),
+            ..Default::default()
+        };
         assert!(
             held_consent(&mut held, &recording_asks()),
             "the held answered call's consent wasn't read"
@@ -2152,11 +2158,13 @@ mod tests {
         // The window draws the prompt for a meeting, or whenever the
         // call's consent is on (CallWindow's rule, checked below).
         let drawn = |meeting: bool, slot: &CallSlot| meeting || shown_consent(slot).0.enabled;
-        let mut slot = CallSlot::default();
-        slot.active = Some(ActiveCall::invited_for_tests(
-            serde_json::json!({ "links": {} }),
-            None,
-        ));
+        let mut slot = CallSlot {
+            active: Some(ActiveCall::invited_for_tests(
+                serde_json::json!({ "links": {} }),
+                None,
+            )),
+            ..Default::default()
+        };
         assert!(
             !consent_blocks(&slot),
             "a 1:1 call without consent data was gated"
@@ -2169,8 +2177,10 @@ mod tests {
         assert!(!consent_blocks(&slot));
 
         // With its data, asked: gated, and the prompt is drawn.
-        let mut slot = CallSlot::default();
-        slot.active = Some(invited(true));
+        let slot = CallSlot {
+            active: Some(invited(true)),
+            ..Default::default()
+        };
         assert!(consent_blocks(&slot));
         assert!(drawn(false, &slot), "gated with no prompt to agree");
         let window = include_str!("../qml/CallWindow.qml");
@@ -2329,9 +2339,11 @@ mod tests {
     // call here takes it as before.
     #[test]
     fn another_calls_consent_change_is_kept_for_it_not_taken_here() {
-        let mut slot = CallSlot::default();
         // A in the slot (tag a1b2c3d4e5f6); B being answered (bbbbbbbbbbbb).
-        slot.active = Some(invited(false));
+        let mut slot = CallSlot {
+            active: Some(invited(false)),
+            ..Default::default()
+        };
         let asks = recording_asks();
         let json = asks.to_string();
         assert!(
@@ -2360,12 +2372,16 @@ mod tests {
         );
         assert!(consent_blocks(&slot));
         // No tag on the event: taken here, as before.
-        let mut slot = CallSlot::default();
-        slot.active = Some(invited(false));
+        let mut slot = CallSlot {
+            active: Some(invited(false)),
+            ..Default::default()
+        };
         assert!(super::super::consent_event(&mut slot, None, &json, &asks).is_some());
         // No tag on the call here: taken here, as before.
-        let mut slot = CallSlot::default();
-        slot.active = Some(invited(false).tagged_for_tests(None));
+        let mut slot = CallSlot {
+            active: Some(invited(false).tagged_for_tests(None)),
+            ..Default::default()
+        };
         assert!(
             super::super::consent_event(&mut slot, Some("bbbbbbbbbbbb".into()), &json, &asks)
                 .is_some()
@@ -2380,8 +2396,10 @@ mod tests {
     #[test]
     fn camera_and_share_starts_check_the_calls_own_consent_under_the_lock() {
         // The call's own state, placed or answered, read under the lock.
-        let mut slot = CallSlot::default();
-        slot.active = Some(invited(false));
+        let mut slot = CallSlot {
+            active: Some(invited(false)),
+            ..Default::default()
+        };
         super::super::consent_update(&mut slot, &recording_asks());
         assert!(consent_blocks(&slot));
         let calling = include_str!("backend_calling.rs");
