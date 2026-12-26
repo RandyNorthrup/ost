@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-26T07:23:00Z'
-updated_date: '2026-12-26T08:26:00Z'
+updated_date: '2026-12-26T08:45:00Z'
 labels:
   - ci
   - packaging
@@ -53,4 +53,6 @@ Built so far on task-1199-websso-cargo-layout: profile_dir() and its use in desk
 - AC #5 (a cherry-pick for release/0.6.x) removed, coordinator agreed 2026-12-26: release/0.6.8 (434348c87) has no identity broker plugin (build_websso_plugin came later on main), and nothing else on that line depends on cargo's build folder layout except ci.yml's glob, which runs with Ubuntu's apt cargo. So no 0.6.x release had this fault and 0.6.9 needs nothing; for the same reason no changelog entry.
 
 - Box (macmini, cargo 1.93.1, the older layout; wslbuild 2026-12-26 07:41–08:26 UTC on 6c0c8d7b0, same Rust as now): clippy -p ost-desktop --all-targets -D warnings clean; cargo test -p ost-desktop --features test-harness --bins -- cargo_profile_dir: 2 passed; target/debug/libost-websso.so present beside ost-desktop (27328 bytes), OUT_DIR target/debug/build/ost-desktop-<hash>/out.
+
+- Flatpak with the new layout (GitHub run 51918681054, 2026-12-26 07:58–08:45 UTC, TASK-1193's trial on this commit's code: KDE 6.12 / freedesktop 26.08, Rust extension 1.100.1): green; `install -Dm755 target/release/libost-websso.so /app/lib/ost-desktop/libost-websso.so` ran (build.log line 2107), where run 51907794798 without this fix stopped with "cannot stat". #4 itself (main's own manifest on 25.08, Rust 1.101.0) is still to run.
 <!-- SECTION:NOTES:END -->
