@@ -1,0 +1,269 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+import QtQuick
+import QtTest
+import com.ost.desktop
+import "../qml" as Ost
+
+// A refused sign-in (a_refused_accounts_windows_go: draftsDue, the views
+// go, the drafts sealed, accountGone) while a reply is being written in a
+// posts channel's boxes, which keep no draft of their own (Codex on #976):
+// at draftsDue each keeps what it holds under its post's key
+// ("{channel};messageid={post}"), its quote and delivery option with it,
+// before its window closes, beside what is kept there already, and the same
+// account signing in again finds it where it was written. A channel's own
+// window keeps its new post (a title alone too) as the channel's draft,
+// beside one the channel holds. The backend's drafts
+// are a small store here that keeps nothing while sealed and gives the
+// next box only what it holds (draftJson), as ChatBackend's; another
+// account's load drops them there (a_refused_accounts_drafts_never_reach_
+// the_next_account). Offscreen (tools/ci/qml-tests.sh).
+Item {
+    id: top
+    width: 1000
+    height: 900
+
+    Ost.Theme { id: theme }
+    Backend { id: backend; mockReturns: ({ regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy", shortDateNoYear: "M/d", longDate: "dddd, MMMM d, yyyy", longDateNoYear: "dddd, MMMM d" }) }) }
+    ChatBackend {
+        id: chatBackend
+        mockReturns: ({
+            keepBoxBeside: (k, held) => top.beside(k, JSON.parse(held)),
+            setDraft: (k, text) => { if (!top.sealed && !text) top.drop(k) },
+            draftJson: k => top.store[k] ? JSON.stringify(top.store[k]) : ""
+        })
+    }
+    CallBackend { id: callBackend }
+    SettingsBackend { id: settingsBackend }
+    CalendarBackend { id: calendarBackend }
+    FilesBackend { id: filesBackend }
+    AppHostBackend { id: appHostBackend }
+    // (What the views still read from Main.qml's context.)
+    QtObject { id: chatStore; property var list: []; property var byId: ({}) }
+    QtObject { id: window; property bool slackShortcuts: false }
+    Component.onCompleted: {
+        Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend
+        Backends.settings = settingsBackend; Backends.calendar = calendarBackend
+        Backends.files = filesBackend; Backends.appHost = appHostBackend
+    }
+
+    property bool sealed: false
+    property var store: ({})
+    // keepBoxBeside as box_beside_kept does it (its Rust tests check the
+    // joining itself): nothing while sealed or for an empty box; the box's
+    // text alone over none or its own (the same text, or what it took);
+    // else the box's first and the kept one after it. The box's options
+    // and post fields over the kept ones.
+    function beside(k, held) {
+        const text = String(held.text || "").trim()
+        const post = held.post && String(held.post.subject || "").trim() ? held.post : null
+        if (sealed || (!text && !(held.media || []).length && !post)) return ""
+        const kept = store[k]
+        const keptText = kept ? String(kept.text || "").trim() : ""
+        const own = !keptText || keptText === text || keptText === String(held.took || "").trim()
+        const s = Object.assign({}, store)
+        s[k] = { text: own ? text : (text ? text + "\n" + keptText : keptText), html: held.html, media: held.media || [],
+                 quote: held.quote || (kept ? kept.quote : null), importance: held.importance || (kept ? kept.importance : ""),
+                 scheduleAt: held.scheduleAt || (kept ? kept.scheduleAt : 0), post: held.post || (kept ? kept.post : null) }
+        store = s
+        return own ? "own" : "joined"
+    }
+    function drop(k) { const s = Object.assign({}, store); delete s[k]; store = s }
+
+    readonly property string channel: "19:posts@thread.tacv2"
+    readonly property string threadKey: channel + ";messageid=100"
+    readonly property var quote: ({ message_id: "1797900000001", sender_mri: "8:orgid:a", sender_name: "Ay", preview: "the quoted line" })
+
+    // The Conversation's part ChannelPosts asks of its host.
+    QtObject {
+        id: postsHost
+        property var quickReactions: ["like", "heart"]
+        property string editingId: ""
+        property string chatId: top.channel
+        function replyAttached(list, i) { return false }
+        function dayLabel(t) { return "" }
+        function conversationStamp(t) { return "" }
+        function highlight(id) {}
+        function menuOpenFor(id) { return false }
+        function splitReactions(reactions) { return { main: reactions || [], overflow: [] } }
+    }
+    Component { id: threadWindow; Ost.ThreadWindow {} }
+    Component { id: channelWindow; Ost.ChannelWindow {} }
+    Component {
+        id: postsComponent
+        Ost.ChannelPosts {
+            width: 1000
+            height: 900
+            host: postsHost
+            messages: [{ id: "200", kind: "message", text: "a post", html: "<p>a post</p>", sender: "OST Test 3", sender_mri: "8:orgid:other",
+                         mine: false, time: "2026-12-20T10:00:00.000Z", reactions: [], files: [] }]
+        }
+    }
+
+    TestCase {
+        name: "RefusalKeepsReplies"
+        when: windowShown
+
+        function init() { top.store = ({}); top.sealed = false }
+
+        function find(item, test) {
+            if (!item) return null
+            if (test(item)) return item
+            for (let i = 0; i < item.children.length; ++i) {
+                const f = find(item.children[i], test)
+                if (f) return f
+            }
+            return null
+        }
+        // The refusal's order (a_refused_accounts_windows_go).
+        function refuse() {
+            chatBackend.draftsDue()
+            top.sealed = true
+            chatBackend.accountGone()
+        }
+        function openThread() {
+            const w = threadWindow.createObject(null, { channelId: top.channel, rootId: "100", channelName: "General", teamName: "OST Test Team" })
+            verify(w, "the thread's window")
+            w.show()
+            return w
+        }
+
+        function test_a_refusal_keeps_the_reply_typed_in_a_threads_window() {
+            const w = openThread()
+            let closed = false
+            w.closing.connect(() => { closed = true; w.destroy() })
+            const box = w.composeForTest()
+            verify(box, "its reply box")
+            box.setDraftState({ text: "the reply being written" })
+            box.quote = top.quote
+            box.importance = "high"
+            compare(top.store[top.threadKey], undefined, "nothing kept while typing (no draft of its own)")
+
+            refuse()
+            verify(closed, "the window closed")
+            verify(top.store[top.threadKey], "kept under the thread's key before the seal")
+            compare(top.store[top.threadKey].text, "the reply being written")
+            compare(top.store[top.threadKey].quote, top.quote)
+            compare(top.store[top.threadKey].importance, "high")
+
+            // The same account signing in again: the thread opened again
+            // has the reply in its box, with its quote and option.
+            top.sealed = false
+            const again = openThread()
+            const back = again.composeForTest()
+            compare(back.plainText(), "the reply being written")
+            compare(back.quote, top.quote)
+            compare(back.importance, "high")
+            // Kept until the box is empty again (sent, or emptied).
+            back.clear()
+            back.quote = null
+            tryVerify(() => back.empty)
+            compare(top.store[top.threadKey], undefined, "gone once the box is empty")
+            again.destroy()
+        }
+
+        // Another account's load drops the account before's drafts in the
+        // backend: a thread opened then shows none, and nothing of the
+        // reply stays anywhere else for it to take.
+        function test_another_account_doesnt_get_the_reply() {
+            const w = openThread()
+            w.closing.connect(() => w.destroy())
+            w.composeForTest().setDraftState({ text: "the reply being written" })
+            refuse()
+            verify(top.store[top.threadKey])
+            // (views_of_another_go: the sealed drafts dropped, the next
+            // account's opened.)
+            top.store = ({})
+            top.sealed = false
+            const next = openThread()
+            compare(next.composeForTest().plainText(), "")
+            next.destroy()
+        }
+
+        function test_a_posts_channels_reply_box_keeps_its_reply() {
+            const view = postsComponent.createObject(top)
+            const box = view.openReplyForTest("200")
+            verify(box, "the post's reply box")
+            box.setDraftState({ text: "a reply under the post" })
+            box.importance = "urgent"
+            refuse()
+            const key = top.channel + ";messageid=200"
+            verify(top.store[key], "kept under the post's key")
+            compare(top.store[key].text, "a reply under the post")
+            compare(top.store[key].importance, "urgent")
+            view.destroy()
+            // Opened again: the box takes it.
+            top.sealed = false
+            const again = postsComponent.createObject(top)
+            compare(again.openReplyForTest("200").plainText(), "a reply under the post")
+            again.destroy()
+        }
+
+        function test_a_channel_windows_new_post_is_kept_as_the_channels_draft() {
+            const w = channelWindow.createObject(null, { channelId: top.channel, channelName: "General", teamName: "OST Test Team" })
+            verify(w, "the channel's window")
+            let closed = false
+            w.closing.connect(() => { closed = true; w.destroy() })
+            w.show()
+            w.posting = true
+            const box = find(w.contentItem, i => i.post === true && typeof i.postFields === "function" && typeof i.setDraftState === "function")
+            verify(box, "its new post's box")
+            box.setDraftState({ text: "a new post" })
+            refuse()
+            verify(closed, "the window closed")
+            verify(top.store[top.channel], "kept as the channel's draft")
+            compare(top.store[top.channel].text, "a new post")
+            verify(top.store[top.channel].post, "with the post's fields")
+        }
+
+        function newPostBox(w) {
+            w.show()
+            w.posting = true
+            const box = find(w.contentItem, i => i.post === true && typeof i.postFields === "function" && typeof i.setDraftState === "function")
+            verify(box, "its new post's box")
+            return box
+        }
+        function test_a_channel_windows_new_post_is_kept_beside_the_channels_own_draft() {
+            top.store = ({ [top.channel]: { text: "the channel's own draft", html: "", media: [] } })
+            const w = channelWindow.createObject(null, { channelId: top.channel, channelName: "General", teamName: "OST Test Team" })
+            w.closing.connect(() => w.destroy())
+            newPostBox(w).setDraftState({ text: "a new post" })
+            refuse()
+            compare(top.store[top.channel].text, "a new post\nthe channel's own draft", "both kept, neither written over")
+        }
+        function test_a_new_posts_title_alone_is_kept() {
+            const w = channelWindow.createObject(null, { channelId: top.channel, channelName: "General", teamName: "OST Test Team" })
+            w.closing.connect(() => w.destroy())
+            const box = newPostBox(w)
+            box.subject = "Plans"
+            compare(box.plainText(), "")
+            refuse()
+            verify(top.store[top.channel], "kept with no text")
+            compare(top.store[top.channel].post.subject, "Plans")
+        }
+
+        // A post's reply box in the posts list and the same post's thread
+        // in its window, each with its own reply: both kept under the one
+        // key, and the reply box (which stays open in the main window)
+        // emptied later doesn't take the window's reply with it.
+        function test_two_boxes_of_one_post_keep_both_replies() {
+            const view = postsComponent.createObject(top)
+            const box = view.openReplyForTest("200")
+            box.setDraftState({ text: "under the post" })
+            const w = threadWindow.createObject(null, { channelId: top.channel, rootId: "200", channelName: "General", teamName: "OST Test Team" })
+            w.closing.connect(() => w.destroy())
+            w.show()
+            w.composeForTest().setDraftState({ text: "in the thread's window" })
+            refuse()
+            const key = top.channel + ";messageid=200"
+            const kept = top.store[key].text
+            verify(kept.indexOf("under the post") >= 0 && kept.indexOf("in the thread's window") >= 0, "both: " + kept)
+            top.sealed = false
+            box.clear()
+            tryVerify(() => box.empty)
+            compare(top.store[key].text, kept, "the window's reply stays")
+            view.destroy()
+        }
+    }
+}

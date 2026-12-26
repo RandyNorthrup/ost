@@ -42,6 +42,7 @@ export function takeKept(backend, box, key) {
     box.importance = d.importance || ""
     box.scheduleAt = d.scheduleAt > 0 ? d.scheduleAt : 0
     box.keptDraftKey = key
+    box.keptDraftText = String(d.text || "")
     return true
 }
 
@@ -49,8 +50,13 @@ export function takeKept(backend, box, key) {
 /// reply sent, or emptied by the person.
 export function boxEmptied(backend, box) {
     if (!box.empty || !box.keptDraftKey) return
-    backend.setDraft(box.keptDraftKey, "")
+    // (Only while it is still the box's own: another box's reply kept
+    // beside it since, keepBox, stays.)
+    let d = null
+    try { d = JSON.parse(backend.draftJson(box.keptDraftKey) || "null") } catch (e) { d = null }
+    if (d && String(d.text || "") === box.keptDraftText) backend.setDraft(box.keptDraftKey, "")
     box.keptDraftKey = ""
+    box.keptDraftText = ""
 }
 
 /// The Teams link (openTeamsLink's JSON) that opens a reply's draft where
@@ -60,4 +66,53 @@ export function boxEmptied(backend, box) {
 export function openLink(id) {
     const r = replyOf(id)
     return r ? JSON.stringify({ kind: "message", thread: r.channel, message: r.post, parent: r.post }) : ""
+}
+
+/// What `box` holds at a refused sign-in, as keepBoxBeside takes it: its
+/// text, formatting and pictures, quote, delivery option and schedule,
+/// post fields (`post`, a post composer's), and the text it took from its
+/// kept draft (that one is its own: replaced, not doubled).
+function held(box, key, post) {
+    const d = box.draftState()
+    return JSON.stringify({ text: d.text, html: d.html, media: d.media || [], quote: box.quote || null,
+                            importance: box.importance || "", scheduleAt: box.scheduleAt > 0 ? box.scheduleAt : 0,
+                            post: post, took: box.keptDraftKey === key ? box.keptDraftText || "" : "" })
+}
+
+/// A refused sign-in, before the drafts are sealed (Codex on #976): the
+/// reply being written in `box` (a reply box) kept under `key` (its post's,
+/// "{channel};messageid={post}") beside what is kept there already
+/// (another box's reply under the same post: both stay, chatBackend's
+/// keepBoxBeside), so the same account signing in again finds it in that
+/// thread (takeKept). The box keeps the draft as its own (gone once the box
+/// is empty again, boxEmptied) only when nothing else is in it. Files and
+/// cloud files stay out (a draft can't hold them, as a chat's can't).
+/// Returns whether it kept it.
+export function keepBox(backend, box, key) {
+    if (!replyOf(key)) return false
+    const how = backend.keepBoxBeside(key, held(box, key, null))
+    if (!how) return false
+    owns(backend, box, how === "own" ? key : "")
+    return true
+}
+
+/// The same for a channel's own window's new post (`box`, a post
+/// composer): kept as its channel's draft with the post's fields (a title
+/// alone too), as the channel's box in the main window keeps one
+/// (TASK-1024), beside a draft the channel holds already, never over it.
+/// Returns whether it kept it.
+export function keepPost(backend, box, channel) {
+    if (!channel || replyOf(channel)) return false
+    let post = null
+    try { post = JSON.parse(box.postFields()) } catch (e) { post = null }
+    return !!backend.keepBoxBeside(channel, held(box, channel, post))
+}
+
+/// `box` keeps `key`'s draft as its own ("" for none), with the text it
+/// has there now.
+function owns(backend, box, key) {
+    let d = null
+    try { d = key ? JSON.parse(backend.draftJson(key) || "null") : null } catch (e) { d = null }
+    box.keptDraftKey = d ? key : ""
+    box.keptDraftText = d ? String(d.text || "") : ""
 }

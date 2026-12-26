@@ -862,6 +862,18 @@ pub mod qobject {
             chat_id: &QString,
             options_json: &QString,
         );
+        /// A refused sign-in (draftsDue, Codex on #976): what a box holds
+        /// (JSON {text, html, media, quote, importance, scheduleAt, post,
+        /// took}) kept under `key` beside the draft kept there
+        /// (box_beside_kept). "" when nothing was kept (sealed, or nothing
+        /// in the box), "own" when the draft is the box's alone, "joined"
+        /// when another's is kept with it.
+        #[qinvokable]
+        fn keep_box_beside(
+            self: Pin<&mut ChatBackend>,
+            key: &QString,
+            box_json: &QString,
+        ) -> QString;
         /// A message kept in its box (refused at Send, or held with its
         /// clip): its quote, delivery option and schedule (JSON {quote,
         /// importance, scheduleAt}) into its chat's draft, whatever it
@@ -3009,6 +3021,70 @@ pub(super) fn returned_draft(back: serde_json::Value, kept: Draft) -> Draft {
         post,
         ..Default::default()
     }
+}
+
+/// A refused sign-in (draftsDue, Codex on #976): what a box holds (`back`:
+/// {text, html (RichText's export), media, quote, importance, scheduleAt,
+/// post, took}) kept under its key beside `kept`, the draft kept there now,
+/// so nothing typed is lost: two boxes with the same key (a post's reply
+/// box under it and its thread's window), or a channel's window's new post
+/// and the channel's own draft. The box's first, the kept one whole after
+/// it, the pictures of both (as a message that couldn't go,
+/// [`returned_draft`]); the box's own quote, delivery option, schedule and
+/// post fields over the kept ones, the kept ones where it has none. When
+/// the kept draft is the box's own (its text is what the box shows, or what
+/// the box took, `took`) it is replaced, not doubled, its options with it;
+/// when it holds the box's text already (kept beside another's at an
+/// earlier refusal) it stays as it is. None when the box
+/// holds nothing to keep (no text, no picture, no post field). With
+/// whether another's draft is kept beside it.
+pub(super) fn box_beside_kept(
+    mut back: serde_json::Value,
+    kept: Option<Draft>,
+) -> Option<(Draft, bool)> {
+    let text = back["text"].as_str().unwrap_or_default().trim().to_string();
+    let pictures = back["media"].as_array().is_some_and(|m| !m.is_empty());
+    if text.is_empty() && !pictures && !post_set(post_of(&back).as_ref()) {
+        return None;
+    }
+    let mut kept = kept.unwrap_or_default();
+    let kept_text = kept.text.trim().to_string();
+    let took = back["took"].as_str().unwrap_or_default().trim().to_string();
+    // (Nothing kept, or the box's own text: replaced.)
+    let none_kept = kept_text.is_empty()
+        && kept.html.is_empty()
+        && kept.media.is_empty()
+        && kept.edit_html.is_empty();
+    let its_own = !kept_text.is_empty() && (kept_text == text || kept_text == took);
+    // (Kept beside it at an earlier refusal, the box still showing its own
+    // part: nothing is new. Left as it is.)
+    if !its_own
+        && !text.is_empty()
+        && (kept_text.starts_with(&format!("{text}\n"))
+            || kept_text.ends_with(&format!("\n{text}")))
+    {
+        return Some((kept, true));
+    }
+    let own = none_kept || its_own;
+    if own {
+        kept.text.clear();
+        kept.html.clear();
+        kept.media.clear();
+        kept.edit_html.clear();
+        kept.edit_media.clear();
+    }
+    if its_own {
+        // The box's own draft: the box is right about its options as a
+        // whole, a quote or time it took and then removed stays removed
+        // (only its roaming place stays). Not for options or post fields
+        // kept with no text (another box's title alone): those stay.
+        kept.quote = None;
+        kept.importance.clear();
+        kept.schedule_ms = 0;
+        kept.post = None;
+    }
+    back["richExport"] = true.into();
+    Some((returned_draft(back, kept), !own))
 }
 
 /// The box's draft as saved over `old`: its roaming place and any other
@@ -12767,6 +12843,31 @@ impl qobject::ChatBackend {
             tracing::warn!("saving drafts failed: {}", short_error(&e));
         }
         kept
+    }
+
+    pub fn keep_box_beside(mut self: Pin<&mut Self>, key: &QString, box_json: &QString) -> QString {
+        let id = key.to_string();
+        if id.is_empty() || drafts_sealed() {
+            return QString::default();
+        }
+        let back: serde_json::Value =
+            serde_json::from_str(&box_json.to_string()).unwrap_or_default();
+        let kept = self.as_mut().drafts_mut().get(&id).cloned();
+        let Some((draft, joined)) = box_beside_kept(back, kept.clone()) else {
+            return QString::default();
+        };
+        let how = QString::from(if joined { "joined" } else { "own" });
+        // (Nothing new in the box: the draft stays as it is.)
+        if kept.as_ref() == Some(&draft) {
+            return how;
+        }
+        self.as_mut().drafts_mut().insert(id.clone(), draft);
+        if let Err(e) = save_drafts(self.as_mut().drafts_mut()) {
+            tracing::warn!("saving drafts failed: {}", short_error(&e));
+        }
+        self.as_mut().publish_drafts();
+        self.as_mut().roam_draft(id);
+        how
     }
 
     pub fn set_draft_options(mut self: Pin<&mut Self>, chat_id: &QString, options_json: &QString) {
