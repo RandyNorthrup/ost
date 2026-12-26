@@ -5,6 +5,7 @@ status: To Do
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T03:19:00Z'
+updated_date: '2026-12-26T03:41:00Z'
 labels:
   - accounts
   - start
@@ -26,3 +27,14 @@ A read asked while one account is signed in can come back after another account'
 - [ ] #3 The kept raw answers and the shown properties are emptied together with the views
 - [ ] #4 Tests: an answer that comes after the change publishes nothing, one before it does, and a masking change after the change publishes nothing of the account before; each red without its line
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+From the account-change sweep on TASK-0909's #976 (2026-12-26, all QML files with typed text, read one by one):
+- Feeds the account change doesn't empty (forget_shown_account empties only the chats, messages, current chat, Activity and thread windows): teams, folders, communities, reminders, contacts, people, new-chat people, a chat's members, custom emoji, fun results, the search page, search suggestions, settings, the profile card, the app store's, and the calendar, calls and files backends.
+- Main-window views that show rows from them after the change, until their next read: the chat list's teams and channels tree, folders, communities, reminders and followed threads (and its typed filter); the title bar's search text, pills, suggestions, top people and history; Search (query, filters, preview, results); Settings (with the out-of-office texts and copied people lists); Your teams and Join a team; Manage team and Manage channel with their members, pending requests and tags (reset only when a chat was open, by the current chat changing); the Store and Manage apps; the app bar's entries; People (work and personal); Calls with its dial pane and priority contacts; Meet; Meeting recaps; Events; OneDrive with its details and preview; Downloads; Discover; every main-window app page (loaded as the account before).
+- The masking's forget at the change doesn't move maskingGeneration, so what reacts to it (Meeting recaps, the popups that close on masking) doesn't.
+- Unsure: Find in chat's From list while its pane is hidden; a security key's PIN prompt in a main-window app page.
+Another account signing in sees none of this once OST restarts for it; until then, and behind a refused sign-in's page, these are the account before's, and any answer still on its way fills them again.
+<!-- SECTION:NOTES:END -->
