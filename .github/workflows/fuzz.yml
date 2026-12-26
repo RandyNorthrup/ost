@@ -82,7 +82,7 @@ jobs:
           sh tools/ci/apt-install.sh install -y -q --no-install-recommends curl
           # rustup-init at an exact release, checked against its SHA-256
           # before it runs (not the sh.rustup.rs script piped into sh).
-          curl --proto '=https' --tlsv1.2 -fsSL --retry 3 -o /tmp/rustup-init "$RUSTUP_INIT_URL"
+          curl --proto '=https' --tlsv1.2 -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o /tmp/rustup-init "$RUSTUP_INIT_URL"
           echo "$RUSTUP_INIT_SHA256  /tmp/rustup-init" | sha256sum -c -
           chmod 755 /tmp/rustup-init
           /tmp/rustup-init -y --profile minimal --default-toolchain none --no-modify-path

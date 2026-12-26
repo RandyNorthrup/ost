@@ -25,7 +25,14 @@ P=$SRC/desktop/packaging
 fail=0
 # vgt <a> <b>: whether dotted version a is newer than b.
 vgt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$1" ]; }
-get() { curl -fsSL --retry 3 "$@"; }
+# get <curl arguments>: the body on stdout. curl writes it to a file first,
+# because a retry can't take back what a failed try already wrote to a pipe.
+get() {
+  get_f=$(mktemp) && curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$get_f" "$@" && cat "$get_f"
+  get_rc=$?
+  rm -f "$get_f"
+  return "$get_rc"
+}
 # listing <what> <url> <sed expression>: the versions a release listing
 # links to, sorted; an unreadable or unparsable listing fails the check
 # (an unavailable security-update check must not look like "up to date").

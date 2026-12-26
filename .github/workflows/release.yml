@@ -385,7 +385,7 @@ jobs:
         run: |
           d=$RUNNER_TEMP/cyclonedx
           mkdir -p "$d/bin"
-          curl -fsSL --retry 3 -o "$d/cdx.tar.xz" "$CARGO_CYCLONEDX_URL"
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$d/cdx.tar.xz" "$CARGO_CYCLONEDX_URL"
           echo "$CARGO_CYCLONEDX_SHA256  $d/cdx.tar.xz" | sha256sum -c -
           tar -xJf "$d/cdx.tar.xz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-cyclonedx'
           echo "$d/bin" >> "$GITHUB_PATH"
@@ -625,7 +625,7 @@ jobs:
       - if: steps.has.outputs.yes == 'true'
         name: Build the bundle
         run: |
-          curl -fsSL --retry 3 -o /tmp/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o /tmp/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo
           key=$(sed -n 's/^GPGKey=//p' /tmp/flathub.flatpakrepo | tr -d '\n' | sha256sum | cut -d' ' -f1)
           [ "$key" = "$FLATHUB_KEY_SHA256" ] || { echo "::error::Flathub's signing key changed ($key); check it and update FLATHUB_KEY_SHA256"; exit 1; }
           flatpak remote-add --user --if-not-exists flathub /tmp/flathub.flatpakrepo
@@ -1098,8 +1098,11 @@ jobs:
           deps_at=$(jq -r '.steps[] | select(.name == "Build dependencies") | .started_at' job.json)
           debs_at=$(jq -r '.steps[] | select(.name | startswith("Install the .debs")) | .started_at' job.json)
           [ -n "$job" ] && [ -n "$deps_at" ] && [ -n "$debs_at" ] || { echo "::error::run $run has no ubuntu job with its steps"; exit 1; }
-          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GH_REPO/actions/jobs/$job/logs" \
-            | sed 's/\x1b\[[0-9;]*m//g' > build.log
+          # To a file, not a pipe: a retry can't take back what a failed try
+          # already wrote to a pipe.
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -H "Authorization: Bearer $GH_TOKEN" -o build.raw "https://api.github.com/repos/$GH_REPO/actions/jobs/$job/logs" \
+            || { echo "::error::can't read the log of run $run's ubuntu job"; exit 1; }
+          sed 's/\x1b\[[0-9;]*m//g' build.raw > build.log
           digest=$(awk '/docker pull ubuntu:26.04/ { on = 1 } on && match($0, /Digest: sha256:[0-9a-f]{64}/) { print substr($0, RSTART + 8, RLENGTH - 8); exit }' build.log)
           [ -n "$digest" ] || { echo "::error::run $run's log has no ubuntu:26.04 image digest"; exit 1; }
           {

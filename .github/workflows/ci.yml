@@ -174,6 +174,10 @@ jobs:
       # job runs for a workflow-only change too.
       - name: Every apt install goes through tools/ci/apt-install.sh
         run: sh tools/lint/lint.sh apt
+      # Every curl takes --retry-all-errors and writes to a file (a reset
+      # connection failed builds at once; tools/lint/curl_retries.py).
+      - name: Every curl retries any error, into a file
+        run: sh tools/lint/lint.sh curl
   audit:
     # The dependency policy (SECURITY.md, "Dependency policy";
     # tools/ci/dependency-audit.sh): every crate in Cargo.lock against the
@@ -213,7 +217,7 @@ jobs:
         run: |
           d=$RUNNER_TEMP/about
           mkdir -p "$d/bin"
-          curl -fsSL --retry 3 -o "$d/about.tar.gz" "$CARGO_ABOUT_URL"
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$d/about.tar.gz" "$CARGO_ABOUT_URL"
           echo "$CARGO_ABOUT_SHA256  $d/about.tar.gz" | sha256sum -c -
           tar -xzf "$d/about.tar.gz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-about'
           echo "$d/bin" >> "$GITHUB_PATH"

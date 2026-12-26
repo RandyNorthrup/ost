@@ -34,8 +34,8 @@ if [ "${1:-}" = --install ]; then
   d=${2:?--install needs a directory}
   set -e
   mkdir -p "$d/bin"
-  curl -fsSL --retry 3 -o "$d/deny.tar.gz" "$CARGO_DENY_URL"
-  curl -fsSL --retry 3 -o "$d/audit.tar.gz" "$CARGO_AUDIT_URL"
+  curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$d/deny.tar.gz" "$CARGO_DENY_URL"
+  curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$d/audit.tar.gz" "$CARGO_AUDIT_URL"
   printf '%s  %s\n' "$CARGO_DENY_SHA256" "$d/deny.tar.gz" "$CARGO_AUDIT_SHA256" "$d/audit.tar.gz" | sha256sum -c -
   tar -xzf "$d/deny.tar.gz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-deny'
   tar -xzf "$d/audit.tar.gz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-audit'
