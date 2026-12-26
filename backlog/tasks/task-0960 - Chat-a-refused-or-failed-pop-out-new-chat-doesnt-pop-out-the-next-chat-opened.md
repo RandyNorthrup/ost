@@ -3,10 +3,11 @@ id: TASK-0960
 title: >-
   Chat: a refused or failed pop-out new chat doesn't pop out the next chat
   opened
-status: To Do
-assignee: []
+status: Done
+assignee:
+  - '@claude'
 created_date: '2026-12-22T01:11:00Z'
-updated_date: '2026-12-25T19:43:00Z'
+updated_date: '2026-12-26T23:22:00Z'
 labels:
   - chat
   - bug
@@ -22,6 +23,29 @@ Found in the TASK-0946 sweep (2026-12-22) of window- and backend-wide values the
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 popOutChatName is cleared on every refusal, failure and early return
-- [ ] #2 Test
+- [x] #1 popOutChatName is cleared on every refusal, failure and early return
+- [x] #2 Test
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. A test that refuses, fails or skips a pop-out new chat and then opens another chat
+2. The request carries what to do once its own chat is open, instead of a name kept by the window
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+AC #1: Main.qml's popOutChatName is gone, so nothing is left to clear. The request itself carries what to do once its chat is open (NewChatFirstMessages.qml, `opened`), and it is called for that chat only, before its message goes. A refusal, a failure and a Teams free contact without a message leave nothing waiting. Also right now: a chat that was open already gets its window (it had none, and the next chat you opened did), and the window has its own chat's name, not that of the chat open before.
+
+AC #2: desktop/tests/tst_new_chat_first_messages.qml, 5 new tests. With main's lines all of them fail, for one the refused chat: the next chat opened goes into a window (`[19:me_t1,OST Test 3]` for `[]`). With the fix all pass, here and on GitHub's Qt 6.10 (run 52022331182, all QML tests). Rust tests passed (run 52021147600).
+
+Not checked live in OST.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Only the chat started from a New message window opens in a window of its own; one that was refused or failed no longer sends the next chat you open into a window.
+<!-- SECTION:FINAL_SUMMARY:END -->
