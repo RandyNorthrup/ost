@@ -83,11 +83,18 @@ class Git:
         return self.run("merge-base", "--is-ancestor", commit, ref, ok=(0, 1, 128)).returncode == 0
 
 
+# What is a test or the live-test harness, by name; the rest of APP_DIRS is the app, also
+# where "test" is part of a name (AudioTestDialog.qml, TestCallReport.qml, test_tone.rs).
+NOT_APP = re.compile(
+    r"(^|/)(tests?|testdata)/"  # test folders
+    r"|_tests?\.rs$|\.test\.mjs$|Test\.qml$|_test\.qml$"  # test files
+    r"|(^|/)test_support\.rs$"
+    r"|(^|/)HarnessMode_|(^|/)Harness[A-Z]\w*\.qml$|(^|/)harness_\w+\.(rs|js)$"  # the harness
+)
+
+
 def is_app(path):
-    if not path.startswith(APP_DIRS) or not path.endswith(APP_EXT):
-        return False
-    # Tests, and the live-test harness (HarnessTimers.qml, harness.rs): not the app.
-    return not re.search(r"(^|/)tests?/|_tests?\.rs$|test|harness", path, re.I)
+    return path.startswith(APP_DIRS) and path.endswith(APP_EXT) and not NOT_APP.search(path)
 
 
 def test_names(git, ref):
@@ -200,7 +207,9 @@ def main(argv):
         if len(lost) >= LIMIT and not entry:
             for path, s in lost[:12]:
                 print(f"      {path}: {s[:120]}")
-    print(f"release_on_main: {'all accounted for' if not bad else f'{bad} not accounted for'}")
+    lost = [k for k, v in commits.items() if v[0] == "lost"]
+    tail = f"; {len(lost)} listed as lost: {', '.join(lost)}" if lost else ""
+    print(f"release_on_main: {'all accounted for' if not bad else f'{bad} not accounted for'}{tail}")
     return 1 if bad else 0
 
 

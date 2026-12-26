@@ -117,6 +117,28 @@ class ReleaseOnMain(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("   1  ok", out)
 
+    def test_app_code_is_named_by_what_isnt_a_test(self):
+        app = ("desktop/qml/TestCallReport.qml", "desktop/qml/AudioTestDialog.qml", "src/calling/test_tone.rs",
+               "desktop/src/backend_chat.rs", "desktop/qml/roving.mjs")
+        not_app = ("desktop/qml/KeysTest.qml", "desktop/qml/HarnessMode_box_options_test.qml",
+                   "desktop/qml/HarnessTimers.qml", "desktop/src/harness_config.rs", "desktop/src/glue_test.qml",
+                   "desktop/src/backend_chat_tests.rs", "src/calling/rtcp_tests.rs", "src/test_support.rs",
+                   "desktop/tests/tst_box.qml", "desktop/tests/box.test.mjs", "src/calling/testdata/x.rs",
+                   "docs/app.rs", "src/README.md")
+        for path in app:
+            self.assertTrue(release_on_main.is_app(path), path)
+        for path in not_app:
+            self.assertFalse(release_on_main.is_app(path), path)
+
+    def test_lost_entries_are_named_at_the_end(self):
+        lines = [f"commit\t{self.fix[:9]}\tlost\tcomes back later"]
+        for name in ("the_fix_holds", "the_fix_holds_async", "test_box_keeps_its_time", "the box keeps its time"):
+            lines.append(f"test\t{name}\t{self.main_fix[:9]}\trenamed: main_does_it")
+        self.write("list.tsv", "\n".join(lines) + "\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"all accounted for; 1 listed as lost: {self.fix[:9]}", out.splitlines()[-1])
+
     def test_the_list_refuses_a_line_it_cant_read(self):
         self.write("list.tsv", "commit\tabc\tmaybe\twhy\n")
         with self.assertRaises(SystemExit):

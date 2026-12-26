@@ -17,11 +17,11 @@ commit	01ecb3b96	replaced	files_not_sent_text on main
 commit	d26986a12	replaced	files_not_sent_text on main
 commit	614af6aa5	replaced	DraftKeys.takeKept/boxEmptied on main
 commit	d75eb3696	replaced	hand_back on main
-commit	63b78b465	lost	TASK-1029 clear_messages_retry (coverage put-back PR)
-commit	ff4374e06	lost	TASK-1029 (coverage)
-commit	13248eda9	lost	TASK-1031 (coverage)
-commit	7d7c4ebf2	lost	TASK-1031 (coverage)
-commit	0dd4bd0df	lost	TASK-1031 (coverage)
+commit	63b78b465	replaced	450ff9c35 (#1062): ChatRust::drop_messages_retry, the open chat's retry cancelled when another opens, tested
+commit	ff4374e06	replaced	450ff9c35 (#1062): put back with the rest the 0.6.4 merge dropped
+commit	13248eda9	replaced	450ff9c35 + cc79f9c08 (#1062): block 6 of the_chat_list_as_teams_lists_it on main's paced reads
+commit	7d7c4ebf2	replaced	49a71cca6 + 6248314ab (#1062): the names a hold left read once after it, that sign-in's
+commit	0dd4bd0df	replaced	49a71cca6 + 6248314ab (#1062): src/api/chat.rs reads the names a hold left after it
 commit	e75d9c028	replaced	links_update_for/send_retried on main (main's TASK-0914)
 commit	924ffd63d	replaced	SeriesKept.marked on main (main's TASK-1065, 98a17731b)
 commit	30c71a2ab	replaced	main's TASK-1065
