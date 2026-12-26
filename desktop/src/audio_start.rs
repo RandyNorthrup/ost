@@ -43,6 +43,30 @@ pub const HANDED_OVER_MAX: usize = 32 * 1024;
 /// window.
 const TOKENS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
 
+/// The restart's answer when a quit signal came while it got ready (the
+/// instance socket's drain takes up to a few seconds): it didn't exec, and
+/// OST is ending, not failing to start again (Codex on #1070).
+#[derive(Debug)]
+struct QuitRequested;
+
+impl std::fmt::Display for QuitRequested {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("quit requested")
+    }
+}
+
+impl std::error::Error for QuitRequested {}
+
+/// The error a restart returns when it didn't exec because OST is quitting.
+pub fn quit_requested() -> std::io::Error {
+    std::io::Error::other(QuitRequested)
+}
+
+/// Whether `err` is [`quit_requested`]'s.
+pub fn is_quit_requested(err: &std::io::Error) -> bool {
+    err.get_ref().is_some_and(|e| e.is::<QuitRequested>())
+}
+
 /// What the guard does when the list isn't back in time.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Stalled {
@@ -260,6 +284,13 @@ pub fn first_devices_within<N: Send + 'static>(
                     // The lock held through the exec: the list coming back
                     // meanwhile waits, and the exec replaces it all.
                     let err = restart();
+                    if is_quit_requested(&err) {
+                        // A quit signal came while the restart got ready:
+                        // OST is ending (the stuck-quit guard ends it if the
+                        // main thread stays in the list), nothing to tell.
+                        tracing::warn!("audio start: a quit signal came before starting again; quitting, so not starting again");
+                        return;
+                    }
                     tracing::warn!("audio start: starting again failed ({err}); waiting");
                     drop(back);
                     wait_telling(&watch, notice, withdraw);
@@ -429,6 +460,17 @@ mod tests {
     }
 
     fn run(attempt: u32, takes: Duration, quitting: bool) -> Arc<Seen> {
+        run_with(attempt, takes, quitting, || {
+            std::io::Error::other("no exec in a test")
+        })
+    }
+
+    fn run_with(
+        attempt: u32,
+        takes: Duration,
+        quitting: bool,
+        answer: impl FnOnce() -> std::io::Error + Send + 'static,
+    ) -> Arc<Seen> {
         let seen = Arc::new(Seen::default());
         let (r, n, w) = (seen.clone(), seen.clone(), seen.clone());
         let got = first_devices_within(
@@ -441,7 +483,7 @@ mod tests {
             move || quitting,
             move || {
                 r.restarts.fetch_add(1, Ordering::SeqCst);
-                std::io::Error::other("no exec in a test")
+                answer()
             },
             move || {
                 n.notices.fetch_add(1, Ordering::SeqCst);
@@ -472,6 +514,21 @@ mod tests {
         // (A restart that failed falls back to waiting, telling once.)
         assert_eq!(s.notices.load(Ordering::SeqCst), 1);
         assert_eq!(s.withdrawn.load(Ordering::SeqCst), 1);
+    }
+
+    /// A quit signal while the restart got ready: no exec, and no waiting
+    /// or telling the desktop either: OST is ending.
+    #[test]
+    fn a_restart_that_sees_a_quit_tells_nobody() {
+        let s = run_with(1, Duration::from_millis(400), false, quit_requested);
+        assert_eq!(s.restarts.load(Ordering::SeqCst), 1);
+        assert_eq!(s.notices.load(Ordering::SeqCst), 0);
+        assert_eq!(s.withdrawn.load(Ordering::SeqCst), 0);
+        assert!(is_quit_requested(&quit_requested()));
+        assert!(!is_quit_requested(&std::io::Error::other("no exec")));
+        assert!(!is_quit_requested(&std::io::Error::from(
+            std::io::ErrorKind::NotFound
+        )));
     }
 
     #[test]

@@ -1359,6 +1359,17 @@ fn first_audio_devices(
             );
             stalls.then(|| std::time::Duration::from_secs(secs.parse().unwrap_or(20)))
         });
+    // --audio-start-exec-hold-test=<seconds>: the restart waits that long
+    // right before its last look for a quit signal, as a slow drain would
+    // (tools/ci/audio-start-test.sh).
+    #[cfg(feature = "test-harness")]
+    let drain_hold = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--audio-start-exec-hold-test="))
+        .and_then(|n| n.parse::<u64>().ok())
+        .map(std::time::Duration::from_secs);
+    #[cfg(feature = "test-harness")]
+    let start_attempt = start.attempt;
     #[cfg(feature = "test-harness")]
     let await_lines = args
         .iter()
@@ -1400,6 +1411,25 @@ fn first_audio_devices(
                     );
                 }
                 cmd = audio_start::with_handed_over(cmd, &lines);
+            }
+            // A quit signal during the drain (up to a few seconds; the
+            // guard asked before it): no new OST for a session that is
+            // logging out. OST is ending: the stuck-quit guard ends it if
+            // the main thread stays in the list. (A signal in the
+            // microseconds between this look and the exec still starts it
+            // again; the new start then takes the next one.)
+            #[cfg(feature = "test-harness")]
+            if let Some(d) = drain_hold {
+                eprintln!(
+                    "audio-start-test: attempt {} holds {} s before the exec",
+                    start_attempt,
+                    d.as_secs()
+                );
+                std::thread::sleep(d);
+            }
+            // SAFETY: reads an atomic flag the signal handler sets.
+            if unsafe { ost_quit_signal_seen() } {
+                return audio_start::quit_requested();
             }
             let err = cmd.exec();
             // (Not started again: the socket back, or a second launch would
@@ -2678,6 +2708,10 @@ mod tests {
             (
                 &["--audio-start-await-lines=2"],
                 "--audio-start-await-lines=2",
+            ),
+            (
+                &["--audio-start-exec-hold-test=5"],
+                "--audio-start-exec-hold-test=5",
             ),
             (&["/tmp/shot.png"], "/tmp/shot.png"),
             (&["--room", "--shots=/tmp"], "--shots=/tmp"),

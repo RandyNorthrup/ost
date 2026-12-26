@@ -24,6 +24,10 @@
 #      2 still is, and neither keeps the mark in its environment.
 #   3. SIGTERM during attempt 1's stall (60 s): no restart; OST ends by the
 #      signal (the stuck-quit guard, 10 s).
+#   4. SIGTERM after attempt 1's guard chose to start again but before the
+#      exec (held 4 s there, --audio-start-exec-hold-test, as a slow drain
+#      of the instance socket would): no attempt 2, the desktop not told; OST
+#      ends by the signal (Codex on #1070).
 #
 #   sh tools/ci/audio-start-test.sh [ost-desktop binary]
 set -u
@@ -127,4 +131,24 @@ wait "$pid"; status=$?
 [ "$status" = 143 ] || fail "3: exited $status after SIGTERM, not 143"
 grep -q 'starting OST again' "$d/out" && fail "3: a restart after SIGTERM"
 echo "3: SIGTERM during the stall: no restart, ended by the signal (143)"
+
+# 4. SIGTERM after the guard chose to start again, before the exec (as during
+# the instance socket's drain): no second start, ended by the signal.
+t=4
+start --audio-start-stall-test=1,60 --audio-start-exec-hold-test=4
+waitfor 'audio-start-test: attempt 1 holds 4 s before the exec' "attempt 1's restart held" 60
+kill -TERM "$pid"
+i=0
+while kill -0 "$pid" 2>/dev/null; do
+  grep -q 'audio-start-test: attempt 2' "$d/out" && fail "4: started again after SIGTERM"
+  i=$((i + 1)); [ $i -lt 40 ] || fail "4: still running 20 s after SIGTERM"
+  sleep 0.5
+done
+wait "$pid"; status=$?
+grep -q 'audio-start-test: attempt 2' "$d/out" && fail "4: started again after SIGTERM"
+[ "$status" = 143 ] || fail "4: exited $status after SIGTERM, not 143"
+[ "$(count 'audio-start-test: attempt 1, fds')" = 1 ] || fail "4: not exactly one attempt 1"
+grep -q 'a quit signal came before starting again' "$d/out" || fail "4: no line saying the quit stopped the restart"
+grep -q 'told the desktop OST waits' "$d/out" && fail "4: the desktop told after SIGTERM"
+echo "4: SIGTERM before the exec: no second start, nothing told, ended by the signal (143)"
 rm -rf "$d"
