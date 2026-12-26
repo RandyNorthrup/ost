@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T12:16:00Z'
-updated_date: '2026-12-26T06:27:00Z'
+updated_date: '2026-12-26T07:38:00Z'
 labels:
   - desktop
   - calendar
@@ -79,4 +79,15 @@ Still open, and why:
 - #5: the live part is open: what Teams sends after the Start of a set-of-weekdays series moves, and what Teams does with an Until before the new day. Both are tl2's, 07:15–07:43 UTC.
 
 2026-12-26 (coordinator's wording, calendar agent recording): #4's second half was reworded. The old wording was: "the 0.6.5 changelog's pointer to Teams or Outlook for repairing a 'day 24' series is updated". That pointer was never in 0.6.5's changelog or release text (searched 2026-12-26: CHANGELOG.md, changelog.d, the v0.6.5 release body, git log --all -G). The description's sentence about it is corrected the same way. The sentence goes into changelog.d/TASK-1098.added.md with the next calendar PR for this task; #994 is already on main.
+
+Built so far (#1032): the changelog sentence for #4. changelog.d/TASK-1098.added.md now says that a series on your own calendar which OST before 0.6.5 rewrote as "on day 24" can be put back to "On the fourth Thursday" in OST, with an end date again if it had one. It also says a count of meetings can't be set again in OST, so its last meeting's date is used as its end instead. Checked against main: the form sets the day choice and Until, and no count. #4 waits for #1032 on main.
+
+2026-12-26 (calendar agent), tl2 (07:15–07:30 UTC, a Windows test PC, Teams 26334.1708.5530.6563, Test 1's own calendar; every event deleted, gone on the server's word):
+- R5, #5's live part. Two series made through Graph from Mon 2027-02-01, each relativeMonthly first, numbered 6: "first weekday" (Mon–Fri) and "first mon wed" (Monday and Wednesday). In Teams' Edit series:
+  - Before the move: the time line read "Occurs every first … effective Mon 2/1/2027 until Sat 7/3/2027", and the radios were "On day 1" and "On the first Monday" (picked).
+  - With Start date moved to 2/8/2027: "On day 8" and "On the second Monday" (picked). The panel's sentence read "Occurs every second Monday from 9:00 AM to 9:30 AM effective Mon 2/8/2027", with no until.
+  - Saved (Teams asked "If you changed specific events in the series, your changes will be canceled…"; Save). UpdateCalendarEvent sent RelativeMonthlyRecurrence Second Monday, Interval 1, with NoEndRecurrence from 2027-02-08. Graph then read both as relativeMonthly second Monday, noEnd.
+  - So Teams reduces a set of weekdays to the new start's one weekday and place, and it also drops the series' count (6 meetings became no end).
+  - OST keeps such a rule as read and moves only its range, count kept (test_an_unshowable_rule_moved_by_the_start_date_stays_as_read). This difference is on purpose: OST keeps the rule and the count, so nothing of the person's is lost. What Teams does when a series' Until falls before the new start was not part of tl2 and is still open.
+- T, "last" picked on the fourth Thursday Dec 24, 2026 (not the month's last): Teams' Start date stayed 12/24/2026. The sentence read "Occurs every last Thursday from 2:00 PM to 2:30 PM effective Thu 12/24/2026", and "On the last Thursday" was picked. It was discarded unsaved, so what Teams sends for it isn't read. OST moves the Start date to Dec 31 on that pick: this differs from Teams' form.
 <!-- SECTION:NOTES:END -->
