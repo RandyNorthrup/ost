@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-24T16:40:00Z'
-updated_date: '2026-12-25T20:03:00Z'
+updated_date: '2026-12-26T05:38:00Z'
 labels:
   - compose
   - drafts
@@ -34,4 +34,6 @@ Rule: a chat's draft belongs to one box at a time. While the chat's window is op
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far: branch parked/task-1112-local (in ~/coding/ost), one commit on main of 2026-12-24, 613e18cec: a red test, desktop/tests/tst_chat_draft_one_box.qml (with a chat's window open, the main window's box holds the window's message too). Missing: the fix, the Teams slot (#2), the send-once case (#3), drills.
+
+State check 2026-12-26 (main babc5d5f7): none of this task's code is on main (the red test 613e18cec is on parked/task-1112-local, there is no fix yet), so no criterion can be proven; In Progress is right. Missing: the fix, the Teams slot (#2), the send-once case and test (#3), drills.
 <!-- SECTION:NOTES:END -->
