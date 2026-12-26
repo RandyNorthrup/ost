@@ -225,6 +225,59 @@ class ReleaseOnMain(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn(f"{self.fix[:9]}    6  MISSING: not in the list", out)
 
+    def test_tests_commented_out_on_main_are_missing(self):
+        """Codex on #1073: a test in a comment isn't a test, with /* */ or with //."""
+        self.git("checkout", "-q", "main")
+        self.write("src/app_tests.rs", "/*\n#[test]\nfn the_fix_holds() {}\n*/\n"
+                   "// #[tokio::test]\n// async fn the_fix_holds_async() {}\n")
+        self.write("desktop/tests/tst_box.qml",
+                   "function test_box_opens() {}\n// function test_box_keeps_its_time() {}\n")
+        self.commit("main has the tests commented out")
+        self.git("merge", "-q", "-s", "ours", "v1.0.1", "-m", "Merge v1.0.1 into main")
+        self.result = self.git("rev-parse", "HEAD")
+        lines = [f"commit\t{self.fix[:9]}\treplaced\tmain_does_it_its_way",
+                 f"test\tthe box keeps its time\t{self.main_fix[:9]}\trenamed: main_does_it"]
+        self.write("list.tsv", "\n".join(lines) + "\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("MISSING rust test the_fix_holds ", out)
+        self.assertIn("MISSING rust test the_fix_holds_async ", out)
+        self.assertIn("MISSING qml test test_box_keeps_its_time ", out)
+
+    def test_code_only_reads_both_comment_kinds_in_one_pass(self):
+        text = ("// `node --test desktop/tests/*.test.mjs`\ntest('kept', () => {})\n"
+                "/* a // in a block */ let a = 1; // gone\nlet u = \"file://\" + f; /* x\n y */ z\n")
+        self.assertEqual(release_on_main.code_only(text),
+                         "\ntest('kept', () => {})\n let a = 1; \nlet u = \"file://\" + f; \n z\n")
+
+    def inline_comment_fix(self, main_has_it):
+        self.git("checkout", "-q", "release")
+        self.git("reset", "-q", "--hard", "v1.0.0")
+        lines = "\n".join(f"    let step_{i} = compute_the_thing({i}); /* step {i} */" for i in range(6))
+        self.write("src/app.rs", f"fn app() {{\n    old_line_of_the_app();\n{lines}\n}}\n")
+        fix = self.commit("a fix with inline comments")
+        self.git("tag", "-f", "v1.0.1")
+        self.git("checkout", "-q", "main")
+        if main_has_it:
+            self.write("src/app.rs", "fn app() {\n    old_line_of_the_app();\n" + FIX + "\n}\n")
+            self.commit("main has the same lines without the comments")
+        self.git("merge", "-q", "-s", "ours", "v1.0.1", "-m", "Merge v1.0.1 into main")
+        self.result = self.git("rev-parse", "HEAD")
+        return fix
+
+    def test_lines_with_inline_comments_dropped_are_missing(self):
+        """Codex on #1073: an added line's inline /* */ is read as the files are."""
+        fix = self.inline_comment_fix(main_has_it=False)
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"{fix[:9]}    6  MISSING: not in the list", out)
+
+    def test_lines_with_inline_comments_kept_are_there(self):
+        fix = self.inline_comment_fix(main_has_it=True)
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"{fix[:9]}    0  ok", out)
+
     def test_a_release_merge_counts_what_its_resolution_added(self):
         """Codex on #1073: lines a release-side merge wrote while resolving belong to no parent."""
         self.git("checkout", "-q", "-b", "side", "v1.0.0")

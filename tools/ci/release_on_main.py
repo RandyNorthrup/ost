@@ -108,7 +108,7 @@ def test_names(git, ref):
     names = {}  # (kind, name) -> [path], one per test: tests in different files can share a name
     for path, text in git.blobs(ref, paths).items():
         kind, rx = kinds[os.path.splitext(path)[1]]
-        for m in rx.finditer(text):
+        for m in rx.finditer(code_only(text)):  # (a test commented out isn't one)
             names.setdefault((kind, m.group(2) if kind == "node" else m.group(1)), []).append(path)
     return names
 
@@ -116,16 +116,26 @@ def test_names(git, ref):
 # A block comment, read one way only (as in RUST). Its lines aren't app code; a line starting with
 # "*" outside one is (*slot = None; in Rust or C++).
 BLOCK_COMMENT = re.compile(r"/\*(?:[^*]|\*(?!/))*\*/")
+# Comments in one left-to-right pass, whichever starts first: a "/*" inside a // comment
+# (`desktop/tests/*.test.mjs`) is that comment's, a "//" inside a block comment the block's.
+# A "//" right after ":" is an address ("file://"), not a comment.
+COMMENT = re.compile(BLOCK_COMMENT.pattern + r"|(?<!:)//[^\n]*")
 
 
 def trivial(line):
     return len(line) < 8 or line.startswith("//") or re.fullmatch(r"[\s{}()\[\];,]*", line)
 
 
+def code_only(text):
+    """text without its comments, as many lines as before: block comments and // comments taken
+    out (a block comment's lines left empty). Every reader of a file's text (the test patterns
+    and the line inventories, on both sides) reads this, never the raw text."""
+    return COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+
+
 def code_lines(text):
-    """The stripped lines of text outside block comments (a comment's lines become empty)."""
-    text = BLOCK_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
-    return {x.strip() for x in text.splitlines()}
+    """The stripped lines of code_only(text)."""
+    return {x.strip() for x in code_only(text).splitlines()}
 
 
 def lines_nowhere(git, release, result, commit, result_lines, release_text, merge=False):
@@ -139,7 +149,7 @@ def lines_nowhere(git, release, result, commit, result_lines, release_text, merg
             continue
         if not (path and is_app(path) and line.startswith("+")):
             continue
-        s = line[1:].strip()
+        s = COMMENT.sub("", line[1:]).strip()  # (an added line read as the files are)
         if trivial(s) or s in result_lines:
             continue
         if path not in release_text:

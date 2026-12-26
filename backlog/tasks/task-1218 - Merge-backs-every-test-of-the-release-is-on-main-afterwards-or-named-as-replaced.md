@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-26T13:12:00Z'
-updated_date: '2026-12-26T19:37:00Z'
+updated_date: '2026-12-26T19:45:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -58,4 +58,6 @@ Built so far (#1073): tools/ci/release_on_main.py <release> <result> <range> [--
 - 2026-12-26 Codex round 2 (CodeQL py/redos and two points): block comments read one way only (/\*(?:[^*]|\*(?!/))*\*/, a test with 5,000 "*//*" ends at once); lines starting with "*" count unless inside a block comment of the release file; a release merge counts its --remerge-diff (v0.6.0..v0.6.8: one with app lines, f35743dd1, 3 lines, all on main). Against main 600102f19: all accounted for, 5516 tests in v0.6.8, 7770 on main, 12 names fewer and all listed.
 
 - 2026-12-26 Codex round 3: the result's block comments are taken out as the release's are (a fix main holds only in a comment is missing; test, red without it). v0.6.0..v0.6.8 against 600102f19: no count changes, all accounted for. Docstring: a "/*" inside a string hides lines up to the next "*/" on both sides.
+
+- 2026-12-26 Codex round 4 (commented-out tests; inline comments on added lines): one code_only(text) reads every file on both sides before the test patterns and the line inventories: block and // comments in one left-to-right pass (a "/*" inside a // comment is that comment's: harness_web_guard.test.mjs line 8 would otherwise hide 29 tests on main; a "//" after ":" is an address); added lines go through the same removal. Tests: tests commented out with /* */ and // are missing, six lines whose inline comments were dropped are missing, the same six kept are there. v0.6.0..v0.6.8 against 600102f19: no count changes, all accounted for; the 0.6.8 merge-back 37cd3b3e2: all accounted for.
 <!-- SECTION:NOTES:END -->
