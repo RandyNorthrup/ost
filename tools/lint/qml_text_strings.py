@@ -17,6 +17,12 @@ and no longer has. A literal still in another QML file the test names is
 only a notice: it may be that file's (backend_identity_mask_tests.rs lists
 Main.qml's names next to CallWindow.qml's).
 
+A JavaScript regular expression literal counts as the text it matches when
+it is plain text apart from escapes (/backend\\.personalAccount\\n/ in
+online_default.test.mjs). Any other (a class, a quantifier, an alternative,
+an anchor, the i flag) isn't checked; the output gives their count, so the
+gap stays in sight.
+
     tools/lint/qml_text_strings.py            # against the merge base with origin/main
     tools/lint/qml_text_strings.py --base REV # against REV
 
@@ -142,9 +148,40 @@ def js_regex_end(src, i):
     return j + 1
 
 
-def js_literals(src):
-    """(offset, text) of each string literal and template segment in JavaScript; skips comments and
-    regular expression literals (a / where an operand starts)."""
+REGEX_ESCAPES = {"n": "\n", "t": "\t", "r": "\r"}
+REGEX_META = set(".*+?()[]{}|^$")
+
+
+def regex_text(body, flags):
+    """The text a regular expression literal's body matches when it is plain text apart from
+    escapes (\\. \\( \\n and the like), else None: a class, a quantifier, an alternative, an
+    anchor or the i flag."""
+    if "i" in flags:
+        return None
+    out, j = [], 0
+    while j < len(body):
+        c = body[j]
+        if c == "\\":
+            e = body[j + 1] if j + 1 < len(body) else ""
+            if e in REGEX_ESCAPES:
+                out.append(REGEX_ESCAPES[e])
+            elif e and not e.isalnum():
+                out.append(e)
+            else:
+                return None
+            j += 2
+        elif c in REGEX_META:
+            return None
+        else:
+            out.append(c)
+            j += 1
+    return "".join(out)
+
+
+def js_literals(src, skipped=None):
+    """(offset, text) of each string literal and template segment in JavaScript, and of each
+    regular expression literal (a / where an operand starts) that is plain text apart from
+    escapes; skips comments. The offset of every other regular expression goes on `skipped`."""
     i, n, prev = 0, len(src), "("
     while i < n:
         c = src[i]
@@ -161,7 +198,15 @@ def js_literals(src):
             yield from parts
             prev = "a"
         elif c == "/" and (prev in REGEX_AFTER or REGEX_KEYWORD.search(src[max(0, i - 8):i])):
-            i, prev = js_regex_end(src, i), "a"
+            end = k = js_regex_end(src, i)
+            while k < n and src[k].isalpha():
+                k += 1
+            text = regex_text(src[i + 1:end - 1], src[end:k]) if src[end - 1:end] == "/" else None
+            if text is not None:
+                yield i + 1, text
+            elif skipped is not None:
+                skipped.append(i)
+            i, prev = k, "a"
         else:
             if not c.isspace():
                 prev = "a" if (c.isalnum() or c in "_$)]") else c
@@ -233,11 +278,12 @@ def absence(src, offset):
     return None
 
 
-def lost(test_path, test_src, now, then):
+def lost(test_path, test_src, now, then, skipped=None):
     """([hits], [notices]) for one test file: `now(name)` and `then(name)`
-    give a QML file's text in this tree and at the base."""
-    lexer = rust_literals if test_path.endswith(".rs") else js_literals
-    literals = list(lexer(test_src))
+    give a QML file's text in this tree and at the base. The regular
+    expressions it doesn't read go on `skipped` as (path, line)."""
+    offsets = []
+    literals = list(rust_literals(test_src) if test_path.endswith(".rs") else js_literals(test_src, offsets))
     # The QML files a test reads are named in its code's strings (include_str!, readFileSync,
     # read_to_string), never only in a comment: a doc comment that says "as MeetingForm.qml
     # sends them" doesn't make the file a reader of MeetingForm.qml (calendar on #994).
@@ -263,6 +309,8 @@ def lost(test_path, test_src, now, then):
             notices.append(line + "; its check has a \"!\": an absence check? look)")
         else:
             hits.append(line + ")")
+    if skipped is not None:
+        skipped += [(test_path, test_src[:o].count("\n") + 1) for o in offsets]
     return hits, notices
 
 
@@ -287,14 +335,16 @@ def main(argv):
         return there[n]
 
     tests = sorted({p for pattern in TESTS for p in glob.glob(pattern, recursive=True)})
-    hits, notices = [], []
+    hits, notices, skipped = [], [], []
     for path in tests:
         with open(path, encoding="utf-8", errors="replace") as f:
-            h, n = lost(path, f.read(), now, then)
+            h, n = lost(path, f.read(), now, then, skipped)
         hits += h
         notices += n
     for line in notices:
         print("notice: " + line)
+    print(f"qml_text_strings: {len(skipped)} regular expression(s) in {len({p for p, _ in skipped})} test file(s) "
+          "aren't plain text and aren't checked")
     if hits:
         print("\n".join(hits))
         print(f"qml_text_strings: {len(hits)} test string(s) a QML file no longer has (against {base[:12]}); "
