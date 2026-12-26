@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T10:30:00Z'
-updated_date: '2026-12-26T12:45:00Z'
+updated_date: '2026-12-26T14:43:00Z'
 labels:
   - desktop
   - bug
@@ -31,7 +31,7 @@ Found on main (coordinator, reading PR #1041, 2026-12-26):
 <!-- AC:BEGIN -->
 - [x] #1 A click on the View options switches in Keyboard shortcuts (on the track, on the name, on the row's empty part) changes the setting exactly once
 - [x] #2 The same holds for MeetingForm's Outlook option switches, and a click on a file row's check box in Personal files selects it without opening the file
-- [ ] #3 Every other place in desktop/qml where a control with its own drag-threshold TapHandler sits inside an element with a TapHandler is reviewed, and each one that acts twice is fixed or recorded with the reason it is right
+- [x] #3 Every other place in desktop/qml where a control with its own drag-threshold TapHandler sits inside an element with a TapHandler is reviewed, and each one that acts twice is fixed or recorded with the reason it is right
 - [x] #4 A QML test clicks the switch, the name and the row's empty part and counts exactly one change each, with a red drill by name
 <!-- AC:END -->
 
@@ -51,4 +51,9 @@ Scan of desktop/qml on main da5220d81 (2026-12-26, a script reading each file's 
 Built so far (#1050): on task-1207-nested-tap (969d79ba4, on main 5770c42cf with #1041's name and On/Off taps): #1, #2 and #4 below; #3 open: the scan's other places are read here after this PR, sorted by harm.
 - #1, #2, #4 (2026-12-26, laptop, offscreen qmltestrunner Qt 6.11, tree 969d79ba4): tst_nested_row_taps.qml 6/6 pass: View options' "Highlight shortcuts from other apps": a click on the switch, on the name and on the row's empty part change the setting once each; an Outlook option's switch and its row toggle once each; a file's check box selects the file and doesn't open it, More doesn't open it, a click on the row opens it once; a switch row's description link opens once and changes nothing. tst_settings_view_rows.qml (#1041's test of the name and On/Off taps) 6/6 pass.
 - Red drill by name: without the three policies, test_view_options_switch_name_and_row_each_change_once fails "a click on the switch: one change" (Actual 2), test_outlook_option_switch_and_row_each_toggle_once fails (Actual [1,1]), test_file_check_box_selects_without_opening fails "the check box doesn't open the file" (Actual 1); without More's policy alone, that test fails "More doesn't open the file". With them back: 6/6.
+
+Built so far (#1061): on task-1207-nested-tap-3 (518589e14, on main cc18617c3): #3, every other nested tap in desktop/qml reviewed; the 61 that acted twice fixed.
+- #3 (2026-12-26): the scan's 296 places on main da5220d81 each read; the table, with file:line of the outer and inner handler, the verdict and why, is docs/qa/nested-taps-review-da5220d81.tsv: 185 right (the outer handler never sees the point: its own popup, a sibling laid out beside it, guarded by enabled/visible, or a scan error), 36 harmless (the outer tap only restarts a timer) and 13 benign (it only moves focus), 61 acted twice, each fixed with ReleaseWithinBounds on the inner handler.
+- Tests, each red on the old code: tst_nested_taps_sends, _recap, _joins, _events, _calls, _opens, _proof, _proof_rename, _proof_form (a press-drag from a fixed button still scrolls the list or moves the tile). ghbuild qml-tests (Qt 6.10.2): all 162 files pass; qmllint 0 above the baseline; harness-tests identity_mask and a_player_page_gets_its_profile_before_its_address pass.
+- The recap's player is PinnedPlayerWeb.qml, loaded by its address while there is a recording; PinnedPlayerWeb sets its address after the shared profile. Open: a live look that a recap still plays (a second recording in the same window, and the page ending with the window), in callbar's next Teams/OST slot.
 <!-- SECTION:NOTES:END -->
