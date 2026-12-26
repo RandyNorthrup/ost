@@ -14,7 +14,7 @@ use std::sync::{Mutex, OnceLock};
 /// sent them (JSON), its delivery option, and the rest of what Done sent
 /// (`extras`: ComposeBox's editExtras, with a clip recorded in the edit,
 /// files added or removed, a post's subject), as JSON.
-#[derive(Default, Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct EditBack {
     pub(crate) html: String,
     pub(crate) quote: String,
@@ -130,6 +130,20 @@ pub(crate) fn scheduled_chat(message: &str) -> Option<String> {
     let k = kept().lock().ok()?;
     k.keys().find(|(_, m)| m == message).map(|(c, _)| c.clone())
 }
+
+/// Take the kept edit of the scheduled message `message` out, with the
+/// conversation it goes to (a Delete holds it while its cancel waits,
+/// TASK-1178).
+pub(crate) fn take_scheduled(message: &str) -> Option<(String, EditBack)> {
+    let mut k = kept().lock().ok()?;
+    let key = k.keys().find(|(_, m)| m == message).cloned()?;
+    k.remove(&key).map(|b| (key.0, b))
+}
+
+/// Tests that clear the kept edits, or need theirs kept meanwhile, take
+/// this first.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
 
 /// Forget the kept edit of the scheduled message `message`.
 pub(crate) fn drop_scheduled(message: &str) {

@@ -8959,7 +8959,43 @@ const REQUESTS_STEM: &str = "chat-requests";
 /// The account (its MRI) whose queued sends, drafts and answered chat
 /// requests this profile keeps, recorded beside them (0.6.1).
 const ACCOUNT_STEM: &str = "account";
-const PROFILE_STATE_STEMS: [&str; 4] = [OUTBOX_STEM, DRAFTS_STEM, REQUESTS_STEM, ACCOUNT_STEM];
+/// Scheduled messages' cancels still on their way (TASK-1178).
+pub(crate) const CANCELS_STEM: &str = "scheduled-cancels";
+/// The sign-in's own account (its token's identity, lowercased as my_mri
+/// is), or None while none is known (TASK-1178). Not my_mri: that copy
+/// may lag behind an account change.
+pub(crate) fn signed_in_account() -> Option<String> {
+    teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.self_mri())
+        .filter(|m| !m.is_empty())
+        .map(|m| m.to_ascii_lowercase())
+}
+
+/// The client for one try of a kept cancel (TASK-1178): the stored sign-in
+/// as it is now (its tokens renewed if they lapsed during a long wait),
+/// and only if that same sign-in's own account, read from the client's own
+/// config (so from the same read as its token), is `account`, the
+/// cancel's; else the try is stopped: a cancel never goes with another
+/// account's token, also if that account signs in during the wait.
+pub(crate) async fn cancel_client(account: &str) -> anyhow::Result<TeamsClient> {
+    let client = TeamsClient::new().await?;
+    if !client
+        .self_mri()
+        .is_some_and(|me| crate::scheduled_cancels::same_account(&me, account))
+    {
+        return Err(teams_cli::api::client::user_action::Stopped.into());
+    }
+    Ok(client)
+}
+
+const PROFILE_STATE_STEMS: [&str; 5] = [
+    OUTBOX_STEM,
+    DRAFTS_STEM,
+    REQUESTS_STEM,
+    ACCOUNT_STEM,
+    CANCELS_STEM,
+];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
 /// "Blocked"): Teams keeps them as the chat's `interopconversationstatus`
@@ -11008,6 +11044,9 @@ pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
     outbox().clear();
     // (The edits that weren't saved, kept in memory, TASK-1012.)
     crate::edit_drafts::clear();
+    // (Cancels of its scheduled messages still on their way: never sent
+    // with another sign-in, TASK-1178.)
+    crate::scheduled_cancels::clear();
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }
@@ -11102,6 +11141,7 @@ pub(crate) fn forget_another_accounts_state() {
     }
     tracing::info!("signed in as another account than the kept sends and drafts are: they went");
     outbox().clear();
+    crate::scheduled_cancels::clear();
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }

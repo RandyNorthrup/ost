@@ -29,6 +29,8 @@ mod failed_actions;
 mod ffi;
 #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
 mod harness_config;
+#[cfg(any(test, feature = "test-harness"))]
+mod harness_hold;
 mod help_bundle;
 mod hfp_calls;
 mod ka_sandbox;
@@ -57,6 +59,7 @@ mod rich_text;
 mod room_ble;
 mod room_host;
 mod room_remote;
+mod scheduled_cancels;
 mod settings_search;
 mod style_my_room;
 mod teams_link;
