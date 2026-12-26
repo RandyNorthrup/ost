@@ -23,7 +23,7 @@ Item {
         id: theme
         forced: (Qt.application.arguments.find(a => a.startsWith("--theme=")) || "").slice(8)
         mode: forced || settingsBackend.themeMode
-        dark: mode === "dark" || mode === "highContrast" || (mode === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
+        dark: mode === "dark" || mode === "highContrast" || (mode === "system" && Application.styleHints.colorScheme === Qt.ColorScheme.Dark)
         classic: mode === "classic"
         highContrast: mode === "highContrast"
     }
@@ -46,6 +46,15 @@ Item {
                 compare(theme.highContrast, m === "highContrast")
                 if (m !== "system") compare(theme.dark, m === "dark" || m === "highContrast")
             }
+        }
+
+        // "system": the scheme is read through Application, typed (TASK-0782);
+        // it is the style hints object Qt.styleHints is, which says when the
+        // system's scheme changes.
+        function test_system_reads_qts_style_hints() {
+            compare(Application.styleHints, Qt.styleHints)
+            settingsBackend.themeMode = "system"
+            compare(theme.dark, Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
         }
 
         function test_a_call_windows_theme_has_neither() {

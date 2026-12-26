@@ -149,7 +149,7 @@ Window {
         id: theme
         forced: (Qt.application.arguments.find(a => a.startsWith("--theme=")) || "").slice(8)
         mode: forced || settingsBackend.themeMode
-        dark: mode === "dark" || mode === "highContrast" || (mode === "system" && Qt.styleHints.colorScheme === Qt.ColorScheme.Dark)
+        dark: mode === "dark" || mode === "highContrast" || (mode === "system" && Application.styleHints.colorScheme === Qt.ColorScheme.Dark)
         classic: mode === "classic"
         highContrast: mode === "highContrast"
         zoom: window.zoom
@@ -1538,38 +1538,41 @@ Window {
     }
     // The ringers, made the first time a call rings (TASK-0505: a media
     // player opens its file and the media backend when it's made).
+    component SecondRinger: MediaPlayer {
+        /// Settings' Secondary ringer: its speaker, nothing without one.
+        property var device
+    }
+    component Ringers: QtObject {
+        readonly property MediaPlayer ringer: MediaPlayer {
+            id: ringer
+            source: "../assets/sounds/" + window.ringtoneName.toLowerCase() + ".mp3"
+            loops: MediaPlayer.Infinite
+            audioOutput: AudioOutput { device: window.outputNamed(settingsBackend.setting("speakerDevice")) || ringDevices.defaultAudioOutput }
+            onErrorOccurred: (e, msg) => console.warn("RINGER error", source, msg)
+            onPlayingChanged: console.info("RINGER", playing ? "playing" : "stopped", source)
+        }
+        readonly property SecondRinger secondRinger: SecondRinger {
+            id: secondRinger
+            source: ringer.source
+            loops: MediaPlayer.Infinite
+            device: window.outputNamed(settingsBackend.setting("secondaryRinger"))
+            audioOutput: AudioOutput { device: secondRinger.device || ringDevices.defaultAudioOutput }
+        }
+    }
     Loader {
         id: ringers
         active: false
-        sourceComponent: Component {
-            QtObject {
-                readonly property MediaPlayer ringer: MediaPlayer {
-                    id: ringer
-                    source: "../assets/sounds/" + window.ringtoneName.toLowerCase() + ".mp3"
-                    loops: MediaPlayer.Infinite
-                    audioOutput: AudioOutput { device: window.outputNamed(settingsBackend.setting("speakerDevice")) || ringDevices.defaultAudioOutput }
-                    onErrorOccurred: (e, msg) => console.warn("RINGER error", source, msg)
-                    onPlayingChanged: console.info("RINGER", playing ? "playing" : "stopped", source)
-                }
-                readonly property MediaPlayer secondRinger: MediaPlayer {
-                    id: secondRinger
-                    source: ringer.source
-                    loops: MediaPlayer.Infinite
-                    readonly property var device: window.outputNamed(settingsBackend.setting("secondaryRinger"))
-                    audioOutput: AudioOutput { device: secondRinger.device || ringDevices.defaultAudioOutput }
-                }
-            }
-        }
+        sourceComponent: Component { Ringers {} }
     }
     Connections {
         target: callBackend
         function onRingerOnChanged() {
             if (callBackend.ringerOn) {
                 ringers.active = true
-                const r = ringers.item
+                const r = ringers.item as Ringers
                 r.ringer.play()
                 if (r.secondRinger.device) r.secondRinger.play()
-            } else if (ringers.item) { ringers.item.ringer.stop(); ringers.item.secondRinger.stop() }
+            } else if (ringers.item) { const r = ringers.item as Ringers; r.ringer.stop(); r.secondRinger.stop() }
         }
     }
     // The incoming call is a banner while it rings.
@@ -1879,7 +1882,7 @@ Window {
                 window.roomOnJoin = false
                 window.needCallWindow().roomDeviceJoined = true
                 window.needCallWindow().showRoomNotice()
-                if (Qt.application.screens.length > 1) window.needCallWindow().roomMode = true
+                if (Application.screens.length > 1) window.needCallWindow().roomMode = true
             }
             if (callBackend.callState === "connected" && window.tenantRoomOnJoin) {
                 const r = window.tenantRoomOnJoin
@@ -3266,7 +3269,7 @@ Window {
         onCustomizeRequested: { rail.current = "settings"; window.needSettings().showSetting("appearance", "app-bar-settings") }
         // Events' Pin / Unpin, kept in Teams' pinned apps.
         onPinRequested: (key, on) => {
-            if (eventsView.item) { eventsView.item.setPinned(on); return }
+            if (eventsView.item) { (eventsView.item as EventsView).setPinned(on); return }
             backend.eventsRequest("pin", "railpin", JSON.stringify({ on: on }))
             settingsBackend.setSetting("eventsAppPinned", on ? "true" : "false")
             rail.pinned = on ? ["events"] : []
@@ -3311,7 +3314,7 @@ Window {
                         people: backend.personalAccount ? personalPeople : peopleHolder }
         let v = views[key] || null
         for (let i = 0; !v && i < hostedApps.count; i++) {
-            const h = hostedApps.itemAt(i)
+            const h = hostedApps.itemAt(i) as HostedApp
             if (h && h.modelData && h.modelData.key === key) v = h
         }
         // (A Loader's page, once loaded.)
@@ -4102,7 +4105,7 @@ Window {
     }
     /// A hosted personal app's view (its WebApp), once opened.
     function hostedAppView(key) {
-        for (let i = 0; i < hostedApps.count; i++) { const l = hostedApps.itemAt(i); if (l && l.modelData.key === key) return l.item }
+        for (let i = 0; i < hostedApps.count; i++) { const l = hostedApps.itemAt(i) as HostedApp; if (l && l.modelData.key === key) return l.item }
         return null
     }
     /// The apps hosted beside the app bar: OST's known ones, then any
@@ -4186,38 +4189,40 @@ Window {
         hidden.forEach((l, i) => { if (i >= limits.maxSize || (idle && now - l.usedAt > limits.expireMs)) l.opened = false })
     }
     Timer { interval: 60000; repeat: true; running: true; onTriggered: window.trimWebApps(true) }
+    /// A hosted app's place beside the app bar: its page (a WebApp) once opened.
+    component HostedApp: Loader {
+        id: hostedApp
+        required property string json
+        readonly property var modelData: JSON.parse(json)
+        property bool opened: false
+        property double usedAt: 0
+        visible: rail.current === modelData.key
+        onVisibleChanged: window.webAppVisibility(this)
+        onLoaded: (item as WebApp).cacheDropped.connect(() => window.webAppDropped(this))
+        active: opened
+        anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
+        sourceComponent: modelData.appId ? personalAppComp : webAppComp
+        Component { id: webAppComp; WebApp { appName: hostedApp.modelData.name; appIcon: hostedApp.modelData.icon; appColor: hostedApp.modelData.color; home: hostedApp.modelData.url } }
+        Component {
+            id: personalAppComp
+            WebApp {
+                appName: hostedApp.modelData.name; appId: hostedApp.modelData.appId; teamsHost: true; personalApp: true
+                personalSubEntity: hostedApp.modelData.key === "avatars" ? window.avatarBuilderSubEntity : ""
+                // Copilot as the chat list's row opens it (server-rendered).
+                ssr: !!hostedApp.modelData.ssr
+                runtimeSupports: hostedApp.modelData.key === "copilot" ? ({ appPerformanceMetrics: {}, copilot: { eligibility: {} } }) : null
+                frameAllow: hostedApp.modelData.key === "copilot" ? "clipboard-write *; media-playback-while-not-visible 'none'; local-network-access *; display-capture *;" : ""
+                // The Avatars app's colour icon (its definition's
+                // largeImageUrl), as Teams' header shows it.
+                tileUrl: hostedApp.modelData.key === "avatars" ? (avatarHost.app.icon || "") : ""
+                onPresentRequested: window.presentApp(appName)
+            }
+        }
+    }
     Repeater {
         id: hostedApps
         model: hostedModel
-        Loader {
-            id: hostedApp
-            required property string json
-            readonly property var modelData: JSON.parse(json)
-            property bool opened: false
-            property double usedAt: 0
-            visible: rail.current === modelData.key
-            onVisibleChanged: window.webAppVisibility(this)
-            onLoaded: if (item.cacheDropped) item.cacheDropped.connect(() => window.webAppDropped(this))
-            active: opened
-            anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
-            sourceComponent: modelData.appId ? personalAppComp : webAppComp
-            Component { id: webAppComp; WebApp { appName: hostedApp.modelData.name; appIcon: hostedApp.modelData.icon; appColor: hostedApp.modelData.color; home: hostedApp.modelData.url } }
-            Component {
-                id: personalAppComp
-                WebApp {
-                    appName: hostedApp.modelData.name; appId: hostedApp.modelData.appId; teamsHost: true; personalApp: true
-                    personalSubEntity: hostedApp.modelData.key === "avatars" ? window.avatarBuilderSubEntity : ""
-                    // Copilot as the chat list's row opens it (server-rendered).
-                    ssr: !!hostedApp.modelData.ssr
-                    runtimeSupports: hostedApp.modelData.key === "copilot" ? ({ appPerformanceMetrics: {}, copilot: { eligibility: {} } }) : null
-                    frameAllow: hostedApp.modelData.key === "copilot" ? "clipboard-write *; media-playback-while-not-visible 'none'; local-network-access *; display-capture *;" : ""
-                    // The Avatars app's colour icon (its definition's
-                    // largeImageUrl), as Teams' header shows it.
-                    tileUrl: hostedApp.modelData.key === "avatars" ? (avatarHost.app.icon || "") : ""
-                    onPresentRequested: window.presentApp(appName)
-                }
-            }
-        }
+        HostedApp {}
     }
     // A Word, Excel or PowerPoint file in Office for the web, as Teams'
     // "Teams" choice opens it: the Office app's page in Teams' host, full
@@ -4431,18 +4436,18 @@ Window {
         /// Calendar ▸ New ▸ Webinar / Town hall: open Events on its form.
         property string pendingTemplate: ""
         onLoaded: {
-            if (pendingTemplate) { item.startFormKey(pendingTemplate); pendingTemplate = "" }
-            if (pendingEvent) { item.openEventByTitle(pendingEvent.title, pendingEvent.start); pendingEvent = null }
+            if (pendingTemplate) { (item as EventsView).startFormKey(pendingTemplate); pendingTemplate = "" }
+            if (pendingEvent) { (item as EventsView).openEventByTitle(pendingEvent.title, pendingEvent.start); pendingEvent = null }
         }
         function newFromTemplate(key) {
             rail.current = "events"
-            if (item) item.startFormKey(key); else pendingTemplate = key
+            if (item) (item as EventsView).startFormKey(key); else pendingTemplate = key
         }
         /// A recap card's Highlights: Events on the event.
         property var pendingEvent: null
         function openEventHighlights(title, startMs) {
             rail.current = "events"
-            if (item) item.openEventByTitle(title, startMs); else pendingEvent = { title: title, start: startMs }
+            if (item) (item as EventsView).openEventByTitle(title, startMs); else pendingEvent = { title: title, start: startMs }
         }
         sourceComponent: EventsView {
             onPinToggled: on => { settingsBackend.setSetting("eventsAppPinned", on ? "true" : "false"); rail.pinned = on ? ["events"] : []; window.loadAppBar() }
@@ -4468,7 +4473,7 @@ Window {
         id: recapsView
         property bool opened: false
         property string startTab: "home"
-        function openTab(t) { startTab = t; if (item) item.openTab(t) }
+        function openTab(t) { startTab = t; if (item) (item as MeetingRecapsView).openTab(t) }
         visible: rail.current === "recaps"
         onVisibleChanged: if (visible) opened = true
         active: opened
@@ -4914,7 +4919,7 @@ Window {
         property double usedAt: 0
         visible: rail.current === "chat" && !!chatList.communityOpen && !!community
         onVisibleChanged: window.webAppVisibility(this)
-        onLoaded: item.cacheDropped.connect(() => window.webAppDropped(communityPage))
+        onLoaded: (item as WebApp).cacheDropped.connect(() => window.webAppDropped(communityPage))
         active: opened && url.length > 0
         anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         // (Another community: the same host, pointed at its page as `home`
@@ -4952,7 +4957,7 @@ Window {
         property double usedAt: 0
         visible: rail.current === "chat" && chatList.copilotOpen
         onVisibleChanged: window.webAppVisibility(this)
-        onLoaded: item.cacheDropped.connect(() => window.webAppDropped(copilotView))
+        onLoaded: (item as WebApp).cacheDropped.connect(() => window.webAppDropped(copilotView))
         active: opened
         anchors { top: statusBar.bottom; bottom: parent.bottom; left: chatList.right; right: parent.right }
         sourceComponent: WebApp {
@@ -5696,7 +5701,7 @@ Window {
         onUpdated: tabId => { const cal = forMeeting(); if (cal) { cal.reloadMeetingTabs(); return } conversation.tabRevision++; conversation.reloadTabs() }
         onAbout: app => tabConfigAbout.start({ app_id: app.id, name: app.name })
         onSaved: tabId => {
-            if (eventApp && eventsView.item) eventsView.item.townhallAppAdded()
+            if (eventApp && eventsView.item) (eventsView.item as EventsView).townhallAppAdded()
             const cal = forMeeting()
             if (cal) cal.reloadMeetingTabs()
         }
