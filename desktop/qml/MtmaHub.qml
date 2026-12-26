@@ -841,7 +841,7 @@ Item {
                         border.width: 0.67; border.color: root.th.stroke
                         Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: callButton.modelData; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(callButton, root.th.text) }
                         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: callButton.index === 0 ? en.callBack() : en.chatWith() }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: callButton.index === 0 ? en.callBack() : en.chatWith() }
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData
                     }
