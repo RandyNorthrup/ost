@@ -3061,6 +3061,9 @@ Item {
                     FocusRing {}
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: qsTr("Recurrence")
+                    // (The chosen value apart from the name, as Teams' form
+                    // gives it: TASK-1161.)
+                    Accessible.description: repeatLabel.text
                     // Your series keeps a repeat: Outlook's series form has
                     // no "Does not repeat" (winpc, 2026-11-23).
                     MenuPopup {
@@ -5048,12 +5051,13 @@ Item {
                 Rectangle {
                     id: unitBox
                     width: 92; height: 32; radius: 4; color: theme.inputFilled
-                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ({ day: qsTr("Day"), week: qsTr("Week"), month: qsTr("Month"), year: qsTr("Year") })[recDialog.unit]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { id: unitBoxText; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ({ day: qsTr("Day"), week: qsTr("Week"), month: qsTr("Month"), year: qsTr("Year") })[recDialog.unit]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 16; color: theme.textSecondary }
                     TapHandler { onTapped: unitMenu.open() }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: qsTr("Repeat unit")
+                    Accessible.description: unitBoxText.text
                     MenuPopup {
                         id: unitMenu
                         // (No tabOut: in a dialog Tab goes on along Qt's chain.)
@@ -5519,12 +5523,14 @@ Item {
                 width: 150; height: 34; radius: 4
                 color: theme.surface; border.color: theme.stroke
                 Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 1; color: theme.textSecondary }
-                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rsvpDialog.response ? ({ Accept: qsTr("Accept"), Decline: qsTr("Decline"), Tentative: qsTr("Tentative"), Follow: qsTr("Follow") })[rsvpDialog.response] : qsTr("Select an option"); font.family: theme.font; font.pixelSize: 14; color: rsvpDialog.response ? theme.text : theme.textSecondary }
+                Text { id: respText; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rsvpDialog.response ? ({ Accept: qsTr("Accept"), Decline: qsTr("Decline"), Tentative: qsTr("Tentative"), Follow: qsTr("Follow") })[rsvpDialog.response] : qsTr("Select an option"); font.family: theme.font; font.pixelSize: 14; color: rsvpDialog.response ? theme.text : theme.textSecondary }
                 FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: respMenu.open() }
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Response")
+                // (None chosen: no value; "Select an option" is its hint.)
+                Accessible.description: rsvpDialog.response ? respText.text : ""
                 MenuPopup {
                     id: respMenu
                     // (No tabOut: in a dialog Tab goes on along Qt's chain.)
@@ -6818,6 +6824,7 @@ Item {
                     id: otpBox
                     y: 36.67; width: parent.width; height: 32
                     Text {
+                        id: otpText
                         x: 6; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: otpField.index === 0 ? root.fmtDate(root.startAt) : root.fmtTime(otpField.index === 1 ? root.startAt : root.endAt)
@@ -6836,6 +6843,7 @@ Item {
                     }
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: otpField.modelData[0]
+                    Accessible.description: otpText.text
                 }
             }
         }
@@ -6923,7 +6931,7 @@ Item {
                 // read every 2 years shows its own.)
                 visible: !(parent.r && parent.r.unit === "year" && parent.r.interval === 1)
                 x: 90.84; y: 2; width: 49.55; height: 28; radius: 4; color: theme.inputFilled
-                Text { x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? parent.parent.r.interval : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { id: everyText; x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? parent.parent.r.interval : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { x: 25.56; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 TapHandler { onTapped: everyMenu.open() }
                 // (A Tab stop, Enter and Space open it, Fluent's 2 px outline;
@@ -6935,6 +6943,7 @@ Item {
                 Rectangle { visible: everyBox.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Interval")
+                Accessible.description: everyBox.visible ? everyText.text : ""
                 Accessible.onPressAction: everyMenu.open()
                 MenuPopup {
                     id: everyMenu
@@ -6947,7 +6956,7 @@ Item {
             Rectangle {
                 id: unitBox2
                 x: everyBox.visible ? 150.4 : 90.84; y: 2; width: 73.72; height: 28; radius: 4; color: theme.inputFilled
-                Text { x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? ({ day: qsTr("day"), week: qsTr("week"), month: qsTr("month"), year: qsTr("year") })[parent.parent.r.unit] : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { id: unitText2; x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? ({ day: qsTr("day"), week: qsTr("week"), month: qsTr("month"), year: qsTr("year") })[parent.parent.r.unit] : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { x: 49.71; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 TapHandler { onTapped: unitMenu2.open() }
                 activeFocusOnTab: true
@@ -6957,6 +6966,7 @@ Item {
                 Rectangle { visible: unitBox2.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Unit of time")
+                Accessible.description: unitText2.text
                 Accessible.onPressAction: unitMenu2.open()
                 MenuPopup {
                     id: unitMenu2
@@ -7530,6 +7540,7 @@ Item {
             Keys.onEnterPressed: tb.typed(text)
             Accessible.role: Accessible.ComboBox
             Accessible.name: tb.accessible
+            Accessible.description: text
         }
         Item {
             x: parent.width - 34; width: 34; height: parent.height
@@ -7603,7 +7614,7 @@ Item {
         signal chosen(string value)
         width: 244; height: 32; radius: 4
         color: theme.surface; border.color: theme.stroke
-        Text { x: 12; width: parent.width - 44; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (pd.options.find(o => o[0] === pd.value) || [pd.value, pd.value])[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { id: pdText; x: 12; width: parent.width - 44; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (pd.options.find(o => o[0] === pd.value) || [pd.value, pd.value])[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
         FluentIcon { anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pdMenu.open() }
@@ -7616,6 +7627,7 @@ Item {
         FocusRing {}
         Accessible.role: Accessible.ComboBox
         Accessible.name: pd.accessible
+        Accessible.description: pdText.text
         MenuPopup {
             id: pdMenu
             tabOut: pd.tabOut
