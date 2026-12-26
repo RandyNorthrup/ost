@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T03:19:00Z'
-updated_date: '2026-12-26T03:53:00Z'
+updated_date: '2026-12-26T03:56:00Z'
 labels:
   - accounts
   - start
@@ -26,6 +26,7 @@ A read asked while one account is signed in can come back after another account'
 - [ ] #2 Every other read that publishes names or texts goes through the same check; the task's notes list them (by qt.queue with a set_*_json or *_result), each as guarded, harmless or already checked
 - [ ] #3 The kept raw answers and the shown properties are emptied together with the views
 - [ ] #4 Tests: an answer that comes after the change publishes nothing, one before it does, and a masking change after the change publishes nothing of the account before; each red without its line
+- [ ] #5 A file upload started by the account before is never reused by the next one: ChatBackend's finished attach uploads (keyed by chat and path, holding a link into the account before's OneDrive) are dropped or keyed by account at the change. Test: same chat id, same path, other account → a new upload; red without the fix
 <!-- AC:END -->
 
 ## Implementation Notes
