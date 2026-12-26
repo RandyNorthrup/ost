@@ -8277,8 +8277,14 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
     // A personal account's window opens with its shell while its chats
     // aren't read yet (Teams free's chat list comes in TASK-0293).
     let personal = client.identity().is_some_and(|i| i.is_personal());
+    // (Read whole with no push lost meanwhile: the rows' newest messages
+    // say which kept timelines are current, TASK-0917.)
+    let losses = losses_now();
     let mut chats = match api::list_chats_data(&client, CHAT_LIMIT).await {
-        Ok(c) => chat_logic::recover_cached_titles(c, client.self_mri()).await?,
+        Ok(c) => {
+            note_list_read(losses);
+            chat_logic::recover_cached_titles(c, client.self_mri()).await?
+        }
         Err(e) if personal => {
             tracing::warn!("personal account's chats: {}", short_error(&e));
             Vec::new()
@@ -8413,6 +8419,13 @@ async fn load_overview() -> anyhow::Result<(String, Vec<serde_json::Value>)> {
             // later (TASK-0911). (Apart: one more field in the macro passes
             // its recursion limit.)
             row["rsvpMode"] = json!(c.rsvp_mode.name());
+            // Its newest message's id: whether the kept timeline is
+            // current, for an open from it (TASK-0917). (Apart: one more
+            // field in the macro passes its recursion limit.)
+            row["lastId"] = json!(c.last_message_id);
+            // (And its thread's version: whether pins and members kept
+            // from an open stand.)
+            row["threadVersion"] = json!(c.thread_version);
             row
         })
         .collect();
@@ -9389,6 +9402,15 @@ fn kept_pages() -> &'static std::sync::Mutex<HashMap<String, std::time::Instant>
     MAP.get_or_init(Default::default)
 }
 
+/// When each chat's messages were last read from the service (a full, page
+/// or delta read), kept across visits: an open from this run's copy reads
+/// none, and its visit takes this as its page's time (TASK-0917, Codex on
+/// #824: left unset, the visit took no pushes at all).
+fn messages_read_at() -> &'static std::sync::Mutex<HashMap<String, std::time::Instant>> {
+    static MAP: OnceLock<std::sync::Mutex<HashMap<String, std::time::Instant>>> = OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
 /// A timeline's newest message's ids (server id, client message id): what
 /// marking it read names.
 fn newest_ids(timeline: &[api::messages::MessageView]) -> Option<(String, String)> {
@@ -9469,17 +9491,20 @@ fn pushed_view(
 /// shown from a push), off the GUI thread; `owner` is the account's MRI.
 fn keep_shown_on_disk(owner: String, chat_id: &str) {
     let generation = crate::timeline_cache::generation();
-    let Some(newest) = server_timelines()
-        .lock()
-        .unwrap()
-        .get(chat_id)
-        .map(|t| crate::timeline_cache::kept_part(chat_id, t))
-    else {
+    // (Its snapshot number taken under the lock it is read under: writes
+    // keep the newest.)
+    let Some((newest, snapshot)) = server_timelines().lock().unwrap().get(chat_id).map(|t| {
+        (
+            crate::timeline_cache::kept_part(chat_id, t),
+            crate::timeline_cache::snapshot(),
+        )
+    }) else {
         return;
     };
     let key = chat_id.to_string();
-    runtime()
-        .spawn_blocking(move || crate::timeline_cache::save(generation, &key, &owner, &newest));
+    runtime().spawn_blocking(move || {
+        crate::timeline_cache::save(generation, snapshot, &key, &owner, &newest)
+    });
 }
 
 #[cfg(test)]
@@ -11963,7 +11988,8 @@ async fn load_thread(thread: &str, tombstones: bool) -> anyhow::Result<()> {
     futures::stream::iter(timeline.iter_mut())
         .for_each_concurrent(LOCALIZE_AT_ONCE, |m| localize_message(&client, m))
         .await;
-    keep_on_disk(&client, generation, thread, &timeline);
+    let snapshot = crate::timeline_cache::snapshot();
+    keep_on_disk(&client, generation, snapshot, thread, &timeline, None);
     server_timelines()
         .lock()
         .unwrap()
@@ -12186,6 +12212,440 @@ struct OpenExtras {
     seen: Option<api::messages::SeenRule>,
     rc: api::msgactions::RcMetadata,
     pinned: Vec<String>,
+    /// Saved, followed-threads and reminder pushes when `rc` was read
+    /// (TASK-0917: more since, it is read again).
+    rc_pushes: u64,
+    /// The newest page's syncState as of the read, and the thread's
+    /// version as the chat list gave it then (TASK-0917: [`KeptOpen`]).
+    sync: Option<String>,
+    thread: String,
+    /// The read's oldest message id, shown or not ([`KeptOpen::from`]).
+    from: Option<u64>,
+}
+
+/// What an open needs besides the messages, kept on disk with the chat's
+/// timeline (timeline_cache) by its last full read (TASK-0917): its facts,
+/// pins and saved marks, the older page's link, and how many Saved,
+/// followed-threads and reminder pushes had come when its saved marks were
+/// read (more since: they're read again).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct KeptOpen {
+    cleared: Option<u64>,
+    modality: Option<String>,
+    rc: api::msgactions::RcMetadata,
+    pinned: Vec<String>,
+    older: Option<String>,
+    rc_pushes: u64,
+    /// Its members as its read horizons were last read with.
+    #[serde(default)]
+    members: Vec<String>,
+    /// The newest page's syncState as of the kept messages: a chat's first
+    /// open after a start reads what changed since, as Teams' store syncs a
+    /// chat (TASK-0917).
+    #[serde(default)]
+    sync: Option<String>,
+    /// The thread's version and roster version as the chat list gave them
+    /// when the pins and members were read: they stand while it gives the
+    /// same.
+    #[serde(default)]
+    thread: String,
+    /// When it was kept (seconds since the epoch): a day later the chat is
+    /// read in full.
+    #[serde(default)]
+    at: u64,
+    /// Where the read history reaches: its oldest message id, shown or not
+    /// (someone else's deleted one isn't), so a message restored meanwhile
+    /// older than the oldest shown one is taken in (Codex on #824).
+    #[serde(default)]
+    from: Option<u64>,
+    /// The newest message id its read saw, shown or not (a deleted newest
+    /// one the chat list's row may still name), for the next start's
+    /// in-run reopens (Codex on #824).
+    #[serde(default)]
+    newest: Option<u64>,
+}
+
+/// How long a copy kept on disk opens with what changed since (TASK-0917).
+const KEPT_OPEN_FOR: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+
+/// The facts of a chat's list row a load takes (TASK-0917): its newest
+/// message's id and its thread's version, as the chat list gave them.
+#[derive(Default, Clone)]
+pub(crate) struct RowNow {
+    pub(crate) last: Option<String>,
+    pub(crate) thread: Option<String>,
+}
+
+/// Pushes the open's kept copy can't follow (TASK-0917): which chats a push
+/// named since their last full load (each with the push's number), how many
+/// times pushes were lost, how many there had been when the chat list was
+/// last read in this run (none read yet: None), and how many Saved,
+/// followed-threads or reminder pushes have come.
+#[derive(Default)]
+struct OpenFreshness {
+    pushed: HashMap<String, u64>,
+    seq: u64,
+    losses: u64,
+    list_read_at_losses: Option<u64>,
+    rc_pushes: u64,
+    /// How many times pushes had been lost, and how many writes to the
+    /// chat this run had sent ([`api::messages::writes_to`]), when each
+    /// chat's last load began: a loss or a write of ours since leaves its
+    /// kept copy behind.
+    loaded_at_losses: HashMap<String, (u64, u64)>,
+    /// Each chat's list row's newest message id when its last load began:
+    /// a row that still names it has nothing newer, whatever the timeline
+    /// shows (the row may name a message no page returns: the 2026-12-21
+    /// 14:12 re-check, 3 of 5 chats).
+    row_at_load: HashMap<String, String>,
+}
+
+fn open_freshness() -> &'static std::sync::Mutex<OpenFreshness> {
+    static F: OnceLock<std::sync::Mutex<OpenFreshness>> = OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+/// A push named these chats: their kept timelines may be behind until each
+/// is read in full again.
+pub(crate) fn note_chats_pushed(ids: &[String]) {
+    let mut f = open_freshness().lock().unwrap();
+    f.seq += 1;
+    let seq = f.seq;
+    for id in ids {
+        f.pushed.insert(id.clone(), seq);
+    }
+}
+
+/// Pushes were lost (the push channel's message loss, or falling behind):
+/// no kept copy is current until the chat list is read again.
+pub(crate) fn note_pushes_lost() {
+    open_freshness().lock().unwrap().losses += 1;
+}
+
+/// The chat list was read in full; `losses_before` is what
+/// [`losses_now`] said when its read began.
+pub(crate) fn note_list_read(losses_before: u64) {
+    let mut f = open_freshness().lock().unwrap();
+    if f.losses == losses_before {
+        f.list_read_at_losses = Some(losses_before);
+    }
+}
+
+pub(crate) fn losses_now() -> u64 {
+    open_freshness().lock().unwrap().losses
+}
+
+/// Saved, followed threads or reminders changed: kept saved marks are read
+/// again on open.
+pub(crate) fn note_rc_pushed() {
+    open_freshness().lock().unwrap().rc_pushes += 1;
+}
+
+/// Whether a chat's kept timeline, ending with `newest`, is current for an
+/// open from it: its row's newest message is the same, and no push was
+/// lost or named the chat since its last load (TASK-0917).
+pub(crate) fn kept_is_current(chat_id: &str, newest: Option<&str>, row_last: Option<&str>) -> bool {
+    let f = open_freshness().lock().unwrap();
+    // (No push lost since this copy's own load: one lost before it, as
+    // Trouter's first connect reports after every start's list read, left
+    // nothing behind in it. The live check of 2026-12-21.)
+    // (Nor a write of ours to the chat since: an edit's or a delete's
+    // reload reads it; Codex on #824.)
+    let row = match row_last.filter(|r| !r.is_empty()) {
+        Some(r) => newest == Some(r) || f.row_at_load.get(chat_id).is_some_and(|l| l == r),
+        None => false,
+    };
+    let loaded = f.loaded_at_losses.get(chat_id).copied();
+    let unchanged = loaded == Some((f.losses, api::messages::writes_to(chat_id)));
+    let pushed = f.pushed.contains_key(chat_id);
+    // (Why a copy of this run isn't used, counts and flags only: the live
+    // re-check of 2026-12-21 read every warm open in full, with no way to
+    // tell which condition held.)
+    if loaded.is_some() && !(row && unchanged && !pushed) {
+        tracing::info!(
+            row_agrees = row,
+            lost_or_written_since = !unchanged,
+            pushed,
+            "the kept copy isn't current: read in full"
+        );
+    }
+    row && unchanged && !pushed
+}
+
+/// Each chat's newest message id as its last load saw it, one deleted since
+/// too: the list's row may name a deleted newest message (what the row
+/// shows then is the service's), and the kept copy is current then all
+/// the same (TASK-0917).
+fn newest_seen() -> &'static std::sync::Mutex<HashMap<String, u64>> {
+    static MAP: OnceLock<std::sync::Mutex<HashMap<String, u64>>> = OnceLock::new();
+    MAP.get_or_init(Default::default)
+}
+
+fn newest_number(timeline: &[api::messages::MessageView]) -> Option<u64> {
+    timeline
+        .iter()
+        .filter_map(|m| m.id.parse::<u64>().ok())
+        .max()
+}
+
+/// Whether a push named `chat_id` since its last load in this run (or since
+/// the start, before its first).
+fn pushed_since_load(chat_id: &str) -> bool {
+    open_freshness()
+        .lock()
+        .unwrap()
+        .pushed
+        .contains_key(chat_id)
+}
+
+/// A new start, for tests: what this run noted of `chat_id`'s loads and
+/// pushes goes.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) fn forget_run_loads(chat_id: &str) {
+    let mut f = open_freshness().lock().unwrap();
+    f.loaded_at_losses.remove(chat_id);
+    f.pushed.remove(chat_id);
+    f.row_at_load.remove(chat_id);
+}
+
+/// Whether `chat_id` was loaded in this run (not only shown from the copy
+/// on disk, which an open puts in this run's timelines at once: Codex on
+/// #824).
+fn loaded_this_run(chat_id: &str) -> bool {
+    open_freshness()
+        .lock()
+        .unwrap()
+        .loaded_at_losses
+        .contains_key(chat_id)
+}
+
+/// Whether the chat list's rows are as the service has them: read in this
+/// run with no push lost since.
+fn list_is_current() -> bool {
+    let f = open_freshness().lock().unwrap();
+    f.list_read_at_losses == Some(f.losses)
+}
+
+/// A full load of `chat_id` began when the pushes' number was `seq` and
+/// they had been lost `losses` times: no push named it since, so its kept
+/// copy is current again, until a push names it or pushes are lost.
+fn note_loaded(chat_id: &str, seq: u64, losses: u64, writes: u64, row_last: Option<&str>) {
+    let mut f = open_freshness().lock().unwrap();
+    if f.pushed.get(chat_id).is_some_and(|s| *s <= seq) {
+        f.pushed.remove(chat_id);
+    }
+    f.loaded_at_losses
+        .insert(chat_id.to_string(), (losses, writes));
+    match row_last.filter(|r| !r.is_empty()) {
+        Some(r) => f.row_at_load.insert(chat_id.to_string(), r.to_string()),
+        None => f.row_at_load.remove(chat_id),
+    };
+}
+
+fn push_seq() -> u64 {
+    open_freshness().lock().unwrap().seq
+}
+
+fn rc_pushes_now() -> u64 {
+    open_freshness().lock().unwrap().rc_pushes
+}
+
+/// The open's kept copy of `chat_id` if it is current (TASK-0917): the
+/// timeline (this run's, else the one kept on disk) and what the open needs
+/// besides it.
+fn kept_open(
+    chat_id: &str,
+    row_last: Option<&str>,
+) -> Option<(Vec<api::messages::MessageView>, KeptOpen)> {
+    // (This run's copy only: pushes keep it current. One on disk from an
+    // earlier run could miss an older message edited or deleted while OST
+    // was closed, which its row doesn't show; that open reads in full.)
+    let timeline = server_timelines().lock().unwrap().get(chat_id).cloned()?;
+    // (Its newest, or a newer one its last load saw deleted.)
+    let seen = newest_seen().lock().unwrap().get(chat_id).copied();
+    let newest = newest_number(&timeline).max(seen).map(|n| n.to_string());
+    if !kept_is_current(chat_id, newest.as_deref(), row_last) {
+        return None;
+    }
+    // (Its extras and older link, as this run's last full read left them.)
+    let Some(x) = open_extras().lock().unwrap().get(chat_id).cloned() else {
+        tracing::info!("the kept copy has no extras kept: read in full");
+        return None;
+    };
+    let older = older_pages()
+        .lock()
+        .unwrap()
+        .get(chat_id)
+        .and_then(|(_, o)| o.clone());
+    let open = KeptOpen {
+        cleared: x.cleared,
+        modality: x.modality,
+        rc: x.rc,
+        pinned: x.pinned,
+        older,
+        rc_pushes: x.rc_pushes,
+        members: api::messages::kept_members(chat_id).unwrap_or_default(),
+        sync: x.sync,
+        thread: x.thread,
+        at: 0,
+        from: x.from,
+        newest: seen,
+    };
+    Some((timeline, open))
+}
+
+/// A chat's first open in this run: its copy kept on disk by an earlier
+/// one, if it was kept with its newest page's syncState less than a day
+/// ago (TASK-0917: the open reads what changed since).
+fn kept_on_disk(
+    client: &TeamsClient,
+    chat_id: &str,
+) -> Option<(Vec<api::messages::MessageView>, KeptOpen)> {
+    if loaded_this_run(chat_id) {
+        return None;
+    }
+    let owner = client.self_mri()?;
+    let (timeline, open) = crate::timeline_cache::load_open(chat_id, &owner)?;
+    let k: KeptOpen = serde_json::from_value(open?).ok()?;
+    let age = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_secs()
+        .checked_sub(k.at)?;
+    (k.sync.is_some() && k.at > 0 && age < KEPT_OPEN_FOR.as_secs()).then_some((timeline, k))
+}
+
+/// The older-page link for a copy kept on disk of `kept` messages: its
+/// read's own, unless the disk cut it to its newest (then it no longer
+/// reaches that link: the newest page again first, then its own; Codex on
+/// #824).
+fn kept_older_link(kept: usize, older: Option<String>) -> Option<String> {
+    if kept >= crate::timeline_cache::KEEP_MESSAGES {
+        Some(api::messages::NEWEST_PAGE_AGAIN.to_string())
+    } else {
+        older
+    }
+}
+
+/// A chat's open from its copy kept on disk (`kept_on_disk`): what changed
+/// since its syncState merged into it, its read horizons and saved marks
+/// read, its pins and members kept while its thread's version in the list
+/// is the one kept with them, else read. None (read in full) when the delta
+/// can't be read or may hold more than it says (TASK-0917).
+async fn delta_open(
+    client: &TeamsClient,
+    chat_id: &str,
+    mut timeline: Vec<api::messages::MessageView>,
+    k: KeptOpen,
+    row_thread: Option<&str>,
+) -> Option<(OpenReads, bool)> {
+    use crate::open_timing::timed;
+    let sync = k.sync.clone()?;
+    // (Pins and members change only with the thread's version: the list's,
+    // while it is current, as when they were read. Else they're read with
+    // the delta, at once, so the read shares the open's own thread read,
+    // its members'; the 2026-12-21 live check read it twice.)
+    // (Nor while a push named the chat since the start: a pin or a member
+    // change may be on its way to the list; Codex on #824.)
+    let thread_same = list_is_current()
+        && !pushed_since_load(chat_id)
+        && !k.thread.is_empty()
+        && row_thread.is_some_and(|t| t == k.thread);
+    let horizon = async {
+        let members = thread_same.then(|| (k.members.clone(), k.thread.as_str()));
+        timed(
+            "req: peer read horizon",
+            retry_throttled(|| {
+                api::messages::peer_read_horizon_among(client, chat_id, members.clone())
+            }),
+        )
+        .await
+    };
+    let pinned = async {
+        if thread_same {
+            Ok(k.pinned.clone())
+        } else {
+            timed(
+                "req: pinned ids",
+                retry_throttled(|| api::msgactions::pinned_ids(client, chat_id)),
+            )
+            .await
+        }
+    };
+    // (The conversation too, for a history removed meanwhile, which no
+    // message says: read at once with the open's own conversation read, it
+    // is one read; Codex on #824.)
+    let (delta, state, horizon, rc, pinned) = tokio::join!(
+        timed(
+            "req: messages delta",
+            retry_throttled(|| api::messages::read_messages_delta(client, chat_id, &sync)),
+        ),
+        timed(
+            "req: conversation",
+            retry_throttled(|| api::messages::conversation_state(client, chat_id))
+        ),
+        horizon,
+        timed(
+            "req: rc metadata",
+            retry_throttled(|| api::msgactions::rc_metadata(client, chat_id))
+        ),
+        pinned,
+    );
+    let delta = match delta {
+        Ok(d) if !d.full => d,
+        Ok(_) => {
+            tracing::info!(chat = %chat_id, "more changed than a delta says: read in full");
+            return None;
+        }
+        Err(e) => {
+            tracing::info!(chat = %chat_id, "messages delta unavailable, read in full: {}", short_error(&e));
+            return None;
+        }
+    };
+    let changed = delta.changed.len();
+    // (Its newest as kept, or a newer one the delta names, shown or not.)
+    let newest = newest_number(&timeline).max(delta.newest).max(k.newest);
+    // (A copy cut to what the disk keeps no longer reaches its older link:
+    // older messages come from the newest page again, then its link; Codex
+    // on #824.)
+    // (Where the kept history reaches: the whole chat when its read had no
+    // older link; the read's oldest message, shown or not, unless the disk
+    // cut the copy (then its oldest kept one).)
+    let cut = timeline.len() >= crate::timeline_cache::KEEP_MESSAGES;
+    let floor = match (&k.older, cut) {
+        (_, true) => None,
+        (None, false) => Some(0),
+        (Some(_), false) => k.from,
+    };
+    let older = kept_older_link(timeline.len(), k.older);
+    api::messages::apply_delta(&mut timeline, delta.changed, floor);
+    tracing::info!(chat = %chat_id, changed, thread_same, "opened from what was kept, with what changed since");
+    // (Unread, the kept facts stand for this open, but they weren't
+    // refreshed: nothing of it is reused; Codex on #824.)
+    let refreshed = state.is_ok();
+    Some((
+        (
+            Ok(api::messages::TimelinePage {
+                messages: timeline,
+                older,
+                sync: delta.sync.or(Some(sync)),
+                newest,
+                oldest: k.from,
+            }),
+            Ok(state.unwrap_or((
+                api::messages::ConversationFacts {
+                    cleared_ms: k.cleared,
+                    modality: k.modality,
+                },
+                None,
+            ))),
+            horizon,
+            rc,
+            pinned,
+        ),
+        refreshed,
+    ))
 }
 
 fn open_extras() -> &'static std::sync::Mutex<HashMap<String, OpenExtras>> {
@@ -12198,6 +12658,20 @@ fn open_extras() -> &'static std::sync::Mutex<HashMap<String, OpenExtras>> {
 /// (Codex on #726).
 pub(super) fn forget_open_extras(chat_id: &str) {
     open_extras().lock().unwrap().remove(chat_id);
+}
+
+/// Forget what this run and the disk keep of `chat_id`'s messages once its
+/// history was removed (TASK-0917, Codex on #824): its kept timeline, older
+/// pages, open's extras, pushes waiting for a page and its file, or a warm
+/// open (or one after a restart whose conversation read fails) would show
+/// the removed messages again. (A chat has no posts kept under keys of
+/// their own: those are a channel's.)
+pub(super) fn forget_removed_history(chat_id: &str) {
+    server_timelines().lock().unwrap().remove(chat_id);
+    older_pages().lock().unwrap().remove(chat_id);
+    open_extras().lock().unwrap().remove(chat_id);
+    pushed_messages().lock().unwrap().remove(chat_id);
+    crate::timeline_cache::forget(chat_id);
 }
 
 /// Take the chat's Seen back (its roster couldn't be read after a change):
@@ -12291,6 +12765,7 @@ async fn load_messages(
     chat_id: String,
     tombstones: bool,
     page_only: bool,
+    row: RowNow,
 ) -> anyhow::Result<(String, Option<(String, String)>, bool)> {
     use crate::open_timing::{Watch, mark, timed};
     use futures::StreamExt;
@@ -12307,52 +12782,173 @@ async fn load_messages(
         .then(|| open_extras().lock().unwrap().get(&chat_id).cloned())
         .flatten();
     let page_only = extras.is_some();
-    let (page, state, horizon, rc, pinned) = match extras {
-        Some(x) => (
-            timed(
-                "req: timeline page",
+    // (Pushes so far: one naming the chat after this leaves its kept copy
+    // behind again.)
+    let seq = push_seq();
+    let losses_at = losses_now();
+    let writes_at = api::messages::writes_to(&chat_id);
+    // An open whose kept copy is current reads only the read horizons (and
+    // the saved marks if they may have changed), as Teams opens a chat from
+    // its own store (TASK-0917).
+    let kept = (!page_only)
+        .then(|| kept_open(&chat_id, row.last.as_deref()))
+        .flatten();
+    let from_kept = kept.is_some();
+    // (An open from this run's copy merges the pushes since its messages
+    // were last read, not since this open: one that came before the open
+    // but was made ready during its horizon request is on no page; Codex
+    // on #824. Taken once, here, for both merges and the visit's page time.
+    // A delta or full read: its own read's time.)
+    let pushes_from = if from_kept {
+        messages_read_at()
+            .lock()
+            .unwrap()
+            .get(&chat_id)
+            .copied()
+            .unwrap_or(asked)
+    } else {
+        asked
+    };
+    let rc_asked = rc_pushes_now();
+    // A chat's first open in this run, kept on disk by an earlier one with
+    // its newest page's syncState: what changed since, merged into it
+    // (TASK-0917).
+    let delta = match (&extras, from_kept) {
+        (None, false) => match kept_on_disk(&client, &chat_id) {
+            Some((timeline, k)) => {
+                delta_open(&client, &chat_id, timeline, k, row.thread.as_deref()).await
+            }
+            None => None,
+        },
+        _ => None,
+    };
+    let (page, state, horizon, rc, pinned) = match (extras, kept) {
+        (None, Some((timeline, k))) => {
+            tracing::info!(chat = %chat_id, "opened from what was kept");
+            let horizon = timed(
+                "req: peer read horizon",
                 retry_throttled(|| {
-                    api::messages::read_timeline_page(
+                    api::messages::peer_read_horizon_among(
                         &client,
                         &chat_id,
-                        api::messages::PAGE_SIZE,
-                        None,
+                        Some((k.members.clone(), k.thread.as_str())),
                     )
                 }),
             )
-            .await,
-            Ok((
-                api::messages::ConversationFacts {
-                    cleared_ms: x.cleared,
-                    modality: x.modality,
-                },
-                None,
-            )),
-            Ok(x.seen),
-            Ok(x.rc),
-            Ok(x.pinned),
-        ),
-        None => {
-            let reads = open_reads(&client, &chat_id).await;
-            if let (Ok((facts, _)), Ok(seen), Ok(rc), Ok(pinned)) =
-                (&reads.1, &reads.2, &reads.3, &reads.4)
-            {
+            .await;
+            let rc = if k.rc_pushes == rc_asked {
+                Ok(k.rc.clone())
+            } else {
+                timed(
+                    "req: rc metadata",
+                    retry_throttled(|| api::msgactions::rc_metadata(&client, &chat_id)),
+                )
+                .await
+            };
+            if let (Ok(seen), Ok(rc)) = (&horizon, &rc) {
                 open_extras().lock().unwrap().insert(
                     chat_id.clone(),
                     OpenExtras {
-                        cleared: facts.cleared_ms,
-                        modality: facts.modality.clone(),
+                        cleared: k.cleared,
+                        modality: k.modality.clone(),
                         // (none if it was taken back meanwhile)
                         seen: (*seen).filter(|_| api::messages::seen_forgets(&chat_id) == forgets),
                         rc: rc.clone(),
-                        pinned: pinned.clone(),
+                        pinned: k.pinned.clone(),
+                        rc_pushes: rc_asked,
+                        sync: k.sync.clone(),
+                        thread: k.thread.clone(),
+                        from: k.from,
                     },
                 );
             }
-            reads
+            (
+                Ok(api::messages::TimelinePage {
+                    messages: timeline,
+                    older: k.older,
+                    sync: None,
+                    newest: None,
+                    oldest: None,
+                }),
+                Ok((
+                    api::messages::ConversationFacts {
+                        cleared_ms: k.cleared,
+                        modality: k.modality,
+                    },
+                    None,
+                )),
+                horizon,
+                rc,
+                Ok(k.pinned),
+            )
         }
+        (extras, _) => match extras {
+            Some(x) => (
+                timed(
+                    "req: timeline page",
+                    retry_throttled(|| {
+                        api::messages::read_timeline_page(
+                            &client,
+                            &chat_id,
+                            api::messages::PAGE_SIZE,
+                            None,
+                        )
+                    }),
+                )
+                .await,
+                Ok((
+                    api::messages::ConversationFacts {
+                        cleared_ms: x.cleared,
+                        modality: x.modality,
+                    },
+                    None,
+                )),
+                Ok(x.seen),
+                Ok(x.rc),
+                Ok(x.pinned),
+            ),
+            None => {
+                let (reads, refreshed) = match delta {
+                    Some(d) => d,
+                    None => (open_reads(&client, &chat_id).await, true),
+                };
+                // (What a read couldn't refresh isn't reused: the chat's
+                // next open reads in full; Codex on #824.)
+                let all = refreshed
+                    && matches!(
+                        (&reads.0, &reads.1, &reads.2, &reads.3, &reads.4),
+                        (Ok(_), Ok(_), Ok(_), Ok(_), Ok(_))
+                    );
+                if !all {
+                    forget_open_extras(&chat_id);
+                }
+                if let (true, Ok(page), Ok((facts, _)), Ok(seen), Ok(rc), Ok(pinned)) =
+                    (all, &reads.0, &reads.1, &reads.2, &reads.3, &reads.4)
+                {
+                    open_extras().lock().unwrap().insert(
+                        chat_id.clone(),
+                        OpenExtras {
+                            cleared: facts.cleared_ms,
+                            modality: facts.modality.clone(),
+                            // (none if it was taken back meanwhile)
+                            seen: (*seen)
+                                .filter(|_| api::messages::seen_forgets(&chat_id) == forgets),
+                            rc: rc.clone(),
+                            pinned: pinned.clone(),
+                            rc_pushes: rc_asked,
+                            sync: page.sync.clone(),
+                            thread: row.thread.clone().unwrap_or_default(),
+                            from: page.oldest,
+                        },
+                    );
+                }
+                reads
+            }
+        },
     };
     let page = page?;
+    // (The newest message the service gave, shown or not.)
+    let page_newest = page.newest;
     let merge_watch = Watch::start();
     let (facts, position) = state.unwrap_or_else(|e| {
         tracing::debug!("conversation unavailable: {}", short_error(&e));
@@ -12379,7 +12975,12 @@ async fn load_messages(
         )
     };
     // (Messages shown from a push while this page was on its way.)
-    with_pushed(&chat_id, &mut timeline, asked);
+    with_pushed(&chat_id, &mut timeline, pushes_from);
+    // (Its newest as read, a deleted one too, before those go: one
+    // someone else deleted isn't in the timeline at all.)
+    if let Some(n) = newest_number(&timeline).max(page_newest) {
+        newest_seen().lock().unwrap().insert(chat_id.clone(), n);
+    }
     api::messages::mark_first_unread(&mut timeline, opened_at);
     if !tombstones {
         let here = deleted_here().lock().unwrap();
@@ -12488,11 +13089,13 @@ async fn load_messages(
         images as i64,
     );
     let serialize_watch = Watch::start();
-    {
+    // (Its snapshot number taken under the lock pushes change it under:
+    // writes to disk keep the newest.)
+    let snapshot = {
         // And those shown while its pictures loaded, as it is kept: under
         // the lock apply_pushed_to_open takes, so none is left out.
         let mut timelines = server_timelines().lock().unwrap();
-        with_pushed(&chat_id, &mut timeline, asked);
+        with_pushed(&chat_id, &mut timeline, pushes_from);
         // The Seen rule after the load's last wait, as it is kept: a Seen
         // taken back while its pictures loaded isn't shown again (Codex on
         // #980).
@@ -12501,11 +13104,59 @@ async fn load_messages(
             Err(e) => tracing::debug!("read horizons unavailable: {}", short_error(&e)),
         }
         timelines.insert(chat_id.clone(), timeline.clone());
-        kept_pages().lock().unwrap().insert(chat_id.clone(), asked);
-    }
+        // (An open from this run's copy read no messages: its visit takes
+        // the time they were last read, or a push still being made ready
+        // for the chat would be taken as already on the page; Codex on
+        // #824. A read sets it.)
+        let read_at = if from_kept {
+            pushes_from
+        } else {
+            messages_read_at()
+                .lock()
+                .unwrap()
+                .insert(chat_id.clone(), asked);
+            asked
+        };
+        kept_pages()
+            .lock()
+            .unwrap()
+            .insert(chat_id.clone(), read_at);
+        crate::timeline_cache::snapshot()
+    };
     let last_id = newest_ids(&timeline);
     keep_timeline(&chat_id);
-    keep_on_disk(&client, generation, &chat_id, &timeline);
+    // (A full read keeps what an open needs with the timeline; one from the
+    // kept copy or a page-only read keeps what the file has: TASK-0917.)
+    let open = (!page_only && !from_kept)
+        .then(|| {
+            let x = open_extras().lock().unwrap().get(&chat_id).cloned()?;
+            let older = older_pages()
+                .lock()
+                .unwrap()
+                .get(&chat_id)
+                .and_then(|(_, o)| o.clone());
+            serde_json::to_value(KeptOpen {
+                cleared: x.cleared,
+                modality: x.modality,
+                rc: x.rc,
+                pinned: x.pinned,
+                older,
+                rc_pushes: rc_asked,
+                members: api::messages::kept_members(&chat_id).unwrap_or_default(),
+                sync: x.sync,
+                thread: x.thread,
+                from: x.from,
+                newest: newest_seen().lock().unwrap().get(&chat_id).copied(),
+                at: std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or_default(),
+            })
+            .ok()
+        })
+        .flatten();
+    keep_on_disk(&client, generation, snapshot, &chat_id, &timeline, open);
+    note_loaded(&chat_id, seq, losses_at, writes_at, row.last.as_deref());
     let timeline = with_lies(&chat_id, timeline);
     let json = serde_json::to_string(&timeline)?;
     mark("load: serialize", serialize_watch.ms(), json.len() as i64);
@@ -12554,14 +13205,16 @@ const LOCALIZE_AT_ONCE: usize = 8;
 fn keep_on_disk(
     client: &TeamsClient,
     generation: u64,
+    snapshot: u64,
     key: &str,
     timeline: &[api::messages::MessageView],
+    open: Option<serde_json::Value>,
 ) {
     let owner = client.self_mri().unwrap_or_default();
     let key = key.to_string();
     let newest = crate::timeline_cache::kept_part(&key, timeline);
     tokio::task::spawn_blocking(move || {
-        crate::timeline_cache::save(generation, &key, &owner, &newest)
+        crate::timeline_cache::save_open(generation, snapshot, &key, &owner, &newest, open)
     });
 }
 

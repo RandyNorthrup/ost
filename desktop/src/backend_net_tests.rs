@@ -1797,7 +1797,10 @@ async fn seen_after_a_held_page(
     };
     let ((), loaded) = tokio::join!(
         held,
-        tokio::time::timeout(bound, load_messages(chat.to_string(), false, true))
+        tokio::time::timeout(
+            bound,
+            load_messages(chat.to_string(), false, true, RowNow::default())
+        )
     );
     let (json, ..) = loaded.expect("the load ended").expect("the load answered");
     let timeline: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
@@ -1833,6 +1836,10 @@ fn seen_kept_for(chat: &str) {
             }),
             rc: Default::default(),
             pinned: Vec::new(),
+            rc_pushes: 0,
+            sync: None,
+            thread: String::new(),
+            from: None,
         },
     );
 }
@@ -2008,6 +2015,799 @@ async fn a_chat_open_reads_its_thread_once() {
         format!("{conv}/rcmetadata"),
     ] {
         assert_eq!(server.requests_to(&prefix).len(), 1, "{prefix}");
+    }
+}
+
+/// TASK-0917: a chat whose kept copy is current (its row's newest message
+/// is the kept timeline's, no push lost or naming it since its last
+/// load) opens from it, as Teams opens a chat from
+/// its own store: only the read horizons are read. Changed while it wasn't
+/// open (the row's newest is another), or named by a push: read in full.
+/// The open tests' turn: they share the timelines' test folder and the
+/// opens' freshness (TASK-0917).
+static KEPT_OPEN_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+#[tokio::test]
+async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let chat = "19:kept-open-net0917@thread.v2";
+    let seg = "19%3Akept-open-net0917%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    let message = |id: &str| {
+        json!({ "id": id, "messagetype": "RichText/Html", "content": format!("<p>m{id}</p>"),
+                "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": id })
+    };
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [message("1797800000101"), message("1797800000100")], "_metadata": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    // (With its members: an open from the kept copy reads the horizons
+    // with the members kept from the last read, not the thread for them.)
+    server.json(
+        "GET",
+        &format!("{thread}?"),
+        200,
+        json!({ "members": [{ "id": "8:orgid:bbbb" }, { "id": format!("8:orgid:{ME_OID}") }], "properties": {} }),
+    );
+    let dir = std::env::temp_dir().join(format!("ost-kept-open-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = Some(dir.clone());
+    // (Reads only: the delete below goes to the messages' address too.)
+    let count = |p: &str| {
+        server
+            .requests_to(p)
+            .iter()
+            .filter(|r| r.method == "GET")
+            .count()
+    };
+    let pages = || count(&format!("{conv}/messages"));
+    let horizons = || count(&format!("{thread}/consumptionhorizons"));
+    // (The conversation and saved marks once per full read; the thread once
+    // or twice, its pins and its members for the read receipts sharing a
+    // read when they meet.)
+    let reads = || {
+        (
+            count(&format!("{conv}?")),
+            count(&format!("{conv}/rcmetadata")),
+            count(&format!("{thread}?")),
+        )
+    };
+    let full = |before: (usize, usize, usize)| {
+        let now = reads();
+        now.0 == before.0 + 1 && now.1 == before.1 + 1 && (1..=2).contains(&(now.2 - before.2))
+    };
+    // (A new start: nothing of this run's kept but the disk's.)
+    let new_start = || {
+        server_timelines().lock().unwrap().remove(chat);
+        open_extras().lock().unwrap().remove(chat);
+        older_pages().lock().unwrap().remove(chat);
+        newest_seen().lock().unwrap().remove(chat);
+        forget_run_loads(chat);
+    };
+    let newest = Some("1797800000101".to_string());
+    let row = |last: Option<String>| RowNow { last, thread: None };
+    // The chat list read in this run.
+    note_list_read(losses_now());
+
+    // A full read the first time, kept on disk with what an open needs.
+    let before = reads();
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!((pages(), horizons()), (1, 1));
+    assert!(full(before), "{:?}", reads());
+    let after_full = reads();
+    let kept_on_disk = || {
+        crate::timeline_cache::load_open(chat, &format!("8:orgid:{ME_OID}"))
+            .is_some_and(|(_, open)| open.is_some())
+    };
+    for _ in 0..50 {
+        if kept_on_disk() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(kept_on_disk());
+
+    // Again in this run (its own copy, kept current by pushes): only the
+    // read horizons. (Its visit takes pushes from then on: the open's
+    // select_chat forgot its page time, and the warm open sets it again to
+    // when the messages were read; Codex on #824.)
+    kept_pages().lock().unwrap().remove(chat);
+    let json = load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap()
+        .0;
+    assert_eq!((pages(), horizons(), reads()), (1, 2, after_full));
+    assert!(json.contains("m1797800000101"), "{json}");
+    assert!(kept_pages().lock().unwrap().contains_key(chat));
+    // The next start: a copy kept on disk without its newest page's
+    // syncState (this page gave none) could miss an older message edited
+    // or deleted while OST was closed, so it is read in full.
+    new_start();
+    let before = reads();
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 2);
+    assert!(full(before), "{:?}", reads());
+
+    // A newer message while it wasn't open (the row's newest is another):
+    // read in full.
+    let before = reads();
+    load_messages(chat.into(), false, false, row(Some("1797800000102".into())))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 3);
+    assert!(full(before), "{:?}", reads());
+    // A push named it: read in full, and current again after that read.
+    note_chats_pushed(&[chat.to_string()]);
+    let before = reads();
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 4);
+    assert!(full(before), "{:?}", reads());
+    let after_full = reads();
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!((pages(), reads()), (4, after_full));
+    // Pushes lost since the copy's load: read in full; that read is current
+    // until another loss (no list read needed: the loss every start's first
+    // Trouter connect reports came before it, the live check of 2026-12-21).
+    note_pushes_lost();
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 5);
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 5);
+    note_pushes_lost();
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 6);
+    // A write of ours to the chat (a delete here; an edit the same): its
+    // reload reads in full, not the copy from before it (Codex on #824).
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 6);
+    server.json("DELETE", &format!("{conv}/messages/"), 200, json!({}));
+    api::messages::delete_message(&_client, chat, "1797800000100")
+        .await
+        .unwrap();
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 7);
+    load_messages(chat.into(), false, false, row(newest))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 7);
+
+    // A row naming a message no page returns (the 2026-12-21 14:12
+    // re-check: 3 of 5 chats): its copy is current while the row still
+    // names what it named at the load; a newer one there reads in full.
+    let hidden = Some("1797800000150".to_string());
+    load_messages(chat.into(), false, false, row(hidden.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 8);
+    load_messages(chat.into(), false, false, row(hidden))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 8);
+    load_messages(chat.into(), false, false, row(Some("1797800000160".into())))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 9);
+
+    // Remove chat history (Codex on #824): the write alone makes the copy
+    // stale, so the next open reads in full; and a removal forgets what is
+    // kept of the messages, in memory and on disk, so a save on its way from
+    // before can't bring the file back.
+    let newest = Some("1797800000160".to_string());
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 9);
+    server.json("PUT", &format!("{conv}/properties"), 200, json!({}));
+    api::msgactions::clear_chat_history(&_client, chat)
+        .await
+        .unwrap();
+    load_messages(chat.into(), false, false, row(newest.clone()))
+        .await
+        .unwrap();
+    assert_eq!(pages(), 10);
+    let owner = format!("8:orgid:{ME_OID}");
+    for _ in 0..50 {
+        if crate::timeline_cache::load(chat, &owner).is_some() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(crate::timeline_cache::load(chat, &owner).is_some());
+    let late = crate::timeline_cache::snapshot();
+    forget_removed_history(chat);
+    assert!(!server_timelines().lock().unwrap().contains_key(chat));
+    assert!(!older_pages().lock().unwrap().contains_key(chat));
+    assert!(!open_extras().lock().unwrap().contains_key(chat));
+    assert!(crate::timeline_cache::load(chat, &owner).is_none());
+    let removed = api::messages::MessageView {
+        id: "1797800000100".into(),
+        kind: "message".into(),
+        ..Default::default()
+    };
+    crate::timeline_cache::save(
+        crate::timeline_cache::generation(),
+        late,
+        chat,
+        &owner,
+        &[removed],
+    );
+    assert!(
+        crate::timeline_cache::load(chat, &owner).is_none(),
+        "a save from before the removal brought the file back"
+    );
+
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TASK-0917 (Codex on #824): an edit pushed before a warm open began but
+/// made ready while it ran (the open's select_chat had forgotten the visit's
+/// page time, so the push waited for a page) is in the opened chat, whether
+/// it was made ready during the read-horizons request (the first merge) or
+/// while the pictures loaded (the merge as the timeline is kept): a warm open
+/// merges the pushes since its messages were last read, not since it began.
+/// Pushes applied in place before a warm open are merged again then, in
+/// arrival order: the newest text stays, and the messages aren't read again.
+#[tokio::test]
+async fn a_push_made_ready_during_a_warm_open_is_in_the_chat() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let chat = "19:kept-push-net0917@thread.v2";
+    let seg = "19%3Akept-push-net0917%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    // (A picture never in the picture cache: fetched by every load, 404.)
+    let pic = "0-wus-d1-keptpush0917";
+    let picture_url = format!("https://us-api.asm.skype.com/v1/objects/{pic}/views/imgo");
+    let message = |id: &str, content: String| {
+        json!({ "id": id, "messagetype": "RichText/Html", "content": content,
+                "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": id })
+    };
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [
+            message("1797800000201", format!(
+                "<p>m201</p><img src=\"{picture_url}\" width=\"240\" height=\"180\" \
+                 itemtype=\"http://schema.skype.com/AMSImage\" itemid=\"{pic}\">")),
+            message("1797800000200", "<p>m200</p>".into())], "_metadata": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}?"),
+        200,
+        json!({ "members": [{ "id": "8:orgid:bbbb" }, { "id": format!("8:orgid:{ME_OID}") }], "properties": {} }),
+    );
+    // A request held, when asked to, until let go: (hold, entered, go).
+    type Gate = (Arc<AtomicBool>, Arc<AtomicBool>, Arc<AtomicBool>);
+    let gate = || -> Gate {
+        (
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+            Arc::new(AtomicBool::new(false)),
+        )
+    };
+    let wait_at = |g: &Gate| {
+        if g.0.load(Ordering::SeqCst) {
+            g.1.store(true, Ordering::SeqCst);
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !g.2.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+    };
+    let (horizons_gate, picture_gate) = (gate(), gate());
+    {
+        let g = horizons_gate.clone();
+        let chat = chat.to_string();
+        server.on("GET", &format!("{thread}/consumptionhorizons"), move |_| {
+            wait_at(&g);
+            Reply::json(
+                200,
+                json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+            )
+        });
+        let g = picture_gate.clone();
+        server.on("GET", &picture_url, move |_| {
+            wait_at(&g);
+            Reply::status(404)
+        });
+    }
+    let dir = std::env::temp_dir().join(format!("ost-kept-push-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = Some(dir.clone());
+    let pages = || {
+        server
+            .requests_to(&format!("{conv}/messages"))
+            .iter()
+            .filter(|r| r.method == "GET")
+            .count()
+    };
+    let row = || RowNow {
+        last: Some("1797800000201".to_string()),
+        thread: None,
+    };
+    let edited = |text: &str| api::messages::MessageView {
+        id: "1797800000200".into(),
+        client_message_id: "c1797800000200".into(),
+        kind: "message".into(),
+        sender_mri: "8:orgid:bbbb".into(),
+        text: text.into(),
+        html: format!("<p>{text}</p>"),
+        ..Default::default()
+    };
+    // A warm open during which `text`'s push (arrived before it began) is
+    // made ready while `g`'s request is held: the open's JSON.
+    let open_with_push_at = |g: &Gate, text: &'static str, version: u64| {
+        let g = g.clone();
+        async move {
+            let arrived = std::time::Instant::now();
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            // (The open's select_chat: the visit's page time forgotten.)
+            kept_pages().lock().unwrap().remove(chat);
+            g.0.store(true, Ordering::SeqCst);
+            let (opened, ()) =
+                tokio::join!(load_messages(chat.into(), false, false, row()), async {
+                    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                    while !g.1.load(Ordering::SeqCst) {
+                        assert!(
+                            std::time::Instant::now() < until,
+                            "the held request wasn't asked for"
+                        );
+                        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    }
+                    // Made ready now: it waits for a page.
+                    assert!(
+                        apply_pushed_to_open(chat, &[(edited(text), Some(version))], None, arrived)
+                            .is_none()
+                    );
+                    g.2.store(true, Ordering::SeqCst);
+                });
+            g.0.store(false, Ordering::SeqCst);
+            opened.unwrap().0
+        }
+    };
+    note_list_read(losses_now());
+    load_messages(chat.into(), false, false, row())
+        .await
+        .unwrap();
+    assert_eq!(pages(), 1);
+
+    // Made ready during the read-horizons request (the first merge).
+    let json = open_with_push_at(&horizons_gate, "edited once", 2).await;
+    assert!(json.contains("edited once"), "the first merge: {json}");
+    // Made ready while the pictures loaded (the merge as it is kept).
+    let json = open_with_push_at(&picture_gate, "edited twice", 3).await;
+    assert!(json.contains("edited twice"), "the kept merge: {json}");
+    assert_eq!(pages(), 1);
+
+    // Edited again while it was open (in place), then opened warm again:
+    // the pushes since the read are merged again, the newest last.
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    let now = std::time::Instant::now();
+    assert!(
+        apply_pushed_to_open(chat, &[(edited("edited three times"), Some(4))], None, now).is_some()
+    );
+    kept_pages().lock().unwrap().remove(chat);
+    let json = load_messages(chat.into(), false, false, row())
+        .await
+        .unwrap()
+        .0;
+    assert!(json.contains("edited three times"), "{json}");
+    assert!(
+        !json.contains("edited twice") && !json.contains("edited once"),
+        "{json}"
+    );
+    assert_eq!(pages(), 1);
+
+    pushed_messages().lock().unwrap().remove(chat);
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TASK-0917, option B: a chat's first open after a start, kept on disk
+/// with its newest page's syncState, reads what changed since (the probe of
+/// 2026-12-20: new messages, edits, deletes and reactions, each at its
+/// latest version) and merges it into the kept copy: no page and no
+/// conversation read; the read horizons with the kept members and the saved
+/// marks read; the pins kept while the list gives the thread's version they
+/// were read at. Read in full when the delta can't say: an error (a
+/// syncState the service no longer takes), a full answer, a link to another
+/// place, a copy older than a day.
+#[tokio::test]
+async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let chat = "19:delta-net0917@thread.v2";
+    let seg = "19%3Adelta-net0917%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    // (The service's links name the chat as it is.)
+    let delta = |k: &str| {
+        format!("{CHAT_SVC}/v1/users/ME/conversations/{chat}/messages?startTime=1&syncState={k}")
+    };
+    let message = |id: &str, text: &str, props: serde_json::Value| {
+        json!({ "id": id, "messagetype": "RichText/Html", "content": text,
+                "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": id, "properties": props })
+    };
+    let (m99, m100, m101) = ("1797800000099", "1797800000100", "1797800000101");
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [message(m101, "<p>one-oh-one</p>", json!({})),
+                             message(m100, "<p>one-hundred</p>", json!({})),
+                             message(m99, "<p>ninety-nine</p>", json!({}))],
+                // (The chat goes back further than the page: a long one.)
+                "_metadata": { "syncState": delta("dA"),
+                               "backwardLink": format!("{CHAT_SVC}/v1/users/ME/conversations/{chat}/messages?startTime=1&syncState=older0917") } }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}?"),
+        200,
+        json!({ "members": [{ "id": "8:orgid:bbbb" }, { "id": format!("8:orgid:{ME_OID}") }], "properties": {} }),
+    );
+    // While OST was closed: the oldest kept edited, the newest deleted (its
+    // row's newest then is the service's, the deleted one), one older than
+    // the kept copy edited (not kept: left out); then nothing; then nothing.
+    server.json(
+        "GET",
+        &delta("dA"),
+        200,
+        json!({ "messages": [message(m100, "<p>one-hundred, edited</p>", json!({ "edittime": "1797800000150" })),
+                             message(m101, "", json!({ "deletetime": "1797800000160" })),
+                             message("1797800000001", "<p>long ago, edited</p>", json!({ "edittime": "1797800000170" }))],
+                "_metadata": { "syncState": delta("dB") } }),
+    );
+    server.json(
+        "GET",
+        &delta("dB"),
+        200,
+        json!({ "messages": [], "_metadata": { "syncState": delta("dC") } }),
+    );
+    server.json(
+        "GET",
+        &delta("dC"),
+        200,
+        json!({ "messages": [], "_metadata": { "syncState": delta("dD") } }),
+    );
+    // (One the service no longer takes.)
+    server.json("GET", &delta("dD"), 400, json!({ "errorCode": 400 }));
+    let dir =
+        std::env::temp_dir().join(format!("ost-delta-open-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = Some(dir.clone());
+    let owner = format!("8:orgid:{ME_OID}");
+    let count = |p: &str| server.requests_to(p).len();
+    // (Pages, conversations, read horizons, saved marks, thread, deltas.)
+    let reads = || {
+        (
+            count(&format!("{conv}/messages")),
+            count(&format!("{conv}?")),
+            count(&format!("{thread}/consumptionhorizons")),
+            count(&format!("{conv}/rcmetadata")),
+            count(&format!("{thread}?")),
+            count(&format!(
+                "{CHAT_SVC}/v1/users/ME/conversations/{chat}/messages"
+            )),
+        )
+    };
+    let new_start = || {
+        server_timelines().lock().unwrap().remove(chat);
+        open_extras().lock().unwrap().remove(chat);
+        older_pages().lock().unwrap().remove(chat);
+        newest_seen().lock().unwrap().remove(chat);
+        forget_run_loads(chat);
+    };
+    let kept_sync = || {
+        crate::timeline_cache::load_open(chat, &owner)
+            .and_then(|(_, o)| o)
+            .and_then(|o| o["sync"].as_str().map(str::to_string))
+    };
+    let kept_with = |sync: &'static str| async move {
+        for _ in 0..50 {
+            if kept_sync().is_some_and(|s| s.ends_with(sync)) {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        false
+    };
+    let rewrite = |f: &dyn Fn(&mut serde_json::Value)| {
+        let (timeline, open) = crate::timeline_cache::load_open(chat, &owner).unwrap();
+        let mut open = open.unwrap();
+        f(&mut open);
+        crate::timeline_cache::save_open(
+            crate::timeline_cache::generation(),
+            crate::timeline_cache::snapshot(),
+            chat,
+            &owner,
+            &timeline,
+            Some(open),
+        );
+    };
+    let row = |last: &str, thread: &str| RowNow {
+        last: Some(last.into()),
+        thread: Some(thread.into()),
+    };
+    let open = |r: RowNow| load_messages(chat.into(), false, false, r);
+    note_list_read(losses_now());
+
+    // The first read, in full: kept on disk with its syncState and the
+    // thread's version.
+    open(row(m101, "5/7")).await.unwrap();
+    assert_eq!(reads().0, 1);
+    assert!(kept_with("syncState=dA").await, "{:?}", kept_sync());
+
+    // The next start: what changed since, and no page read, nor the thread
+    // (its version the same); the conversation read with the delta (in the
+    // app, one read with the open's own). The copy on disk shown first, as
+    // an open does, doesn't count as loaded in this run (Codex on #824).
+    new_start();
+    let preview = crate::timeline_cache::load(chat, &owner).unwrap();
+    server_timelines()
+        .lock()
+        .unwrap()
+        .insert(chat.to_string(), preview);
+    let before = reads();
+    let (json, last, _) = open(row(m101, "5/7")).await.unwrap();
+    let after = reads();
+    assert_eq!((after.0, after.4), (before.0, before.4), "{after:?}");
+    assert_eq!(
+        (
+            after.1 - before.1,
+            after.2 - before.2,
+            after.3 - before.3,
+            after.5 - before.5
+        ),
+        (1, 1, 1, 1)
+    );
+    assert!(json.contains("one-hundred, edited"), "{json}");
+    assert!(json.contains("ninety-nine"), "{json}");
+    assert!(!json.contains("one-oh-one"), "{json}");
+    assert!(!json.contains("long ago"), "{json}");
+    // (Its newest now the one before the deleted one: what the pane marks
+    // read up to.)
+    assert_eq!(last.map(|(id, _)| id).as_deref(), Some(m100));
+    assert!(kept_with("syncState=dB").await, "{:?}", kept_sync());
+    // ... and again in this run, from this run's copy, though the row still
+    // names the deleted message (the service's last message).
+    let before = reads();
+    open(row(m101, "5/7")).await.unwrap();
+    let after = reads();
+    assert_eq!(
+        (after.0, after.1, after.3, after.4, after.5),
+        (before.0, before.1, before.3, before.4, before.5)
+    );
+
+    // The start after: the merged copy, kept, opens with the next delta
+    // (nothing changed): still without the deleted one.
+    new_start();
+    let before = reads();
+    let (json, _, _) = open(row(m101, "5/7")).await.unwrap();
+    assert_eq!(reads().5 - before.5, 1);
+    assert_eq!(reads().0, before.0);
+    assert!(
+        json.contains("one-hundred, edited") && !json.contains("one-oh-one"),
+        "{json}"
+    );
+    assert!(kept_with("syncState=dC").await, "{:?}", kept_sync());
+    // ... and again in that run: the deleted newest one the row names was
+    // kept with the copy, so it's current (Codex on #824).
+    let before = reads();
+    open(row(m101, "5/7")).await.unwrap();
+    let after = reads();
+    assert_eq!((after.0, after.5), (before.0, before.5), "{after:?}");
+
+    // The thread changed (pinned, members) while closed: its pins and
+    // members read, the messages still from the delta.
+    new_start();
+    let before = reads();
+    open(row(m101, "6/7")).await.unwrap();
+    let after = reads();
+    assert_eq!((after.0, after.5 - before.5), (before.0, 1));
+    assert!((1..=2).contains(&(after.4 - before.4)), "{after:?}");
+    assert!(kept_with("syncState=dD").await, "{:?}", kept_sync());
+
+    // A push named the chat since the start (a pin or a member change on
+    // its way to the list): its pins and members read though the list's
+    // version is the kept one (Codex on #824).
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    rewrite(&|o| o["sync"] = json!(delta("dC")));
+    new_start();
+    note_chats_pushed(&[chat.to_string()]);
+    let before = reads();
+    open(row(m101, "6/7")).await.unwrap();
+    let after = reads();
+    assert_eq!((after.0, after.5 - before.5), (before.0, 1));
+    assert!((1..=2).contains(&(after.4 - before.4)), "{after:?}");
+    assert!(kept_with("syncState=dD").await, "{:?}", kept_sync());
+
+    // The history removed on another device while closed (the
+    // conversation's clearHistoryTime; no message says it): what came
+    // before isn't shown (Codex on #824).
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    rewrite(&|o| o["sync"] = json!(delta("dC")));
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": { "clearHistoryTime": m99 } }),
+    );
+    new_start();
+    let (json, _, _) = open(row(m101, "6/7")).await.unwrap();
+    assert!(json.contains("one-hundred, edited"), "{json}");
+    assert!(!json.contains("ninety-nine"), "{json}");
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    assert!(kept_with("syncState=dD").await, "{:?}", kept_sync());
+
+    // A syncState the service no longer takes: read in full.
+    new_start();
+    let before = reads();
+    open(row(m101, "6/7")).await.unwrap();
+    let after = reads();
+    assert_eq!((after.0 - before.0, after.5 - before.5), (1, 1));
+    assert!(kept_with("syncState=dA").await, "{:?}", kept_sync());
+
+    // A full answer (more may have changed than it says): read in full.
+    let many: Vec<serde_json::Value> = (0..api::messages::PAGE_SIZE)
+        .map(|i| message(&format!("17978000003{i:02}"), "<p>new</p>", json!({})))
+        .collect();
+    server.json(
+        "GET",
+        &delta("dA"),
+        200,
+        json!({ "messages": many, "_metadata": { "syncState": delta("dB") } }),
+    );
+    new_start();
+    let before = reads();
+    open(row(m101, "6/7")).await.unwrap();
+    let after = reads();
+    assert_eq!((after.0 - before.0, after.5 - before.5), (1, 1));
+    assert!(kept_with("syncState=dA").await, "{:?}", kept_sync());
+
+    // A link to another place (the file was changed), or a copy kept more
+    // than a day ago: read in full, and the other place never asked.
+    // (The last read's copy written first: it keeps the same syncState.)
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    rewrite(&|o| {
+        o["sync"] = json!(format!(
+            "https://elsewhere.example/v1/users/ME/conversations/{chat}/messages?syncState=dX"
+        ))
+    });
+    new_start();
+    let before = reads();
+    open(row(m101, "6/7")).await.unwrap();
+    assert_eq!(reads().0 - before.0, 1);
+    assert!(server.requests_to("https://elsewhere.example").is_empty());
+    assert!(kept_with("syncState=dA").await);
+    rewrite(&|o| o["at"] = json!(o["at"].as_u64().unwrap() - 2 * 24 * 3600));
+    new_start();
+    let before = reads();
+    open(row(m101, "6/7")).await.unwrap();
+    assert_eq!((reads().0 - before.0, reads().5 - before.5), (1, 0));
+
+    // A recording or transcript (folded into its call's ended row, which
+    // the delta needn't carry): read in full (Codex on #824). (The last
+    // read's copy, a fresh one, written first.)
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    let recording = json!({ "id": "1797800000300", "messagetype": "RichText/Media_CallRecording",
+        "content": "<URIObject type=\"Video.2/CallRecording.1\"></URIObject>",
+        "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "originalarrivaltime": "2026-12-20T10:05:00.000Z",
+        "version": "1797800000300" });
+    server.json(
+        "GET",
+        &delta("dA"),
+        200,
+        json!({ "messages": [recording], "_metadata": { "syncState": delta("dB") } }),
+    );
+    new_start();
+    let before = reads();
+    open(row(m101, "6/7")).await.unwrap();
+    assert_eq!((reads().0 - before.0, reads().5 - before.5), (1, 1));
+
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// TASK-0917 (Codex on #824): a copy kept on disk is its timeline's newest
+/// messages only; cut there, it no longer reaches the older link its read
+/// gave, so older messages come from the newest page again first.
+#[test]
+fn a_copy_cut_by_the_disk_reads_the_newest_page_again_for_older_messages() {
+    let keep = crate::timeline_cache::KEEP_MESSAGES;
+    assert_eq!(kept_older_link(3, Some("t".into())).as_deref(), Some("t"));
+    assert_eq!(kept_older_link(3, None), None);
+    for older in [Some("t".to_string()), None] {
+        assert_eq!(
+            kept_older_link(keep, older).as_deref(),
+            Some(api::messages::NEWEST_PAGE_AGAIN)
+        );
     }
 }
 

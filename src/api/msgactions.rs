@@ -330,7 +330,7 @@ pub fn follow_from(v: &serde_json::Value) -> std::collections::HashMap<String, i
 /// A thread's read state from its rcmetadata (measured on winpc
 /// 2026-11-10): `ch`, read to; `chb`, Mark as unread's bookmark (0 once
 /// cleared).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ThreadHorizon {
     pub read_to: i64,
     pub bookmark: i64,
@@ -564,8 +564,14 @@ pub async fn mark_unread(
 /// A thread's pinned messages, newest first (`threadProperties.pinnedItems`,
 /// a JSON string of `{itemId, itemType}`).
 pub async fn pinned_ids(client: &TeamsClient, conv: &str) -> Result<Vec<String>> {
-    let v = super::thread_read::thread_view(client, conv).await?;
-    Ok(pinned_from(&v))
+    match super::thread_read::thread_view(client, conv).await {
+        Ok(v) => Ok(pinned_from(&v)),
+        // (No thread, none pinned: a 1:1 chat's thread answers 404. As an
+        // error it kept an open's extras from being kept, so every open of
+        // a 1:1 chat read in full; TASK-0917's live re-check, 2026-12-21.)
+        Err(e) if format!("{e:#}").contains("HTTP 404") => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
 }
 
 pub fn pinned_from(thread: &serde_json::Value) -> Vec<String> {

@@ -923,6 +923,10 @@ pub fn live_call(
 
 #[derive(Debug, Deserialize)]
 struct NativeMessage {
+    /// Its id (a row's newest message: whether a kept timeline is current,
+    /// TASK-0917).
+    #[serde(default)]
+    id: Option<String>,
     #[serde(rename = "composetime")]
     compose_time: Option<String>,
     #[serde(rename = "originalarrivaltime")]
@@ -2553,6 +2557,25 @@ pub fn forget_members(thread: &str) {
     }
 }
 
+/// Whether a roster kept with `stamp` (a thread stamp, `version/rosterVersion`)
+/// is the chat's as the chat list last gave it: the same roster version, as
+/// Teams' store keeps a chat's `memberIds` by it. Not known, or none kept:
+/// no (TASK-0917 on TASK-0916). Nor once this run has seen the chat's roster
+/// change ([`roster_changes`]): a chat-list answer asked before the change
+/// may give the old version again, so from then on the roster is read (once,
+/// then known) instead.
+pub fn roster_version_is(thread: &str, stamp: &str) -> bool {
+    let kept = stamp.split_once('/').map_or("", |(_, r)| r);
+    !kept.is_empty()
+        && roster_changes(thread) == 0
+        && ROSTER_VERSIONS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|r| r.get(thread).cloned())
+            .is_some_and(|v| v.trim_matches('"') == kept)
+}
+
 /// A chat member as Teams lists people (the mention picker, the roster).
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct Member {
@@ -4058,7 +4081,8 @@ pub async fn send_typing(client: &TeamsClient, chat_id: &str) -> Result<()> {
     // Teams' body exactly (sendTypingIndicator, worker inner_c `DP`;
     // TASK-0616): no display name, contenttype "Application/Message".
     let body = typing_body();
-    client.chat_post(&url, &body).await?;
+    // (It changes nothing kept: TASK-0917.)
+    client.chat_post_ephemeral(&url, &body).await?;
     Ok(())
 }
 
@@ -4145,6 +4169,23 @@ pub async fn bot_chat(client: &TeamsClient, bot_id: &str) -> Option<(String, boo
 
 /// Chat metadata for TUI display.
 #[allow(dead_code)]
+/// A thread's version and roster version from its properties as the chat
+/// list gives them (`version/rosterVersion`), "" when it gives neither: the
+/// thread's pins and members change only with them (TASK-0917).
+fn thread_stamp(extra: &std::collections::HashMap<String, serde_json::Value>) -> String {
+    let v = |k: &str| match extra.get(k) {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    };
+    let (version, roster) = (v("version"), v("rosterVersion"));
+    if version.is_empty() && roster.is_empty() {
+        String::new()
+    } else {
+        format!("{version}/{roster}")
+    }
+}
+
 #[derive(Default)]
 pub struct ChatInfo {
     pub id: String,
@@ -4152,6 +4193,14 @@ pub struct ChatInfo {
     /// A direct chat still missing both a directory name and a peer byline.
     pub name_unresolved: bool,
     pub is_group: bool,
+    /// The newest message's id, as the list gave it ("" without one): a
+    /// chat whose kept timeline ends with it opens from what was kept
+    /// (TASK-0917).
+    pub last_message_id: String,
+    /// Its thread's version and roster version as the list gave them ("/"
+    /// without): a chat's pins and members kept from an open stand while it
+    /// is the same (TASK-0917).
+    pub thread_version: String,
     pub last_message_time: Option<String>,
     pub last_message_sender: Option<String>,
     pub last_message_preview: Option<String>,
@@ -5289,6 +5338,16 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
             name_unresolved,
             is_group,
             named,
+            last_message_id: conv
+                .last_message
+                .as_ref()
+                .and_then(|m| m.id.clone())
+                .unwrap_or_default(),
+            thread_version: conv
+                .thread_properties
+                .as_ref()
+                .map(|p| thread_stamp(&p.extra))
+                .unwrap_or_default(),
             last_message_time: last_time,
             last_message_sender: last_sender,
             last_message_preview: last_preview,
@@ -5905,6 +5964,29 @@ mod older_slice_tests {
         // Nothing more to take: no change.
         assert!(!refresh_older(&mut older, &first));
         assert_eq!(older.len(), 3);
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod thread_stamp_tests {
+    use super::thread_stamp;
+    use serde_json::json;
+
+    /// TASK-0917: a thread's version and roster version, as text or
+    /// numbers; none when the list gives neither.
+    #[test]
+    fn a_threads_stamp_is_its_version_and_roster_version() {
+        let props = |v: serde_json::Value| {
+            serde_json::from_value::<std::collections::HashMap<String, serde_json::Value>>(v)
+                .unwrap()
+        };
+        assert_eq!(
+            thread_stamp(&props(json!({ "version": "1797", "rosterVersion": 1798 }))),
+            "1797/1798"
+        );
+        assert_eq!(thread_stamp(&props(json!({ "version": 5 }))), "5/");
+        assert_eq!(thread_stamp(&props(json!({ "topic": "x" }))), "");
     }
 }
 

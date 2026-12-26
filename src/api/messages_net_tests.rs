@@ -1820,3 +1820,194 @@ async fn a_read_back_chats_addmember_is_kept_before_its_pushes_are_taken() {
     recovered_pushes(late, &[added(late)], &me, session.wrapping_sub(1));
     assert_eq!(unread_chat_ids(&client).await.unwrap(), [chat]);
 }
+
+/// An open from a kept copy gives the chat's members as kept; they go into
+/// the same decision as any others (TASK-0917 on TASK-0916): read receipts
+/// switched off since the copy was kept read nothing (not the roster, not
+/// the horizons) and keep no Seen, the kept horizons dropped with it.
+#[tokio::test]
+async fn kept_members_with_receipts_off_since_read_nothing_and_keep_no_seen() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let conv = "19:kept-0917@thread.v2";
+    let seg = crate::api::path_segment(conv);
+    let horizons = format!("{CHAT}/v1/threads/{seg}/consumptionhorizons");
+    let roster = format!("{CHAT}/v1/threads/{seg}?view");
+    server.json("GET", &horizons, 200, json!({ "consumptionhorizons": [] }));
+    let members: Vec<String> = vec![me(), "8:orgid:k1".into(), "8:orgid:k2".into()];
+    // Kept as an earlier open read them: Ann has read 1700.
+    keep_horizons_for_tests(
+        conv,
+        json!({ "consumptionhorizons": [{ "id": "8:orgid:k1", "consumptionhorizon": "1700;1700;c1700" }] }),
+        &me(),
+        members.clone(),
+    );
+    assert!(kept_seen_rule(conv).is_some());
+    assert_eq!(kept_members(conv).as_deref(), Some(members.as_slice()));
+
+    crate::api::user_props::keep_in_this_test();
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/users/ME/properties"),
+        200,
+        json!({ "readReceiptsEnabled": "false" }),
+    );
+    assert!(!read_receipts_enabled(&client).await.unwrap());
+
+    crate::api::chat::note_roster_versions([(conv, "7".to_string())]);
+    let seen = peer_read_horizon_among(&client, conv, Some((members, "6/7")))
+        .await
+        .unwrap();
+    assert_eq!(seen, None);
+    assert!(server.requests_to(&horizons).is_empty());
+    assert!(server.requests_to(&roster).is_empty());
+    // The typing limit has the kept members' count at once: no roster read
+    // in the background for it.
+    assert_eq!(roster_size(conv), Some(3));
+    // No Seen kept past it: a pushed receipt has nothing to move.
+    assert_eq!(kept_seen_rule(conv), None);
+    assert_eq!(kept_members(conv), None);
+    assert_eq!(
+        seen_after_receipt(conv, "8:orgid:k2", "1701;1701;c1701", None),
+        None
+    );
+}
+
+/// What this run knows of a chat's members comes before a kept copy's (which
+/// may be the last run's): kept with 3, grown to 21 since (as a pushed roster
+/// leaves it), an open from the kept copy reads nothing, keeps no Seen and
+/// drops the kept horizons (TASK-0917 on TASK-0916).
+#[tokio::test]
+async fn members_known_now_come_before_the_kept_copys() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let conv = "19:grown-0917@thread.v2";
+    let seg = crate::api::path_segment(conv);
+    let horizons = format!("{CHAT}/v1/threads/{seg}/consumptionhorizons");
+    let roster = format!("{CHAT}/v1/threads/{seg}?view");
+    server.json("GET", &horizons, 200, json!({ "consumptionhorizons": [] }));
+    let kept: Vec<String> = vec![me(), "8:orgid:g1".into(), "8:orgid:g2".into()];
+    keep_horizons_for_tests(
+        conv,
+        json!({ "consumptionhorizons": [{ "id": "8:orgid:g1", "consumptionhorizon": "1700;1700;c1700" }] }),
+        &me(),
+        kept.clone(),
+    );
+    let mut now = vec![me()];
+    now.extend((1..21).map(|i| format!("8:orgid:g{i}")));
+    crate::api::chat::remember_members(conv, now);
+
+    crate::api::chat::note_roster_versions([(conv, "7".to_string())]);
+    let seen = peer_read_horizon_among(&client, conv, Some((kept, "6/7")))
+        .await
+        .unwrap();
+    assert_eq!(seen, None);
+    assert!(server.requests_to(&horizons).is_empty());
+    assert!(server.requests_to(&roster).is_empty());
+    assert_eq!(kept_seen_rule(conv), None);
+    assert_eq!(roster_size(conv), Some(21));
+}
+
+/// A kept copy's members count only while the chat list gives the roster
+/// version they were kept at (as Teams' store keeps a chat's `memberIds` by
+/// it); else the roster is read with the horizons, and Seen goes by it.
+/// `how`: "same", "changed" (the list gave another since), "unknown" (no
+/// list version yet), "forgotten" (a pushed thread update) or
+/// "forgotten-old" (a pushed thread update, then a chat-list answer asked
+/// before it giving the old version again).
+async fn kept_roster_at(how: &str) -> (usize, usize, Option<Vec<String>>) {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let conv = format!("19:roster-{how}-0917@thread.v2");
+    let seg = crate::api::path_segment(&conv);
+    let horizons = format!("{CHAT}/v1/threads/{seg}/consumptionhorizons");
+    let roster = format!("{CHAT}/v1/threads/{seg}?view");
+    server.json("GET", &horizons, 200, json!({ "consumptionhorizons": [] }));
+    server.json(
+        "GET",
+        &roster,
+        200,
+        json!({ "members": [{ "id": me() }, { "id": "8:orgid:new1" }] }),
+    );
+    let kept: Vec<String> = vec![me(), "8:orgid:old1".into(), "8:orgid:old2".into()];
+    match how {
+        "same" | "forgotten" | "forgotten-old" => {
+            crate::api::chat::note_roster_versions([(conv.as_str(), "7".to_string())])
+        }
+        "changed" => {
+            crate::api::chat::note_roster_versions([(conv.as_str(), "7".to_string())]);
+            crate::api::chat::note_roster_versions([(conv.as_str(), "8".to_string())]);
+        }
+        _ => {}
+    }
+    if how.starts_with("forgotten") {
+        crate::api::chat::forget_members(&conv);
+    }
+    if how == "forgotten-old" {
+        crate::api::chat::note_roster_versions([(conv.as_str(), "7".to_string())]);
+    }
+    peer_read_horizon_among(&client, &conv, Some((kept, "6/7")))
+        .await
+        .unwrap();
+    (
+        server.requests_to(&horizons).len(),
+        server.requests_to(&roster).len(),
+        kept_members(&conv),
+    )
+}
+
+#[tokio::test]
+async fn a_kept_roster_of_the_lists_version_is_used() {
+    let (h, r, members) = kept_roster_at("same").await;
+    assert_eq!((h, r), (1, 0));
+    assert_eq!(members.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_kept_roster_the_list_has_moved_past_is_read_again() {
+    let (h, r, members) = kept_roster_at("changed").await;
+    assert_eq!((h, r), (1, 1));
+    let members = members.unwrap();
+    assert_eq!(members.len(), 2);
+    assert!(members.iter().any(|m| m == "8:orgid:new1"), "{members:?}");
+}
+
+#[tokio::test]
+async fn a_kept_roster_without_a_list_version_is_read_again() {
+    let (h, r, members) = kept_roster_at("unknown").await;
+    assert_eq!((h, r), (1, 1));
+    assert_eq!(members.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_kept_roster_of_a_forgotten_chat_is_read_again() {
+    let (h, r, members) = kept_roster_at("forgotten").await;
+    assert_eq!((h, r), (1, 1));
+    assert_eq!(members.unwrap().len(), 2);
+}
+
+/// A chat-list answer asked before a pushed roster change can give the old
+/// roster version again: once this run has seen the change, the kept copy's
+/// roster doesn't count any more; the roster is read, with the new member.
+#[tokio::test]
+async fn a_kept_roster_of_a_forgotten_chat_is_read_again_though_the_old_list_comes_back() {
+    let (h, r, members) = kept_roster_at("forgotten-old").await;
+    assert_eq!((h, r), (1, 1));
+    let members = members.unwrap();
+    assert_eq!(members.len(), 2);
+    assert!(members.iter().any(|m| m == "8:orgid:new1"), "{members:?}");
+}
+
+/// A roster read after a pushed change is still dropped when the chat list
+/// later gives another roster version (a member added while another chat
+/// was open, whose push forgets nothing here), as on main.
+#[test]
+fn a_roster_read_after_a_change_goes_when_the_list_gives_another_version() {
+    let conv = "19:roster-after-forget-0917@thread.v2";
+    crate::api::chat::note_roster_versions([(conv, "7".to_string())]);
+    crate::api::chat::forget_members(conv);
+    crate::api::chat::remember_members(conv, vec![me(), "8:orgid:eight".into()]);
+    assert!(crate::api::chat::known_member_ids(conv).is_some());
+    crate::api::chat::note_roster_versions([(conv, "9".to_string())]);
+    assert_eq!(crate::api::chat::known_member_ids(conv), None);
+}
