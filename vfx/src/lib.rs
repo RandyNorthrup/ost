@@ -24,6 +24,7 @@ use tract_onnx::prelude::*;
 
 pub mod avatar;
 pub mod content_camera;
+pub mod replay;
 pub mod sign_detection;
 pub mod voice_isolation;
 
@@ -825,6 +826,9 @@ pub struct Processor {
     /// Masks of pictures taken before this don't count
     /// ([`Processor::reset`]).
     reset_at: Option<std::time::Instant>,
+    /// The model's time for every mask, kept while a benchmark asks
+    /// ([`Processor::keep_inference_times`]); None otherwise.
+    inference_times: Arc<Mutex<Option<Vec<std::time::Duration>>>>,
     /// The model couldn't be loaded, or its worker stopped.
     model_dead: Arc<std::sync::atomic::AtomicBool>,
     /// Whether that was told.
@@ -882,6 +886,7 @@ impl Processor {
             denoiser: Denoiser::default(),
             size: (0, 0),
             reset_at: None,
+            inference_times: Arc::new(Mutex::new(None)),
             model_dead: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             told_dead: false,
             segmenter,
@@ -903,11 +908,35 @@ impl Processor {
         self.stats
     }
 
+    /// Keep the model's time for every mask from now on, for
+    /// [`Processor::take_inference_times`] (a benchmark's: `Stats::segment`
+    /// is only the newest mask's, and a mask a newer one replaced before a
+    /// frame took it is in neither, issue #737). Off unless asked.
+    pub fn keep_inference_times(&self) {
+        self.inference_times
+            .lock()
+            .unwrap()
+            .get_or_insert_with(Vec::new);
+    }
+
+    /// The model's times kept since the last call, in the order its masks
+    /// were made; empty unless [`Processor::keep_inference_times`] was
+    /// called.
+    pub fn take_inference_times(&self) -> Vec<std::time::Duration> {
+        self.inference_times
+            .lock()
+            .unwrap()
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default()
+    }
+
     fn worker(&mut self) -> Option<&Arc<Inbox>> {
         if self.to_worker.is_none() && !self.model_dead.load(std::sync::atomic::Ordering::Relaxed) {
             let inbox = Arc::new(Inbox::default());
             let rx = inbox.clone();
             let newest = self.newest.clone();
+            let times = self.inference_times.clone();
             let (ready, up) = (self.mask_ready.clone(), self.model_up.clone());
             let end = WorkerEnd(self.model_dead.clone(), inbox.clone());
             let load = self.segmenter;
@@ -926,7 +955,11 @@ impl Processor {
                     while let Some((taken, rgb)) = rx.wait() {
                         let started = std::time::Instant::now();
                         if let Ok(mask) = seg.segment(&rgb) {
-                            *newest.lock().unwrap() = Some((taken, started.elapsed(), mask));
+                            let took = started.elapsed();
+                            if let Some(kept) = times.lock().unwrap().as_mut() {
+                                kept.push(took);
+                            }
+                            *newest.lock().unwrap() = Some((taken, took, mask));
                             MODEL_FAILED.store(false, std::sync::atomic::Ordering::Relaxed);
                             ready.notify_all();
                         }

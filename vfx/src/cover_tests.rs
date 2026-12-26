@@ -658,3 +658,54 @@ fn a_video_apps_frame_made_before_the_choice_never_comes_back() {
     filter::set_active(false);
     choose(Background::None);
 }
+
+/// The masks the counting stand-in made.
+static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Answers as `Answers` does, after 3 ms, counting its masks.
+struct Counting;
+impl Segment for Counting {
+    fn segment(&self, rgb: &[u8]) -> anyhow::Result<Vec<f32>> {
+        std::thread::sleep(Duration::from_millis(3));
+        MADE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(dark_is_a_person(rgb))
+    }
+}
+fn counting() -> anyhow::Result<Box<dyn Segment>> {
+    Ok(Box::new(Counting))
+}
+
+// Issue #737 (TASK-1183): a benchmark gets the model's time for every
+// mask, not only the newest a frame took.
+#[test]
+fn every_masks_model_time_is_kept_when_asked() {
+    let _g = fresh();
+    choose(Background::Blur(Blur::Standard));
+    MADE.store(0, std::sync::atomic::Ordering::SeqCst);
+    let mut p = Processor::with_segmenter(counting);
+    p.keep_inference_times();
+    run(&mut p, &room(W, H, true), W, H, Duration::from_millis(400));
+    // (The last picture's mask comes in after the last frame.)
+    std::thread::sleep(Duration::from_millis(200));
+    let times = p.take_inference_times();
+    let made = MADE.load(std::sync::atomic::Ordering::SeqCst) as usize;
+    assert!(made > 1, "{made}");
+    assert_eq!(times.len(), made, "one time per mask");
+    assert!(
+        times.iter().all(|t| *t >= Duration::from_millis(3)),
+        "{times:?}"
+    );
+    assert!(p.take_inference_times().is_empty(), "taken");
+    choose(Background::None);
+}
+
+#[test]
+fn no_model_times_are_kept_unless_asked() {
+    let _g = fresh();
+    choose(Background::Blur(Blur::Standard));
+    let mut p = Processor::with_segmenter(counting);
+    run(&mut p, &room(W, H, true), W, H, Duration::from_millis(100));
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(p.take_inference_times().is_empty());
+    choose(Background::None);
+}
