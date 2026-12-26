@@ -2037,6 +2037,9 @@ Window {
         // Mic and Camera's disabled reasons (ubar MicReason, CameraReason).
         muted: muted, cameraOn: cameraOn || cameraPending,
         micRestricted: micRestricted, videoRestricted: videoRestricted,
+        // Muted by the meeting with no way to ask it (Teams'
+        // canUnmuteSelf false): "Unable to unmute yourself." (TASK-1149).
+        cannotUnmuteSelf: calls.callCannotUnmuteSelf,
         noMic: micDeviceCount === 0, noAudioDevices: micDeviceCount === 0 && speakerDeviceCount === 0, noCamera: !canVideo || cameraDeviceCount === 0 && !(avatarsOffered && effects.avatarCamera), cameraBusy: calls.callCameraBusy,
         // Video off by the meeting's capability, or by your meeting policy's
         // allowIPVideo (Teams' isVideoAllowedByPolicy, TASK-0642).
@@ -5907,7 +5910,9 @@ Window {
         y: win.belowBar + 10.7
         z: 5
         onDismissed: win.mutedNoticeShown = false
-        onUnmute: { win.mutedNoticeShown = false; win.toggleMute() }
+        // Not past a shut Mic button: the meeting can't be asked then.
+        unmuteOffered: win.ubar.micReason !== "CannotUnmuteSelf"
+        onUnmute: { win.mutedNoticeShown = false; if (unmuteOffered) win.toggleMute() }
     }
     MutedNotice {
         id: speakingNotice
@@ -8425,6 +8430,7 @@ Window {
             Restricted: qsTr("Only select participants can unmute"),
             NoDevices: qsTr("No audio devices available"),
             NoDeviceSelected: qsTr("No Device Selected"),
+            CannotUnmuteSelf: qsTr("Unable to unmute yourself."),
             Policy: qsTr("Microphone disabled due to policy.")
         })[r] || ""
     }
@@ -8859,6 +8865,8 @@ Window {
         }
         Accessible.role: Accessible.Button
         Accessible.name: bb.accessibleName.length > 0 ? bb.accessibleName : bb.label
+        // Disabled: why, as the tooltip says it.
+        Accessible.description: !bb.usable ? bb.disabledTip : ""
     }
     // Teams' network reconnect (TASK-0628; pluginless reconnectTimeLimit
     // 90 s, calling screen Reconnecting / 2pReconnecting): once the media

@@ -600,6 +600,9 @@ pub(super) struct Ui {
     ),
     /// The held meeting has us muted (Teams' "muted by the meeting").
     muted_by_meeting: bool,
+    /// And can't be asked to unmute us (the Mic button shut): read from
+    /// the call as it comes back, under the slot's lock (TASK-1149).
+    cannot_unmute_self: bool,
     /// Its invitation link (Copy meeting link).
     invite_url: QString,
     /// The held meeting's Interpreter state (our language group, its
@@ -802,6 +805,48 @@ impl Held {
     }
 }
 
+/// A held call's unmute link from its conversationUpdate, read as the
+/// call shown's is (placed or answered): whether it changed (TASK-1149).
+pub(super) fn held_unmute_link(
+    outgoing: Option<&mut OutgoingCall>,
+    active: Option<&mut ActiveCall>,
+    v: &serde_json::Value,
+) -> bool {
+    let placed = outgoing.is_some_and(|c| c.apply_unmute_link(v));
+    let answered = active.is_some_and(|c| c.apply_unmute_link(v));
+    placed || answered
+}
+
+/// A held call's mute by the meeting from its rosterUpdate, read as the
+/// call shown's is: the placed call's endpoint, or with none the answered
+/// call's (its own callback tag, TASK-1149). Noted on the call and in its
+/// saved window state; muted by the meeting, its mic is muted too (as the
+/// call shown's would be), so it stays so on Resume whatever the meeting
+/// does meanwhile. Some(muted) when the update lists our endpoint.
+fn held_server_mute(held: &mut Held, json: &str) -> Option<bool> {
+    let muted = match (held.outgoing.as_ref(), held.active.as_ref()) {
+        (Some(c), _) => {
+            let muted = c
+                .endpoint_id()
+                .and_then(|id| teams_cli::calling::roster::own_server_muted(json, id))?;
+            c.set_server_muted(muted);
+            muted
+        }
+        (None, Some(c)) => answered_server_mute(c, json)?.0,
+        (None, None) => return None,
+    };
+    held.ui.muted_by_meeting = muted;
+    if muted {
+        held.ui.muted = true;
+        match (held.outgoing.as_ref(), held.active.as_ref()) {
+            (Some(c), _) => c.set_muted(true),
+            (None, Some(c)) => c.set_muted(true),
+            (None, None) => {}
+        }
+    }
+    Some(muted)
+}
+
 /// Call waiting: a signaling event of the held call goes to the held call
 /// and its saved window state, never to the call shown. Checked once, at
 /// the top of the call event handler, before any handler for the call
@@ -955,6 +1000,12 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         tracing::info!("call waiting: the held meeting's capability changed");
         kept = true;
     }
+    // Its unmute link, coming or going while it's held (TASK-1149): back
+    // in the window, its Mic button and a click follow it.
+    if held_unmute_link(held.outgoing.as_mut(), held.active.as_mut(), &v) {
+        tracing::info!("call waiting: the held meeting's unmute link changed");
+        kept = true;
+    }
     // Its compliance recorders' newest states, kept with it (TASK-0642).
     let recorders = teams_cli::calling::compliance::compliance_recordings(&v);
     if !recorders.is_empty() {
@@ -1010,20 +1061,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         } else if let Some(c) = held.active.as_mut() {
             c.apply_processing(&v);
         }
-        if let Some(c) = held.outgoing.as_ref()
-            && let Some(muted) = c
-                .endpoint_id()
-                .and_then(|id| teams_cli::calling::roster::own_server_muted(json, id))
-        {
-            c.set_server_muted(muted);
-            held.ui.muted_by_meeting = muted;
-            // Muted by the meeting: the mic is muted (as the call shown's
-            // would be), so it stays so on Resume whatever the meeting
-            // does meanwhile.
-            if muted {
-                held.ui.muted = true;
-                c.set_muted(true);
-            }
+        if let Some(muted) = held_server_mute(held, json) {
             tracing::info!(muted, "call waiting: the held meeting changed our mute");
         }
         // Our sharing's server mute (Share's rules) as the held meeting
@@ -1151,6 +1189,8 @@ fn bring_back(
         .map(|c| c.recording_consent())
         .unwrap_or_default();
     ui.capability = slot.outgoing.as_ref().map(|c| c.capability());
+    // Its Mic button as the call has it now (its link kept while held).
+    ui.cannot_unmute_self = shown_cannot_unmute_self(slot);
     // A meeting's window comes back as a joined one's is made: from the
     // meeting itself (its invitation link, capability, timers, recorder,
     // recording consent, phone audio, town hall...), not from what the
@@ -1233,6 +1273,8 @@ fn shown_ui(r: &calling::CallRust) -> Ui {
         remote_frame: calling::call_remote_frame().clone(),
         recording_consent: Default::default(),
         muted_by_meeting: calling::call_muted_by_meeting(),
+        // (Read from the call itself as it comes back.)
+        cannot_unmute_self: false,
         invite_url: calling::call_invite_url().clone(),
         interp: None,
         stream_json: calling::call_stream_json().clone(),
@@ -1523,6 +1565,7 @@ impl calling::qobject::CallBackend {
                 // The held meeting's sharing rules aren't the second call's.
                 calling::set_call_share_meeting(QString::default());
                 calling::set_call_sharing_server_muted(false);
+                calling::set_call_cannot_unmute_self(false);
                 // A town hall's stream player stops (it plays on its own,
                 // apart from the call's media).
                 calling::set_call_stream_json(QString::default());
@@ -1754,6 +1797,7 @@ impl calling::qobject::CallBackend {
         // The held call's own microphone (the second call's mute was its).
         calling::set_call_muted_shown(ui.muted);
         calling::set_call_muted_by_meeting(ui.muted_by_meeting);
+        calling::set_call_cannot_unmute_self(ui.cannot_unmute_self);
         calling::set_call_invite_url(ui.invite_url);
         calling::set_call_can_video(ui.can_video);
         calling::set_call_can_dtmf(ui.can_dtmf);
@@ -2022,5 +2066,103 @@ mod tests {
         slot.waiting_held = slot.held_more.pop();
         assert_eq!(back.map(|h| h.ui.peer.to_string()).as_deref(), Some("C"));
         assert_eq!(names(&slot), ["B", "A"]);
+    }
+
+    /// A held meeting call we answered follows the meeting's mute as a
+    /// placed one does (TASK-1149): muted while held, it comes back muted,
+    /// its Mic button shut without an unmute link and an unmute asked of
+    /// the meeting; the mute lifted while held, it comes back with the
+    /// button open and an unmute that goes straight to the mic.
+    #[test]
+    fn a_held_answered_call_follows_the_meetings_mute() {
+        let roster = |muted: bool| {
+            format!(
+                r#"{{"callTag":"a1b2c3d4e5f6","callAgentPath":"conversation/rosterUpdate/","body":{{"participants":{{
+                "8:orgid:me":{{"state":"active","endpoints":{{
+                "ep-1":{{"call":{{"mediaStreams":[{{"label":"main-audio","serverMuted":{muted},"sourceId":1,"type":"audio"}}]}}}}}}}}}}}}}}"#
+            )
+        };
+        let held = || Held {
+            // (With its endpoint state link: an unmute is asked through it.)
+            active: Some(ActiveCall::answered_for_tests(serde_json::json!({
+                "updateEndpointState": "https://cc-uswe-01.cc.skype.com/cc/v1/conv/state"
+            }))),
+            outgoing: None,
+            ui: Ui {
+                meeting: true,
+                ..Default::default()
+            },
+            second: None,
+            superseded_untagged: false,
+            since_ms: 0,
+        };
+        // (Resume: the call back in the slot, what a click there does.)
+        let back = |held: Held| CallSlot {
+            active: held.active,
+            ..Default::default()
+        };
+        let asks = |slot: &CallSlot| {
+            mute_route(
+                false,
+                shown_server_muted(None, slot.active.as_ref().map(|c| c.is_server_muted())),
+                None,
+            )
+            .ask
+        };
+
+        // Muted while held.
+        let mut h = held();
+        assert_eq!(
+            held_server_mute(&mut h, &roster(true)),
+            Some(true),
+            "the held answered call's roster wasn't read"
+        );
+        assert!(
+            h.ui.muted_by_meeting && h.ui.muted,
+            "the window state kept the mic open"
+        );
+        // (The call's own mic is set too; a test call has no media to read it on.)
+        let mut slot = back(h);
+        assert!(
+            shown_cannot_unmute_self(&slot),
+            "no unmute link: the Mic button shut"
+        );
+        assert!(asks(&slot), "an unmute asks the meeting");
+        let link = serde_json::json!({ "callAgentPath": "conversation/conversationUpdate/",
+            "callTag": "a1b2c3d4e5f6",
+            "body": { "sequenceNumber": 12, "links": { "unmute": "https://cc-uswe-01.cc.skype.com/cc/v1/conv/unmute" } } });
+        assert!(slot.active.as_mut().unwrap().apply_unmute_link(&link));
+        assert!(
+            !shown_cannot_unmute_self(&slot),
+            "with its link the button is open"
+        );
+        assert!(asks(&slot), "and an unmute still asks");
+
+        // Muted, then the mute lifted while held.
+        let mut h = held();
+        assert_eq!(held_server_mute(&mut h, &roster(true)), Some(true));
+        assert_eq!(
+            held_server_mute(&mut h, &roster(false)),
+            Some(false),
+            "the lift wasn't read"
+        );
+        assert!(!h.ui.muted_by_meeting);
+        assert!(h.ui.muted, "the lift opened the mic by itself");
+        let slot = back(h);
+        assert!(!shown_cannot_unmute_self(&slot));
+        assert!(!asks(&slot), "an unmute goes to the mic");
+
+        // Another call's roster (another callback tag) isn't this one's.
+        let mut h = held();
+        let other = roster(true).replace("a1b2c3d4e5f6", "0f3a9b2c4d5e");
+        assert_eq!(held_server_mute(&mut h, &other), None);
+        assert!(!h.ui.muted_by_meeting && !h.ui.muted);
+        assert!(!h.active.as_ref().unwrap().is_server_muted());
+
+        // held_event reads it for both kinds of held call.
+        let src = include_str!("call_waiting.rs");
+        let event = &src[src.find("pub(super) async fn held_event(").unwrap()..];
+        let event = &event[..event.find("\n}\n").unwrap()];
+        assert!(event.contains("if let Some(muted) = held_server_mute(held, json) {"));
     }
 }

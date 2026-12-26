@@ -401,6 +401,29 @@ async fn meeting_unmute_link_follows_the_conversations_updates() {
     }
 }
 
+// TASK-1149: a placed call's Mic button is shut only while the meeting has
+// muted us without an unmute link, and opens at once when the link comes
+// or the meeting lifts its mute; no link alone (a 1:1 call, links not come
+// yet) shuts nothing.
+#[test]
+fn cannot_unmute_self_only_when_the_meeting_muted_us() {
+    let mut c = call();
+    c.unmute_link = None;
+    assert!(!c.cannot_unmute_self(), "no link, not muted by the meeting");
+    c.set_server_muted(true);
+    assert!(c.cannot_unmute_self());
+    let update = |links: serde_json::Value| {
+        json!({ "callAgentPath": "conversation/conversationUpdate/", "body": {
+            "sequenceNumber": 12, "links": links } })
+    };
+    assert!(c.apply_unmute_link(&update(json!({ "unmute": l("unmute") }))));
+    assert!(!c.cannot_unmute_self(), "the link came");
+    assert!(c.apply_unmute_link(&update(json!({ "mute": l("mute") }))));
+    assert!(c.cannot_unmute_self());
+    c.set_server_muted(false);
+    assert!(!c.cannot_unmute_self(), "the meeting lifted its mute");
+}
+
 // TASK-1152: the meeting refusing the ask is an error to the click (which
 // then leaves nothing pending), and tells no endpoint state either.
 #[tokio::test]

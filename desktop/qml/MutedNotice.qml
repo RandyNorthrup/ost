@@ -23,7 +23,10 @@ Item {
     property string icon: "mic-off-20-filled"
     property string title: qsTr("You've been muted")
     property string text: qsTr("You have been muted.")
-    property string action: qsTr("Unmute")
+    /// The muted notice offers Unmute only where it can do something (not
+    /// while the meeting can't be asked: TASK-1149).
+    property bool unmuteOffered: true
+    property string action: unmuteOffered ? qsTr("Unmute") : ""
     // A second line of text (Teams' "Your microphone is muted" hint)
     // makes the card 20 taller.
     readonly property real extra: Math.max(0, body.height - 20)

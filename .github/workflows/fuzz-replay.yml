@@ -144,6 +144,7 @@ on:
       - src/calling/device_health.rs
       - src/calling/display.rs
       - src/calling/e2ee.rs
+      - src/calling/endpoint_state.rs
       - src/calling/frames.rs
       - src/calling/global_shortcuts.rs
       - src/calling/ice.rs
@@ -369,6 +370,7 @@ on:
       - src/calling/device_health.rs
       - src/calling/display.rs
       - src/calling/e2ee.rs
+      - src/calling/endpoint_state.rs
       - src/calling/frames.rs
       - src/calling/global_shortcuts.rs
       - src/calling/ice.rs
