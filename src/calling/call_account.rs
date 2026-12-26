@@ -116,13 +116,30 @@ impl CallKey {
     }
 
     /// The Skype token the call's request goes with, the stored sign-in
-    /// renewed first when it's the call's account and its token lapsed.
+    /// renewed first when it's the call's account and its token lapsed or
+    /// is missing.
     pub async fn skype_token(&self) -> Option<String> {
-        if self
-            .store()
-            .is_some_and(|c| usable(c.get_skype_token()).is_none())
-            && let Err(e) = renew_to_the_end(crate::auth::oauth::refresh_expired()).await
-        {
+        // (A missing one is renewed in full: the background renewal leaves
+        // a work sign-in's alone, and a sign-in whose Skype exchange failed
+        // stores the other tokens without it; Codex on #1052. Not while the
+        // call's own token is good: the keep-alive asks all through a call,
+        // and a failing exchange would go to Azure AD each time.)
+        let own_good = usable(self.own.clone()).is_some();
+        let lapsed = self.store().and_then(|c| {
+            let t = c.get_skype_token();
+            let missing = t.as_ref().is_none_or(|t| t.token.is_empty());
+            if usable(t).is_some() || (missing && own_good) {
+                None
+            } else {
+                Some(missing)
+            }
+        });
+        let renewed = match lapsed {
+            Some(true) => Some(renew_to_the_end(crate::auth::oauth::refresh()).await),
+            Some(false) => Some(renew_to_the_end(crate::auth::oauth::refresh_expired()).await),
+            None => None,
+        };
+        if let Some(Err(e)) = renewed {
             tracing::debug!("token renewal for a call request: {e:#}");
         }
         // (Read again with its account: another may have signed in

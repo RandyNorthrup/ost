@@ -206,6 +206,61 @@ async fn a_failed_renewal_leaves_the_calls_tokens_until_their_real_end() {
     );
 }
 
+/// A work sign-in stored without a Skype token (its exchange failed at
+/// sign-in, the other tokens saved; the background renewal leaves it so): a
+/// call's request renews it in full first and goes with the new one
+/// (Codex on #1052).
+#[tokio::test]
+async fn a_work_sign_in_without_a_skype_token_is_renewed_for_the_calls_request() {
+    use crate::auth::oauth::net_tests::{ONE_AT_A_TIME, WORK_TOKEN, token_endpoint};
+    let _one = ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    server.json(
+        "POST",
+        "https://teams.microsoft.com/api/authsvc/v1.0/authz",
+        200,
+        serde_json::json!({"tokens": {"skypeToken": "new-skype", "expiresIn": 86399}}),
+    );
+    token_endpoint(&server, WORK_TOKEN);
+    let mut without = a();
+    without.skype_token = None;
+    server.sign_in_with(without);
+    let key = CallKey::of_store();
+    assert!(key.account().is_some(), "the call has its account");
+    assert_eq!(key.skype_token().await.as_deref(), Some("new-skype"));
+    assert!(
+        !server.requests_to(WORK_TOKEN).is_empty(),
+        "a renewal was asked"
+    );
+}
+
+/// The same sign-in without a Skype token, but a call whose own token is
+/// good: its request goes with that, and Azure AD isn't asked (the
+/// keep-alive asks all through a call).
+#[tokio::test]
+async fn a_call_with_its_own_good_token_doesnt_renew_a_missing_skype_token() {
+    use crate::auth::oauth::net_tests::{ONE_AT_A_TIME, WORK_TOKEN, token_endpoint};
+    let _one = ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    server.json(
+        "POST",
+        "https://teams.microsoft.com/api/authsvc/v1.0/authz",
+        200,
+        serde_json::json!({"tokens": {"skypeToken": "new-skype", "expiresIn": 86399}}),
+    );
+    token_endpoint(&server, WORK_TOKEN);
+    let mut without = a();
+    without.skype_token = None;
+    server.sign_in_with(without);
+    let key = CallKey::of_store().with_own(own("a-own", 3600));
+    let token = key.skype_token().await;
+    assert!(
+        server.requests_to(WORK_TOKEN).is_empty(),
+        "no renewal while the call's own token is good"
+    );
+    assert_eq!(token.as_deref(), Some("a-own"));
+}
+
 /// A token minted from the stored sign-in for a call (the recorder's) only
 /// while the store is the call's account, before the mint and after it:
 /// B's sign-in landing during the mint leaves the call without it, and

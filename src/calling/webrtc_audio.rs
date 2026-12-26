@@ -6660,7 +6660,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     fn one_to_one_calls_offer_and_answer_abs_send_time_and_remb() {
         use super::super::abs_send_time as abs;
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare(&Default::default())).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         local.one_to_one = true;
         let remb_lines = |sdp: &str| sdp.matches("a=rtcp-fb:* goog-remb\r\n").count();
@@ -6768,7 +6770,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     fn the_answer_echoes_the_abs_send_time_uri_as_offered() {
         use super::super::abs_send_time as abs;
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare(&Default::default())).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         local.one_to_one = true;
         let standard = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
@@ -6791,7 +6795,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
             assert_eq!(lines, [want.as_str(), want.as_str()], "{a}");
         }
         // Our offers before any other's: Teams desktop's spelling.
-        let mut fresh = rt.block_on(LocalAudio::prepare(&Default::default())).unwrap();
+        let mut fresh = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         fresh.one_to_one = true;
         assert!(fresh.offer_sdp().contains(abs::EXTENSION_URI));
@@ -6804,7 +6810,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     fn later_lines_keep_the_peers_abs_send_time_uri() {
         use super::super::abs_send_time as abs;
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare(&Default::default())).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         local.one_to_one = true;
         let standard = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
@@ -6825,7 +6833,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         assert!(!later.contains(abs::EXTENSION_URI), "{later}");
         // Our own offers keep Teams desktop's spelling until we have seen
         // another.
-        let mut fresh = rt.block_on(LocalAudio::prepare(&Default::default())).unwrap();
+        let mut fresh = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         fresh.one_to_one = true;
         assert!(fresh.bandwidth(None).lines().contains(abs::EXTENSION_URI));
@@ -6838,7 +6848,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     #[test]
     fn only_a_one_to_one_call_offers_abs_send_time_and_remb() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare(&Default::default())).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
         assert!(!local.one_to_one);
         let offer = local.offer_sdp();
         assert!(
@@ -6870,7 +6882,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     #[test]
     fn an_answer_cannot_put_abs_send_time_on_our_twcc_id() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare(&Default::default())).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         local.one_to_one = true;
         assert_eq!(local.twcc_id, super::super::twcc::EXTENSION_ID);
@@ -6900,7 +6914,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     fn the_kept_offer_drops_what_the_answer_did_not_take() {
         use super::super::abs_send_time as abs;
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare(&Default::default())).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         local.one_to_one = true;
         let offer = local.offer_sdp_with_video();
@@ -6928,7 +6944,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     #[test]
     fn an_unusable_abs_send_time_id_is_not_taken() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare(&Default::default())).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         local.one_to_one = true;
         let answer = |id: u8, twcc: Option<u8>| {

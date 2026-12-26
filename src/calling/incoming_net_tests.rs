@@ -2196,7 +2196,9 @@ async fn an_answer_keeps_a_mute_clicked_while_it_connects() {
     for (n, (microphone_on, start, click)) in cases.into_iter().enumerate() {
         let answer_url = cc(&format!("answer-{n}"));
         server.json("POST", &answer_url, 200, json!({}));
-        let caller = webrtc_audio::LocalAudio::prepare(&Default::default()).await.unwrap();
+        let caller = webrtc_audio::LocalAudio::prepare(&Default::default())
+            .await
+            .unwrap();
         let offer = caller.offer_sdp();
         let mut invitation = legacy(Some(&offer));
         invitation["callInvitation"]["links"]["mediaAnswer"] = json!(answer_url);
