@@ -2035,7 +2035,7 @@ impl qobject::FilesBackend {
                     // Give access, for those people.
                     "grant" => {
                         let people: Vec<api::share_members::ShutOut> = serde_json::from_value(args["people"].clone())?;
-                        api::share_members::grant(&item, &people, args["edit"].as_bool().unwrap_or(false)).await?;
+                        api::share_members::grant(&item, &people).await?;
                         json!({})
                     }
                     "post" => {

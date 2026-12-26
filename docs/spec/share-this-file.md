@@ -25,13 +25,13 @@ Opened from Share in a search file card's ··· (Grid view). Measured on winpc 
     or shared channel's own. You and bots are left out. Up to 100 people are looked up in Graph
     (`$batch`, 20 at a time) for their sign-in names, then asked about with `CheckPermissions`,
     30 at a time (Teams' `checkAccessRecipientsLimit`).
-  - While it runs the bar says "Checking permissions... Please wait."; Share works meanwhile. A
+  - While it runs the bar says "Checking permissions ..."; Share works meanwhile. A
     check that fails says nothing. Someone the directory doesn't know (deleted, or of another
     organization) isn't counted.
   - When some can't open the file: "Some people can't access this item." and Give access, which
-    gives those people access of their own (`driveItem/invite` with `objectId` and
-    `requireSignIn`), as "Can edit" or "Can view" by the link chosen, or by the file's default
-    link while the link is for people with existing access. A refusal, or a partial success, says
+    lets those people view the file, no more, whatever the link chosen lets people do
+    (`driveItem/invite` with `objectId`, `roles: ["read"]`, `requireSignIn` and no mail). Teams'
+    card opens its permission dialog from Give access instead. A refusal, or a partial success, says
     "Permissions not granted" and keeps Give access.
   - Teams gives access to 100 people at most (`inviteApiUserPayloadLimit`). In a bigger chat, only
     the first 100 are asked about, and after Give access the bar says "Only 100 people in this

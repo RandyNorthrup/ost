@@ -241,7 +241,7 @@ async fn give_access_invites_the_members_and_a_refusal_is_an_error() {
         200,
         json!({ "value": [{ "id": "1", "roles": ["read"] }, { "id": "2", "roles": ["read"] }] }),
     );
-    grant(&item(host), &people, false).await.unwrap();
+    grant(&item(host), &people).await.unwrap();
     let sent = server.requests_to(&invite_url(host));
     assert_eq!(sent.len(), 1);
     assert_eq!(
@@ -250,6 +250,7 @@ async fn give_access_invites_the_members_and_a_refusal_is_an_error() {
             "recipients": [{ "objectId": oid(0) }, { "objectId": oid(1) }],
             "roles": ["read"],
             "requireSignIn": true,
+            "sendInvitation": false,
         })
     );
     // Only some got it.
@@ -258,18 +259,18 @@ async fn give_access_invites_the_members_and_a_refusal_is_an_error() {
         &invite_url(host),
         207,
         json!({ "value": [
-            { "id": "1", "roles": ["write"] },
+            { "id": "1", "roles": ["read"] },
             { "failedRecipientResults": [{ "error": { "code": "accessDenied" } }] },
         ] }),
     );
-    assert!(grant(&item(host), &people, true).await.is_err());
+    assert!(grant(&item(host), &people).await.is_err());
     // Nobody did.
     server.json("POST", &invite_url(host), 403, json!({}));
-    assert!(grant(&item(host), &people, true).await.is_err());
+    assert!(grant(&item(host), &people).await.is_err());
     // Nobody to give it to, or no file: nothing is sent.
     let before = server.requests_to(&invite_url(host)).len();
-    assert!(grant(&item(host), &[], true).await.is_err());
-    assert!(grant(&ItemRef::default(), &people, true).await.is_err());
+    assert!(grant(&item(host), &[]).await.is_err());
+    assert!(grant(&ItemRef::default(), &people).await.is_err());
     assert_eq!(server.requests_to(&invite_url(host)).len(), before);
 }
 
@@ -281,8 +282,8 @@ fn a_grant_never_names_more_than_the_limit() {
             guest: false,
         })
         .collect();
-    let body = grant_body(&many, true);
+    let body = grant_body(&many);
     assert_eq!(body["recipients"].as_array().unwrap().len(), GRANT_LIMIT);
-    assert_eq!(body["roles"], json!(["write"]));
+    assert_eq!(body["roles"], json!(["read"]));
     assert!(!granted(&json!({})), "an answer without entries");
 }

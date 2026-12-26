@@ -121,7 +121,7 @@ Item {
             pickOne(root.design)
             compare(asked("members").length, 1)
             compare(JSON.parse(asked("members")[0][3]).target.id, "19:design@thread.v2")
-            compare(bar(), "Checking permissions... Please wait.")
+            compare(bar(), "Checking permissions ...")
             compare(give(), false)
             answerLast("members", { no_access: [], limit: 0 })
             compare(bar(), "")
@@ -139,8 +139,8 @@ Item {
             button.forceActiveFocus()
             keyClick(Qt.Key_Return)
             compare(asked("grant").length, 1)
-            // Those people, no one else, with the file's default role.
-            compare(JSON.parse(asked("grant")[0][3]), { people: two.no_access, edit: false })
+            // Those people, no one else.
+            compare(JSON.parse(asked("grant")[0][3]), { people: two.no_access })
             // Once, and nothing is shared before the answer.
             dialog.giveAccess()
             dialog.share()
@@ -174,6 +174,13 @@ Item {
             answerLast("grant", {})
             compare(bar(), "Only 100 people in this chat will get access. Others will have to request access.")
             compare(give(), false)
+            // Not while the link chosen lets everyone in.
+            dialog.linkForTest(0, true)
+            compare(bar(), "")
+            dialog.linkForTest(1, true)
+            compare(bar(), "")
+            dialog.linkForTest(3, true)
+            verify(bar().startsWith("Only 100 people"))
         }
 
         function test_a_check_that_fails_says_nothing() {
@@ -190,7 +197,7 @@ Item {
             compare(bar(), "")
             pickOne(root.general)
             filesBackend.shareDone(late, JSON.stringify(two), "")
-            compare(bar(), "Checking permissions... Please wait.")
+            compare(bar(), "Checking permissions ...")
             answerLast("members", { no_access: [], limit: 0 })
             compare(bar(), "")
         }
@@ -206,7 +213,7 @@ Item {
             answerLast("members", two)
             compare(bar(), some)
             dialog.giveAccess()
-            compare(JSON.parse(asked("grant")[0][3]), { people: [{ oid: "o2", guest: true }], edit: true })
+            compare(JSON.parse(asked("grant")[0][3]), { people: [{ oid: "o2", guest: true }] })
             answerLast("grant", {})
             compare(bar(), "")
             // People in this chat, then existing access: not asked again.

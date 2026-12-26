@@ -184,9 +184,9 @@ Popup {
     /// currently in this chat" for a chat's.
     function linkOpensFor(m) { return scope === 0 || (scope === 1 && !m.guest) || (scope === 4 && !channelPicked) }
     readonly property var shutOut: single && members ? members.no_access.filter(m => !linkOpensFor(m)) : []
-    readonly property string membersLine: checkingMembers && !linkOpensFor({ guest: true }) ? qsTr("Checking permissions... Please wait.")
-        : shutOut.length ? (grantFailed ? qsTr("Permissions not granted") : qsTr("Some people can't access this item."))
-        : grantLimit ? qsTr("Only %1 people in this chat will get access. Others will have to request access.").arg(grantLimit) : ""
+    readonly property string membersLine: checkingMembers && !linkOpensFor({ guest: true }) ? qsTr("Checking permissions ...", "files:kaglmd94z")
+        : shutOut.length ? (grantFailed ? qsTr("Permissions not granted", "files:k8zccvpny") : qsTr("Some people can't access this item.", "files:kb113w2zk"))
+        : grantLimit && !linkOpensFor({ guest: false }) ? qsTr("Only %1 people in this chat will get access. Others will have to request access.", "files:k3bgguktc").arg(grantLimit) : ""
     onMembersLineChanged: if (opened && membersLine) contentItem.Accessible.announce(membersLine)
     onScopeChanged: checkMembers()
     function forgetMembers() { memberRun++; membersAsked = false; checkingMembers = false; members = null; granting = false; grantFailed = false; grantLimit = 0 }
@@ -195,15 +195,15 @@ Popup {
         membersAsked = true; checkingMembers = true
         Backends.files.shareAction(memberTag + "members", JSON.stringify(item), JSON.stringify({ target: picked[0] }))
     }
-    /// Give access: a chat's or channel's members get it now, with the
-    /// link's role (the file's default one while the link is for people with
-    /// existing access); for picked people it opens Link settings.
+    /// Give access: a chat's or channel's members can view the file from now
+    /// on (no more than that, whatever the link lets people do); for picked
+    /// people it opens Link settings.
     function giveAccess() {
         if (granting) return
         if (!single) { outside.openLinkSettings(item, fileName, fileType, scope, edit, expiration, password); return }
         if (!shutOut.length) return
         granting = true; grantFailed = false; grantedTo = shutOut
-        Backends.files.shareAction(memberTag + "grant", JSON.stringify(item), JSON.stringify({ people: grantedTo, edit: scope === 3 ? !!info && info.default_edit : edit }))
+        Backends.files.shareAction(memberTag + "grant", JSON.stringify(item), JSON.stringify({ people: grantedTo }))
     }
     function grantDone(ok) {
         granting = false

@@ -137,12 +137,14 @@ pub async fn check(client: &TeamsClient, item: &ItemRef, roster: &Roster) -> Res
 }
 
 /// Teams' invite, by directory id. Each gets access of their own to the
-/// file (`requireSignIn`), not a link: the message carries the link.
-pub fn grant_body(people: &[ShutOut], edit: bool) -> Value {
+/// file (`requireSignIn`), not a link: the message carries the link. It
+/// lets them view the file, no more, and nobody gets a mail about it.
+pub fn grant_body(people: &[ShutOut]) -> Value {
     json!({
         "recipients": people.iter().take(GRANT_LIMIT).map(|p| json!({ "objectId": p.oid })).collect::<Vec<_>>(),
-        "roles": [if edit { "write" } else { "read" }],
+        "roles": ["read"],
         "requireSignIn": true,
+        "sendInvitation": false,
     })
 }
 
@@ -161,8 +163,8 @@ pub fn granted(reply: &Value) -> bool {
     })
 }
 
-/// Give `people` access to the file; an error unless all of them got it.
-pub async fn grant(item: &ItemRef, people: &[ShutOut], edit: bool) -> Result<()> {
+/// Let `people` view the file; an error unless all of them got access.
+pub async fn grant(item: &ItemRef, people: &[ShutOut]) -> Result<()> {
     if people.is_empty() {
         bail!("Nobody to give access to");
     }
@@ -176,7 +178,7 @@ pub async fn grant(item: &ItemRef, people: &[ShutOut], edit: bool) -> Result<()>
             item.site.trim_end_matches('/'),
             id.to_ascii_lowercase()
         ),
-        &grant_body(people, edit),
+        &grant_body(people),
         &[
             ("accept", "application/json"),
             ("content-type", "application/json"),
