@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-25T14:49:00Z'
-updated_date: '2026-12-26T01:00:00Z'
+updated_date: '2026-12-26T03:11:00Z'
 labels:
   - calling
   - audio
@@ -48,4 +48,6 @@ Test: calling_logic::tests::recording_consent_holds_the_lobby_switchs_unmute (th
 - e6 the old "mute only when shown unmuted", run 51872119662: :591 (mute_to(true) always).
 
 #1 stays open: whether Teams sends a meeting's recording consent details to a participant waiting in its lobby is measured in the cb1226 slot (2026-12-26 01:30 UTC, leg B).
+
+#1's meeting, proven 2026-12-26 03:03 UTC (bpath4.sh, out-0300): as test1, backend.createEvent(subject, start, end, "", true) → found in calendarBackend.calendarJson (id, join_url) → calendarAction eventOptions (EveryoneInCompany) → setEventOptions {AutoAdmittedUsers: "OrganizerOnly"} → read back OrganizerOnly → backend.deleteEvent(id), a new calendar read without it. Graph's onlineMeetings route was refused (403) for this account. #1 itself (consent asked in the lobby, the unmute held) still needs a live slot.
 <!-- SECTION:NOTES:END -->
