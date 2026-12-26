@@ -945,6 +945,54 @@ void styleTable(QTextTable *t)
         }
 }
 
+// Lists as Teams' editor writes them (TASK-1171): a list inside a list item
+// is inside that <li>, one QTextList is one <ul>/<ol>, and an <ol> keeps its
+// numbering (its start; one taken up again after a paragraph goes on from
+// where it was). A list's depth is its format's indent, as Qt's HTML import
+// and the importer set it (1 at the top).
+struct ListWriter
+{
+    QString &out;
+    struct Open
+    {
+        QTextList *list;
+        int depth;
+    };
+    QList<Open> open;
+
+    static bool numbered(QTextList *l) { return l->format().style() <= QTextListFormat::ListDecimal; }
+    void closeTop()
+    {
+        out += numbered(open.last().list) ? QStringLiteral("</li></ol>") : QStringLiteral("</li></ul>");
+        open.removeLast();
+    }
+    void closeAll()
+    {
+        while (!open.isEmpty())
+            closeTop();
+    }
+    void item(const QTextBlock &block, QTextList *list)
+    {
+        const int depth = qMax(1, list->format().indent());
+        while (!open.isEmpty() && open.last().depth > depth)
+            closeTop();
+        if (!open.isEmpty() && open.last().depth == depth && open.last().list != list)
+            closeTop();
+        if (!open.isEmpty() && open.last().list == list) {
+            out += QStringLiteral("</li>");
+        } else {
+            if (!numbered(list)) {
+                out += QStringLiteral("<ul>");
+            } else {
+                const int n = qMax(1, list->format().start()) + qMax(0, list->itemNumber(block));
+                out += n > 1 ? QStringLiteral("<ol start=\"%1\">").arg(n) : QStringLiteral("<ol>");
+            }
+            open.append({list, depth});
+        }
+        out += QStringLiteral("<li>") + blockInline(block);
+    }
+};
+
 // A table as Teams' editor sends it: <table><tbody><tr><td><p>…</p></td>…
 // (Teams' editor also puts CRLF between block tags; OST's messages leave
 // those out everywhere, and Teams draws both alike).
@@ -960,9 +1008,18 @@ QString tableHtml(QTextTable *t)
                 continue;
             out += QStringLiteral("<td>") + nl;
             QTextDocument *doc = t->document();
+            // (A list in a cell stays a list.)
+            ListWriter lists {out, {}};
             for (QTextBlock b = doc->findBlock(cell.firstPosition());
-                 b.isValid() && b.position() <= cell.lastPosition(); b = b.next())
+                 b.isValid() && b.position() <= cell.lastPosition(); b = b.next()) {
+                if (QTextList *l = b.textList()) {
+                    lists.item(b, l);
+                    continue;
+                }
+                lists.closeAll();
                 out += blockHtml(b) + nl;
+            }
+            lists.closeAll();
             out += QStringLiteral("</td>") + nl;
         }
         out += QStringLiteral("</tr>") + nl;
@@ -975,15 +1032,9 @@ QString tableHtml(QTextTable *t)
 QString documentHtml(QTextDocument *doc)
 {
     QString out;
-    QTextList *openList = nullptr;
+    ListWriter lists {out, {}};
     bool inQuote = false;
-    auto closeList = [&]() {
-        if (openList) {
-            out += openList->format().style() == QTextListFormat::ListDecimal ? QStringLiteral("</ol>")
-                                                                              : QStringLiteral("</ul>");
-            openList = nullptr;
-        }
-    };
+    auto closeList = [&]() { lists.closeAll(); };
     for (QTextBlock block = doc->begin(); block.isValid(); block = block.next()) {
         if (QTextTable *t = QTextCursor(block).currentTable()) {
             closeList();
@@ -1025,13 +1076,7 @@ QString documentHtml(QTextDocument *doc)
             inQuote = q;
         }
         if (QTextList *list = block.textList()) {
-            if (list != openList) {
-                closeList();
-                openList = list;
-                out += list->format().style() == QTextListFormat::ListDecimal ? QStringLiteral("<ol>")
-                                                                              : QStringLiteral("<ul>");
-            }
-            out += QStringLiteral("<li>") + blockInline(block) + QStringLiteral("</li>");
+            lists.item(block, list);
             continue;
         }
         closeList();
@@ -1172,8 +1217,17 @@ struct Importer
                     l->add(cur.block());
                 } else {
                     QTextListFormat lf;
-                    lf.setStyle(b.value(QStringLiteral("list")).toString() == u"ol" ? QTextListFormat::ListDecimal
-                                                                                    : QTextListFormat::ListDisc);
+                    const bool ol = b.value(QStringLiteral("list")).toString() == u"ol";
+                    // A list inside a list item one step in, its marker as
+                    // Qt draws that depth; an <ol>'s start kept (TASK-1171).
+                    const int depth = 1 + b.value(QStringLiteral("indent")).toInt();
+                    lf.setIndent(depth);
+                    lf.setStyle(ol                   ? QTextListFormat::ListDecimal
+                                        : depth == 2 ? QTextListFormat::ListCircle
+                                        : depth >= 3 ? QTextListFormat::ListSquare
+                                                     : QTextListFormat::ListDisc);
+                    if (ol && b.value(QStringLiteral("start")).toInt() > 1)
+                        lf.setStart(b.value(QStringLiteral("start")).toInt());
                     lists.insert(id, cur.createList(lf));
                 }
             } else if (kind == u"h" && level >= 1 && level <= 3) {
@@ -2147,6 +2201,17 @@ void ensureTestApp()
     }
 }
 } // namespace
+
+// For src/rich_text.rs's tests: `html` put in as an edit puts a message in
+// the box (Qt's HTML import, as ComposeBox's setHtml), then exported as the
+// message's HTML (TASK-1171).
+extern "C" char *ost_rich_test_edit_html(const char *html_utf8) noexcept
+{
+    ensureTestApp();
+    QTextDocument doc;
+    QTextCursor(&doc).insertHtml(QString::fromUtf8(html_utf8));
+    return dup(documentHtml(&doc));
+}
 
 // For src/rich_text.rs's tests: a document of `text`'s paragraphs (one per
 // line; a line starting "```" is an auto-detected code block line, a

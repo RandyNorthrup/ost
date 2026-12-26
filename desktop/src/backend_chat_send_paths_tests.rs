@@ -660,6 +660,11 @@ fn every_send_way_checks_for_a_lost_picture() {
         ("backend.rs", "draft_teams_form"),
         // The share dialog's note: a text box with no pictures.
         ("backend_files.rs", "share_action"),
+        // A test of the box's export (TASK-1171): HTML compared, nothing sent.
+        (
+            "rich_text.rs",
+            "nested_lists_keep_their_structure_every_way_out",
+        ),
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut seen = 0;

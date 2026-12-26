@@ -7525,6 +7525,14 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
             ("ul" | "ol" | "li", false) => {
                 out.push('<');
                 out.push_str(&name);
+                // A numbered list's first number, when not 1 (TASK-1171).
+                if name == "ol"
+                    && let Some(n) = editor_attr(tag, "start")
+                        .and_then(|v| v.trim().parse::<u32>().ok())
+                        .filter(|n| *n > 1)
+                {
+                    out.push_str(&format!(" start=\"{n}\""));
+                }
                 out.push('>');
             }
             ("ul" | "ol" | "li", true) => {
