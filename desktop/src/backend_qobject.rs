@@ -335,8 +335,8 @@ impl qobject::Backend {
                         // this one's load (0.6.1).
                         views_of_another_go();
                         forget_another_accounts_state();
-                        // Not the push socket's account: OST restarts
-                        // (TASK-1153), loading nothing here.
+                        // Not the account the window was loaded for: OST
+                        // restarts (TASK-1153), loading nothing here.
                         if this.as_mut().restart_for_another_account() {
                             return;
                         }
@@ -551,8 +551,8 @@ impl qobject::Backend {
                         // this one's load (0.6.1).
                         views_of_another_go();
                         forget_another_accounts_state();
-                        // Not the push socket's account: OST restarts
-                        // (TASK-1153), loading nothing here.
+                        // Not the account the window was loaded for: OST
+                        // restarts (TASK-1153), loading nothing here.
                         if this.as_mut().restart_for_another_account() {
                             return;
                         }
@@ -600,8 +600,9 @@ impl qobject::Backend {
     }
 
     /// After a sign-in, with the state kept for another account gone: not
-    /// the push socket's account (both known and the same), OST restarts,
-    /// once, its call ended first (TASK-1153). True when it does.
+    /// the account the window was last loaded for (both known and the
+    /// same), OST restarts, once, its call ended first (TASK-1153). True
+    /// when it does.
     fn restart_for_another_account(mut self: Pin<&mut Self>) -> bool {
         let now = teams_cli::config::Config::load()
             .ok()
@@ -1954,6 +1955,15 @@ impl qobject::Backend {
         // (A load nothing signed in before: a start's, a retry's. A sign-in
         // checked already, before its other account's state went.)
         views_of_another_go();
+        // The account the window shows from now on, for the next sign-in
+        // (TASK-1153): another restarts OST, whether or not the push socket
+        // has started (a sign-in can complete before the list is shown, or
+        // with no socket at all).
+        let oid = teams_cli::config::Config::load()
+            .ok()
+            .and_then(|c| c.object_id())
+            .unwrap_or_default();
+        crate::account_restart::shown_for(&oid);
         self.as_mut().set_busy(true);
         self.as_mut().set_status_text(QString::from(tr("Loading…")));
         // The chat list as last shown, until the overview's is in, and the
@@ -6514,15 +6524,6 @@ fn start_push_socket() -> Option<tokio::sync::broadcast::Receiver<teams_cli::eve
     if STARTED.swap(true, Ordering::SeqCst) {
         return None;
     }
-    // Its account, for the next sign-in (TASK-1153): the sign-in stored
-    // now, as the socket starts, not one read later. (Started alongside
-    // the list's load, a sign-in as another account can complete before
-    // the list is shown.)
-    let oid = teams_cli::config::Config::load()
-        .ok()
-        .and_then(|c| c.object_id())
-        .unwrap_or_default();
-    crate::account_restart::push_started_for(&oid);
     let events = teams_cli::event_hub::subscribe();
     let policy = teams_cli::policy::current();
     if policy.better_together_allowed()
