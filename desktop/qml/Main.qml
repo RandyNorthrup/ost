@@ -4688,31 +4688,23 @@ Window {
         else needJoinTeamPage().load()
     }
     // A new or joined team: back to the chat with its first channel open
-    // once the team list has it (found by thread, else group id, else
-    // name: the create answer may carry neither id).
-    property var pendingTeam: null
-    function teamReady(groupId, threadId, created, name) {
+    // once the team list has it (NewTeamJump.qml).
+    function teamReady(groupId, threadId, made) {
         window.teamPage = ""
         chatList.yourTeamsOpen = false
-        window.pendingTeam = { thread: threadId || "", group: groupId || "", name: name || "", created: !!created, tries: 0 }
-        chatBackend.reloadTeams()
+        newTeamJump.wait(groupId, threadId, made)
     }
     // Teams, once a team is made (winpc 2026-11-16): "Add members to
     // {team}" with Skip / Add, then its first channel opens.
-    Connections {
-        target: chatBackend
-        function onTeamsJsonChanged() {
-            const p = window.pendingTeam
-            if (!p) return
-            const t = JSON.parse(chatBackend.teamsJson || "[]").find(t => (p.thread && t.thread_id === p.thread) || (p.group && t.id === p.group) || (!p.thread && !p.group && p.name && t.name === p.name))
-            if (!t) { if (++p.tries < 6) pendingTeamRetry.restart(); return }
-            window.pendingTeam = null
+    NewTeamJump {
+        id: newTeamJump
+        chats: chatBackend
+        onReady: (t, made) => {
             const first = (t.channels || []).find(c => c.id === t.thread_id) || (t.channels || [])[0]
             chatBackend.selectChat(t.thread_id, first ? first.name : "General")
-            if (p.created) { newTeamMembers.afterCreate = true; newTeamMembers.start(t.id, t.thread_id, t.name) }
+            if (made) { newTeamMembers.afterCreate = true; newTeamMembers.start(t.id, t.thread_id, t.name) }
         }
     }
-    Timer { id: pendingTeamRetry; interval: 3000; onTriggered: if (window.pendingTeam) chatBackend.reloadTeams() }
     AddMembersDialog { id: newTeamMembers; onClosed: afterCreate = false }
     // Create team's Channel Agent toasts: bottom left, 15 right of the app
     // bar, 16 above the bottom.
@@ -4729,7 +4721,7 @@ Window {
             CreateTeamDialog {
                 id: createTeamDialogSelf
                 onMoreOptions: window.openTeamPage("create")
-                onCreated: (g, t) => window.teamReady(g, t, true, window.createTeamDialog.lastName)
+                onCreated: (g, t) => window.teamReady(g, t, true)
                 onAddChannelAgent: (channel, thread, group, team) => channelAgentToast.start(channel, thread, group, team)
             }
         }
