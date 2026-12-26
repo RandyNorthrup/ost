@@ -1470,8 +1470,8 @@ mod tests {
         }
         assert_eq!(
             src.matches("forget_another_accounts_state();").count(),
-            4,
-            "and the start's, before any view, and the opening's"
+            5,
+            "and the start's, before any view, the opening's, and a reload's restart (TASK-1153)"
         );
         let start = fn_body(src, "pub fn start(");
         let forget = start

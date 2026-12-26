@@ -96,7 +96,7 @@ fn the_same_account_signing_in_again_is_known_and_the_same_on_both_sides() {
             "{account}: known on both sides"
         );
         let mut shown = Some(first.clone());
-        // (as shown_for keeps it)
+        // (as load_begins keeps it)
         if let Some(Some(o)) = &mut shown {
             *o = o.to_ascii_lowercase();
         }
@@ -162,7 +162,11 @@ fn another_or_an_unknown_account_restarts_and_nothing_before_a_load() {
 #[test]
 fn a_policy_refusal_drops_the_sockets_pushes_until_the_same_account_signs_in() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    shown_for(&A_OID.to_ascii_uppercase());
+    *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    assert_eq!(
+        load_begins(Some(&A_OID.to_ascii_uppercase())),
+        LoadBegins::Go
+    );
     PUSHES_DROPPED.store(false, Ordering::SeqCst);
     assert!(!pushes_dropped());
     // Refused by the organization's policy: nobody is signed in.
@@ -293,14 +297,24 @@ fn the_restart_comes_after_the_forgetting_and_before_the_load() {
         .find("teams_cli::config::Config::load()")
         .expect("the sign-in stored now");
     let noted = load
-        .find("crate::account_restart::shown_for(&oid);")
-        .expect("its account");
+        .find("crate::account_restart::load_begins(oid.as_deref())")
+        .expect("its account, asked and recorded");
+    // Another account stored: the state kept for the one before goes, and
+    // OST restarts, nothing loaded.
+    let forget = load
+        .find("forget_another_accounts_state();")
+        .expect("the one before's state");
+    let restart = load
+        .find("if self.as_mut().restart_for_another_account() {")
+        .expect("the restart");
+    let ret = restart + load[restart..].find("return;").expect("nothing loads");
     let loads = load
         .find("self.as_mut().set_busy(true);")
         .expect("the load");
-    assert!(policy < views && views < read && read < noted && noted < loads);
+    assert!(policy < views && views < read && read < noted);
+    assert!(noted < forget && forget < restart && restart < ret && ret < loads);
     assert_eq!(
-        src.matches("crate::account_restart::shown_for(").count(),
+        src.matches("crate::account_restart::load_begins(").count(),
         1,
         "recorded there only"
     );
@@ -402,7 +416,7 @@ fn load_start(src: &str) -> &str {
 fn the_account_shown_decides_whether_the_push_socket_started_or_not() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let src = include_str!("backend_qobject.rs");
-    let records = load_start(src).contains("crate::account_restart::shown_for(");
+    let records = load_start(src).contains("crate::account_restart::load_begins(");
     // (what, the account signing in after A's load began, what it does)
     let rows = [
         (
@@ -426,9 +440,70 @@ fn the_account_shown_decides_whether_the_push_socket_started_or_not() {
         PUSHES_DROPPED.store(false, Ordering::SeqCst);
         // A load begins for A (refresh).
         if records {
-            shown_for(A_OID);
+            assert_eq!(load_begins(Some(A_OID)), LoadBegins::Go, "{row}");
         }
         assert_eq!(after_sign_in(Some(now)), does, "{row}");
     }
     *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// A load asks before it records (refresh's load_begins): a reload with
+/// another account stored than the one the window was loaded for (its
+/// sign-in stored before the completion was handled, or by another process
+/// in this profile) restarts OST and records nothing; one that can't read
+/// the account keeps the record, so the completion still restarts; the
+/// same account loads. The start's first load records and never restarts.
+#[test]
+fn a_reload_with_another_account_stored_restarts_and_an_unknown_one_keeps_the_record() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let fresh = || {
+        *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        PUSHES_DROPPED.store(false, Ordering::SeqCst);
+    };
+    let recorded = || SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    // A loaded, then a reload with B stored.
+    fresh();
+    assert_eq!(load_begins(Some(A_OID)), LoadBegins::Go, "A's first load");
+    assert_eq!(
+        load_begins(Some(B_OID)),
+        LoadBegins::Restart,
+        "A, then a reload with B stored"
+    );
+    assert_eq!(
+        recorded(),
+        Some(Some(A_OID.to_string())),
+        "nothing recorded"
+    );
+    // A loaded, a reload that can't read the account, then B's completion.
+    fresh();
+    assert_eq!(load_begins(Some(A_OID)), LoadBegins::Go);
+    assert_eq!(
+        load_begins(None),
+        LoadBegins::Go,
+        "A, then a reload unknown"
+    );
+    assert_eq!(
+        recorded(),
+        Some(Some(A_OID.to_string())),
+        "the record stays A"
+    );
+    assert_eq!(
+        after_sign_in(Some(B_OID)),
+        AfterSignIn::Restart,
+        "then B's completion"
+    );
+    // A loaded, a reload with A.
+    fresh();
+    assert_eq!(load_begins(Some(A_OID)), LoadBegins::Go);
+    assert_eq!(
+        load_begins(Some(&A_OID.to_ascii_uppercase())),
+        LoadBegins::Go,
+        "A, then A"
+    );
+    // The start's first load: nothing recorded, whoever it is.
+    for first in [Some(B_OID), None] {
+        fresh();
+        assert_eq!(load_begins(first), LoadBegins::Go, "the start's first load");
+    }
+    fresh();
 }

@@ -1958,12 +1958,22 @@ impl qobject::Backend {
         // The account the window shows from now on, for the next sign-in
         // (TASK-1153): another restarts OST, whether or not the push socket
         // has started (a sign-in can complete before the list is shown, or
-        // with no socket at all).
+        // with no socket at all). Asked first: another account stored than
+        // the one the window was loaded for (stored before its completion
+        // was handled, or by another process in this profile) restarts OST
+        // here, the state kept for the one before gone first, loading
+        // nothing.
         let oid = teams_cli::config::Config::load()
             .ok()
-            .and_then(|c| c.object_id())
-            .unwrap_or_default();
-        crate::account_restart::shown_for(&oid);
+            .and_then(|c| c.object_id());
+        if crate::account_restart::load_begins(oid.as_deref())
+            == crate::account_restart::LoadBegins::Restart
+        {
+            forget_another_accounts_state();
+            if self.as_mut().restart_for_another_account() {
+                return;
+            }
+        }
         self.as_mut().set_busy(true);
         self.as_mut().set_status_text(QString::from(tr("Loading…")));
         // The chat list as last shown, until the overview's is in, and the
