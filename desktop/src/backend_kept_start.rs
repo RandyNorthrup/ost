@@ -365,14 +365,18 @@ impl Kept {
     }
 
     /// The write for account `me` (see [`Kept::take`]): never with
-    /// another account's feed.
+    /// another account's feed. Only a feed of this write's session is
+    /// dropped: a late write of the account before never touches the feed
+    /// of the session after it (which [`Kept::take`] leaves out anyway).
     pub(super) fn take_for(
         &mut self,
         session: u64,
         me: &str,
         now: u64,
     ) -> Option<(Value, Option<Value>)> {
-        self.drop_feed_not_of(me);
+        if self.feed.as_ref().is_some_and(|(s, _)| *s == session) {
+            self.drop_feed_not_of(me);
+        }
         self.take(session, now)
     }
 
@@ -863,6 +867,36 @@ mod tests {
         k.keep_chats(A, json!([{ "id": "b" }]), 100);
         k.keep_feed_of(A, Some("8:orgid:b"), &page(&[("8", true)]), Some(5), 101);
         let (_, kept) = k.take_for(A, "8:orgid:b", 102).expect("B's write");
+        assert_eq!(kept.expect("B's feed")["seen"], 5);
+    }
+
+    /// A late write of the account before (its session's write still
+    /// waiting when another account signed in and started from its own
+    /// file) leaves the new session's feed and its waiting write alone: the
+    /// new account's next write keeps its list and its feed (Codex on #976).
+    #[test]
+    fn a_late_write_of_the_account_before_leaves_the_next_sessions_feed() {
+        let mut k = Kept::new();
+        assert!(k.keep_chats(A, json!([{ "id": "a" }]), 100).is_some());
+        k.keep_feed_of(A, Some("8:orgid:a"), &page(&[("9", true)]), Some(1), 100);
+        let feed = feed_for_keeping(&page(&[("7", true), ("5", false)]), 5).unwrap();
+        let file = body("8:orgid:b", &json!([{ "id": "b" }]), Some(&feed));
+        k.start_from(B, &file).expect("B's kept start");
+        assert!(k.keep_chats(B, json!([{ "id": "b" }]), 101).is_some());
+        assert_eq!(k.take_for(A, "8:orgid:a", 102), None, "A's late write");
+        assert_eq!(
+            k.feed.as_ref().map(|(s, f)| (*s, f["seen"].clone())),
+            Some((B, json!(5))),
+            "B's feed unchanged"
+        );
+        assert_eq!(k.feed_account.as_deref(), Some("8:orgid:b"));
+        assert_eq!(
+            k.keep_chats(B, json!([{ "id": "b2" }]), 102),
+            None,
+            "B's write still waits"
+        );
+        let (chats, kept) = k.take_for(B, "8:orgid:b", 103).expect("B's write");
+        assert_eq!(chats, json!([{ "id": "b2" }]));
         assert_eq!(kept.expect("B's feed")["seen"], 5);
     }
 
