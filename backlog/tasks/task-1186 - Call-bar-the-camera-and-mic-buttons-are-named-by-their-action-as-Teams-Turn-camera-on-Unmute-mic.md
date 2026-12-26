@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T03:08:00Z'
-updated_date: '2026-12-26T04:30:00Z'
+updated_date: '2026-12-26T04:31:00Z'
 labels:
   - calls
   - accessibility
@@ -38,5 +38,5 @@ Teams desktop 26334 names the call bar's camera and mic buttons by what they do:
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built so far on task-1186-bar-names (#1019, 537b8ba27): CallBarButton gets accessibleName (the label when empty). The camera is "Turn camera on" when off and "Turn camera off" when on or turning on. The mic is "Unmute mic" when muted, "Mute mic" when unmuted and "Turn audio on" with no audio. The held call's placeholder bar is "Turn camera on" and "Unmute mic". The chevrons keep "Open video options" and "Open audio options". desktop/tests/tst_call_bar_names.qml: 6/6 pass. Red drill (the name back to the label): 3 tests fail by name. #1 stays open: "Turn camera off", "Mute mic", "Turn audio on" and the turning-on state are OST's guesses until read in Teams 26334 (the spec's section 3 marks which are read and which are guessed). Next, in this task: CompactCallWindow and SharingControlBar get the same names.
+Built so far (#1019): on branch task-1186-bar-names, CallBarButton gets accessibleName (the label when empty). The camera is "Turn camera on" when off and "Turn camera off" when on or turning on. The mic is "Unmute mic" when muted, "Mute mic" when unmuted and "Turn audio on" with no audio. The held call's placeholder bar is "Turn camera on" and "Unmute mic". The chevrons keep "Open video options" and "Open audio options". desktop/tests/tst_call_bar_names.qml: 6/6 pass. Red drill (the name back to the label): 3 tests fail by name. #1 stays open: "Turn camera off", "Mute mic", "Turn audio on" and the turning-on state are OST's guesses until read in Teams 26334 (the spec's section 3 marks which are read and which are guessed). Next, in this task: CompactCallWindow and SharingControlBar get the same names.
 <!-- SECTION:NOTES:END -->
