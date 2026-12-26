@@ -248,7 +248,7 @@ Item {
             for (const s of list) {
                 if (s.conversation !== threadKey || seen[s.id]) continue
                 seen[s.id] = true
-                out.push(Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, mine: true, kind: "message", reactions: [], root_id: rootId }))
+                out.push(Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, cancel_state: s.cancel || "", list_stale: !!s.stale, mine: true, kind: "message", reactions: [], root_id: rootId }))
             }
         }
         return out.sort((a, b) => a.scheduled_at - b.scheduled_at)
@@ -373,6 +373,28 @@ Item {
         compose.videoClip = null
     }
     Component.onCompleted: { syncReplies(); reopen() }
+    // A refused sign-in, before the drafts are sealed and this view's window
+    // closes (Codex on #976): the reply being written is the same account's,
+    // kept under its post as a reply that couldn't go is, so signing in
+    // again finds it here (reopen's takeKept). A threads channel's thread is
+    // a Conversation, which saves its own.
+    Connections {
+        target: Backends.chat
+        function onDraftsDue() { if (win.openedKey && !win.chatThread) DraftKeys.keepBox(Backends.chat, compose, win.openedKey) }
+        // Another account, or a refused sign-in, in a pane of the main
+        // window (Followed threads, Activity's post): the reply, kept at
+        // draftsDue just before, goes from the box (its kept draft stays),
+        // and the pane lets go of the post (Codex on #976). A window's view
+        // closes with its window; the conversation's own goes with its chat.
+        function onAccountGone() {
+            if (!win.inPane) return
+            win.resetCompose()
+            win.accountLetGo()
+        }
+    }
+    /// The pane's post is the account before's (accountGone): its holder
+    /// lets go of it.
+    signal accountLetGo()
     Component.onDestruction: if (openedKey) { const p = openedKey.split(";messageid="); Backends.chat.closeThreadWindow(p[0], p[1]) }
 
     // Test hooks.
@@ -1119,7 +1141,7 @@ Item {
                             spacing: 8
                             Text {
                                 textFormat: Text.PlainText
-                                text: rep.modelData.scheduled_at ? qsTr("Sending on %1 at %2").arg(win.th.fmtDate(new Date(rep.modelData.scheduled_at), "dddd, MMM d")).arg(win.th.time(new Date(rep.modelData.scheduled_at))) : thost.conversationStamp(rep.modelData.time)
+                                text: rep.modelData.scheduled_at ? win.th.scheduleLine(rep.modelData) : thost.conversationStamp(rep.modelData.time)
                                 font.family: win.th.font; font.pixelSize: 12
                                 lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                                 color: win.th.textSecondary
@@ -1191,7 +1213,7 @@ Item {
                                 message: rep.modelData
                                 context: "reply"
                                 acts: rep.modelData.mine
-                                    ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
+                                    ? (win.th.scheduledEditable(rep.modelData) ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }] : [])
                                     : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
                             }
                         }

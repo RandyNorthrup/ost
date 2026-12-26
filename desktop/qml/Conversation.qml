@@ -884,7 +884,7 @@ Rectangle {
     // (A Threads channel's thread pane: its own thread's, from the open
     // channel's scheduled list, TASK-0420.)
     readonly property var scheduledItems: (root.threadPane ? (Backends.chat.scheduledJson ? JSON.parse(Backends.chat.scheduledJson) : []).filter(s => s.conversation === root.threadChannel + ";messageid=" + root.threadRoot)
-        : root.pane ? [] : root.scheduled.filter(s => s.conversation === root.chatId)).map(s => Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, mine: true, kind: "message", reactions: [] }))
+        : root.pane ? [] : root.scheduled.filter(s => s.conversation === root.chatId)).map(s => Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, cancel_state: s.cancel || "", list_stale: !!s.stale, mine: true, kind: "message", reactions: [] }))
     /// A channel's scheduled replies, in their posts' threads (TASK-0420).
     readonly property var scheduledReplies: root.pane || !root.isChannel ? [] : root.scheduled.filter(s => String(s.conversation).indexOf(root.chatId + ";messageid=") === 0)
     /// A channel reply's Meet Now: a meeting in that post's thread.
@@ -1934,6 +1934,21 @@ Rectangle {
         id: draftSave
         interval: 400
         onTriggered: if (root.draftChat) root.saveDraft(root.draftChat)
+    }
+    // A refused sign-in, first (Codex on #976): what the box holds is still
+    // this account's. Saved now, whole, as leaving its chat saves it (its
+    // draft and options), before the boxes that keep theirs beside a draft
+    // (draftsDue, next), and its leaving once sealed writes nothing. A
+    // chat's own window saves a save on its way.
+    Connections {
+        target: Backends.chat
+        function onBoxesSaveDue() {
+            const due = draftSave.running
+            draftSave.stop()
+            if (!root.draftChat || (root.popout && !due)) return
+            root.saveDraft(root.draftChat)
+            if (!root.popout) composeSend.keepOptions(root.draftChat, root.composeState())
+        }
     }
     /// Your own notes chat: Teams drops the call and people buttons and
     /// shows only the Chat, Shared and Storyline tabs.
@@ -4877,7 +4892,7 @@ Rectangle {
                     height: 17.1
                     verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
-                    text: msg.scheduledMsg ? qsTr("Sending on %1 at %2").arg(root.th.fmtDate(new Date(msg.modelData.scheduled_at), "dddd, MMM d")).arg(root.th.time(new Date(msg.modelData.scheduled_at))) : ""
+                    text: msg.scheduledMsg ? root.th.scheduleLine(msg.modelData) : ""
                     font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(bubble, root.th.textSecondary)
                     }
                 }
@@ -5828,7 +5843,7 @@ Rectangle {
                 message: msg.modelData
                 // A reply also sent to the channel: Reply in thread (its
                 // thread), no Edit (Teams).
-                acts: msg.scheduledMsg ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }] : (root.threadsLayout ? [{ key: "thread", icon: "chat-multiple-20", tip: qsTr("Reply in thread") }] : []).concat(msg.sharedHead === "thread" ? [] : msg.mine
+                acts: msg.scheduledMsg ? (root.th.scheduledEditable(msg.modelData) ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }] : []) : (root.threadsLayout ? [{ key: "thread", icon: "chat-multiple-20", tip: qsTr("Reply in thread") }] : []).concat(msg.sharedHead === "thread" ? [] : msg.mine
                     ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
                     : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }])
                 onThreadRequested: m => root.openThread(m.root_id || m.id)

@@ -1058,6 +1058,25 @@ impl TeamsClient {
         super::missing::wrote(self, method, url);
     }
 
+    /// A chat-service DELETE with no body, as Teams sends its deletes
+    /// (a scheduled message's cancel, TASK-1178): no `null` and no
+    /// content type.
+    pub async fn chat_delete(&self, url: &str) -> Result<reqwest::Response> {
+        let token = self.skype_token()?;
+        token_hosts::ensure(url, Audience::Teams)?;
+        tracing::debug!("Chat DELETE {}", url);
+        let req = self
+            .http
+            .delete(url)
+            .header("Authentication", format!("skypetoken={}", token));
+        let method = reqwest::Method::DELETE;
+        self.wrote(&method, url);
+        let resp = self.chat_send(url, self.chat_product(req)).await;
+        self.wrote(&method, url);
+        let resp = resp.with_context(|| format!("Chat DELETE {} failed", url))?;
+        check_response(resp, url).await
+    }
+
     /// Any method with `Authentication: skypetoken=...` (native chat API).
     pub async fn chat_request(
         &self,
@@ -1272,6 +1291,112 @@ pub mod chat_gate {
             g.until.max(Instant::now() + wait)
         });
         gates.insert(k, Gate { until, refusals });
+    }
+}
+
+/// A person's own chat-service action under a hold (TASK-1178), as Teams'
+/// chat transport takes it: its retry policy asks again after every 429,
+/// up to four more times, each after the longer of the reply's
+/// `Retry-After` and its backoff (1 s doubling, at most 300 s; 26334's
+/// ChatService defaults). [`chat_gate`] refuses a call at once while a
+/// hold has more than 2 s left, which suits background reads (they ask
+/// again by themselves) but not a cancel someone chose: here the call
+/// waits the hold out instead, then goes.
+///
+/// `still` is asked while waiting (about every 250 ms): false (a quit, a
+/// sign-out, another account) ends the wait with [`Stopped`], and the
+/// call isn't made. `call` gets the try's number (0 first), so a caller
+/// can look before a later try (a scheduled message whose time came
+/// during the wait).
+pub mod user_action {
+    use super::{HttpError, chat_gate};
+    use std::time::Duration;
+
+    /// Teams' retries after the first try (ChatService maxRetryCount).
+    pub const RETRIES: u32 = 4;
+    const MAX_DELAY: Duration = Duration::from_secs(300);
+    const STEP: Duration = Duration::from_millis(250);
+
+    /// The wait ended before the call was made: whoever asked for it is
+    /// gone (a quit, a sign-out, another account).
+    #[derive(Debug)]
+    pub struct Stopped;
+
+    impl std::fmt::Display for Stopped {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("stopped before it was sent")
+        }
+    }
+
+    impl std::error::Error for Stopped {}
+
+    /// Whether `e` is a [`Stopped`] wait.
+    pub fn stopped(e: &anyhow::Error) -> bool {
+        e.downcast_ref::<Stopped>().is_some()
+    }
+
+    /// Teams' delay before retry `n` (1-based): 1 s × 2^(n-1), at most
+    /// 300 s.
+    pub fn backoff(n: u32) -> Duration {
+        Duration::from_secs(1u64 << n.saturating_sub(1).min(9)).min(MAX_DELAY)
+    }
+
+    async fn wait(mut left: Duration, still: &impl Fn() -> bool) -> anyhow::Result<()> {
+        while !left.is_zero() {
+            if !still() {
+                return Err(Stopped.into());
+            }
+            let step = left.min(STEP);
+            tokio::time::sleep(step).await;
+            left = left.saturating_sub(step);
+        }
+        if still() { Ok(()) } else { Err(Stopped.into()) }
+    }
+
+    /// Run `call` against the chat service at `url` as Teams runs a
+    /// person's action: through a hold, and again after a 429.
+    pub async fn run<T, F, Fut>(
+        url: &str,
+        still: impl Fn() -> bool,
+        mut call: F,
+    ) -> anyhow::Result<T>
+    where
+        F: FnMut(u32) -> Fut,
+        Fut: std::future::Future<Output = anyhow::Result<T>>,
+    {
+        let mut tries = 0;
+        loop {
+            // (A hold another call met: waited out here, never refused.)
+            loop {
+                let left = chat_gate::remaining(url);
+                if left.is_zero() {
+                    break;
+                }
+                wait(left, &still).await?;
+            }
+            if !still() {
+                return Err(Stopped.into());
+            }
+            let e = match call(tries).await {
+                Ok(v) => return Ok(v),
+                Err(e) => e,
+            };
+            let asked = match e.chain().find_map(|c| c.downcast_ref::<HttpError>()) {
+                Some(h) if h.status == 429 => h.retry_after,
+                _ => return Err(e),
+            };
+            if tries >= RETRIES {
+                return Err(e);
+            }
+            tries += 1;
+            let delay = asked.unwrap_or_default().max(backoff(tries));
+            tracing::info!(
+                wait_ms = delay.as_millis() as u64,
+                retry = tries,
+                "throttled (429): a person's action waits and asks again"
+            );
+            wait(delay, &still).await?;
+        }
     }
 }
 

@@ -414,6 +414,17 @@ Window {
         }
     }
     property var newChatWin: null
+    // Another account signed in here (Codex on #976): the people and chats
+    // the new message's window offers are the account before's; it closes.
+    // The work location banner is the account before's too.
+    Connections {
+        target: chatBackend
+        function onAccountGone() {
+            if (window.newChatWin) window.newChatWin.close()
+            wlBannerTimer.stop()
+            window.wlBanner = null
+        }
+    }
     property string popOutChatName: ""
     /// A new message, in place or (`inWindow`, Teams' "New message in new
     /// window", Ctrl+Shift+N) in a window of its own.
@@ -2996,7 +3007,6 @@ Window {
             window.setWlDeviceHomeState({ dismissalAction: "OPEN_SETTINGS" })
             window.launchSettings("privacy_device_home_building_settings", b.placeId ? { suggestedBuildingId: b.placeId } : {})
         } else {
-            wlLearnMore.answered = false
             wlLearnMore.open()
         }
     }
@@ -3014,10 +3024,9 @@ Window {
     // "Tell me more": Teams' dialog as from the banner (the switch is off).
     AutoLocationDialog {
         id: wlLearnMore
-        property bool answered: false
         settingOn: false
-        onTurnOn: { answered = true; window.wlOptIn() }
-        onClosed: Qt.callLater(() => { if (!wlLearnMore.answered) { wlLearnMore.answered = true; window.wlFirstEngagement() } })
+        onTurnOn: window.wlOptIn()
+        onDismissed: window.wlFirstEngagement()
     }
     Rectangle {
         id: appBanner
@@ -3371,7 +3380,8 @@ Window {
                 meeting: !!c.meeting, group: !!c.isGroup, avatarName: c.name,
                 photoId: (c.peerMri || "").startsWith("8:orgid:") && !c.isGroup ? c.peerMri.slice(8) : "" }))
             const items = acts.concat(chats).sort((a, b) => new Date(b.time) - new Date(a.time)).slice(0, 40)
-            const missed = chatList.chats.filter(c => c.unread && !c.muted).length + chatBackend.activityUnread
+            // (Not the kept feed's: what's missed comes from a read, TASK-0909.)
+            const missed = chatList.chats.filter(c => c.unread && !c.muted).length + (chatBackend.activityKept ? 0 : chatBackend.activityUnread)
             // (written only when it changed; "updated" is when it last did)
             const body = JSON.stringify({ missed: missed, items: items })
             if (body !== hubPublisher.last) { hubPublisher.last = body; backend.publishHub(JSON.stringify({ missed: missed, items: items, updated: new Date().toISOString() })) }
@@ -5029,6 +5039,8 @@ Window {
     // moves to the chat list's place and the post narrows beside the pane.
     LazyView {
         id: followedPostHolder
+        // (Its post is the account before's, accountGone: let go.)
+        Connections { target: followedPostHolder.item; ignoreUnknownSignals: true; function onAccountLetGo() { quickView.threadPick = null } }
         shown: quickView.visible && !!quickView.threadPick
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown
@@ -5163,6 +5175,8 @@ Window {
     }
     LazyView {
         id: activityPostHolder
+        // (Its post is the account before's, accountGone: let go.)
+        Connections { target: activityPostHolder.item; ignoreUnknownSignals: true; function onAccountLetGo() { window.activityPost = null } }
         shown: rail.current === "activity" && !!window.activityPost && activityView.selectedId.length > 0
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && shown

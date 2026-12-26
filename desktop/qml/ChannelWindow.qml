@@ -6,6 +6,7 @@ import QtQuick
 import com.ost.desktop
 import QtQuick.Window
 import QtQuick.Controls.Basic
+import "draft_keys.mjs" as DraftKeys
 
 // A channel in a window of its own: Teams' Open in new window from the
 // channel's menu (measured on winpc, 2026-11-09).
@@ -357,6 +358,17 @@ Window {
 
     // A post's file card opens Teams' viewer over this window.
     Connections { target: posts; function onOpenFileRequested(f) { fileViewer.show(f) } }
+    // Another account signed in here (Codex on #976): the channel is the
+    // account before's; the window closes, its post box with it.
+    Connections { target: Backends.chat; function onAccountGone() { win.close() } }
+    // A refused sign-in, before the drafts are sealed and the window closes
+    // (Codex on #976): a new post being written is the same account's, kept
+    // as its channel's draft, which the channel shows when it is opened
+    // again (one the channel holds already isn't written over).
+    Connections {
+        target: Backends.chat
+        function onDraftsDue() { if (win.posting) DraftKeys.keepPost(Backends.chat, compose, win.channelId) }
+    }
     FileViewer {
         id: fileViewer
         z: 50

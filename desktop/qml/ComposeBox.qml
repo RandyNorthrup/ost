@@ -534,6 +534,9 @@ Item {
     /// A reply's kept draft this box took (DraftKeys.takeKept), cleared once
     /// the box is empty again (TASK-1014).
     property string keptDraftKey: ""
+    /// The text that draft had when the box took or kept it (it clears the
+    /// draft only while it is still that, DraftKeys.boxEmptied).
+    property string keptDraftText: ""
     onEmptyChanged: DraftKeys.boxEmptied(Backends.chat, root)
     // Once the text wraps the box stays multiline until it is empty again
     // (Teams 461103 / 458473).

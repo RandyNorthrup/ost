@@ -68,16 +68,39 @@ pub(super) fn displayed(conversation: &str, chat: Option<&str>, channels: &[Stri
         || channels.iter().any(|c| in_conversation(conversation, c))
 }
 
+/// scheduledJson's rows: `list`'s shown in `chat` or `channels`, each
+/// with what its cancel came to (TASK-1178; `stale`: the last read failed).
 pub(super) fn scheduled_json(
     list: &[Scheduled],
     chat: Option<&str>,
     channels: &[String],
+    stale: bool,
 ) -> String {
-    let shown: Vec<_> = list
+    let mut rows: Vec<Value> = list
         .iter()
         .filter(|s| displayed(&s.conversation, chat, channels))
+        .filter_map(|s| serde_json::to_value(s).ok())
         .collect();
-    serde_json::to_string(&shown).unwrap_or_else(|_| "[]".into())
+    crate::scheduled_cancels::decorate(&mut rows, stale, |c| displayed(c, chat, channels));
+    serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into())
+}
+
+/// scheduledJson's rows again (`json`, as shown), with what the cancels
+/// came to now (TASK-1178).
+pub(super) fn redecorated(
+    json: &str,
+    chat: Option<&str>,
+    channels: &[String],
+    stale: bool,
+) -> String {
+    let mut rows: Vec<Value> = serde_json::from_str::<Vec<Value>>(json)
+        .unwrap_or_default()
+        .into_iter()
+        // (A sent-first row is put back by decorate while it's kept.)
+        .filter(|r| r["cancel"].as_str() != Some("sent"))
+        .collect();
+    crate::scheduled_cancels::decorate(&mut rows, stale, |c| displayed(c, chat, channels));
+    serde_json::to_string(&rows).unwrap_or_else(|_| "[]".into())
 }
 
 pub(super) async fn localize_scheduled(client: &TeamsClient, list: &mut [Scheduled]) {

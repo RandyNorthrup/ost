@@ -148,9 +148,13 @@ async fn an_edit_not_saved_is_kept_until_saved_cancelled_or_signed_out() {
     assert_eq!(draft(chat, id), None);
     // Signed out, the next account (signed in here, or in this process
     // after it) never sees the last one's text.
-    keep(chat, id, back("<p>mine</p>"));
-    clear();
-    assert_eq!(draft(chat, id), None);
+    {
+        // (Not while another test holds a kept edit: TEST_LOCK.)
+        let _one = super::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        keep(chat, id, back("<p>mine</p>"));
+        clear();
+        assert_eq!(draft(chat, id), None);
+    }
     // An edit begun before that sign-out and failing after it is the last
     // account's: nothing kept, and no one told.
     let late = EditBack {

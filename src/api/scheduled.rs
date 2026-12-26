@@ -376,17 +376,112 @@ pub async fn edit_draft(
     edit(client, id, o, send_at_ms, &kept).await
 }
 
-/// Cancel a scheduled message.
+/// Cancel a scheduled message: one `DELETE v1/users/ME/drafts/{id}` with
+/// no body, as Teams sends it (TASK-1178). Its outcome (the status, never
+/// the message) is logged.
 pub async fn cancel(client: &TeamsClient, id: &str) -> Result<()> {
     anyhow::ensure!(
         !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()),
         "Not a draft: {id}"
     );
     let url = format!("{}/v1/users/ME/drafts/{id}", client.chat_service_url());
-    client
-        .chat_request(reqwest::Method::DELETE, &url, &serde_json::Value::Null)
-        .await?;
-    Ok(())
+    match client.chat_delete(&url).await {
+        Ok(resp) => {
+            tracing::info!(
+                draft = id,
+                status = resp.status().as_u16(),
+                "scheduled message cancelled"
+            );
+            Ok(())
+        }
+        Err(e) => {
+            let status = e
+                .chain()
+                .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+                .map_or(0, |h| h.status);
+            tracing::info!(draft = id, status, "scheduled message not cancelled");
+            Err(e)
+        }
+    }
+}
+
+/// What a cancel came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cancelled {
+    /// Deleted (or already gone before its time: cancelled elsewhere).
+    Done,
+    /// Its time came while the cancel waited, and it's no longer
+    /// waiting: it was sent, and nothing was deleted.
+    SentFirst,
+}
+
+/// Cancel a scheduled message as the person's own action (TASK-1178): a
+/// hold is waited out and a 429 asked again, as Teams' transport does
+/// ([`super::client::user_action`]). Each try goes with the client
+/// `renew` gives at that moment, after any wait: the sign-in as it is then
+/// (its tokens renewed if they lapsed), which `renew` checks is still the
+/// cancel's account (from the same read as the token: an error there, such
+/// as [`super::client::user_action::Stopped`], ends it with nothing sent);
+/// `client` only names the chat service. Any try once its send time has
+/// come (a hold can last past it) reads the drafts list first and judges
+/// it as an edit does ([`edit_onto`]): only a list that proves it gone
+/// (its draft emptied, or a whole list without it) means it was sent
+/// before it could be cancelled ([`Cancelled::SentFirst`]), with no
+/// DELETE. Waiting or not known (a list the service didn't have, a full
+/// page): the DELETE goes, since on a gone draft it does no harm and a
+/// cancel never sent does. The DELETE's own 404 or 410 is gone too:
+/// cancelled before its time, sent after it. `still` ends the wait (a
+/// quit, a sign-out, another sign-in).
+pub async fn cancel_waiting<R, RF>(
+    client: &TeamsClient,
+    renew: R,
+    id: &str,
+    send_at_ms: i64,
+    still: impl Fn() -> bool,
+) -> Result<Cancelled>
+where
+    R: Fn() -> RF,
+    RF: std::future::Future<Output = Result<TeamsClient>>,
+{
+    let url = format!("{}/v1/users/ME/drafts/{id}", client.chat_service_url());
+    let renew = &renew;
+    super::client::user_action::run(&url, still, |_| async move {
+        let client = renew().await?;
+        let client = &client;
+        if crate::clock::now_ms() >= send_at_ms {
+            let page = super::drafts::page(client).await?;
+            if let EditOnto::Gone = edit_onto(&page, id, send_at_ms, crate::clock::now_ms()) {
+                tracing::info!(
+                    draft = id,
+                    "its time came during the wait: sent, not cancelled"
+                );
+                return Ok(Cancelled::SentFirst);
+            }
+        }
+        match cancel(client, id).await {
+            Err(e) if gone_status(&e) => Ok(gone_by(send_at_ms, crate::clock::now_ms())),
+            r => r.map(|()| Cancelled::Done),
+        }
+    })
+    .await
+}
+
+/// A DELETE's answer that the draft is gone (404, 410), as drafts::delete
+/// takes a box draft's 404.
+fn gone_status(e: &anyhow::Error) -> bool {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<super::client::HttpError>())
+        .is_some_and(|h| matches!(h.status, 404 | 410))
+}
+
+/// A gone scheduled message: cancelled (elsewhere) before its time, sent
+/// once its time `send_at_ms` has come.
+pub fn gone_by(send_at_ms: i64, now_ms: i64) -> Cancelled {
+    if now_ms >= send_at_ms {
+        Cancelled::SentFirst
+    } else {
+        Cancelled::Done
+    }
 }
 
 /// What a scheduled draft holds besides its text, for its edit to keep
