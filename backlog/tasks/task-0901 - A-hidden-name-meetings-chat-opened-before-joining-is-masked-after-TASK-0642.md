@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-19T05:54:00Z'
-updated_date: '2026-12-26T00:08:00Z'
+updated_date: '2026-12-26T01:04:00Z'
 labels:
   - meetings
   - chat
@@ -62,4 +62,6 @@ Channel meetings, the other direction (2026-12-24, coordinator's question). OST 
 - Teams 26334's options code lists MaskIdentitiesForRole for webinars and the general meeting options, with no channel rule found.
 Filed as its own medium task: check it in a tenant, then mask only what Teams does (probably the meeting post and its replies, by the post OST now keeps). #803 doesn't wait for it.
 A joined channel meeting's first masking can be written before the call slot names its post: the roster is seeded on the Qt thread first, which can happen at any join. That masking now moves under the post once the slot names it (note_call_post), and the channel's own entry is put back as it was. Test: a_channel_calls_masking_written_before_its_post_moves_under_it.
+
+Gap, named (coordinator's question, 2026-12-26): while a channel call's post isn't known yet, the call's masking is keyed to the channel alone, so a name only a kept meeting of that channel hides (not in the call's roster) isn't taken out of the call's own captions, toasts or transcript, though the channel's chat already hides it. The post comes with the join itself (the link's or the join answer's messageId, outgoing.rs group_message_id), noted when the connected call goes into the call slot (backend.rs CallSlotGuard::drop); captions and the transcript only exist after that, so the window is the connect step, with no text in it. A join whose answer has no messageId never gets a post, but then the pre-join kept its masking under the same channel-only key (PrejoinMasking::of reads the same message_id), so the call learns it in set().
 <!-- SECTION:NOTES:END -->

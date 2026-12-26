@@ -6661,21 +6661,30 @@ fn channel_call_without_ann_at(post: &str) -> Mask {
 }
 
 /// A channel call's post named after its roster: what was kept under the
-/// post (Ann hidden by the pre-join) masks the call's views at once, not
-/// at the next roster update; the views are asked to go out again, once
-/// (Codex, TASK-0901). Naming the same post again asks nothing.
+/// post (Ann's name, hidden by the pre-join) masks the call's views at
+/// once, not at the next roster update; the views are asked to go out
+/// again, once (Codex, TASK-0901). Naming the same post again asks nothing.
 #[test]
 fn a_post_that_hides_more_publishes_the_views_again() {
     let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     forget();
     assert!(keep_prejoin(channel_mask(POST_A)));
     assert!(set(channel_call_without_ann()));
-    // (Not in the call's roster: the call's masking doesn't know her yet.)
-    assert_eq!(current().hide(ANN), None, "before the post");
+    // Ann isn't in the call's roster: the call's masking hides her as
+    // anyone unknown, but it doesn't know her name yet, so a caption that
+    // says it shows it.
+    let said = json!([{ "sender_mri": PRESENTER, "text": "Hi Ann Lee" }]).to_string();
+    assert!(
+        scrub_call_json(&said, false).contains("Ann Lee"),
+        "before the post"
+    );
     let asked = republish_asked();
     note_call_post(Some((CHANNEL, POST_A)));
     assert_eq!(republish_asked(), asked + 1, "the views go out again");
-    assert_eq!(current().hide(ANN), Some(hidden()), "after the post");
+    assert!(
+        !scrub_call_json(&said, false).contains("Ann Lee"),
+        "after the post"
+    );
     note_call_post(Some((CHANNEL, POST_A)));
     assert_eq!(
         republish_asked(),
