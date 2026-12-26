@@ -435,6 +435,60 @@ async fn quitting_closes_every_notification_a_calls_too() {
     assert_eq!(*hits.lock().unwrap(), [("last", "default".to_string())]);
 }
 
+/// A server that never says a notification closed: past MAX_PENDING the
+/// oldest but a call's goes from the desktop at once, with its handler,
+/// and every other one is still closed at the next account change or exit
+/// (Codex on #976).
+#[tokio::test]
+async fn past_the_limit_the_oldest_is_closed_not_forgotten() {
+    let s = setup(Some(&["actions"]));
+    let hits: Hits = Arc::new(Mutex::new(Vec::new()));
+    let mut ring = Toast::new("Bo", "Calling");
+    ring.category = Some("call");
+    let call = s.notifier.show(ring, on(&hits, "call")).await.unwrap();
+    let mut chats = Vec::new();
+    for n in 0..MAX_PENDING {
+        let id = s
+            .notifier
+            .show(Toast::new("Ana", format!("Hi {n}")), on(&hits, "chat"))
+            .await
+            .unwrap();
+        chats.push(id);
+    }
+    assert_eq!(
+        s.log.lock().unwrap().closed,
+        [chats[0]],
+        "the oldest but the call's closed"
+    );
+    assert!(
+        !s.notifier
+            .pending
+            .lock()
+            .unwrap()
+            .handlers
+            .contains_key(&chats[0]),
+        "its handler gone"
+    );
+    assert!(
+        s.notifier
+            .pending
+            .lock()
+            .unwrap()
+            .handlers
+            .contains_key(&call),
+        "the call's handler stays"
+    );
+    let gone = s.notifier.forget_all();
+    let mut rest = vec![call];
+    rest.extend(&chats[1..]);
+    assert_eq!(gone.len(), MAX_PENDING);
+    assert_eq!(gone, rest, "the call stays among them, the others too");
+    s.notifier.close(gone).await;
+    let mut all = vec![chats[0]];
+    all.extend(&rest);
+    assert_eq!(s.log.lock().unwrap().closed, all);
+}
+
 /// The listener ends with its connection; the next notification makes a
 /// new one (and listens on it). No connection to be had: the
 /// notification fails.
