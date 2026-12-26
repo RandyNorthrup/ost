@@ -1909,7 +1909,9 @@ async fn members_known_now_come_before_the_kept_copys() {
 /// version they were kept at (as Teams' store keeps a chat's `memberIds` by
 /// it); else the roster is read with the horizons, and Seen goes by it.
 /// `how`: "same", "changed" (the list gave another since), "unknown" (no
-/// list version yet) or "forgotten" (a pushed thread update).
+/// list version yet), "forgotten" (a pushed thread update) or
+/// "forgotten-old" (a pushed thread update, then a chat-list answer asked
+/// before it giving the old version again).
 async fn kept_roster_at(how: &str) -> (usize, usize, Option<Vec<String>>) {
     let server = MockServer::start();
     let client = server.sign_in();
@@ -1926,7 +1928,7 @@ async fn kept_roster_at(how: &str) -> (usize, usize, Option<Vec<String>>) {
     );
     let kept: Vec<String> = vec![me(), "8:orgid:old1".into(), "8:orgid:old2".into()];
     match how {
-        "same" | "forgotten" => {
+        "same" | "forgotten" | "forgotten-old" => {
             crate::api::chat::note_roster_versions([(conv.as_str(), "7".to_string())])
         }
         "changed" => {
@@ -1935,8 +1937,11 @@ async fn kept_roster_at(how: &str) -> (usize, usize, Option<Vec<String>>) {
         }
         _ => {}
     }
-    if how == "forgotten" {
+    if how.starts_with("forgotten") {
         crate::api::chat::forget_members(&conv);
+    }
+    if how == "forgotten-old" {
+        crate::api::chat::note_roster_versions([(conv.as_str(), "7".to_string())]);
     }
     peer_read_horizon_among(&client, &conv, Some((kept, "6/7")))
         .await
@@ -1976,4 +1981,30 @@ async fn a_kept_roster_of_a_forgotten_chat_is_read_again() {
     let (h, r, members) = kept_roster_at("forgotten").await;
     assert_eq!((h, r), (1, 1));
     assert_eq!(members.unwrap().len(), 2);
+}
+
+/// A chat-list answer asked before a pushed roster change can give the old
+/// roster version again: once this run has seen the change, the kept copy's
+/// roster doesn't count any more; the roster is read, with the new member.
+#[tokio::test]
+async fn a_kept_roster_of_a_forgotten_chat_is_read_again_though_the_old_list_comes_back() {
+    let (h, r, members) = kept_roster_at("forgotten-old").await;
+    assert_eq!((h, r), (1, 1));
+    let members = members.unwrap();
+    assert_eq!(members.len(), 2);
+    assert!(members.iter().any(|m| m == "8:orgid:new1"), "{members:?}");
+}
+
+/// A roster read after a pushed change is still dropped when the chat list
+/// later gives another roster version (a member added while another chat
+/// was open, whose push forgets nothing here), as on main.
+#[test]
+fn a_roster_read_after_a_change_goes_when_the_list_gives_another_version() {
+    let conv = "19:roster-after-forget-0917@thread.v2";
+    crate::api::chat::note_roster_versions([(conv, "7".to_string())]);
+    crate::api::chat::forget_members(conv);
+    crate::api::chat::remember_members(conv, vec![me(), "8:orgid:eight".into()]);
+    assert!(crate::api::chat::known_member_ids(conv).is_some());
+    crate::api::chat::note_roster_versions([(conv, "9".to_string())]);
+    assert_eq!(crate::api::chat::known_member_ids(conv), None);
 }

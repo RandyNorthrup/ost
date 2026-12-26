@@ -2539,8 +2539,7 @@ fn remember_members_unchanged(thread: &str, ids: &[String], changes: u64) -> boo
 /// Forget a chat's roster as last read: something changed it (a thread
 /// update, someone added or removed), and its next reader reads it again
 /// (TASK-0916), with a request of its own: not one on its way since before
-/// the change, and a read that was isn't taken (Codex on #980); its roster
-/// version too, so no kept roster of the old version counts for it.
+/// the change, and a read that was isn't taken (Codex on #980).
 pub fn forget_members(thread: &str) {
     *ROSTER_CHANGES
         .lock()
@@ -2556,22 +2555,19 @@ pub fn forget_members(thread: &str) {
     {
         m.remove(thread);
     }
-    if let Some(v) = ROSTER_VERSIONS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_mut()
-    {
-        v.remove(thread);
-    }
 }
 
 /// Whether a roster kept with `stamp` (a thread stamp, `version/rosterVersion`)
 /// is the chat's as the chat list last gave it: the same roster version, as
 /// Teams' store keeps a chat's `memberIds` by it. Not known, or none kept:
-/// no (TASK-0917 on TASK-0916).
+/// no (TASK-0917 on TASK-0916). Nor once this run has seen the chat's roster
+/// change ([`roster_changes`]): a chat-list answer asked before the change
+/// may give the old version again, so from then on the roster is read (once,
+/// then known) instead.
 pub fn roster_version_is(thread: &str, stamp: &str) -> bool {
     let kept = stamp.split_once('/').map_or("", |(_, r)| r);
     !kept.is_empty()
+        && roster_changes(thread) == 0
         && ROSTER_VERSIONS
             .lock()
             .unwrap_or_else(|e| e.into_inner())
