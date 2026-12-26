@@ -17,6 +17,25 @@ Events app basics: docs/spec/events.md.
   templates", Webinar, Town hall, Virtual appointment and Live Event. On
   the web, Town hall there showed nothing; the Events app's Create event ▸
   Town hall is the path measured.
+- **The calendar's windows** (TASK-0831; Teams desktop 26304 on testpc2,
+  2026-12-15): Webinar and Town hall open the classic form in a window of
+  its own, "New webinar" / "New town hall", 1225 x 712. A 64 px header (the
+  type's icon and name; Share event, View draft for a webinar, Publish site
+  / Publish), the left navigation (a webinar's Setup ▸ Details, Presenter
+  bios, Theming; Registration ▸ Configuration, Attendee status; Emails;
+  Reports; Connect apps; a town hall's Details, Theming, Emails, Reports),
+  a bar (Save, Manage apps for a webinar, Meeting options), the "Create a
+  more powerful event" banner, then Basic info, Event group, Event access
+  and, for a town hall, Attendee experience. OST: EventFormWindow.qml
+  around the Events app's own form (EventsView `classic`). Save makes the
+  draft and keeps the window; the next Saves update it, with who can view
+  it, the capacity and `communicationProperties` (all of them,
+  `disableAttendeeEmails` and `isSocialShareEnabled` on top) when those
+  changed. Not measured: what the navigation's pages other than Details
+  hold (OST shows the Events app's parts for them, "Available after you
+  save." before there is an event), the start values of the switches (OST:
+  emails on, sharing off), and that the service takes a draft's changed
+  access and capacity in a PATCH.
 - **Town hall form** ("New town hall"), differences from Create from
   scratch:
   - Set up experience and options: capacity 1,000 / **3,000** (default) /

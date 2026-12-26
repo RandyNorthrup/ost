@@ -258,6 +258,8 @@ fn main() {
         "qml/ImmersiveReaderWeb.qml",
         "qml/EventsView.qml",
         "qml/EventButton.qml",
+        "qml/EventFormWindow.qml",
+        "qml/EventFormWindows.qml",
         "qml/EventPeoplePicker.qml",
         "qml/EventStagePreview.qml",
         "qml/MeetingRecapsView.qml",
