@@ -196,6 +196,8 @@ lint_py() {
   # without its line fails here, not only in CI's Dependency audit (#922). Its tests first.
   python3 -m unittest desktop/test_third_party_notices.py || return 1
   python3 desktop/third_party_notices.py --check-icons || return 1
+  # l10n.py's reading of OST's strings (Rust's \u{…} escapes, the tree's own strings).
+  python3 -m unittest desktop/i18n/test_l10n.py || return 1
   # The hourly Prune workflow runs' selection: which finished runs it deletes (TASK-1209).
   python3 -m unittest tools/ci/test_prune_runs.py
 }
