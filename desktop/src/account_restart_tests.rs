@@ -90,10 +90,10 @@ fn the_same_account_signing_in_again_is_known_and_the_same_on_both_sides() {
             Some(personal(2).with_skype_id("live:oldname").object_id),
         ),
     ];
-    for (account, first, again) in &rows {
+    for (what, first, again) in &rows {
         assert!(
             first.is_some() && again.is_some(),
-            "{account}: known on both sides"
+            "{what}: known on both sides"
         );
         let mut shown = Some(first.clone());
         // (as load_begins keeps it)
@@ -102,7 +102,7 @@ fn the_same_account_signing_in_again_is_known_and_the_same_on_both_sides() {
         }
         assert!(
             !restart_for(shown.as_ref().map(|p| p.as_deref()), again.as_deref()),
-            "{account}: the same account never restarts"
+            "{what}: the same account never restarts"
         );
     }
     // Why the object ID and not the MRI: the personal row's MRI changes,
