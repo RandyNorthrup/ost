@@ -1,11 +1,11 @@
 ---
 id: TASK-1188
 title: An answer asked for the account before isn't shown to the next
-status: To Do
+status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T03:19:00Z'
-updated_date: '2026-12-26T08:36:00Z'
+updated_date: '2026-12-26T10:03:00Z'
 labels:
   - accounts
   - start
@@ -27,6 +27,15 @@ Since TASK-1153 another account's sign-in restarts OST, so within one process an
 - [ ] #3 The kept raw answers and the shown properties are emptied together with the views
 - [ ] #4 Tests: an answer that comes after a refused sign-in or sign-out publishes nothing, one before it does, and a masking change after it publishes nothing of what was kept; each red without its line
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. One account counter (account_turn.rs): raised first thing where the views go (forget_shown_account: sign-out, refused sign-in, another account's load); a ForAccount handle takes it with the Qt thread at the call and drops an answer queued after it moved on.
+2. channel_action takes ForAccount; then every other read's qt_thread() that publishes names or texts, each listed in a source test as guarded, harmless or already checked (a new one must be listed).
+3. channel_result_raw, Find in chat's and the search page's kept raw answers and their shown properties emptied with the views.
+4. Tests: before/after answers, a masking change after the turn; drills for each.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
