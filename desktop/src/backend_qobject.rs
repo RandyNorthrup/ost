@@ -13,12 +13,11 @@ use super::*;
 /// What follows a silent renewal that didn't renew (the branches after it in
 /// sign_in_navigated): a personal account with its refresh token carries on
 /// with it; otherwise the sign-in page (TASK-0838's outcome line).
-fn renewal_then() -> super::renewal_log::Then {
-    if teams_cli::auth::personal_session() && teams_cli::auth::has_credentials() {
-        super::renewal_log::Then::KeepsRefreshToken
-    } else {
-        super::renewal_log::Then::SignInPage
-    }
+fn renewal_then(e: &anyhow::Error) -> super::renewal_log::Then {
+    super::renewal_log::after_failed_renewal(
+        super::renewal_log::needs_user(e),
+        teams_cli::auth::personal_session() && teams_cli::auth::has_credentials(),
+    )
 }
 
 /// Qt WebEngine's libraries were opened ahead of a web page (TASK-0492).
@@ -494,30 +493,17 @@ impl qobject::Backend {
                 }
                 if silent {
                     self.as_mut().rust_mut().renewal.ended();
+                    // (One decision, said by the outcome line and done.)
+                    let then = renewal_then(&e);
                     tracing::warn!(
                         "{}",
                         super::renewal_log::not_renewed_line(
                             &format!("{e:#}"),
                             super::renewal_log::Stage::Answer,
-                            renewal_then(),
+                            then,
                         )
                     );
-                }
-                // A silent renewal that needs the user (no Microsoft session):
-                // back to the sign-in screen, as Teams on the web. A
-                // personal account keeps its refresh token until that ends
-                // (refresh then opens the sign-in page), unless it was
-                // already refused (the renewal answered that refusal).
-                if silent
-                    && teams_cli::auth::personal_session()
-                    && teams_cli::auth::has_credentials()
-                {
-                    self.as_mut().refresh();
-                } else if silent {
-                    self.as_mut()
-                        .refused(crate::account_restart::Reason::NeedsUser {
-                            personal: refused_personal(),
-                        });
+                    self.as_mut().renewal_failed(then);
                 } else {
                     self.as_mut()
                         .set_status_text(QString::from(short_error(&e).as_str()));
@@ -581,28 +567,18 @@ impl qobject::Backend {
                     Err(e) => {
                         if silent {
                             tracing::info!("browser sign-in failed: {}", short_error(&e));
+                            let then = renewal_then(&e);
                             tracing::warn!(
                                 "{}",
                                 super::renewal_log::not_renewed_line(
                                     &format!("{e:#}"),
                                     super::renewal_log::Stage::Redeem,
-                                    renewal_then(),
+                                    then,
                                 )
                             );
+                            this.as_mut().renewal_failed(then);
                         } else {
                             tracing::warn!("browser sign-in failed: {}", short_error(&e));
-                        }
-                        if silent
-                            && teams_cli::auth::personal_session()
-                            && teams_cli::auth::has_credentials()
-                        {
-                            this.as_mut().refresh();
-                        } else if silent {
-                            this.as_mut()
-                                .refused(crate::account_restart::Reason::NeedsUser {
-                                    personal: refused_personal(),
-                                });
-                        } else {
                             this.as_mut()
                                 .set_status_text(QString::from(short_error(&e).as_str()));
                         }
@@ -638,12 +614,12 @@ impl qobject::Backend {
             return false;
         }
         if !crate::account_restart::begin_restart() {
-            // A refusal's restart waits (for a call): nothing of this
-            // account loads meanwhile, and the new process starts with its
-            // sign-in, stored now (TASK-1188).
+            // A refusal's restart waits (for a call, or what else holds
+            // it): nothing of this account loads meanwhile, and the new
+            // process starts with its sign-in, stored now (TASK-1188).
             crate::account_restart::another_account_meanwhile();
-            self.as_mut()
-                .set_status_text(QString::from(call_holds_words().as_str()));
+            let words = restart_waits_words(crate::account_restart::waiting_for());
+            self.as_mut().set_status_text(QString::from(words.as_str()));
             return true;
         }
         tracing::info!("another account signed in: restarting");
@@ -695,13 +671,15 @@ impl qobject::Backend {
     /// most). Nothing loaded yet: the sign-in page here, no restart.
     pub(super) fn refused(mut self: Pin<&mut Self>, reason: crate::account_restart::Reason) {
         tracing::info!(reason = reason.code(), "sign-in refused");
-        let loaded = crate::account_restart::loaded();
+        // (Only once an account was loaded here, and not again in a
+        // refusal's restart before its load finished.)
+        let may_restart = crate::account_restart::refusal_may_restart_now();
         crate::account_restart::drop_pushes();
         a_refused_accounts_windows_go();
         self.as_mut().set_busy(false);
         self.as_mut().set_has_credentials(false);
         self.as_mut().set_signed_in(false);
-        let restart = loaded && crate::account_restart::begin_restart_for(reason);
+        let restart = may_restart && crate::account_restart::begin_restart_for(reason);
         // (The sign-in page, Microsoft's page in it for an ended session, as
         // before: the same account may sign in again while a call holds the
         // restart, and the restart is off; another account's sign-in is
@@ -742,8 +720,9 @@ impl qobject::Backend {
     fn restart_when_free(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
         let begun = crate::account_restart::restart_now();
+        crate::account_restart::waits_for(None);
         runtime().spawn(async move {
-            let mut said = false;
+            let mut said: Option<crate::account_restart::Waits> = None;
             // (A message being sent holds it from when it is first seen
             // here, SEND_HOLD_MAX at most.)
             let mut send: Option<crate::account_restart::Hold> = None;
@@ -762,29 +741,48 @@ impl qobject::Backend {
                 if !call && !crate::account_restart::held_now() {
                     break;
                 }
-                if call && !said {
-                    said = true;
-                    let _ = qt.queue(|mut this| {
+                // (What it waits for, in words that say it: the call's only
+                // with a call.)
+                let waits = if call {
+                    crate::account_restart::Waits::Call
+                } else {
+                    crate::account_restart::Waits::Other
+                };
+                crate::account_restart::waits_for(Some(waits));
+                if said != Some(waits) {
+                    said = Some(waits);
+                    let _ = qt.queue(move |mut this| {
                         if !*this.signed_in() {
-                            this.as_mut()
-                                .set_status_text(QString::from(call_holds_words().as_str()));
+                            this.as_mut().set_status_text(QString::from(
+                                restart_waits_words(waits).as_str(),
+                            ));
                         }
                     });
                 }
                 tokio::time::sleep(crate::account_restart::RESTART_POLL).await;
             }
-            let _ = qt.queue(move |_| {
+            let _ = qt.queue(move |mut this| {
                 let decided = crate::account_restart::decided()
                     .filter(|_| crate::account_restart::still_restarting(begun));
                 let Some(decided) = decided else {
                     return;
                 };
                 // (The refused sign-in's tokens go, so the new process loads
-                // nothing; another account's, stored meanwhile, stay.)
+                // nothing; another account's, stored meanwhile, stay. Tokens
+                // that couldn't go would refuse the new process again: no
+                // restart then, this one stays on the sign-in page.)
                 if decided.reason != crate::account_restart::Reason::AnotherAccount
                     && let Err(e) = teams_cli::auth::sign_out()
                 {
-                    tracing::warn!("couldn't drop the refused sign-in: {}", short_error(&e));
+                    tracing::warn!(
+                        "couldn't drop the refused sign-in: {}; not restarting",
+                        short_error(&e)
+                    );
+                    crate::account_restart::cancel_restart();
+                    // (Nothing runs any more: the page says why again.)
+                    this.as_mut()
+                        .set_status_text(QString::from(refusal_words(decided.reason).as_str()));
+                    return;
                 }
                 tracing::info!("refused sign-in: restarting");
                 RESTART.store(true, Ordering::SeqCst);
@@ -962,6 +960,46 @@ impl qobject::Backend {
         self.as_mut().rust_mut().renew_sign_in_pending = None;
         self.as_mut().set_renew_page(QString::default());
         tracing::warn!("{}", super::renewal_log::unanswered_line(load_error));
+        self.as_mut().renewal_tries_again(why);
+    }
+
+    /// A silent renewal whose answer or redeem failed: what
+    /// [`renewal_then`] decided, the outcome line having said it
+    /// (TASK-1188). Only an error that needs the user refuses the sign-in.
+    fn renewal_failed(mut self: Pin<&mut Self>, then: super::renewal_log::Then) {
+        match then {
+            // (A personal account carries on with its refresh token; refresh
+            // opens the sign-in page once that ends.)
+            super::renewal_log::Then::KeepsRefreshToken => self.as_mut().refresh(),
+            super::renewal_log::Then::SignInPage => {
+                self.as_mut()
+                    .refused(crate::account_restart::Reason::NeedsUser {
+                        personal: refused_personal(),
+                    })
+            }
+            super::renewal_log::Then::TriesAgain => {
+                let why = self.rust().renewal.why();
+                if let Some(why) = why {
+                    self.as_mut().renewal_tries_again(why);
+                }
+            }
+        }
+    }
+
+    /// A renewal that didn't renew and keeps the sign-in: the next
+    /// ten-minute check tries again; one started for a refused refresh token
+    /// says so (TASK-1123).
+    fn renewal_tries_again(mut self: Pin<&mut Self>, why: super::renewal_log::Why) {
+        // A load that waited for this renewal loads now: the refresh token
+        // still works (it only ends soon), or the load fails its usual
+        // offline way. Never for a refused one: that load would be refused
+        // again and start the next renewal, in a circle.
+        if why == super::renewal_log::Why::EndsSoon
+            && std::mem::take(&mut self.as_mut().rust_mut().load_waits_for_renewal)
+        {
+            tracing::info!("the renewal kept the sign-in: loading what waited for it");
+            self.as_mut().refresh();
+        }
         if why == super::renewal_log::Why::Refused {
             self.as_mut().rust_mut().renewed_after_refusal = false;
             self.as_mut().set_status_text(QString::from(tr(
@@ -2092,6 +2130,8 @@ impl qobject::Backend {
     }
 
     pub fn refresh(mut self: Pin<&mut Self>) {
+        // (A load now: none waits for a renewal any more.)
+        self.as_mut().rust_mut().load_waits_for_renewal = false;
         // (Also at start: an account signed in before the policy came is
         // refused now, before anything is read.)
         if self.as_mut().refuse_by_policy() {
@@ -2202,8 +2242,10 @@ impl qobject::Backend {
                             return;
                         }
                         this.as_mut().set_signed_in(true);
-                        // (A refused sign-in's note is done with, TASK-1188.)
+                        // (A refused sign-in's note is done with, and a later
+                        // refusal may restart this process, TASK-1188.)
                         crate::notify_bus::withdraw_sign_in_note();
+                        crate::account_restart::load_finished();
                         // (Sealed at a sign-out, or for another account not
                         // known then: opened now, for this account once it
                         // is known.)
@@ -2361,6 +2403,7 @@ impl qobject::Backend {
                         // once it's in; or it came in while this read.
                         if this.rust().renewal.under_way() {
                             tracing::info!("overview waits for the sign-in renewal");
+                            this.as_mut().rust_mut().load_waits_for_renewal = true;
                             return;
                         }
                         if std::mem::take(&mut this.as_mut().rust_mut().reload_after_renewal) {
@@ -6902,10 +6945,16 @@ fn refused_personal() -> bool {
     teams_cli::auth::personal_session() || crate::account_restart::personal_shown()
 }
 
-/// A refusal's restart waits for a call: the sign-in page says so
-/// (TASK-1188).
-fn call_holds_words() -> String {
-    tr("You'll be signed in again when your call ends.")
+/// A refusal's restart waits: the sign-in page says for what, a call or
+/// something else running (TASK-1188).
+fn restart_waits_words(waits: crate::account_restart::Waits) -> String {
+    // (The call's words only with a call: a download or a clip isn't one.)
+    match waits {
+        crate::account_restart::Waits::Call => tr("You'll be signed in again when your call ends."),
+        crate::account_restart::Waits::Other => {
+            tr("You'll be signed in again once what's running has finished.")
+        }
+    }
 }
 
 // A group chat's picture fetched while the chat's picture was dropped (an

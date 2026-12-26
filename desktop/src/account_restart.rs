@@ -345,6 +345,63 @@ pub(crate) fn restarted() -> Option<Restart> {
     *RESTARTED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// A load has finished in this process (signed in, once).
+static LOAD_FINISHED: AtomicBool = AtomicBool::new(false);
+
+/// This process's load finished (signed in): from now on a refusal may
+/// restart it again.
+pub(crate) fn load_finished() {
+    LOAD_FINISHED.store(true, Ordering::SeqCst);
+}
+
+/// Whether a refusal restarts OST: only once an account was loaded here;
+/// and a process that is itself a refusal's restart only once a load has
+/// finished in it (signed in), so refused tokens that couldn't be dropped
+/// can't restart it again and again (TASK-1188).
+pub(crate) fn refusal_may_restart(
+    loaded: bool,
+    restarted_for: Option<Reason>,
+    load_finished: bool,
+) -> bool {
+    let a_refusals_restart = restarted_for.is_some_and(|r| r != Reason::AnotherAccount);
+    loaded && (!a_refusals_restart || load_finished)
+}
+
+/// [`refusal_may_restart`] for this process.
+pub(crate) fn refusal_may_restart_now() -> bool {
+    refusal_may_restart(
+        loaded(),
+        restarted().map(|r| r.reason),
+        LOAD_FINISHED.load(Ordering::SeqCst),
+    )
+}
+
+/// What a waiting restart waits for, as the page says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Waits {
+    /// A call: signed in again when it ends.
+    Call,
+    /// Something else (a download, an upload, a clip, a recording, a send).
+    Other,
+}
+
+/// The wait the restart's loop last saw: none until it has looked.
+static WAITS: Mutex<Option<Waits>> = Mutex::new(None);
+
+/// The restart's loop saw this (TASK-1188).
+pub(crate) fn waits_for(waits: Option<Waits>) {
+    *WAITS.lock().unwrap_or_else(|e| e.into_inner()) = waits;
+}
+
+/// What the waiting restart waits for; [`Waits::Other`] until its loop has
+/// looked (it may well be a call, but the call words promise one).
+pub(crate) fn waiting_for() -> Waits {
+    WAITS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or(Waits::Other)
+}
+
 /// What else holds a refusal's restart, besides a call we have (TASK-1188
 /// #2): something the person started that a restart would cut in half.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -355,6 +412,9 @@ pub(crate) enum HoldKind {
     Recording,
     /// A download the person asked for.
     Download,
+    /// An upload the person started (a chat's attachment, a video clip,
+    /// files to a Files tab), for as long as it runs.
+    Upload,
     /// A message or a file being sent: held until its answer, at most
     /// [`SEND_HOLD_MAX`] (the outbox keeps what isn't out).
     Send,

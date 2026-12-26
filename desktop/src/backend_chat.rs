@@ -6064,7 +6064,10 @@ impl qobject::ChatBackend {
             }
         }
         let qt = self.qt_thread();
+        // (A refused sign-in's restart waits for it, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Upload);
         runtime().spawn(async move {
+            let _held = held;
             let result = async {
                 let file = crate::link_gate::file_url_to_path;
                 let original = tokio::fs::read(file(&path))
@@ -15732,7 +15735,10 @@ impl qobject::ChatBackend {
         );
         publish_attach_uploads();
         let task_key = key.clone();
+        // (A refused sign-in's restart waits for it, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Upload);
         let handle = runtime().spawn(async move {
+            let _held = held;
             let watch_key = task_key.clone();
             let progress: std::sync::Arc<dyn Fn(u64, u64) + Send + Sync> =
                 std::sync::Arc::new(move |done: u64, total: u64| {

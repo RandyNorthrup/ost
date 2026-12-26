@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T03:19:00Z'
-updated_date: '2026-12-26T15:05:00Z'
+updated_date: '2026-12-26T18:05:00Z'
 labels:
   - accounts
   - start
@@ -66,4 +66,6 @@ State check 2026-12-26 (main da5220d81): decided (coordinator, 2026-12-26 10:20 
 - Order: after the drafts fix and the tests/teardown PR (its 'end every call' is what #2 waits on); code only once #1036 is on main.
 
 AC #5 reworded (coordinator, 2026-12-26): a window shown at the refusal is shown again, not raised and not given the focus; a hidden or tray one stays hidden while a tray (a StatusNotifierItem host) can bring it back, else it is shown; minimised starts minimised on X11, and counts as shown on Wayland, which can't tell. The new process shows one notification in Teams' words ("Your account needs attention" / "Open Teams for more info.", OST for Teams) for a window not seen (hidden or minimised); a click shows the window, and it is withdrawn once somebody has signed in. Source: Teams 26334's own strings and the way it shows them (a banner for the sign-in request, a notification when interaction is needed), read locally.
+
+Teams' learn-more link on the refused sign-in's page is left out for now. Its setting is on by default in Teams' own configuration, so Teams very likely shows the link. One reading of the setting in a Teams slot decides; that is a small follow-up.
 <!-- SECTION:NOTES:END -->

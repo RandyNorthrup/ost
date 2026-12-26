@@ -638,14 +638,19 @@ fn a_refusals_restart_keeps_its_reason_and_the_same_account_calls_it_off() {
 }
 
 /// What holds a refusal's restart besides a call: a clip rendering, a
-/// recording saving, a download, as long as they last; a send for 30 s at
-/// most (the outbox keeps what isn't out).
+/// recording saving, a download, an upload, as long as they last; a send
+/// for 30 s at most (the outbox keeps what isn't out).
 #[test]
 fn what_holds_a_refusals_restart() {
     let t0 = Instant::now();
     let at = |s: u64| t0 + Duration::from_secs(s);
     assert!(!holds_restart(&[], t0));
-    for kind in [HoldKind::Clip, HoldKind::Recording, HoldKind::Download] {
+    for kind in [
+        HoldKind::Clip,
+        HoldKind::Recording,
+        HoldKind::Download,
+        HoldKind::Upload,
+    ] {
         assert!(holds_restart(&[(kind, t0)], at(3600)), "{kind:?}");
     }
     assert_eq!(SEND_HOLD_MAX, Duration::from_secs(30));
@@ -655,6 +660,43 @@ fn what_holds_a_refusals_restart() {
         &[(HoldKind::Send, t0), (HoldKind::Download, t0)],
         at(31)
     ));
+}
+
+/// Who holds it: each download, upload, clip render and recording save the
+/// person started, inside its own task (dropped as it ends or is
+/// cancelled).
+#[test]
+fn every_download_upload_clip_and_recording_holds_the_restart() {
+    let held = |src: &str, kind: &str| {
+        src.matches(&format!(
+            "let held = crate::account_restart::hold(crate::account_restart::HoldKind::{kind});"
+        ))
+        .count()
+    };
+    let files = include_str!("backend_files.rs");
+    let chat = include_str!("backend_chat.rs");
+    let qobject = include_str!("backend_qobject.rs");
+    assert_eq!(held(files, "Download"), 4, "drive, file, clip, zip");
+    assert_eq!(held(files, "Upload"), 1, "a Files tab's");
+    assert_eq!(held(chat, "Upload"), 2, "an attachment's, a video clip's");
+    for (src, at) in [
+        (chat, "pub fn start_attach_upload("),
+        (chat, "pub fn video_clip_upload("),
+        (files, "pub fn upload_to("),
+    ] {
+        let f = &src[src.find(at).unwrap()..];
+        let f = &f[..f.find("\n    }\n").unwrap()];
+        let hold = f.find("HoldKind::Upload").unwrap_or_else(|| panic!("{at}"));
+        let task = f[hold..].find("spawn(async move {").expect(at) + hold;
+        assert!(
+            f[task..]
+                .trim_start_matches("spawn(async move {")
+                .trim_start()
+                .starts_with("let _held = held;"),
+            "{at}"
+        );
+    }
+    assert!(held(qobject, "Clip") + held(qobject, "Recording") >= 2);
 }
 
 /// A hold lasts while it lives: each one's drop ends only its own.
@@ -703,12 +745,12 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
         let r = &src[src.find(name).unwrap_or_else(|| panic!("{name}"))..];
         &r[..r.find("\n    }\n").unwrap()]
     };
-    // Every refusal: the ended session, the renewal that needs you (twice),
-    // the policy.
+    // Every refusal: the ended session, the renewal that needs you (its
+    // one decision, renewal_failed), the policy.
     assert_eq!(
         src.matches(".refused(crate::account_restart::Reason::NeedsUser {")
             .count(),
-        2
+        1
     );
     assert_eq!(
         src.matches(".refused(crate::account_restart::Reason::SessionEnded {")
@@ -718,14 +760,14 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
     );
     let refused = fn_body("pub(super) fn refused(");
     let loaded = refused
-        .find("crate::account_restart::loaded()")
+        .find("crate::account_restart::refusal_may_restart_now()")
         .expect("asked first");
     let drop = refused.find("drop_pushes();").expect("the pushes");
     let views = refused
         .find("a_refused_accounts_windows_go();")
         .expect("the views go, drafts sealed");
     let decided = refused
-        .find("loaded && crate::account_restart::begin_restart_for(reason)")
+        .find("may_restart && crate::account_restart::begin_restart_for(reason)")
         .expect("only after a load, once");
     let words = refused
         .find("refusal_words(reason)")
@@ -752,6 +794,29 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
     let quit = free.find("quit_application();").expect("main's exec");
     assert!(still < send && send < call && call < held && held < gone);
     assert!(gone < restart && restart < quit);
+    // Tokens that couldn't go: no restart (the new process would be
+    // refused again), this one stays on the sign-in page.
+    let kept = &free[gone..restart];
+    let off = kept
+        .find("crate::account_restart::cancel_restart();")
+        .expect("called off");
+    let back = kept[off..].find("return;").expect("no restart");
+    assert!(
+        kept[off..off + back].contains("refusal_words(decided.reason)"),
+        "the page says why again: nothing runs any more"
+    );
+    assert!(
+        free[..gone].trim_end().ends_with("let Err(e) ="),
+        "only when the sign-out failed"
+    );
+    // The page's words say what it waits for: the call's only with a call.
+    assert!(
+        free.contains("let waits = if call {"),
+        "a call, or something else"
+    );
+    assert!(free.contains("crate::account_restart::waits_for(Some(waits));"));
+    assert!(free.contains("restart_waits_words(waits)"));
+    assert!(!src.contains("call_holds_words"));
     assert!(
         free[..gone].contains("decided.reason != crate::account_restart::Reason::AnotherAccount"),
         "another account's sign-in, stored meanwhile, stays"
@@ -769,6 +834,10 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
         .find("crate::account_restart::another_account_meanwhile();")
         .expect("another account: the restart stays");
     assert!(go < off && off < begin && begin < other);
+    assert!(
+        after[other..].contains("restart_waits_words(crate::account_restart::waiting_for())"),
+        "the words for what it waits for"
+    );
     assert!(after[other..].find("return true;") < after[other..].find("c.hang_up()"));
     // The new process: why, and one note for a refusal.
     let start = fn_body("    pub fn start(");
@@ -789,4 +858,54 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
         1,
         "withdrawn once signed in"
     );
+    // A finished load is where a later refusal may restart again.
+    let signed_in = src.find("this.as_mut().set_signed_in(true);\n").unwrap();
+    let finished = src
+        .find("crate::account_restart::load_finished();")
+        .expect("marked");
+    assert_eq!(
+        src.matches("crate::account_restart::load_finished();")
+            .count(),
+        1
+    );
+    assert!(signed_in < finished && src[signed_in..finished].lines().count() <= 5);
+    let words = fn_body("fn restart_waits_words(");
+    let call = words.find("Waits::Call =>").unwrap();
+    let other = words.find("Waits::Other =>").unwrap();
+    assert!(words[call..other].contains("when your call ends"));
+    assert!(
+        !words[other..].contains("call"),
+        "no call in the other words"
+    );
+}
+
+/// No restart loop: a process that is itself a refusal's restart restarts
+/// for another refusal only once a load has finished in it; one that
+/// another account's sign-in restarted, or a first start, as before.
+#[test]
+fn a_refusals_restart_restarts_again_only_after_a_finished_load() {
+    let refusal = Some(Reason::NeedsUser { personal: false });
+    // (loaded, restarted for, a load finished) -> restarts
+    let rows = [
+        (false, None, false, false),
+        (true, None, false, true),
+        (true, refusal, false, false),
+        (true, refusal, true, true),
+        (false, refusal, true, false),
+        (true, Some(Reason::PolicyTenant), false, false),
+        (
+            true,
+            Some(Reason::SessionEnded { personal: true }),
+            false,
+            false,
+        ),
+        (true, Some(Reason::AnotherAccount), false, true),
+    ];
+    for (loaded, restarted_for, finished, want) in rows {
+        assert_eq!(
+            refusal_may_restart(loaded, restarted_for, finished),
+            want,
+            "{loaded} {restarted_for:?} {finished}"
+        );
+    }
 }

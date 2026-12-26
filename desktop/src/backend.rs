@@ -1760,6 +1760,9 @@ pub struct BackendRust {
     /// The next renewal answers a refused refresh token (its start line
     /// says so, TASK-0838); taken by renew_sign_in.
     renew_refused: bool,
+    /// A load ended waiting for the renewal under way ("overview waits for
+    /// the sign-in renewal"): its end loads again. Cleared by any load.
+    load_waits_for_renewal: bool,
     room_mode: bool,
     room_name: QString,
     room_qr: QString,

@@ -906,7 +906,10 @@ impl qobject::FilesBackend {
                 });
             }
         };
+        // (A refused sign-in's restart waits for it, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Upload);
         runtime().spawn(async move {
+            let _held = held;
             // The bytes to send: files, and every file in the folders chosen.
             let sizes: Vec<u64> = {
                 let paths = paths.clone();
