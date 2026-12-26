@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-26T07:23:00Z'
-updated_date: '2026-12-26T08:45:00Z'
+updated_date: '2026-12-26T10:59:00Z'
 labels:
   - ci
   - packaging
@@ -43,7 +43,7 @@ desktop/build.rs copies the identity broker's sign-in plugin (libost-websso.so) 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built so far on task-1199-websso-cargo-layout: profile_dir() and its use in desktop/build.rs, tests in main.rs (cargo_profile_dir_tests), ci.yml's Harness QML step, coverage.yml's test-code list. Owner: ci.
+Built so far (#1044): profile_dir() and its use in desktop/build.rs, tests in main.rs (cargo_profile_dir_tests), ci.yml's Harness QML step, coverage.yml's test-code list. Owner: ci.
 
 - 2026-12-26, linuxlt (toy crate named ost-desktop whose build.rs includes cargo_profile_dir.rs; Rust's own x86_64 tarballs, sha256 as in Flathub's rust-stable manifests): cargo 1.100.1 (the 26.08 extension) and 1.101.0 (the 25.08 extension since 2026-12-24) both give OUT_DIR=target/release/build/ost-desktop/<hash>/out; the old third-folder-up rule puts the plugin in target/release/build/, profile_dir() in target/release/ (present). Flatpak trial run 51907794798 (26.08) failed at `install target/release/libost-websso.so` for this reason.
 - #1: profile_dir() takes the folder above the nearest one named build; with none it returns a sentence naming OUT_DIR, and build.rs panics with it ("...: the identity broker's plugin has nowhere to go").
