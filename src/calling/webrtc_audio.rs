@@ -3394,6 +3394,7 @@ impl WebRtcAudioSession {
                 Some(v.rtp.clone()),
                 Some(v.resend.clone()),
                 v.reports.clone(),
+                HoldGate::new(self.held.clone(), Some(sender.keyframe.clone())),
             ));
             self.camera = Some((sender, fwd));
             Ok(())
@@ -3785,6 +3786,7 @@ impl WebRtcAudioSession {
             Some(v.rtp.clone()),
             Some(v.resend.clone()),
             v.reports.clone(),
+            HoldGate::new(self.held.clone(), Some(sender.keyframe.clone())),
         ));
         self.share = Some((sender, fwd));
         Ok(())
@@ -5740,6 +5742,7 @@ async fn forward_video(
     probe_line: Option<Arc<super::webrtc_video::RtpLine>>,
     resend: Option<Arc<super::rtx::Resender>>,
     reports: super::recv_report::Shared,
+    mut gate: HoldGate,
 ) {
     use super::packet_pacer::PacketPacer;
     let health = super::call_health::current().stream(kind, ssrc);
@@ -5769,18 +5772,24 @@ async fn forward_video(
         tokio::select! {
             p = rx.recv(), if open => match p {
                 Some(p) => {
-                    let now = std::time::Instant::now();
-                    clock.handed(&p, now);
-                    pacer.push(p, now);
+                    if gate.admits(&p) {
+                        let now = std::time::Instant::now();
+                        clock.handed(&p, now);
+                        pacer.push(p, now);
+                    }
                 }
                 None => open = false,
             },
             _ = tokio::time::sleep_until(tokio::time::Instant::from_std(slot)) => {}
             () = resend_asked(resend.as_deref()) => {
                 if let Some(r) = &resend {
-                    let now = std::time::Instant::now();
-                    for p in r.take(now, resend_gap(&health)) {
-                        pacer.push_urgent(p, now);
+                    if gate.is_held() {
+                        r.forget();
+                    } else {
+                        let now = std::time::Instant::now();
+                        for p in r.take(now, resend_gap(&health)) {
+                            pacer.push_urgent(p, now);
+                        }
                     }
                 }
             }
@@ -5788,15 +5797,30 @@ async fn forward_video(
         }
         // A frame's packets come together: queue them all.
         while let Ok(p) = rx.try_recv() {
-            let now = std::time::Instant::now();
-            clock.handed(&p, now);
-            pacer.push(p, now);
+            if gate.admits(&p) {
+                let now = std::time::Instant::now();
+                clock.handed(&p, now);
+                pacer.push(p, now);
+            }
+        }
+        // On hold (TASK-1220): what waits and what is kept for NACKs is
+        // dropped; on the way back the sender is asked for a keyframe.
+        if gate.turned_held() {
+            pacer.clear();
+            if let Some(r) = &resend {
+                r.forget();
+            }
+            tracing::info!(ssrc, "call held: our video stops");
         }
         if !open && pacer.is_empty() {
             break;
         }
         let target = probe_line.as_ref().map_or(0, |l| l.target_bps());
         while let Some(p) = pacer.pop(target, std::time::Instant::now()) {
+            if gate.is_held() {
+                pacer.clear();
+                break;
+            }
             // Our media is kept for NACKs (a retransmission is on the RTX
             // stream's SSRC, and isn't), and clocked for the keyframe log.
             let media = p.get(8..12) == Some(&ssrc.to_be_bytes()[..]);
@@ -5837,8 +5861,9 @@ async fn forward_video(
                 log_resent(ssrc, r, &mut resend_logged);
             }
         }
-        // A probe, between frames: nothing waits behind it.
+        // A probe, between frames: nothing waits behind it (none on hold).
         if let (Some(b), Some(line), Some(pt)) = (&bwe, &probe_line, sent.last_pt)
+            && !gate.is_held()
             && sent.frame_done
             && rx.is_empty()
             && pacer.is_empty()
@@ -5862,7 +5887,7 @@ async fn forward_video(
                 .await;
             }
         }
-        if last_report.elapsed() >= Duration::from_secs(1) && sent.packets > 0 {
+        if last_report.elapsed() >= Duration::from_secs(1) && sent.packets > 0 && !gate.is_held() {
             last_report = std::time::Instant::now();
             let sr = super::recv_report::sender_report(
                 &reports,
@@ -5884,6 +5909,118 @@ async fn forward_video(
                 let _ = socket.send_to(&sealed, peer).await;
             }
         }
+    }
+}
+
+/// The call's hold for one of our video senders (TASK-1220): while we hold
+/// the call nothing of it leaves (media, retransmissions, probes, sender
+/// reports), whichever way the hold came (the Hold button, a consult, a
+/// call waiting, a breakout room's main meeting, a call held from its
+/// start). Read from the session's own `held`, so no way in can miss it.
+/// On the way back the sender is asked for a keyframe, and nothing goes
+/// before it: the pictures in between refer to ones the peer never got.
+#[cfg(feature = "video")]
+pub(crate) struct HoldGate {
+    held: Arc<AtomicBool>,
+    /// The sender's keyframe request.
+    keyframe: Option<Arc<AtomicBool>>,
+    /// Held when last looked at.
+    was: bool,
+    /// Resumed: packets wait for a keyframe's first.
+    want_key: bool,
+    /// Went on hold since `turned_held` last said so.
+    went_held: bool,
+}
+
+#[cfg(feature = "video")]
+impl HoldGate {
+    pub(crate) fn new(held: Arc<AtomicBool>, keyframe: Option<Arc<AtomicBool>>) -> Self {
+        let was = held.load(Ordering::Relaxed);
+        Self {
+            held,
+            keyframe,
+            was,
+            // A sender started while held starts with a keyframe anyway.
+            want_key: false,
+            went_held: false,
+        }
+    }
+
+    fn is_held(&self) -> bool {
+        self.held.load(Ordering::Relaxed)
+    }
+
+    /// Looks at the hold: gone on it, that is kept for `turned_held`;
+    /// come off it, the keyframe is asked for.
+    fn look(&mut self) {
+        let now = self.is_held();
+        let was = std::mem::replace(&mut self.was, now);
+        if was && !now {
+            self.want_key = true;
+            if let Some(k) = &self.keyframe {
+                k.store(true, Ordering::Relaxed);
+            }
+        }
+        self.went_held |= now && !was;
+    }
+
+    /// Whether the call went on hold since the last time this said so.
+    fn turned_held(&mut self) -> bool {
+        self.look();
+        std::mem::take(&mut self.went_held)
+    }
+
+    /// Whether our packet `p` may go: nothing while held, and after a hold
+    /// nothing before the keyframe's first packet.
+    fn admits(&mut self, p: &[u8]) -> bool {
+        self.look();
+        if self.is_held() {
+            return false;
+        }
+        if self.want_key {
+            if !starts_keyframe(p) {
+                return false;
+            }
+            self.want_key = false;
+        }
+        true
+    }
+}
+
+/// An RTP packet's payload (after its CSRCs and header extension).
+#[cfg(feature = "video")]
+fn rtp_payload(p: &[u8]) -> Option<&[u8]> {
+    let first = *p.first()?;
+    let mut at = 12 + usize::from(first & 0x0f) * 4;
+    if first & 0x10 != 0 {
+        let words = u16::from_be_bytes([*p.get(at + 2)?, *p.get(at + 3)?]);
+        at += 4 + usize::from(words) * 4;
+    }
+    p.get(at..).filter(|_| p.len() >= 12)
+}
+
+/// Whether an H.264 RTP packet starts a keyframe: an SPS or an IDR slice,
+/// alone, first in a STAP-A, or as a FU-A's first part.
+#[cfg(feature = "video")]
+fn starts_keyframe(p: &[u8]) -> bool {
+    let Some(pl) = rtp_payload(p) else {
+        return false;
+    };
+    let key = |nal: u8| matches!(nal & 0x1f, 5 | 7);
+    match pl.first().map(|b| b & 0x1f) {
+        Some(5 | 7) => true,
+        Some(24) => {
+            let mut i = 1;
+            while let (Some(&hi), Some(&lo)) = (pl.get(i), pl.get(i + 1)) {
+                if pl.get(i + 2).is_some_and(|&n| key(n)) {
+                    return true;
+                }
+                i += 2 + usize::from(u16::from_be_bytes([hi, lo]));
+            }
+            false
+        }
+        Some(28) => pl.get(1).is_some_and(|&f| f & 0x80 != 0 && f & 0x1f == 5),
+        _ => false,
     }
 }
 

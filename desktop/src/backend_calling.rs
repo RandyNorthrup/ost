@@ -5865,13 +5865,19 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut slot = call_slot().lock().await;
-            let Some(call) = slot.outgoing.take() else { return };
+            let Some(mut call) = slot.outgoing.take() else { return };
             // Teams holds the organizer's main meeting while they're in a
             // room (its window shows "On hold" and Resume): a local hold
             // (CallState.LocalHold) — the meeting stays joined, nothing is
             // sent or played. The service's hold is for 1:1 calls (a
             // meeting answers its resume with 430 "Unable to find a
-            // holdee").
+            // holdee"). Our share ends with the hold (as Teams' hold), and
+            // the camera really goes off, as the window shows it: back in
+            // the meeting it stays off until it is turned on (TASK-1220).
+            call.stop_share();
+            if let Err(e) = call.set_camera(false, None) {
+                tracing::debug!("breakout room: camera: {}", short_error(&e));
+            }
             call.set_held(true);
             tracing::info!("main meeting on hold for a breakout room");
             slot.held_main = Some((call, main_url.clone(), main_title.clone()));
@@ -5885,6 +5891,7 @@ impl qobject::CallBackend {
             let _ = qt.queue(move |mut this| {
                 calling::set_call_held_meeting_json(QString::from(held.as_str()));
                 calling::set_call_camera_on(false);
+                calling::set_call_sharing(false);
                 calling::set_call_state(QString::default());
                 // Teams joins the room as any meeting: its conversation, then the call.
                 this.as_mut().rust_mut().move_audio.arm(audio_on);

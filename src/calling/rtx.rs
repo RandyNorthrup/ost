@@ -267,6 +267,14 @@ impl Resender {
         s.prune(now);
     }
 
+    /// Forget every packet kept and every NACK waiting (the call went on
+    /// hold: nothing of before is resent).
+    pub fn forget(&self) {
+        let mut s = self.state();
+        s.kept.clear();
+        s.asked.clear();
+    }
+
     /// A NACK asked for `seqs`: the forwarder is woken to resend them.
     pub fn ask(&self, seqs: &[u16]) {
         {

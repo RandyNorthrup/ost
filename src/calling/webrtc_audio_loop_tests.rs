@@ -531,6 +531,7 @@ async fn forward(
         line,
         None,
         reports,
+        HoldGate::new(Arc::new(AtomicBool::new(false)), None),
     ));
     Fwd {
         tx,
