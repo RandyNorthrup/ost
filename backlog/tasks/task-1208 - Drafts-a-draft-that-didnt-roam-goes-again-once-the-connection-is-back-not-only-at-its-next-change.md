@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-26T11:07:00Z'
+updated_date: '2026-12-26T11:09:00Z'
 labels:
   - drafts
   - chat
@@ -36,3 +37,11 @@ This task goes one step beyond Teams on purpose: a draft left unroamed goes agai
 - [ ] #5 Nothing is sent twice: a resend of a draft that went meanwhile (an edit, the next change) becomes a PUT on its id, never a second POST
 - [ ] #6 Tests: the retry table per status; offline then back (one resend); the account not known then known; another account signed in meanwhile (nothing goes); the conflict rows; a restart in between; a drill for each
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Coordinator, 2026-12-26: #4 comes before #3 in the code, so a resend never overwrites a newer version from another device. One test for an offline edit here while the phone made a newer edit meanwhile.
+
+Open question (not a criterion yet): how many roam requests one message makes while someone types with pauses. OST saves the box 400 ms after the last change (Conversation.qml draftSave) and roams 400 ms after that save; a newer save supersedes the waiting roam. So every pause in typing longer than about 0.8 s sends one request. Teams sends one 60 s after the last edit, or at once when the window loses focus. No log with roaming on exists yet (it is off unless the tenant's ECS or OST_ROAM_DRAFTS=1 turns it on). Count requests per minute of typing from one such run with a test account first. If it is more than a handful, a longer wait plus 'at once on losing focus', as Teams does, becomes a criterion of its own.
+<!-- SECTION:NOTES:END -->
