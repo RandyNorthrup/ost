@@ -9,11 +9,12 @@ import QtQuick
 // a warning alert in its own top-most window, centred on the work area 70
 // down from its top; the Stack glyph, the title, "You can stop it from
 // appearing when you minimize the meeting window. Turn it back on anytime
-// in More > Settings > Accessibility.", the primary [Hide window] (the
-// StackOff glyph, focused) and Close. Hide window turns on "Hide Call
-// Monitor when minimizing meeting window". It goes when dismissed, acted
-// on, or when the call monitor goes (the meeting window shown again, the
-// call over).
+// in More > Settings > Accessibility.", the primary [Hide window]
+// (focused; no glyph: Teams passes StackOff with the action, but its UFD
+// renderer draws only an action's text) and Close. Hide window turns on
+// "Hide Call Monitor when minimizing meeting window". It goes when
+// dismissed, acted on, or when the call monitor goes (the meeting window
+// shown again, the call over).
 Window {
     id: sw
     // A call's window goes on as it is when the account changes: its popups
@@ -55,7 +56,6 @@ Window {
         title: qsTr("Don't need the floating window?")
         text: qsTr("You can stop it from appearing when you minimize the meeting window. Turn it back on anytime in More > Settings > Accessibility.")
         actionText: qsTr("Hide window")
-        actionIcon: "stack-off-20-filled"
         actionPrimary: true
         onDismissed: sw.close()
         onAction: { sw.hideWindow(); sw.close() }

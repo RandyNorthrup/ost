@@ -9,10 +9,11 @@ import "../qml" as Ost
 // "Don't need the floating window?" laid out as Teams 26334's (TASK-0627,
 // read on testpc1 2026-12-26 09:02 UTC at 100 %, Light; the spec's call
 // monitor section): the window is the alert, 280 wide on #FAFAFA with
-// radius 4; the glyph at 12,6, the title (12/16, 600) at 40,6, the dismiss
-// glyph 12 from the end at y 6; the text (12/16) at 12,32, 256 wide; Hide
-// window 256 wide and 32 high, 12 under the text, and 12 below it. The
-// in-call alerts keep their own layout. Offscreen (tools/ci/qml-tests.sh).
+// radius 4; the glyph at 12,6, the title (12/16, regular) at 40,6, the
+// dismiss glyph 12 from the end at y 6; the text (12/16) at 12,32, 256
+// wide; Hide window 256 wide and 32 high, its label alone and centred, 12
+// under the text, and 12 below it. The in-call alerts keep their own
+// layout. Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
     width: 400; height: 300
@@ -59,7 +60,8 @@ Item {
             compare([title.x, title.y], [40, 6])
             compare(title.item.font.pixelSize, 12)
             compare(title.item.lineHeight, 16)
-            compare(title.item.font.weight, Font.DemiBold)
+            // Regular: the 26334 bundle's fullUfdTitleText sets no weight.
+            compare(title.item.font.weight, Font.Normal)
             verify(Qt.colorEqual(title.item.color, "#242424"), "title " + title.item.color)
             const text = at(card, "alertText")
             compare([text.x, text.y, text.w], [12, 32, 256])
@@ -72,6 +74,15 @@ Item {
             compare(action.y, text.y + text.h + 12, "Hide window 12 under the text")
             compare(card.height, action.y + 32 + 12, "12 below Hide window")
             verify(Qt.colorEqual(action.item.color, "#5B5FC7"), "brand fill " + action.item.color)
+            // Text only (Teams' renderer draws no glyph of the action's), the
+            // label centred in the button (Teams: 99 to 181, centre 140).
+            const glyph = find(card, "alertActionIcon")
+            verify(glyph, "alertActionIcon")
+            verify(!glyph.visible, "no action icon")
+            const label = at(card, "alertActionLabel")
+            fuzzyCompare(label.x + label.w / 2, action.x + action.w / 2, 0.5, "the label's centre is the button's centre")
+            compare(label.item.font.pixelSize, 14)
+            compare(label.item.font.weight, Font.DemiBold)
             // The dismiss glyph (20, centred in its 28 box) 12 from the end, at y 6.
             const dismiss = at(card, "alertDismiss")
             compare([dismiss.x + (dismiss.w - 20) / 2, dismiss.y + (dismiss.h - 20) / 2], [248, 6])
