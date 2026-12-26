@@ -15,22 +15,26 @@
 # are refused (a container's seccomp filter) nothing can be tested: it says so and exits 77,
 # never 0.
 #
-# --binary: `nm -D --defined-only` of an ost-desktop finds clone in its text, and no defined
-# dynamic symbol beyond clone and those every executable has (glibc's _IO_stdin_used and the
-# linker's own: listed below).
+# --binary: `nm -D --defined-only` of an ost-desktop finds clone in its text, and no other defined
+# dynamic symbol of its own: the C++ objects every Qt program exports (GNU unique "u" and weak "V"
+# template statics from Qt's headers) and the linker's own (listed below) aside.
 set -eu
 
+# exports_check <name>: reads "<type> <symbol>" lines (nm -D --defined-only's last two columns).
+exports_check() {
+  syms=$(cat)
+  echo "$syms" | grep -qx 'T clone' || { echo "error: $1 doesn't define clone in its dynamic symbols"; return 1; }
+  other=$(echo "$syms" | grep -v -e '^u ' -e '^V ' | grep -vx -e 'T clone' -e 'R _IO_stdin_used' -e 'D __data_start' \
+    -e 'W data_start' -e 'B __bss_start' -e 'D _edata' -e 'B _end' -e 'D __dso_handle' || true)
+  if [ -n "$other" ]; then
+    echo "error: $1 exports more than clone:"; echo "$other"; return 1
+  fi
+  echo "ok: $1 exports clone, and nothing else of its own"
+}
 if [ "${1:-}" = --binary ]; then
   b=${2:?usage: userns-fork-test.sh --binary <ost-desktop>}
-  syms=$(nm -D --defined-only "$b" | awk '{print $2, $3}')
-  echo "$syms" | grep -qx 'T clone' || { echo "error: $b doesn't define clone in its dynamic symbols"; echo "$syms"; exit 1; }
-  other=$(echo "$syms" | grep -vx -e 'T clone' -e 'R _IO_stdin_used' -e 'D __data_start' -e 'W data_start' \
-    -e 'B __bss_start' -e 'D _edata' -e 'B _end' -e 'D __dso_handle' || true)
-  if [ -n "$other" ]; then
-    echo "error: $b exports more than clone:"; echo "$other"; exit 1
-  fi
-  echo "ok: $b exports clone, and nothing else of its own"
-  exit 0
+  nm -D --defined-only "$b" | awk '{print $2, $3}' | exports_check "$b"
+  exit
 fi
 
 src=tools/ci/userns-fork-test.c
@@ -70,6 +74,15 @@ run "plain clone, user namespaces refused" 0 "$t/plain" 1 --refused
 plain_answer=$out
 run "OST's clone, user namespaces refused" 0 "$t/wrapped" 1 --refused
 [ "$out" = "$plain_answer" ] || { echo "error: a refusal answered differently: '$plain_answer' vs '$out'"; exit 1; }
+# The export check itself: Qt's C++ objects pass, anything else of the program's own fails.
+printf 'T clone\nu _ZGVZ1fvE1x\nV _ZTV1A\nR _IO_stdin_used\n' | exports_check "a list with Qt's objects" >/dev/null \
+  || { echo "error: the export check refused Qt's C++ objects"; exit 1; }
+for extra in 'T foo' 'D bar' 'W baz'; do
+  if printf 'T clone\n%s\n' "$extra" | exports_check "a list with '$extra'" >/dev/null; then
+    echo "error: the export check let '$extra' through"; exit 1
+  fi
+done
+printf 'u _ZGVZ1fvE1x\n' | exports_check "a list without clone" >/dev/null && { echo "error: the export check passed a list without clone"; exit 1; }
 # The wrapped build exports what the plain one does, and clone.
 nm -D --defined-only "$t/plain" | awk '{print $2, $3}' | sort > "$t/plain.syms"
 nm -D --defined-only "$t/wrapped" | awk '{print $2, $3}' | sort > "$t/wrapped.syms"
