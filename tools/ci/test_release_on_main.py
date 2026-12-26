@@ -214,6 +214,17 @@ class ReleaseOnMain(unittest.TestCase):
         self.assertIn(f"{fix[:9]}    6  MISSING: not in the list", out)
         self.assertNotIn("a comment of six lines", out)
 
+    def test_a_fix_main_has_only_in_a_comment_is_missing(self):
+        """Codex on #1073: the result's block comments don't hold a fix either."""
+        self.git("checkout", "-q", "main")
+        self.write("src/app.rs", "fn app() {\n    old_line_of_the_app();\n    /*\n" + FIX + "\n    */\n}\n")
+        self.commit("main keeps the fix in a comment")
+        self.git("merge", "-q", "-s", "ours", "v1.0.1", "-m", "Merge v1.0.1 into main")
+        self.result = self.git("rev-parse", "HEAD")
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"{self.fix[:9]}    6  MISSING: not in the list", out)
+
     def test_a_release_merge_counts_what_its_resolution_added(self):
         """Codex on #1073: lines a release-side merge wrote while resolving belong to no parent."""
         self.git("checkout", "-q", "-b", "side", "v1.0.0")

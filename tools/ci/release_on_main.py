@@ -20,7 +20,9 @@ Two checks make such a loss visible:
 2. Per release commit in the range: the app-code lines it added that the release still
    has outside block comments, but that are nowhere in the result's app code, are counted.
    A merge in the range counts what it added in resolving (its --remerge-diff). From 5 up,
-   the commit needs a line in the list: what replaced it, or that it is lost.
+   the commit needs a line in the list: what replaced it, or that it is lost. Block comments
+   are found by their marks alone: a "/*" inside a string (a glob) hides the lines up to the
+   next "*/" on both sides.
 
 The list (tools/ci/release_on_main.tsv), tab-separated, # starts a comment:
     commit  <sha>   replaced|lost   <what replaced it, or where it comes back>
@@ -211,7 +213,7 @@ def main(argv):
 
     result_lines = set()
     for text in git.blobs(result, [f for f in git.files(result) if is_app(f)]).values():
-        result_lines.update(x.strip() for x in text.splitlines())
+        result_lines.update(code_lines(text))  # (as the release's: a line only in a comment isn't there)
     release_text = {}
     print(f"app code: per commit in {rng}, lines it added that {release} has and {result} has nowhere")
     merges = set(git.out("rev-list", "--merges", rng).split())
