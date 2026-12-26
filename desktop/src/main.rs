@@ -714,6 +714,59 @@ mod qt_env_tests {
         assert!(!SYSTEM_QT_VARS.contains(&"LD_LIBRARY_PATH"));
     }
 
+    /// The audio start guard's restart keeps this start's arguments (its
+    /// link and --autostart among them), the user's Qt variables, and the
+    /// account restart's mark only when this start is that restart
+    /// (TASK-1202 after TASK-1153); the next attempt's marker always.
+    #[test]
+    fn the_audio_restart_keeps_the_arguments_and_the_account_restarts_mark() {
+        use std::ffi::OsStr;
+        let kept = vec![("QT_PLUGIN_PATH", OsString::from("/usr/lib/qt6/plugins"))];
+        let link = "msteams:/l/chat/0/0";
+        let start_args: Vec<OsString> = ["--x", link, super::AUTOSTART_FLAG]
+            .map(OsString::from)
+            .to_vec();
+        let start = super::audio_start::Start::for_tests(1);
+        for restarted in [true, false] {
+            let cmd = super::audio_restart_command(
+                "/opt/ost/ost".into(),
+                &start_args,
+                &start,
+                &kept,
+                restarted,
+            );
+            assert_eq!(cmd.get_program(), "/opt/ost/ost");
+            assert_eq!(
+                cmd.get_args().collect::<Vec<_>>(),
+                ["--x", link, super::AUTOSTART_FLAG]
+            );
+            let envs: HashMap<_, _> = cmd.get_envs().collect();
+            assert_eq!(
+                envs[OsStr::new(super::audio_start::MARKER)],
+                Some(OsStr::new("2"))
+            );
+            assert_eq!(
+                envs[OsStr::new("QT_PLUGIN_PATH")],
+                Some(OsStr::new("/usr/lib/qt6/plugins"))
+            );
+            assert_eq!(
+                envs.get(OsStr::new(super::account_restart::RESTARTED_ENV)),
+                restarted.then_some(&Some(OsStr::new("1"))),
+                "restarted: {restarted}"
+            );
+            assert!(!envs.contains_key(OsStr::new(super::audio_start::HANDED_OVER)));
+        }
+        // And the account restart's command never sets the audio guard's
+        // variables (they're out of the environment it inherits).
+        let args: Vec<String> = ["--x".to_string()].to_vec();
+        let cmd = super::restart_command("/opt/ost/ost".into(), &args, None, &kept);
+        assert!(
+            cmd.get_envs()
+                .all(|(k, _)| k != OsStr::new(super::audio_start::MARKER)
+                    && k != OsStr::new(super::audio_start::HANDED_OVER))
+        );
+    }
+
     /// Save and restart starts OST again with the user's values back (its
     /// shield keeps them again), without the link or --autostart.
     #[test]
@@ -1297,6 +1350,13 @@ fn first_audio_devices(
                 if std::env::var_os(audio_start::MARKER).is_some() { "yes" } else { "no" },
                 args
             );
+            eprintln!(
+                "audio-start-test: attempt {}, restarted for another account: {}, handed-over variable in environment: {}, account mark in environment: {}",
+                start.attempt,
+                if account_restart::restarted_for_another_account() { "yes" } else { "no" },
+                if std::env::var_os(audio_start::HANDED_OVER).is_some() { "yes" } else { "no" },
+                if std::env::var_os(account_restart::RESTARTED_ENV).is_some() { "yes" } else { "no" },
+            );
             stalls.then(|| std::time::Duration::from_secs(secs.parse().unwrap_or(20)))
         });
     #[cfg(feature = "test-harness")]
@@ -1308,10 +1368,13 @@ fn first_audio_devices(
     let _ = args;
     let restart = {
         let cmd = std::env::current_exe().map(|e| {
-            let mut cmd = std::process::Command::new(backend::installed_path(&e));
-            cmd.args(start_args);
-            qt_env::restore(&mut cmd, qt_env::kept());
-            start.restart(cmd)
+            audio_restart_command(
+                backend::installed_path(&e),
+                start_args,
+                start,
+                qt_env::kept(),
+                account_restart::restarted_for_another_account(),
+            )
         });
         move || -> std::io::Error {
             use std::os::unix::process::CommandExt;
@@ -1644,6 +1707,31 @@ fn video_filter_in_use(settings: &serde_json::Map<String, serde_json::Value>) ->
         .get("videoFilter")
         .and_then(|v| v.as_str())
         .is_some_and(|f| !f.trim().is_empty())
+}
+
+/// What the audio start guard's restart execs (TASK-1202): this start's
+/// own arguments, all of them (its link not opened yet, --autostart kept),
+/// the user's Qt variables put back, the next attempt's marker and the
+/// activation tokens; and, when this start is itself the restart for
+/// another account (`restarted`, TASK-1153), that mark again: it was taken
+/// out of the environment first thing, and the start after would otherwise
+/// not say why it asks for the sign-in again. Nothing else of the account
+/// restart's or of an earlier attempt's: their variables are out of this
+/// process's environment by now.
+fn audio_restart_command(
+    exe: std::path::PathBuf,
+    start_args: &[std::ffi::OsString],
+    start: &audio_start::Start,
+    kept: &[(&'static str, std::ffi::OsString)],
+    restarted: bool,
+) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(start_args);
+    qt_env::restore(&mut cmd, kept);
+    if restarted {
+        cmd.env(account_restart::RESTARTED_ENV, "1");
+    }
+    start.restart(cmd)
 }
 
 /// What Save and restart (and Sign out) exec: the same arguments, but not

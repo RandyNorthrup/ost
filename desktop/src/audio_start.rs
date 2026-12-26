@@ -129,6 +129,19 @@ pub fn take() -> Start {
 }
 
 impl Start {
+    /// A start as `attempt`, with no tokens or lines (tests).
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn for_tests(attempt: u32) -> Start {
+        Start {
+            attempt,
+            tokens: Vec::new(),
+            handed_over: Vec::new(),
+            #[cfg(feature = "test-harness")]
+            fds: Vec::new(),
+        }
+    }
+
     /// `cmd` as the restart after this attempt: the marker and the tokens.
     pub fn restart(&self, mut cmd: std::process::Command) -> std::process::Command {
         cmd.env(MARKER, (self.attempt + 1).to_string());

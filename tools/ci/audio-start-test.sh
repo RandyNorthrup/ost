@@ -19,7 +19,9 @@
 #      lines are there (--audio-start-await-lines=2), however slowly the
 #      launches start.
 #   2. Attempts 1 and 2 stall (20 s): one restart, the desktop told once,
-#      never a third start; the window once attempt 2's stall ends.
+#      never a third start; the window once attempt 2's stall ends. The
+#      start is the restart for another account (TASK-1153's mark): attempt
+#      2 still is, and neither keeps the mark in its environment.
 #   3. SIGTERM during attempt 1's stall (60 s): no restart; OST ends by the
 #      signal (the stuck-quit guard, 10 s).
 #
@@ -33,7 +35,8 @@ link2='https://teams.microsoft.com/l/meetup-join/19%3ameeting_handedover%40threa
 fail() { echo "error: $1" >&2; cat "$d/out" >&2; [ -n "$pid" ] && kill -KILL "$pid" 2>/dev/null; rm -rf "$d"; exit 1; }
 start() {
   rm -rf "${d:?}/home"; mkdir -p "$d/home"; mkdir -m 700 "$d/home/run"
-  env HOME="$d/home" XDG_RUNTIME_DIR="$d/home/run" XDG_CONFIG_HOME="$d/home/config" XDG_STATE_HOME="$d/home/state" \
+  # shellcheck disable=SC2086 # $start_env: VAR=value words, or none
+  env ${start_env:-} HOME="$d/home" XDG_RUNTIME_DIR="$d/home/run" XDG_CONFIG_HOME="$d/home/config" XDG_STATE_HOME="$d/home/state" \
     XDG_CACHE_HOME="$d/home/cache" XDG_DATA_HOME="$d/home/data" BROWSER=/bin/true RUST_LOG=info \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QTWEBENGINE_DISABLE_SANDBOX=1 \
     "$bin" "$@" > "$d/out" 2>&1 &
@@ -78,6 +81,8 @@ waitfor 'check-web: staying' "its page opened"
 one=$(line 1) || fail "1: no attempt 1 line"
 two=$(line 2) || fail "1: no attempt 2 line"
 echo "$two" | grep -q 'marker in environment: no' || fail "1: the marker still in attempt 2's environment"
+grep -q 'attempt 2, restarted for another account: no, handed-over variable in environment: no, account mark in environment: no' "$d/out" \
+  || fail "1: attempt 2 took the account restart's mark or kept the handed-over variable"
 echo "$two" | grep -qF "$link" || fail "1: the link didn't survive the restart"
 echo "$two" | grep -q '"--autostart"' || fail "1: --autostart didn't survive the restart"
 fds1=$(echo "$one" | sed 's/.*fds at start: \(.*\), marker.*/\1/')
@@ -92,14 +97,20 @@ echo "1: one restart after the stall, the same arguments and descriptors ($fds1)
 
 # 2. Attempts 1 and 2 stall: one restart, the desktop told once, the window after.
 t=2
+start_env=OST_RESTARTED_FOR_ANOTHER_ACCOUNT=1
 start --quit-signal-test --audio-start-stall-test=1+2,20
+start_env=
 waitfor 'check-web: staying' "its page opened"
+for n in 1 2; do
+  grep -q "attempt $n, restarted for another account: yes, handed-over variable in environment: no, account mark in environment: no" "$d/out" \
+    || fail "2: attempt $n isn't the restart for another account, or kept its mark in the environment"
+done
 [ "$(count 'starting OST again')" = 1 ] || fail "2: not exactly one restart"
 [ "$(count 'told the desktop OST waits for the sound service')" = 1 ] || fail "2: the desktop not told exactly once"
 grep -q 'attempt 3' "$d/out" && fail "2: a third attempt"
 grep -q 'audio start: Qt.s audio devices ready in [0-9]* ms (attempt 2' "$d/out" || fail "2: attempt 2's list never back"
 quit 2
-echo "2: one restart, the desktop told once, the window after attempt 2's stall"
+echo "2: one restart, the desktop told once, the window after attempt 2's stall; both the restart for another account"
 
 # 3. SIGTERM during the stall: no restart, ended by the signal.
 t=3
