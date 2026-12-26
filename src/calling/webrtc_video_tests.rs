@@ -1000,6 +1000,59 @@ fn a_gap_is_filled_from_one_and_a_half_frames_to_a_second() {
     assert_eq!(fill_due(t, t + FILL_FOR - frame, frame), Some(t + FILL_FOR));
 }
 
+/// The size a picture is sent at, by one rule for camera pictures and
+/// pictures sent again: as it is under the caps it was sent under, smaller
+/// once a cap is lowered (the peer's max-fs, efficiency mode, the sender's
+/// own step), and a forced size whatever came.
+#[test]
+fn a_picture_is_sent_at_the_size_the_caps_allow_now() {
+    // 640x360 is 40x23 = 920 macroblocks.
+    assert_eq!(sent_size((640, 360), 0, false, None, None), (640, 360));
+    assert_eq!(sent_size((640, 360), 920, false, None, None), (640, 360));
+    assert_eq!(sent_size((640, 360), 920, false, Some(0), None), (640, 360));
+    let lowered = sent_size((640, 360), 300, false, None, None);
+    assert!(lowered.0 < 640 && lowered.1 < 360, "{lowered:?}");
+    assert_eq!(lowered, fit_to_fs(640, 360, 300));
+    assert_eq!(
+        sent_size((1280, 720), 0, true, None, None),
+        fit_to_fs(1280, 720, EFFICIENT_FS)
+    );
+    assert_eq!(
+        sent_size((640, 360), 0, false, Some(300), None),
+        fit_to_fs(640, 360, 300)
+    );
+    assert_eq!(
+        sent_size((640, 360), 0, false, None, Some((320, 180, 15))),
+        (320, 180)
+    );
+}
+
+/// A 1:1 camera at 15 fps whose max-fs is lowered in a gap (a re-offer
+/// asking for a smaller size, the frame rate and bitrate as they were):
+/// its last picture isn't sent again in the old size. Counted over the
+/// whole fill window with nothing fed, so load can't change it: at most
+/// the one picture already being encoded when the cap came (without the
+/// check, about 30 go). Then the camera's next pictures go.
+#[test]
+fn a_lowered_max_fs_stops_the_fill_in_the_old_size() {
+    let mut tx = camera_sender(false);
+    feed_at(&mut tx, 15.0, 0.5);
+    // W x H is 4 x 3 = 12 macroblocks; 4 holds it to about half.
+    tx.control.set(SendLimits {
+        max_fs: 4,
+        max_kbps: 4000,
+        max_fps: 30,
+        max_mbps: 0,
+        fps_cap: 0,
+    });
+    std::thread::sleep(FILL_FOR + Duration::from_millis(500));
+    let in_gap = sent_so_far(&mut tx);
+    let (_, after, _) = feed_at(&mut tx, 15.0, 0.4);
+    tx.finish();
+    assert!(in_gap <= 1, "{in_gap} pictures sent again in the old size");
+    assert!(after > 0, "the camera's next pictures went");
+}
+
 /// A camera that goes (a device pulled: its capture ends) ends a filling
 /// sender at once, with no `stop`: nothing is sent again after it.
 #[test]

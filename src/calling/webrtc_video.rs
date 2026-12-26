@@ -2301,6 +2301,28 @@ fn own_kbps(
     demand_kbps(kbps, capture, held_fs, one_to_one)
 }
 
+/// The size a picture of `w`x`h` is sent at under the caps now: the peer's
+/// or processor's `max_fs`, efficiency mode's, the sender's own (`own_fs`:
+/// the bitrate scaler's and CPU overuse's step, a camera's only), and a
+/// size forced for tests. A picture already sent at that size comes out
+/// as it is; one from before a cap was lowered comes out smaller.
+fn sent_size(
+    (w, h): (u32, u32),
+    max_fs: u32,
+    efficient: bool,
+    own_fs: Option<u32>,
+    forced: Option<(u32, u32, u32)>,
+) -> (u32, u32) {
+    let (w, h) = fit_to_fs(w, h, max_fs);
+    let (w, h) = if efficient {
+        fit_to_fs(w, h, EFFICIENT_FS)
+    } else {
+        (w, h)
+    };
+    let (w, h) = own_fs.map_or((w, h), |fs| fit_to_fs(w, h, fs));
+    forced.map_or((w, h), |f| (f.0, f.1))
+}
+
 /// The largest even size with the picture's shape that fits `max_fs`
 /// 16x16 macroblocks (never larger than it is).
 pub fn fit_to_fs(w: u32, h: u32, max_fs: u32) -> (u32, u32) {
@@ -3402,6 +3424,20 @@ fn send_loop(
             continue;
         }
         if again {
+            // A cap lowered since (a re-offer's max-fs, efficiency mode, the
+            // scaler or overuse step): the picture isn't sent again in a size
+            // no longer allowed; the camera's next one is sized for it.
+            let now_size = sent_size(
+                (f.width, f.height),
+                limits.map_or(0, |l| l.max_fs),
+                efficient,
+                cfg.effects
+                    .then(|| smallest_fs([scaler.max_fs(), overuse.max_fs()])),
+                forced,
+            );
+            if now_size != (f.width, f.height) {
+                continue;
+            }
             // Encoded as it was sent: no effects, no new size, nothing
             // computed twice; at the rate the encoder was made for.
             let now = std::time::Instant::now();
@@ -3539,20 +3575,17 @@ fn send_loop(
         if let Some(fx) = effects.as_mut() {
             fx.presenter_effect(f.width, f.height, &mut f.data);
         }
-        // The size the processor allows (16x16 macroblocks a frame).
-        let (tw, th) = limits.map_or((f.width, f.height), |l| {
-            fit_to_fs(f.width, f.height, l.max_fs)
-        });
-        let (tw, th) = if efficient {
-            fit_to_fs(tw, th, EFFICIENT_FS)
-        } else {
-            (tw, th)
-        };
-        let (tw, th) = match cfg.effects {
-            true => fit_to_fs(tw, th, scaler.max_fs()),
-            false => (tw, th),
-        };
-        let (tw, th) = forced.map_or((tw, th), |f| (f.0, f.1));
+        // The size the processor allows (16x16 macroblocks a frame), and
+        // efficiency mode's, the scaler's and the overuse step's (the last
+        // two already in `fit` above).
+        let (tw, th) = sent_size(
+            (f.width, f.height),
+            limits.map_or(0, |l| l.max_fs),
+            efficient,
+            cfg.effects
+                .then(|| smallest_fs([scaler.max_fs(), overuse.max_fs()])),
+            forced,
+        );
         let f = if (tw, th) != (f.width, f.height) {
             super::camera::YuvFrame {
                 width: tw,
