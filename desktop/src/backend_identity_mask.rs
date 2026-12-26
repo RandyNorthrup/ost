@@ -1653,14 +1653,43 @@ fn key_post_order(key: &str) -> u64 {
 
 /// Two meetings' masks for one chat, as strict as either: anyone either
 /// hides is hidden, a name either takes out of the text is taken out, a
-/// name is shown as it is only when both show it, and you're an attendee
-/// when either says so. (Too much masking is the safe side.) Someone
-/// hidden in one whose real name the other gave you (`revealed`): that
-/// name is taken out of the text too, and isn't one shown as it is, as
-/// [`learned`] does (Codex).
+/// name is shown as it is only when both show it. (Too much masking is the
+/// safe side.) Someone hidden in one whose real name the other gave you
+/// (`revealed`): that name is taken out of the text too, and isn't one
+/// shown as it is, as [`learned`] does (Codex).
+///
+/// Absence says something too (Codex): someone a mask doesn't list is
+/// hidden when it masks attendees and you're one ([`Mask::hide`]), so each
+/// person either lists is taken as either's [`Mask::hide`] says, the
+/// stricter, and anyone neither lists is hidden by the union when either
+/// would hide them: you're an attendee in it when you're one in a meeting
+/// that masks (one that doesn't mask counts as hiding no one, whatever your
+/// role there). For the same reason a mask that doesn't mask shows every
+/// name, so only a masking one's `named` limits the union's.
 fn union(mut a: Mask, b: Mask) -> Mask {
+    let masks_attendees = |m: &Mask| m.active && m.viewer_attendee;
+    let ids: std::collections::HashSet<&String> = a.people.keys().chain(b.people.keys()).collect();
+    let people: HashMap<String, Option<Masked>> = ids
+        .into_iter()
+        .map(|id| (id.clone(), stricter(a.hide(id), b.hide(id))))
+        .collect();
+    let named = match (a.active, b.active) {
+        (true, false) => a.named.clone(),
+        (false, true) => b.named.clone(),
+        _ => a
+            .named
+            .iter()
+            .filter(|n| b.named.contains(n))
+            .cloned()
+            .collect(),
+    };
+    let viewer_attendee = if a.active || b.active {
+        masks_attendees(&a) || masks_attendees(&b)
+    } else {
+        a.viewer_attendee || b.viewer_attendee
+    };
     a.active |= b.active;
-    a.viewer_attendee |= b.viewer_attendee;
+    a.viewer_attendee = viewer_attendee;
     a.from_roster |= b.from_roster;
     if a.me.is_empty() {
         a.me = b.me;
@@ -1668,22 +1697,13 @@ fn union(mut a: Mask, b: Mask) -> Mask {
     if a.attendee.is_empty() {
         a.attendee = b.attendee;
     }
-    for (id, entry) in b.people {
-        let stricter = match (a.people.get(&id), &entry) {
-            (None, _) | (Some(None), Some(_)) => true,
-            (Some(Some(x)), Some(y)) => x.identity_shown && !y.identity_shown,
-            _ => false,
-        };
-        if stricter {
-            a.people.insert(id, entry);
-        }
-    }
+    a.people = people;
+    a.named = named;
     for n in b.hidden_names {
         if !a.hidden_names.contains(&n) {
             a.hidden_names.push(n);
         }
     }
-    a.named.retain(|n| b.named.contains(n));
     // (Either's real name for someone, both if they differ.)
     let mut real: Vec<(String, String)> = a
         .revealed
@@ -1712,6 +1732,20 @@ fn union(mut a: Mask, b: Mask) -> Mask {
     }
     a.post.clear();
     a
+}
+
+/// The stricter of two ways to show someone: hidden over an identity shown
+/// over shown as they are (of two alike, the one first by name, so the
+/// union is the same whichever way round it is taken).
+fn stricter(x: Option<Masked>, y: Option<Masked>) -> Option<Masked> {
+    let rank = |m: &Option<Masked>| {
+        (
+            m.as_ref()
+                .map_or(0, |m| if m.identity_shown { 1 } else { 2 }),
+            std::cmp::Reverse(m.as_ref().map(|m| m.name.clone())),
+        )
+    };
+    if rank(&y) > rank(&x) { y } else { x }
 }
 
 /// `old` folded into `whole` (a thread's own entry, or none yet).

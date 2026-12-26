@@ -1084,6 +1084,25 @@ pub fn drop_unmasked_if_demoted(before: &str, roster: &mut [Participant], me: &s
     any
 }
 
+/// A participant list read for a call whose roster is `roster` now, for
+/// `me`: unless `me` is privileged now, the real names it gives
+/// (`unmasked_name`) go before it is applied. A list asked for while you
+/// were a presenter (or before your role was known) and answered after
+/// you were made an attendee mustn't bring back what the demotion took
+/// ([`drop_unmasked_if_demoted`] sees attendee before and after; Codex).
+/// (An attendee's list has no real names: nothing else goes.) True when
+/// any went.
+pub fn list_names_for_role(roster: &[Participant], me: &str, list: &mut [Participant]) -> bool {
+    if privileged(&role_of(roster, me)) {
+        return false;
+    }
+    let mut any = false;
+    for p in list.iter_mut().filter(|p| !p.id.eq_ignore_ascii_case(me)) {
+        any |= p.unmasked_name.take().is_some();
+    }
+    any
+}
+
 pub fn apply(roster: &mut Vec<Participant>, delta: Vec<Participant>) {
     for mut p in delta {
         match roster.iter_mut().find(|x| x.id == p.id) {
@@ -1536,6 +1555,38 @@ mod tests {
         assert!(drop_unmasked_if_demoted(&before, &mut roster, "8:orgid:me"));
         assert_eq!(roster[1].unmasked_name, None);
         assert!(privileged("Organizer") && privileged("coorganizer") && !privileged("attendee"));
+    }
+
+    #[test]
+    fn a_list_asked_for_as_a_presenter_brings_no_real_name_back_to_an_attendee() {
+        let mut roster = Vec::new();
+        apply(
+            &mut roster,
+            roster_delta(&update("8:orgid:me", "Me", "active", "presenter")).unwrap(),
+        );
+        let ann = || {
+            let mut p = roster_delta(&update("8:orgid:ann", "Attendee", "active", "attendee"))
+                .unwrap()
+                .remove(0);
+            p.unmasked_name = Some("Ann Lee".into());
+            p
+        };
+        let mut me_too = roster[0].clone();
+        me_too.unmasked_name = Some("Me".into());
+        // A presenter now: the list's real names stay.
+        let mut list = vec![ann(), me_too.clone()];
+        assert!(!list_names_for_role(&roster, "8:orgid:ME", &mut list));
+        assert_eq!(list[0].unmasked_name.as_deref(), Some("Ann Lee"));
+        // Made an attendee while it was read: they go (yours stays).
+        roster[0].role = "attendee".into();
+        let mut list = vec![ann(), me_too.clone()];
+        assert!(list_names_for_role(&roster, "8:orgid:ME", &mut list));
+        assert_eq!(list[0].unmasked_name, None, "demoted while it was read");
+        assert_eq!(list[1].unmasked_name.as_deref(), Some("Me"));
+        // Your role not known now: none either.
+        let mut list = vec![ann()];
+        assert!(list_names_for_role(&[], "8:orgid:me", &mut list));
+        assert_eq!(list[0].unmasked_name, None, "role not known");
     }
 
     #[test]

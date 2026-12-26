@@ -6908,14 +6908,19 @@ fn a_preheat_let_in_from_the_lobby_notes_the_masking_its_admission_names() {
 }
 
 /// TASK-0901 (Codex): two meetings' masks for one chat hide whatever
-/// either hides, text included, either way round: over every way one
-/// person can stand in each (not there, not masked, masked with their
-/// real name given you, masked by a name, masked bare), your role in each,
-/// whether each masks at all and someone else of the same name shown. Someone hidden in the union whose real
-/// name either gave you is taken out of the text.
+/// either hides, text included, either way round, and no one else: for
+/// everyone, listed in one, in both or in neither, over every way one
+/// person can stand in each (not there, not masked, masked with their real
+/// name given you, masked by a name, masked bare), a second person (not
+/// there, shown under the first one's name, masked), your role in each and
+/// whether each masks at all. Someone hidden in the union whose real name
+/// either gave you is taken out of the text; a name is shown as it is only
+/// when both show it (one that masks nothing shows every name). Folded
+/// three at a time (fold_into), the order makes no difference.
 #[test]
 fn a_union_of_masks_hides_whatever_either_hides_text_included() {
-    let ways: [Option<Value>; 5] = [
+    const CAT: &str = "8:orgid:00000000-0000-0000-0000-0000000000c3";
+    let anns: [Option<Value>; 5] = [
         None,
         Some(json!({ "id": ANN, "name": "Ann Lee", "role": "attendee" })),
         Some(
@@ -6924,69 +6929,309 @@ fn a_union_of_masks_hides_whatever_either_hides_text_included() {
         Some(json!({ "id": ANN, "name": "Ann Lee", "role": "attendee", "identity_masked": true })),
         Some(json!({ "id": ANN, "name": "", "role": "attendee", "identity_masked": true })),
     ];
-    let mut masks = Vec::new();
-    for way in &ways {
-        for role in ["attendee", "presenter"] {
-            for (active, namesake) in [(true, false), (false, false), (true, true)] {
-                let mut r = vec![json!({ "id": ME, "name": "Me Self", "role": role })];
-                r.extend(way.clone());
-                // (Someone else of the same name, shown as they are.)
-                if namesake {
-                    r.push(json!({ "id": BOB, "name": "Ann Lee", "role": "attendee" }));
+    let bobs: [Option<Value>; 3] = [
+        None,
+        // (Someone else of the same name, shown as they are.)
+        Some(json!({ "id": BOB, "name": "Ann Lee", "role": "attendee" })),
+        Some(json!({ "id": BOB, "name": "Bob Ray", "role": "attendee", "identity_masked": true })),
+    ];
+    let masks_of = |bobs: &[Option<Value>]| {
+        let mut masks = Vec::new();
+        for ann in &anns {
+            for bob in bobs {
+                for role in ["attendee", "presenter"] {
+                    for active in [true, false] {
+                        let mut r = vec![json!({ "id": ME, "name": "Me Self", "role": role })];
+                        r.extend(ann.clone());
+                        r.extend(bob.clone());
+                        masks.push(mask_of(
+                            active,
+                            &r,
+                            ME,
+                            CHANNEL,
+                            "Attendee",
+                            "Attendee (%1)",
+                        ));
+                    }
                 }
-                masks.push(mask_of(
-                    active,
-                    &r,
-                    ME,
-                    CHANNEL,
-                    "Attendee",
-                    "Attendee (%1)",
-                ));
             }
         }
-    }
-    let hides = |m: &Mask| {
-        m.active
-            && matches!(
-                m.people.get(&canon(ANN)),
-                Some(Some(Masked {
-                    identity_shown: false,
-                    ..
-                }))
-            )
+        masks
     };
-    let text_hidden = |m: &Mask| {
-        let mut v = json!({ "text": "Hi Ann Lee" });
+    let rank = |m: Option<Masked>| m.map_or(0, |m| if m.identity_shown { 1 } else { 2 });
+    let hides = |m: &Mask| rank(m.hide(ANN)) == 2;
+    let text_hidden = |m: &Mask, name: &str| {
+        let mut v = json!({ "text": format!("Hi {name}") });
         m.scrub(&mut v, false);
-        !v["text"].as_str().unwrap_or_default().contains("Ann Lee")
+        !v["text"].as_str().unwrap_or_default().contains(name)
     };
+    let shows_name = |m: &Mask, name: &str| !m.active || m.named.contains(&fold(name));
     let knows = |m: &Mask| m.revealed.get(&canon(ANN)).is_some_and(|n| n == "Ann Lee");
+    let masks = masks_of(&bobs);
     let mut cases = 0;
     for a in &masks {
         for b in &masks {
             for u in [union(a.clone(), b.clone()), union(b.clone(), a.clone())] {
                 let case = format!("{a:?}\n{b:?}\n{u:?}");
                 assert_eq!(u.active, a.active || b.active, "{case}");
-                assert_eq!(
-                    u.viewer_attendee,
-                    a.viewer_attendee || b.viewer_attendee,
-                    "{case}"
-                );
-                if hides(a) || hides(b) {
-                    assert!(hides(&u), "hidden in either: {case}");
+                for id in [ANN, BOB, CAT] {
+                    assert_eq!(
+                        rank(u.hide(id)),
+                        rank(a.hide(id)).max(rank(b.hide(id))),
+                        "{id} as the stricter of the two shows them: {case}"
+                    );
                 }
-                if text_hidden(a) || text_hidden(b) {
-                    assert!(text_hidden(&u), "out of either's text: {case}");
+                for name in ["Ann Lee", "Bob Ray"] {
+                    if text_hidden(a, name) || text_hidden(b, name) {
+                        assert!(text_hidden(&u, name), "out of either's text: {case}");
+                    }
+                }
+                for name in ["Ann Lee", "Bob Ray", "Me Self"] {
+                    if shows_name(&u, name) {
+                        assert!(
+                            shows_name(a, name) && shows_name(b, name),
+                            "{name} shown by both: {case}"
+                        );
+                    }
                 }
                 if hides(&u) && (knows(a) || knows(b)) {
-                    assert!(text_hidden(&u), "a real name of someone hidden: {case}");
+                    assert!(
+                        text_hidden(&u, "Ann Lee"),
+                        "a real name of someone hidden: {case}"
+                    );
                     assert!(!u.named.contains(&fold("Ann Lee")), "{case}");
                 }
                 cases += 1;
             }
         }
     }
-    assert_eq!(cases, 2 * 30 * 30);
+    assert_eq!(cases, 2 * 60 * 60);
+    // Three folded, in every order: the same.
+    let few = masks_of(&bobs[..1]);
+    let sorted = |mut v: Vec<String>| {
+        v.sort();
+        v
+    };
+    let seen = |m: &Mask| {
+        (
+            m.active,
+            m.viewer_attendee,
+            [ANN, BOB, CAT].map(|id| m.hide(id)),
+            sorted(m.named.clone()),
+            sorted(m.hidden_names.clone()),
+        )
+    };
+    let mut folds = 0;
+    for x in &few {
+        for y in &few {
+            for z in &few {
+                let orders = [
+                    [x, y, z],
+                    [x, z, y],
+                    [y, x, z],
+                    [y, z, x],
+                    [z, x, y],
+                    [z, y, x],
+                ];
+                let all: Vec<_> = orders
+                    .iter()
+                    .map(|[p, q, r]| {
+                        let w = fold_into(None, Mask::clone(p));
+                        let w = fold_into(Some(w), Mask::clone(q));
+                        seen(&fold_into(Some(w), Mask::clone(r)))
+                    })
+                    .collect();
+                assert!(
+                    all.iter().all(|s| *s == all[0]),
+                    "{x:?}\n{y:?}\n{z:?}\n{all:?}"
+                );
+                folds += 1;
+            }
+        }
+    }
+    assert_eq!(folds, 20 * 20 * 20);
+}
+
+/// TASK-0901 (Codex): a meeting that masks attendees hides whom it doesn't
+/// list, so a union with one that lists them as shown hides them: the
+/// first mask hiding them by leaving them out.
+#[test]
+fn a_union_hides_whom_its_first_mask_hides_by_leaving_them_out() {
+    let (hides, shows) = absent_and_shown();
+    let u = union(hides, shows);
+    assert!(u.identity_hidden(ANN), "hidden by the first: {u:?}");
+}
+
+/// The same, the second mask hiding them by leaving them out.
+#[test]
+fn a_union_hides_whom_its_second_mask_hides_by_leaving_them_out() {
+    let (hides, shows) = absent_and_shown();
+    let u = union(shows, hides);
+    assert!(u.identity_hidden(ANN), "hidden by the second: {u:?}");
+}
+
+/// Of two ways to show someone alike but for the name (two meetings gave
+/// different real names), the union takes the same one either way round.
+#[test]
+fn of_two_alike_the_union_takes_the_same_either_way() {
+    let shown = |name: &str| {
+        Some(Masked {
+            name: name.into(),
+            identity_shown: true,
+        })
+    };
+    let (x, y) = (shown("Attendee (Ann Lee)"), shown("Attendee (Ann L.)"));
+    assert_eq!(
+        stricter(x.clone(), y.clone()),
+        stricter(y, x),
+        "either way round"
+    );
+}
+
+/// An attendee's mask that doesn't list Ann (hides her), and a presenter's
+/// that shows her as she is.
+fn absent_and_shown() -> (Mask, Mask) {
+    let hides = mask_of(
+        true,
+        &[json!({ "id": ME, "name": "Me Self", "role": "attendee" })],
+        ME,
+        CHANNEL,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    assert!(hides.hide(ANN).is_some());
+    let shows = mask_of(
+        true,
+        &[
+            json!({ "id": ME, "name": "Me Self", "role": "presenter" }),
+            json!({ "id": ANN, "name": "Ann Lee", "role": "attendee" }),
+        ],
+        ME,
+        CHANNEL,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    assert!(shows.hide(ANN).is_none());
+    (hides, shows)
+}
+
+/// TASK-0901 (Codex): a meeting that masks nothing hides no one, whatever
+/// your role in it: with a presenter's mask (which hides no one it
+/// doesn't list) the union hides no one either, and a meeting that masks
+/// nothing takes no name shown as it is from the other's.
+#[test]
+fn a_meeting_that_masks_nothing_adds_nothing_to_the_union() {
+    let presenter = mask_of(
+        true,
+        &[
+            json!({ "id": ME, "name": "Me Self", "role": "presenter" }),
+            json!({ "id": BOB, "name": "Bob Ray", "role": "attendee" }),
+        ],
+        ME,
+        CHANNEL,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let nothing = mask_of(
+        false,
+        &[json!({ "id": ME, "name": "Me Self", "role": "attendee" })],
+        ME,
+        CHANNEL,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    for u in [
+        union(presenter.clone(), nothing.clone()),
+        union(nothing.clone(), presenter.clone()),
+    ] {
+        assert!(u.hide(ANN).is_none(), "no one hides Ann: {u:?}");
+        assert!(!u.viewer_attendee, "{u:?}");
+    }
+    let attendee = mask_of(
+        true,
+        &[
+            json!({ "id": ME, "name": "Me Self", "role": "attendee" }),
+            json!({ "id": BOB, "name": "Bob Ray", "role": "attendee" }),
+        ],
+        ME,
+        CHANNEL,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    for u in [
+        union(attendee.clone(), nothing.clone()),
+        union(nothing.clone(), attendee.clone()),
+    ] {
+        let mut e = json!({ "name": "Bob Ray" });
+        u.bare_name(&mut e, "name");
+        assert_eq!(e["name"], "Bob Ray", "shown by the one that masks: {u:?}");
+    }
+}
+
+/// TASK-0901 (Codex): made an attendee while the participant list was
+/// asked for, its older answer brings back none of the real names the
+/// demotion took, nor any for people new in it; nor when your role
+/// wasn't known when it was asked for.
+#[test]
+fn a_list_asked_for_as_a_presenter_shows_no_real_name_after_a_demotion() {
+    use crate::backend::calling::{PrejoinMaskStep, PrejoinMasking};
+    let list = || {
+        let (_, older) = prejoin_roster(&[
+            (ME, "presenter", false, ""),
+            (ANN, "attendee", true, "Ann Lee"),
+            (BOB, "attendee", true, "Bob Ray"),
+        ]);
+        teams_cli::calling::roster::roster_delta(&older).unwrap()
+    };
+    let mut m = PrejoinMasking::new(THREAD, "0", Some(true), Vec::new());
+    let (v, j) = prejoin_roster(&[
+        (ME, "presenter", false, ""),
+        (ANN, "attendee", true, "Ann Lee"),
+    ]);
+    m.note(&v, &j, ME);
+    m.asked();
+    let (v, j) = prejoin_roster(&[(ME, "attendee", false, "")]);
+    m.note(&v, &j, ME);
+    assert!(m.answered(list(), ME));
+    let Some(PrejoinMaskStep::Keep(_, _, people)) = m.step(ME) else {
+        panic!("an attendee now: masked");
+    };
+    let text = people.to_string();
+    assert!(
+        !text.contains("Ann Lee") && !text.contains("Bob Ray"),
+        "demoted while asked: {people}"
+    );
+    // Your role not known when it was asked for.
+    let mut m = PrejoinMasking::new(THREAD, "0", Some(true), Vec::new());
+    m.asked();
+    let (v, j) = prejoin_roster(&[(ME, "attendee", false, "")]);
+    m.note(&v, &j, ME);
+    assert!(m.answered(list(), ME));
+    let Some(PrejoinMaskStep::Keep(_, _, people)) = m.step(ME) else {
+        panic!("an attendee: masked");
+    };
+    assert!(
+        !people.to_string().contains("Ann Lee"),
+        "role not known: {people}"
+    );
+}
+
+/// The joined call's participant lists (seed_roster's, and the one read
+/// after the push address changed) go through the same rule before they
+/// are applied.
+#[test]
+fn the_joined_calls_lists_lose_their_real_names_unless_you_present() {
+    let backend = include_str!("backend.rs");
+    let seed = &backend[backend.find("fn seed_roster(").unwrap()..];
+    let strip = seed.find("list_names_for_role(").unwrap();
+    assert!(strip < seed.find("roster::list_additions(").unwrap());
+    let reread = backend.find("roster::list_changes(").unwrap();
+    let strip = backend[..reread].rfind("list_names_for_role(").unwrap();
+    assert!(
+        backend[strip..reread].contains("&mut people"),
+        "the list read after the push address changed"
+    );
+    assert!(!backend[strip..reread].contains("\nfn "));
 }
 
 fn channel_shows(text: &str) -> String {
