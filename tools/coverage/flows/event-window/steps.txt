@@ -1,0 +1,17 @@
+# The calendar's New > Webinar (EventFormWindow.qml, TASK-0831): the form in
+# a window of its own, a save the events service refuses kept in it, then
+# the draft made and its window closed without a question. The Events app
+# stays closed behind it.
+timeout 90
+rc js window.needCalendar().newEventTemplate("webinar")
+expect 20 (w => [w.title, w.width, w.height, w.visible])(eventWindows.windows.webinar) == ["New webinar",1225,712,true]
+expect 5 [rail.current === "events", eventWindows.windows.webinar.view.formChanged()] == [false,false]
+rc js eventWindows.windows.webinar.view.accessForTest("Organization")
+rc js eventWindows.windows.webinar.view.saveForm()
+expect 20 (w => [w.notice && w.notice.intent, w.view.formSaved, w.view.formChanged()])(eventWindows.windows.webinar) == ["error",false,true]
+phase accepts
+rc js eventWindows.windows.webinar.view.saveForm()
+expect 20 (w => [w.view.formSaved, w.view.formChanged(), w.visible])(eventWindows.windows.webinar) == [true,false,true]
+rc js eventWindows.windows.webinar.close()
+expect 5 Object.keys(eventWindows.windows) == []
+request POST https://teams.microsoft.com/api/teamsevents/us/events "accessType":"Private"

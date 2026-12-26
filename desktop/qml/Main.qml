@@ -3845,7 +3845,7 @@ Window {
             CalendarView {
                 id: calendarSelf
                 onUpgradeRequested: window.openPlans(true)
-                onNewEventTemplate: key => eventsView.newFromTemplate(key)
+                onNewEventTemplate: key => eventWindows.open(key)
                 // A channel meeting's "+": Teams' Add a tab picker for the meeting
                 // (ChannelMeetingSchedulingForm: its channel's apps and its team's,
                 // the meeting apps first); the tab goes on the meeting's post.
@@ -4052,7 +4052,7 @@ Window {
             if (kind === "channelMeeting") { window.openChannelMeeting(d.meeting, d.team); return }
             if (kind === "channelSchedule") { rail.current = "calendar"; needCalendar().newChannelMeeting(d.team, d.teamName, d.channel, d.channelName); return }
             if (kind === "plans") { window.openPlans(true); return }
-            if (kind === "eventTemplate") { eventsView.newFromTemplate(d.key); return }
+            if (kind === "eventTemplate") { eventWindows.open(d.key); return }
             if (kind === "meetingTabPicker") { window.openMeetingTabPicker(d.home, w.calendar); return }
             if (kind === "meetingTabUpdate") { tabConfig.meetingCalendar = w.calendar; tabConfig.meetingTeamThread = d.team; tabConfig.startUpdate(d.tab, d.home, "", false); return }
             if (kind === "notificationSettings") { window.launchSettings("notifications"); return }
@@ -4439,6 +4439,13 @@ Window {
             onCallPerson: (mri, name) => window.needProfileCard().startCall(mri, name, false)
         }
     }
+    // Calendar ▸ New ▸ Webinar / Town hall: Teams' form in a window of its own.
+    EventFormWindows {
+        id: eventWindows
+        th: theme
+        onNewExperience: key => { window.show(); window.raise(); window.requestActivate(); eventsView.newFromTemplate(key) }
+        onOpenMeetingDetails: (url, start) => { window.show(); window.raise(); window.requestActivate(); rail.current = "calendar"; window.needCalendar().showMeeting(url, "", start) }
+    }
     // Teams' Events app, drawn natively from the virtual events service
     // (docs/spec/events.md); made when first opened and kept.
     Loader {
@@ -4448,7 +4455,7 @@ Window {
         onVisibleChanged: if (visible) opened = true
         active: opened
         anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
-        /// Calendar ▸ New ▸ Webinar / Town hall: open Events on its form.
+        /// The webinar and town hall window's Try new experience: Events on its form.
         property string pendingTemplate: ""
         onLoaded: {
             if (pendingTemplate) { (item as EventsView).startFormKey(pendingTemplate); pendingTemplate = "" }
