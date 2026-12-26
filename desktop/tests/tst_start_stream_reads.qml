@@ -80,5 +80,38 @@ Item {
             wait(1800)
             compare(reads("quick-mentions"), before + 1, "read once for it")
         }
+
+        function test_3_another_account_keeps_nothing_read_for_the_one_before() {
+            const m = id => ({ id: id, kind: "mention" })
+            answer("quick-mentions", [{ record_id: "r-a", thread_id: "19:a@thread.v2", message_id: "1",
+                                        sender: "Account A's sender", preview: "A's message", unread: true }])
+            verify(mentions.loaded)
+            compare(mentions.mentions.length, 1)
+            mentions.selectedId = "r-a"
+            const before = reads("quick-mentions")
+            // views_of_another_go: accountGone, then the feed published empty.
+            chatBackend.accountGone()
+            feed([], false)
+            compare(mentions.loaded, false, "the account before's read is gone")
+            compare(mentions.records.length, 0)
+            compare(mentions.mentions.length, 0, "nothing of it shows")
+            compare(mentions.selectedId, "")
+            compare(reads("quick-mentions"), before + 1, "this account's mentions are read")
+            // This account's first feed isn't news.
+            feed([m("b1")], false)
+            wait(1800)
+            compare(reads("quick-mentions"), before + 1, "read once")
+            // A refused sign-in's order: the feed emptied first, then
+            // accountGone; the next first feed isn't news either.
+            feed([], false)
+            chatBackend.accountGone()
+            compare(reads("quick-mentions"), before + 2, "read at accountGone")
+            feed([m("c1")], false)
+            wait(1800)
+            compare(reads("quick-mentions"), before + 2, "read once there too")
+            // A new mention after that is.
+            feed([m("c2"), m("c1")], false)
+            tryVerify(() => reads("quick-mentions") === before + 3, 3000, "read for the new mention")
+        }
     }
 }
