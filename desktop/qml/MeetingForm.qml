@@ -1518,6 +1518,12 @@ Item {
     function answerInvite(response, send, note, series) {
         root.respond(response, send && root.event.response_requested !== false, note, series)
     }
+    /// RSVP with note only when the organizer requested responses: else
+    /// its answer goes without an email and a note typed in it would
+    /// reach nobody, so it isn't offered (the popover hides its box then
+    /// too, TASK-0857.01). (Outlook's code doesn't say what it does; its
+    /// strings only say "The organizer hasn't requested a response".)
+    readonly property bool noteOffered: root.event.response_requested !== false
     function requestClose() {
         if (!root.readOnly && (root.dirty || root.outlookChanged)) discardDialog.open()
         else root.closed()
@@ -1950,14 +1956,14 @@ Item {
                             { r: "Tentative", key: "tentativelyAccepted", label: qsTr("Tentative"), icon: "question-20", iconColor: theme.hc("#0078D4", "#FFFFFF") }
                         ].filter(a => a.key !== root.event.response)
                         items: answers.map(a => ({ label: a.label, icon: a.icon, iconColor: a.iconColor }))
-                            .concat([{ label: qsTr("RSVP with note"), icon: "note-20" }])
+                            .concat(root.noteOffered ? [{ label: qsTr("RSVP with note"), icon: "note-20" }] : [])
                             .concat(root.event.allow_new_time_proposals !== false ? [{ label: qsTr("Propose new time"), icon: "calendar-clock-20" }] : [])
                         onPicked: i => {
                             if (i < answers.length) {
                                 const r = answers[i].r
                                 if (root.isSeries) { seriesMenu.response = r; seriesMenu.parent = obAnswer; seriesMenu.y = obAnswer.height + 4; seriesMenu.open() }
                                 else root.answerInvite(r, true, "", false)
-                            } else if (i === answers.length) rsvpDialog.openFor()
+                            } else if (root.noteOffered && i === answers.length) rsvpDialog.openFor()
                             else root.barCommand("owa:Propose new time")
                         }
                     }
@@ -1979,7 +1985,7 @@ Item {
                         }
                     }
                 }
-                OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
+                OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.noteOffered; icon: "note-20"; accessible: qsTr("RSVP with note"); onClicked: rsvpDialog.openFor() }
                 OutlookBarButton { shown: root.outlookRead && !root.outlookAnswer && root.event.allow_new_time_proposals !== false; icon: "calendar-clock-20"; accessible: qsTr("Propose new time"); onClicked: root.barCommand("owa:Propose new time") }
                 OutlookBarButton {
                     id: obRespMore
@@ -5656,7 +5662,7 @@ Item {
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
         property string response: ""
         // Only for an invitation (an event with an id you don't organise).
-        function openFor() { if (!root.event || !root.event.id || root.event.is_organizer) return; response = ""; rsvpNote.text = ""; open() }
+        function openFor() { if (!root.event || !root.event.id || root.event.is_organizer || !root.noteOffered) return; response = ""; rsvpNote.text = ""; open() }
         contentItem: Column {
             spacing: 16
             Text {
@@ -5816,7 +5822,9 @@ Item {
         function answer(r, btn) {
             const send = rsvpPop.notify, note = rsvpPop.notify ? rsvpMail.text.trim() : ""
             close()
-            if (root.isSeries) { seriesMenu.response = r; seriesMenu.send = send; seriesMenu.note = note; seriesMenu.parent = btn; seriesMenu.y = btn.height + 4; seriesMenu.open() }
+            // (The series question under RSVP: the popover's own button
+            // is gone with it, and a menu on a hidden item doesn't show.)
+            if (root.isSeries) { seriesMenu.response = r; seriesMenu.send = send; seriesMenu.note = note; seriesMenu.parent = rsvpBarBtn; seriesMenu.y = rsvpBarBtn.height + 4; seriesMenu.open() }
             else root.answerInvite(r, send, note, false)
         }
         contentItem: Column {
@@ -6183,7 +6191,7 @@ Item {
     function openRsvpNoteForTest() { rsvpDialog.openFor() }
     readonly property bool rsvpNoteOpen: rsvpDialog.visible
     function closeRsvpNoteForTest() { rsvpDialog.close() }
-    function confirmRsvpNoteForTest(response, note) { rsvpNote.text = note || ""; rsvpDialog.response = response; answerInvite(response, true, note || "", false); rsvpDialog.close() }
+    function confirmRsvpNoteForTest(response, note) { if (!noteOffered) return; rsvpNote.text = note || ""; rsvpDialog.response = response; answerInvite(response, true, note || "", false); rsvpDialog.close() }
 
     // ── Outlook's form: its parts ───────────────────────────────────
     property bool copilotReschedule: false

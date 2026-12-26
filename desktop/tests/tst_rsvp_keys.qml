@@ -89,6 +89,7 @@ Item {
 
         function cleanup() {
             form.rsvpForTest(false)
+            form.closeRsvpNoteForTest()
         }
 
         function test_not_requested_starts_on_accept_and_esc_goes_back_to_rsvp() {
@@ -190,14 +191,73 @@ Item {
         // (#5: every answer from the form, the Outlook page's RSVP with note
         // too, goes without an email when no responses were requested.)
         function test_an_answer_sends_an_email_only_when_responses_were_requested() {
-            form.openEvent(invite(false), false)
-            form.confirmRsvpNoteForTest("Accept", "n")
-            compare(answers.count, 1)
-            compare(Array.prototype.slice.call(answers.signalArguments[0], 0, 3), ["Accept", false, "n"], "not requested: sendResponse false")
             form.openEvent(invite(true), false)
             form.confirmRsvpNoteForTest("Decline", "m")
+            compare(answers.count, 1)
+            compare(Array.prototype.slice.call(answers.signalArguments[0], 0, 3), ["Decline", true, "m"], "requested: sendResponse true, with the note")
+            form.openEvent(invite(false), false)
+            wait(100)
+            const rsvp = named("RSVP")
+            verify(rsvp, "RSVP is shown")
+            mouseClick(rsvp)
+            tryVerify(() => form.rsvpPopOpenForTest, 2000, "the popover opens")
+            form.rsvpAnswerForTest("Accept")
             compare(answers.count, 2)
-            compare(Array.prototype.slice.call(answers.signalArguments[1], 0, 3), ["Decline", true, "m"], "requested: sendResponse true")
+            compare(Array.prototype.slice.call(answers.signalArguments[1], 0, 3), ["Accept", false, ""], "not requested: sendResponse false, no note")
+            // (The page bar's and the answer menu's answers ask for an email;
+            // with no responses requested none goes.)
+            form.answerInvite("Tentative", true, "", false)
+            compare(answers.count, 3)
+            compare(Array.prototype.slice.call(answers.signalArguments[2], 0, 2), ["Tentative", false], "not requested: sendResponse false")
+        }
+
+        // No path takes a note it would drop: with no responses requested an
+        // answer goes without an email, so RSVP with note isn't offered
+        // (neither the answer menu's entry nor the page bar's button, and
+        // the dialog doesn't open), and the popover has no box; through the
+        // series question a note goes as typed when responses were
+        // requested, and none goes when they weren't.
+        function test_no_path_drops_a_typed_note() {
+            form.openEvent(invite(false), false)
+            wait(100)
+            verify(form.rsvpItemsForTest.indexOf("RSVP with note") < 0, "not in the answer menu: " + JSON.stringify(form.rsvpItemsForTest))
+            verify(!find(root.Window.contentItem, it => String(it.Accessible.name) === "RSVP with note" && it.width > 0), "no RSVP with note button")
+            form.openRsvpNoteForTest()
+            wait(50)
+            verify(!form.rsvpNoteOpen, "the dialog doesn't open")
+            form.confirmRsvpNoteForTest("Accept", "lost")
+            compare(answers.count, 0, "nothing sent with a note that would be dropped")
+            form.openEvent(invite(true), false)
+            wait(100)
+            verify(form.rsvpItemsForTest.indexOf("RSVP with note") >= 0, "requested: offered")
+            form.openRsvpNoteForTest()
+            tryVerify(() => form.rsvpNoteOpen, 2000, "requested: the dialog opens")
+            form.closeRsvpNoteForTest()
+            for (const requested of [true, false]) {
+                const ev = invite(requested)
+                ev.id = "rsvp-keys-series-" + requested; ev.event_type = "occurrence"; ev.series_master_id = "rsvp-keys-master"
+                form.openEvent(ev, false)
+                wait(200)
+                verify(form.isSeries, "a series' occurrence")
+                const rsvp = named("RSVP")
+                verify(rsvp, "RSVP is shown on the occurrence")
+                rsvp.forceActiveFocus(Qt.TabFocusReason)
+                keyClick(Qt.Key_Return)
+                tryVerify(() => form.rsvpPopOpenForTest, 2000, "Enter on RSVP opens the popover")
+                if (requested) {
+                    keyClick(Qt.Key_T)
+                } else {
+                    verify(!named("Write an email (optional)"), "not requested: no box to type in")
+                }
+                const before = answers.count
+                verify(form.rsvpAnswerForTest("Accept"), "Accept pressed")
+                // (The series question: This event, by keyboard.)
+                wait(100)
+                keyClick(Qt.Key_Return)
+                tryCompare(answers, "count", before + 1, 2000, "the series question answered")
+                compare(Array.prototype.slice.call(answers.signalArguments[before], 0, 4), requested ? ["Accept", true, "t", false] : ["Accept", false, "", false],
+                        requested ? "requested: the note goes with the email" : "not requested: no email, no note")
+            }
         }
     }
 }
