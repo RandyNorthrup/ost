@@ -46,8 +46,10 @@ fn call(id: &str) -> IncomingCall {
 fn a_new_call_never_passes_a_refusal_a_call_we_have_does() {
     // Ringing (the calls a unit test can build: an answered, placed or
     // held call can't be).
-    let mut slot = CallSlot::default();
-    slot.ringing = Some(call("ours"));
+    let slot = CallSlot {
+        ringing: Some(call("ours")),
+        ..CallSlot::default()
+    };
     assert!(slot.has_call());
     assert!(
         !taken(&slot, &invitation("new")),
@@ -67,16 +69,20 @@ fn a_new_call_never_passes_a_refusal_a_call_we_have_does() {
         "a transfer replacing the call we have comes"
     );
     // The second call waiting with its toast: its end comes.
-    let mut waiting = CallSlot::default();
-    waiting.waiting = Some(call("second"));
+    let waiting = CallSlot {
+        waiting: Some(call("second")),
+        ..CallSlot::default()
+    };
     assert!(waiting.has_call());
     assert!(
         taken(&waiting, &end_of("second")),
         "a waiting call's end comes"
     );
     // Our answer out, the call not up yet: its end comes.
-    let mut answering = CallSlot::default();
-    answering.answering = Some("answered".into());
+    let answering = CallSlot {
+        answering: Some("answered".into()),
+        ..CallSlot::default()
+    };
     assert!(answering.has_call());
     assert!(
         taken(&answering, &end_of("answered")),
