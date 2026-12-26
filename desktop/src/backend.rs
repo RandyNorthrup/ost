@@ -12196,9 +12196,19 @@ fn keep_timeline(key: &str) {
             t.remove(k);
         }
     }
-    let mut o = older_pages().lock().unwrap();
+    {
+        let mut o = older_pages().lock().unwrap();
+        for k in &dropped {
+            o.remove(k);
+        }
+    }
+    // (And what their last full read kept besides the page: a dropped chat
+    // opened again shows its copy from disk first, which would otherwise
+    // pass for this run's copy and open warm with only its newest messages
+    // and no older link; Codex on #824. Its next open reads in full.)
+    let mut x = open_extras().lock().unwrap();
     for k in &dropped {
-        o.remove(k);
+        x.remove(k);
     }
 }
 

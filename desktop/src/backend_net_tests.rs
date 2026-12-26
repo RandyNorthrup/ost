@@ -2795,6 +2795,118 @@ async fn a_first_open_after_a_start_reads_what_changed_since_the_kept_copy() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// TASK-0917 (Codex on #824): a chat dropped from this run's kept timelines
+/// (32 others opened since) and opened again shows its copy from disk first;
+/// that copy is its newest messages only, so the open reads in full and the
+/// older link is there again, not a warm open that ends at the copy's last.
+#[tokio::test]
+async fn a_chat_dropped_from_the_kept_timelines_opens_in_full() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let chat = "19:kept-dropped-net0917@thread.v2";
+    let seg = "19%3Akept-dropped-net0917%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    let older = format!("{conv}/messages?startTime=1&syncState=older-dropped0917");
+    // (What OST keeps of that link: its syncState token.)
+    let older_token = "older-dropped0917";
+    // (More messages than a copy on disk keeps, newest first.)
+    let keep = crate::timeline_cache::KEEP_MESSAGES as u64;
+    let messages: Vec<_> = (0..keep + 5)
+        .rev()
+        .map(|i| {
+            let id = (1_797_800_100_000 + i).to_string();
+            json!({ "id": id, "messagetype": "RichText/Html", "content": format!("<p>m{id}</p>"),
+                    "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                    "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": id })
+        })
+        .collect();
+    let newest = Some((1_797_800_100_000 + keep + 4).to_string());
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": messages, "_metadata": { "backwardLink": older } }),
+    );
+    server.json("GET", &format!("{conv}?"), 200, json!({ "id": chat, "properties": {} }));
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [] }),
+    );
+    server.json("GET", &format!("{conv}/rcmetadata"), 200, json!({ "rcMetadataList": [] }));
+    server.json(
+        "GET",
+        &format!("{thread}?"),
+        200,
+        json!({ "members": [{ "id": "8:orgid:bbbb" }, { "id": format!("8:orgid:{ME_OID}") }], "properties": {} }),
+    );
+    let dir =
+        std::env::temp_dir().join(format!("ost-kept-dropped-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    *crate::timeline_cache::TEST_DIR.lock().unwrap() = Some(dir.clone());
+    let owner = format!("8:orgid:{ME_OID}");
+    let pages = || {
+        server
+            .requests_to(&format!("{conv}/messages"))
+            .iter()
+            .filter(|r| r.method == "GET")
+            .count()
+    };
+    let older_link = || {
+        older_pages()
+            .lock()
+            .unwrap()
+            .get(chat)
+            .and_then(|(_, o)| o.clone())
+    };
+    let row = || RowNow {
+        last: newest.clone(),
+        thread: None,
+    };
+    note_list_read(losses_now());
+
+    // The first open reads in full, with the older link, kept on disk.
+    load_messages(chat.into(), false, false, row()).await.unwrap();
+    assert_eq!(pages(), 1);
+    assert_eq!(older_link().as_deref(), Some(older_token));
+    let kept_on_disk = || {
+        crate::timeline_cache::load_open(chat, &owner).is_some_and(|(_, open)| open.is_some())
+    };
+    for _ in 0..50 {
+        if kept_on_disk() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(kept_on_disk());
+
+    // 32 other chats opened since: this one's timeline goes from this run.
+    for i in 0..=KEPT_TIMELINES {
+        keep_timeline(&format!("19:kept-dropped-other{i}-net0917@thread.v2"));
+    }
+    assert!(!server_timelines().lock().unwrap().contains_key(chat));
+    // Opened again, unchanged: its copy from disk shown first, as
+    // select_chat does (the newest KEEP_MESSAGES only)...
+    let preview = crate::timeline_cache::load(chat, &owner).unwrap();
+    assert_eq!(preview.len(), crate::timeline_cache::KEEP_MESSAGES);
+    server_timelines()
+        .lock()
+        .unwrap()
+        .entry(chat.to_string())
+        .or_insert(preview);
+    kept_pages().lock().unwrap().remove(chat);
+    // ... and the open reads in full: the older link is there again.
+    let json = load_messages(chat.into(), false, false, row()).await.unwrap().0;
+    assert_eq!(pages(), 2, "read in full, not warm from the copy on disk");
+    assert_eq!(older_link().as_deref(), Some(older_token));
+    assert!(json.contains(&format!("m{}", 1_797_800_100_000u64)), "the oldest read");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// TASK-0917 (Codex on #824): a copy kept on disk is its timeline's newest
 /// messages only; cut there, it no longer reaches the older link its read
 /// gave, so older messages come from the newest page again first.

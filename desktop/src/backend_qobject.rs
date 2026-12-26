@@ -6420,6 +6420,10 @@ fn forget_shown_account() {
     kept_pages().lock().unwrap().clear();
     super::messages_read_at().lock().unwrap().clear();
     older_pages().lock().unwrap().clear();
+    // (What chats' full reads kept besides the page is the account's too,
+    // and without its timeline a copy from disk shown first would open
+    // warm with it; Codex on #824.)
+    open_extras().lock().unwrap().clear();
     read_at_open().lock().unwrap().clear();
     chat::set_current_chat_id(QString::default());
     chat::set_current_chat_name(QString::default());
