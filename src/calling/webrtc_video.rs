@@ -3320,6 +3320,41 @@ impl KeyframeGate {
         self.pending = false;
         self.hold_until = None;
     }
+
+    /// A picture is about to be encoded at `at` (the camera's, or a slow
+    /// camera's last one again): takes a request that came (`requested`)
+    /// and says whether it is to be a keyframe, and why (None: not). Both
+    /// of `send_loop`'s encodes go through it and [`Self::after_encode`].
+    fn before_encode(
+        &mut self,
+        requested: bool,
+        at: std::time::Instant,
+        one_receiver: bool,
+    ) -> Option<&'static str> {
+        if requested {
+            self.request(at, one_receiver);
+        }
+        if self.pending && self.hold_until.is_none_or(|t| at >= t) {
+            Some("request")
+        } else if self.due(at, keyframe_interval(one_receiver)) {
+            Some("interval")
+        } else {
+            None
+        }
+    }
+
+    /// The encode finished at `done` gave `nals`: an IDR among them
+    /// answers the requests waiting ([`Self::made`]). Whether it was one
+    /// (a failed encode never gets here, so its request stays).
+    fn after_encode(&mut self, nals: &[Vec<u8>], done: std::time::Instant) -> bool {
+        let idr = nals
+            .iter()
+            .any(|n| n.first().is_some_and(|b| b & 0x1f == 5));
+        if idr {
+            self.made(done);
+        }
+        idr
+    }
 }
 
 /// A video sender's want on its call's send side, withdrawn when the
@@ -3583,7 +3618,12 @@ fn send_loop(
             let Some((_, enc)) = encoder.as_mut() else {
                 continue;
             };
-            if keyframe.swap(false, Ordering::Relaxed) {
+            // Requests and the safety interval as for the camera's own
+            // pictures (`KeyframeGate`).
+            let one_receiver = coalesces(peer_to_peer, line.resending());
+            let why =
+                gate.before_encode(keyframe.swap(false, Ordering::Relaxed), now, one_receiver);
+            if why.is_some() {
                 enc.force_keyframe();
             }
             let encoding = std::time::Instant::now();
@@ -3594,6 +3634,9 @@ fn send_loop(
                     continue;
                 }
             };
+            if gate.after_encode(&nals, std::time::Instant::now()) {
+                tracing::debug!(why = why.unwrap_or("start"), filled = true, "keyframe sent");
+            }
             // Not in the CPU measure (overuse): logged on its own.
             stats.fill_encode += encoding.elapsed();
             // Turned off while it was encoded: it stays here.
@@ -3773,10 +3816,10 @@ fn send_loop(
         // may come and go with a re-offer).
         let one_receiver = coalesces(peer_to_peer, line.resending());
         let at = std::time::Instant::now();
-        if keyframe.swap(false, Ordering::Relaxed) {
-            gate.request(at, one_receiver);
-        }
-        if gate.due(at, keyframe_interval(one_receiver)) || (native && !was_native) {
+        let why = gate
+            .before_encode(keyframe.swap(false, Ordering::Relaxed), at, one_receiver)
+            .or((native && !was_native).then_some("native"));
+        if why.is_some() {
             enc.force_keyframe();
         }
         was_native = native;
@@ -3791,11 +3834,8 @@ fn send_loop(
         let done = std::time::Instant::now();
         // Only a keyframe that was made counts (a failed encode above
         // leaves the request waiting).
-        if nals
-            .iter()
-            .any(|n| n.first().is_some_and(|b| b & 0x1f == 5))
-        {
-            gate.made(done);
+        if gate.after_encode(&nals, done) {
+            tracing::debug!(why = why.unwrap_or("start"), "keyframe sent");
         }
         if enc.is_hardware() != shown_hw {
             shown_hw = enc.is_hardware();

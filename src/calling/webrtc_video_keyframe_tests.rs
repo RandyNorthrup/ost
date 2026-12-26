@@ -228,6 +228,12 @@ const H: u32 = 96;
 
 impl Rig {
     fn new(meeting: bool, resending: bool, repeat: Option<Duration>) -> Self {
+        Self::with_fill(meeting, resending, repeat, false)
+    }
+
+    /// `new`, and whether a slow camera's gaps are filled with its last
+    /// picture (`SendConfig::fill`, a 1:1 camera's).
+    fn with_fill(meeting: bool, resending: bool, repeat: Option<Duration>, fill: bool) -> Self {
         let (frames, rx) = mpsc::channel();
         let (tx, packets) = tokio::sync::mpsc::unbounded_channel();
         let line = RtpLine::new(0x1234_5678);
@@ -245,6 +251,7 @@ impl Rig {
             health: super::super::call_health::Kind::ShareSend,
             effects: false,
             avatar: false,
+            fill,
         };
         let thread = std::thread::spawn(move || {
             send_loop(
@@ -275,6 +282,11 @@ impl Rig {
 
     /// Feed one frame, then wait a frame time.
     fn frame(&mut self) {
+        self.frame_then(ms(34));
+    }
+
+    /// Feed one frame, then wait `gap`.
+    fn frame_then(&mut self, gap: Duration) {
         self.shift = self.shift.wrapping_add(3);
         let mut data = vec![128u8; (W * H * 3 / 2) as usize];
         for y in 0..H as usize {
@@ -288,7 +300,7 @@ impl Rig {
             data,
         };
         self.frames.as_ref().unwrap().send(f).unwrap();
-        std::thread::sleep(ms(34));
+        std::thread::sleep(gap);
     }
 
     fn run(&mut self, d: Duration) {
@@ -405,4 +417,38 @@ fn every_request_of_a_line_without_rtx_and_of_a_meeting_is_answered() {
             );
         }
     }
+}
+
+/// A slow camera on a filling 1:1 line (a picture each 100 ms at 30 fps):
+/// its gaps are filled with the last picture, and those encodes go through
+/// the gate too. Teams' burst of five requests, 200 ms apart, gets three
+/// keyframes as from the camera's own pictures (a keyframe made on a filled
+/// picture holds the next request too), and none comes after them without
+/// a request.
+#[test]
+fn a_slow_cameras_filled_pictures_go_through_the_keyframe_gate() {
+    let mut rig = Rig::with_fill(false, true, None, true);
+    for _ in 0..10 {
+        rig.frame_then(ms(100));
+    }
+    assert_eq!(rig.keyframes(), 1, "the start's");
+    let mut got = 0;
+    for _ in 0..5 {
+        // Each request 60 ms after a camera picture, in its gap: the
+        // filled picture due 50 ms after it has gone, the next is due.
+        rig.frame_then(ms(60));
+        rig.keyframe.store(true, Ordering::Relaxed);
+        std::thread::sleep(ms(40));
+        rig.frame_then(ms(100));
+        got += rig.keyframes();
+    }
+    for _ in 0..8 {
+        rig.frame_then(ms(100));
+    }
+    got += rig.keyframes();
+    assert_eq!(got, 3, "three for the burst");
+    for _ in 0..25 {
+        rig.frame_then(ms(100));
+    }
+    assert_eq!(rig.keyframes(), 0, "none without a request within 10 s");
 }

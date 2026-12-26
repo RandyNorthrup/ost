@@ -855,7 +855,7 @@ fn camera_sender(meeting: bool) -> Sender {
         effects: false,
         ..CAMERA
     };
-    start_sender_with(cfg, 0xF111, SendControl::for_call(meeting))
+    start_sender_with(cfg, 0xF111, SendControl::for_call(meeting, false))
 }
 
 /// Pictures the sender has sent so far (access units, one marked packet
