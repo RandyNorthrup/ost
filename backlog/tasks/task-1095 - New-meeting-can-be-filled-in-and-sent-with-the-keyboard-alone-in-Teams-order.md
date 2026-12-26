@@ -1,11 +1,11 @@
 ---
 id: TASK-1095
 title: New meeting can be filled in and sent with the keyboard alone, in Teams order
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T11:43:00Z'
-updated_date: '2026-12-26T10:56:00Z'
+updated_date: '2026-12-26T11:24:00Z'
 labels:
   - parity
   - accessibility
@@ -25,13 +25,23 @@ Make the form's order Teams' (title, attendees, response options, date and time,
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 From Add title, Tab reaches in Teams order every field and control the form shows (title, attendees, response options, date and time, location, the Teams meeting switch, the body, then the form buttons) and Shift+Tab walks the same chain back
-- [ ] #2 Dropdowns, switches and buttons in the chain show a visible focus ring and work with Space and Enter
-- [ ] #3 In the body, Tab and Ctrl+Tab type a tab and keep the focus, Shift+Tab goes to the previous control in the chain, and F6 and Shift+F6 stay the window region keys
-- [ ] #4 A picker or popup opened from the chain closes on Esc without closing the form, and the focus goes back to the control that opened it
-- [ ] #5 One QML test walks the whole chain forwards and backwards with real key events and fails when a visible, operable control of the form is not in the chain
-- [ ] #6 Each part has a red drill judged by drill-verdict: a control left out of the chain, a wrong order, the body Shift+Tab, Esc in a popup
+- [x] #1 From Add title, Tab reaches in Teams order every field and control the form shows (title, attendees, response options, date and time, location, the Teams meeting switch, the body, then the form buttons) and Shift+Tab walks the same chain back
+- [x] #2 Dropdowns, switches and buttons in the chain show a visible focus ring and work with Space and Enter
+- [x] #3 In the body, Tab and Ctrl+Tab type a tab and keep the focus, Shift+Tab goes to the previous control in the chain, and F6 and Shift+F6 stay the window region keys
+- [x] #4 A picker or popup opened from the chain closes on Esc without closing the form, and the focus goes back to the control that opened it
+- [x] #5 One QML test walks the whole chain forwards and backwards with real key events and fails when a visible, operable control of the form is not in the chain
+- [x] #6 Each part has a red drill judged by drill-verdict: a control left out of the chain, a wrong order, the body Shift+Tab, Esc in a popup
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Mark each control of the Teams form as a stop (tabStop) and build the chain from the tree: the fields, the body, then the format buttons, the form's buttons, tabs, command bar and pane; the calendar picker last.
+2. Handle Tab and Shift+Tab on the form's root (stops keep activeFocusOnTab off, so Qt doesn't take Tab first); the body keeps Tab and Ctrl+Tab and gives Shift+Tab back.
+3. A focus outline and Enter/Space on every stop, once a press and not while off (key_press.mjs); Accessible.focusable on each.
+4. The date picker and time list by keyboard, taking the focus only when opened by key; Esc closes only the list.
+5. tst_meeting_form_tab_chain.qml and key_press.test.mjs, and a red drill per part.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
@@ -49,3 +59,45 @@ Built so far (#1043, 2a62b54f3 plus b2039d193 after the coordinator's review), f
 - #6: red drills, each judged by drill-verdict: left-out (Add location without tabStop) 3 of 9; wrong-order (format buttons before the body) 4 of 9; body-shift-tab 3 of 9; esc-popup 5 of 9 (on 2a62b54f3); on b2039d193 the same four again RED (3, 4, 3 and 5 of 10), plus not-focusable 1 of 10, bb-no-gate 1 of 10 and fbt-no-gate 1 of 10, and in node the repeats and bb-no-gate drills.
 Nothing left open: #1 to #6 tick on this once it merges, and the task can be finished at the collection.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A new meeting can be filled in and sent with the keyboard alone, in Teams' order. PR #1043 has four commits: 2a62b54f3; b2039d193 after the coordinator's review; 0d8241925 after Codex's three findings; 85acc98e7 after the coordinator's second review and Codex's second look.
+
+- #1: tabChain() follows Teams' order:
+  - The title, attendees, Optional, the dates and times, All day, the suggested times, Recurrence, Add channel, the place, Add location, Online meeting and the body.
+  - Then the format buttons, Add an agenda, Send or Save, Close, the header's tabs, the command bar and the options pane, with the calendar picker last.
+  - Shift+Tab goes the same chain back.
+  - With another tab open (Scheduling Assistant) or an invitation shown, the chain keeps the header, the tabs, the bar and the pane, and the open page's own stops come after the tabs. These include Qt's activeFocusOnTab items, such as an invitation's Show/Hide meeting info. Two zero-size marks hand Qt's Tab out of them back to the chain.
+  - Tab and Shift+Tab out of the form's own menus go on along the chain from the menu's opener (MenuPopup's tabOut).
+  - The menus inside a modal dialog are left out on purpose: the recurrence dialog's unit menu and the response note's menu. Their Tab stays in the dialog on Qt's chain, and tabStep does nothing when the focus is outside the form.
+  - Tests: test_tab_goes_through_the_form_in_teams_order, test_the_chain_both_ways_reaches_every_control, test_with_attendees_and_a_place_every_control_is_on_the_chain, test_another_tab_keeps_the_keyboard_on_the_chain, test_tab_out_of_every_menu_goes_on_along_the_chain, test_a_dialogs_menu_keeps_tab_in_the_dialog, test_an_invitations_own_stops_are_on_the_chain, test_a_meeting_pages_own_stops_are_on_the_chain.
+  - Response options: Teams' form shows none (Outlook's page has them), and neither does OST's, so none is on the chain (coordinator, 2026-12-26).
+  - The order after the body was not read in Teams: it follows the order shown.
+  - The same tests run on main (69fa43c13) passed 4 and failed 14. In an invitation, main's Tab only went between Hide meeting info and the calendar grid's selected slot behind the form.
+- #2: a 2 px outline on every button, switch, list, link and chip remove.
+  - Enter and Space work them once per press, and not while they are off.
+  - A chip removed by key gives the focus to its field.
+  - Tests: test_buttons_switches_and_lists_show_a_focus_outline, test_space_and_enter_work_switches_buttons_and_lists, test_a_button_turned_off_while_focused_takes_no_more_keys, test_a_chip_removed_by_key_gives_the_focus_to_its_field, key_press.test.mjs (a held key's repeats; every stop's keys through acts()).
+  - Every stop has a role, a name and Accessible.focusable (both chain tests).
+- #3: in the body, Tab and Ctrl+Tab type a tab and keep the focus. Shift+Tab goes to Online meeting. F6 and Shift+F6 stay the window's. Test: test_the_body_keeps_tab_and_gives_back_shift_tab.
+- #4: the date picker, the time list, the menus and the people and channel suggestions close on Esc. The form stays, and the focus goes back to the opener. Test: test_esc_closes_a_list_not_the_form.
+  - A date picker opened by keyboard keeps its keyboard day on the month shown when the month is moved by mouse: the same day number, else the month's last day. Go to today sets today. Test: test_the_keyboards_day_follows_the_month_shown.
+- #5: test_the_chain_both_ways_reaches_every_control walks the chain both ways with real key events. It fails on any visible, operable control that is off the chain.
+- #6: red drills (drill-verdict), run on the tree of 85acc98e7 before one let in a helper became var. Failed tests out of 19:
+  - no-guard 6, esc-popup 6
+  - wrong-order 4, body-shift-tab 4
+  - left-out 3, chain-hidden 3
+  - page-part 2, page-marks 2
+  - 1 each: page-place, date-follow, today-cursor, tabout-ignored, menu-forgotten, chip-focus, fwd-chip-focus, not-focusable, bb-no-gate, fbt-no-gate
+  - In node: the repeats and bb-no-gate drills.
+  - On 2a62b54f3 the first four drills failed 3, 4, 3 and 5 of 9.
+
+Local runs on 85acc98e7:
+- tst_meeting_form_tab_chain: 19 passed.
+- The 24 related QML files (calendar, meeting, menus, popups, keyboard): all passed.
+- Node: 816 passed.
+- quick-check: passed. qml-delta: [unqualified] 972 → 967.
+- qml_keyboard: none above the baseline. MeetingForm's pointer-only buttons went from 69 to 64.
+<!-- SECTION:FINAL_SUMMARY:END -->
