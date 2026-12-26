@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T03:19:00Z'
-updated_date: '2026-12-26T03:41:00Z'
+updated_date: '2026-12-26T03:53:00Z'
 labels:
   - accounts
   - start
@@ -37,4 +37,11 @@ From the account-change sweep on TASK-0909's #976 (2026-12-26, all QML files wit
 - The masking's forget at the change doesn't move maskingGeneration, so what reacts to it (Meeting recaps, the popups that close on masking) doesn't.
 - Unsure: Find in chat's From list while its pane is hidden; a security key's PIN prompt in a main-window app page.
 Another account signing in sees none of this once OST restarts for it; until then, and behind a refused sign-in's page, these are the account before's, and any answer still on its way fills them again.
+
+Things that go on by themselves after an account change (checked 2026-12-26; the work location dialog and the Files tab's upload queue were fixed with #976):
+- Main.qml saveAsDialog (a native dialog the popup closer doesn't reach): its queued requests and an answer given after the change run FilesBackend's pending_saves (a drive, file or clip download) with the next account's sign-in, into the folder picked. pending_saves and the QML queue aren't emptied at the change. Fix: empty both at accountGone (a later answer then finds nothing, save_as_answer returns).
+- DiscoverView.pendingPrefs: the answer to the head after the change sends the next queued Discover preference (hide or show an author or channel) with the next account's sign-in. Fix: empty it at accountGone (a later answer then finds no head).
+- WebApp.pendingPermissions: a page's permission request waiting for the app's facts is decided by the next account's facts, and granted to the page the account before loaded, if that page still lives. Fix: deny them at accountGone.
+- ChatBackend's attach_uploads, keyed by chat and path only: an upload the account before started finishes with its sign-in, and its record (a link to its OneDrive file) stays. The next account attaching the same file in the same chat (a group chat both are in) gets that record and sends it. Fix: empty the store at the change, or key it by account too.
+- CloudAttach.pending: no gap found. Its cards are kept per chat when the box leaves the chat and KeptBoxes forgets them all when the account changes; a read answered after finds no card (placeOf is null). Conversation, NewChat and PostThread pendingFiles likewise: the box's files go with KeptBoxes, NewChat and PostThread's windows close at accountGone; what stays is the backend's attach_uploads above.
 <!-- SECTION:NOTES:END -->
