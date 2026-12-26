@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T00:36:00Z'
-updated_date: '2026-12-25T17:28:00Z'
+updated_date: '2026-12-26T05:35:00Z'
 labels:
   - calls
   - video
@@ -38,4 +38,6 @@ For the sender side's reading of max-fps: Teams' sender (26334 web calling) appl
 
 <!-- SECTION:NOTES:BEGIN -->
 Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): not built. Nothing on main sends p2p-video-sub (no writer in src/; only the sending side applies a peer's re-offer: webrtc_video.rs subscribed_limits, f3f928fba). #1 missing: the tile size to Teams' 180/240/360/540/720/1080 rows on data channel 32, again on resize, throttled; #2 missing: the re-offer fallback with OST's tile max-fs/max-mbps/max-fps; #3: no tests yet; #4 live once built: OST on linuxlt, Teams desktop on testpc1 (test1) and testpc2 (test2) as the desktop-to-desktop reference plus Teams web, 2 Teams accounts + 1 OST, about 75 min.
+
+State check 2026-12-26 (main babc5d5f7): To Do is the true status, and nothing is ticked because nothing is proven. The description's 'Built so far' is groundwork from TASK-0949 (the p2p-video-sub messages and checks) and the receive side's size requests, not work on these criteria. Missing: #1 (nothing on main sends p2p-video-sub yet), #2 the re-offer fallback, #3 their tests, #4 the live check once built.
 <!-- SECTION:NOTES:END -->

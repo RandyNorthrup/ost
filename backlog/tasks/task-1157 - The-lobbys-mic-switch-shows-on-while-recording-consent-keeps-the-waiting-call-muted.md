@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-25T14:49:00Z'
-updated_date: '2026-12-26T01:00:00Z'
+updated_date: '2026-12-26T08:30:00Z'
 labels:
   - calling
   - audio
@@ -30,6 +30,15 @@ It needs the consent details on the call while it waits in the lobby: they come 
 - [x] #3 A unit test and a red drill by name
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. On main (#1006, merged 2026-12-26 01:41 UTC): #2 the lobby's mic switch never shows on while recording consent keeps the call muted, and #3 its test and red drills (calling_logic::tests::recording_consent_holds_the_lobby_switchs_unmute).
+2. Open: #1, whether Teams sends a meeting's recording consent details to a participant waiting in its lobby, measured live.
+3. Where: leg B of slot cb1226t (2026-12-26 11:00-12:16 UTC, testpc1): test1's OST organizes a meeting with the lobby set to OrganizerOnly and explicit consent on, test3's OST waits in the lobby, and its log shows whether consent details arrive before admission.
+4. Done when #1's answer is noted with its run; if the details do come in the lobby and OST then behaves other than #2 says, that is fixed on main first.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
@@ -48,4 +57,6 @@ Test: calling_logic::tests::recording_consent_holds_the_lobby_switchs_unmute (th
 - e6 the old "mute only when shown unmuted", run 51872119662: :591 (mute_to(true) always).
 
 #1 stays open: whether Teams sends a meeting's recording consent details to a participant waiting in its lobby is measured in the cb1226 slot (2026-12-26 01:30 UTC, leg B).
+
+#1's meeting, proven 2026-12-26 03:03 UTC (bpath4.sh, out-0300): as test1, backend.createEvent(subject, start, end, "", true) → found in calendarBackend.calendarJson (id, join_url) → calendarAction eventOptions (EveryoneInCompany) → setEventOptions {AutoAdmittedUsers: "OrganizerOnly"} → read back OrganizerOnly → backend.deleteEvent(id), a new calendar read without it. Graph's onlineMeetings route was refused (403) for this account. #1 itself (consent asked in the lobby, the unmute held) still needs a live slot.
 <!-- SECTION:NOTES:END -->

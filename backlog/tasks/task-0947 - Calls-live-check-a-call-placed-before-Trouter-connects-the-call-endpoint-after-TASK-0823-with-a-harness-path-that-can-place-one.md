@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T00:13:00Z'
-updated_date: '2026-12-25T17:28:00Z'
+updated_date: '2026-12-26T05:35:00Z'
 labels:
   - calls
   - trouter
@@ -35,4 +35,6 @@ Built so far: the endpoint wait itself (TASK-0823, #833) and its unit tests; che
 
 <!-- SECTION:NOTES:BEGIN -->
 Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): #1 not built: the --rc-commands timer lives in HarnessTimers.qml, made with the main window (Main.qml:744); no launch argument or from-start timer. #2 and #3 open (live, after #1): a test-harness OST on the laptop calls Teams desktop on a test PC, 2 accounts, about 20 + 15 min.
+
+State check 2026-12-26 (main babc5d5f7): To Do is the true status, and nothing is ticked because nothing is proven. The description's 'Built so far' is groundwork from TASK-0823 (#833: the endpoint wait and its unit tests) and check E's runner, not work on these criteria. Missing: #1, a test-harness way to place a call from start (a launch argument or a commands timer that doesn't wait for the main window), then #2 and #3 live with it.
 <!-- SECTION:NOTES:END -->
