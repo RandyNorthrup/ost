@@ -548,9 +548,6 @@
   "desktop/qml/LoopPage.qml": {
    "unqualified": 11
   },
-  "desktop/qml/Main.qml": {
-   "unqualified": 674
-  },
   "desktop/qml/ManageAppsView.qml": {
    "unqualified": 1
   },
