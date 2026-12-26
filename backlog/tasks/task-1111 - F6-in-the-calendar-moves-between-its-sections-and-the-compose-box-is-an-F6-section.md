@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T16:11:00Z'
-updated_date: '2026-12-26T05:49:00Z'
+updated_date: '2026-12-26T10:10:00Z'
 labels:
   - calendar
   - accessibility
@@ -25,7 +25,7 @@ Found by the TASK-1097 keyboard walk (2026-12-24). In the calendar, F6 and Shift
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 In the calendar, Ctrl+F6 and Ctrl+Shift+F6 cycle its sections in Teams' order (grid, date selector, toolbar; measured 2026-12-26) and never stay on one item or stop on one without a name; F6 and Shift+F6 keep reaching the calendar and leaving it, as in the rest of OST's window
-- [ ] #2 In a chat you can write in, the compose box is an F6 section in Teams' order
+- [x] #2 In a chat you can write in, the compose box is an F6 section in Teams' order
 - [ ] #3 A test covers F6 and Shift+F6 into and out of the calendar, and Ctrl+F6 and Ctrl+Shift+F6 through its sections, in both directions, with the name of every stop
 <!-- AC:END -->
 
@@ -46,4 +46,6 @@ Open for a later calendar run: ArrowLeft once, then ArrowRight once in the grid 
 2026-12-26 (coordinator's wording, calendar agent recording): #1 was reworded because the measurement corrects the task. calorder6 showed that in Teams' calendar Ctrl+F6 does the cycle, while plain F6 stays on 'Go to today'. The old wording was: "In the calendar, F6 and Shift+F6 cycle its sections (app bar, toolbar, grid and any others) in Teams' order of 2026-12-24 (TASK-1097) and never stay on one item". #3's test covers Ctrl+F6 and Ctrl+Shift+F6 in the calendar as well.
 
 2026-12-26 (coordinator's wording, calendar agent recording): #3 was reworded to go with the new #1. The old wording was: "A test presses F6 and Shift+F6 in the calendar and in a chat with a compose box and fails if a section repeats before the cycle ends or one is missing".
+
+2026-12-26 (calendar agent), #2 met on TASK-0633's reading (coordinator's decision): Teams 26304 on a Windows test PC, 2026-12-09, Ctrl+F6/F6 go Search -> Activity -> More list options -> the header picture -> the compose box (TASK-0633's notes), and OST's Main.qml sections() has had the same order since c6028bf4e (2026-12-08), the compose box after the conversation header. No reading on 26334 has had a compose box yet; one that does is added here.
 <!-- SECTION:NOTES:END -->
