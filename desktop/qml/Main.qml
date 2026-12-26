@@ -132,9 +132,7 @@ Window {
         }
     }
     Connections {
-        // qmllint disable incompatible-type
         target: backend
-        // qmllint enable incompatible-type
         // (Then the freed memory goes back: the renewal's first web profile
         // forks Qt WebEngine's processes from OST, and a fork copies the
         // page tables of every page OST holds; TASK-0492.)
