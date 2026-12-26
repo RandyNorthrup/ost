@@ -110,13 +110,15 @@ Item {
             return [{ tag: "webinar", publish: "Publish site", draft: true, apps: true,
                       nav: ["Setup", "Details", "Presenter bios", "Theming", "Registration", "Configuration", "Attendee status", "Emails", "Reports", "Connect apps"],
                       sections: ["Basic info", "Event group", "Event access"], access: ["Your organization", "Public"],
-                      has: ["Organizer", "Co-organizers", "Presenters from your org", "Add external presenters", "Enable attendee emails", "Allow sharing to social media"],
+                      has: ["Organizer", "Co-organizers", "Presenters from your org", "Add external presenters", "Enable attendee emails", "Allow sharing to social media from event site",
+                            "Only people within your company can view the event page and register.", "Anyone on the internet can view the event page and register."],
                       not: ["Invite attendees", "Attendee experience", "People and groups", "Location", "Turn on registration?"] },
                     { tag: "townhall", publish: "Publish", draft: false, apps: false,
                       nav: ["Details", "Theming", "Emails", "Reports"],
                       sections: ["Basic info", "Event group", "Event access", "Attendee experience"], access: ["Public", "Your organization", "People and groups"],
-                      has: ["Organizer", "Co-organizers", "Presenters from your org", "Add external presenters", "Invite attendees", "Enable attendee emails", "Max event capacity", "3,000 attendees", "In meeting only"],
-                      not: ["Allow sharing to social media", "Location", "Optimize for large audience", "Enable green room"] }]
+                      has: ["Organizer", "Co-organizers", "Presenters from your org", "Add external presenters", "Invite attendees", "Enable attendee emails", "Max event capacity", "3,000 attendees", "In meeting only",
+                            "Only invited people and groups in your organization can watch the event."],
+                      not: ["Allow sharing to social media from event site", "Location", "Optimize for large audience", "Enable green room"] }]
         }
         function test_header_navigation_and_bar(d) {
             const w = openForm(d.tag)
@@ -194,26 +196,131 @@ Item {
             answer(read[read.length - 1], { sessionId: "s1", communication: { isReminderEmailEnabled: true, disableAttendeeEmails: false } })
             const p = request("update")[0].payload
             compare([p.access, p.changedAccess, p.changedCapacity, p.sessionId], ["Public", true, false, "s1"])
-            compare(p.communication, { isReminderEmailEnabled: true, disableAttendeeEmails: true })
+            compare(p.communication, { isReminderEmailEnabled: true, disableAttendeeEmails: true, isSocialShareEnabled: true })
             answer(request("update")[0], { ok: true })
             press(w, "saveEvent")
             const q = request("update")[1].payload
             compare([q.changedAccess, q.communication], [false, null], "sent once")
         }
 
-        function test_closing_with_changes_asks() {
+        // Only a public event's site can be shared: a webinar has the switch
+        // while it is public, off again at each choice; a town hall none, its
+        // public site always shareable.
+        function test_sharing_goes_with_the_access() {
+            const w = openForm("webinar"), t = openForm("townhall")
+            const choose = (win, n) => all(win.contentItem, it => it.Accessible.role === Accessible.RadioButton && String(it.Accessible.name) === n)[0].Accessible.pressAction()
+            const share = () => all(w.contentItem, it => it.accessibleName === "Allow sharing to social media from event site" && it.stateLabel !== undefined)[0]
+            const sent = win => { win.view.saveForm(); const c = request("create"); answer(c[c.length - 1], { error: "no" }); return c[c.length - 1].payload.socialShare }
+            compare(sent(w), false)
+            share().toggled(true); compare(sent(w), true)
+            choose(w, "Your organization"); verify(!share(), "no switch"); compare(sent(w), null)
+            choose(w, "Public"); verify(share() && !share().on, "off again"); compare(sent(w), false)
+            compare(sent(t), null)
+            choose(t, "Public"); compare(sent(t), true)
+            choose(t, "People and groups"); compare(sent(t), null)
+        }
+
+        // Invite attendees goes with the attendee emails, unless only invited
+        // people get in.
+        function test_who_is_invited_goes_with_the_emails() {
             const w = openForm("townhall")
+            const field = () => shownTexts(w).indexOf("Invite attendees") >= 0
+            const emails = all(w.contentItem, it => it.accessibleName === "Enable attendee emails" && it.stateLabel !== undefined)[0]
+            verify(field())
+            emails.toggled(false); verify(!field(), "no emails, nobody to invite")
+            all(w.contentItem, it => it.Accessible.role === Accessible.RadioButton && String(it.Accessible.name) === "People and groups")[0].Accessible.pressAction()
+            verify(field(), "only invited people get in")
+        }
+
+        // What can't change once the event is published.
+        function test_a_published_event_keeps_its_access_and_emails() {
+            const w = openForm("webinar")
+            const emails = () => all(w.contentItem, it => it.accessibleName === "Enable attendee emails" && it.stateLabel !== undefined)[0]
+            const choice = () => all(w.contentItem, it => it.Accessible.role === Accessible.RadioButton)[0]
+            press(w, "saveEvent")
+            answer(request("create")[0], { id: "e1", card: { id: "e1", title: "Webinar", state: "Draft" } })
+            verify(emails().usable && choice().enabled, "a draft's can")
+            const seen = request("overview")
+            answer(seen[seen.length - 1], { card: { id: "e1", title: "Webinar", state: "Published" }, access: "Public" })
+            verify(!emails().usable, "the emails"); verify(!choice().enabled, "who can view it")
+            w.view.showPart("registration")
+            verify(!all(w.contentItem, it => it.accessibleName === "Turn on registration?" && it.stateLabel !== undefined)[0].usable, "the registration")
+            verify(!named(w, "publishEvent").usable && named(w, "shareEvent").usable)
+        }
+
+        // "Unsaved changes": the X keeps the form, Save keeps the window once
+        // it is saved and says so when it isn't, Discard changes closes it.
+        function test_closing_with_changes_asks() {
+            const w = openForm("townhall"), q = w.question
+            const inside = name => find(q.contentItem, it => it.objectName === name)
             field(w, "Title").text = "All staff"
             w.close()
             verify(w.visible, "still open")
-            tryCompare(w.question, "opened", true)
-            w.question.close()
-            tryCompare(w.question, "opened", false)
-            verify(w.visible); compare(field(w, "Title").text, "All staff", "Cancel keeps it")
+            tryCompare(q, "opened", true)
+            const texts = all(q.contentItem, it => typeof it.text === "string" && it.text !== "" && it.objectName === "").map(it => it.text)
+            compare(texts, ["Unsaved changes", "Do you want to save your changes?", "Discard changes", "Save"])
+            inside("unsavedClose").clicked()
+            tryCompare(q, "opened", false)
+            verify(w.visible); compare(field(w, "Title").text, "All staff", "the X keeps it")
+
             w.close()
-            tryCompare(w.question, "opened", true)
-            w.question.ok()
-            tryCompare(opener, "windows", {}, 1000, "OK closes it")
+            tryCompare(q, "opened", true)
+            inside("unsavedSave").clicked()
+            verify(!inside("unsavedSave").usable, "not twice")
+            answer(request("create")[0], { error: "no" })
+            verify(q.opened, "not saved: it still asks")
+            verify(inside("unsavedProblem").visible, "and says so")
+            inside("unsavedClose").clicked()
+            tryCompare(q, "opened", false)
+            w.close()
+            tryCompare(q, "opened", true)
+            verify(!inside("unsavedProblem").visible, "asked anew")
+            inside("unsavedSave").clicked()
+            answer(request("create")[1], { id: "t1", card: { id: "t1", title: "All staff", state: "Draft" } })
+            tryCompare(q, "opened", false)
+            verify(w.visible, "saved, the window stays"); verify(!w.view.formChanged())
+
+            field(w, "Title").text = "All hands"
+            w.close()
+            tryCompare(q, "opened", true)
+            inside("unsavedDiscard").clicked()
+            tryCompare(opener, "windows", {}, 1000, "Discard changes closes it")
+            compare(request("update").length, 0, "with nothing saved")
+        }
+
+        // Its buttons by keyboard: Tab goes round them, Esc goes back.
+        function test_the_question_by_keyboard() {
+            const w = openForm("webinar"), q = w.question
+            field(w, "Title").text = "Mine"
+            w.close()
+            tryCompare(q, "opened", true)
+            w.requestActivate(); tryVerify(() => w.active, 1000)
+            const at = () => String(w.activeFocusItem.Accessible.name)
+            const seen = []
+            for (let i = 0; i < 4; i++) { seen.push(at()); keyClick(Qt.Key_Tab) }
+            compare(seen, ["Close", "Discard changes", "Save", "Close"])
+            keyClick(Qt.Key_Escape)
+            tryCompare(q, "opened", false)
+            verify(w.visible)
+        }
+
+        // At its narrowest nothing is cut off: the time zone goes under the
+        // dates, the access choices one below the other.
+        function test_the_narrowest_window() {
+            const w = openForm("townhall")
+            const zone = () => all(w.contentItem, it => it.name === "Time zone" && it.choices)
+            const row = () => all(w.contentItem, it => it.Accessible.role === Accessible.RadioButton).map(it => it.mapToItem(null, 0, 0).y)
+            compare(zone().length, 1); compare(new Set(row()).size, 1, "beside each other")
+            w.width = w.minimumWidth
+            tryVerify(() => new Set(row()).size === 3, 1000, "one below the other")
+            // (Laid out by now: at the old width the zone is wide enough too.)
+            compare(zone().length, 1); verify(zone()[0].width >= 160, "a time zone that can be read: " + zone()[0].width)
+            const last = all(w.contentItem, it => it.text === "Save events as templates")[0]
+            const banner = last.parent.parent.parent
+            verify(last.mapToItem(banner, 0, last.height).y < banner.height, "the banner holds its lines")
+            const right = w.width
+            for (const it of all(w.contentItem, it => it.activeFocusOnTab === true && it.width > 0))
+                verify(it.mapToItem(null, it.width, 0).x <= right, (it.Accessible.name || it.accessibleName) + " is inside the window")
         }
 
         function test_an_untouched_form_closes_at_once() {
@@ -308,7 +415,7 @@ Item {
 
         // Tab reaches every control, each with a name.
         function test_tab_reaches_every_control_data() {
-            return [{ tag: "webinar", reach: ["Save", "Meeting options", "Details", "Try new experience", "Title", "Description", "Your organization", "Public", "Enable attendee emails", "Allow sharing to social media"] },
+            return [{ tag: "webinar", reach: ["Save", "Meeting options", "Details", "Try new experience", "Title", "Description", "Your organization", "Public", "Enable attendee emails", "Allow sharing to social media from event site"] },
                     { tag: "townhall", reach: ["Save", "Meeting options", "Details", "Try new experience", "Title", "Description", "Public", "Your organization", "People and groups", "Enable attendee emails", "Max event capacity", "Meeting chat"] }]
         }
         function test_tab_reaches_every_control(d) {

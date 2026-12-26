@@ -260,6 +260,7 @@ fn main() {
         "qml/EventButton.qml",
         "qml/EventFormWindow.qml",
         "qml/EventFormWindows.qml",
+        "qml/UnsavedChangesDialog.qml",
         "qml/EventPeoplePicker.qml",
         "qml/EventStagePreview.qml",
         "qml/MeetingRecapsView.qml",
