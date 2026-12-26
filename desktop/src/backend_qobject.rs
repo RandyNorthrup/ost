@@ -174,13 +174,16 @@ impl qobject::Backend {
         }
         // The first account signed out while others stayed signed in (as
         // Teams, its window closed): a plain start opens another
-        // account's window instead of the sign-in.
-        if !stored
-            && teams_cli::config::profile().is_none()
-            && std::env::args().len() <= 1
-            && let Some(other) = teams_cli::config::accounts()
-                .into_iter()
-                .find(|a| !a.profile.is_empty() && !a.upn.is_empty())
+        // account's window instead of the sign-in (never a restart of ours:
+        // its sign-in page says why, TASK-1188).
+        if crate::account_restart::opens_another_accounts_window(
+            stored,
+            teams_cli::config::profile().is_none(),
+            std::env::args().len(),
+            crate::account_restart::restarted(),
+        ) && let Some(other) = teams_cli::config::accounts()
+            .into_iter()
+            .find(|a| !a.profile.is_empty() && !a.upn.is_empty())
         {
             tracing::info!("first account signed out: opening another account's window");
             launch_profile(&other.profile);

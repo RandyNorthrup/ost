@@ -413,7 +413,7 @@ fn the_restarts_sign_in_screen_says_why() {
     let start = &start[..start.find("\n    }\n").unwrap()];
     let sign_in = start.rfind("self.as_mut().begin_sign_in();").unwrap();
     let why = start
-        .find("crate::account_restart::restarted()")
+        .find("if let Some(restart) = crate::account_restart::restarted() {")
         .expect("the note");
     assert!(
         sign_in < why,
@@ -908,4 +908,70 @@ fn a_refusals_restart_restarts_again_only_after_a_finished_load() {
             "{loaded} {restarted_for:?} {finished}"
         );
     }
+}
+
+/// A start without a stored sign-in opens another signed-in account's
+/// window only when it is a plain start of the first account, never a
+/// restart of ours: a refusal's restart of the default profile, with a
+/// second account set up, shows its own sign-in page and why (Codex on
+/// #1074), and so does another account's, and #1070's audio start's restart
+/// of either (it hands the value on).
+#[test]
+fn only_a_plain_start_opens_another_accounts_window_never_a_restart_of_ours() {
+    let refused = Restart {
+        reason: Reason::NeedsUser { personal: false },
+        window: Window::Hidden,
+    };
+    let ended = Restart {
+        reason: Reason::SessionEnded { personal: false },
+        window: Window::Shown,
+    };
+    let other = Restart {
+        reason: Reason::AnotherAccount,
+        window: Window::Shown,
+    };
+    // (stored, first account, arguments, restarted) -> opens another's
+    let rows: [(bool, bool, usize, Option<Restart>, bool); 11] = [
+        // A plain start of the first account, signed out: as Teams.
+        (false, true, 1, None, true),
+        (false, true, 0, None, true),
+        // Signed in, another profile, or arguments (a link): never.
+        (true, true, 1, None, false),
+        (false, false, 1, None, false),
+        (false, true, 2, None, false),
+        // A restart of ours: its own sign-in page with the reason.
+        (false, true, 1, Some(refused), false),
+        (false, true, 1, Some(ended), false),
+        (false, true, 1, Some(other), false),
+        // The audio start's restart of a refusal's restart: the value
+        // handed on (main.rs, audio_restart_command), still ours.
+        (
+            false,
+            true,
+            1,
+            Restart::from_env_value(&refused.env_value()),
+            false,
+        ),
+        // The audio start's restart of a plain start: as a plain start.
+        (false, true, 1, None, true),
+        (true, true, 1, Some(refused), false),
+    ];
+    for (stored, first, args, restarted, want) in rows {
+        assert_eq!(
+            opens_another_accounts_window(stored, first, args, restarted),
+            want,
+            "{stored} {first} {args} {restarted:?}"
+        );
+    }
+    // The start's branch asks it, with this process's restart.
+    let src = include_str!("backend_qobject.rs");
+    let at = src
+        .find("first account signed out: opening another account's window")
+        .unwrap();
+    let branch = &src[src[..at].rfind("        if ").unwrap()..at];
+    assert!(
+        branch.contains("crate::account_restart::opens_another_accounts_window(")
+            && branch.contains("crate::account_restart::restarted(),"),
+        "the start asks the decision, with the restart: {branch}"
+    );
 }

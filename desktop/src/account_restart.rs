@@ -345,6 +345,22 @@ pub(crate) fn restarted() -> Option<Restart> {
     *RESTARTED.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether a start without a stored sign-in opens another signed-in
+/// account's window instead of the sign-in page (the first account signed
+/// out while others stayed signed in, as Teams). Only a plain start of the
+/// first account (no profile, no arguments), and never a restart of ours
+/// (`restarted`): a refusal's, or another account's, wants its own sign-in
+/// page with the reason, even with another account set up. (#1070's audio
+/// start hands the restart's value on to its own restart: still ours.)
+pub(crate) fn opens_another_accounts_window(
+    stored: bool,
+    first_account: bool,
+    args: usize,
+    restarted: Option<Restart>,
+) -> bool {
+    !stored && first_account && args <= 1 && restarted.is_none()
+}
+
 /// A load has finished in this process (signed in, once).
 static LOAD_FINISHED: AtomicBool = AtomicBool::new(false);
 
