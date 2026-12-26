@@ -112,7 +112,9 @@ test("a box with text keeps it; a chat's key or no draft takes nothing", () => {
 
 test("ChannelPosts' and PostThread's reply boxes take it; ComposeBox clears it once empty", () => {
     const posts = readFileSync(new URL("../qml/ChannelPosts.qml", import.meta.url), "utf8");
-    const open = posts.slice(posts.indexOf("function openReply(id) {"), posts.indexOf("function closeReply(id) {"));
+    const from = posts.indexOf("function openReply(id) {"), to = posts.indexOf("function closeReply(id, now) {");
+    assert.ok(from >= 0 && to > from, "openReply, then closeReply, in ChannelPosts.qml");
+    const open = posts.slice(from, to);
     assert.ok(open.indexOf('DraftKeys.takeKept(root.chatApi, box, root.channelId + ";messageid=" + id)') > 0);
     const post = readFileSync(new URL("../qml/PostThread.qml", import.meta.url), "utf8");
     const reopen = post.slice(post.indexOf("function reopen() {"));
