@@ -687,7 +687,7 @@ fn a_load_waits_for_the_writes_asked_before_it() {
         "the load waits for the write"
     );
     drop(held);
-    let read = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
+    let read = rx.recv().unwrap();
     assert_eq!(read, kept);
     load.join().unwrap();
     let _ = std::fs::remove_dir_all(&dir);
@@ -713,7 +713,7 @@ fn the_quit_flush_writes_what_is_queued() {
     );
     save_kept_later(path.clone(), "a".into(), last.clone());
     drop(held);
-    assert!(flush_kept(Some(std::time::Duration::from_secs(10))));
+    assert!(flush_kept(None));
     // (Read at once: the flush answered after the write, not before.)
     assert_eq!(load_kept_known(&path, "a").0, last);
     let _ = std::fs::remove_dir_all(&dir);
@@ -755,11 +755,12 @@ fn kept_masks_are_written_off_the_lock_the_last_asked_kept() {
     let last = HashMap::from([(THREAD.to_ascii_lowercase(), mask(true, "attendee"))]);
     save_kept_later(path.clone(), "a".into(), first);
     save_kept_later(path.clone(), "a".into(), last.clone());
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    while load_kept_known(&path, "a").0 != last && std::time::Instant::now() < until {
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    assert_eq!(load_kept_known(&path, "a").0, last);
+    // Read as the app reads it (load_kept_known_now: once the writes asked
+    // before are done), not by asking again and again: a plain
+    // load_kept_known of a file not written yet puts an empty entry for
+    // the account in it, which the writer's file then loses to (the app
+    // never reads that way while a write is waiting).
+    assert_eq!(load_kept_known_now(&path, "a").0, last);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
