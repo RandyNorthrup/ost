@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! ffmpeg -i clip.y4m -c:v mjpeg -q:v 4 -f mjpeg clip.mjpeg
-//! cargo run --release --features video --example camera_bench -- clip.y4m [clip.mjpeg] [kbps] [--dump out.h264]
+//! cargo run --release --features video --example camera_bench -- clip.y4m [clip.mjpeg] [kbps | --kbps N] [--dump out.h264]
 //! cargo run --release --features video --example camera_bench -- clip.y4m clip.mjpeg --live blur|pic.ppm [--secs 20] [--load N] [--kbps N]
 //! ```
 //!
@@ -35,7 +35,12 @@ fn main() {
     let clip = args
         .first()
         .expect("usage: camera_bench clip.y4m [clip.mjpeg [kbps]] [--dump out.h264]");
-    let kbps: u32 = args.get(2).and_then(|k| k.parse().ok()).unwrap_or(1500);
+    // (The bitrate wherever it stands, issue #738; one that can't be read
+    // stops the run rather than measuring 1500.)
+    let kbps = teams_cli::bench::bitrate_kbps(&args, 1500).unwrap_or_else(|e| {
+        eprintln!("camera_bench: {e}");
+        std::process::exit(2)
+    });
     let opt = |name: &str| {
         args.iter()
             .position(|a| a == name)
@@ -51,7 +56,7 @@ fn main() {
             secs,
             load,
             !args.iter().any(|a| a == "--no-adapt"),
-            opt("--kbps").and_then(|s| s.parse().ok()).unwrap_or(1500),
+            kbps,
         );
         return;
     }

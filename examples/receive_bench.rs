@@ -23,7 +23,11 @@
 //! path costs, decoding plus the sender thread's copying), frames
 //! published per stream per second, the latency from pushing an access
 //! unit's last packet to its frame being published (median, p95, worst),
-//! the frames not published and those later than one frame interval.
+//! the frames not published and those later than one frame interval. A
+//! clip's pictures carry their number (a row of blocks along the top left)
+//! so each latency is its own access unit's even when pictures are dropped;
+//! an `--h264` stream's can't, so its latencies are matched in order and
+//! said not to be matched once a picture was dropped.
 //! Drawing the tiles on the GPU is not part of it.
 //!
 //! Decoding on the GPU (VA-API) is opt-in: run with `OST_VAAPI_DECODE=1`
@@ -41,11 +45,11 @@ fn main() {
 
 #[cfg(feature = "video")]
 mod bench {
-    use std::collections::VecDeque;
     use std::io::{BufRead, BufReader, Read};
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
+    use teams_cli::bench::{Pending, read_picture_number, stamp_picture_number};
     use teams_cli::calling::codec::H264Encoder;
     use teams_cli::calling::video::VideoPacketizer;
     use teams_cli::calling::webrtc_video::{VideoPacket, VideoReceiver};
@@ -56,9 +60,11 @@ mod bench {
     type Au = Vec<VideoPacket>;
 
     struct Stream {
-        /// Push times of access units not yet published.
-        pending: Mutex<VecDeque<Instant>>,
+        /// Push times of access units not yet published, by their number.
+        pending: Mutex<Pending<Instant>>,
         published: AtomicU64,
+        /// Pictures published whose number couldn't be read.
+        unread: AtomicU64,
         lat_us: Mutex<Vec<u32>>,
     }
 
@@ -221,7 +227,18 @@ mod bench {
                 .iter()
                 .find(|a| a.ends_with(".y4m"))
                 .expect("usage: receive_bench clip.y4m [--streams N] [--secs S] [--size 720|360]");
-            let (w, h, frames) = read_y4m(clip, small);
+            let (w, h, mut frames) = read_y4m(clip, small);
+            // Each picture carries its number in the loop through the
+            // encoder and decoder, so its latency is its own access unit's
+            // (issue #739).
+            if frames.len() > usize::from(u16::MAX) + 1 {
+                eprintln!("receive_bench: at most 65536 frames in the clip");
+                std::process::exit(2);
+            }
+            for (i, f) in frames.iter_mut().enumerate() {
+                let (w, h) = (w as usize, h as usize);
+                stamp_picture_number(&mut f[..w * h], w, w, h, i as u16);
+            }
             let mut enc =
                 H264Encoder::new_realtime(w, h, 30.0, kbps, 60, u32::MAX).expect("encoder");
             eprintln!(
@@ -244,13 +261,16 @@ mod bench {
         );
         let loop_pkts = pkts as u32;
         let loop_frames = one_loop.len() as u32;
+        // (A clip's pictures are numbered; an --h264 stream's aren't.)
+        let numbered = opt("--h264").is_none();
         let one_loop = Arc::new(one_loop);
 
         let state: Arc<Vec<Stream>> = Arc::new(
             (0..streams)
                 .map(|_| Stream {
-                    pending: Mutex::new(VecDeque::new()),
+                    pending: Mutex::new(Pending::default()),
                     published: AtomicU64::new(0),
+                    unread: AtomicU64::new(0),
                     lat_us: Mutex::new(Vec::new()),
                 })
                 .collect(),
@@ -267,10 +287,30 @@ mod bench {
             let now = Instant::now();
             // (The key is cleared on drop, which notifies too: that has
             // no frame.)
-            if teams_cli::calling::frames::latest(key).is_none() {
+            let Some(frame) = teams_cli::calling::frames::latest(key) else {
                 return;
-            }
-            if let Some(t) = s.pending.lock().unwrap().pop_front() {
+            };
+            let kept = if numbered {
+                let seen = frame.yuv().and_then(|yuv| {
+                    let p = yuv.planes(frame.width, frame.height)?;
+                    let (w, h) = (frame.width as usize, frame.height as usize);
+                    read_picture_number(p.y, p.stride, w, h)
+                });
+                match seen {
+                    Some(n) => s
+                        .pending
+                        .lock()
+                        .unwrap()
+                        .published(u64::from(n), u64::from(loop_frames)),
+                    None => {
+                        s.unread.fetch_add(1, Ordering::Relaxed);
+                        None
+                    }
+                }
+            } else {
+                s.pending.lock().unwrap().published_oldest()
+            };
+            if let Some(t) = kept {
                 s.lat_us
                     .lock()
                     .unwrap()
@@ -306,7 +346,7 @@ mod bench {
             let au = &one_loop[(n % loop_frames as u64) as usize];
             for p in au {
                 if p.marker {
-                    state[i].pending.lock().unwrap().push_back(Instant::now());
+                    state[i].pending.lock().unwrap().pushed(n, Instant::now());
                 }
                 receivers[i].push(VideoPacket {
                     ssrc: 0,
@@ -328,9 +368,12 @@ mod bench {
 
         let mut all: Vec<u32> = Vec::new();
         let (mut total_pub, mut total_pushed) = (0u64, 0u64);
+        let (mut never, mut unread) = (0u64, 0u64);
         for (i, s) in state.iter().enumerate() {
             total_pub += s.published.load(Ordering::Relaxed);
             total_pushed += pushed[i];
+            never += s.pending.lock().unwrap().never_published();
+            unread += s.unread.load(Ordering::Relaxed);
             all.extend(s.lat_us.lock().unwrap().iter());
         }
         all.sort_unstable();
@@ -353,8 +396,25 @@ mod bench {
             pct(0.5),
             pct(0.95),
             all.last().copied().unwrap_or(0) as f64 / 1000.0,
-            total_pushed.saturating_sub(total_pub),
+            if numbered {
+                never
+            } else {
+                total_pushed.saturating_sub(total_pub)
+            },
         );
+        if numbered && unread > 0 {
+            println!(
+                "{unread} published pictures' numbers couldn't be read: their latency isn't counted"
+            );
+        }
+        if !numbered && total_pub < total_pushed {
+            // (An --h264 stream's pictures carry no number: matched in
+            // order, every latency after a dropped picture is another's.)
+            println!(
+                "latency not matched: {} pictures weren't published, and --h264's pictures carry no number",
+                total_pushed - total_pub
+            );
+        }
         drop(receivers);
     }
 }

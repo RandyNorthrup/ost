@@ -23,7 +23,8 @@
 //! Frames go through `Processor::process` at the clip's frame rate (the
 //! segmentation worker runs beside it, as in a call), unless `--fast`.
 //! Printed: the time each frame took, the age of the mask it was cut out
-//! with, and the model's time per mask (median, 95th percentile, worst).
+//! with, the model's time for every mask it made, and each frame's steps
+//! (median, 95th percentile, worst).
 //! A picture background is a PPM (`ffmpeg -i bg.jpeg bg.ppm`); without
 //! one, `--bg` defaults to a gradient picture.
 use ost_vfx::*;
@@ -185,10 +186,10 @@ fn main() {
     );
 
     let mut p = Processor::new();
-    let mut last_segment = None;
-    let (mut took, mut age, mut seg) = (Vec::new(), Vec::new(), Vec::new());
-    let mut steps: [Vec<f64>; 4] = Default::default();
-    let (mut over, mut n) = (0, 0);
+    // (Every mask's model time, not only the newest a frame took, #737.)
+    p.keep_inference_times();
+    let mut fig = replay::Figures::default();
+    let mut n = 0;
     let start = Instant::now();
     while let Some(mut frame) = input.next() {
         if realtime {
@@ -199,26 +200,9 @@ fn main() {
         }
         let t = Instant::now();
         p.process(w as u32, h as u32, &mut frame);
-        let dt = t.elapsed();
-        if dt > period {
-            over += 1;
-        }
-        took.push(dt.as_secs_f64() * 1000.0);
-        let s = p.stats();
-        if let Some(a) = s.mask_age {
-            age.push(a.as_secs_f64() * 1000.0);
-            // Once a mask: a mask is used for every frame until the next.
-            if last_segment != Some(s.segment) {
-                last_segment = Some(s.segment);
-                seg.push(s.segment.as_secs_f64() * 1000.0);
-            }
-            for (v, d) in steps
-                .iter_mut()
-                .zip([s.denoise, s.input, s.wait, s.effects])
-            {
-                v.push(d.as_secs_f64() * 1000.0);
-            }
-        }
+        // (Each frame's steps, with a mask or without one, #755.)
+        fig.frame(t.elapsed(), period, &p.stats());
+        fig.inferences(p.take_inference_times());
         if let Some(o) = out.as_mut() {
             o.write_all(b"FRAME\n").unwrap();
             o.write_all(&frame).unwrap();
@@ -226,16 +210,17 @@ fn main() {
         n += 1;
     }
     let ms = period.as_secs_f64() * 1000.0;
-    println!("{n} frames; {over} took longer than a frame ({ms:.1} ms)");
-    summary("per frame", &mut took);
-    summary("mask age", &mut age);
-    summary("model per mask", &mut seg);
-    for (name, v) in ["denoise", "input", "wait", "effects"]
-        .iter()
-        .zip(steps.iter_mut())
-    {
+    println!(
+        "{n} frames; {} took longer than a frame ({ms:.1} ms)",
+        fig.over
+    );
+    summary("per frame", &mut fig.per_frame);
+    summary("mask age", &mut fig.mask_age);
+    summary("model per mask", &mut fig.model);
+    for (name, v) in replay::STEPS.iter().zip(fig.steps.iter_mut()) {
         summary(name, v);
     }
+    let mut age = fig.mask_age;
     let a = {
         age.sort_by(|a, b| a.partial_cmp(b).unwrap());
         age.get(age.len() / 2).copied().unwrap_or(0.0)
