@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T03:08:00Z'
-updated_date: '2026-12-26T05:35:00Z'
+updated_date: '2026-12-26T05:37:00Z'
 labels:
   - calls
   - accessibility
@@ -23,8 +23,8 @@ Teams desktop 26334 names the call bar's camera and mic buttons by what they do:
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 OST's camera and mic bar buttons have Teams' accessible names in each state (camera on and off, turning on, mic muted and unmuted, no audio, disabled), read from Teams 26334 and noted
-- [ ] #2 The chevrons keep "Open video options" and "Open audio options"
-- [ ] #3 A QML test of the names and a red drill by name
+- [x] #2 The chevrons keep "Open video options" and "Open audio options"
+- [x] #3 A QML test of the names and a red drill by name
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -38,7 +38,9 @@ Teams desktop 26334 names the call bar's camera and mic buttons by what they do:
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built so far (#1019): on branch task-1186-bar-names, CallBarButton gets accessibleName (the label when empty). The camera is "Turn camera on" when off and "Turn camera off" when on or turning on. The mic is "Unmute mic" when muted, "Mute mic" when unmuted and "Turn audio on" with no audio. The held call's placeholder bar is "Turn camera on" and "Unmute mic". The chevrons keep "Open video options" and "Open audio options". desktop/tests/tst_call_bar_names.qml: 6/6 pass. Red drill (the name back to the label): 3 tests fail by name. #1 stays open: "Turn camera off", "Mute mic", "Turn audio on" and the turning-on state are OST's guesses until read in Teams 26334 (the spec's section 3 marks which are read and which are guessed). Next, in this task: CompactCallWindow and SharingControlBar get the same names.
+On main (#1019, merged 2026-12-26 05:13 UTC, 36f298517): CallBarButton gets accessibleName (the label when empty). The camera is "Turn camera on" when off and "Turn camera off" when on or turning on. The mic is "Unmute mic" when muted, "Mute mic" when unmuted and "Turn audio on" with no audio. The held call's placeholder bar is "Turn camera on" and "Unmute mic". The chevrons keep "Open video options" and "Open audio options". desktop/tests/tst_call_bar_names.qml: 6/6 pass. Red drill (the name back to the label): 3 tests fail by name. #1 stays open: "Turn camera off", "Mute mic", "Turn audio on" and the turning-on state are OST's guesses until read in Teams 26334 (the spec's section 3 marks which are read and which are guessed). Next, in this task: CompactCallWindow and SharingControlBar get the same names.
 
-Built so far (#1023): on branch task-1186-share-compact-names. The Sharing control bar's Mic and Camera are named by their action for a screen reader, as on the call bar (BarItem's accessibleName); their visible labels stay "Mic" and "Camera", and the description no longer repeats the name. The compact call window already named them by their action; tst_compact_call_names.qml now holds it, in its toolbar and the gallery's. Tests: tst_sharing_control_bar.qml 7/7, tst_compact_call_names.qml 4/4. Red drills: the sharing bar's name back to the label fails test_mic_and_camera_named_by_their_action; the compact window's "Camera" / "Mic" fails both of its tests. #1019 is on main (merged 2026-12-26 05:13 UTC). Still open: #1 (Teams' names for camera on, turning on, mic unmuted and no audio, read in the 13:05 UTC slot) and the Sharing control bar's names in Teams, not read yet.
+Built so far (#1023, open, approved): The Sharing control bar's Mic and Camera are named by their action for a screen reader, as on the call bar (BarItem's accessibleName); their visible labels stay "Mic" and "Camera", and the description no longer repeats the name. The compact call window already named them by their action; tst_compact_call_names.qml now holds it, in its toolbar and the gallery's. Tests: tst_sharing_control_bar.qml 7/7, tst_compact_call_names.qml 4/4. Red drills: the sharing bar's name back to the label fails test_mic_and_camera_named_by_their_action; the compact window's "Camera" / "Mic" fails both of its tests. #1019 is on main (merged 2026-12-26 05:13 UTC). Still open: #1 (Teams' names for camera on, turning on, mic unmuted and no audio, read in the 13:05 UTC slot) and the Sharing control bar's names in Teams, not read yet.
+
+Ticked 2026-12-26 with this evidence. #2: tst_call_bar_names.qml (on main) asserts the chevrons keep "Open video options" and "Open audio options" (test_camera_named_by_its_action, test_mic_named_by_its_action); in #1019's CI (run 51896929159, QML unit tests) all CallBarNames tests passed, 136 QML test files passed. Red drill 2026-12-26 on main babc5d5f7: both chevron labels renamed ("Video options", "Audio options") fail exactly those two tests, by name ("the chevron keeps its name"). #3: the same file, 6/6, with the red drill by name noted above (the name back to the label fails 3 tests by name). #1 stays open until Teams' names for camera on, turning on, mic unmuted and no audio are read (cb1226v, 2026-12-26 13:05 UTC).
 <!-- SECTION:NOTES:END -->
