@@ -36,11 +36,36 @@ static RESTARTING: AtomicBool = AtomicBool::new(false);
 /// again (a sign-in kept in memory only is gone).
 pub(crate) const RESTARTED_ENV: &str = "OST_RESTARTED_FOR_ANOTHER_ACCOUNT";
 
-/// refresh: a load begins for `oid` ("" when not known), the window's
-/// views its from now on.
-pub(crate) fn shown_for(oid: &str) {
-    let oid = Some(oid.trim().to_ascii_lowercase()).filter(|o| !o.is_empty());
-    *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = Some(oid);
+/// What a load does as it begins ([`load_begins`]).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LoadBegins {
+    /// Another account is stored than the one the window was loaded for:
+    /// OST restarts, loading nothing.
+    Restart,
+    /// It loads, the window's views this account's from now on.
+    Go,
+}
+
+/// refresh: a load begins with `now` stored (its object ID), asked and
+/// recorded in one step. Another account than the one recorded, both
+/// known, restarts OST and records nothing: its sign-in was stored before
+/// its completion was handled (a reload in between), or by another process
+/// in this profile, and the window still shows the one before. `now` not
+/// known (the config unreadable for a moment) keeps the record: a known
+/// account is never overwritten by an unknown one. Else `now` is recorded
+/// (the start's first load among them: nothing recorded, no restart).
+pub(crate) fn load_begins(now: Option<&str>) -> LoadBegins {
+    let now = now
+        .map(|o| o.trim().to_ascii_lowercase())
+        .filter(|o| !o.is_empty());
+    let mut shown = SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner());
+    match (shown.as_ref(), now.as_ref()) {
+        (Some(Some(was)), Some(now)) if was != now => return LoadBegins::Restart,
+        (Some(Some(_)), None) => return LoadBegins::Go,
+        _ => {}
+    }
+    *shown = Some(now);
+    LoadBegins::Go
 }
 
 /// Whether a sign-in as `now` restarts OST, the window having last been
