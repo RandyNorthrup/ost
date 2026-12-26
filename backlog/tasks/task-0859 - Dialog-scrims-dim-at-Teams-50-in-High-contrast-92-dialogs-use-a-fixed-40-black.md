@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T03:59:00Z'
-updated_date: '2026-12-17T07:36:00Z'
+updated_date: '2026-12-26T05:37:00Z'
 labels:
   - overlap
   - translucency
@@ -38,4 +38,6 @@ Dark: Fluent's webDarkTheme uses 50%. Teams 26304's own dialog backdrop is read 
 <!-- SECTION:NOTES:BEGIN -->
 - 2026-12-17 07:25-07:36 UTC, test-infra over CDP on testpc2, Teams 26334: the dialog backdrop (fui-DialogSurface__backdrop) is rgba(0,0,0,0.4) in Light, rgba(0,0,0,0.5) in Dark and rgba(0,0,0,0.5) in High contrast. So Dark is 50% too: OST's fixed 40% scrims are off in Dark as well as HC.
 - The overlap scan's SCRIM (overlap_check.mjs) now holds Light 0.4, Dark 0.5, HC 0.5 from that read.
+
+State check 2026-12-26 (shell, against origin/main babc5d5f7): To Do stays, nothing ticked: on main 81 of the 127 Overlay.modal scrims are still a fixed Qt.rgba(0, 0, 0, 0.4) (Dark and High contrast want 50 %), and desktop/tests/dialog_overlay.test.mjs (TASK-0806's) refuses only an opaque black, not a colour that ignores the theme. The part done is other tasks' (TASK-0806, TASK-0612), as the line above says.
 <!-- SECTION:NOTES:END -->

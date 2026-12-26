@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T00:27:00Z'
-updated_date: '2026-12-25T10:55:00Z'
+updated_date: '2026-12-26T05:37:00Z'
 labels:
   - parity
   - desktop
@@ -26,7 +26,7 @@ Found in slot A+B (2026-12-25 00:18 UTC, testpc2, OST main be65f3dcb's release h
 <!-- AC:BEGIN -->
 - [ ] #1 A meeting update (msGraph privateMeetingUpdated) reads as Teams: '<person> updated <meeting>' with the meeting's date and time range, never the raw DateTimeRange text
 - [ ] #2 A missed-meeting nudge (call/missedMeetingNudge) reads as Teams: '<person> asked you to join a meeting', with 'Meeting with <person>' as its place line
-- [ ] #3 An activity type OST doesn't know never shows XML or its internal type name: a neutral sentence with the person and the chat instead
+- [x] #3 An activity type OST doesn't know never shows XML or its internal type name: a neutral sentence with the person and the chat instead
 - [ ] #4 Unit tests with the two captured items (names replaced) as fixtures, and one for an unknown type
 <!-- AC:END -->
 
@@ -47,4 +47,6 @@ Found in slot A+B (2026-12-25 00:18 UTC, testpc2, OST main be65f3dcb's release h
 - #2 corrected (2026-12-25): it said the meeting's name is the place line. Teams 26334's call processor gives the nudge the location MissedNudgeName, "Meeting with {{displayName}}", filled with the sender's sourceUserImDisplayName; slot A+B's Teams rows read "OST Test 3 asked you to join a meeting … Meeting with OST Test 3". The criterion now names that line.
 - #1: the raw DateTimeRange seen in slot A+B was the check harness's log line, which printed the item's place as it came. The Activity row words it (Theme.activityPlace since TASK-0245). The headline is the Calendar app's "{actor} updated", and the meeting's name is the row's preview (Teams: "OST Test 1 updated" / "Design review" / "Dec 1, 11:00 AM - 12:00 PM"). The banner and the desktop notification did show the markup: fixed in this PR.
 - Slot C3's capture holds OST's items, not the service's raw ones, and no preview: the fixture's preview is the meeting name Teams showed for such an item.
+
+State check 2026-12-26 (shell, against origin/main babc5d5f7): #3 ticked: #971 on main, src/api/activity.rs's an_unknown_type_reads_neutrally ("Ann sent you an update", "Someone sent you an update" with no person; no type name, no '<') and only_teams_date_markup_is_taken_out. Not met: #2 (main's a_missed_meeting_nudge_reads_as_teams still gives the meeting's name as the place, not "Meeting with <person>"), #1 (the banner and desktop notification's wording, not on main) and #4 (the two captured items as fixtures). In Progress stays.
 <!-- SECTION:NOTES:END -->

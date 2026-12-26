@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-14T03:39:00Z'
-updated_date: '2026-12-25T22:29:00Z'
+updated_date: '2026-12-26T05:37:00Z'
 labels:
   - desktop
   - notifications
@@ -49,4 +49,6 @@ Live in the headless sway and Hyprland sandboxes on linuxlt 2026-12-14 (#456 c9a
   - #1 on Hyprland: Ctrl+Alt+T (exclusive) moves the keyboard to the banner, also with the pointer resting on the reply field (xy: 2 on the banner); Escape dismisses it and the keyboard goes back to main (zz: 2 on main). Sway ran on #945's build 4a85182d7, so #1 waits for sway on this build or a newer one.
   - #2 on Hyprland: not met. The clicks reach the banner (after a warp, and after 1 px of motion), but no keyboard enter follows and hello goes to main. OST sets on-demand at the pointer's enter; Hyprland seems to settle keyboard focus at pointer motion, and no motion came after that. The menu legs, with a stepped path and a 1 s rest, do take the keyboard. A banner leg with the same stepped path decides: if it's the compositor's rule, it's a documented limit, with no workaround that sets on-demand before the pointer is there.
   - #3 on nested KWin: Ctrl+Alt+T and Escape as before (xy on the banner, zz on main). The click wasn't judged: KWin sent no configure for the banner's 176 px height, so the leg placed the banner from the 12 px one and aimed below the screen (a fault of the leg, not of OST).
+
+State check 2026-12-26 (shell, against origin/main babc5d5f7): #945 is on main (b1550d9b1, 2bf404c91, 6343f598a), nothing ticked yet. Missing: #1 sway on a build with main (it was read on #945's 4a85182d7; Hyprland's s1152 read was on main with #945); #2 Hyprland's click, the stepped-path banner leg (compositor's rule or not); #3 a KWin click leg that places the banner from its real height. In Progress stays.
 <!-- SECTION:NOTES:END -->

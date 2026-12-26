@@ -3,10 +3,11 @@ id: TASK-0687
 title: >-
   Search box as Teams: centered on the window, pills that fit plus Expand
   filters, You in People, Send feedback footer
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-12T00:00:00Z'
-updated_date: '2026-12-25T20:07:00Z'
+updated_date: '2026-12-26T05:37:00Z'
 labels:
   - parity
   - desktop
@@ -27,7 +28,7 @@ Note: the title bar itself is TASK-0632's; coordinate the box position with that
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The search box is positioned and sized as Teams at rest, focused and with a query
+- [x] #1 The search box is positioned and sized as Teams at rest, focused and with a query
 - [ ] #2 The suggestion pills show the ones that fit and an Expand filters chevron that shows the rest, as Teams
 - [ ] #3 People in the empty-focus popup include you as Teams; the footer is Teams' Send feedback with the thumbs
 - [ ] #4 Checked side by side with Teams desktop in Light, Dark and High contrast
@@ -43,4 +44,6 @@ Slot s0945a, testpc2, 2026-12-23 20:30–20:43 UTC (Teams 26334 and OST at 1600x
 - Not settled by this run: Teams' empty-focus pills and Expand filters chevron (the reader picked up the feedback thumbs, not pills), so AC #2 and the 16 px difference in the empty-focus popup's height need another reading.
 
 Built so far: branch parked/task-0687-search-box (local in ~/coding/ost, 8 wip commits of 2026-12-11/12 on a main of 12-11; 134 lines in SearchSuggest.qml, TitleBar.qml, src/api/autosuggest.rs, backend_chat.rs). There: the pills fold to the ones that fit with an Expand/Collapse filters chevron (AC #2), and People with nothing typed taken from the zero-query powerbar reply's People group in the service's order, you included (AC #4). Superseded on main since: the box's place and width (main's TitleBar.qml model measured on winpc) and the Tip row (on main). Missing: a rebase onto today's SearchSuggest/TitleBar (74280254b changed the title bar's box), tests, and AC #1/#3's side-by-side in Light, Dark and High contrast.
+
+State check 2026-12-26 (shell, against origin/main babc5d5f7): #1 ticked: slot s0945a (2026-12-23 20:30–20:43 UTC, testpc2, 1600x852, above) read OST's box at x 466.5, w 664, h 32 at rest, focused and typed in, the span of Teams 26334's box with its icon (466.5–1130.5, h 32); main's TitleBar.qml model gives it. In Progress: that part is on main, the rest waits on parked/task-0687-search-box (local). Missing: #2 and #3 (pills and Expand filters, People with you, the Send feedback footer) after the rebase, their tests, and #4's side-by-side in Light, Dark and High contrast.
 <!-- SECTION:NOTES:END -->

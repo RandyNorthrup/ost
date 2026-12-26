@@ -4,7 +4,7 @@ title: 'Settings: a page picked in the left pane opens at its top, as Teams'
 status: To Do
 assignee: []
 created_date: '2026-12-25T20:04:00Z'
-updated_date: '2026-12-25T20:08:00Z'
+updated_date: '2026-12-26T05:37:00Z'
 labels:
   - settings
   - parity
@@ -35,4 +35,6 @@ Built so far: the fix was written on 2026-12-12 as b8982d925 on branch parked/ta
         content.contentY = 0
 ```
 No test then. On main (5a02ebc4d) only the deep-link open and pageForTest set content.contentY = 0.
+
+State check 2026-12-26 (shell, against origin/main babc5d5f7): the fix isn't on main: SettingsView.qml's onPageChanged (line 243) sets no contentY; only pageForTest and the deep-link open do. To Do stays, nothing ticked. Missing: the one line above, #2's QML test with its red drill, and #3's side-by-side.
 <!-- SECTION:NOTES:END -->
