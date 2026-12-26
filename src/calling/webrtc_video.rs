@@ -1784,6 +1784,11 @@ struct SendConfig {
     /// device, not by the avatar being on, so a camera still sending while
     /// the avatar takes over gets its effects (TASK-1084).
     avatar: bool,
+    /// In a 1:1 call, send the frame rate allowed when the camera gives
+    /// fewer: a gap of more than one and a half frames is filled with the
+    /// last picture again, as it was sent, for up to [`FILL_FOR`] after the
+    /// camera's last one ([`fill_due`]). A camera's (TASK-1007).
+    fill: bool,
 }
 
 /// Your avatar as the camera: Teams has the Avatars app draw at 1280 x 720
@@ -1801,6 +1806,7 @@ const AVATAR: SendConfig = SendConfig {
     health: super::call_health::Kind::VideoSend,
     effects: true,
     avatar: true,
+    fill: false,
 };
 
 /// The capture size and rate for a camera device (the avatar's own).
@@ -1887,7 +1893,38 @@ const CAMERA: SendConfig = SendConfig {
     health: super::call_health::Kind::VideoSend,
     effects: true,
     avatar: false,
+    fill: true,
 };
+
+/// How long a filling sender ([`SendConfig::fill`]) sends the last picture
+/// again after the camera's last one: a camera that has stopped mustn't
+/// look as if it were still going.
+const FILL_FOR: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// When a filling sender sends its last picture again: one and a half
+/// frames after the camera's last picture (a camera that gives the full
+/// rate, a little late now and then, isn't filled), then one frame after
+/// the picture sent before; never later than [`FILL_FOR`] after the
+/// camera's last.
+fn fill_due(
+    camera: std::time::Instant,
+    sent: std::time::Instant,
+    frame: std::time::Duration,
+) -> Option<std::time::Instant> {
+    let at = (camera + frame * 3 / 2).max(sent + frame);
+    (at <= camera + FILL_FOR).then_some(at)
+}
+
+/// Whether a picture due by [`fill_due`] still goes at `now`: a sender
+/// that wakes late (busy, or the machine slept) sends no old picture
+/// after [`FILL_FOR`] and a frame.
+fn fill_fresh(
+    camera: std::time::Instant,
+    now: std::time::Instant,
+    frame: std::time::Duration,
+) -> bool {
+    now <= camera + FILL_FOR + frame
+}
 
 /// What you share, as sent: the compact view's share preview (Teams'
 /// SharingPreview in its gallery call monitor).
@@ -1909,6 +1946,7 @@ const SCREEN: SendConfig = SendConfig {
     health: super::call_health::Kind::ShareSend,
     effects: false,
     avatar: false,
+    fill: false,
 };
 
 /// What a meeting's media processor asks our camera for (Teams' `vdclc`):
@@ -3082,6 +3120,11 @@ fn send_rate(cadence: &Cadence, fps: u32, camera: bool) -> u32 {
     }
 }
 
+/// One frame's time at `fps` frames a second.
+fn frame_of(fps: u32) -> std::time::Duration {
+    std::time::Duration::from_secs(1) / fps.max(1)
+}
+
 /// Whether a frame at `now` goes, and the frame rate it is encoded at: the
 /// sender's rate at a send limit of `fps` ([`send_rate`]), with the frames
 /// paced to that rate, so the encoder is never set up for fewer frames
@@ -3130,6 +3173,10 @@ impl Pacer {
 struct SendStats {
     frames: u32,
     skipped: u32,
+    /// Pictures sent again to fill a slow camera's gaps (not in `frames`),
+    /// and the time their encoding took.
+    filled: u32,
+    fill_encode: std::time::Duration,
     effects: std::time::Duration,
     encode: std::time::Duration,
     mask_age: std::time::Duration,
@@ -3239,6 +3286,12 @@ fn send_loop(
     let mut was_native = false;
     // Test builds: the camera at a size and rate set from outside.
     let forced = if cfg.effects { forced_send() } else { None };
+    // A 1:1 call's camera: a slow camera's gaps filled with its last
+    // picture, as it was sent (TASK-1007), and when the camera's last came.
+    let filling = cfg.fill && control.as_ref().is_some_and(|c| c.one_to_one);
+    let mut camera_at: Option<std::time::Instant> = None;
+    // What went out since the last "video frames sent" line.
+    let (mut out_bytes, mut out_since) = (0usize, std::time::Instant::now());
     while !stop.load(Ordering::Relaxed) {
         // Efficiency mode: the camera at a lower resolution and bitrate.
         let efficient = cfg.effects && efficiency();
@@ -3290,7 +3343,20 @@ fn send_loop(
                 .unwrap_or_else(|e| e.into_inner())
                 .want_video(ssrc, want);
         }
-        let f = match frames.recv_timeout(std::time::Duration::from_millis(250)) {
+        // A slow camera's gap filled with the last picture, at the rate
+        // the camera is sent at.
+        let fill_at = match (camera_at, &last) {
+            // (Not in X-H264UC, whose pictures carry a PACSI each.)
+            (Some(camera), Some(_)) if filling && !native_camera() => {
+                fill_due(camera, last_sent, frame_of(fps))
+            }
+            _ => None,
+        };
+        let wait = fill_at.map_or(std::time::Duration::from_millis(250), |at| {
+            at.saturating_duration_since(std::time::Instant::now())
+        });
+        let mut again = false;
+        let f = match frames.recv_timeout(wait) {
             // The newest frame: any that waited while we were busy are
             // skipped, so a slow moment never leaves the picture behind.
             Ok(mut f) => {
@@ -3300,8 +3366,26 @@ fn send_loop(
                     stats.skipped += 1;
                     arrived += 1;
                 }
-                cadence.note(std::time::Instant::now(), arrived);
+                let now = std::time::Instant::now();
+                cadence.note(now, arrived);
+                camera_at = Some(now);
                 f
+            }
+            // The camera is late: its last picture again, as it was sent;
+            // none once it is too old (woken late). Without `last` nothing
+            // is due, so this never spins.
+            Err(mpsc::RecvTimeoutError::Timeout)
+                if fill_at.is_some_and(|at| std::time::Instant::now() >= at) =>
+            {
+                let fresh = camera_at
+                    .is_some_and(|c| fill_fresh(c, std::time::Instant::now(), frame_of(fps)));
+                match last.take() {
+                    Some(l) if fresh => {
+                        again = true;
+                        l
+                    }
+                    _ => continue,
+                }
             }
             // Nothing new: resend the last picture now and then, if asked.
             Err(mpsc::RecvTimeoutError::Timeout) => match (&last, cfg.repeat) {
@@ -3317,15 +3401,77 @@ fn send_loop(
         if f.data.len() < (f.width * f.height * 3 / 2) as usize {
             continue;
         }
+        if again {
+            // Encoded as it was sent: no effects, no new size, nothing
+            // computed twice; at the rate the encoder was made for.
+            let now = std::time::Instant::now();
+            last_sent = now;
+            let Some(made) = encoder.as_ref().map(|(m, _)| *m) else {
+                continue;
+            };
+            // A new size or level since: the camera's next picture makes the
+            // new encoder, not a picture from before.
+            let kbps = camera_kbps(kbps, (f.width, f.height), one_to_one);
+            let made_for = (f.width, f.height, kbps, fps, level_kbps);
+            match encoder_change(Some(made), made_for) {
+                EncoderChange::New => continue,
+                EncoderChange::Bitrate => {
+                    if let Some((m, enc)) = encoder.as_mut() {
+                        enc.set_bitrate(kbps);
+                        line.set_target_kbps(kbps);
+                        tracing::info!(from = m.2, kbps, "video bitrate");
+                        *m = made_for;
+                    }
+                }
+                EncoderChange::Keep => {}
+            }
+            let Some((_, enc)) = encoder.as_mut() else {
+                continue;
+            };
+            if keyframe.swap(false, Ordering::Relaxed) {
+                enc.force_keyframe();
+            }
+            let encoding = std::time::Instant::now();
+            let nals = match enc.encode(&f.data) {
+                Ok(n) => n,
+                Err(e) => {
+                    tracing::debug!("encode failed: {e:#}");
+                    continue;
+                }
+            };
+            // Not in the CPU measure (overuse): logged on its own.
+            stats.fill_encode += encoding.elapsed();
+            // Turned off while it was encoded: it stays here.
+            if stop.load(Ordering::Relaxed) {
+                return;
+            }
+            let ts = line.timestamp();
+            for (payload, marker) in packetize(&nals, MTU) {
+                out_bytes += payload.len() + 12;
+                if out
+                    .send(rtp_packet(pt, marker, line.take_seq(), ts, ssrc, &payload))
+                    .is_err()
+                {
+                    return;
+                }
+            }
+            // Not a picture from the camera: neither Call health nor the
+            // count of frames sent sees it.
+            stats.filled += 1;
+            last = Some(f);
+            continue;
+        }
         capture_fs = f.width.div_ceil(16) * f.height.div_ceil(16);
         capture_size = (f.width, f.height);
         // Cameras may ignore the frame rate asked for, and a peer's level or
         // a processor may ask for less than the camera gives: pace to the
         // rate frames go out at. That is the camera's own where it delivers
         // fewer than the limit (a 15 fps camera at a 30 fps limit), so the
-        // encoder spreads the bitrate over the frames there are.
+        // encoder spreads the bitrate over the frames there are; a 1:1
+        // call's camera that is filled goes at the limit.
         let now = std::time::Instant::now();
-        let Some(send_fps) = admit_at(&cadence, &mut pacer, now, fps, cfg.effects) else {
+        let camera_rate = cfg.effects && !filling;
+        let Some(send_fps) = admit_at(&cadence, &mut pacer, now, fps, camera_rate) else {
             continue;
         };
         last_sent = now;
@@ -3539,6 +3685,8 @@ fn send_loop(
                     stats.frames as f64 / logged.elapsed().as_secs_f64()
                 ),
                 skipped = stats.skipped,
+                filled = stats.filled,
+                fill_encode_ms = ms(stats.fill_encode, stats.filled),
                 w = f.width,
                 h = f.height,
                 effects_ms = ms(stats.effects, stats.frames),
@@ -3578,6 +3726,7 @@ fn send_loop(
             }
             (pt, packetize(&nals, MTU))
         };
+        out_bytes += packets.iter().map(|(p, _)| p.len() + 12).sum::<usize>();
         for (payload, marker) in packets {
             if out
                 .send(rtp_packet(
@@ -3596,7 +3745,10 @@ fn send_loop(
         sent += 1;
         health.frame(f.width, f.height);
         if sent == 1 || sent.is_multiple_of(300) {
-            tracing::info!(sent, w = f.width, h = f.height, "video frames sent");
+            let secs = out_since.elapsed().as_secs_f64().max(0.001);
+            let kbps = (out_bytes as f64 * 8.0 / 1000.0 / secs).round() as u64;
+            tracing::info!(sent, w = f.width, h = f.height, kbps, "video frames sent");
+            (out_bytes, out_since) = (0, std::time::Instant::now());
         }
         tracing::debug!(
             sent,
@@ -3604,7 +3756,7 @@ fn send_loop(
             nals = ?nals.iter().map(|n| n.first().map(|b| b & 0x1f).unwrap_or(0)).collect::<Vec<_>>(),
             "video frame sent"
         );
-        if cfg.repeat.is_some() {
+        if cfg.repeat.is_some() || filling {
             last = Some(f);
         }
     }
@@ -4967,6 +5119,7 @@ mod bitrate_tests {
             health: super::super::call_health::Kind::ShareSend,
             effects: false,
             avatar: false,
+            fill: false,
         };
         let camera = rates(&CAMERA, false, estimate, None, u32::MAX, &[1500]);
         let screen = rates(&share, false, estimate, None, u32::MAX, &[camera.want]);
@@ -5011,6 +5164,7 @@ mod bitrate_tests {
             health: super::super::call_health::Kind::ShareSend,
             effects: false,
             avatar: false,
+            fill: false,
         };
         let camera = rates(&CAMERA, false, estimate, None, u32::MAX, &[1500]);
         let want = demand_kbps(camera.want, (1280, 720), 920, true);

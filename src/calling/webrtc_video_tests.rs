@@ -36,6 +36,7 @@ const TEST_CFG: SendConfig = SendConfig {
     health: super::super::call_health::Kind::VideoSend,
     effects: false,
     avatar: false,
+    fill: false,
 };
 
 /// The sender's loop on its own thread, as the camera's sender runs it.
@@ -49,11 +50,16 @@ struct Sender {
 }
 
 fn start_sender(cfg: SendConfig, ssrc: u32) -> Sender {
+    start_sender_with(cfg, ssrc, Arc::new(SendControl::default()))
+}
+
+/// `start_sender` with the call's own controls (a 1:1 call's or a
+/// meeting's).
+fn start_sender_with(cfg: SendConfig, ssrc: u32, control: Arc<SendControl>) -> Sender {
     let (ftx, frx) = mpsc::sync_channel(4);
     let (otx, out) = tokio::sync::mpsc::unbounded_channel();
     let stop = Arc::new(AtomicBool::new(false));
     let keyframe = Arc::new(AtomicBool::new(true));
-    let control = Arc::new(SendControl::default());
     let thread = {
         let (stop, keyframe, control) = (stop.clone(), keyframe.clone(), control.clone());
         std::thread::spawn(move || {
@@ -757,4 +763,252 @@ fn the_gpu_decoders_answers_count_as_their_outcomes() {
         gpu_outcome(&Err(Error::Gpu("vaEndPicture")), true),
         GpuOutcome::Failed
     );
+}
+
+// TASK-1007: a 1:1 call's camera goes at 30 fps, its gaps filled. The
+// figures come from a walk of the sender's own rules (fill_due,
+// fill_fresh, the Pacer) over set camera times, so no load can change
+// them; the threads check only what load can't turn.
+
+/// The pictures a filling 1:1 camera sender sends at a limit of `fps`,
+/// given the camera's picture times (from the start), up to `until`: when
+/// (from the start) and whether each is a picture again. As `send_loop`:
+/// a camera picture that has come goes before a picture again, and only
+/// camera pictures go through the Pacer.
+fn walk(camera: &[Duration], fps: u32, until: Duration) -> Vec<(Duration, bool)> {
+    let t0 = Instant::now();
+    let frame = frame_of(fps);
+    let mut pacer = Pacer::default();
+    let (mut camera_at, mut last_sent, mut have_last) = (None, t0, false);
+    let mut next = camera.iter().map(|d| t0 + *d).peekable();
+    let mut sent = Vec::new();
+    loop {
+        let fill_at = camera_at
+            .filter(|_| have_last)
+            .and_then(|c| fill_due(c, last_sent, frame));
+        // The camera's picture when it comes no later than the repeat.
+        let camera_next = next
+            .peek()
+            .copied()
+            .filter(|c| fill_at.is_none_or(|f| *c <= f));
+        if let Some(c) = camera_next {
+            next.next();
+            if c > t0 + until {
+                break;
+            }
+            camera_at = Some(c);
+            if pacer.admit(c, fps) {
+                (last_sent, have_last) = (c, true);
+                sent.push((c - t0, false));
+            }
+        } else if let Some(f) = fill_at {
+            if f > t0 + until {
+                break;
+            }
+            if camera_at.is_some_and(|c| fill_fresh(c, f, frame)) {
+                last_sent = f;
+                sent.push((f - t0, true));
+            } else {
+                have_last = false;
+            }
+        } else {
+            break;
+        }
+    }
+    sent
+}
+
+/// A camera that gives 15 fps for 2 s, then 16.5 for 2 s, then 30 a
+/// little early or late (up to 3 ms) for 2 s, then 10 for 2 s, then
+/// stops; walked at a limit of 30 fps for 10 s.
+fn walked() -> (Vec<Duration>, Vec<(Duration, bool)>) {
+    let us = Duration::from_micros;
+    let mut camera: Vec<Duration> = (0..30u64).map(|k| us(k * 1_000_000 / 15)).collect();
+    camera.extend((0..33u64).map(|k| us(2_000_000 + k * 2_000_000 / 33)));
+    let jitter = [0i64, 3000, -3000, 2000];
+    camera
+        .extend((0..60u64).map(|k| {
+            us((4_000_000 + (k * 1_000_000 / 30) as i64 + jitter[k as usize % 4]) as u64)
+        }));
+    camera.extend((0..20u64).map(|k| us(6_000_000 + k * 100_000)));
+    let sent = walk(&camera, 30, Duration::from_secs(10));
+    (camera, sent)
+}
+
+/// The camera's pictures and the pictures again sent from `from` to `to`
+/// seconds.
+fn sent_between(sent: &[(Duration, bool)], from: u64, to: u64) -> (usize, usize) {
+    let (from, to) = (Duration::from_secs(from), Duration::from_secs(to));
+    let within: Vec<_> = sent
+        .iter()
+        .filter(|(t, _)| (from..to).contains(t))
+        .collect();
+    let again = within.iter().filter(|(_, a)| *a).count();
+    (within.len() - again, again)
+}
+
+/// A call's camera sender as a call starts it (`meeting` or 1:1), without
+/// effects or a preview.
+fn camera_sender(meeting: bool) -> Sender {
+    let cfg = SendConfig {
+        preview: None,
+        effects: false,
+        ..CAMERA
+    };
+    start_sender_with(cfg, 0xF111, SendControl::for_call(meeting))
+}
+
+/// Pictures the sender has sent so far (access units, one marked packet
+/// each).
+fn sent_so_far(tx: &mut Sender) -> usize {
+    let mut units = 0;
+    while let Ok(p) = tx.out.try_recv() {
+        if p[1] & 0x80 != 0 {
+            units += 1;
+        }
+    }
+    units
+}
+
+/// Gives the sender `fps` new pictures a second for `secs`, on a schedule
+/// (no drift): how many it was given, how many it sent, and how long the
+/// feeding took.
+fn feed_at(tx: &mut Sender, fps: f64, secs: f64) -> (usize, usize, Duration) {
+    let start = Instant::now();
+    let n = (fps * secs).round() as usize;
+    for i in 0..n {
+        let at = start + Duration::from_secs_f64(i as f64 / fps);
+        std::thread::sleep(at.saturating_duration_since(Instant::now()));
+        tx.frames
+            .as_ref()
+            .unwrap()
+            .send(frame(i as u8, W, H))
+            .unwrap();
+    }
+    let end = start + Duration::from_secs_f64(secs);
+    std::thread::sleep(end.saturating_duration_since(Instant::now()));
+    (n, sent_so_far(tx), start.elapsed())
+}
+
+/// A 1:1 call's camera is captured and sent at 30 fps, where Teams
+/// desktop's re-offers settle (live 2026-12-23: calls sent at 15 fps ended
+/// after 99 re-offers; at 30 they went on); a meeting's at what its media
+/// processor asks for, here 15: never more than that, however late the
+/// pictures come.
+#[test]
+fn a_one_to_one_calls_camera_goes_at_30_fps_and_a_meetings_at_15() {
+    assert_eq!(capture_format(None), (SEND_W, SEND_H, 30));
+    assert_eq!(CAMERA.fps, 30);
+    const { assert!(CAMERA.fill && !AVATAR.fill) };
+    let mut meeting = camera_sender(true);
+    meeting.control.set(SendLimits {
+        max_fs: 3600,
+        max_kbps: 600,
+        max_fps: 15,
+        max_mbps: 0,
+        fps_cap: 0,
+    });
+    let (given, sent, took) = feed_at(&mut meeting, 30.0, 2.0);
+    meeting.finish();
+    let most = (took.as_secs_f64() * 15.0).ceil() as usize + 2;
+    assert!(
+        sent <= most,
+        "meeting: {sent} pictures sent for {given} given in {took:?}"
+    );
+}
+
+/// A 1:1 call's camera that gives 15 or 16.5 fps (a laptop's in dim light,
+/// though its mode says 30), or 10, is still sent at about 30: each gap is
+/// filled with the last picture again, every camera picture going too.
+/// (16.5 a second is 33 sent: a picture again 50 ms after one, the next
+/// from the camera 10.6 ms later.) A real sender given 15 a second sends
+/// more than it was given.
+#[test]
+fn a_one_to_one_camera_giving_15_or_16_5_fps_is_sent_at_about_30() {
+    let (_, sent) = walked();
+    assert_eq!(sent_between(&sent, 0, 2), (30, 30), "15 fps");
+    assert_eq!(sent_between(&sent, 2, 4), (33, 33), "16.5 fps");
+    assert_eq!(sent_between(&sent, 6, 8), (20, 40), "10 fps");
+    let mut tx = camera_sender(false);
+    let (given, sent, _) = feed_at(&mut tx, 15.0, 1.0);
+    tx.finish();
+    assert!(sent > given, "{sent} pictures sent for {given} given");
+}
+
+/// A 1:1 camera that gives 30 fps, a little early or late, is sent as it
+/// comes, nothing filled in.
+#[test]
+fn a_one_to_one_camera_giving_30_fps_is_sent_as_it_comes() {
+    let (_, sent) = walked();
+    assert_eq!(sent_between(&sent, 4, 6), (60, 0));
+}
+
+/// A 1:1 camera that stops: its last picture is sent again for a second at
+/// most, then nothing, so a stopped camera doesn't look alive; a sender
+/// that wakes late sends no old picture.
+#[test]
+fn a_stopped_one_to_one_camera_is_sent_again_for_a_second_at_most() {
+    let (camera, sent) = walked();
+    let stopped = *camera.last().unwrap();
+    let after: Vec<_> = sent.iter().filter(|(t, _)| *t > stopped).collect();
+    assert_eq!(after.len(), 29);
+    assert!(
+        after
+            .iter()
+            .all(|(t, again)| *again && *t <= stopped + FILL_FOR)
+    );
+    let t = Instant::now();
+    let frame = frame_of(30);
+    assert!(fill_fresh(t, t + FILL_FOR + frame, frame));
+    assert!(!fill_fresh(t, t + FILL_FOR + frame * 2, frame));
+    // A real sender: nothing more once well past a second.
+    let mut tx = camera_sender(false);
+    feed_at(&mut tx, 15.0, 0.5);
+    std::thread::sleep(Duration::from_millis(2500));
+    sent_so_far(&mut tx);
+    std::thread::sleep(Duration::from_millis(1000));
+    let later = sent_so_far(&mut tx);
+    tx.finish();
+    assert_eq!(later, 0, "still sending long after the camera stopped");
+}
+
+/// A meeting's camera is sent as it comes, nothing filled in: never more
+/// pictures than it was given, at 10 fps as at 15.
+#[test]
+fn a_meetings_camera_is_sent_as_it_comes() {
+    for fps in [10.0, 15.0] {
+        let mut tx = camera_sender(true);
+        let (given, sent, _) = feed_at(&mut tx, fps, 1.0);
+        tx.finish();
+        assert!(
+            sent <= given,
+            "{fps} fps in: {sent} pictures sent for {given} given"
+        );
+    }
+}
+
+/// When a filling sender sends its last picture again: one and a half
+/// frames after the camera's, then a frame apart, never past FILL_FOR.
+#[test]
+fn a_gap_is_filled_from_one_and_a_half_frames_to_a_second() {
+    let t = Instant::now();
+    let frame = frame_of(30);
+    assert_eq!(fill_due(t, t, frame), Some(t + frame * 3 / 2));
+    let sent = t + frame * 3 / 2;
+    assert_eq!(fill_due(t, sent, frame), Some(sent + frame));
+    assert_eq!(fill_due(t, t + FILL_FOR, frame), None);
+    assert_eq!(fill_due(t, t + FILL_FOR - frame, frame), Some(t + FILL_FOR));
+}
+
+/// A camera that goes (a device pulled: its capture ends) ends a filling
+/// sender at once, with no `stop`: nothing is sent again after it.
+#[test]
+fn a_filling_sender_ends_when_its_camera_goes() {
+    let mut tx = camera_sender(false);
+    feed_at(&mut tx, 15.0, 0.3);
+    tx.frames = None;
+    tx.thread.take().unwrap().join().unwrap();
+    sent_so_far(&mut tx);
+    assert!(tx.out.try_recv().is_err());
+    assert!(!tx.stop.load(Ordering::Relaxed));
 }
