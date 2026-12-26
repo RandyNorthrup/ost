@@ -7,7 +7,7 @@ status: To Do
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-25T22:25:00Z'
-updated_date: '2026-12-26T05:43:00Z'
+updated_date: '2026-12-26T06:31:00Z'
 labels:
   - compose
   - rich-text
@@ -34,20 +34,17 @@ Step 2, the keys and the bar: Tab in a list item nests it under the one before, 
 - [ ] #4 Measured against Teams on a test PC (Tab, Shift+Tab, the indent buttons), the readings in the notes
 <!-- AC:END -->
 
-## Implementation Plan
-
-<!-- SECTION:PLAN:BEGIN -->
-1. After TASK-1171 is on main: the editor's state (richtext.cpp) gains listDepth (the list format's indent) and listPrev (an item before it at the same level).
-2. "indent" and "outdent" in a list item act on that item only: it moves into a list one level deeper under the item before (joining that item's sub-list if it has one), or back out to the parent list. Paragraphs keep their margin indent. This is also #3: the format bar's Increase and Decrease indent use the same op.
-3. ComposeBox: Tab in an item with listPrev applies "indent" and stays in the message; Shift+Tab with listDepth > 1 applies "outdent". Otherwise both leave as today. Escape, with nothing open, makes the next Tab leave; any other key clears that. F6 is untouched.
-4. Tests: tst_compose_list_tab.qml (prepared: red for #1, green for #2 on main babc5d5f7). Export tests that a nested item survives the edit, the send and the draft (1171's edit_html and draft_html). A test that the indent op moves only the caret's item. Red drills by name.
-5. #4: compose3's readings (2026-12-26 06:52 UTC, testpc1), then the indent buttons measured on a test PC.
-<!-- SECTION:PLAN:END -->
-
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Handed to callbar 2026-12-26 (coordinator). To Do until TASK-1171 is on main: until then only preparation (reading 1171's branch, the QML tests for #1 and #2, the plan). The keyboard-trap rule stays: Escape then Tab, and F6, always leave the box. compose3 (2026-12-26 06:52 UTC, testpc1) reads Teams' list keys, part of #4.
 
 Prepared 2026-12-26 on main babc5d5f7 (local, not pushed until 1171 is on main): tst_compose_list_tab.qml, 12 cases. #1's 5 cases are red (Tab nests an item with a previous sibling at depth 1/2/3; Shift+Tab takes a depth 2/3 item back); the rest pass already (a first item's Tab leaves; Shift+Tab at depth 1 leaves and keeps the list; Escape then Tab at depth 1/2/3 and F6 at depth 1/3 leave). From TASK-1171's probe (compose, 2026-12-26 03:30 UTC): Qt writes a paragraph indent as a margin-left <p>, not a nested <li>, so nesting has to change the item's list, not its block indent.
+
+Plan for when it starts (kept in the notes while the task is To Do):
+1. After TASK-1171 is on main: the editor's state (richtext.cpp) gains listDepth (the list format's indent) and listPrev (an item before it at the same level).
+2. "indent" and "outdent" in a list item act on that item only: it moves into a list one level deeper under the item before (joining that item's sub-list if it has one), or back out to the parent list. Paragraphs keep their margin indent. This is also #3: the format bar's Increase and Decrease indent use the same op.
+3. ComposeBox: Tab in an item with listPrev applies "indent" and stays in the message; Shift+Tab with listDepth > 1 applies "outdent". Otherwise both leave as today. Escape, with nothing open, makes the next Tab leave; any other key clears that. F6 is untouched.
+4. Tests: tst_compose_list_tab.qml (prepared: red for #1, green for #2 on main babc5d5f7). Export tests that a nested item survives the edit, the send and the draft (1171's edit_html and draft_html). A test that the indent op moves only the caret's item. Red drills by name.
+5. #4: compose3's readings (2026-12-26 06:52 UTC, testpc1), then the indent buttons measured on a test PC.
 <!-- SECTION:NOTES:END -->
