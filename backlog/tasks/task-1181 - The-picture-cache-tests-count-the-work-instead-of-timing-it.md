@@ -1,11 +1,11 @@
 ---
 id: TASK-1181
 title: The picture cache tests count the work instead of timing it
-status: To Do
+status: Done
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-26T01:28:00Z'
-updated_date: '2026-12-26T02:52:00Z'
+updated_date: '2026-12-26T05:36:00Z'
 labels:
   - tests
   - desktop
@@ -38,4 +38,18 @@ Other tests that bound wall time (read, not measured; 2026-12-26). Each gets one
 - counted: the two picture cache tests here. Paused or simulated clocks (no runner effect): reoffer_pace, trouter/mod.rs, ka_sandbox_pipe_tests, packet_pacer.
 
 Built so far (task-photo-cache-counts, 36af57644 on main 319ffc535): the forgetting counts its key set's hashes and the sweep its file system calls (photo_fs), exact. GitHub clippy run 51880873473 green; backend::tests run 51880873347 OK (22 passed, both new tests among them). Drills on linuxlt, each red at its own count: d1 (the old scan back) left 0, right 1700 at backend.rs:20038; d2 (the directory listed again per removed picture) left 347576, right 6501 at backend.rs:19956.
+
+Merged in #1013 (2026-12-26 03:48 UTC). The six 'to change' tests have a task of their own (it names this one).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The picture cache tests count the work instead of timing it (#1013).
+
+- The forgetting test counts the key set's hashes: swept_entries is generic over its BuildHasher, and a counting hasher in the test asserts one hash per swept key and one per picture looked up, exactly, for 1,000 and 10,000 pictures.
+- The sweep test counts its file system calls through photo_fs, a module whose counters exist in tests only: one directory read, one look per file, five looks and five removals per removed picture, exactly, for 500 and 5,000 pictures; a source check keeps std::fs out of the sweep.
+- The product does the same work: the counting is cfg(test) only.
+- Red drills on linuxlt: the old forgetting scan put back (347,576 hashes against 6,501) and a sweep listing the directory per removed picture (1,700 reads against 1) each fail by count. GitHub: clippy and backend::tests (22 passed) green.
+- The other wall-clock bounds are listed in the notes; the six to change have a task of their own.
+<!-- SECTION:FINAL_SUMMARY:END -->
