@@ -45,6 +45,14 @@ Column {
     /// "Generate backgrounds" needs your camera's picture: the pane starts
     /// its preview when your camera is off.
     signal wantCamera()
+    /// Your camera shows as soon as Decorate opens, as in Teams 26334 (in a
+    /// meeting from Start on, which turns your meeting video off first): the
+    /// pane starts its preview while this holds and your camera is off.
+    readonly property bool wantsPreview: visible && phase !== "confirm"
+    /// Mirror my video: Teams' Decorate box shows your video and the
+    /// picture selected to preview mirrored while it's on, as your own
+    /// video (measured 2026-12-25, s1100, Teams 26334 on testpc2).
+    property bool mirror: false
     /// In a meeting, Start: your meeting video goes off, as Teams'
     /// confirmation says, before anything else (the pane turns your camera
     /// off; Generate then uses the pane's own preview). Leaving the view
@@ -389,10 +397,12 @@ Column {
         x: view.contentX + 2.5; width: 330; height: 186; radius: 4
         color: "#000000"
         VideoFrame {
+            id: smrVideo
             objectName: "styleMyRoomVideo"
             anchors.fill: parent
             radius: 4
             source: view.selected !== "" && view.phase === "results" ? view.selected : "self"
+            transform: Scale { origin.x: smrVideo.width / 2; xScale: view.mirror ? -1 : 1 }
         }
     }
 

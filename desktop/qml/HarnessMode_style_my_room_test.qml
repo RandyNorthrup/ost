@@ -18,8 +18,10 @@ QtObject {
     property list<QtObject> timers: [
 
     // --style-my-room-test: Teams' Style my room (TASK-0778), with the
-    // camera off (nothing a camera sees is drawn or saved) and nothing
-    // generated (no still is taken, nothing is sent). In a Meet now's
+    // camera off and nothing generated (no still is taken, nothing is
+    // sent). Decorate's own preview shows the camera from when it opens
+    // (TASK-0778 #4), on screen only, nothing saved: run this with a drawn
+    // camera (OST_CAMERA_DEVICE=pipewire:<pwcam's node>), as the live run. In a Meet now's
     // pre-join, never joined: logs the gate and opens the Video effects
     // pane. First the whole path after Generate, with the two pictures the
     // flag has the backend draw (style_my_room.rs HARNESS_RESULTS, as if
