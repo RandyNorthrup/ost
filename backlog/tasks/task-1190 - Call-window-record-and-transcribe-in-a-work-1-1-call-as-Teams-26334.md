@@ -4,7 +4,7 @@ title: 'Call window: record and transcribe in a work 1:1 call, as Teams 26334'
 status: To Do
 assignee: []
 created_date: '2026-12-26T04:16:00Z'
-updated_date: '2026-12-26T07:40:00Z'
+updated_date: '2026-12-26T08:29:00Z'
 labels:
   - calls
 dependencies: []
@@ -36,4 +36,6 @@ Bundle reading for #4 (Teams 26334 web bundle, hashed-assets, read 2026-12-26 07
 - Flag values: config-prod callHealthAllowedRoles [{value:["Member"]}], enableCallHealthForMeetings [{value:true}]. config-life callHealthAllowedRoles [{value:["Member"]}] and no enableCallHealthForMeetings at all; the getter (600612-b47b19008c1062fb.js) passes it through unchanged (pW = e=>e), so it is undefined there.
 - So a work account's phone 1:1 shows More ▸ Settings ▸ Call health, as its work 1:1 does (other Settings rows follow their own rules; Device settings is off with the new AV framework, shouldShowDeviceSettings). A personal account's 1:1 has no Call health: the shipped consumer config leaves enableCallHealthForMeetings unset (disabledForMeetings), so a Settings ▸ there shows only if another of its rows does. Not known from the bundle: a value that ECS could serve at run time; the shipped configs are what is read here.
 - OST today: no Settings ▸ in either. The phone 1:1 is to be built (Settings ▸ with Call health); the personal 1:1 already matches for Call health. #4 is not ticked until the phone 1:1 is built and tested.
+
+Built so far (#1037): for #4, a phone 1:1's More has Settings ▸ with Call health as its only row (src/calling/ubar.rs no longer leaves the phone 1:1 out of Settings ▸), and Call health follows ECS calling.enableCallHealthForMeetings, which CallWindow.qml passes in its facts as call_health_flag; without an ECS value a personal account has no Call health and a work account has it, as the bundle reading above. An empty Settings ▸ leaves More (a work 1:1 with the flag off). Tests: call_health_follows_ecs_and_a_personal_account_has_none_without_it (a meeting, a new-controls meeting and a group call on work, personal, personal with ECS on, work with ECS off; a work 1:1 with ECS off has no Settings ▸) and a_work_one_to_one_more_has_settings_with_call_health (the phone 1:1). All 34 ubar tests green (ghbuild run 51918135504, before the test-only rewording and the ECS-off 1:1 row, which the PR's CI runs); red drills: the phone 1:1 left out again fails at "a phone 1:1 has Settings ▸ in More" (run 51918135923), Call health in every call again fails at a personal account's meeting having Call health (run 51918135676). Nothing ticked: #4 waits for the PR on main; the role check (callHealthAllowedRoles) and the VDI check are not in OST.
 <!-- SECTION:NOTES:END -->
