@@ -2680,6 +2680,14 @@ impl WebRtcAudioSession {
         self.muted.clone()
     }
 
+    /// The call moved to a media processor (TASK-0949): what the 1:1 peer's
+    /// P2P video subscription asked of our camera goes, and later ones
+    /// don't count (the processor asks from now on).
+    pub fn end_peer_subscription(&self) {
+        #[cfg(feature = "video")]
+        self.send_control.end_peer();
+    }
+
     /// Put the call on hold (no audio either way) or resume it.
     pub fn set_held(&self, held: bool) {
         self.held.store(held, Ordering::Relaxed);
@@ -3184,8 +3192,8 @@ impl WebRtcAudioSession {
         #[cfg(feature = "video")]
         let on_subscription: super::meeting_media::SubscriptionHandler = {
             let control = self.send_control.clone();
-            Box::new(move |r: super::p2p_video_sub::Request| {
-                control.set(super::webrtc_video::SendLimits::subscribed(r));
+            Box::new(move |r: Option<super::p2p_video_sub::Request>| {
+                control.set_subscribed(r.map(super::webrtc_video::SendLimits::subscribed));
             })
         };
         #[cfg(not(feature = "video"))]

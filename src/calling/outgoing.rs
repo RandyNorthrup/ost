@@ -1424,6 +1424,9 @@ impl OutgoingCall {
         }
         tracing::info!("call moved to a media processor: our media is described from now on");
         self.media_descriptions = Some((link, std::sync::atomic::AtomicU64::new(0)));
+        if let Some(m) = &self.media {
+            m.end_peer_subscription();
+        }
         true
     }
 

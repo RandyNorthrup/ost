@@ -169,3 +169,56 @@ fn stale_subscriptions_are_ignored() {
     assert!(s.accept(5));
     assert!(!s.accept(3));
 }
+
+/// A request moves the camera at once, then at most once an
+/// [`APPLY_EVERY`]: what comes in between waits, the latest replacing the
+/// one before, and goes at its turn; the one in force again needs nothing.
+#[test]
+fn requests_are_paced_and_the_last_one_goes() {
+    let t = std::time::Instant::now();
+    let ms = |n: u64| t + std::time::Duration::from_millis(n);
+    let r = |fs: u32| Request {
+        max_fs: fs,
+        max_fps: 30,
+    };
+    let mut s = Subscriptions::default();
+    assert_eq!(s.offer(r(99), ms(0)), Some(r(99)));
+    assert_eq!(s.due(), None);
+    // 100 alternating in 200 ms: none goes before its turn.
+    let mut taken = 1;
+    for k in 1..100u64 {
+        let fs = if k % 2 == 0 { 99 } else { 3600 };
+        if s.offer(r(fs), ms(2 * k)).is_some() {
+            taken += 1;
+        }
+        if s.take_due(ms(2 * k)).is_some() {
+            taken += 1;
+        }
+    }
+    assert_eq!(taken, 1);
+    assert_eq!(s.due(), Some(ms(250)));
+    assert_eq!(s.take_due(ms(249)), None);
+    assert_eq!(s.take_due(ms(250)), Some(r(3600)));
+    assert_eq!(s.due(), None);
+    // The one in force again: nothing to do, and what waited goes away.
+    assert_eq!(s.offer(r(920), ms(300)), None);
+    assert_eq!(s.offer(r(3600), ms(310)), None);
+    assert_eq!(s.due(), None);
+    // After its turn a new one goes at once.
+    assert_eq!(s.offer(r(920), ms(500)), Some(r(920)));
+}
+
+/// What's logged at info: the first capability and the first ack, and a
+/// taken request at most once a [`LOG_EVERY`].
+#[test]
+fn a_chatty_peer_is_logged_at_info_now_and_then() {
+    let t = std::time::Instant::now();
+    let mut s = Subscriptions::default();
+    assert!(s.log_capability());
+    assert!(!s.log_capability());
+    assert!(s.log_ack());
+    assert!(!s.log_ack());
+    assert!(s.log_taken(t));
+    assert!(!s.log_taken(t + std::time::Duration::from_millis(999)));
+    assert!(s.log_taken(t + LOG_EVERY));
+}

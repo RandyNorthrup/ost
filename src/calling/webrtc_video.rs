@@ -2022,6 +2022,13 @@ pub struct SendControl {
     /// A 1:1 call (no media processor): the sender keeps its own rate
     /// until the send-side estimate has been above it (`EstimateCap`).
     one_to_one: bool,
+    /// Whether `limits` came from a 1:1 peer's P2P video subscription
+    /// (TASK-0949), so it can go without touching a processor's request.
+    /// Changed only while `limits` is locked.
+    subscribed: std::sync::atomic::AtomicBool,
+    /// The peer's subscriptions no longer count: the call moved to a media
+    /// processor.
+    peer_ended: std::sync::atomic::AtomicBool,
 }
 
 impl SendControl {
@@ -2034,7 +2041,37 @@ impl SendControl {
     }
 
     pub fn set(&self, l: SendLimits) {
-        *self.limits.lock().unwrap_or_else(|e| e.into_inner()) = Some(l);
+        let mut limits = self.limits.lock().unwrap_or_else(|e| e.into_inner());
+        *limits = Some(l);
+        self.subscribed.store(false, Ordering::Relaxed);
+    }
+
+    /// A 1:1 peer's P2P video subscription (TASK-0949): `Some` as a request
+    /// is set; None releases what the last one set (the channel went down,
+    /// or came up for a new numbering), so the camera goes back to what the
+    /// call negotiated. A processor's request is left alone, and after
+    /// [`Self::end_peer`] nothing is set.
+    pub fn set_subscribed(&self, l: Option<SendLimits>) {
+        let mut limits = self.limits.lock().unwrap_or_else(|e| e.into_inner());
+        match l {
+            Some(l) if !self.peer_ended.load(Ordering::Relaxed) => {
+                *limits = Some(l);
+                self.subscribed.store(true, Ordering::Relaxed);
+            }
+            Some(_) => {}
+            None => {
+                if self.subscribed.swap(false, Ordering::Relaxed) {
+                    *limits = None;
+                }
+            }
+        }
+    }
+
+    /// The call moved to a media processor: a 1:1 peer's subscription is
+    /// released and later ones don't count.
+    pub fn end_peer(&self) {
+        self.peer_ended.store(true, Ordering::Relaxed);
+        self.set_subscribed(None);
     }
 
     /// The most the peer's negotiated level takes (see
@@ -4966,6 +5003,43 @@ mod overuse_tests {
         assert_eq!((got.max_fs, got.max_fps, got.max_kbps), (1620, 25, 10000));
         let (w, h) = fit_to_fs(1280, 720, got.max_fs);
         assert!(w.div_ceil(16) * h.div_ceil(16) <= 1620);
+    }
+
+    /// A peer's subscription is released with its channel, back to what
+    /// the call negotiated; a processor's request isn't released by it; and
+    /// once the call has moved to a processor a subscription isn't taken.
+    #[test]
+    fn a_peers_subscription_is_released_and_ends_with_a_move() {
+        use crate::calling::p2p_video_sub::Request;
+        let small = SendLimits::subscribed(Request {
+            max_fs: 99,
+            max_fps: 30,
+        });
+        let c = SendControl::for_call(false);
+        c.set_ceiling(negotiated_limits("42c01e", ""));
+        let negotiated = c.get();
+        c.set_subscribed(Some(small));
+        assert_eq!(c.get().map(|l| l.max_fs), Some(99));
+        c.set_subscribed(None);
+        assert_eq!(c.get(), negotiated);
+        // A processor's request stays.
+        let asked = SendLimits {
+            max_fs: 920,
+            max_kbps: 800,
+            max_fps: 30,
+            max_mbps: 0,
+            fps_cap: 0,
+        };
+        c.set(asked);
+        c.set_subscribed(None);
+        assert_eq!(c.get().map(|l| l.max_fs), Some(920));
+        // Moved to a processor: released, and later ones don't count.
+        let c = SendControl::for_call(false);
+        c.set_subscribed(Some(small));
+        c.end_peer();
+        assert_eq!(c.get(), None);
+        c.set_subscribed(Some(small));
+        assert_eq!(c.get(), None);
     }
 
     #[test]

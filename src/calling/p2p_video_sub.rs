@@ -114,10 +114,30 @@ pub fn capability_ack() -> Vec<u8> {
         .into_bytes()
 }
 
-/// The subscriptions a peer has sent: only a newer one counts.
+/// How often a peer's subscription may change our camera: each change of
+/// size is a new encoder and a keyframe, so a peer resizing its window (or
+/// one sending on purpose) moves it at most four times a second.
+pub const APPLY_EVERY: std::time::Duration = std::time::Duration::from_millis(250);
+/// A taken subscription is logged at info at most once a second; the rest
+/// at debug.
+pub const LOG_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The subscriptions a peer has sent on one channel: only a newer one
+/// counts, and what it asks for goes to our camera paced
+/// ([`APPLY_EVERY`]), the last one always (a dragged window's final size
+/// is the one that counts).
 #[derive(Debug, Default)]
 pub struct Subscriptions {
     last: Option<u64>,
+    /// In force, and since when.
+    applied: Option<(Request, std::time::Instant)>,
+    /// Newer than what's in force, waiting for its turn.
+    pending: Option<Request>,
+    /// When a taken one was last logged at info.
+    logged: Option<std::time::Instant>,
+    /// Whether the peer's capability and its ack have been logged at info.
+    capability_seen: bool,
+    ack_seen: bool,
 }
 
 impl Subscriptions {
@@ -129,6 +149,66 @@ impl Subscriptions {
         }
         self.last = Some(seq);
         true
+    }
+
+    /// A newer subscription's request at `now`: what goes to the camera now
+    /// (None: nothing yet; it waits for [`Self::due`], or it is what's in
+    /// force already).
+    pub fn offer(&mut self, r: Request, now: std::time::Instant) -> Option<Request> {
+        match self.applied {
+            Some((a, _)) if a == r => {
+                self.pending = None;
+                None
+            }
+            Some((_, at)) if now.saturating_duration_since(at) < APPLY_EVERY => {
+                self.pending = Some(r);
+                None
+            }
+            _ => {
+                self.pending = None;
+                self.applied = Some((r, now));
+                Some(r)
+            }
+        }
+    }
+
+    /// When the waiting request may go, if one waits.
+    pub fn due(&self) -> Option<std::time::Instant> {
+        self.pending?;
+        self.applied.map(|(_, at)| at + APPLY_EVERY)
+    }
+
+    /// The waiting request, once it's due at `now`.
+    pub fn take_due(&mut self, now: std::time::Instant) -> Option<Request> {
+        if self.due().is_none_or(|d| now < d) {
+            return None;
+        }
+        let r = self.pending.take()?;
+        self.applied = Some((r, now));
+        Some(r)
+    }
+
+    /// Whether a request just taken is logged at info at `now`: at most
+    /// once a [`LOG_EVERY`].
+    pub fn log_taken(&mut self, now: std::time::Instant) -> bool {
+        if self
+            .logged
+            .is_some_and(|l| now.saturating_duration_since(l) < LOG_EVERY)
+        {
+            return false;
+        }
+        self.logged = Some(now);
+        true
+    }
+
+    /// Whether the peer's capability message is logged at info: the first.
+    pub fn log_capability(&mut self) -> bool {
+        !std::mem::replace(&mut self.capability_seen, true)
+    }
+
+    /// Whether the peer's ack is logged at info: the first.
+    pub fn log_ack(&mut self) -> bool {
+        !std::mem::replace(&mut self.ack_seen, true)
     }
 }
 

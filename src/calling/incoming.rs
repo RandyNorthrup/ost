@@ -2622,6 +2622,9 @@ impl ActiveCall {
         }
         tracing::info!("call moved to a media processor: our media is described from now on");
         self.media_descriptions = Some((link, std::sync::atomic::AtomicU64::new(0)));
+        if let Some(w) = &self.webrtc {
+            w.end_peer_subscription();
+        }
         true
     }
 

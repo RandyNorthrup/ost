@@ -302,9 +302,11 @@ impl Drop for MeetingVideo {
 pub type LayerHandler = Box<dyn Fn(i64, &[String]) + Send + Sync>;
 
 /// What to do with a 1:1 peer's P2P video subscription for our camera
-/// (TASK-0949): the size and rate its tile takes, checked and newer than
-/// the last.
-pub type SubscriptionHandler = Box<dyn Fn(super::p2p_video_sub::Request) + Send + Sync>;
+/// (TASK-0949): the size and rate its tile takes, checked, newer than the
+/// last and paced ([`super::p2p_video_sub::APPLY_EVERY`]); None when it no
+/// longer holds (the channel went down, or came up again for a new
+/// numbering), so the camera goes back to what the call negotiated.
+pub type SubscriptionHandler = Box<dyn Fn(Option<super::p2p_video_sub::Request>) + Send + Sync>;
 
 /// The processor's stream id (`x-source-streamid`) for one of our lines.
 pub fn stream_id(sdp: &str, mid: &str) -> Option<i64> {
@@ -717,6 +719,7 @@ async fn run(
         }
     };
     loop {
+        let subscription_due = subscriptions.due();
         tokio::select! {
             ev = events.recv() => match ev {
                 Some(DataEvent::Open) => {
@@ -734,7 +737,10 @@ async fn run(
                             // Teams' P2P video subscription: ours, so the
                             // peer asks on the channel at once, not by a
                             // re-offer after its 5 s timeout.
+                            // A channel up again starts a new numbering:
+                            // what the last one asked no longer holds.
                             subscriptions = super::p2p_video_sub::Subscriptions::default();
+                            on_subscription(None);
                             let ours = super::p2p_video_sub::capability();
                             if let Some(p) = session.video_subscription(&ours) {
                                 tracing::info!("P2P video subscription: capability sent");
@@ -839,18 +845,29 @@ async fn run(
                                 use super::p2p_video_sub::{self as sub, Message};
                                 match message {
                                     Message::Capability { supported } => {
-                                        tracing::info!(supported, "P2P video subscription: the peer's capability");
+                                        if subscriptions.log_capability() {
+                                            tracing::info!(supported, "P2P video subscription: the peer's capability");
+                                        } else {
+                                            tracing::debug!(supported, "P2P video subscription: the peer's capability again");
+                                        }
                                         if let Some(p) = session.video_subscription(&sub::capability_ack()) {
                                             sender.send(p);
                                         }
                                     }
                                     Message::CapabilityAck { supported } => {
-                                        tracing::info!(supported, "P2P video subscription: the peer's ack");
+                                        if subscriptions.log_ack() {
+                                            tracing::info!(supported, "P2P video subscription: the peer's ack");
+                                        } else {
+                                            tracing::debug!(supported, "P2P video subscription: the peer's ack again");
+                                        }
                                     }
                                     Message::Subscription { seq, request } => {
                                         if subscriptions.accept(seq) {
-                                            tracing::info!(seq, max_fs = request.max_fs, max_fps = request.max_fps, "P2P video subscription: the peer's tile");
-                                            on_subscription(request);
+                                            let now = std::time::Instant::now();
+                                            match subscriptions.offer(request, now) {
+                                                Some(r) => take_subscription(&mut subscriptions, &on_subscription, r, now),
+                                                None => tracing::debug!(seq, max_fs = request.max_fs, max_fps = request.max_fps, "P2P video subscription: the peer's tile, in force already or waiting its turn"),
+                                            }
                                         } else {
                                             tracing::debug!(seq, "P2P video subscription: an old one, ignored");
                                         }
@@ -897,6 +914,10 @@ async fn run(
                 }
                 Some(DataEvent::Closed) | None => {
                     tracing::info!("MCP data channel closed");
+                    // What a 1:1 peer asked of our camera goes with it.
+                    if peer.is_some() {
+                        on_subscription(None);
+                    }
                     // Give / take control can't go on without the channel:
                     // the sharer stops taking input, the viewer's Take
                     // control goes back.
@@ -1000,8 +1021,44 @@ async fn run(
                     control_out(&mut session, &sender, outs);
                 }
             }
+            // A 1:1 peer's subscription that waited its turn.
+            _ = async {
+                match subscription_due {
+                    Some(at) => tokio::time::sleep_until(at.into()).await,
+                    None => std::future::pending::<()>().await,
+                }
+            } => {
+                let now = std::time::Instant::now();
+                if let Some(r) = subscriptions.take_due(now) {
+                    take_subscription(&mut subscriptions, &on_subscription, r, now);
+                }
+            }
         }
     }
+}
+
+/// A 1:1 peer's subscription taken at `now`: to our camera, logged at info
+/// at most once a second (a resizing window sends many).
+fn take_subscription(
+    subscriptions: &mut super::p2p_video_sub::Subscriptions,
+    on_subscription: &SubscriptionHandler,
+    r: super::p2p_video_sub::Request,
+    now: std::time::Instant,
+) {
+    if subscriptions.log_taken(now) {
+        tracing::info!(
+            max_fs = r.max_fs,
+            max_fps = r.max_fps,
+            "P2P video subscription: the peer's tile"
+        );
+    } else {
+        tracing::debug!(
+            max_fs = r.max_fs,
+            max_fps = r.max_fps,
+            "P2P video subscription: the peer's tile"
+        );
+    }
+    on_subscription(Some(r));
 }
 
 /// Teams' "no data source yet" (pluginless `Mg`): a 1:1 peer has none in
