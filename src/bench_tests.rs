@@ -149,3 +149,19 @@ fn a_picture_without_a_number_takes_the_oldest() {
     assert_eq!(p.published_oldest(), None);
     assert_eq!(p.never_published(), 0);
 }
+
+// Codex on #1018: a picture published unread isn't also never published.
+#[test]
+fn a_picture_published_unread_isnt_counted_as_never_published() {
+    let mut p = Pending::default();
+    for n in 0..5u64 {
+        p.pushed(n, n);
+    }
+    assert_eq!(p.published(0, 100), Some(0));
+    p.published_unread(); // 1's picture, its number unreadable
+    // 2 was dropped.
+    assert_eq!(p.published(3, 100), Some(3));
+    assert_eq!(p.published(4, 100), Some(4));
+    assert_eq!(p.never_published(), 1, "2 only");
+    assert_eq!(p.unread(), 1);
+}

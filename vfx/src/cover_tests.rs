@@ -724,3 +724,44 @@ fn no_model_times_are_kept_unless_asked() {
     assert!(p.take_inference_times().is_empty());
     choose(Background::None);
 }
+
+/// While set, the held loader doesn't finish loading.
+static LOAD_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn loads_when_let_go() -> anyhow::Result<Box<dyn Segment>> {
+    while LOAD_HELD.load(std::sync::atomic::Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    answers()
+}
+
+/// Waits (at most 10 s) until `p`'s model isn't starting any more.
+fn started(p: &Processor) -> bool {
+    let until = Instant::now() + Duration::from_secs(10);
+    while p.model_starting() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    !p.model_starting()
+}
+
+// Codex on #1018: camera_replay waits for a model still loading before it
+// takes the last masks' times.
+#[test]
+fn the_model_is_starting_only_from_its_worker_to_its_load() {
+    let _g = fresh();
+    choose(Background::Blur(Blur::Standard));
+    LOAD_HELD.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut p = Processor::with_segmenter(loads_when_let_go);
+    assert!(!p.model_starting(), "no worker yet");
+    let mut f = room(W, H, true);
+    p.process(W as u32, H as u32, &mut f);
+    assert!(p.model_starting(), "its model is loading");
+    LOAD_HELD.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(started(&p), "loaded");
+    // One that never loads is not starting either, once it has failed.
+    let mut dead = Processor::with_segmenter(never_loads);
+    let mut f = room(W, H, true);
+    dead.process(W as u32, H as u32, &mut f);
+    assert!(started(&dead), "failed");
+    choose(Background::None);
+}

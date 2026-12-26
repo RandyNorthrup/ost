@@ -63,8 +63,6 @@ mod bench {
         /// Push times of access units not yet published, by their number.
         pending: Mutex<Pending<Instant>>,
         published: AtomicU64,
-        /// Pictures published whose number couldn't be read.
-        unread: AtomicU64,
         lat_us: Mutex<Vec<u32>>,
     }
 
@@ -270,7 +268,6 @@ mod bench {
                 .map(|_| Stream {
                     pending: Mutex::new(Pending::default()),
                     published: AtomicU64::new(0),
-                    unread: AtomicU64::new(0),
                     lat_us: Mutex::new(Vec::new()),
                 })
                 .collect(),
@@ -303,7 +300,7 @@ mod bench {
                         .unwrap()
                         .published(u64::from(n), u64::from(loop_frames)),
                     None => {
-                        s.unread.fetch_add(1, Ordering::Relaxed);
+                        s.pending.lock().unwrap().published_unread();
                         None
                     }
                 }
@@ -372,8 +369,10 @@ mod bench {
         for (i, s) in state.iter().enumerate() {
             total_pub += s.published.load(Ordering::Relaxed);
             total_pushed += pushed[i];
-            never += s.pending.lock().unwrap().never_published();
-            unread += s.unread.load(Ordering::Relaxed);
+            let pending = s.pending.lock().unwrap();
+            never += pending.never_published();
+            unread += pending.unread();
+            drop(pending);
             all.extend(s.lat_us.lock().unwrap().iter());
         }
         all.sort_unstable();
