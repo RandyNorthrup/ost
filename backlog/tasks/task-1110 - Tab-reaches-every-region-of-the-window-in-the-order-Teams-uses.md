@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-24T16:09:00Z'
-updated_date: '2026-12-26T05:35:00Z'
+updated_date: '2026-12-26T09:10:00Z'
 labels:
   - a11y
 dependencies: []
@@ -25,6 +25,15 @@ Found by the TASK-1097 keyboard walk (2026-12-24). In OST, Tab never leaves the 
 - [ ] #3 In the calendar, Tab reaches the toolbar, the grid and its events, in Teams' order
 - [ ] #4 A test walks Tab and Shift+Tab from start, with a chat open and in the calendar, and fails if any region is missing or the order differs
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Tab from a message and in the message box (built in #1005: Tab moves on to the box or past the messages, Ctrl+Tab does nothing, Tab leaves a list item).
+2. The whole window from start: Search, the app bar, the chat list (one stop, arrows inside), the list header and, with a chat open, the conversation header, the messages (one stop) and the message box, in Teams' order of 2026-12-24; Shift+Tab the same in reverse, never the window root (#1, #2).
+3. The calendar: the toolbar, the grid and its events in OST's own tested order, Teams' measured readings as the evidence where Teams has no order (#3).
+4. One test walking Tab and Shift+Tab from start, with a chat open and in the calendar, red when a region is missing or out of order (#4).
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
