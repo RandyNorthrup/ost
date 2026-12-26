@@ -49,15 +49,18 @@ test("a meeting made a series while editing starts on its own Start date", () =>
     // The repeat list on the same meeting: every choice from its own day.
     for (const i of [1, 2, 3, 4, 5, 6]) assert.deepEqual(S.preset(i, at(2027, 1, 13, 10), null).start, at(2027, 1, 13), `choice ${i}`);
     assert.deepEqual(S.preset(1, at(2027, 1, 13, 10), null).days, [1, 2, 3, 4, 5]);
-    assert.deepEqual(S.preset(2, at(2027, 1, 13, 10), null), { unit: "day", interval: 1, days: [3], start: at(2027, 1, 13), end: null });
+    assert.deepEqual(S.preset(2, at(2027, 1, 13, 10), null), { unit: "day", interval: 1, days: [3], start: at(2027, 1, 13), end: null, day: at(2027, 1, 13) });
     assert.equal(S.preset(0, at(2027, 1, 13, 10), null), null);
 });
 
 test("Custom on a series keeps its own start and end; another choice starts it on the Start date", () => {
     // A series read from elsewhere, its range a week after the event.
     const series = { unit: "week", interval: 2, days: [3, 5], start: at(2027, 1, 20), end: at(2027, 3, 31) };
-    assert.deepEqual(S.preset(6, at(2027, 1, 13, 10), series), series);
-    assert.deepEqual(S.preset(3, at(2027, 1, 13, 10), series), { unit: "week", interval: 1, days: [3], start: at(2027, 1, 13), end: null });
+    assert.deepEqual(S.preset(6, at(2027, 1, 13, 10), series), Object.assign({}, series, { day: series.start }));
+    // (A series read with its own day: Custom keeps it apart from its range's start.)
+    const later = Object.assign({}, series, { day: at(2027, 1, 7) });
+    assert.deepEqual(S.preset(6, at(2027, 1, 13, 10), later).day, at(2027, 1, 7));
+    assert.deepEqual(S.preset(3, at(2027, 1, 13, 10), series), { unit: "week", interval: 1, days: [3], start: at(2027, 1, 13), end: null, day: at(2027, 1, 13) });
 });
 
 test("a new series starts where Teams 26334's form starts one: on the event's own day", () => {
@@ -65,7 +68,7 @@ test("a new series starts where Teams 26334's form starts one: on the event's ow
     // Wed Dec 23, 2026 10:00 sent RecurrenceRange StartDate "2026-12-23", and for a weekly one
     // at 17:00 WeeklyRecurrence DaysOfWeek "Wednesday" with StartDate "2026-12-23"; Graph's
     // masters started on Dec 23. OST's Daily and Weekly choices for the same events agree.
-    assert.deepEqual(S.preset(2, at(2026, 12, 23, 10), null), { unit: "day", interval: 1, days: [3], start: at(2026, 12, 23), end: null });
-    assert.deepEqual(S.preset(3, at(2026, 12, 23, 17), null), { unit: "week", interval: 1, days: [3], start: at(2026, 12, 23), end: null });
+    assert.deepEqual(S.preset(2, at(2026, 12, 23, 10), null), { unit: "day", interval: 1, days: [3], start: at(2026, 12, 23), end: null, day: at(2026, 12, 23) });
+    assert.deepEqual(S.preset(3, at(2026, 12, 23, 17), null), { unit: "week", interval: 1, days: [3], start: at(2026, 12, 23), end: null, day: at(2026, 12, 23) });
     assert.deepEqual(S.defaultSeries(at(2026, 12, 23, 17)).start, at(2026, 12, 23));
 });
