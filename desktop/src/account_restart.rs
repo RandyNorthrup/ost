@@ -291,8 +291,14 @@ pub(crate) fn cancel_restart() {
 /// later refusal's restart has its own).
 static CANCELS: AtomicU64 = AtomicU64::new(0);
 
-/// The restart under way now, to ask [`still_restarting`] about later.
+/// When the restart under way began to wait ([`restart_now`]): an
+/// [`HoldKind::Unkept`] send holds it [`SEND_HOLD_MAX`] from then.
+static WAIT_BEGAN: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// The restart under way now, to ask [`still_restarting`] about later; its
+/// wait begins now.
 pub(crate) fn restart_now() -> u64 {
+    *WAIT_BEGAN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
     CANCELS.load(Ordering::SeqCst)
 }
 
@@ -431,9 +437,18 @@ pub(crate) enum HoldKind {
     /// An upload the person started (a chat's attachment, a video clip,
     /// files to a Files tab), for as long as it runs.
     Upload,
-    /// A message or a file being sent: held until its answer, at most
-    /// [`SEND_HOLD_MAX`] (the outbox keeps what isn't out).
+    /// A message being sent from the outbox: held until its answer, at most
+    /// [`SEND_HOLD_MAX`] from its start (the outbox keeps it on disk).
     Send,
+    /// A message on its way outside the outbox (files, pasted pictures, a
+    /// scheduled message, a banner, a forward, a quick message, an edit):
+    /// nothing of it is on disk, so it holds until [`SEND_HOLD_MAX`] after
+    /// the restart began to wait, however long ago it was pressed, or after
+    /// its press if that came later (a file sent into a meeting's chat
+    /// while the wait was for the call). With
+    /// the refused tokens its requests fail within seconds and its box gets
+    /// it back; a stuck one still can't hold the restart for good.
+    Unkept,
 }
 
 /// How long a send holds the restart at most.
@@ -465,12 +480,35 @@ pub(crate) fn hold(kind: HoldKind) -> Hold {
     Hold(id)
 }
 
-/// Whether `holds` (each one's kind and start) hold a restart at `now`:
-/// any but a send, or a send not older than [`SEND_HOLD_MAX`].
-pub(crate) fn holds_restart(holds: &[(HoldKind, Instant)], now: Instant) -> bool {
-    holds.iter().any(|(kind, since)| {
-        *kind != HoldKind::Send || now.saturating_duration_since(*since) < SEND_HOLD_MAX
+/// Whether `holds` (each one's kind and start) hold a restart at `now`,
+/// its wait begun at `waiting` (None: not yet): any but a send; the
+/// outbox's send not older than [`SEND_HOLD_MAX`]; a send outside it until
+/// [`SEND_HOLD_MAX`] after the later of the wait's start and its press.
+pub(crate) fn holds_restart(
+    holds: &[(HoldKind, Instant)],
+    now: Instant,
+    waiting: Option<Instant>,
+) -> bool {
+    holds.iter().any(|(kind, since)| match kind {
+        HoldKind::Send => now.saturating_duration_since(*since) < SEND_HOLD_MAX,
+        // (From the later of the two: a message pressed late in a long
+        // wait, a call's, holds its own 30 s too.)
+        HoldKind::Unkept => {
+            waiting.is_none_or(|w| now.saturating_duration_since(w.max(*since)) < SEND_HOLD_MAX)
+        }
+        HoldKind::Clip | HoldKind::Recording | HoldKind::Download | HoldKind::Upload => true,
     })
+}
+
+/// How many messages on their way outside the outbox are still open (for
+/// the line when a restart goes all the same).
+pub(crate) fn unkept_open() -> usize {
+    HOLDS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .filter(|(_, k, _)| *k == HoldKind::Unkept)
+        .count()
 }
 
 /// Whether what is under way now holds a restart.
@@ -481,7 +519,8 @@ pub(crate) fn held_now() -> bool {
         .iter()
         .map(|(_, k, at)| (*k, *at))
         .collect();
-    holds_restart(&holds, Instant::now())
+    let waiting = *WAIT_BEGAN.lock().unwrap_or_else(|e| e.into_inner());
+    holds_restart(&holds, Instant::now(), waiting)
 }
 
 /// The account's sign-in was refused (an ended session, a renewal that

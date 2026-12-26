@@ -638,28 +638,73 @@ fn a_refusals_restart_keeps_its_reason_and_the_same_account_calls_it_off() {
 }
 
 /// What holds a refusal's restart besides a call: a clip rendering, a
-/// recording saving, a download, an upload, as long as they last; a send
-/// for 30 s at most (the outbox keeps what isn't out).
+/// recording saving, a download, an upload, as long as they last; the
+/// outbox's send for 30 s from its start (the outbox keeps it on disk); a
+/// send outside the outbox (nothing of it on disk) until 30 s after the
+/// restart began to wait, however long ago it was pressed (Codex on #1074).
 #[test]
 fn what_holds_a_refusals_restart() {
     let t0 = Instant::now();
     let at = |s: u64| t0 + Duration::from_secs(s);
-    assert!(!holds_restart(&[], t0));
+    assert!(!holds_restart(&[], t0, None));
     for kind in [
         HoldKind::Clip,
         HoldKind::Recording,
         HoldKind::Download,
         HoldKind::Upload,
     ] {
-        assert!(holds_restart(&[(kind, t0)], at(3600)), "{kind:?}");
+        assert!(
+            holds_restart(&[(kind, t0)], at(3600), Some(at(1))),
+            "{kind:?}"
+        );
     }
     assert_eq!(SEND_HOLD_MAX, Duration::from_secs(30));
-    assert!(holds_restart(&[(HoldKind::Send, t0)], at(29)));
-    assert!(!holds_restart(&[(HoldKind::Send, t0)], at(30)));
+    // (kind, pressed at, the wait began at, now) -> holds
+    let rows: [(HoldKind, u64, Option<u64>, u64, bool); 11] = [
+        // A file pressed 5 minutes before the refusal, its wait begun 1 s
+        // ago: it holds.
+        (HoldKind::Unkept, 0, Some(299), 300, true),
+        // 31 s into the wait: it doesn't (a stuck one never holds for good).
+        (HoldKind::Unkept, 0, Some(269), 300, false),
+        (HoldKind::Unkept, 0, Some(271), 300, true),
+        (HoldKind::Unkept, 0, Some(270), 300, false),
+        // Pressed during the wait: from the wait still.
+        (HoldKind::Unkept, 290, Some(280), 300, true),
+        (HoldKind::Unkept, 0, None, 3600, true),
+        // The outbox's send: from its start, as before.
+        (HoldKind::Send, 0, Some(299), 29, true),
+        (HoldKind::Send, 0, Some(0), 30, false),
+        (HoldKind::Send, 0, Some(299), 300, false),
+        // A wait as long as a call (10 minutes): a file sent into the
+        // meeting's chat 5 s before the call ends holds; one pressed 31 s
+        // before doesn't.
+        (HoldKind::Unkept, 595, Some(0), 600, true),
+        (HoldKind::Unkept, 569, Some(0), 600, false),
+    ];
+    for (kind, pressed, waiting, now, want) in rows {
+        assert_eq!(
+            holds_restart(&[(kind, at(pressed))], at(now), waiting.map(at)),
+            want,
+            "{kind:?} pressed {pressed}, waiting since {waiting:?}, now {now}"
+        );
+    }
     assert!(holds_restart(
         &[(HoldKind::Send, t0), (HoldKind::Download, t0)],
-        at(31)
+        at(31),
+        None
     ));
+    // The wait begins with the restart's, and a send still open after its
+    // time says so in one line, its kind only.
+    let restart = include_str!("account_restart.rs");
+    let now = restart.find("pub(crate) fn restart_now()").unwrap();
+    assert!(restart[now..now + 200].contains("*WAIT_BEGAN"), "noted");
+    let src = include_str!("backend_qobject.rs");
+    let free = &src[src.find("fn restart_when_free(").unwrap()..];
+    let open = free
+        .find("crate::account_restart::unkept_open()")
+        .expect("told");
+    assert!(open < free.find("break;").unwrap());
+    assert!(free[open..].contains("kind = \"unkept\","));
 }
 
 /// Who holds it: each download, upload, clip render and recording save the
@@ -736,7 +781,7 @@ fn every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_resta
         "message_action_kept",
         "edit_scheduled",
     ];
-    let hold = "let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);";
+    let hold = "let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);";
     for name in held {
         let f = body(name);
         let h = f.find(hold).unwrap_or_else(|| panic!("{name}: no hold"));

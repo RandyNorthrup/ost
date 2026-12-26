@@ -742,6 +742,16 @@ impl qobject::Backend {
                 }
                 let call = call_slot().lock().await.has_call();
                 if !call && !crate::account_restart::held_now() {
+                    // (A message outside the outbox still on its way after
+                    // its time: one line, its kind only.)
+                    let open = crate::account_restart::unkept_open();
+                    if open > 0 {
+                        tracing::warn!(
+                            open,
+                            kind = "unkept",
+                            "a refusal's restart goes with a message still on its way"
+                        );
+                    }
                     break;
                 }
                 // (What it waits for, in words that say it: the call's only
