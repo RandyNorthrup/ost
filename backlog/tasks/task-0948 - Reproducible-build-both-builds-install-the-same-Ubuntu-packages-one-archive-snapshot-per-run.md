@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-22T00:26:00Z'
-updated_date: '2026-12-25T19:54:00Z'
+updated_date: '2026-12-26T06:17:00Z'
 labels:
   - ci
   - security
@@ -26,14 +26,17 @@ CI's Reproducible build compares two builds of one commit, but each build instal
 - [ ] #1 Both builds of the Reproducible build workflow install from one snapshot.ubuntu.com time fixed for the run, and a build stops if the snapshot can't be used rather than falling back to the live archive
 - [ ] #2 Red-drilled: a run whose second build uses an earlier snapshot (krb5 4.3 against 4.4) fails the comparison
 - [ ] #3 docs/security/reproducible-builds.md says how CI pins the archive, and its rebuild-a-release recipe pins it the same way
-- [ ] #4 Every apt step in the workflows (ci.yml, release.yml, reproducible.yml, agent-build.yml and the rest) has its own timeout-minutes (about 8) and one retry, so a hung apt costs minutes, not the job's whole limit
-- [ ] #5 What hangs is found and written down: apt-mirror.sh, the Azure mirror, or a dpkg/apt lock. Seen on 2026-12-22: #858's Format job hung in "Install cargo and rustfmt" (run 50978506853, job 157382186136) and #848's Clippy in "Install build dependencies" from 05:02 UTC (run 50976603113)
+- [x] #4 Every apt install in the workflows goes through tools/ci/apt-install.sh, with a time limit per try, up to three tries and a report of what hung, so a hung apt costs minutes, not the job's whole limit (reworded 2026-12-26 by the coordinator: a limit per try instead of timeout-minutes per step)
+- [x] #5 What hangs is found and written down: apt-mirror.sh, the Azure mirror, or a dpkg/apt lock. Seen on 2026-12-22: #858's Format job hung in "Install cargo and rustfmt" (run 50978506853, job 157382186136) and #848's Clippy in "Install build dependencies" from 05:02 UTC (run 50976603113)
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far: code on branch task-repro-apt-snapshot, not merged. (Collection 2026-12-25: this file comes to main as it was on that branch. No other task on main pins the Reproducible build workflow to one archive snapshot or gives apt steps their own timeouts; TASK-0453 and TASK-0572 pin snapshot.ubuntu.com only for the bundled libraries sources. Owner: ci.)
+
+- #4 (as reworded): built on main by 1d6aafd2d (tools/ci/apt-install.sh, 2026-12-23), not by this branch. Checked 2026-12-26 on main babc5d5f7 plus this branch: tools/lint/apt_installs.sh passes (every apt install in the workflows and CI scripts goes through apt-install.sh), and a grep of .github/workflows finds no direct apt-get install; ci.yml:304 only reads docs/desktop.md's sudo apt install line. Now apt-snapshot.sh's ca-certificates install goes through it too.
+- #5: what hung was apt's single-connection downloads from azure.archive.ubuntu.com trickling at 25-110 kB/s: bytes keep coming, so Acquire::http::Timeout never fires. No deadlock and no dpkg lock. Proof: 0.6.3's Release run 51321139902, job 158544780013 (ci / Ubuntu 26.10 package, 11:30-12:43 UTC on 12-23), logged 'Fetched 5890 kB in 3min 54s (25.1 kB/s)' and 'Fetched 36.7 MB in 6min 17s (97.2 kB/s)'. Written down in apt-install.sh's header and 1d6aafd2d's message.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
