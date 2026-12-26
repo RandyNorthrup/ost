@@ -32,9 +32,10 @@ start() {
     "$bin" "$@" > "$d/out" 2>&1 &
   pid=$!
 }
-waitfor() {  # waitfor <text> <what> [s]
+waitfor() {  # waitfor <text> <what> [s]; a second restart meanwhile fails test $t at once
   i=0
   until grep -q "$1" "$d/out"; do
+    [ "$(count 'starting OST again')" -le 1 ] || fail "$t: not exactly one restart"
     kill -0 "$pid" 2>/dev/null || fail "ost-desktop ended before $2"
     i=$((i + 1)); [ $i -lt $((${3:-120} * 2)) ] || fail "not $2 after ${3:-120} s"
     sleep 0.5
@@ -54,6 +55,7 @@ quit() {  # quit <what>: SIGTERM, a normal end
 line() { grep -m1 "audio-start-test: attempt $1, fds" "$d/out"; }
 
 # 1. Attempt 1 stalls: one restart, the same arguments and descriptors.
+t=1
 start --quit-signal-test --audio-start-stall-test=1,30 --autostart "$link"
 waitfor 'check-web: staying' "its page opened"
 [ "$(count 'starting OST again (attempt 2)')" = 1 ] || fail "1: not exactly one restart"
@@ -70,6 +72,7 @@ quit 1
 echo "1: one restart after the stall, the same arguments and descriptors ($fds1), the marker gone, the window"
 
 # 2. Attempts 1 and 2 stall: one restart, the desktop told once, the window after.
+t=2
 start --quit-signal-test --audio-start-stall-test=1+2,20
 waitfor 'check-web: staying' "its page opened"
 [ "$(count 'starting OST again')" = 1 ] || fail "2: not exactly one restart"
@@ -80,6 +83,7 @@ quit 2
 echo "2: one restart, the desktop told once, the window after attempt 2's stall"
 
 # 3. SIGTERM during the stall: no restart, ended by the signal.
+t=3
 start --audio-start-stall-test=1,60
 waitfor 'audio-start-test: attempt 1 stalls' "attempt 1 stalled" 60
 sleep 3

@@ -56,13 +56,19 @@ pub fn on_stall(attempt: u32, quitting: bool) -> Stalled {
     }
 }
 
-/// The attempt a marker value says (1 without one, or an unknown one).
+/// The attempt a marker value says: 1 without one; one that's there but
+/// isn't an attempt we know counts as the last, so a start marked by
+/// mistake never starts again (read as the first, a restart that marks it
+/// wrong would start again and again, with no window ever).
 pub fn attempt_of(marker: Option<&std::ffi::OsStr>) -> u32 {
+    let Some(marker) = marker else {
+        return 1;
+    };
     marker
-        .and_then(|m| m.to_str())
+        .to_str()
         .and_then(|m| m.parse::<u32>().ok())
         .filter(|a| (1..=LAST_ATTEMPT).contains(a))
-        .unwrap_or(1)
+        .unwrap_or(LAST_ATTEMPT)
 }
 
 /// What `main` keeps from its first lines for a restart.
@@ -255,9 +261,18 @@ mod tests {
         assert_eq!(attempt_of(None), 1);
         assert_eq!(attempt_of(Some(OsStr::new("2"))), 2);
         assert_eq!(attempt_of(Some(OsStr::new("1"))), 1);
+        // One there that isn't an attempt we know: the last, never
+        // another restart.
         for odd in ["", "0", "3", "x", "-1"] {
-            assert_eq!(attempt_of(Some(OsStr::new(odd))), 1, "{odd:?}");
+            assert_eq!(attempt_of(Some(OsStr::new(odd))), LAST_ATTEMPT, "{odd:?}");
         }
+        use std::os::unix::ffi::OsStrExt;
+        let not_utf8 = OsStr::from_bytes(b"2\xff");
+        assert_eq!(attempt_of(Some(not_utf8)), LAST_ATTEMPT);
+        assert_eq!(
+            on_stall(attempt_of(Some(OsStr::new("3"))), false),
+            Stalled::Wait
+        );
     }
 
     #[test]
