@@ -3,8 +3,9 @@ id: TASK-1179
 title: User actions under a hold wait it out as Teams' do, background reads don't
 status: To Do
 assignee:
-  - '@compose-agent'
+  - '@meetx-agent'
 created_date: '2026-12-26T00:10:00Z'
+updated_date: '2026-12-26T05:41:00Z'
 labels:
   - chat
 dependencies: []

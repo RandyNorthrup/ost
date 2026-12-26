@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-13T17:21:00Z'
-updated_date: '2026-12-25T19:37:00Z'
+updated_date: '2026-12-26T05:36:00Z'
 labels:
   - parity
   - desktop
@@ -37,4 +37,6 @@ Built so far: the spacer under Copilot is gone. In Teams 26334 (2026-12-15) Quic
 Closing sweep 2026-12-24: spacer removed on main (f09bcee2c), not proven: #1 OST's first section y never read against the Copilot row's bottom, no test; #2 no recorded side-by-side with Teams 26334.
 
 Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): In Progress, not To Do: the spacer's removal is on main (f09bcee2c). #1 and #2 still need OST's first-section position read against Teams 26334 side by side.
+
+State check 2026-12-26 (shell, against origin/main babc5d5f7): as on 12-25: the spacer's removal is on main (f09bcee2c); #1 and #2 need OST's first-section position read against Teams 26334 side by side. In Progress stays, nothing ticked.
 <!-- SECTION:NOTES:END -->

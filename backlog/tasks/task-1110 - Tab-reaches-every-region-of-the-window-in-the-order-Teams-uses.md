@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-24T16:09:00Z'
-updated_date: '2026-12-26T00:34:00Z'
+updated_date: '2026-12-26T09:10:00Z'
 labels:
   - a11y
 dependencies: []
@@ -25,6 +25,15 @@ Found by the TASK-1097 keyboard walk (2026-12-24). In OST, Tab never leaves the 
 - [ ] #3 In the calendar, Tab reaches the toolbar, the grid and its events, in Teams' order
 - [ ] #4 A test walks Tab and Shift+Tab from start, with a chat open and in the calendar, and fails if any region is missing or the order differs
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Tab from a message and in the message box (built in #1005: Tab moves on to the box or past the messages, Ctrl+Tab does nothing, Tab leaves a list item).
+2. The whole window from start: Search, the app bar, the chat list (one stop, arrows inside), the list header and, with a chat open, the conversation header, the messages (one stop) and the message box, in Teams' order of 2026-12-24; Shift+Tab the same in reverse, never the window root (#1, #2).
+3. The calendar: the toolbar, the grid and its events in OST's own tested order, Teams' measured readings as the evidence where Teams has no order (#3).
+4. One test walking Tab and Shift+Tab from start, with a chat open and in the calendar, red when a region is missing or out of order (#4).
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
@@ -46,4 +55,8 @@ Teams, calorder3 (test-infra, 2026-12-25 21:05 UTC, testpc2, OST Test 5, Teams 2
 calorder4 (2026-12-25 23:33 UTC): INVALID, no order read (its picker took the date picker's grid for the calendar's); repeated as calorder5 (2026-12-26 00:31-00:50 UTC). Its reading goes into these notes afterwards.
 
 calorder5 (2026-12-26 00:31 UTC, testpc2, Teams as OST Test 5): INVALID, start pick failed (the event was out of view, no grid found), no order read; retry calorder6 2026-12-26 05:15 UTC.
+
+Reading only, from the calorder6 slot (2026-12-26 05:16 UTC, a Windows test PC, Teams 26334, Work week, one event). Tab from the calendar toolbar's 'Go to today' moved once to 'Hide navigation pane' and stayed there for the other 29 presses. Shift+Tab moved once to 'Expand to see more New options' and stayed there for 29. In the grid, ArrowDown moved from half hour to half hour, and ArrowRight stayed on Friday, the last column of the Mon–Fri week. Tab from the grid went to the event. This is not Teams' order yet: 29 presses on one stop can be a focus trap in Teams or a key the test tool lost, and calorder3 (above) saw Tab cycle the left pane's 12 stops from another start. Either way OST doesn't copy a trap. The decision stands: the toolbar, the grid and the events are all reachable by Tab, so #3 can be built and tested on that basis; Teams' exact order is still to be read.
+
+State check 2026-12-26 (main babc5d5f7): In Progress is the true status. #1005 is on main (merged 2026-12-26 00:27 UTC): Tab from a message and in the message box, with its tests. Nothing is ticked because no criterion is proven yet: #1 and #2 need the whole-window Tab walk from start, #3 a Tab test of OST's calendar (toolbar, grid, events; built on reachability, see the calorder6 note), and #4 the test that walks all of it.
 <!-- SECTION:NOTES:END -->

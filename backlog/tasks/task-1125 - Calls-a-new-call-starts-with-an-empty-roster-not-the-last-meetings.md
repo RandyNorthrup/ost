@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls'
 created_date: '2026-12-24T23:37:00Z'
-updated_date: '2026-12-25T19:40:00Z'
+updated_date: '2026-12-25T23:27:00Z'
 labels:
   - calls
   - bug
@@ -48,4 +48,6 @@ The change: clear the roster and call_roster_json when a call is placed or shown
 - Clear moved from the answer to the ring: a room ringing into a meeting hears who is there before it is answered, and answer_rung reads that back. Group calls clear at their join as before; call waiting clears at the second call answer as before.
 
 - 2026-12-25: the fix is on branch task-1125-roster (6c8693e64), with the give-control fix after it (619325954); not on main yet. Its PR comes after #996 (0.6.7 into main), before the answered-call mute stack.
+
+Built so far (#1002): d9dfd2683 on task-1125-roster (rebased onto main 7659cc572; was 6c8693e64). start_call_roster empties the roster, call_roster_json and the raised hand when a call is placed (after the meeting policy reset), when it rings (incoming and a room's ring) and for a transfer's replacement before its answer; not at the answer. The invite check is calling_logic's invite_adds_nothing. Tests: a_rung_calls_roster_starts_when_it_rings_and_outlives_the_answer, inviting_someone_from_the_last_meeting_isnt_refused (backend_calling_logic.rs), the_next_one_to_one_gives_control_to_its_own_source (presenting_logic_tests.rs), a_held_meetings_roster_comes_back_after_a_call_that_started_empty (call_waiting_logic_tests.rs).
 <!-- SECTION:NOTES:END -->

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T07:30:00Z'
-updated_date: '2026-12-25T19:37:00Z'
+updated_date: '2026-12-26T05:37:00Z'
 labels:
   - notifications
   - chat
@@ -53,4 +53,6 @@ Found by compose, read in the code of 0.6.5 and main (coordinator, 2026-12-25). 
 - 2026-12-25, the s1140 live check's driver: before 16:36 UTC its do() counted OST's echo of each command as the command's marker (an echo alone passed as ok), so no s1140 run before the 16:50 one may be quoted as evidence for this task. Fixed (only a marker line counts, the echo never), tested against the log's own lines.
 
 Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): In Progress, not To Do: the code is on main (3e4befe9f, 9576ab04f, 18f984385, ddc24968a, 7aa3952a1). The live comparison with Teams 26334 (slot s1140b, 2026-12-26 04:20 UTC) is still to come; no criterion is ticked before it.
+
+State check 2026-12-26 (shell, against origin/main babc5d5f7): In Progress stays, nothing ticked: every criterion waits on the live comparison with Teams 26334. s1140b (2026-12-26 04:20–04:36 UTC) read no rows: Teams on testpc1 raised no toast while its own window was in front; the proof run and the rows are booked for 14:50–15:40 UTC (s1140c). #6 (each kind red-drilled) can't be judged from the notes: they name the tests, not drills.
 <!-- SECTION:NOTES:END -->

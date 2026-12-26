@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-10T14:45:00Z'
-updated_date: '2026-12-22T01:25:00Z'
+updated_date: '2026-12-26T05:35:00Z'
 labels:
   - performance
   - qml
@@ -141,4 +141,6 @@ Scheduling: the change touches nearly every QML file (327 read theme). Run it as
   - Every difference is within the same session's A/A (cold paired by round: -19 -14 +9 -4 -35 0, median -9). Speed-neutral, like batches 1 and 2; no speed claim.
   - linuxlt after: perf_event_paranoid 4, the copies removed.
 - Left: batch 4 (18 listed files), then AC #2-#5.
+
+- State check 2026-12-26 (main babc5d5f7): no criterion proven on main yet; status In Progress is right: missing are batch 4 (18 files in theme-untyped.txt), then #2 (qmllint --compiler counts at zero), #1's and #3's Qt 6.12 measurement (no Qt 6.12 test-harness build has been measured), #4's visual check and #5's single landing. Owner: ci.
 <!-- SECTION:NOTES:END -->

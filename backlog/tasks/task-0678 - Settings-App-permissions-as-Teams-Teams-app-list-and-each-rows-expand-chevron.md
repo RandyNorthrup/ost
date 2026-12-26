@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-11T23:56:00Z'
-updated_date: '2026-12-25T19:55:00Z'
+updated_date: '2026-12-26T05:48:00Z'
 labels:
   - parity
   - desktop
@@ -35,4 +35,8 @@ OST lists Avatars, Bookable desks, Bulletins, Copilot, Employee ideas, Engage, E
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far (2026-12-25 clean-up): branch parked/task-0678-app-permissions in ~/coding/ost (12-11, 121 lines, wip commits): the App permissions list built as Teams' resolver chooses it (src/api/app_details.rs, every team entitlement with its definition, as the probes above read), the rows as Teams' buttons with dividers at 1x (SettingsView.qml), net tests updated. Missing: a rebase on main (SettingsView.qml has 42 commits since, TASK-0669's narrow-width review fixes among them), Teams' order checked against the testpc2 reading (#1), the chevron's expand and collapse from the keyboard and its names (#2, Qt 6.11 has no Accessible.expanded), and the side-by-side check (#3). Start from the branch.
+
+Task state (2026-12-26, calendar agent): no criterion is met on main. The work in the note above is only on the local branch parked/task-0678-app-permissions: not rebased, not in a PR, none of it on origin/main. So nothing is ticked and the status stays To Do until that branch is taken up again. What's missing is listed in the note above.
+
+2026-12-26 (calendar agent): the branch is now on the fork as parked/task-0678-app-permissions at 2ddbfa60ce4c711f15b9e2dc41ed77f5ca768230, exactly as it was, not rebased. It stays parked: the work is real and what's missing is in the notes above.
 <!-- SECTION:NOTES:END -->
