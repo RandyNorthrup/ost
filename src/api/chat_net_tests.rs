@@ -2197,6 +2197,7 @@ async fn the_chat_list_as_teams_lists_it() {
             );
         }
         assert!(!chat_names_left());
+        assert_eq!(chat_names_hold(), None);
         for id in &untitled {
             assert_eq!(find(&chats, id).name, "Ann and Ben");
         }
@@ -2239,6 +2240,14 @@ async fn the_chat_list_as_teams_lists_it() {
         }
         assert!(server.requests_to(&thread_url(&later[8])).is_empty());
         assert!(chat_names_left());
+        // (And how much of the hold that left them is to run: the desktop
+        // reads the list again a few seconds after it, TASK-1031.)
+        let hold = chat_names_hold().expect("names left: the hold's time");
+        assert!(
+            hold > std::time::Duration::from_secs(20)
+                && hold <= crate::api::client::chat_gate::MAX_HOLD,
+            "{hold:?}"
+        );
     }
 
     // 8. An untitled chat whose member read finds no members, or that the

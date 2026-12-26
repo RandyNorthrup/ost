@@ -3569,6 +3569,52 @@ fn a_chats_failed_load_is_asked_again_only_when_it_may_pass() {
     assert!(within(messages_retry_wait(&http(429, Some(3)), 9), 4, 5));
 }
 
+/// TASK-1031 (put back after the merge of 0.6.4 into main dropped it):
+/// the names a hold left are read once, a few seconds after the hold ends,
+/// never together with the open chat's own retry after the same hold; both
+/// the start's read and every list read hand it to that one timer, which
+/// reads again only under the sign-in it was armed under.
+#[test]
+fn the_names_a_hold_left_are_read_after_the_open_chats_retry() {
+    use super::super::chat::{messages_retry_wait, names_read_after};
+    use std::time::Duration;
+    let http = |retry: u64| -> anyhow::Error {
+        teams_cli::api::client::HttpError {
+            status: 429,
+            url: format!("{CHAT_SVC}/v1/users/ME/conversations/c/messages"),
+            body: String::new(),
+            retry_after: Some(Duration::from_secs(retry)),
+        }
+        .into()
+    };
+    for hold in [0, 3, 20, 140] {
+        let retry = messages_retry_wait(&http(hold), 1).unwrap();
+        let names = names_read_after(Duration::from_secs(hold));
+        assert!(
+            names >= retry + Duration::from_secs(2),
+            "hold {hold} s: the names at {names:?}, the open chat's retry at {retry:?}"
+        );
+    }
+    let chat = include_str!("backend_chat.rs");
+    let qobject = include_str!("backend_qobject.rs");
+    assert_eq!(
+        chat.matches("this.as_mut().reload_chats_after_hold();")
+            .count(),
+        2
+    );
+    assert!(qobject.contains("CHAT.with(|c| c.reload_chats_after_hold());"));
+    assert!(!chat.contains("if api::chat_names_left() {"));
+    assert!(!qobject.contains("if api::chat_names_left() {"));
+    let timer = chat
+        .split("pub(super) fn reload_chats_after_hold(")
+        .nth(1)
+        .and_then(|b| b.split("\n    }\n").next())
+        .unwrap();
+    assert!(timer.contains("tokio::time::sleep(names_read_after(hold)).await;"));
+    assert!(timer.contains("if teams_cli::auth::session() == session {"));
+    assert!(timer.contains("if ARMED.swap(true, Ordering::SeqCst) {"));
+}
+
 /// 0.6.4: a retry goes only for the chat still open, the newest one asked
 /// for, under the sign-in it was asked under: not after another chat was
 /// opened, a sign-out or another account's sign-in.

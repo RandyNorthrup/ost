@@ -1610,6 +1610,24 @@ pub fn chat_names_left() -> bool {
     TITLES_LEFT.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// The chat-service gate whose hold left the names ([`TITLES_LEFT`]).
+static TITLES_LEFT_GATE: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
+/// When the last list read left untitled chats unnamed ([`chat_names_left`]):
+/// how much of the hold that left them is still to run (zero once it has
+/// ended). None when it left none. The desktop reads the list again a few
+/// seconds after it (TASK-1031).
+pub fn chat_names_hold() -> Option<std::time::Duration> {
+    if !chat_names_left() {
+        return None;
+    }
+    let gate = TITLES_LEFT_GATE.lock().unwrap_or_else(|e| e.into_inner());
+    Some(gate.as_deref().map_or(
+        std::time::Duration::ZERO,
+        super::client::chat_gate::remaining,
+    ))
+}
+
 /// Members were noted since the kept names were last saved.
 static TITLE_MEMBERS_NOTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
@@ -2040,6 +2058,7 @@ async fn generated_titles(
             "chat names left for a later list read (the chat service asked to wait)"
         );
     }
+    *TITLES_LEFT_GATE.lock().unwrap_or_else(|e| e.into_inner()) = (left > 0).then(|| gate.clone());
     TITLES_LEFT.store(left > 0, std::sync::atomic::Ordering::SeqCst);
     // Their short profiles (one request per 50 people not known lately).
     let wanted: Vec<String> = members.values().flatten().cloned().collect();

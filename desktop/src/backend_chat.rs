@@ -9291,10 +9291,8 @@ impl qobject::ChatBackend {
                         let shown = std::time::Instant::now();
                         clear_status_after_success();
                         // (Untitled chats a throttle left unnamed: named by
-                        // a later read, TASK-0868.)
-                        if api::chat_names_left() {
-                            this.as_mut().reload_chats_soon(false);
-                        }
+                        // a read after the hold, TASK-0868, TASK-1031.)
+                        this.as_mut().reload_chats_after_hold();
                         this.as_mut().rust_mut().chats = chats;
                         for w in api::meeting_wake::woken_since(teams_cli::auth::session(), since) {
                             apply_woken(&mut this.as_mut().rust_mut().chats, &w);
@@ -9318,6 +9316,40 @@ impl qobject::ChatBackend {
                 }
                 if AGAIN.swap(false, Ordering::SeqCst) {
                     this.as_mut().reload_chats();
+                }
+            });
+        });
+    }
+
+    /// Group chats a chat-service hold left unnamed (TASK-1031): the list
+    /// is read once more [`NAMES_AFTER_HOLD`] after the hold ends, once per
+    /// hold, under the same sign-in, so it doesn't go with the open chat's
+    /// own retry (a second or two after the end: messages_retry_wait). A
+    /// timer that ends under another sign-in arms itself again for that one
+    /// when its own list read left names. (0.6.4's, which the merge of
+    /// 0.6.4 into main dropped for a read after every list read that left
+    /// names.)
+    pub(super) fn reload_chats_after_hold(self: Pin<&mut Self>) {
+        static ARMED: AtomicBool = AtomicBool::new(false);
+        let Some(hold) = api::chat_names_hold() else {
+            return;
+        };
+        if ARMED.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let session = teams_cli::auth::session();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(names_read_after(hold)).await;
+            ARMED.store(false, Ordering::SeqCst);
+            let _ = qt.queue(move |mut this| {
+                if teams_cli::auth::session() == session {
+                    tracing::info!("chat list read again for the names a hold left");
+                    this.reload_chats();
+                } else {
+                    // (Another sign-in since: armed again for it if its own
+                    // list read left names, else nothing.)
+                    this.as_mut().reload_chats_after_hold();
                 }
             });
         });
@@ -16935,6 +16967,18 @@ pub(super) fn take_own_read_echo(chat: &str, horizon: Option<&str>) -> bool {
         reads.remove(chat);
     }
     echo
+}
+
+/// How long after a chat-service hold that left group chats unnamed the
+/// list is read again for them (TASK-1031): later than the open chat's own
+/// retry after the same hold ([`messages_retry_wait`], at most 2 s after
+/// it), so the two don't go out together.
+pub(super) const NAMES_AFTER_HOLD: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// When the list is read again for the names a hold left, `hold` being
+/// what is left of it ([`NAMES_AFTER_HOLD`]).
+pub(super) fn names_read_after(hold: std::time::Duration) -> std::time::Duration {
+    hold + NAMES_AFTER_HOLD
 }
 
 /// How long before the open chat's messages are asked for again after

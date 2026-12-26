@@ -2063,10 +2063,8 @@ impl qobject::Backend {
                         open_this_accounts_drafts();
                         chat::set_chats_failed(false);
                         // (Untitled chats a throttle left unnamed: named by
-                        // a later list read, TASK-0868.)
-                        if api::chat_names_left() {
-                            CHAT.with(|c| c.reload_chats_soon(false));
-                        }
+                        // a list read after the hold, TASK-0868, TASK-1031.)
+                        CHAT.with(|c| c.reload_chats_after_hold());
                         let personal = teams_cli::config::Config::load()
                             .ok()
                             .and_then(|c| c.identity().map(|i| i.is_personal()))
