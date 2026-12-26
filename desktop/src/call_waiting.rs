@@ -915,6 +915,59 @@ fn untold_mute(slot: &CallSlot, untold: bool) -> Option<Request<()>> {
     }
 }
 
+/// A held call's recording consent from its update (TASK-1200): the placed
+/// call's, else the answered call's (before, a held answered call never
+/// took it). When it makes our agreement needed, the call's mic is muted
+/// and so is its saved window state: it comes back muted, and Resume reads
+/// the consent from the call and asks. Whether it changed.
+pub(super) fn held_consent(held: &mut Held, v: &serde_json::Value) -> bool {
+    let (changed, needed) = match (held.outgoing.as_mut(), held.active.as_mut()) {
+        (Some(c), _) => {
+            let was = c.recording_consent_required();
+            let changed = c.apply_recording_consent(v);
+            let needed = changed && c.recording_consent_required() && !was;
+            if needed {
+                c.set_muted(true);
+            }
+            (changed, needed)
+        }
+        (None, Some(c)) => {
+            let was = c.recording_consent_required();
+            let changed = c.apply_recording_consent(v);
+            let needed = changed && c.recording_consent_required() && !was;
+            if needed {
+                c.set_muted(true);
+            }
+            (changed, needed)
+        }
+        (None, None) => return false,
+    };
+    if needed {
+        // Told on Resume, as a mute by the meeting is (TASK-1149): the
+        // others see us muted from then on.
+        if !held.ui.muted {
+            held.mute_untold = true;
+        }
+        held.ui.muted = true;
+    }
+    changed
+}
+
+/// The recording consent of the call in the slot (the placed or joined
+/// call's, else the answered call's: TASK-1200), as the window shows it.
+pub(super) fn shown_consent(
+    slot: &CallSlot,
+) -> (
+    teams_cli::calling::recording_consent::Details,
+    teams_cli::calling::recording_consent::Consent,
+) {
+    match (slot.outgoing.as_ref(), slot.active.as_ref()) {
+        (Some(c), _) => c.recording_consent(),
+        (None, Some(c)) => c.recording_consent(),
+        (None, None) => Default::default(),
+    }
+}
+
 /// Call waiting: a signaling event of the held call goes to the held call
 /// and its saved window state, never to the call shown. Checked once, at
 /// the top of the call event handler, before any handler for the call
@@ -1150,10 +1203,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         }
         kept = true;
     }
-    if is_consent_event(json)
-        && let Some(c) = held.outgoing.as_mut()
-        && c.apply_recording_consent(&v)
-    {
+    if is_consent_event(json) && held_consent(held, &v) {
         tracing::info!("call waiting: the held meeting's recording consent changed");
         kept = true;
     }
@@ -1270,11 +1320,7 @@ fn bring_back(
     CALL_GENERATION.fetch_add(1, Ordering::SeqCst);
     let _ = qt.queue(|mut this| this.as_mut().forget_invites());
     let mut ui = held.ui;
-    ui.recording_consent = slot
-        .outgoing
-        .as_ref()
-        .map(|c| c.recording_consent())
-        .unwrap_or_default();
+    ui.recording_consent = shown_consent(slot);
     ui.capability = slot.outgoing.as_ref().map(|c| c.capability());
     // Its Mic button as the call has it now (its link kept while held).
     ui.cannot_unmute_self = shown_cannot_unmute_self(slot);
@@ -1974,6 +2020,230 @@ mod tests {
             (false, false)
         );
         assert_eq!(back_as_the_call_is(None, (true, false)), (true, false));
+    }
+
+    /// A meeting we were invited into whose recording consent is on: asked
+    /// for when `asked` (one runs), else not yet.
+    fn invited(asked: bool) -> ActiveCall {
+        ActiveCall::invited_for_tests(
+            serde_json::json!({ "links": {} }),
+            Some(serde_json::json!({ "recordingConsentDetails": {
+                "explicitRecordingConsentEnabled": true,
+                "consentActivelyRequired": asked,
+            } })),
+        )
+    }
+
+    /// A recording starts in the meeting: our agreement is asked for.
+    fn recording_asks() -> serde_json::Value {
+        serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": true,
+        } } })
+    }
+
+    // TASK-1200: a meeting we were invited into (answered) takes its
+    // recording consent as a joined one does. When the meeting asks our
+    // agreement, the call is muted under the slot's lock, before the
+    // window hears of it; nothing opens its mic until we agree.
+    #[test]
+    fn an_answered_meetings_consent_shuts_its_mic_under_the_lock() {
+        let mut slot = CallSlot::default();
+        slot.active = Some(invited(false));
+        assert!(!consent_blocks(&slot));
+        let state = super::super::consent_update(&mut slot, &recording_asks())
+            .expect("the answered call's recording consent wasn't read");
+        assert!(state.0.required(state.1));
+        let call = slot.active.as_ref().unwrap();
+        assert!(call.mic_muted_for_tests(), "the mic stayed open");
+        assert!(consent_blocks(&slot), "an unmute could open the mic");
+        // The same again: nothing new, nothing shown again.
+        assert!(super::super::consent_update(&mut slot, &recording_asks()).is_none());
+
+        // Someone else's agreement isn't ours.
+        let theirs = serde_json::json!({ "body": { "participants": { "8:orgid:abc": {
+            "publishedStates": [{ "stateType": "consentToRecording" }] } } } });
+        assert!(super::super::consent_update(&mut slot, &theirs).is_none());
+        assert!(consent_blocks(&slot));
+
+        // Ours: the mic may open again (a click, or the prompt's Yes).
+        let ours = serde_json::json!({ "body": { "participants": { "8:orgid:me": {
+            "publishedStates": [{ "stateType": "consentToRecording" }] } } } });
+        let state = super::super::consent_update(&mut slot, &ours).unwrap();
+        assert!(!state.0.required(state.1));
+        assert!(!consent_blocks(&slot));
+
+        // Answered while it asks: the window shows it from the attach.
+        let mut slot = CallSlot::default();
+        slot.active = Some(invited(true));
+        assert!(consent_blocks(&slot));
+        assert!(shown_consent(&slot).0.required(shown_consent(&slot).1));
+        // No call: nothing.
+        let mut slot = CallSlot::default();
+        assert!(super::super::consent_update(&mut slot, &recording_asks()).is_none());
+        assert_eq!(shown_consent(&slot), Default::default());
+    }
+
+    // TASK-1200: a held answered meeting takes its own consent update (the
+    // shown call's stays as it was); held, it's muted, and Resume reads the
+    // consent from the call and asks.
+    #[test]
+    fn a_held_answered_meeting_takes_its_consent_and_resume_asks() {
+        let mut held = Held {
+            active: Some(invited(false)),
+            outgoing: None,
+            ui: Ui::default(),
+            second: None,
+            superseded_untagged: false,
+            since_ms: 0,
+            mute_untold: false,
+        };
+        let mut slot = CallSlot::default();
+        slot.active = Some(ActiveCall::invited_for_tests(
+            serde_json::json!({ "links": {} }),
+            None,
+        ));
+        assert!(
+            held_consent(&mut held, &recording_asks()),
+            "the held answered call's consent wasn't read"
+        );
+        assert!(held.ui.muted, "brought back unmuted");
+        assert!(held.active.as_ref().unwrap().mic_muted_for_tests());
+        // And the others are told so on Resume, as for the meeting's own
+        // mute while held (TASK-1149's untold mute).
+        assert!(held.mute_untold, "the consent's mute is never told");
+        // The call shown is another: its consent and mic are untouched.
+        assert!(!consent_blocks(&slot));
+        assert!(!slot.active.as_ref().unwrap().mic_muted_for_tests());
+        assert!(!held_consent(&mut held, &recording_asks()), "nothing new");
+
+        // Brought back: the window takes the call's consent and asks.
+        slot.active = held.active.take();
+        let (details, consent) = shown_consent(&slot);
+        assert!(details.required(consent));
+        let source = include_str!("call_waiting.rs");
+        let back = &source[source.find("fn bring_back(").unwrap()..];
+        let back = &back[..back.find("\n}\n").unwrap()];
+        let restored = back.find("slot.active = held.active;").unwrap();
+        let read = back
+            .find("ui.recording_consent = shown_consent(slot);")
+            .expect("Resume reads the consent of the call brought back");
+        assert!(restored < read);
+        let restore = &source[source.find("fn restore_held_call(").unwrap()..];
+        assert!(restore.contains("show_recording_consent(ui.recording_consent)"));
+
+        // The prompt is drawn for an answered meeting too (its window isn't
+        // a joined meeting's), whenever the meeting's consent is on.
+        let window = include_str!("../qml/CallWindow.qml");
+        let prompt = &window[window.find("id: recordingConsent").unwrap()..];
+        let visible = prompt.lines().nth(1).unwrap();
+        assert!(
+            visible.contains("(win.meeting || win.calls.callRecordingConsentEnabled)"),
+            "{visible}"
+        );
+    }
+
+    // TASK-1200, as Teams' mixin has it for every call kind (the call's own
+    // data, no call type): an answered 1:1 call without consent data keeps
+    // its mic usable and no prompt is drawn; one with it is gated AND
+    // drawn, so there's always a way to agree (never a locked mic alone).
+    #[test]
+    fn an_answered_one_to_one_call_is_gated_only_by_its_own_data() {
+        // The window draws the prompt for a meeting, or whenever the
+        // call's consent is on (CallWindow's rule, checked below).
+        let drawn = |meeting: bool, slot: &CallSlot| meeting || shown_consent(slot).0.enabled;
+        let mut slot = CallSlot::default();
+        slot.active = Some(ActiveCall::invited_for_tests(
+            serde_json::json!({ "links": {} }),
+            None,
+        ));
+        assert!(
+            !consent_blocks(&slot),
+            "a 1:1 call without consent data was gated"
+        );
+        assert!(!drawn(false, &slot));
+        // A recording notice with no consent data: none of it asked.
+        assert!(
+            super::super::consent_update(&mut slot, &serde_json::json!({ "body": {} })).is_none()
+        );
+        assert!(!consent_blocks(&slot));
+
+        // With its data, asked: gated, and the prompt is drawn.
+        let mut slot = CallSlot::default();
+        slot.active = Some(invited(true));
+        assert!(consent_blocks(&slot));
+        assert!(drawn(false, &slot), "gated with no prompt to agree");
+        let window = include_str!("../qml/CallWindow.qml");
+        let prompt = &window[window.find("id: recordingConsent").unwrap()..];
+        assert!(
+            prompt
+                .lines()
+                .nth(1)
+                .unwrap()
+                .contains("visible: (win.meeting || win.calls.callRecordingConsentEnabled) &&")
+        );
+    }
+
+    // TASK-1200: when the meeting asks while mic, camera and sharing are
+    // all on, all three stop (the mic at once, under the slot's lock:
+    // consent_update, tested above; we don't wait for the server's mute as
+    // Teams does for 5 s); every later press asks again while it stands
+    // (declined too); after Yes only what was asked for opens.
+    #[test]
+    fn the_consent_gate_stops_all_three_and_yes_opens_only_what_was_asked() {
+        let calling = include_str!("backend_calling.rs");
+        let show = &calling[calling
+            .find("pub(super) fn show_recording_consent(")
+            .unwrap()..];
+        let show = &show[..show.find("\n    }\n").unwrap()];
+        let flip = &show[show.find("if required && !was {").unwrap()..];
+        for stop in [
+            "if calling::call_camera_on() {\n                self.as_mut().toggle_camera();",
+            "if calling::call_sharing() {\n                self.as_mut().toggle_share();",
+            // (The mic as main shuts it since TASK-1157: always, as the
+            // newest turn.)
+            "self.as_mut().mute_to(true);",
+        ] {
+            assert!(flip.contains(stop), "{stop}");
+        }
+        // Each press asks while it stands: the mic, the camera, sharing.
+        let mute_to = &calling[calling.find("    fn mute_to(").unwrap()..];
+        assert!(mute_to.starts_with(
+            "    fn mute_to(mut self: Pin<&mut Self>, muted: bool) {\n        if !muted && calling::call_recording_consent_required() {\n            self.as_mut().ask_recording_consent(\"mic\");\n            return;"
+        ));
+        assert!(calling.contains("if on && calling::call_recording_consent_required() {"));
+        // Nor does the meeting lifting its mute open a mic while it stands:
+        // the placed call's or the answered call's (checked under the
+        // slot's lock, where the mic is opened).
+        let show = &calling[calling.find("fn show_meeting_mute(").unwrap()..];
+        let show = &show[..show.find("\n}\n").unwrap()];
+        let lifted = &show[show.find("MeetingMuteTurn::Unmute {").unwrap()..];
+        let placed = &lifted[lifted.find("let placed = slot.outgoing").unwrap()..];
+        let placed = &placed[..placed.find("});").unwrap()];
+        assert!(placed.contains("&& !call.recording_consent_required()"));
+        let answered = &lifted[lifted.find("None => slot").unwrap()..];
+        let answered = &answered[..answered
+            .find(".map(|call| mute_answered(call, false))")
+            .unwrap()];
+        assert!(
+            answered.contains("&& !call.recording_consent_required()"),
+            "the meeting's unmute opens an answered mic while consent is asked"
+        );
+        // After Yes: what was asked, nothing else.
+        let answer = &calling[calling.find("    pub fn recording_consent(").unwrap()..];
+        let answer = &answer[..answer.find("\n    }\n").unwrap()];
+        let after = &answer[answer
+            .find("if !agree {\n                    return;")
+            .unwrap()..];
+        assert_eq!(after.matches("toggle_camera()").count(), 1);
+        assert!(
+            after.contains(
+                "\"camera\" if !calling::call_camera_on() => this.as_mut().toggle_camera()"
+            )
+        );
+        assert!(after.contains("\"mic\" if calling::call_muted() => this.as_mut().toggle_mute()"));
+        assert_eq!(after.matches("toggle_mute()").count(), 1);
+        assert_eq!(after.matches("start_share(").count(), 1);
     }
 
     /// Merge Calls: the server ends the held call's old leg (sent by its

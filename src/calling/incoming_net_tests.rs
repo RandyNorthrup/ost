@@ -91,6 +91,8 @@ fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
         tags: Default::default(),
         recorder: Default::default(),
         invited: Vec::new(),
+        recording_consent: Default::default(),
+        state_seq: 0,
         ops: Default::default(),
         endpoint_state: None,
         server_muted: Default::default(),
@@ -2925,4 +2927,282 @@ fn answered_meeting_mute_can_ask_only_what_it_can_send() {
         assert_eq!(call.can_ask_unmute(), can, "{links}");
         assert_eq!(call.ask_unmute().is_some(), can, "{links}");
     }
+}
+
+// --- Recording consent of a meeting we were invited into (TASK-1200) ------
+
+/// The attach's meetingDetails of a meeting whose recording needs our
+/// agreement now (one runs).
+fn consent_details(actively_required: bool) -> serde_json::Value {
+    json!({
+        "threadId": "19:meeting_x@thread.v2",
+        "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": actively_required,
+        },
+    })
+}
+
+/// A meeting we were invited into whose recording asks our agreement,
+/// with the conversation's publishState link when `link`.
+fn consent_call(link: bool) -> ActiveCall {
+    let mut n = notification(legacy(None));
+    let links = if link {
+        json!({ "publishState": cc("publish"), "updateEndpointMetadata": cc("meta") })
+    } else {
+        json!({ "updateEndpointMetadata": cc("meta") })
+    };
+    n.conversation = Some(json!({ "links": links }));
+    n.meeting_details = Some(consent_details(true));
+    active(n, Some(me()))
+}
+
+#[test]
+fn an_answered_meeting_takes_its_recording_consent_from_the_attach() {
+    use super::super::recording_consent::Consent;
+    // Answered while a recording asks for our agreement: needed at once.
+    let c = consent_call(true);
+    assert!(
+        c.recording_consent_required(),
+        "the answered call's recording consent wasn't read"
+    );
+    let (details, consent) = c.recording_consent();
+    assert!(details.enabled && details.actively_required);
+    assert_eq!(consent, Consent::None);
+
+    // Our agreement already in the attach's roster: nothing asked.
+    let mut n = notification(legacy(None));
+    n.meeting_details = Some(consent_details(true));
+    n.initial_roster = Some(json!({ "8:orgid:me": { "publishedStates": [
+        { "stateType": "consentToRecording" }
+    ] } }));
+    let c = active(n, Some(me()));
+    assert!(!c.recording_consent_required());
+    assert_eq!(c.recording_consent().1, Consent::Agreed);
+
+    // Consent on, but no recording asks it yet; and a 1:1 call's attach
+    // says nothing of it.
+    let mut n = notification(legacy(None));
+    n.meeting_details = Some(consent_details(false));
+    assert!(!active(n, Some(me())).recording_consent_required());
+    let c = active(notification(legacy(None)), Some(me()));
+    assert!(!c.recording_consent_required());
+    assert_eq!(c.recording_consent(), Default::default());
+
+    // The recording notice with the answered call's consent: it asks, and
+    // never says we agree by attending (what it said before: the window
+    // had no consent for an answered call).
+    let p = super::super::roster::Processing {
+        recording: Some("8:orgid:other".into()),
+        ..Default::default()
+    };
+    let (details, consent) = consent_call(true).recording_consent();
+    let n = super::super::recording_consent::notice(
+        &p,
+        details,
+        consent,
+        "8:orgid:me",
+        |_| "Grace".into(),
+        "https://example.com/privacy",
+    )
+    .unwrap();
+    assert!(!n.text.contains("By attending"), "{}", n.text);
+    assert!(
+        n.text.contains("You must agree to be included."),
+        "{}",
+        n.text
+    );
+}
+
+#[test]
+fn an_answered_meeting_follows_its_recording_consent_updates() {
+    use super::super::recording_consent::Consent;
+    // Consent on, nothing asked yet; then a recording starts.
+    let mut n = notification(legacy(None));
+    n.meeting_details = Some(consent_details(false));
+    let mut c = active(n, Some(me()));
+    let started = json!({ "meetingDetails": { "recordingConsentDetails": {
+        "explicitRecordingConsentEnabled": true,
+        "consentActivelyRequired": true,
+    } } });
+    assert!(c.apply_recording_consent(&started));
+    assert!(c.recording_consent_required());
+    assert!(!c.apply_recording_consent(&started), "nothing new");
+
+    // Someone else's agreement isn't ours.
+    let other = json!({ "body": { "participants": { "8:orgid:other": { "publishedStates": [
+        { "stateType": "consentToRecording" }
+    ] } } } });
+    assert!(!c.apply_recording_consent(&other));
+    assert!(c.recording_consent_required());
+
+    // Ours, as the roster shows it.
+    let ours = json!({ "body": { "participants": { "8:orgid:me": { "publishedStates": [
+        { "stateType": "consentToRecording" }
+    ] } } } });
+    assert!(c.apply_recording_consent(&ours));
+    assert!(!c.recording_consent_required());
+    assert_eq!(c.recording_consent().1, Consent::Agreed);
+}
+
+#[tokio::test]
+async fn an_answered_meeting_publishes_its_consent_over_its_own_link() {
+    use super::super::recording_consent::Consent;
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("POST", &cc("publish"), 200, json!({}));
+    let mut c = consent_call(true);
+    let op = c.publish_recording_consent_op(&auth(), true);
+    let (_, consent) = op.run(&mut c).await.unwrap();
+    assert_eq!(consent, Consent::Agreed);
+    assert!(!c.recording_consent_required());
+    let sent = server.requests_to(&cc("publish"));
+    assert_eq!(sent.len(), 1);
+    let body = sent[0].json();
+    assert_eq!(body["publishedState"]["stateType"], "consentToRecording");
+    assert_eq!(body["publishedState"]["sequenceNumber"], 1);
+    assert_eq!(body["from"]["id"], "8:orgid:me");
+
+    // No: declined, as Teams has it (mic, camera and sharing stay shut).
+    let mut c = consent_call(true);
+    let op = c.publish_recording_consent_op(&auth(), false);
+    let (_, consent) = op.run(&mut c).await.unwrap();
+    assert_eq!(consent, Consent::Declined);
+    assert!(c.recording_consent_required());
+    assert_eq!(
+        server.requests_to(&cc("publish"))[1].json()["publishedState"]["stateType"],
+        "denyConsentToRecording"
+    );
+
+    // A refused publish changes nothing.
+    server.json("POST", &cc("publish"), 500, json!({}));
+    let mut c = consent_call(true);
+    let op = c.publish_recording_consent_op(&auth(), true);
+    assert!(op.run(&mut c).await.is_err());
+    assert!(c.recording_consent_required());
+
+    // Without the conversation's link nothing is sent, and the mic stays
+    // shut: the window says why.
+    let mut c = consent_call(false);
+    let op = c.publish_recording_consent_op(&auth(), true);
+    let e = op.run(&mut c).await.unwrap_err();
+    assert!(
+        e.to_string().contains("doesn't take recording consent"),
+        "{e}"
+    );
+    assert!(c.recording_consent_required());
+    assert_eq!(server.requests_to(&cc("publish")).len(), 3);
+}
+
+#[tokio::test]
+async fn a_meeting_answered_while_its_recording_asks_consent_starts_muted() {
+    let server = MockServer::start();
+    server.sign_in();
+    let _ep = Endpoint::set();
+    server.json("POST", &cc("answer"), 200, json!({}));
+    server.json("POST", &cc("accept"), 200, json!({}));
+    let mut call = IncomingCall::parse(&legacy(Some(&sdes_offer())).to_string()).unwrap();
+    call.notification.as_mut().unwrap().meeting_details = Some(consent_details(true));
+    // Asked with video and the mic on: answered muted, without video.
+    let active = auth().answer(call, true, true).await.unwrap();
+    // (Its SDES mic's mute: this test's media has no candidate to reach.)
+    assert!(
+        active
+            .sdes_mic
+            .muted
+            .load(std::sync::atomic::Ordering::SeqCst),
+        "answered with the mic open while the recording asks consent"
+    );
+    assert!(active.recording_consent_required());
+    let accept = server.requests_to(&cc("accept"))[0].json();
+    assert_eq!(
+        accept["callAcceptance"]["acceptedCallModalities"],
+        json!(["Audio"])
+    );
+
+    // Without a recording to agree to it answers as asked.
+    let mut call = IncomingCall::parse(&legacy(Some(&sdes_offer())).to_string()).unwrap();
+    call.notification.as_mut().unwrap().meeting_details = Some(consent_details(false));
+    let active = auth().answer(call, false, true).await.unwrap();
+    assert!(
+        !active
+            .sdes_mic
+            .muted
+            .load(std::sync::atomic::Ordering::SeqCst)
+    );
+}
+
+/// TASK-1200: a meeting answered while its recording asks our agreement
+/// answers on a mute of its own, shut: an unmute click between the answer
+/// and connected (on the flag handed in by whoever answers, the window not
+/// yet knowing of the consent) opens nothing.
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_click_while_a_consent_gated_answer_connects_opens_nothing() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+    let server = MockServer::start();
+    server.sign_in();
+    let _ep = Endpoint::set();
+    accept_with_leg(&server);
+    server.json("POST", &cc("answer-c"), 200, json!({}));
+    let caller = webrtc_audio::LocalAudio::prepare(&Default::default())
+        .await
+        .unwrap();
+    let offer = caller.offer_sdp();
+    let mut invitation = legacy(Some(&offer));
+    invitation["callInvitation"]["links"]["mediaAnswer"] = json!(cc("answer-c"));
+    let mut call = IncomingCall::parse(&invitation.to_string()).unwrap();
+    call.notification.as_mut().unwrap().meeting_details = Some(consent_details(true));
+    // Answered with the mic on, the handed flag unmuted.
+    let mute = Arc::new(AtomicBool::new(false));
+    let handed = mute.clone();
+    let answering = tokio::spawn(async move {
+        webrtc_audio::with_call_mute(handed, auth().answer(call, true, true)).await
+    });
+    let answer = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        loop {
+            if let Some(r) = server.requests_to(&cc("answer-c")).first() {
+                break r.json();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("our answer is posted");
+    // Connecting: an unmute click (the window's flag) before the media is up.
+    mute.store(false, SeqCst);
+    let sdp = answer["mediaAnswer"]["mediaContent"]["blob"]
+        .as_str()
+        .expect("an SDP answer")
+        .to_string();
+    let ours = webrtc_audio::WebRtcOffer::parse(&sdp).expect("a DTLS-SRTP answer");
+    let theirs = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        webrtc_audio::WebRtcAudioSession::start_as_offerer(caller, ours),
+    )
+    .await
+    .expect("the caller connects in time")
+    .expect("the caller's media connects");
+    let active = tokio::time::timeout(std::time::Duration::from_secs(30), answering)
+        .await
+        .expect("answered in time")
+        .unwrap()
+        .expect("the call is answered");
+    assert!(
+        active.webrtc.as_ref().unwrap().is_muted(),
+        "a click while the consent-gated answer connected opened the mic"
+    );
+    assert!(
+        !active.mute_flag().is_some_and(|f| Arc::ptr_eq(&f, &mute)),
+        "the consent-gated answer took the window's flag"
+    );
+    assert!(active.recording_consent_required());
+    // Our acceptance says the mic is off; no video was accepted.
+    let accept = server.requests_to(&cc("accept"))[0].json();
+    assert_eq!(
+        accept["callAcceptance"]["acceptedCallModalities"],
+        json!(["Audio"])
+    );
+    drop(theirs);
 }

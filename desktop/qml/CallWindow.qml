@@ -9279,10 +9279,11 @@ Window {
         onDismissed: { if (recording) win.recordingWaitingClosed = true; else win.greenRoomAlertClosed = true }
         onEndedChanged: if (ended) win.greenRoomAlertClosed = false
     }
-    // The recording notice and its consent prompt (TASK-0513).
+    // The recording notice and its consent prompt (TASK-0513): a meeting
+    // we were invited into (answered, not joined: TASK-1200) asks too.
     RecordingConsent {
         id: recordingConsent
-        visible: win.meeting && !win.streaming && !win.breakoutAlert && !greenRoomAlert.visible
+        visible: (win.meeting || win.calls.callRecordingConsentEnabled) && !win.streaming && !win.breakoutAlert && !greenRoomAlert.visible
         x: stage.x + (stage.width - width) / 2
         y: win.belowBar + 10.7
         z: 6

@@ -161,6 +161,67 @@ pub fn own_consent(json: &Value, me: &str) -> Option<Consent> {
     consent_of_states(p.get("publishedStates")?)
 }
 
+/// A call's recording consent: what the meeting says of it and where we
+/// stand, kept the same way by a call we placed or joined and by one we
+/// answered (TASK-1200: before, only a placed call kept it, so a call we
+/// answered was never asked).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Standing {
+    pub details: Details,
+    pub consent: Consent,
+}
+
+impl Standing {
+    /// As a join response or the attach's answer has it (the meeting's
+    /// details, our published states in its roster).
+    pub fn of_reply(json: &Value, me: &str) -> Self {
+        Self {
+            details: details(json).unwrap_or_default(),
+            consent: own_consent(json, me).unwrap_or_default(),
+        }
+    }
+
+    /// The pair the window shows.
+    pub fn get(self) -> (Details, Consent) {
+        (self.details, self.consent)
+    }
+
+    /// Our agreement is needed now and not given (Teams'
+    /// consentRequiredAndNotGiven): mic, camera and sharing stay shut.
+    pub fn required(self) -> bool {
+        self.details.required(self.consent)
+    }
+
+    /// Note what a conversation or roster update says of recording consent
+    /// (the meeting's details, our published agreement); true when it
+    /// changed. A roster update without our state keeps what we know: an
+    /// answer we gave stays given (Teams logs a change from agreed back to
+    /// not as invalid).
+    pub fn apply(&mut self, json: &Value, me: &str) -> bool {
+        let before = *self;
+        apply(&mut self.details, json);
+        if let Some(c) = own_consent(json, me)
+            && (c != Consent::None || self.consent == Consent::None)
+        {
+            self.consent = c;
+        }
+        *self != before
+    }
+
+    /// Our answer went out: agreed (Yes) or declined (No).
+    pub fn answered(&mut self, agree: bool) {
+        self.consent = if agree {
+            Consent::Agreed
+        } else {
+            Consent::Declined
+        };
+    }
+}
+
+/// A call without the conversation's publishState link can't take our
+/// answer (the error its publish fails with).
+pub const NO_CONSENT_LINK: &str = "This meeting doesn't take recording consent";
+
 /// The publishState body for Yes (`agree`) or No.
 pub fn publish_body(from: &Value, agree: bool, seq: u64) -> Value {
     serde_json::json!({
@@ -322,6 +383,77 @@ mod tests {
     const ANN: &str = "8:orgid:ann";
     const PRIV: &str = "https://privacy.example/";
     const LINK: &str = "<a href=\"https://privacy.example/\" target=\"_blank\">Privacy policy</a>.";
+
+    /// The meeting's consent details as an update has them.
+    fn asks(actively_required: bool) -> Value {
+        serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": actively_required,
+        } } })
+    }
+
+    /// Our published states in a roster update.
+    fn ours(states: &[&str]) -> Value {
+        let states: Vec<Value> = states
+            .iter()
+            .map(|s| serde_json::json!({ "stateType": s }))
+            .collect();
+        serde_json::json!({ "body": { "participants": { ME: { "publishedStates": states } } } })
+    }
+
+    // TASK-1200: one consent state for placed and answered calls, as
+    // Teams' mixin keeps it for every call kind (the call's own data).
+    #[test]
+    fn a_calls_consent_standing_follows_the_meeting_and_our_answer() {
+        let mut s = Standing::default();
+        // No data (a 1:1 call, or consent off): nothing asked.
+        assert!(!s.required());
+        assert!(!s.apply(&serde_json::json!({ "body": {} }), ME));
+        // Consent on, no recording yet; then one starts: asked.
+        assert!(s.apply(&asks(false), ME));
+        assert!(!s.required());
+        assert!(s.apply(&asks(true), ME));
+        assert!(s.required());
+
+        // No: published, view-only; the meeting's roster then shows it,
+        // and it stays asked (each later press asks again).
+        s.answered(false);
+        assert_eq!(s.consent, Consent::Declined);
+        assert!(s.required(), "declined, the mic opened");
+        s.apply(&ours(&[DENY_STATE]), ME);
+        assert!(s.required());
+
+        // Yes later: open.
+        s.answered(true);
+        assert!(!s.required());
+        assert!(
+            !s.apply(&ours(&[CONSENT_STATE]), ME),
+            "the roster shows what we sent"
+        );
+        assert_eq!(s.consent, Consent::Agreed);
+
+        // A second recording in the same call: the agreement stands (a
+        // roster without our state keeps it; Teams logs agreed back to not
+        // as invalid).
+        s.apply(&asks(false), ME);
+        s.apply(&ours(&[]), ME);
+        assert!(s.apply(&asks(true), ME));
+        assert_eq!(s.consent, Consent::Agreed);
+        assert!(!s.required(), "a second recording asked again");
+
+        // As a join response or the attach's answer has it.
+        let reply = serde_json::json!({
+            "meetingDetails": asks(true)["meetingDetails"].clone(),
+            "roster": { "participants": { ME: { "publishedStates": [
+                { "stateType": CONSENT_STATE }
+            ] } } },
+        });
+        let s = Standing::of_reply(&reply, ME);
+        assert!(s.details.enabled && s.details.actively_required);
+        assert_eq!(s.get(), (s.details, Consent::Agreed));
+        assert!(!s.required());
+        assert!(Standing::of_reply(&asks(true), ME).required());
+    }
 
     fn name(id: &str) -> String {
         match id {

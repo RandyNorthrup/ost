@@ -1346,9 +1346,10 @@ pub mod qobject {
         #[qsignal]
         fn recording_consent_asked(self: Pin<&mut CallBackend>, action: QString);
         /// Sending our answer failed (Teams' ConsentToRecordingError /
-        /// DenyConsentToRecordingError alerts).
+        /// DenyConsentToRecordingError alerts); `reason` "no-link": the
+        /// call can't take it at all (TASK-1200), else "".
         #[qsignal]
-        fn recording_consent_failed(self: Pin<&mut CallBackend>, agree: bool);
+        fn recording_consent_failed(self: Pin<&mut CallBackend>, agree: bool, reason: QString);
         /// Someone's PowerPoint Live pointer (a LiveInking message):
         /// `event_data` is their AnnotationData, `from` their participant id.
         #[qsignal]
@@ -2579,6 +2580,19 @@ pub(crate) fn set_call_recording_notice(v: QString) {
     // known_name, masked.)
     CALL.with(|o| o.set_call_recording_notice(v)); // identity_mask: known_name masks it
 }
+/// Why our answer to the recording consent can't be sent at all, for the
+/// window ("" when trying again may work; "no-link"): a call without the meeting's
+/// link for it (TASK-1200). Mic, camera and sharing then stay off.
+pub(crate) fn consent_failure_reason(e: &anyhow::Error) -> &'static str {
+    if e.to_string()
+        .contains(teams_cli::calling::recording_consent::NO_CONSENT_LINK)
+    {
+        "no-link"
+    } else {
+        ""
+    }
+}
+
 pub(crate) fn call_recording_consent_required() -> bool {
     CALL.with(|o| *o.call_recording_consent_required())
         .unwrap_or_default()
@@ -4587,10 +4601,17 @@ impl qobject::CallBackend {
                     let has_audio = active.audio_on();
                     let can_video = active.can_send_video();
                     let can_dtmf = active.can_dtmf();
+                    // The meeting's recording consent as the attach gave it
+                    // (TASK-1200): answered while a recording needs our
+                    // agreement, the call started muted (its mute flag, set
+                    // by the answer) and the camera stays off until we agree.
+                    let consent = active.recording_consent();
+                    let consent_needed = active.recording_consent_required();
                     // Accept with video: the camera starts on.
                     let camera = with_video
                         && can_video
                         && video_allowed_now().is_ok()
+                        && !consent_needed
                         && match active.set_camera(true, camera_device()) {
                             Ok(()) => true,
                             Err(e) => {
@@ -4637,7 +4658,15 @@ impl qobject::CallBackend {
                     let told = {
                         let mut slot = call_slot().lock().await;
                         slot.answering = None;
-                        let (shown, told) = settle_answered(&mute, &active);
+                        // (Answered while a recording asks for our agreement
+                        // (TASK-1200): its own mute, shut, stays so whatever a
+                        // click meanwhile said, and the others are told so.)
+                        let (shown, told) = if consent_needed {
+                            mute.store(true, Ordering::SeqCst);
+                            (true, mute_answered(&active, true))
+                        } else {
+                            settle_answered(&mute, &active)
+                        };
                         show_started_mute(&qt, shown);
                         window_shows_audio(active.audio_on());
                         slot.active = Some(active);
@@ -4648,6 +4677,10 @@ impl qobject::CallBackend {
                             tracing::warn!("mute state: {}", short_error(&e));
                         }
                     });
+                    // Its recording consent, shown before any roster or
+                    // recorder update of it: the notice never says we agree
+                    // by attending while our agreement is asked for.
+                    let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(consent));
                     spawn_call_stats_logger(qt.clone());
                     // What roster updates before the answer said is
                     // presented (they can be newer than the attach's roster).
@@ -6847,7 +6880,11 @@ impl qobject::CallBackend {
             }
             // The window's mute as it is now, under the slot's lock (a
             // click's task sets it there, before its window update).
-            let step = as_shown_step(call.is_muted(), consent || call.is_server_muted(), tell);
+            let step = as_shown_step(
+                call.is_muted(),
+                consent || call.recording_consent_required() || call.is_server_muted(),
+                tell,
+            );
             let publish = match step {
                 AsShown::ShowMuted => {
                     // Decided here: mirrored under the lock, the window
@@ -7197,6 +7234,13 @@ impl qobject::CallBackend {
         self.as_mut().refresh_recording_notice();
     }
 
+    /// The recording consent prompt, asked for `action` (what Yes then
+    /// does: "mic", "camera", "share:<kind>", …).
+    pub(super) fn ask_recording_consent(self: Pin<&mut Self>, action: &str) {
+        tracing::info!(action, "recording consent asked");
+        self.recording_consent_asked(QString::from(action));
+    }
+
     pub(super) fn reset_recording_consent(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().recording_consent = Default::default();
         self.as_mut().rust_mut().recording_names_asked.clear();
@@ -7213,23 +7257,32 @@ impl qobject::CallBackend {
             // window shows it (and does what was asked) only while that
             // call is still the one shown (a waiting call may have been
             // taken meanwhile).
+            // The placed or joined call's, else the answered call's own
+            // (TASK-1200), as the consent was taken.
             let mut asked = String::new();
-            let result = outgoing_op(|call| {
+            let placed = outgoing_op(|call| {
                 asked = call.call_id().to_string();
                 call.publish_recording_consent_op(agree)
             })
-            .await
-            .unwrap_or_else(|| Err(anyhow::anyhow!("No call")));
+            .await;
+            let result = match placed {
+                Some(result) => result,
+                None => answered_consent_op(&mut asked, agree).await,
+            };
             let shown = move |this: &Pin<&mut qobject::CallBackend>| {
-                this.rust().call_ids.placed.as_ref().map(|p| p.0.as_str()) == Some(asked.as_str())
+                let ids = &this.rust().call_ids;
+                ids.placed.as_ref().map(|p| p.0.as_str()) == Some(asked.as_str())
+                    || ids.answered.as_deref() == Some(asked.as_str())
             };
             let state = match result {
                 Ok(state) => state,
                 Err(e) => {
                     tracing::warn!("recording consent: {}", short_error(&e));
+                    let reason = consent_failure_reason(&e);
                     let _ = qt.queue(move |mut this| {
                         if shown(&this) {
-                            this.as_mut().recording_consent_failed(agree)
+                            this.as_mut()
+                                .recording_consent_failed(agree, QString::from(reason))
                         }
                     });
                     return;
@@ -8796,8 +8849,7 @@ impl qobject::CallBackend {
             return;
         }
         if on && calling::call_recording_consent_required() {
-            self.as_mut()
-                .recording_consent_asked(QString::from("camera"));
+            self.as_mut().ask_recording_consent("camera");
             return;
         }
         let device = camera_device();
@@ -8991,7 +9043,7 @@ impl qobject::CallBackend {
     /// the mic shut).
     fn mute_to(mut self: Pin<&mut Self>, muted: bool) {
         if !muted && calling::call_recording_consent_required() {
-            self.as_mut().recording_consent_asked(QString::from("mic"));
+            self.as_mut().ask_recording_consent("mic");
             return;
         }
         let qt = self.qt_thread();
@@ -9004,6 +9056,18 @@ impl qobject::CallBackend {
             // lobby's switch, quick on, off, on) sets what it asks itself,
             // so an older one that comes late does nothing (Codex on #979).
             if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {
+                return;
+            }
+            // The call's own consent, under the lock (TASK-1200): an unmute
+            // that came while the window hadn't yet heard that our
+            // agreement is needed (one queue hop) opens nothing and asks.
+            if !muted && consent_blocks(&slot) {
+                tracing::info!("unmute held back: recording consent asked");
+                window_shows_muted(true);
+                let _ = qt.queue(|mut this| {
+                    calling::set_call_muted_shown(true);
+                    this.as_mut().ask_recording_consent("mic");
+                });
                 return;
             }
             // The meeting muted us: unmuting asks it first; the mic opens
@@ -9222,8 +9286,7 @@ impl qobject::CallBackend {
         // agreement to be recorded, then starts with that camera.
         if calling::call_recording_consent_required() {
             let action = format!("contentCamera:{}", String::from(device));
-            self.as_mut()
-                .recording_consent_asked(QString::from(action.as_str()));
+            self.as_mut().ask_recording_consent(action.as_str());
             return;
         }
         // The dialog's camera, with its effects as they were (Teams'
@@ -9270,8 +9333,7 @@ impl qobject::CallBackend {
                 Err(e) if e.is::<ConsentNeeded>() => {
                     let _ = qt.queue(move |mut this| {
                         if shown() {
-                            this.as_mut()
-                                .recording_consent_asked(QString::from(action.as_str()))
+                            this.as_mut().ask_recording_consent(action.as_str())
                         }
                     });
                 }
@@ -9321,8 +9383,7 @@ impl qobject::CallBackend {
         };
         if on && calling::call_recording_consent_required() {
             let action = format!("share:{}", share_source_name(kind));
-            self.as_mut()
-                .recording_consent_asked(QString::from(action.as_str()));
+            self.as_mut().ask_recording_consent(action.as_str());
             return;
         }
         // One start at a time (a second Share while the first is starting
@@ -9375,8 +9436,7 @@ impl qobject::CallBackend {
                 let action = format!("share:{}", share_source_name(kind));
                 let _ = qt.queue(move |mut this| {
                     if shown() {
-                        this.as_mut()
-                            .recording_consent_asked(QString::from(action.as_str()))
+                        this.as_mut().ask_recording_consent(action.as_str())
                     }
                 });
             } else if let Err(e) = result {
@@ -13189,8 +13249,11 @@ fn show_meeting_mute(
                             MUTE_TURNS.load(Ordering::SeqCst),
                         )
                     };
+                    // (Never while a recording asks for our agreement:
+                    // TASK-1200.)
                     let placed = slot.outgoing.as_ref().filter(|call| {
                         pending_key(call.call_tag(), call.call_id()) == key
+                            && !call.recording_consent_required()
                             && stands(call.is_server_muted())
                     });
                     let told = match placed {
@@ -13206,6 +13269,7 @@ fn show_meeting_mute(
                             .filter(|call| {
                                 answered_key(call.call_tag(), call.call_id()).as_deref()
                                     == Some(key.as_str())
+                                    && !call.recording_consent_required()
                                     && stands(call.is_server_muted())
                             })
                             .map(|call| mute_answered(call, false)),

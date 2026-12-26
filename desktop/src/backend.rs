@@ -6096,6 +6096,55 @@ fn watch_reoffer(call: &MediaCall<'_>) {
     });
 }
 
+/// A conversation or roster update's recording consent, taken by the
+/// call it's for (TASK-1200): the placed or joined call, else the one we
+/// answered (before, an answered call never took it, so it was never
+/// asked). When it makes our agreement needed, that call's mic is muted
+/// here, under the slot's lock, before the window is told: none of our
+/// audio goes out meanwhile. (The window then stops the camera and
+/// sharing, one queue hop later, and asks.) The consent as it now stands
+/// when it changed.
+fn consent_update(
+    slot: &mut CallSlot,
+    v: &serde_json::Value,
+) -> Option<(
+    teams_cli::calling::recording_consent::Details,
+    teams_cli::calling::recording_consent::Consent,
+)> {
+    if let Some(call) = slot.outgoing.as_mut() {
+        let was = call.recording_consent_required();
+        if !call.apply_recording_consent(v) {
+            return None;
+        }
+        if call.recording_consent_required() && !was {
+            call.set_muted(true);
+        }
+        return Some(call.recording_consent());
+    }
+    let call = slot.active.as_mut()?;
+    let was = call.recording_consent_required();
+    if !call.apply_recording_consent(v) {
+        return None;
+    }
+    if call.recording_consent_required() && !was {
+        call.set_muted(true);
+    }
+    Some(call.recording_consent())
+}
+
+/// Our agreement to the recording of the call in the slot is needed and
+/// not given, as the call itself has it (under the slot's lock, before the
+/// window hears of it: TASK-1200). Nothing may open its mic meanwhile.
+pub(crate) fn consent_blocks(slot: &CallSlot) -> bool {
+    slot.outgoing
+        .as_ref()
+        .is_some_and(|c| c.recording_consent_required())
+        || slot
+            .active
+            .as_ref()
+            .is_some_and(|c| c.recording_consent_required())
+}
+
 /// The call the window shows (as [`MediaCall::of`] picks it: answered,
 /// else placed), from its mirror of the slot: what a click is for. Its
 /// action is dropped if, by the time it's prepared, the call shown is
@@ -6156,6 +6205,33 @@ async fn outgoing_op<T: 'static>(
         |call| Some(prepare(call)),
     )
     .await
+}
+
+/// Our answer to the recording consent of the answered call shown, over
+/// its own conversation link (TASK-1200); `asked` is that call's id. The
+/// consent as it then stands; "No call" without one.
+async fn answered_consent_op(
+    asked: &mut String,
+    agree: bool,
+) -> anyhow::Result<(
+    teams_cli::calling::recording_consent::Details,
+    teams_cli::calling::recording_consent::Consent,
+)> {
+    let auth = answered_call_auth().await;
+    queued_op(
+        |s| s.active.as_mut(),
+        ActiveCall::queue,
+        active_by_queue,
+        |call: &mut ActiveCall| {
+            *asked = call.call_id().unwrap_or_default();
+            Some(match loaded_auth(&auth) {
+                Ok(auth) => call.publish_recording_consent_op(auth, agree),
+                Err(e) => Op::fail(e),
+            })
+        },
+    )
+    .await
+    .unwrap_or_else(|| Err(anyhow::anyhow!("No call")))
 }
 
 /// A queued operation on the meeting `call_id` only (the next step of
@@ -15413,10 +15489,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         || json.contains("onsentToRecording"))
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
     {
-        let changed = call_slot().lock().await.outgoing.as_mut().and_then(|call| {
-            call.apply_recording_consent(&v)
-                .then(|| call.recording_consent())
-        });
+        let changed = consent_update(&mut *call_slot().lock().await, &v);
         if let Some(state) = changed {
             tracing::info!(?state, "recording consent changed");
             let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));

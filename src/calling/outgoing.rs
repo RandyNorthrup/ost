@@ -128,10 +128,7 @@ pub struct OutgoingCall {
     ai_indicator: bool,
     /// The meeting's recording consent (ExplicitRecordingConsent) and
     /// where we stand on it.
-    recording_consent: (
-        super::recording_consent::Details,
-        super::recording_consent::Consent,
-    ),
+    recording_consent: super::recording_consent::Standing,
     /// The meeting is a Meet now (`meetingDetails.meetingType` "MeetNow").
     meet_now: bool,
     /// What the join response says about the meeting (Meeting info).
@@ -1568,31 +1565,25 @@ impl OutgoingCall {
         super::recording_consent::Details,
         super::recording_consent::Consent,
     ) {
-        self.recording_consent
+        self.recording_consent.get()
+    }
+
+    /// Our agreement to recording is needed now and not given.
+    pub fn recording_consent_required(&self) -> bool {
+        self.recording_consent.required()
     }
 
     /// Note what a conversation or roster update says of recording consent
     /// (the meeting's details, our published agreement); true when it
     /// changed.
     pub fn apply_recording_consent(&mut self, json: &serde_json::Value) -> bool {
-        use super::recording_consent::Consent;
-        let before = self.recording_consent;
-        super::recording_consent::apply(&mut self.recording_consent.0, json);
         let me = self
             .me
             .0
             .get("id")
             .and_then(|i| i.as_str())
             .unwrap_or_default();
-        // A roster update without our state keeps what we know: an answer
-        // we gave stays given (Teams logs a change from agreed back to not
-        // as invalid).
-        if let Some(c) = super::recording_consent::own_consent(json, me)
-            && (c != Consent::None || self.recording_consent.1 == Consent::None)
-        {
-            self.recording_consent.1 = c;
-        }
-        self.recording_consent != before
+        self.recording_consent.apply(json, me)
     }
 
     /// Agree (Yes) or not (No) to being recorded, as Teams'
@@ -1609,11 +1600,8 @@ impl OutgoingCall {
             super::recording_consent::Consent,
         ),
     > {
-        use super::recording_consent::Consent;
         let Some(link) = self.state_links.0.clone() else {
-            return Op::fail(anyhow::anyhow!(
-                "This meeting doesn't take recording consent"
-            ));
+            return Op::fail(anyhow::anyhow!(super::recording_consent::NO_CONSENT_LINK));
         };
         self.state_seq += 1;
         let body = super::recording_consent::publish_body(&self.me.0, agree, self.state_seq);
@@ -1622,11 +1610,7 @@ impl OutgoingCall {
             async move { net.post(&link, &body, "Recording consent").await },
             move |call: &mut Self, reply| {
                 reply?;
-                call.recording_consent.1 = if agree {
-                    Consent::Agreed
-                } else {
-                    Consent::Declined
-                };
+                call.recording_consent.answered(agree);
                 tracing::info!(agree, "recording consent published");
                 Ok(call.recording_consent())
             },
@@ -7049,19 +7033,17 @@ impl Placed<'_> {
                 .is_ok_and(|v| super::meeting_options::is_meet_now(&v)),
             recording_consent: serde_json::from_str::<serde_json::Value>(response)
                 .map(|v| {
-                    let d = super::recording_consent::details(&v).unwrap_or_default();
-                    let c = super::recording_consent::own_consent(&v, params.caller_mri)
-                        .unwrap_or_default();
+                    let s = super::recording_consent::Standing::of_reply(&v, params.caller_mri);
                     tracing::info!(
-                        enabled = d.enabled,
-                        actively_required = d.actively_required,
-                        recap = d.recap,
-                        ai_archive = d.ai_archive,
-                        ?c,
+                        enabled = s.details.enabled,
+                        actively_required = s.details.actively_required,
+                        recap = s.details.recap,
+                        ai_archive = s.details.ai_archive,
+                        c = ?s.consent,
                         raw = ?v.pointer("/meetingDetails/recordingConsentDetails"),
                         "recording consent at join"
                     );
-                    (d, c)
+                    s
                 })
                 .unwrap_or_default(),
             ai_indicator: serde_json::from_str::<serde_json::Value>(response).is_ok_and(|v| {

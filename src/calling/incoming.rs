@@ -1459,6 +1459,27 @@ async fn attach(
     Ok(notification)
 }
 
+/// A meeting's recording consent as the attach answered it (TASK-1200):
+/// the meeting's details (`meetingDetails.recordingConsentDetails`) and our
+/// published states in its roster, as a join response gives them to a
+/// joined meeting.
+pub(super) fn consent_at_attach(
+    n: &CallNotification,
+    me: &str,
+) -> super::recording_consent::Standing {
+    let mut s = super::recording_consent::Standing::default();
+    if let Some(c) = &n.conversation {
+        s.apply(c, me);
+    }
+    if let Some(d) = &n.meeting_details {
+        s.apply(&serde_json::json!({ "meetingDetails": d }), me);
+    }
+    if let Some(r) = &n.initial_roster {
+        s.apply(&serde_json::json!({ "roster": { "participants": r } }), me);
+    }
+    s
+}
+
 /// The first value under `key` anywhere in `v` (depth first).
 fn find_key<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
     match v {
@@ -1513,6 +1534,12 @@ pub struct ActiveCall {
     /// People we invited from the People pane, by MRI, until the call says
     /// they joined or couldn't be added.
     invited: Vec<String>,
+    /// A meeting we were invited into: its recording consent and where we
+    /// stand on it, as a joined meeting keeps it (TASK-1200), from the
+    /// attach's answer and the conversation's updates.
+    recording_consent: super::recording_consent::Standing,
+    /// The sequence number of our last published state (our consent).
+    state_seq: u64,
     /// This call's turn for operations that change it (hold and resume,
     /// re-offers): see [`super::call_request`].
     ops: OpQueue,
@@ -1588,6 +1615,9 @@ impl ActiveCall {
         if let Some(c) = &self.notification.conversation {
             self.recorder = super::recorder::Tracker::from_join(c);
         }
+        // And its recording consent: answered while a recording runs, we're
+        // asked from the start (TASK-1200).
+        self.recording_consent = consent_at_attach(&self.notification, self.me_id());
         self
     }
 
@@ -1765,6 +1795,8 @@ impl ActiveCall {
             tags: Default::default(),
             recorder: Default::default(),
             invited: Vec::new(),
+            recording_consent: Default::default(),
+            state_seq: 0,
             ops: Default::default(),
             endpoint_state: None,
             server_muted: Default::default(),
@@ -1840,6 +1872,150 @@ impl ActiveCall {
     /// changed.
     pub fn apply_processing(&mut self, json: &serde_json::Value) -> bool {
         self.recorder.apply(json)
+    }
+
+    /// A meeting we were invited into, with no media, whose attach
+    /// answered `conversation` and `meeting_details` (for tests).
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn invited_for_tests(
+        conversation: serde_json::Value,
+        meeting_details: Option<serde_json::Value>,
+    ) -> Self {
+        let mut notification: CallNotification = serde_json::from_value(serde_json::json!({
+            "callInvitation": { "callModalities": ["Audio"], "links": {} },
+            "participants": { "from": { "id": "8:orgid:abc", "displayName": "Ada" } },
+        }))
+        .expect("a call notification");
+        notification.conversation = Some(conversation);
+        notification.meeting_details = meeting_details;
+        ActiveCall {
+            notification,
+            call_leg: None,
+            keep_alive: None,
+            links: Default::default(),
+            audio: None,
+            sdes_mic: Default::default(),
+            webrtc: None,
+            video: None,
+            started: Instant::now(),
+            me: Some(LocalParticipant {
+                id: "8:orgid:me".into(),
+                display_name: "Test User".into(),
+                endpoint_id: "ep-1".into(),
+                participant_id: "pid-1".into(),
+                trouter_surl: String::new(),
+                call_tag: None,
+                callback_epid: None,
+                given: Default::default(),
+            }),
+            hold_link: None,
+            resume_link: None,
+            transfer_link: None,
+            renegotiation_link: None,
+            remote_legs: Default::default(),
+            joined_content: Default::default(),
+            media_descriptions: None,
+            tags: Default::default(),
+            recorder: Default::default(),
+            invited: Vec::new(),
+            recording_consent: Default::default(),
+            state_seq: 0,
+            ops: Default::default(),
+            endpoint_state: None,
+            server_muted: Default::default(),
+            unmute_link: None,
+            updates: Default::default(),
+            key: super::call_account::CallKey::for_tests("test-skype"),
+        }
+        .with_conversation()
+    }
+
+    /// Our mic's own mute, whatever media the call has (for tests: one
+    /// without media reports none in [`Self::is_muted`]).
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn mic_muted_for_tests(&self) -> bool {
+        self.sdes_mic
+            .muted
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Our id in the meeting's conversation ("" without one).
+    fn me_id(&self) -> &str {
+        self.me.as_ref().map(|m| m.id.as_str()).unwrap_or_default()
+    }
+
+    /// The meeting's recording consent and where we stand on it, kept as a
+    /// joined meeting keeps it (TASK-1200).
+    pub fn recording_consent(
+        &self,
+    ) -> (
+        super::recording_consent::Details,
+        super::recording_consent::Consent,
+    ) {
+        self.recording_consent.get()
+    }
+
+    /// Our agreement to recording is needed now and not given: mic, camera
+    /// and sharing stay shut until we answer.
+    pub fn recording_consent_required(&self) -> bool {
+        self.recording_consent.required()
+    }
+
+    /// Note what a conversation or roster update says of recording consent
+    /// (the meeting's details, our published agreement); true when it
+    /// changed.
+    pub fn apply_recording_consent(&mut self, json: &serde_json::Value) -> bool {
+        let me = self.me_id().to_string();
+        self.recording_consent.apply(json, &me)
+    }
+
+    /// Agree (Yes) or not (No) to being recorded, as a joined meeting does
+    /// (`publish_recording_consent_op` there): our published state, sent
+    /// over this call's own conversation link (`publishState`). Without it
+    /// nothing is sent and the consent stays as it was, so mic, camera and
+    /// sharing stay shut. Returns the meeting's consent as it then stands.
+    pub fn publish_recording_consent_op(
+        &mut self,
+        auth: &CallAuth,
+        agree: bool,
+    ) -> Op<
+        Self,
+        (
+            super::recording_consent::Details,
+            super::recording_consent::Consent,
+        ),
+    > {
+        let Some(link) = self.conversation_link("publishState") else {
+            return Op::fail(anyhow::anyhow!(super::recording_consent::NO_CONSENT_LINK));
+        };
+        let from = match self.me_json() {
+            Ok(from) => from,
+            Err(e) => return Op::fail(e),
+        };
+        self.state_seq += 1;
+        let body = super::recording_consent::publish_body(&from, agree, self.state_seq);
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
+        Op::new(
+            async move {
+                cc_request(
+                    &http,
+                    &token,
+                    reqwest::Method::POST,
+                    &link,
+                    &body,
+                    "Recording consent",
+                )
+                .await
+            },
+            move |call: &mut Self, sent| {
+                sent?;
+                call.recording_consent.answered(agree);
+                tracing::info!(agree, "recording consent published (answered call)");
+                Ok(call.recording_consent())
+            },
+        )
     }
 
     /// The meeting's recorder is in the call with a command URL.
@@ -3110,6 +3286,45 @@ pub async fn answer_unless_left(
         (None, None, Some(v), Some(me)) => attach(http, skype_token, v, me).await?,
         _ => anyhow::bail!("Not a call invitation"),
     };
+    // A meeting that needs our agreement to its recording now (one already
+    // runs): answered with the mic muted and no camera, before any media
+    // starts, until we agree (TASK-1200; Teams stops our audio and video
+    // while consent is required and not given).
+    // Its media then has a mute of its own, shut: a click while it
+    // connects (the window doesn't know of the consent yet) can't open it.
+    let me_id = me.as_ref().map(|m| m.id.clone()).unwrap_or_default();
+    if consent_at_attach(&notification, &me_id).required() {
+        tracing::info!("recording consent needed at the answer: mic muted, no camera");
+        let shut = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        return webrtc_audio::with_call_mute(
+            shut,
+            answer_notification(http, skype_token, &key, notification, me, false, false),
+        )
+        .await;
+    }
+    answer_notification(
+        http,
+        skype_token,
+        &key,
+        notification,
+        me,
+        with_video,
+        microphone_on,
+    )
+    .await
+}
+
+/// Answer the invitation `notification` (attached, when it was forked) as
+/// [`answer`] does.
+async fn answer_notification(
+    http: &reqwest::Client,
+    skype_token: &str,
+    key: &super::call_account::CallKey,
+    notification: CallNotification,
+    me: Option<LocalParticipant>,
+    with_video: bool,
+    microphone_on: bool,
+) -> Result<ActiveCall> {
     let blob = notification
         .call_invitation
         .as_ref()
@@ -3134,7 +3349,7 @@ pub async fn answer_unless_left(
             return answer_meeting_offer(
                 http,
                 skype_token,
-                &key,
+                key,
                 notification,
                 me,
                 raw,
@@ -3147,7 +3362,7 @@ pub async fn answer_unless_left(
         return answer_webrtc(
             http,
             skype_token,
-            &key,
+            key,
             notification,
             me,
             offer,
@@ -3279,7 +3494,7 @@ pub async fn answer_unless_left(
     let (leg, keep_alive) = accept_with_keep_alive(
         http,
         skype_token,
-        &key,
+        key,
         &notification,
         me.as_ref(),
         with_video,
@@ -3326,6 +3541,8 @@ pub async fn answer_unless_left(
         tags: Default::default(),
         recorder: Default::default(),
         invited: Vec::new(),
+        recording_consent: Default::default(),
+        state_seq: 0,
         ops: OpQueue::default(),
         endpoint_state: None,
         server_muted: Default::default(),
@@ -3459,6 +3676,8 @@ async fn answer_webrtc(
         tags: Default::default(),
         recorder: Default::default(),
         invited: Vec::new(),
+        recording_consent: Default::default(),
+        state_seq: 0,
         ops: OpQueue::default(),
         endpoint_state: None,
         server_muted: Default::default(),
@@ -3602,6 +3821,8 @@ async fn answer_meeting_offer(
         tags: Default::default(),
         recorder: Default::default(),
         invited: Vec::new(),
+        recording_consent: Default::default(),
+        state_seq: 0,
         ops: OpQueue::default(),
         endpoint_state: None,
         server_muted: Default::default(),
