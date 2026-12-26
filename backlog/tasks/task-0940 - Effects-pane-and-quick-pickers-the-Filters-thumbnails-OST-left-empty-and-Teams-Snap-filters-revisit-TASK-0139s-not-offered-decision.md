@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-21T09:54:00Z'
-updated_date: '2026-12-25T19:38:00Z'
+updated_date: '2026-12-26T05:35:00Z'
 labels:
   - calls
   - video-effects
@@ -40,4 +40,6 @@ The Snapchat and Maybelline filters are third-party content that Teams loads und
 Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): #1 open (live first): no code change; this task's own 12-21 note says Teams also showed an empty Frames grid with its camera off, so whether OST's is a bug isn't settled. OST with a real camera on the laptop next to Teams desktop on testpc2, camera on, about 30 min. #2 open (live): the spec (call-and-meeting-window.md:1071) has the app ids only, no endpoint, SDK or terms; read-only look at Teams 26334 on a test PC, about 45 min. #3 holds today (no Snap or Maybelline loading code anywhere; VideoEffectsPane.qml:475 has Frames and Styles only); ticked when the task closes.
 
 Task check 2026-12-25: To Do is the true status. Main has no code for this task: its commits there (8d74fe468, 9ea281a47) only change the backlog. #1's premise isn't settled yet (see the 12-21 note).
+
+State check 2026-12-26 (main babc5d5f7): To Do is the true status, and nothing is ticked because nothing is proven. The description's 'Built so far' is groundwork from TASK-0139 (the Custom Filters app, the Frames and Styles chips, the quick filters), not work on these criteria. Missing: #1, a side by side with the camera on in both apps to settle whether OST's empty Frames grid is a bug (the 12-21 note), then the fix and its test; #2, the read-only look at how Teams 26334 loads the Snap and Maybelline filters; #3 waits for Randy's written OK: until it is recorded here, no Snap or Maybelline loading code is written.
 <!-- SECTION:NOTES:END -->

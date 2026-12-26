@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T03:08:00Z'
-updated_date: '2026-12-26T04:31:00Z'
+updated_date: '2026-12-26T05:35:00Z'
 labels:
   - calls
   - accessibility
@@ -39,4 +39,6 @@ Teams desktop 26334 names the call bar's camera and mic buttons by what they do:
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far (#1019): on branch task-1186-bar-names, CallBarButton gets accessibleName (the label when empty). The camera is "Turn camera on" when off and "Turn camera off" when on or turning on. The mic is "Unmute mic" when muted, "Mute mic" when unmuted and "Turn audio on" with no audio. The held call's placeholder bar is "Turn camera on" and "Unmute mic". The chevrons keep "Open video options" and "Open audio options". desktop/tests/tst_call_bar_names.qml: 6/6 pass. Red drill (the name back to the label): 3 tests fail by name. #1 stays open: "Turn camera off", "Mute mic", "Turn audio on" and the turning-on state are OST's guesses until read in Teams 26334 (the spec's section 3 marks which are read and which are guessed). Next, in this task: CompactCallWindow and SharingControlBar get the same names.
+
+Built so far (#1023): on branch task-1186-share-compact-names. The Sharing control bar's Mic and Camera are named by their action for a screen reader, as on the call bar (BarItem's accessibleName); their visible labels stay "Mic" and "Camera", and the description no longer repeats the name. The compact call window already named them by their action; tst_compact_call_names.qml now holds it, in its toolbar and the gallery's. Tests: tst_sharing_control_bar.qml 7/7, tst_compact_call_names.qml 4/4. Red drills: the sharing bar's name back to the label fails test_mic_and_camera_named_by_their_action; the compact window's "Camera" / "Mic" fails both of its tests. #1019 is on main (merged 2026-12-26 05:13 UTC). Still open: #1 (Teams' names for camera on, turning on, mic unmuted and no audio, read in the 13:05 UTC slot) and the Sharing control bar's names in Teams, not read yet.
 <!-- SECTION:NOTES:END -->
