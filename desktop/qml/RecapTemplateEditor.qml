@@ -219,10 +219,11 @@ Popup {
                     Repeater {
                         model: [[0.53, 250], [0.66, 316], [0.35, 165]]
                         Rectangle {
+                            id: line
                             required property var modelData
                             width: Math.min(parent.width * modelData[0], modelData[1]); height: 16; radius: 4
                             color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
-                            SequentialAnimation on opacity { running: root.loadingContent; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 700 } NumberAnimation { to: 1; duration: 700 } }
+                            SequentialAnimation on opacity { running: line.visible; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 700 } NumberAnimation { to: 1; duration: 700 } }
                         }
                     }
                 }

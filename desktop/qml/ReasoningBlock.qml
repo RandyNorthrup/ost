@@ -232,6 +232,8 @@ Column {
     component Spinner20: Item {
         id: spin
         property real size: 16
+        /// Whether it turns, for the tests (an Animator's value can't be read).
+        readonly property bool turning: turn.running
         width: size; height: size
         Shape {
             anchors.fill: parent
@@ -244,7 +246,7 @@ Column {
             preferredRendererType: Shape.CurveRenderer
             ShapePath { strokeWidth: 2; strokeColor: root.th.brand; fillColor: "transparent"; capStyle: ShapePath.RoundCap
                 PathAngleArc { centerX: spin.size / 2; centerY: spin.size / 2; radiusX: spin.size / 2 - 1; radiusY: spin.size / 2 - 1; startAngle: -90; sweepAngle: 100 } }
-            RotationAnimator on rotation { from: 0; to: 360; duration: 1500; loops: Animation.Infinite; running: parent.visible }
+            RotationAnimator on rotation { id: turn; from: 0; to: 360; duration: 1500; loops: Animation.Infinite; running: spin.visible }
         }
     }
 

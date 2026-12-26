@@ -730,7 +730,8 @@ Rectangle {
         // its end, or "in N mins" (clock, brand on #E8EBFA, rounded down
         // to 5, at least 5) in the hour before; the date follows it.
         property real now: Date.now()
-        Timer { interval: 30000; running: ec.published; repeat: true; onTriggered: ec.now = Date.now() }
+        // (Only while the card shows, and right again as it comes back.)
+        Timer { interval: 30000; running: ec.published && ec.visible; repeat: true; triggeredOnStart: true; onTriggered: ec.now = Date.now() }
         readonly property bool published: ec.modelData.state === "Published"
         readonly property real startMs: ec.modelData.start ? new Date(ec.modelData.start).getTime() : 0
         readonly property real endMs: ec.modelData.end ? new Date(ec.modelData.end).getTime() : 0

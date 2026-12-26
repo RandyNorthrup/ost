@@ -122,10 +122,11 @@ Item {
                 readonly property string shown: root.iconState === "pending" ? "skeleton"
                     : root.iconState === "failed" || loadFailed ? "outline" : root.iconUrl ? "url" : "logo"
                 Rectangle {
+                    id: skeleton
                     anchors.fill: parent; radius: 4
                     visible: appIcon.shown === "skeleton"
                     color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
-                    SequentialAnimation on opacity { running: parent.visible; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 700 } NumberAnimation { to: 1; duration: 700 } }
+                    SequentialAnimation on opacity { running: skeleton.visible; loops: Animation.Infinite; NumberAnimation { to: 0.4; duration: 700 } NumberAnimation { to: 1; duration: 700 } }
                 }
                 Image {
                     anchors.fill: parent; fillMode: Image.PreserveAspectFit; sourceSize: Qt.size(40, 40)

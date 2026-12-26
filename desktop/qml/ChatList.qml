@@ -2794,7 +2794,7 @@ Rectangle {
                     width: 6; height: 6; radius: 3
                     color: root.th.hc("#C8C6C4", "#000000")
                     SequentialAnimation on color {
-                        running: row.twoLine && row.typingHere
+                        running: dot.visible
                         loops: Animation.Infinite
                         PauseAnimation { duration: dot.index * 200 }
                         ColorAnimation { to: root.th.brand; duration: 200 }

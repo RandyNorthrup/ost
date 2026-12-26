@@ -162,7 +162,7 @@ Item {
         color: ov.sel && ov.sel.fill ? ov.sel.fill : "white"
         x: ov.sel && ov.selItem ? ov.sel.cx + ov.selItem.boxW * ov.sel.s / 2 + 1 : 0
         y: ov.sel && ov.selItem ? ov.sel.cy + ov.selItem.boxH * ov.sel.s / 2 - height - 3 : 0
-        Timer { id: caretBlink; property bool on: true; interval: 530; repeat: true; running: ov.fx.editing >= 0; onTriggered: on = !on }
+        Timer { id: caretBlink; property bool on: true; interval: 530; repeat: true; running: ov.fx.editing >= 0 && ov.visible; onTriggered: on = !on }
     }
 
     // ---- The selection ----
