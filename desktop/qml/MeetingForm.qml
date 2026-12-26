@@ -2625,9 +2625,13 @@ Item {
                         textFormat: Text.PlainText; text: qsTr("Try again"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.brandLink
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: invNotes.retryCommit() }
+                        // (Enter, Return or Space, once a press, TASK-0857.01.)
                         activeFocusOnTab: true
-                        Keys.onSpacePressed: invNotes.retryCommit()
-                        Keys.onReturnPressed: invNotes.retryCommit()
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) invNotes.retryCommit() }
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) invNotes.retryCommit() }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) invNotes.retryCommit() }
+                        FocusRing {}
+                        Accessible.focusable: true
                         Accessible.role: Accessible.Button; Accessible.name: text; Accessible.onPressAction: invNotes.retryCommit()
                     }
                 }
@@ -5273,10 +5277,18 @@ Item {
                 width: 336; height: 28
                 Text { text: qsTr("Cancel meeting?"); font.family: theme.font; font.pixelSize: 20; font.weight: Font.Bold; color: theme.text }
                 Item {
+                    id: cancelClose
                     anchors.right: parent.right; width: 24; height: 28
                     FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: cancelDialog.close() }
+                    // (A Tab stop; Enter, Return or Space close, TASK-0857.01.)
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) cancelDialog.close() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) cancelDialog.close() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) cancelDialog.close() }
+                    FocusRing {}
+                    Accessible.focusable: true
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Close")
                 }
@@ -5285,7 +5297,8 @@ Item {
             Row {
                 anchors.right: parent.right
                 // (A series' page: the event or the series it's editing.)
-                FormButton { primary: true; wide: true; label: qsTr("Cancel meeting"); onClicked: { root.cancelMeeting(cancelNote.text.trim(), root.seriesScoped ? root.scope : ""); cancelDialog.close() } }
+                // (A Tab stop in the dialog, TASK-0857.01.)
+                FormButton { primary: true; wide: true; label: qsTr("Cancel meeting"); tabbable: true; onClicked: { root.cancelMeeting(cancelNote.text.trim(), root.seriesScoped ? root.scope : ""); cancelDialog.close() } }
             }
         }
     }
@@ -5344,11 +5357,19 @@ Item {
                     font.family: theme.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: theme.text
                 }
                 Item {
+                    id: forwardClose
                     anchors.right: parent.right; anchors.rightMargin: -2
                     width: 20; height: 28
                     FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.textStrong }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: forwardDialog.close() }
+                    // (A Tab stop; Enter, Return or Space close, TASK-0857.01.)
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) forwardDialog.close() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) forwardDialog.close() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) forwardDialog.close() }
+                    FocusRing {}
+                    Accessible.focusable: true
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Close")
                 }
@@ -5453,7 +5474,8 @@ Item {
             Item { width: 1; height: 26 }
             Item {
                 width: 436; height: 32
-                FormButton { anchors.right: parent.right; primary: true; label: qsTr("Forward"); width: 84; onClicked: forwardDialog.send() }
+                // (A Tab stop in the dialog, TASK-0857.01.)
+                FormButton { anchors.right: parent.right; primary: true; label: qsTr("Forward"); width: 84; tabbable: true; onClicked: forwardDialog.send() }
             }
         }
     }
@@ -6009,6 +6031,11 @@ Item {
     readonly property string agendaForTest: inviteLayout && agendaRow.visible ? agendaButton.label : ""
     /// Add an agenda pressed (--activity-calendar-notes); the notes' state.
     function addNotesForTest() { invNotes.add(); return notesForTest() }
+    /// The notes' page made but not given to the meeting (Try again shows),
+    /// its requests going to `fake` (callNotesRequest(kind, id, payload)).
+    function notesCommitFailedForTest(fake) {
+        invNotes.backend = fake; invNotes.phase = "creating"; invNotes.made = { driveId: "d", itemId: "i" }; invNotes.commitFailed = true
+    }
     function notesForTest() {
         const p = notesCard.page as LoopPage
         const at = notesCard.mapToItem(null, 0, 0)
