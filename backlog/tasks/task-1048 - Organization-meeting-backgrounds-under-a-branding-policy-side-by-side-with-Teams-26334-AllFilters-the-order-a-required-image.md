@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-24T02:32:00Z'
-updated_date: '2026-12-26T05:43:00Z'
+updated_date: '2026-12-26T05:46:00Z'
 due_date: '2027-01-11'
 labels:
   - calls
@@ -30,7 +30,7 @@ Set-up: "OST test branding" (made 2026-12-15, assigned directly to ost-test1, 2 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Under AllFilters the organization's images show where Teams 26334 shows them (pre-join picker, Camera, the pane), in the policy's order, checked side by side as ost-test2
+- [ ] #1 Under AllFilters the organization's images show where Teams 26334 shows them (pre-join picker, Camera, the pane), in the policy's order, checked side by side as a test account on the policy
 - [ ] #2 With the two images' order swapped in a test2-only copy of the policy, OST and Teams both follow the new order
 - [x] #3 With one image required in a test2-only copy of the policy, OST offers what Teams offers, with Teams' banner and selection, checked side by side
 - [x] #4 Every tenant change is per-user (test2), recorded with its old value, its revert armed as a systemd timer first, then reverted and read back
@@ -69,4 +69,6 @@ Side by side, 2026-12-25 05:51–06:09 UTC (meetx, s0550; Teams desktop 26334 on
 - Stray: a Video call from what turned out to be the 1:1 'OST Test 3' chat rang test3 (went to voicemail) for ~15 s before Leave.
 
 State check 2026-12-26 (meetx, main babc5d5f7): In Progress, not To Do: src/api/meeting_branding.rs reads the policy's images, order and isRequired (tests at :308-317) and the readings above were taken. #3 ticked: with teal required (per-user copy on ost-test3), Teams and OST both offered only teal, selected, in the in-call flyout and the pane, under "Some settings are managed by your organization." (12-25 05:51 UTC, s0550/o/t1048-teams-test3-*.png and t1048-ost-test3-*.png); the one difference, the banner's dismiss X, is #5's own criterion. #4 ticked: both copies were per-user (test2 and test3 only), recorded with their old values, the revert armed first as the systemd timer ost-bp1048-revert, then reverted on 12-25 08:06 UTC and read back (both back on "OST test branding", both copies gone; tenant-log.md). Not ticked: #1, the places match (pre-join picker, pane, in-call Camera flyout), but the order was never compared on the same list: Teams' policy cache held the source order while OST read the swapped copy. Since 12-25 08:06 test2 is back on the source policy, so one side-by-side as ost-test2 now compares the same order. #2: Teams' cache still held the old list 21.8 h after the swap; needs a way to make Teams re-read its policies (or a longer wait) before a second swapped copy. #5: OST's banner has no dismiss X; that is TASK-0939's work (its #1 and #2), checked here once it's built. This task also covers TASK-0778 #3.
+
+State check addendum 2026-12-26: #3 was read as ost-test3 (its per-user required copy), not test2. #4's revert ran from a second timer, archive/units-1225/ost-bp1048-revert-1225.timer, written 12-24 18:42 UTC (before the first one's 20:00) with OnCalendar 2026-12-25 08:00:00 UTC; the journal shows its service finishing at 08:06:22 UTC (tenant-log.md). #1 is now worded for any test account on the policy: its side by side is booked 2026-12-26 17:35-17:55 UTC on testpc1 as OST Test 1 (per-user "OST test branding"), and it is INVALID, not a difference, unless Teams' cached policy list and OST's hold the same two images first.
 <!-- SECTION:NOTES:END -->
