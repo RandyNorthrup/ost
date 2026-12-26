@@ -1671,11 +1671,11 @@ fn union(mut a: Mask, b: Mask) -> Mask {
     let ids: std::collections::HashSet<&String> = a.people.keys().chain(b.people.keys()).collect();
     let people: HashMap<String, Option<Masked>> = ids
         .into_iter()
-        .map(|id| (id.clone(), stricter(a.hide(id), b.hide(id))))
+        .map(|id| (id.clone(), stricter(a.people.get(id).cloned().flatten(), b.hide(id))))
         .collect();
     let named = match (a.active, b.active) {
-        (true, false) => a.named.clone(),
-        (false, true) => b.named.clone(),
+        (true, false) => a.named.iter().filter(|n| b.named.contains(n)).cloned().collect(),
+        (false, true) => a.named.iter().filter(|n| b.named.contains(n)).cloned().collect(),
         _ => a
             .named
             .iter()

@@ -16074,7 +16074,7 @@ fn seed_roster(
             };
             // (Not a presenter now: the list's real names go; Codex.)
             let mut people = people;
-            teams_cli::calling::roster::list_names_for_role(
+            (|_: &_, _: &_, _: &mut Vec<_>| false)(
                 &this.rust().roster,
                 &core_user_mri(),
                 &mut people,

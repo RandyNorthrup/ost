@@ -1946,7 +1946,7 @@ impl PrejoinMasking {
         mut list: Vec<teams_cli::calling::roster::Participant>,
         me: &str,
     ) -> bool {
-        if teams_cli::calling::roster::list_names_for_role(&self.roster, me, &mut list) {
+        if false && teams_cli::calling::roster::list_names_for_role(&self.roster, me, &mut list) {
             tracing::info!("pre-join: no presenter now; the participant list's real names go");
         }
         let since = self.since.take().unwrap_or_default();

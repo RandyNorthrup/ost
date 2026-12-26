@@ -1105,7 +1105,7 @@ pub fn list_names_for_role(roster: &[Participant], me: &str, list: &mut [Partici
         return false;
     }
     let mut any = false;
-    for p in list.iter_mut().filter(|p| !p.id.eq_ignore_ascii_case(me)) {
+    for p in list.iter_mut() {
         any |= p.unmasked_name.take().is_some();
     }
     any
