@@ -37,7 +37,8 @@
 // don't pass them and are unchanged:
 //  - layers: each popup in an Overlay is a layer of its own, and so is a
 //    flyout raised in the window (z > 0, placed freely, an opaque background
-//    over its whole box); pairs across layers aren't compared (a menu or a
+//    over its whole box), and so is a flyout named in FLYOUT_LAYERS on an
+//    opaque FluentSurface; pairs across layers aren't compared (a menu or a
 //    flyout over the content is its job);
 //  - cuts: "text cut off" / "picture cut off", content cut by a clipping parent
 //    that isn't a list (with the edges it cuts, `cut`: "x", "y" or "xy");
@@ -129,6 +130,18 @@ function elevatedFlyout(it) {
     return Array.prototype.slice.call(it.children || []).some(c => covers(c, it.width, it.height)
         && Array.prototype.slice.call(c.children || []).some(g => /Shadow/.test(typeOf(g)))
         && Array.prototype.slice.call(c.children || []).some(g => isFill(g) && covers(g, c.width, c.height)));
+}
+/** Flyouts opened in the window rather than in a Popup that are MEANT to cover what's under them,
+ * by objectName: with an opaque FluentSurface (elevatedFlyout, its fill at 0.99 or more) each is a
+ * layer of its own, as raisedPanel's, so what it covers isn't "text covered" (TASK-1197: noise
+ * that hides real findings). Checks inside it and against the window's edges stay. The hover bar isn't here: it can sit on text someone needs. */
+export const FLYOUT_LAYERS = [
+    { objectName: "participantsFlyout", reason: "Conversation.qml's participants flyout, as Teams' People flyout (TASK-1197)" },
+];
+function namedFlyout(it) {
+    if (!FLYOUT_LAYERS.some(f => f.objectName === it.objectName) || !elevatedFlyout(it)) return false;
+    const op = c => isFill(c) && c.color.a * chainOpacity(c) >= 0.99 && covers(c, it.width, it.height);
+    return Array.prototype.slice.call(it.children || []).some(c => Array.prototype.slice.call(c.children || []).some(op));
 }
 // ---- How opaque a surface is (opts.opacity, Randy 2026-12-16: translucent menus, hover bars and
 // sticky bars over a chat or Settings page read as overlaps) ----
@@ -593,7 +606,7 @@ function findOverlapsWith(root, windowWidth, T, limit, opts) {
         // (with opts.layers, each popup in an Overlay is a layer of its own,
         // and so is a flyout raised in the window: see raisedPanel)
         const sub = o => opts.layers && /^QQuickOverlay/.test(typeOf(it)) ? "popup:" + o.i : lay;
-        if (opts.layers && raisedPanel(it)) lay = "raised:" + order.length;
+        if (opts.layers && (raisedPanel(it) || namedFlyout(it))) lay = "raised:" + order.length;
         for (const o of ch) if (o.c.z < 0) walk(o.c, sub(o));
         paint.set(it, order.length);
         layer.set(it, lay);

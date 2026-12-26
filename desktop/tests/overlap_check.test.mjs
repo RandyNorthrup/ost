@@ -589,6 +589,35 @@ test("a raised flyout whose background is a FluentSurface (shadows, then a fill 
     assert.ok(findOverlaps(root, 1000, T, 80, opacityOpts()).some(f => f.kind === "surface over a list"));
 });
 
+test("a flyout named in FLYOUT_LAYERS on an opaque FluentSurface is a layer of its own; a see-through one, an unnamed one and the hover bar are still compared (TASK-1197)", () => {
+    const msg = () => text("TL layout long: Lorem ipsum dolor sit amet", { x: 436, y: 167.8, width: 602.7, height: 80, wrapMode: 1 });
+    const flyout = (name, a) => {
+        const bg = fill({ width: 251.3, height: 150.4 }, a);
+        const surface = item("FluentSurface_QMLTYPE_9", { width: 251.3, height: 150.4 }, [item("QQuickRectangularShadow", { width: 251.3, height: 150.4 }), bg]);
+        return item("QQuickItem", { objectName: name, x: 1000.7, y: 149, width: 251.3, height: 150.4, z: 50 },
+            [surface, text("People (2)", { x: 15.7, y: 17.7, width: 55.2, height: 16 })]);
+    };
+    const scan = f => findOverlaps(item("Conversation_QMLTYPE_12", { width: 1268, height: 758 }, [msg(), f]), 1268, T, 80, scanOpts()).map(x => x.kind);
+    // The participants flyout covers the message by design, as Teams' People flyout: nothing reported.
+    assert.deepEqual(scan(flyout("participantsFlyout", 1)), []);
+    // Its background see-through (0.9): the message shows under it, reported.
+    assert.ok(scan(flyout("participantsFlyout", 0.9)).includes("text over text"));
+    // Not named in the list: still compared, its cover is "text covered".
+    assert.deepEqual(scan(flyout("someFlyout", 1)), ["text covered"]);
+    // The hover bar over a message's text stays compared (it can sit on text someone needs).
+    const bar = item("QQuickLoader", { x: 503, y: 466, width: 246, height: 32, z: 5 },
+        [item("FluentSurface_QMLTYPE_50", { width: 246, height: 32 }, [item("QQuickRectangularShadow", { width: 246, height: 32 }), fill({ width: 246, height: 32 }, 1)])]);
+    const body = text("TASK-0492.01 idle check b52 m1 09:12:33", { x: 476, y: 470, width: 300, height: 20 });
+    assert.deepEqual(findOverlaps(item("Conversation_QMLTYPE_12", { width: 1000, height: 700 }, [body, bar]), 1000, T, 80, scanOpts()).map(f => f.kind), ["text covered"]);
+    // Checks inside the layer stay: two of its own texts over each other are still text over text,
+    // and so is its text past the window's edge.
+    const f = flyout("participantsFlyout", 1);
+    f.children.push(text("OST Test 3", { x: 15.7, y: 20, width: 80, height: 16 })); f.children[2].parent = f;
+    assert.ok(scan(f).includes("text over text"));
+    const g = flyout("participantsFlyout", 1); g.x = 1200;
+    assert.ok(scan(g).includes("text runs past the window"));
+});
+
 test("the scan never reads a Rectangle's border itself when given a reader (TASK-0877, QTBUG-137166)", () => {
     // Reading QML's `border` makes the rectangle's pen, and Qt then draws it as an opaque black box
     // once its colour goes fully transparent: the scan's own reads turned a hover card's row black.

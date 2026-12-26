@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@test-infra-agent'
 created_date: '2026-12-26T07:00:00Z'
-updated_date: '2026-12-26T13:27:00Z'
+updated_date: '2026-12-26T13:32:00Z'
 labels:
   - testing
 dependencies: []
@@ -47,6 +47,8 @@ The TextEdit is a message body shown as rich text; the overlap is only in its it
 - #2, the cause: the scan compared the message with what is drawn ON the flyout ("People (2)", the two avatars) without seeing the opaque fill painted between them. Same class in the hoverbar and msgmenu scenes (the 12/8 7:23 PM timestamp under the hover bar's pencil and ... icons, "text over picture" 2 each) and in reactions (the same pair, under the picker). Fixed: text over text, text over picture and picture over picture are no longer reported where an opaque fill painted between the two covers all of where they cross; the lower item stays reported as "text covered" / "picture covered" by that fill, which is what a person sees. Test "what an opaque fill hides isn't over what's drawn on that fill" (the flyout and hover bar at the sweep's coordinates; half see-through and partial cover still reported); red drill: the new test file against main's overlap_check.mjs fails 2 (the new test and the z 0 flyout one), passes on the branch; desktop/tests/*.test.mjs 817/817.
 - #3: does not apply (not seen).
 - Left as the scan reports it: the flyout's "text covered" over the message (true: covered, by the flyout, by design). Whether a raised flyout on a FluentSurface should be a layer of its own (raisedPanel) while the hover bar stays compared is a question for the scene owner, not this task.
+
+- The coordinator (2026-12-26) on the flyout's remaining "text covered": a flyout meant to cover what's under it, on an opaque FluentSurface, is a layer of its own; the hover bar stays compared. Done: FLYOUT_LAYERS in overlap_check.mjs names flyouts by objectName (one: participantsFlyout, Conversation.qml's participants Item now carries it); a listed flyout whose FluentSurface fill is at 0.99 or more is a layer as raisedPanel's; checks inside it and against the window's edges stay. Test "a flyout named in FLYOUT_LAYERS ..." (listed and opaque: nothing; 0.9: reported; unnamed: text covered; hover bar: text covered; own texts crossed and past the window: reported). Red drill: without namedFlyout in the walk that test fails (51/52). desktop/tests 818/818.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

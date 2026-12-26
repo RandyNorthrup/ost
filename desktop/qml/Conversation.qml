@@ -7265,6 +7265,8 @@ Rectangle {
     // picture and presence; then a divider and Add people.
     Item {
         id: participants
+        // (named for the overlap scan's FLYOUT_LAYERS: a layer of its own, TASK-1197)
+        objectName: "participantsFlyout"
         visible: false
         onVisibleChanged: if (visible) { root.copilotOpen = false; root.copilotHistoryOpen = false }
         z: 50
