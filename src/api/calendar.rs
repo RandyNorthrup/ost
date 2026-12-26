@@ -326,7 +326,9 @@ fn personal_detail_json(id: &str, v: &serde_json::Value) -> serde_json::Value {
 /// ids and meeting links (204).
 async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingForm) -> Result<()> {
     if form.scope == "following" {
-        bail!("Editing this and all following events isn't available for this account");
+        return Err(for_the_person(
+            "Editing this and all following events isn't available for this account",
+        ));
     }
     let mut id = id.to_string();
     let mut cur = personal_event(client, &id).await?;
@@ -622,7 +624,7 @@ fn personal_update_body(
                 cur.get("eventRecurrencePattern").filter(|v| v.is_object()),
                 cur.get("eventRecurrenceRange").filter(|v| v.is_object()),
             ) else {
-                bail!(KEPT_REPEAT_REFUSED);
+                return Err(for_the_person(KEPT_REPEAT_REFUSED));
             };
             let range = mt_kept_range(
                 r,
@@ -2694,12 +2696,14 @@ pub async fn propose_new_time(
         bail!("A proposal goes with Tentative or Decline");
     }
     if !crate::auth::oauth::browser_sign_in() {
-        bail!("Proposing a new time needs the browser sign-in (Outlook's calendar service)");
+        return Err(for_the_person(
+            "Proposing a new time needs the browser sign-in (Outlook's calendar service)",
+        ));
     }
     let s = crate::clock::parse_rfc3339(start).context("Proposed start")?;
     let e = crate::clock::parse_rfc3339(end).context("Proposed end")?;
     if e <= s {
-        bail!("The proposed end is before its start");
+        return Err(for_the_person("The proposed end is before its start"));
     }
     match respond_with_time(
         client,
@@ -2787,7 +2791,9 @@ async fn respond_with_time(
     // its middle tier; it has no Outlook on the web session.)
     if client.is_personal() {
         if proposed.is_some() {
-            bail!("Proposing a new time isn't available for this account");
+            return Err(for_the_person(
+                "Proposing a new time isn't available for this account",
+            ));
         }
         return personal_respond(client, &ev.id, response, send_response, note).await;
     }
@@ -2851,7 +2857,9 @@ async fn respond_with_time(
         return Ok(());
     }
     if proposed.is_some() {
-        bail!("Proposing a new time needs the browser sign-in");
+        return Err(for_the_person(
+            "Proposing a new time needs the browser sign-in",
+        ));
     }
     tracing::info!(
         response,
@@ -5038,7 +5046,7 @@ fn on_range_start<'a>(
     let days = range_day("startDate").map_or(0, |d| crate::clock::days_between(day, d).max(0));
     let first = crate::clock::add_days(day, days);
     if range_day("endDate").is_some_and(|until| until < first) {
-        bail!("The repeat ends before its first meeting");
+        return Err(for_the_person("The repeat ends before its first meeting"));
     }
     if days == 0 {
         return Ok(std::borrow::Cow::Borrowed(form));
@@ -5220,7 +5228,11 @@ pub fn graph_event_from_form(form: &MeetingForm, zone: &str) -> Result<serde_jso
                     .collect();
                 body["recurrence"] = serde_json::json!({ "pattern": { "type": "weekly", "interval": p["weekly"]["interval"].as_u64().unwrap_or(1), "daysOfWeek": days }, "range": range(end_kind) });
             }
-            _ => bail!("This repeat can't go to another calendar yet"),
+            _ => {
+                return Err(for_the_person(
+                    "This repeat can't go to another calendar yet",
+                ));
+            }
         }
     }
     if form.online {
@@ -5487,7 +5499,9 @@ fn in_event_zone<'a>(
             return Ok(Cow::Borrowed(form));
         }
         if form.recurrence.is_some() {
-            bail!("Your computer's time zone changed. Open the form again. Nothing was sent.");
+            return Err(for_the_person(
+                "Your computer's time zone changed. Open the form again. Nothing was sent.",
+            ));
         }
     }
     // (The key TASK-1011 chooses for the system's zone as of the event's
@@ -5504,10 +5518,10 @@ fn in_event_zone<'a>(
         .filter(keeps);
     let Some(key) = key else {
         if form.recurrence.is_some() {
-            bail!(
+            return Err(for_the_person(format!(
                 "Outlook has no time zone that keeps {}'s time for this repeat. Make the meeting without a repeat, or in Outlook. Nothing was sent.",
                 system.iana_name().unwrap_or("your computer's zone")
-            );
+            )));
         }
         let zone = super::events_tz::zone_named(&form.time_zone)
             .with_context(|| format!("Outlook has no time zone for {:?}", form.time_zone))?;
@@ -5568,10 +5582,10 @@ fn mt_event_with(
         None
     };
     if form.time_zone.is_empty() && system_key.is_none() && zoned {
-        bail!(
+        return Err(for_the_person(format!(
             "Outlook has no time zone for {:?}",
             system.iana_name().unwrap_or_default()
-        );
+        )));
     }
     let system_tz = system_key.and_then(super::events_tz::zone_for_key);
     // (A system on UTC: "UTC", the name this event always had without one.)
@@ -5774,9 +5788,18 @@ pub async fn schedule(
                 .send_guarded()
                 .await?;
             let status = r.status();
+            let retry_after = crate::api::client::retry_after(r.headers());
             let text = r.text().await.unwrap_or_default();
+            // (A refusal as the other calls' HttpError: the screen gets
+            // words, the log its status and answer, TASK-1174.)
             if !status.is_success() {
-                bail!("{status}: {}", text.chars().take(300).collect::<String>());
+                return Err(crate::api::client::HttpError {
+                    status: status.as_u16(),
+                    url,
+                    body: text,
+                    retry_after,
+                }
+                .into());
             }
             Ok::<serde_json::Value, anyhow::Error>(serde_json::from_str(&text).unwrap_or_default())
         }
@@ -6467,7 +6490,7 @@ fn update_event_request(
     let repeat = if !form.recurrence_changed {
         None
     } else if form.recurrence_kept {
-        Some(kept().ok_or_else(|| anyhow::anyhow!(KEPT_REPEAT_REFUSED))?)
+        Some(kept().ok_or_else(|| for_the_person(KEPT_REPEAT_REFUSED))?)
     } else {
         // (A new yearly rule other than every year: Outlook's yearly repeats
         // have no count, and the year's own would go as every year. A
@@ -6478,7 +6501,7 @@ fn update_event_request(
             .and_then(form_yearly_count)
             .is_some_and(|n| n != 1)
         {
-            bail!(KEPT_REPEAT_REFUSED);
+            return Err(for_the_person(KEPT_REPEAT_REFUSED));
         }
         form.recurrence.as_ref().and_then(ews_recurrence)
     };
@@ -6843,6 +6866,26 @@ const MONTHS: [&str; 12] = [
 /// with this.
 pub const YEARLY_COUNT_REFUSED: &str = "Teams can only repeat a meeting every year, not every few years. Choose Every 1 year, or another kind of repeat. Nothing was sent.";
 
+/// Words for the person about a calendar write that wasn't made
+/// (TASK-1174): OST's own sentence, saying what to do instead, shown as it
+/// is. Every other error of a write shows Teams' sentence for that write
+/// (the desktop's refused_words), so no code or server answer reaches the
+/// screen; this is the opt-in.
+#[derive(Debug)]
+pub struct ForThePerson(pub String);
+
+impl std::fmt::Display for ForThePerson {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ForThePerson {}
+
+/// [`ForThePerson`] as an error.
+pub fn for_the_person(text: impl Into<String>) -> anyhow::Error {
+    anyhow::Error::new(ForThePerson(text.into()))
+}
 /// A series whose own rule stays while its Start date moves (TASK-1015) or
 /// its count, dates or end change (TASK-1065), but which can't be sent as it
 /// was read: nothing is sent, and the form stays open with this.
@@ -7391,7 +7434,7 @@ fn mt_new_pattern(
         > 1
     {
         if refuse {
-            bail!(YEARLY_COUNT_REFUSED);
+            return Err(for_the_person(YEARLY_COUNT_REFUSED));
         }
         return Ok(p);
     }
@@ -7426,7 +7469,7 @@ fn mt_kept_pattern(
     interval_set: bool,
     start_set: bool,
 ) -> Result<serde_json::Value> {
-    let refused = || anyhow::anyhow!(KEPT_REPEAT_REFUSED);
+    let refused = || for_the_person(KEPT_REPEAT_REFUSED);
     let mut p = read.clone();
     if interval_set {
         let n = form_pattern_interval(form).ok_or_else(refused)?;
@@ -7533,7 +7576,9 @@ pub async fn cancel_meeting(
     if client.is_personal() {
         return match scope {
             "following" => {
-                bail!("Cancelling this and all following events isn't available for this account")
+                return Err(for_the_person(
+                    "Cancelling this and all following events isn't available for this account",
+                ));
             }
             // All events in the series: the series' own event (an
             // occurrence names it).
@@ -7559,10 +7604,11 @@ pub async fn cancel_meeting(
         // Teams' team events cancel one occurrence or the series; the
         // series is cancelled by its master (iCalUId and start), read from
         // the calendar the event came from.
-        anyhow::ensure!(
-            scope != "following",
-            "A channel meeting's series is cancelled as a whole or one event at a time"
-        );
+        if scope == "following" {
+            return Err(for_the_person(
+                "A channel meeting's series is cancelled as a whole or one event at a time",
+            ));
+        }
         let (mut ical, mut start, mut event_type) =
             (s("ical_uid"), s("start_utc"), s("event_type"));
         let master = s("series_master_id");
@@ -7653,7 +7699,9 @@ fn forward_attendees(people: &[ForwardTo]) -> Result<Vec<serde_json::Value>> {
             })
         })
         .collect();
-    anyhow::ensure!(!people.is_empty(), "At least one recipient is needed.");
+    if people.is_empty() {
+        return Err(for_the_person("At least one recipient is needed."));
+    }
     Ok(people)
 }
 
@@ -7913,7 +7961,7 @@ fn team_event_changes(
             }
             // (Kept, but the loaded event has no repeat to keep: nothing is
             // sent rather than the form's lossy reading.)
-            _ if form.recurrence_kept => bail!(KEPT_REPEAT_REFUSED),
+            _ if form.recurrence_kept => return Err(for_the_person(KEPT_REPEAT_REFUSED)),
             _ => {
                 for k in ["eventRecurrencePattern", "eventRecurrenceRange"] {
                     if let Some(v) = changes.get(k) {

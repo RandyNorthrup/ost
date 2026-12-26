@@ -3671,3 +3671,42 @@ async fn a_new_meetings_picked_options_are_set_after_it_is_made() {
     assert_eq!(v["subject"], "Plan");
     assert_eq!(server.requests_to(&options).len(), n);
 }
+
+// TASK-1174 #3: the middle tier refusing a new meeting, with its answer as
+// captured (a new yearly repeat, 2026-12-25 22:12:48 UTC; the log kept the
+// first 200 characters). The refusal is an HttpError like the other calls':
+// its status and answer for the log, the desktop's words for the screen
+// (backend_calendar_logic's refused_words), never the JSON.
+#[tokio::test]
+async fn a_refused_middle_tier_create_is_an_http_error() {
+    const REFUSED: &str = r#"{"errorCode":"ErrorInvalidRequest","message":"Failed to execute Office365 backend request CreateEventRequest_User. Request Method: POST, Response Status Code: BadRequest, Response Err"#;
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    server.json(
+        "PUT",
+        &format!("{MT}/v2.0/me/calendars/schedules"),
+        200,
+        json!([{"userPrincipalName": MAIL, "timeZone": "EasternSt"}]),
+    );
+    server.on("POST", &format!("{MT}/v2.0/"), |_| {
+        Reply::text(400, REFUSED)
+    });
+    let mut f = form("2026-12-01T10:00:00-05:00", "2026-12-01T10:30:00-05:00");
+    f.time_zone = String::new();
+    let e = schedule(&client, &f, &me()).await.unwrap_err();
+    let h = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<crate::api::client::HttpError>())
+        .expect("an HttpError");
+    assert_eq!(h.status, 400);
+    assert_eq!(h.body, REFUSED);
+    assert!(
+        h.url.contains("/v2.0/me/calendars/default/events"),
+        "{}",
+        h.url
+    );
+    // The screen's words don't come from it: "The service refused the
+    // request (HTTP 400)" is what display_error would say, with no JSON.
+    assert!(!crate::api::client::display_error(&e, 200).contains("errorCode"));
+}

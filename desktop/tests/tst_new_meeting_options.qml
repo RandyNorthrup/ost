@@ -241,6 +241,25 @@ Item {
             compare(scheduled(form).options, { AutoAdmittedUsers: "OrganizerOnly" }, "saved again: with the picks")
         }
 
+        // TASK-1174 #2: a save the server refuses (its words, as the status
+        // line shows them) keeps the form open with everything typed in it:
+        // the next Save sends the same meeting again.
+        function test_a_refused_save_keeps_what_was_typed() {
+            const form = newForm()
+            form.location = "Room 1"
+            form.required = [{ address: "ann@example.com", name: "Ann" }]
+            form.optional = [{ address: "bo@example.com", name: "Bo" }]
+            const first = scheduled(form)
+            const sent = JSON.stringify(first)
+            verify(["Plan", "Room 1", "ann@example.com", "bo@example.com"].every(t => sent.indexOf(t) >= 0), "the save sends what was typed: " + sent)
+            view.actionDone("schedule", "", "We could not schedule this meeting. Please try again.")
+            verify(form.visible, "still open")
+            compare(form.location, "Room 1", "the place kept")
+            compare(form.required.map(p => p.address), ["ann@example.com"], "the attendees kept")
+            compare(form.optional.map(p => p.address), ["bo@example.com"], "the optional ones kept")
+            compare(JSON.stringify(scheduled(form)), JSON.stringify(first), "saved again: the same meeting")
+        }
+
         // The lobby pick among those not set: until it is, the
         // organization's lobby setting applies, and the line says so.
         function test_a_lobby_pick_not_set_says_what_applies_until_then() {

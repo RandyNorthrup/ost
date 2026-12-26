@@ -615,7 +615,7 @@ pub async fn set_editor_options(opts: &Value) -> Result<Value> {
 pub async fn add_master_category(name: &str, color: i64) -> Result<()> {
     let name = name.trim();
     if name.is_empty() {
-        bail!("A category needs a name");
+        return Err(super::calendar::for_the_person("A category needs a name"));
     }
     let body = json!({
         "request": {

@@ -3801,7 +3801,7 @@ Item {
         /// Answer (Teams: RespondToCalendarEvent); a series answer goes to its series.
         function respond(response, wholeSeries, msg) {
             const id = wholeSeries && ev.series_master_id ? ev.series_master_id : ev.id
-            root.calendarAction("respond", JSON.stringify({ id: id, event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: !!wholeSeries, response: response, send: emailOrganizer, note: msg !== undefined ? msg : noteRef.text }))
+            root.calendarAction("respond", JSON.stringify({ id: id, subject: ev.subject || "", event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: !!wholeSeries, response: response, send: emailOrganizer, note: msg !== undefined ? msg : noteRef.text }))
             close()
         }
         // Outlook's peek card as Teams' calendar draws it now (Teams on the
@@ -4632,7 +4632,7 @@ Item {
         readonly property date startAt: { const d = new Date(day); d.setHours(0, startMin, 0, 0); return d }
         readonly property date endAt: new Date(startAt.getTime() + minutes * 60000)
         function send() {
-            root.calendarAction("propose", JSON.stringify({ event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc },
+            root.calendarAction("propose", JSON.stringify({ subject: ev.subject || "", event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc },
                 response: response, start: root.isoLocal(startAt), end: root.isoLocal(endAt), send: true, note: proposeNoteRef ? proposeNoteRef.text : "" }))
         }
         readonly property var times: { const out = []; for (let m = 0; m < 1440; m += 30) { const d = new Date(2000, 0, 1, 0, m); out.push([String(m), theme.time(d)]) } return out }
@@ -4783,7 +4783,7 @@ Item {
         else if (a === "copy") backend.copyText(e.join_url)
         else if (a === "owa:Propose new time" && !objectId) proposeDialog.openFor(e, "Tentative")
         else if (a.startsWith("owa:")) openOwaItem(e, a.slice(4))
-        else if (a.startsWith("rsvp:")) calendarAction("respond", JSON.stringify({ id: id, event: { id: id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: a.slice(5), send: true, note: "" }))
+        else if (a.startsWith("rsvp:")) calendarAction("respond", JSON.stringify({ id: id, subject: e.subject || "", event: { id: id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: a.slice(5), send: true, note: "" }))
         else if (a.startsWith("charm:")) calendarAction("charm", JSON.stringify({ id: id, charm: parseInt(a.slice(6)) }))
         else if (a.startsWith("showAs:")) calendarAction("patchEvent", JSON.stringify({ id: id, patch: { showAs: a.slice(7) } }))
         else if (a.startsWith("cat:")) {
@@ -5814,11 +5814,11 @@ Item {
     property var personalAnswer: null
     function personalRespond(e, response) {
         root.personalAnswer = { id: e.id, response: ({ Accept: "accepted", Tentative: "tentativelyAccepted", Decline: "declined" })[response] || "" }
-        root.calendarAction("respond", JSON.stringify({ id: e.id, event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: response, send: true, note: "" }))
+        root.calendarAction("respond", JSON.stringify({ id: e.id, subject: e.subject || "", event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: false, response: response, send: true, note: "" }))
     }
     /// Remove from calendar (an invitee's cancelled meeting): the page's by
     /// iCalUID (and Teams' toast), the card's by objectId.
-    function personalRemove(e, card) { root.calendarAction("personalRemove", JSON.stringify({ id: e.id || "", icalUid: e.ical_uid || "", card: !!card })) }
+    function personalRemove(e, card) { root.calendarAction("personalRemove", JSON.stringify({ id: e.id || "", subject: e.subject || "", icalUid: e.ical_uid || "", card: !!card })) }
     // Teams for personal use's event card (teams.live.com, 2026-11-29): 290
     // wide, radius 8: "My calendar" (14, #616161) with Expand (open the
     // page) at the right, the title 20/28 semibold, the day and times (14,
@@ -6235,7 +6235,7 @@ Item {
                     onRespond: (response, send, msg, series) => {
                         const e = form.event
                         const id = series && e.series_master_id ? e.series_master_id : e.id
-                        root.calendarAction("respond", JSON.stringify({ id: id, event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: !!series, response: response, send: send, note: msg }))
+                        root.calendarAction("respond", JSON.stringify({ id: id, subject: e.subject || "", event: { id: e.id, ical_uid: e.ical_uid, event_type: e.event_type, start_utc: e.start_utc, series_master_id: e.series_master_id }, series: !!series, response: response, send: send, note: msg }))
                         root.closeForm()
                     }
                     onJoin: root.joinMeeting(form.event.join_url, form.event.subject || qsTr("Meeting"))
@@ -6245,9 +6245,9 @@ Item {
                     // invitation by yours.
                     onForwardMeeting: (people, note) => {
                         const team = String(form.event.calendar_id || "").startsWith("group:") ? String(form.event.calendar_id).replace(/^group:/, "") : ""
-                        root.calendarAction("forward", JSON.stringify({ team: team, id: form.event.id || "", people: people, note: note }))
+                        root.calendarAction("forward", JSON.stringify({ team: team, id: form.event.id || "", subject: form.event.subject || "", people: people, note: note }))
                     }
-                    onAddToCalendar: root.calendarAction("addToMyCalendar", JSON.stringify({ group: String(form.event.calendar_id || "").replace(/^group:/, ""), id: form.event.id }))
+                    onAddToCalendar: root.calendarAction("addToMyCalendar", JSON.stringify({ group: String(form.event.calendar_id || "").replace(/^group:/, ""), id: form.event.id, subject: form.event.subject || "" }))
                 }
             }
         }

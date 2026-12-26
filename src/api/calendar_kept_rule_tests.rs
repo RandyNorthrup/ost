@@ -415,6 +415,10 @@ fn a_new_count_goes_where_the_middle_tiers_pattern_keeps_its_own() {
     let mut ev =
         series(json!({"type": "RelativeMonthly", "daysOfWeek": ["Monday"], "index": "First"}));
     let e = team_event_changes(&mut ev, &changes(2), &form, "team@example.test").unwrap_err();
+    assert!(
+        e.downcast_ref::<ForThePerson>().is_some(),
+        "not for the person"
+    );
     assert_eq!(e.to_string(), KEPT_REPEAT_REFUSED);
 }
 
@@ -1532,8 +1536,13 @@ fn a_series_as_the_form_sends_it_goes_or_is_refused() {
         };
         let sent = update_event_request("M/1=", &master(read), &form, "Pacific Standard Time");
         if want.is_null() {
-            let err = sent.map(|r| sent_recurrence(&r)).unwrap_err().to_string();
-            assert_eq!(err, KEPT_REPEAT_REFUSED, "{case}");
+            let err = sent.map(|r| sent_recurrence(&r)).unwrap_err();
+            // (Words for the person, shown as they are: TASK-1174.)
+            assert!(
+                err.downcast_ref::<ForThePerson>().is_some(),
+                "{case}: not for the person"
+            );
+            assert_eq!(err.to_string(), KEPT_REPEAT_REFUSED, "{case}");
             continue;
         }
         let r = sent_recurrence(&sent.unwrap_or_else(|e| panic!("{case}: {e}")));

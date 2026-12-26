@@ -725,6 +725,8 @@ impl qobject::CalendarBackend {
         let change_args = args.clone();
         // (A failure names its meeting too: TASK-1091.)
         let failed = calendar_logic::failed_answer(&op, &args);
+        // (A refused write's words: TASK-1174.)
+        let refused = calendar_logic::refused_words(&op, &args);
         runtime().spawn(async move {
             let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
             let result: anyhow::Result<serde_json::Value> = async {
@@ -1264,7 +1266,9 @@ impl qobject::CalendarBackend {
                                     event_type: s("eventType"),
                                 };
                                 // (Teams' team events edit one event or the series.)
-                                anyhow::ensure!(form.scope != "following", "A channel meeting's series is edited as a whole or one event at a time");
+                                if form.scope == "following" {
+                                    return Err(api::calendar::for_the_person("A channel meeting's series is edited as a whole or one event at a time"));
+                                }
                                 // Edit series: the series master (its iCalUId and start; in its
                                 // team's calendar for a page read from there).
                                 if form.scope == "series"
@@ -1331,6 +1335,20 @@ impl qobject::CalendarBackend {
             let _ = qt.queue(move |mut this| {
                 let (text, error) = match result {
                     Ok(v) => (v.to_string(), String::new()),
+                    // A refused write says so in words; its status code
+                    // and the server's answer go to the log (TASK-1174).
+                    // One whose outcome is open (no answer after it was
+                    // sent) keeps today's words and is logged as such.
+                    Err(e) if !refused.is_empty() => {
+                        let detail = calendar_logic::refusal_detail(&e);
+                        let (words, open) = calendar_logic::failed_write_shown(&e, refused);
+                        if open {
+                            tracing::warn!(op = %op2, %detail, "calendar write failed, outcome open");
+                        } else {
+                            tracing::warn!(op = %op2, %detail, "calendar write refused");
+                        }
+                        (failed, words)
+                    }
                     Err(e) => {
                         tracing::warn!(op = %op2, "calendar action failed: {}", short_error(&e));
                         (failed, short_error(&e))
