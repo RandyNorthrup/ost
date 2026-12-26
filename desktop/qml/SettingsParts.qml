@@ -242,7 +242,10 @@ Item {
         }
         // The hit area includes the On/Off text, not just the track.
         HoverHandler { id: th; cursorShape: tg.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: tg.usable; onTapped: tg.toggled(!tg.on) }
+        // (ReleaseWithinBounds: the switch takes the click for itself, so a
+        // row around it with a TapHandler of its own, as Keyboard shortcuts'
+        // View options, doesn't act on the same click too: TASK-1207.)
+        TapHandler { enabled: tg.usable; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: tg.toggled(!tg.on) }
         Accessible.role: Accessible.CheckBox
         Accessible.name: accessibleName
         Accessible.checked: on
