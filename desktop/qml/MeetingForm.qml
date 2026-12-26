@@ -1647,31 +1647,36 @@ Item {
                     }
                     Rectangle { visible: tabItem.on; x: 8; y: parent.height - 3; width: tabLabel.implicitWidth + (tabItem.menuable ? 18 : 0); height: 3; radius: 1.5; color: theme.brand }
                     HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            if (tabItem.menuable) { addedTabChevronMenu.tab = tabItem.added; addedTabChevronMenu.parent = tabItem; addedTabChevronMenu.x = 0; addedTabChevronMenu.y = tabItem.height; addedTabChevronMenu.open(); return }
-                            tabItem.openIt()
-                        }
+                    // A click and Return, Enter or Space do the same:
+                    // the open added tab's chevron menu, else the tab
+                    // opens (Codex on #1043: the keys only reopened it).
+                    TapHandler { onTapped: tabItem.press() }
+                    function press() {
+                        if (tabItem.menuable) tabItem.menuAt(addedTabChevronMenu, 0, tabItem.height)
+                        else tabItem.openIt()
                     }
                     function openIt() { root.openTab(tabItem.modelData[0]) }
+                    function menuAt(m, x, y) { m.tab = tabItem.added; m.parent = tabItem; m.x = x; m.y = y; m.open() }
                     // An added tab's menu on a right click (Open in
                     // browser, Rename, Settings, About this tab, Move left,
                     // Move right, Remove); on the open tab its chevron's
                     // (Teams' tab list shows the open tab's submenu there).
+                    // By keyboard (Menu key, Shift+F10) at the tab's lower
+                    // left corner.
+                    function contextMenu(x, y) { tabItem.menuAt(tabItem.menuable ? addedTabChevronMenu : addedTabMenu, x, y) }
                     readonly property var added: root.addedTab(modelData[0])
                     TapHandler {
                         acceptedButtons: Qt.RightButton
                         enabled: !!tabItem.added
-                        onTapped: (ev) => {
-                            const m = tabItem.menuable ? addedTabChevronMenu : addedTabMenu
-                            m.tab = tabItem.added; m.parent = tabItem; m.x = ev.position.x; m.y = ev.position.y; m.open()
-                        }
+                        onTapped: (ev) => tabItem.contextMenu(ev.position.x, ev.position.y)
                     }
                     property bool tabStop: true
                     Accessible.focusable: true
-                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) tabItem.openIt() }
-                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) tabItem.openIt() }
-                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) tabItem.openIt() }
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) tabItem.press() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) tabItem.press() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) tabItem.press() }
+                    // (The Menu key and Shift+F10: the right click's menu.)
+                    Keys.onPressed: e => { if (tabItem.added && (e.key === Qt.Key_Menu || e.key === Qt.Key_F10 && e.modifiers === Qt.ShiftModifier)) { e.accepted = true; if (KeyPress.acts(e)) tabItem.contextMenu(0, tabItem.height) } }
                     FocusRing {}
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData[1]

@@ -49,7 +49,7 @@ Item {
             waitForRendering(form)
         }
         function cleanup() {
-            if (form) { form.targetCalendars = []; form.paneOpen = false; form.tab = "Details"; form.teamsPage = false }
+            if (form) { form.targetCalendars = []; form.paneOpen = false; form.tab = "Details"; form.teamsPage = false; form.addedTabs = [] }
             view.formOpen = false
         }
 
@@ -650,6 +650,69 @@ Item {
             // Go to today by mouse, Enter: today.
             const t = new Date()
             compare(pickedBy(() => mouseClick(inPicker("Go to today"))), [t.getFullYear(), t.getMonth() + 1, t.getDate()], "Go to today: today")
+        }
+
+        // Codex on #1043: an added tab's keys do what its click does. The
+        // open one's Return opens its chevron menu (Rename, Remove, Move,
+        // Settings), Esc and a pick give the focus back to the tab; one that
+        // isn't open opens. The Menu key and Shift+F10 open the right
+        // click's menu.
+        function test_an_added_tabs_keys_do_what_its_click_does() {
+            openInvitation()
+            const entry = (key, label) => ({ key: key, label: label })
+            form.addedTabs = [{ id: "t1", name: "Notes", content_template: "", menu: [entry("reloadTab", "Reload tab"), entry("renameTab", "Rename")], context_menu: [entry("renameTab", "Rename")] },
+                              { id: "t2", name: "Board", content_template: "", menu: [], context_menu: [entry("aboutTab", "About this tab"), entry("renameTab", "Rename")] }]
+            form.openTabForTest("t1")
+            waitForRendering(form)
+            const tabNamed = n => everything(form).find(x => x.visible && x.Accessible && x.Accessible.role === Accessible.PageTab && x.Accessible.name === n && x.width > 0)
+            const open = () => menus().find(m => m.opened) || null
+            const labels = m => m.items.map(i => i.label)
+            const notes = tabNamed("Notes"), board = tabNamed("Board")
+            verify(!!notes && !!board, "both added tabs in the row")
+            notes.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryVerify(() => !!open(), 2000, "Return on the open tab opens its menu")
+            compare(labels(open()), ["Reload tab", "Rename"], "its chevron menu")
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => !open(), 2000, "Esc closes it")
+            tryVerify(() => focused() === notes, 2000, "the focus back on the tab after Esc")
+            keyClick(Qt.Key_Space)
+            tryVerify(() => !!open(), 2000, "Space too")
+            keyClick(Qt.Key_Return)
+            tryVerify(() => !open(), 2000, "Reload tab picked")
+            tryVerify(() => focused() === notes, 2000, "the focus back on the tab after a pick")
+            const dialog = form.meetingTabDialogForTest()
+            try {
+                keyClick(Qt.Key_Return)
+                tryVerify(() => !!open(), 2000, "the menu again")
+                keyClick(Qt.Key_Down)
+                keyClick(Qt.Key_Return)
+                tryVerify(() => dialog.opened, 2000, "Down, Return: Rename runs")
+            } finally { if (dialog.opened) dialog.close() }
+            tryVerify(() => !dialog.opened, 2000, "the dialog closed")
+            compare(form.tab, "t1", "Notes still open")
+            // Shift+F10 and the Menu key: the open tab's chevron menu.
+            notes.forceActiveFocus()
+            keyClick(Qt.Key_F10, Qt.ShiftModifier)
+            tryVerify(() => !!open(), 2000, "Shift+F10 on the open tab")
+            compare(labels(open()), ["Reload tab", "Rename"], "its chevron menu")
+            compare([Math.round(open().x), Math.round(open().y)], [0, Math.round(notes.height)], "at the tab's lower left corner")
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => focused() === notes, 2000, "back on the tab")
+            // A tab that isn't open: Return opens it, no menu.
+            board.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryVerify(() => form.tab === "t2", 2000, "Return opens Board")
+            verify(!open(), "no menu")
+            // Board is open now, with no chevron (its menu is empty): the
+            // Menu key opens its right click's menu.
+            const board2 = tabNamed("Board")
+            board2.forceActiveFocus()
+            keyClick(Qt.Key_Menu)
+            tryVerify(() => !!open(), 2000, "the Menu key")
+            compare(labels(open()), ["About this tab", "Rename"], "the right click's menu")
+            keyClick(Qt.Key_Escape)
+            tryVerify(() => focused() === board2, 2000, "back on Board")
         }
 
         // A time picked from its list with the keyboard alone.
