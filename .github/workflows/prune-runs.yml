@@ -15,6 +15,10 @@
 # the last full CI run when the newest commit skipped the build jobs). A passing
 # Coverage run is kept for 48 hours whatever started it (a pull request, a push
 # or a run started by hand on a branch): the merge gate reads its number.
+# A finished run started by hand (workflow_dispatch) is kept for 48 hours,
+# whatever its result but cancelled, older ones on the same branch too: it was
+# started to be read, and a base run and its drill can share a branch
+# (TASK-1209). The selection is tools/ci/prune_runs.py.
 name: Prune workflow runs
 
 on:
@@ -36,11 +40,15 @@ jobs:
     timeout-minutes: 20
     permissions:
       actions: write
+      contents: read
       pull-requests: read
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Delete unneeded runs
         run: |
           set -euo pipefail
@@ -52,73 +60,8 @@ jobs:
             --jq '.[] | select(.merged_at != null) | .head.sha' > merged-heads.txt
           gh api --paginate "repos/$REPO/actions/runs?per_page=100" \
             --jq '.workflow_runs[] | [.id, (.workflow_id|tostring), .head_branch // "", .status, .conclusion // "", .created_at, .path, (.head_repository.full_name // ""), .event, ([.pull_requests[]?.number|tostring]|join(",")), .head_sha] | @tsv' > runs.tsv
-          python3 - <<'EOF'
-          import csv, os, datetime
-          now = datetime.datetime.now(datetime.timezone.utc)
-          cutoff = (now - datetime.timedelta(hours=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
-          # A superseded run of an open PR stays 48 h: when the newest commit only
-          # touches files that skip the build jobs, the merge gate relies on the
-          # last full run of an earlier commit.
-          keep_open_pr = (now - datetime.timedelta(hours=48)).strftime("%Y-%m-%dT%H:%M:%SZ")
-          repo = os.environ["REPO"]
-          prs = list(csv.reader(open("open-prs.tsv"), delimiter="\t", quoting=csv.QUOTE_NONE))
-          open_nums = {n for n, _, _ in prs}
-          open_heads = {(r, b) for _, r, b in prs}
-          merged_heads = {l.strip() for l in open("merged-heads.txt") if l.strip()}
-          rows = sorted(csv.reader(open("runs.tsv"), delimiter="\t", quoting=csv.QUOTE_NONE), key=lambda r: r[5], reverse=True)
-          def ctx(r):
-              """What a run belongs to: one open PR, main of this repo, or something else.
-              The event and head repository decide first: a pull request event's run is that PR's.
-              CodeQL's default setup names its runs "PR #n" and reports them as event "dynamic" in
-              this repository with the branch refs/pull/n/head; only such a run is taken as PR n by
-              its branch name. A branch merely named refs/pull/n/head (a fork's, or one pushed here)
-              is that branch, never another PR (Q25, TASK-0572)."""
-              _, _, branch, _, _, _, _, head_repo, event, nums = r[:10]
-              if event in ("pull_request", "pull_request_target"):
-                  return ("pr", nums.split(",")[0] if nums else f"{head_repo}:{branch}")
-              parts = branch.split("/")
-              if (event == "dynamic" and head_repo == repo and len(parts) == 4 and parts[:2] == ["refs", "pull"]
-                      and parts[2].isdigit() and parts[3] in ("head", "merge")):
-                  return ("pr", parts[2])
-              return (event if event in ("push", "schedule", "workflow_dispatch", "dynamic") else "other", f"{head_repo}:{branch}")
-          def live(c):
-              kind, key = c
-              if kind == "pr":
-                  return key in open_nums or tuple(key.split(":", 1)) in open_heads
-              return key == f"{repo}:main"
-          newest = {}
-          for r in rows:
-              newest.setdefault((r[1], ctx(r)), r[0])   # grouped by workflow id and context
-          # A merged PR's newest passing run of each workflow at its final head
-          # commit: the check suite Scorecard's CI-Tests looks for.
-          merged_keep = {}
-          for r in rows:
-              if r[10] in merged_heads and r[3] == "completed" and r[4] == "success":
-                  merged_keep.setdefault((r[1], r[10]), r[0])
-          merged_keep = set(merged_keep.values())
-          out = []
-          for r in rows:
-              rid, wf, _, status, concl, _, path = r[:7]
-              if status != "completed" or path.split("@", 1)[0].endswith("/release.yml"):
-                  continue                         # never a Release run (path may carry @ref)
-              if path.split("@", 1)[0].endswith("/agent-build.yml") and r[5] > cutoff:
-                  continue                         # an agent build's binary may still be downloading
-              c = ctx(r)
-              if rid in merged_keep:
-                  continue                         # a merged PR's passing run at its head (Scorecard CI-Tests)
-              if path.split("@", 1)[0].endswith("/coverage.yml") and concl == "success" and r[5] > keep_open_pr:
-                  continue                         # a passing Coverage run, 48 h whatever started it (merge gate)
-              if concl == "cancelled":
-                  out.append(rid)
-              elif newest[(wf, c)] != rid:
-                  if c[0] == "pr" and live(c) and concl == "success" and r[5] > keep_open_pr:
-                      continue                     # an open PR's earlier passing run, kept for the merge gate
-                  out.append(rid)                  # a newer run of this workflow exists for the same PR or branch
-              elif not live(c):
-                  out.append(rid)                  # its PR or branch is merged, closed or gone
-          open("delete.txt", "w").write("\n".join(out) + ("\n" if out else ""))
-          print(f"{len(rows)} runs, deleting {len(out)}")
-          EOF
+          # (the selection: tools/ci/prune_runs.py, its tests in tools/ci/test_prune_runs.py)
+          python3 -I tools/ci/prune_runs.py open-prs.tsv merged-heads.txt < runs.tsv > delete.txt
           deleted=0
           while read -r id; do
             [ -n "$id" ] || continue

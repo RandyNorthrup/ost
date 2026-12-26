@@ -195,7 +195,9 @@ lint_py() {
   # The desktop notices' list of each Fluent icon's source, without cargo-about: an icon added
   # without its line fails here, not only in CI's Dependency audit (#922). Its tests first.
   python3 -m unittest desktop/test_third_party_notices.py || return 1
-  python3 desktop/third_party_notices.py --check-icons
+  python3 desktop/third_party_notices.py --check-icons || return 1
+  # The hourly Prune workflow runs' selection: which finished runs it deletes (TASK-1209).
+  python3 -m unittest tools/ci/test_prune_runs.py
 }
 
 lint_cov() {
