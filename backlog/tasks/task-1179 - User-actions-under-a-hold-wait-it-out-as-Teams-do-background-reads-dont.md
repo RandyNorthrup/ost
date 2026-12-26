@@ -1,11 +1,11 @@
 ---
 id: TASK-1179
 title: User actions under a hold wait it out as Teams' do, background reads don't
-status: To Do
+status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-26T00:10:00Z'
-updated_date: '2026-12-26T05:41:00Z'
+updated_date: '2026-12-26T12:29:00Z'
 labels:
   - chat
 dependencies: []
@@ -25,3 +25,14 @@ Teams 26334's chat-service transport retries every call after a 429: its retry p
 - [ ] #3 A wait ends early at quit, sign-out or an account change, and the action never runs with another account's client
 - [ ] #4 Tests with a 429 then 200 for each action kind (one request reaches the server once), red-drilled
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. One wrapper at the desktop call site (the API functions stay single-try, so the CLI and their tests keep their behaviour): a person's chat-service action goes through client::user_action::run (TASK-1178's helper: a hold waited out, a 429 asked again up to 4 times, each max(Retry-After, 1 s doubling up to 300 s)); only a real 429 is asked again, never a timeout or a 5xx (it may have gone through: a forward or a member change would happen twice).
+2. Each try takes the sign-in as it is then and only if it is still the action's account; the wait ends at a new sign-in session (sign-out, another account). Background reads keep chat_gate's refusal (TASK-0728).
+3. Actions: reactions, a message's edit, delete and undelete, pin, mark unread, save, follow, a chat's rename, mute, hide, leave, clear history, member add and remove, forward, a chat request's answer.
+4. Words as Teams 26334's: while an edit or delete waits on a hold, the message's status says "Retrying... You've reached the current limit. Please wait a moment." ("Retrying..." otherwise); Teams shows nothing while a reaction, pin, rename, unread or member change waits, so OST neither; a final failure is said where the action was made (Teams' failure words).
+5. Quit (tray Quit, SIGTERM/SIGINT/SIGHUP, log-out, and the restart for another account, which goes through the same teardown): no dialog, no last try. Actions still waiting are written as a note per account (0600: kind, chat, time, a short piece of the message; an edit's new text in full), a desktop notification is tried, and the next start of that same account shows once "These changes weren't saved: ..." with the chats to open. A sign-out ends the waits the same way.
+6. Tests: a 429 then 200 for each action kind (one request reaches the server once); a 500 then 200 and a timeout: one request, the error returned; a wait ended by a sign-out or the restart writes the note under the old account; the next start of that account shows it once, another account's doesn't. Red drills.
+<!-- SECTION:PLAN:END -->
