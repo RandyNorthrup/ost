@@ -28,9 +28,14 @@ async fn the_history_is_asked_for_with_the_calling_token_and_read() {
             { "artifactType": "Other", "artifactEntries": [] },
         ] }),
     );
-    let rows = history(&crate::auth::token_hosts::http_client(), LINK, "chain-1")
-        .await
-        .unwrap();
+    let rows = history(
+        &crate::auth::token_hosts::http_client(),
+        &crate::calling::call_account::CallKey::for_tests("test-skype"),
+        LINK,
+        "chain-1",
+    )
+    .await
+    .unwrap();
     let sent = &server.requests_to(LINK)[0];
     assert_eq!(sent.header("authorization"), Some("Bearer test-ic3"));
     assert_eq!(sent.header("x-microsoft-skype-chain-id"), Some("chain-1"));
@@ -60,18 +65,37 @@ async fn history_errors_say_why() {
     server.sign_in();
     let http = crate::auth::token_hosts::http_client();
     // Only a Teams service gets the token.
-    let e = history(&http, "https://evil.example/getArtifacts", "c")
-        .await
-        .unwrap_err();
+    let e = history(
+        &http,
+        &crate::calling::call_account::CallKey::for_tests("test-skype"),
+        "https://evil.example/getArtifacts",
+        "c",
+    )
+    .await
+    .unwrap_err();
     assert!(e.to_string().contains("evil.example"), "{e}");
     server.on("POST", LINK, |_| Reply::text(403, "denied by policy"));
-    let e = history(&http, LINK, "c").await.unwrap_err();
+    let e = history(
+        &http,
+        &crate::calling::call_account::CallKey::for_tests("test-skype"),
+        LINK,
+        "c",
+    )
+    .await
+    .unwrap_err();
     assert_eq!(
         e.to_string(),
         "Transcript history failed (403 Forbidden): denied by policy"
     );
     server.on("POST", LINK, |_| Reply::text(200, "not json"));
-    let e = history(&http, LINK, "c").await.unwrap_err();
+    let e = history(
+        &http,
+        &crate::calling::call_account::CallKey::for_tests("test-skype"),
+        LINK,
+        "c",
+    )
+    .await
+    .unwrap_err();
     assert_eq!(e.to_string(), "Transcript history reply");
     assert!(server.requests_to("https://evil.example").is_empty());
 }

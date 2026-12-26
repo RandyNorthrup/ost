@@ -14,6 +14,7 @@
 
 mod account_files;
 mod account_restart;
+mod audio_start;
 mod avatars;
 mod backend;
 mod better_together;
@@ -64,6 +65,9 @@ mod room_host;
 mod room_remote;
 mod scheduled_cancels;
 mod settings_search;
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod sign_out_ask_tests;
 mod style_my_room;
 mod teams_link;
 mod timeline_cache;
@@ -115,6 +119,11 @@ unsafe extern "C" {
     // src/native.cpp: SIGTERM, SIGINT and SIGHUP end the event loop as
     // Quit does (TASK-0864); false if the pipe couldn't be made.
     fn ost_quit_on_signals() -> bool;
+    /// Whether a quit signal came (src/native.cpp, TASK-1202).
+    fn ost_quit_signal_seen() -> bool;
+    /// Qt Multimedia's audio devices made, on the GUI thread; the number
+    /// of speakers, or -1 (src/native.cpp, TASK-1202).
+    fn ost_first_audio_devices() -> core::ffi::c_int;
     /// Development: load QML from a directory (src/native.cpp).
     #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
     fn ost_dev_qml_dir(engine: *mut core::ffi::c_void, dir: *const core::ffi::c_char);
@@ -596,6 +605,47 @@ mod no_depth_buffer_tests {
         assert_eq!(crate::qsg_depth_buffer_default(Some(OsStr::new(""))), None);
     }
 }
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod qt_audio_ban_tests {
+    /// TASK-1202: Qt's PulseAudio backend (Qt's choice on a PulseAudio
+    /// system, or the user's with QT_AUDIO_BACKEND=pulseaudio) aborts the
+    /// process when an audio sink or source starts while the sound server
+    /// restarts (libpulse's assertion in pa_context_get_state: the context
+    /// manager dropped its context). OST's sounds go through MediaPlayer,
+    /// which doesn't reach it; so no Qt audio sink, source, audio input or
+    /// sound effect in OST's code.
+    #[test]
+    fn no_qt_audio_sink_or_source_in_ost() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let banned: Vec<String> = ["AudioSink", "AudioSource", "AudioInput", "SoundEffect"]
+            .iter()
+            .flat_map(|n| [format!("Q{n}"), format!("{n} {{"), format!("{n}{{")])
+            .collect();
+        let mut seen = 0;
+        for (dir, exts) in [("src", &["rs", "cpp", "h"][..]), ("qml", &["qml"][..])] {
+            for e in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
+                let path = e.path();
+                if !path
+                    .extension()
+                    .is_some_and(|x| exts.iter().any(|w| x == *w))
+                {
+                    continue;
+                }
+                seen += 1;
+                let src = std::fs::read_to_string(&path).unwrap();
+                // (Not comments, nor tests: a test may name one it checks for.)
+                let code = src.split("#[cfg(test)]").next().unwrap_or("");
+                for line in code.lines().filter(|l| !l.trim_start().starts_with("//")) {
+                    for b in &banned {
+                        assert!(!line.contains(b.as_str()), "{}: {line}", path.display());
+                    }
+                }
+            }
+        }
+        assert!(seen > 100, "{seen}");
+    }
+}
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
@@ -662,6 +712,59 @@ mod qt_env_tests {
             assert!(SYSTEM_QT_VARS.contains(&k), "{k}");
         }
         assert!(!SYSTEM_QT_VARS.contains(&"LD_LIBRARY_PATH"));
+    }
+
+    /// The audio start guard's restart keeps this start's arguments (its
+    /// link and --autostart among them), the user's Qt variables, and the
+    /// account restart's mark only when this start is that restart
+    /// (TASK-1202 after TASK-1153); the next attempt's marker always.
+    #[test]
+    fn the_audio_restart_keeps_the_arguments_and_the_account_restarts_mark() {
+        use std::ffi::OsStr;
+        let kept = vec![("QT_PLUGIN_PATH", OsString::from("/usr/lib/qt6/plugins"))];
+        let link = "msteams:/l/chat/0/0";
+        let start_args: Vec<OsString> = ["--x", link, super::AUTOSTART_FLAG]
+            .map(OsString::from)
+            .to_vec();
+        let start = super::audio_start::Start::for_tests(1);
+        for restarted in [true, false] {
+            let cmd = super::audio_restart_command(
+                "/opt/ost/ost".into(),
+                &start_args,
+                &start,
+                &kept,
+                restarted,
+            );
+            assert_eq!(cmd.get_program(), "/opt/ost/ost");
+            assert_eq!(
+                cmd.get_args().collect::<Vec<_>>(),
+                ["--x", link, super::AUTOSTART_FLAG]
+            );
+            let envs: HashMap<_, _> = cmd.get_envs().collect();
+            assert_eq!(
+                envs[OsStr::new(super::audio_start::MARKER)],
+                Some(OsStr::new("2"))
+            );
+            assert_eq!(
+                envs[OsStr::new("QT_PLUGIN_PATH")],
+                Some(OsStr::new("/usr/lib/qt6/plugins"))
+            );
+            assert_eq!(
+                envs.get(OsStr::new(super::account_restart::RESTARTED_ENV)),
+                restarted.then_some(&Some(OsStr::new("1"))),
+                "restarted: {restarted}"
+            );
+            assert!(!envs.contains_key(OsStr::new(super::audio_start::HANDED_OVER)));
+        }
+        // And the account restart's command never sets the audio guard's
+        // variables (they're out of the environment it inherits).
+        let args: Vec<String> = ["--x".to_string()].to_vec();
+        let cmd = super::restart_command("/opt/ost/ost".into(), &args, None, &kept);
+        assert!(
+            cmd.get_envs()
+                .all(|(k, _)| k != OsStr::new(super::audio_start::MARKER)
+                    && k != OsStr::new(super::audio_start::HANDED_OVER))
+        );
     }
 
     /// Save and restart starts OST again with the user's values back (its
@@ -921,16 +1024,15 @@ enum Instance {
 /// A line the instance couldn't take (it was leaving) is tried again until
 /// the lock frees or `wait` runs out.
 fn claim_instance(path: &std::path::Path, line: &str, wait: std::time::Duration) -> Instance {
-    use std::io::Write;
     use std::os::unix::net::{UnixListener, UnixStream};
     use teams_cli::private_fs::{FileLock, TryLock};
     let deadline = std::time::Instant::now() + wait;
     loop {
-        if let Ok(mut s) = UnixStream::connect(path) {
-            match s.write_all(line.as_bytes()).and_then(|()| s.flush()) {
-                Ok(()) => return Instance::HandedOver,
-                Err(e) => tracing::warn!("the running OST didn't take the launch: {e}"),
-            }
+        match send_instance_line(path, line) {
+            Ok(()) => return Instance::HandedOver,
+            // (Nobody listening: the lock decides below.)
+            Err(e) if no_listener(&e) => {}
+            Err(e) => tracing::warn!("the running OST didn't take the launch: {e}"),
         }
         let lock = match FileLock::try_exclusive(path) {
             TryLock::Locked(l) => Some(l),
@@ -968,6 +1070,67 @@ fn claim_instance(path: &std::path::Path, line: &str, wait: std::time::Duration)
     }
 }
 
+/// One line to the instance listening at `path`, on a connection of its
+/// own (the protocol's one line per connection).
+fn send_instance_line(path: &std::path::Path, line: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut s = std::os::unix::net::UnixStream::connect(path)?;
+    s.write_all(line.as_bytes())?;
+    s.flush()
+}
+
+/// Whether `send_instance_line` failed because nobody listens at the path.
+fn no_listener(e: &std::io::Error) -> bool {
+    matches!(
+        e.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
+    )
+}
+
+/// `lines` to the instance at `path`, in order, each on its own connection,
+/// each tried once more after 100 ms; how many couldn't be sent.
+fn send_instance_lines(path: &std::path::Path, lines: &[String]) -> usize {
+    lines
+        .iter()
+        .filter(|l| {
+            send_instance_line(path, l).is_err() && {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                send_instance_line(path, l).is_err()
+            }
+        })
+        .count()
+}
+
+/// This start handed its own launch to an OST that took the instance
+/// before it (a launch that waited for the lock while the start before
+/// this one started OST again, TASK-1202): the lines other launches had
+/// handed to that start go to the running OST too, after this start's own,
+/// as the replay would have taken them, so the latest still wins. Not
+/// through `claim_instance`, which could make this start the instance half
+/// way (Codex on #1070).
+fn pass_on_handed_over(lines: &[String]) {
+    if lines.is_empty() {
+        return;
+    }
+    let Some(path) = instance_socket() else {
+        tracing::warn!(
+            "audio start: {} launch(es) handed over before the restart couldn't be passed on: no instance socket",
+            lines.len()
+        );
+        return;
+    };
+    match send_instance_lines(&path, lines) {
+        0 => tracing::info!(
+            "audio start: {} launch(es) handed over before the restart passed on to the running OST",
+            lines.len()
+        ),
+        lost => tracing::warn!(
+            "audio start: {lost} of {} launch(es) handed over before the restart couldn't be passed on to the running OST",
+            lines.len()
+        ),
+    }
+}
+
 /// When OST is already running: ask it to show its window (and open
 /// `link`, a Teams link), and return true. Otherwise listen for later
 /// launches and return false.
@@ -995,36 +1158,225 @@ fn hand_over_to_running_instance(link: Option<&str>) -> bool {
             listener
         }
     };
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let _ = stream.set_read_timeout(Some(INSTANCE_READ_TIMEOUT));
-            if let Some(line) = read_instance_line(stream) {
-                if line.trim() == "activate" {
-                    tracing::info!("another launch asked for the window");
-                    backend::request_activate();
-                } else if let Some(rest) =
-                    line.trim_end_matches(['\n', '\r']).strip_prefix("open\t")
-                {
-                    // Another account's "Activity in other accounts and
-                    // orgs" picked one of this account's chats.
-                    let (thread, name) = rest.split_once('\t').unwrap_or((rest, ""));
-                    tracing::info!("another account's hub opened a chat here");
-                    backend::request_open_chat(thread.to_string(), name.to_string());
-                } else if let Some(l) = line.trim_end_matches(['\n', '\r']).strip_prefix("link\t") {
-                    match teams_link::parse(l) {
-                        Some(_) => {
-                            tracing::info!("another launch passed a Teams link");
-                            backend::request_open_link(l.to_string());
-                        }
-                        None => tracing::warn!(
-                            "links: another launch passed a link that isn't Teams'; ignored"
-                        ),
-                    }
-                }
+    serve_instance(listener);
+    false
+}
+
+/// Lines other launches handed over before the backend started
+/// (TASK-1202): kept, in order, until [`instance_lines_now`] takes them (a
+/// window asked for while the start still waits for Qt's first audio
+/// device list would otherwise be lost: the backend isn't there yet), or a
+/// restart hands them to the OST it execs. Lines past
+/// [`audio_start::HANDED_OVER_MAX`] are dropped.
+struct EarlyLines {
+    /// The backend started: lines are taken as they come.
+    taking: bool,
+    lines: Vec<String>,
+    bytes: usize,
+}
+
+static EARLY_LINES: std::sync::Mutex<EarlyLines> = std::sync::Mutex::new(EarlyLines {
+    taking: false,
+    lines: Vec::new(),
+    bytes: 0,
+});
+
+/// Connections the instance thread has accepted and not yet taken (the
+/// restart's drain waits for them).
+static INSTANCE_BUSY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The listening socket's descriptor (a clone): the restart's drain polls it
+/// for launches waiting in its backlog.
+static INSTANCE_LISTENER: std::sync::Mutex<Option<std::os::unix::net::UnixListener>> =
+    std::sync::Mutex::new(None);
+
+fn early_lines() -> std::sync::MutexGuard<'static, EarlyLines> {
+    EARLY_LINES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A line another launch handed over: taken now once the backend has
+/// started, else kept for it ([`EarlyLines`]).
+fn instance_line(line: String) {
+    let mut early = early_lines();
+    if early.taking {
+        take_instance_line(&line);
+    } else if early.bytes + line.len() <= audio_start::HANDED_OVER_MAX {
+        early.bytes += line.len();
+        early.lines.push(line);
+    } else {
+        tracing::warn!("another launch's line came while OST starts, past what is kept: dropped");
+    }
+}
+
+/// The backend has started (Backend.start, on the GUI thread): the lines
+/// kept while it started are taken in the order they came, and later ones
+/// as they come.
+pub(crate) fn instance_lines_now() {
+    let mut early = early_lines();
+    early.taking = true;
+    let lines = std::mem::take(&mut early.lines);
+    early.bytes = 0;
+    if !lines.is_empty() {
+        tracing::info!(
+            "{} launch(es) handed over while OST started, taken now",
+            lines.len()
+        );
+    }
+    // (Under the lock: a line coming meanwhile waits, so the order holds.)
+    for l in &lines {
+        take_instance_line(l);
+    }
+}
+
+/// One line another launch handed over: `activate`, `open\t<thread>\t<name>`
+/// or `link\t<Teams link>`; anything else is ignored.
+fn take_instance_line(line: &str) {
+    if line.trim() == "activate" {
+        tracing::info!("another launch asked for the window");
+        backend::request_activate();
+    } else if let Some(rest) = line.trim_end_matches(['\n', '\r']).strip_prefix("open\t") {
+        // Another account's "Activity in other accounts and
+        // orgs" picked one of this account's chats.
+        let (thread, name) = rest.split_once('\t').unwrap_or((rest, ""));
+        tracing::info!("another account's hub opened a chat here");
+        backend::request_open_chat(thread.to_string(), name.to_string());
+    } else if let Some(l) = line.trim_end_matches(['\n', '\r']).strip_prefix("link\t") {
+        match teams_link::parse(l) {
+            Some(_) => {
+                tracing::info!("another launch passed a Teams link");
+                backend::request_open_link(l.to_string());
+            }
+            None => {
+                tracing::warn!("links: another launch passed a link that isn't Teams'; ignored")
             }
         }
+    }
+}
+
+/// Take later launches' lines from `listener`, on a thread of its own.
+fn serve_instance(listener: std::os::unix::net::UnixListener) {
+    if let Ok(clone) = listener.try_clone()
+        && let Ok(mut l) = INSTANCE_LISTENER.lock()
+    {
+        *l = Some(clone);
+    }
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            INSTANCE_BUSY.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let _ = stream.set_read_timeout(Some(INSTANCE_READ_TIMEOUT));
+            if let Some(line) = read_instance_line(stream) {
+                instance_line(line);
+            }
+            INSTANCE_BUSY.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        }
     });
-    false
+}
+
+/// After the socket's path is gone (a restart): wait until the launches
+/// that connected before are taken, those in the listener's backlog and
+/// those being read, at most `limit`; then the lines kept so far. A launch
+/// that finds no socket now waits on the instance lock (HANDOVER_WAIT,
+/// longer than `limit`) and hands over to the OST the restart starts.
+fn drain_instance_lines(limit: std::time::Duration) -> Vec<String> {
+    use std::os::fd::AsRawFd;
+    let fd = INSTANCE_LISTENER
+        .lock()
+        .ok()
+        .and_then(|l| l.as_ref().map(|l| l.as_raw_fd()));
+    let quiet = wait_until_quiet(
+        || {
+            fd.is_some_and(backlog_waiting)
+                || INSTANCE_BUSY.load(std::sync::atomic::Ordering::SeqCst) > 0
+        },
+        limit,
+    );
+    if !quiet {
+        // (A launch still writing its line, or not yet read, when the
+        // drain gives up is lost with this process: said, with how many.)
+        tracing::warn!(
+            "audio start: {} launch(es) still being read{} at the restart: lost; those taken go along",
+            INSTANCE_BUSY.load(std::sync::atomic::Ordering::SeqCst),
+            if fd.is_some_and(backlog_waiting) {
+                ", more waiting"
+            } else {
+                ""
+            }
+        );
+    }
+    early_lines().lines.clone()
+}
+
+/// Whether a connection waits in the backlog of the listening socket `fd`.
+fn backlog_waiting(fd: std::os::fd::RawFd) -> bool {
+    let mut p = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    // SAFETY: one pollfd for a descriptor this process holds open.
+    (unsafe { libc::poll(&mut p, 1, 0) }) > 0 && p.revents & libc::POLLIN != 0
+}
+
+/// Wait until `waiting` says no twice 50 ms apart (a connection just
+/// accepted counts as busy only a moment after it left the backlog), at
+/// most `limit`; false when it never did.
+fn wait_until_quiet(waiting: impl Fn() -> bool, limit: std::time::Duration) -> bool {
+    let end = std::time::Instant::now() + limit;
+    let mut quiet = 0;
+    while quiet < 2 && std::time::Instant::now() < end {
+        quiet = if waiting() { 0 } else { quiet + 1 };
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    quiet >= 2
+}
+
+/// --audio-start-await-lines=<n> (test harness): the restart waits until
+/// that many lines of other launches are kept, at most `limit`, so a test
+/// of the hand-over doesn't depend on how fast its launches start
+/// (tools/ci/audio-start-test.sh).
+#[cfg(feature = "test-harness")]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn await_instance_lines(n: usize, limit: std::time::Duration) {
+    let end = std::time::Instant::now() + limit;
+    loop {
+        let kept = early_lines().lines.len();
+        if kept >= n {
+            eprintln!("audio-start-test: {kept} launch line(s) kept before the restart");
+            return;
+        }
+        if std::time::Instant::now() >= end {
+            eprintln!(
+                "audio-start-test: only {kept} of {n} launch line(s) kept after {} s: restarting without them",
+                limit.as_secs()
+            );
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// The single-instance socket bound again after [`release_instance_socket`]
+/// when the start it was released for didn't happen (an exec that failed,
+/// TASK-1202). This process still holds the instance lock, so the path is
+/// free for it alone. False when it couldn't be.
+fn retake_instance_socket() -> bool {
+    if !OWNS_INSTANCE_SOCKET.load(std::sync::atomic::Ordering::Acquire) {
+        return false;
+    }
+    let Some(path) = instance_socket() else {
+        return false;
+    };
+    let _ = std::fs::remove_file(&path);
+    let Ok(listener) = std::os::unix::net::UnixListener::bind(&path) else {
+        return false;
+    };
+    if owner_only_socket(&path).is_err() {
+        drop(listener);
+        let _ = std::fs::remove_file(&path);
+        return false;
+    }
+    serve_instance(listener);
+    true
 }
 
 /// Remove the single-instance socket when this process is the one that
@@ -1035,6 +1387,159 @@ fn release_instance_socket() {
     {
         let _ = std::fs::remove_file(path);
     }
+}
+
+/// [`audio_start::first_devices`] for this start: a restart execs this OST
+/// with `start_args` (all of them: the link hasn't been opened yet), the
+/// user's Qt variables put back as a Save and restart does, the instance
+/// socket released first when this start holds it (`single`).
+fn first_audio_devices(
+    start: &audio_start::Start,
+    start_args: &[std::ffi::OsString],
+    args: &[String],
+    single: bool,
+) {
+    // --audio-start-stall-test=<attempts>[,<seconds>]: those attempts
+    // ("1", "1+2") stall that long (20 s) before the list
+    // (tools/ci/audio-start-test.sh).
+    #[cfg(feature = "test-harness")]
+    let stall = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--audio-start-stall-test="))
+        .and_then(|v| {
+            let (which, secs) = v.split_once(',').unwrap_or((v, "20"));
+            let stalls = which
+                .split('+')
+                .any(|n| n.parse::<u32>().ok() == Some(start.attempt));
+            eprintln!(
+                "audio-start-test: attempt {}, fds at start: {}, marker in environment: {}, arguments: {:?}",
+                start.attempt,
+                start.fds.join(" "),
+                if std::env::var_os(audio_start::MARKER).is_some() { "yes" } else { "no" },
+                args
+            );
+            eprintln!(
+                "audio-start-test: attempt {}, restarted for another account: {}, handed-over variable in environment: {}, account mark in environment: {}",
+                start.attempt,
+                if account_restart::restarted_for_another_account() { "yes" } else { "no" },
+                if std::env::var_os(audio_start::HANDED_OVER).is_some() { "yes" } else { "no" },
+                if std::env::var_os(account_restart::RESTARTED_ENV).is_some() { "yes" } else { "no" },
+            );
+            stalls.then(|| std::time::Duration::from_secs(secs.parse().unwrap_or(20)))
+        });
+    // --audio-start-exec-hold-test=<seconds>: the restart waits that long
+    // right before its last look for a quit signal, as a slow drain would
+    // (tools/ci/audio-start-test.sh).
+    #[cfg(feature = "test-harness")]
+    let drain_hold = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--audio-start-exec-hold-test="))
+        .and_then(|n| n.parse::<u64>().ok())
+        .map(std::time::Duration::from_secs);
+    #[cfg(feature = "test-harness")]
+    let start_attempt = start.attempt;
+    #[cfg(feature = "test-harness")]
+    let await_lines = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--audio-start-await-lines="))
+        .and_then(|n| n.parse::<usize>().ok());
+    #[cfg(not(feature = "test-harness"))]
+    let _ = args;
+    let restart = {
+        let cmd = std::env::current_exe().map(|e| {
+            audio_restart_command(
+                backend::installed_path(&e),
+                start_args,
+                start,
+                qt_env::kept(),
+                account_restart::restarted_for_another_account(),
+            )
+        });
+        move || -> std::io::Error {
+            use std::os::unix::process::CommandExt;
+            let mut cmd = match cmd {
+                Ok(c) => c,
+                Err(e) => return e,
+            };
+            if single {
+                #[cfg(feature = "test-harness")]
+                if let Some(n) = await_lines {
+                    await_instance_lines(n, std::time::Duration::from_secs(60));
+                }
+                release_instance_socket();
+                // What other launches handed over (a link, a window asked
+                // for) goes to the restart: in this OST it lives only in
+                // memory (Codex on #1070).
+                let lines =
+                    drain_instance_lines(INSTANCE_READ_TIMEOUT + std::time::Duration::from_secs(1));
+                if !lines.is_empty() {
+                    tracing::info!(
+                        "audio start: {} launch(es) handed over go to the restart",
+                        lines.len()
+                    );
+                }
+                cmd = audio_start::with_handed_over(cmd, &lines);
+            }
+            // A quit signal during the drain (up to a few seconds; the
+            // guard asked before it): no new OST for a session that is
+            // logging out. OST is ending: the stuck-quit guard ends it if
+            // the main thread stays in the list. (A signal in the
+            // microseconds between this look and the exec still starts it
+            // again; the new start then takes the next one.)
+            #[cfg(feature = "test-harness")]
+            if let Some(d) = drain_hold {
+                eprintln!(
+                    "audio-start-test: attempt {} holds {} s before the exec",
+                    start_attempt,
+                    d.as_secs()
+                );
+                std::thread::sleep(d);
+            }
+            // SAFETY: reads an atomic flag the signal handler sets.
+            if unsafe { ost_quit_signal_seen() } {
+                return audio_start::quit_requested();
+            }
+            let err = cmd.exec();
+            // (Not started again: the socket back, or a second launch would
+            // start a second OST.)
+            if single {
+                if retake_instance_socket() {
+                    tracing::info!("audio start: the single-instance socket taken back");
+                } else {
+                    tracing::warn!(
+                        "audio start: the single-instance socket couldn't be taken back; another launch starts a second OST"
+                    );
+                }
+            }
+            err
+        }
+    };
+    audio_start::first_devices(
+        start.attempt,
+        || {
+            #[cfg(feature = "test-harness")]
+            if let Some(d) = stall {
+                eprintln!(
+                    "audio-start-test: attempt {} stalls {} s",
+                    start.attempt,
+                    d.as_secs()
+                );
+                std::thread::sleep(d);
+            }
+            // SAFETY: on the main (GUI) thread, the application made.
+            unsafe { ost_first_audio_devices() }
+        },
+        // SAFETY: reads an atomic flag the signal handler sets.
+        || unsafe { ost_quit_signal_seen() },
+        restart,
+        || {
+            notify_bus::show_now(notify_bus::Toast::new(
+                audio_start::NOTICE_SUMMARY,
+                audio_start::NOTICE_BODY,
+            ))
+        },
+        notify_bus::withdraw_now,
+    );
 }
 
 /// Make the socket at `path` reachable by its owner only (0600).
@@ -1255,7 +1760,10 @@ fn link_argument(args: &[String]) -> Option<&str> {
 /// build launched with any argument does (test labs run several at once).
 fn single_instance(args: &[String]) -> bool {
     if cfg!(feature = "test-harness") && !args.is_empty() {
-        return args.len() == 1 && link_argument(args).is_some();
+        // --single-instance-test: a test run that listens for other
+        // launches as a plain start does (tools/ci/audio-start-test.sh).
+        return (args.len() == 1 && link_argument(args).is_some())
+            || args.iter().any(|a| a == "--single-instance-test");
     }
     let mut rest: Vec<String> = Vec::new();
     let mut i = 0;
@@ -1297,6 +1805,31 @@ fn video_filter_in_use(settings: &serde_json::Map<String, serde_json::Value>) ->
         .get("videoFilter")
         .and_then(|v| v.as_str())
         .is_some_and(|f| !f.trim().is_empty())
+}
+
+/// What the audio start guard's restart execs (TASK-1202): this start's
+/// own arguments, all of them (its link not opened yet, --autostart kept),
+/// the user's Qt variables put back, the next attempt's marker and the
+/// activation tokens; and, when this start is itself the restart for
+/// another account (`restarted`, TASK-1153), that mark again: it was taken
+/// out of the environment first thing, and the start after would otherwise
+/// not say why it asks for the sign-in again. Nothing else of the account
+/// restart's or of an earlier attempt's: their variables are out of this
+/// process's environment by now.
+fn audio_restart_command(
+    exe: std::path::PathBuf,
+    start_args: &[std::ffi::OsString],
+    start: &audio_start::Start,
+    kept: &[(&'static str, std::ffi::OsString)],
+    restarted: bool,
+) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(start_args);
+    qt_env::restore(&mut cmd, kept);
+    if restarted {
+        cmd.env(account_restart::RESTARTED_ENV, "1");
+    }
+    start.restart(cmd)
 }
 
 /// What Save and restart (and Sign out) exec: the same arguments, but not
@@ -1343,6 +1876,11 @@ fn main() {
     prepare_private_folders();
     use_own_qml_cache();
     use_no_depth_buffer();
+    // Which start this is after Qt's audio device list stalled (its marker
+    // out of the environment again), and what a restart needs; before any
+    // thread (TASK-1202, audio_start.rs).
+    let audio_start = audio_start::take();
+    let start_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     if print_and_exit_for(std::env::args().nth(1).as_deref()) {
         return;
     }
@@ -1477,11 +2015,38 @@ fn main() {
     // A plain launch (no test arguments) keeps one instance; a link goes
     // to the window already running.
     if single && hand_over_to_running_instance(link.as_deref()) {
+        pass_on_handed_over(&audio_start.handed_over);
         return;
     }
     // Opened once the window is up and signed in.
     if let Some(l) = link.clone() {
         backend::request_open_link(l);
+    }
+    // What other launches handed over to the start before this one, which
+    // started OST again (TASK-1202): kept ahead of any that come now, and
+    // taken once the backend starts, after this start's own link, so a
+    // later link wins as it does without a restart.
+    if !audio_start.handed_over.is_empty() {
+        tracing::info!(
+            "audio start: {} launch(es) handed over before the restart",
+            audio_start.handed_over.len()
+        );
+        #[cfg(feature = "test-harness")]
+        for l in &audio_start.handed_over {
+            eprintln!(
+                "audio-start-test: handed over before the restart: {}",
+                l.split(['\t', '\n']).next().unwrap_or_default()
+            );
+        }
+        let mut early = early_lines();
+        early.bytes += audio_start
+            .handed_over
+            .iter()
+            .map(String::len)
+            .sum::<usize>();
+        early
+            .lines
+            .splice(0..0, audio_start.handed_over.iter().cloned());
     }
     // Earlier versions' logs, at the first start of this one (TASK-0995):
     // not one another profile's OST is still writing (its socket answers,
@@ -1522,7 +2087,9 @@ fn main() {
                 log.clone(),
                 previous_log_path(),
                 EXTENDED_LOG_LIMIT,
-                backend::extended_diagnostics(),
+                // (A start again after Qt's audio list stalled keeps the
+                // first one's lines: TASK-1202.)
+                backend::extended_diagnostics() || audio_start.attempt > 1,
             )
             .ok()
         });
@@ -1591,6 +2158,24 @@ fn main() {
     // SAFETY: on the main (GUI) thread, the application just made.
     if !app.is_null() && !unsafe { ost_quit_on_signals() } {
         tracing::warn!("quit on SIGTERM: no pipe; a signal ends OST without its teardown");
+    }
+    // --quit-signal-stuck-test: the main thread stuck outside the event
+    // loop for good (as in Qt's PipeWire device list, TASK-1202), so a
+    // SIGTERM can be checked to end OST anyway (tools/ci/quit-signal-guard-test.sh).
+    #[cfg(feature = "test-harness")]
+    if args.iter().any(|a| a == "--quit-signal-stuck-test") {
+        eprintln!("quit-signal-stuck-test: the main thread is stuck from now on");
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+        }
+    }
+    // Qt Multimedia's audio devices, made now, before the backend and the
+    // window's load, and timed: Qt's PipeWire backend can wait for good in
+    // its first device list. Not back in 8 s: the first start starts OST
+    // again (the same arguments: nothing has run yet); the second waits,
+    // telling the desktop once (TASK-1202, audio_start.rs).
+    if !app.is_null() {
+        first_audio_devices(&audio_start, &start_args, &args, single);
     }
     // Wayland compositors match windows to io.github.RandyNorthrup.ost.desktop
     // by app id, which is how the window gets the OST icon.
@@ -1806,6 +2391,14 @@ fn main() {
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // --quit-signal-slow-test (with --quit-signal-test): a quit that takes
+    // 12 s after the event loop took it (a hang-up, held cancels, drafts on
+    // their way), which the stuck-quit guard must not cut off (TASK-1202).
+    #[cfg(feature = "test-harness")]
+    if args.iter().any(|a| a == "--quit-signal-slow-test") {
+        eprintln!("quit-signal-slow-test: the quit takes 12 s");
+        std::thread::sleep(std::time::Duration::from_secs(12));
+    }
     // A harness run whose QML didn't load (its top-level file, or its own
     // mode file: HarnessTimers.qml's loadModes) is the run's exit status,
     // whichever way it ends below (TASK-1136).
@@ -2174,6 +2767,21 @@ mod tests {
             (&["--cal-test", "--cal-page-steps=cv.x()"], "--cal-test"),
             (&["--loop-test"], "--loop-test"),
             (&["--quit-signal-test"], "--quit-signal-test"),
+            (&["--quit-signal-stuck-test"], "--quit-signal-stuck-test"),
+            (
+                &["--audio-start-stall-test=1"],
+                "--audio-start-stall-test=1",
+            ),
+            (&["--quit-signal-slow-test"], "--quit-signal-slow-test"),
+            (&["--single-instance-test"], "--single-instance-test"),
+            (
+                &["--audio-start-await-lines=2"],
+                "--audio-start-await-lines=2",
+            ),
+            (
+                &["--audio-start-exec-hold-test=5"],
+                "--audio-start-exec-hold-test=5",
+            ),
             (&["/tmp/shot.png"], "/tmp/shot.png"),
             (&["--room", "--shots=/tmp"], "--shots=/tmp"),
             (&["--tray"], "--tray"),
@@ -2251,6 +2859,91 @@ mod tests {
         assert!(env.dropped.is_empty());
     }
 
+    /// The restart's drain: a launch waiting in the listener's backlog is
+    /// seen until it's accepted; the wait ends once quiet, or at its limit.
+    #[test]
+    fn the_restart_waits_for_launches_still_in_the_backlog() {
+        use std::os::fd::AsRawFd;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::{Duration, Instant};
+        let dir = std::env::temp_dir().join(format!("ost-drain-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let fd = listener.as_raw_fd();
+        assert!(!backlog_waiting(fd));
+        let _client = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        assert!(backlog_waiting(fd));
+        // Still waiting: the wait runs to its limit.
+        let t = Instant::now();
+        assert!(!wait_until_quiet(
+            || backlog_waiting(fd),
+            Duration::from_millis(300)
+        ));
+        assert!(t.elapsed() >= Duration::from_millis(300));
+        let (_taken, _) = listener.accept().unwrap();
+        assert!(!backlog_waiting(fd));
+        assert!(wait_until_quiet(
+            || backlog_waiting(fd),
+            Duration::from_secs(5)
+        ));
+        // Busy a few rounds, then quiet: the wait ends soon after, not at its limit.
+        let rounds = AtomicUsize::new(0);
+        let t = Instant::now();
+        assert!(wait_until_quiet(
+            || rounds.fetch_add(1, Ordering::SeqCst) < 3,
+            Duration::from_secs(5)
+        ));
+        assert!(t.elapsed() < Duration::from_secs(2));
+        drop(listener);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A start that lost the instance to a launch waiting for the lock
+    /// (TASK-1202): its own line first, then the lines the start before it
+    /// had kept, in order, each on a connection of its own; with nobody
+    /// listening, how many couldn't be sent (Codex on #1070).
+    #[test]
+    fn kept_launches_follow_the_own_one_to_the_running_ost() {
+        use std::io::Read;
+        let dir = std::env::temp_dir().join(format!("ost-pass-on-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let own = "link\tmsteams:/l/chat/19:own@thread.v2/x\n";
+        let kept = vec![
+            "link\tmsteams:/l/chat/19:a@thread.v2/x\n".to_string(),
+            "activate\n".to_string(),
+        ];
+        send_instance_line(&path, own).unwrap();
+        assert_eq!(send_instance_lines(&path, &kept), 0);
+        let got: Vec<String> = (0..3)
+            .map(|_| {
+                let (mut c, _) = listener.accept().unwrap();
+                let mut line = String::new();
+                c.read_to_string(&mut line).unwrap();
+                line
+            })
+            .collect();
+        assert_eq!(got, [own, kept[0].as_str(), kept[1].as_str()]);
+        drop(listener);
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(send_instance_lines(&path, &kept), 2);
+        assert!(no_listener(&send_instance_line(&path, own).unwrap_err()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // main passes them on right where its own launch was handed over.
+        let src = include_str!("main.rs");
+        let at = src
+            .find("    if single && hand_over_to_running_instance(link.as_deref()) {\n")
+            .unwrap();
+        assert!(
+            src[at..].lines().nth(1).unwrap().trim()
+                == "pass_on_handed_over(&audio_start.handed_over);"
+        );
+    }
+
     #[test]
     fn a_link_launch_keeps_one_instance() {
         assert!(single_instance(&args(&[])));
@@ -2268,6 +2961,12 @@ mod tests {
             "--nav-test",
             "msteams:/l/chat/19:a@thread.v2/x"
         ])));
+        // A test run that listens as a plain start does (a test-harness
+        // build only; a release refuses the option).
+        assert_eq!(
+            single_instance(&args(&["--quit-signal-test", "--single-instance-test"])),
+            cfg!(feature = "test-harness")
+        );
         assert_eq!(
             link_argument(&args(&["--room", "msteams:/l/chat/19:a@thread.v2/x"])),
             Some("msteams:/l/chat/19:a@thread.v2/x")

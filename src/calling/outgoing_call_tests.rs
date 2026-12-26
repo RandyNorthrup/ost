@@ -64,7 +64,7 @@ pub fn call() -> OutgoingCall {
         joined_compliance: Vec::new(),
         reduced_bots: Vec::new(),
         departed_bots: Vec::new(),
-        skype_token: "test-skype".into(),
+        key: crate::calling::call_account::CallKey::for_tests("test-skype"),
         end_url: Some(leg("end")),
         call_leg: Some(leg("callLeg")),
         media: None,

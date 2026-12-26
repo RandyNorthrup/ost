@@ -49,6 +49,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use tokio::net::UdpSocket;
 
+use super::call_account::CallKey;
 use super::ice::{self, CandidateType, IceCandidate, Transport};
 use super::turn::{self, TurnClient, TurnServer, TurnTransport};
 
@@ -356,17 +357,15 @@ fn with_cache<R>(f: impl FnOnce(&mut Option<Cached>) -> R) -> R {
     test_route::with_cache(f)
 }
 
-/// The relays' credentials for the signed-in account: the kept TRAP token
-/// while it is fresh, else a new one. None (logged) when there is no
-/// calling token or the fetch fails: the call goes without relays.
-pub async fn credentials(relays: &Relays) -> Option<Credentials> {
-    let config = crate::config::Config::load().ok()?;
+/// The relays' credentials for the call's account (`call`, its sign-in:
+/// its tokens through the gate, TASK-1172): the kept TRAP token while it
+/// is fresh, else a new one. None (logged) when there is no calling token
+/// or the fetch fails: the call goes without relays.
+pub async fn credentials(relays: &Relays, call: &CallKey) -> Option<Credentials> {
     // Kept for the account, as Teams keeps it (not for the calling
-    // token, which is renewed every hour).
-    let key = (
-        relays.token_url.clone(),
-        config.self_mri().unwrap_or_default(),
-    );
+    // token, which is renewed every hour): the call's account, not
+    // whichever is stored now.
+    let key = (relays.token_url.clone(), call.account_id());
     let cached = with_cache(|c| {
         c.as_ref()
             .filter(|c| c.key == key && std::time::Instant::now() < c.refresh_at)
@@ -375,14 +374,12 @@ pub async fn credentials(relays: &Relays) -> Option<Credentials> {
     if cached.is_some() {
         return cached;
     }
-    let personal = super::consumer::is_personal_config(&config);
-    let token = super::consumer::calling_token(&config)?;
-    let skype = config.get_skype_token().map(|t| t.token);
+    let (personal, token, skype) = call.relay_tokens().await?;
     let auth = TrapAuth {
         token,
         skype: personal,
         // A work account's Skype token, for a 401 that asks for it.
-        other: skype.filter(|_| !personal).map(|s| (s, true)),
+        other: skype.map(|s| (s, true)),
     };
     let started = std::time::Instant::now();
     match fetch_credentials(
@@ -416,7 +413,8 @@ pub async fn credentials(relays: &Relays) -> Option<Credentials> {
 }
 
 /// Fetch the relays' token now, in the background, so the next call has
-/// it (Teams fetches it when its account configuration arrives).
+/// it (Teams fetches it when its account configuration arrives): for the
+/// stored sign-in, as a call beginning now would note it.
 pub fn prefetch() {
     let relays = Relays::current();
     if relays.servers.is_empty() {
@@ -424,7 +422,7 @@ pub fn prefetch() {
     }
     if let Ok(rt) = tokio::runtime::Handle::try_current() {
         rt.spawn(async move {
-            let _ = credentials(&relays).await;
+            let _ = credentials(&relays, &CallKey::of_store()).await;
         });
     }
 }
@@ -457,8 +455,13 @@ pub async fn reflexive(socket: &UdpSocket, host: &IceCandidate) -> Option<IceCan
 /// 1:1 calls do before sending their SDP: done once a relay candidate is
 /// there, else once the STUN answer came (or didn't) and the relays
 /// failed, and within [`GATHERING_TIMEOUT`]. Nothing here fails a call: it
-/// goes with what was gathered.
-pub async fn gather(socket: &UdpSocket, host: &IceCandidate, policy: IcePolicy) -> Gathered {
+/// goes with what was gathered. The relays' token is `call`'s account's.
+pub async fn gather(
+    socket: &UdpSocket,
+    host: &IceCandidate,
+    policy: IcePolicy,
+    call: &CallKey,
+) -> Gathered {
     let relays = Relays::current();
     if relays.servers.is_empty() {
         return Gathered::default();
@@ -472,7 +475,7 @@ pub async fn gather(socket: &UdpSocket, host: &IceCandidate, policy: IcePolicy) 
         }
     };
     let relay = async {
-        let credentials = credentials(&relays).await?;
+        let credentials = credentials(&relays, call).await?;
         allocate(&relays.servers, &credentials).await
     };
     tokio::pin!(srflx, relay);

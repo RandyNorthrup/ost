@@ -376,6 +376,7 @@ QtObject {
         ["HarnessMode_slash_run_test.qml", ["--slash-run-test"]],
         ["HarnessMode_smart_reply_test.qml", ["--smart-reply-test"]],
         ["HarnessMode_sortview_test.qml", ["--sortview-test"]],
+        ["HarnessMode_sound_device_test.qml", ["--sound-device-test"]],
         ["HarnessMode_spatial_audio_test.qml", ["--spatial-audio-test"]],
         ["HarnessMode_sso_wait_test.qml", ["--sso-wait-test"]],
         ["HarnessMode_stamp_test.qml", ["--stamp-test"]],

@@ -178,6 +178,43 @@ async fn a_401_asking_for_the_skype_token_gets_it_once() {
     assert!(format!("{err}").contains("not JSON"), "{err}");
 }
 
+/// A call's relays go with its own account's tokens (TASK-1172): A's call
+/// with B signed in fetches nothing (none of B's tokens taken), and the
+/// token kept for B's call isn't handed to A's.
+#[tokio::test]
+async fn a_calls_relays_go_with_its_own_accounts_token() {
+    let server = MockServer::start();
+    server.sign_in();
+    let relays = Relays {
+        servers: Vec::new(),
+        token_url: TOKEN_URL.into(),
+    };
+    test_route::set(None);
+    server.json("GET", TOKEN_URL, 200, trap_answer());
+    let a_call = CallKey::of_store();
+    let mut b = crate::test_support::signed_in_config();
+    let tenant = b.tenant_id();
+    b.set_identity(crate::identity::AccountIdentity::work(
+        "0000000b-0000-0000-0000-00000000000b",
+        tenant,
+        None,
+        None,
+    ));
+    b.set_skype_token("b-skype".into(), Some(3600));
+    b.set_ic3_token("b-ic3".into(), Some(3600));
+    crate::config::test_config::set(Some(b));
+    assert_eq!(credentials(&relays, &a_call).await, None);
+    assert!(server.requests_to(TOKEN_URL).is_empty());
+    let b_call = CallKey::of_store();
+    assert!(credentials(&relays, &b_call).await.is_some());
+    let sent = server.requests_to(TOKEN_URL);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].header("authorization"), Some("Bearer b-ic3"));
+    assert_eq!(credentials(&relays, &a_call).await, None);
+    assert_eq!(server.requests_to(TOKEN_URL).len(), 1);
+    test_route::set(None);
+}
+
 /// The signed-in account's token is fetched once and kept while fresh;
 /// a failed fetch leaves no relays (and isn't kept).
 #[tokio::test]
@@ -194,10 +231,10 @@ async fn the_token_is_kept_while_fresh() {
         TOKEN_URL,
         vec![Reply::status(500), Reply::json(200, trap_answer())],
     );
-    assert_eq!(credentials(&relays).await, None);
-    let c = credentials(&relays).await.unwrap();
+    assert_eq!(credentials(&relays, &CallKey::of_store()).await, None);
+    let c = credentials(&relays, &CallKey::of_store()).await.unwrap();
     assert_eq!(c.username, loopback::USER);
-    assert_eq!(credentials(&relays).await, Some(c));
+    assert_eq!(credentials(&relays, &CallKey::of_store()).await, Some(c));
     let sent = server.requests_to(TOKEN_URL);
     assert_eq!(sent.len(), 2);
     // A work account: the IC3 token.
@@ -215,7 +252,7 @@ async fn a_call_gathers_host_reflexive_and_relay_in_order() {
     server.json("GET", TOKEN_URL, 200, trap_answer());
     let relay = LoopbackTurn::start();
     route(vec![relay.udp(), relay.tcp()]);
-    let local = crate::calling::webrtc_audio::LocalAudio::prepare()
+    let local = crate::calling::webrtc_audio::LocalAudio::prepare(&CallKey::of_store())
         .await
         .unwrap();
     let kinds: Vec<CandidateType> = local
@@ -325,7 +362,7 @@ async fn gathering_degrades_to_host_and_reflexive() {
     };
     // The token refused.
     server.on("GET", TOKEN_URL, |_| Reply::status(403));
-    let got = gather(&socket, &host, IcePolicy::All).await;
+    let got = gather(&socket, &host, IcePolicy::All, &CallKey::of_store()).await;
     assert!(got.relay.is_none());
     assert_eq!(got.srflx.unwrap().port, host.port);
 
@@ -336,7 +373,7 @@ async fn gathering_degrades_to_host_and_reflexive() {
         ..Default::default()
     });
     route(vec![refusing.udp()]);
-    let got = gather(&socket, &host, IcePolicy::All).await;
+    let got = gather(&socket, &host, IcePolicy::All, &CallKey::of_store()).await;
     assert!(got.relay.is_none() && got.srflx.is_some());
 
     // A relay that answers nothing: neither, once STUN's wait is over.
@@ -346,7 +383,7 @@ async fn gathering_degrades_to_host_and_reflexive() {
     });
     route(vec![silent.udp()]);
     let started = std::time::Instant::now();
-    let got = gather(&socket, &host, IcePolicy::All).await;
+    let got = gather(&socket, &host, IcePolicy::All, &CallKey::of_store()).await;
     assert!(got.relay.is_none() && got.srflx.is_none());
     assert!(
         started.elapsed() < GATHERING_TIMEOUT,
@@ -356,7 +393,7 @@ async fn gathering_degrades_to_host_and_reflexive() {
 
     // No relays at all: nothing asked of anyone.
     test_route::set(None);
-    let got = gather(&socket, &host, IcePolicy::All).await;
+    let got = gather(&socket, &host, IcePolicy::All, &CallKey::of_store()).await;
     assert!(got.relay.is_none() && got.srflx.is_none());
     assert!(reflexive(&socket, &host).await.is_none());
 }
@@ -383,7 +420,7 @@ async fn the_relay_policy_gathers_and_offers_the_relay_candidate_only() {
         raddr: None,
         rport: None,
     };
-    let got = gather(&socket, &host, IcePolicy::Relay).await;
+    let got = gather(&socket, &host, IcePolicy::Relay, &CallKey::of_store()).await;
     assert!(got.srflx.is_none());
     let (rel, _client) = got.relay.unwrap();
     assert_eq!(relay.counts().bindings_answered, 0);
@@ -421,7 +458,7 @@ async fn the_relay_policy_gathers_and_offers_the_relay_candidate_only() {
     // A call prepared under the relay policy offers only that candidate,
     // and fails at once when no relay could be had.
     test_route::set_policy(Some(IcePolicy::Relay));
-    let local = crate::calling::webrtc_audio::LocalAudio::prepare()
+    let local = crate::calling::webrtc_audio::LocalAudio::prepare(&CallKey::of_store())
         .await
         .unwrap();
     assert!(local.relay_only);
@@ -439,7 +476,7 @@ async fn the_relay_policy_gathers_and_offers_the_relay_candidate_only() {
         "{offer}"
     );
     route(Vec::new());
-    let err = crate::calling::webrtc_audio::LocalAudio::prepare()
+    let err = crate::calling::webrtc_audio::LocalAudio::prepare(&CallKey::of_store())
         .await
         .err()
         .unwrap();

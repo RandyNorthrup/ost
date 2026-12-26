@@ -270,6 +270,8 @@ export const RICH_TEXT_ALLOW = [
   // ShareFileDialog.qml
   { file: "ShareFileDialog.qml", id: "cd8be50b85", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bolded(sug.modelData.name)
   { file: "ShareFileDialog.qml", id: "8d89ac4c97", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bolded(sug.modelData.sub)
+  // SignOutDialog.qml
+  { file: "SignOutDialog.qml", id: "93de6b8509", why: "Teams' own translated words through theme.esc, and a fixed link the dialog handles itself" }, // root.th.esc(root.body) + " <a href=\"learn-more\">" + root.th.esc(root.learnMoreText) + "</a>"
   // StoreView.qml
   { file: "StoreView.qml", id: "9830b43cc5", why: "every outside string in it is escaped in QML first" }, // "<b>" + root.th.esc(card.app.average_text) + "</b> (" + root.th.esc(card.a
   // TabAboutDialog.qml

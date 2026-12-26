@@ -38,6 +38,9 @@ pub struct IncomingCall {
     /// a queue's call, private line, spam, topic), from the push and,
     /// once attached, the full invitation.
     context: super::call_toast::ToastContext,
+    /// The sign-in it came to (TASK-1172): its requests go with this
+    /// account's token, or its own, never another account's.
+    key: super::call_account::CallKey,
 }
 
 /// A ringing call's group chat, when it is a group call.
@@ -79,6 +82,7 @@ impl IncomingCall {
                 attached: None,
                 group_thread,
                 context,
+                key: super::call_account::CallKey::of_store(),
             });
         }
         let notification = super::parse_call_notification(json)?;
@@ -95,7 +99,13 @@ impl IncomingCall {
             attached: None,
             group_thread: group_thread_of(&v),
             context: super::call_toast::ToastContext::from_push(&v),
+            key: super::call_account::CallKey::of_store(),
         })
+    }
+
+    /// The sign-in this call came to ([`super::call_account`]).
+    pub fn key(&self) -> &super::call_account::CallKey {
+        &self.key
     }
 
     /// The group chat whose group call this is (Teams' group calls ring
@@ -412,7 +422,7 @@ fn reoffer_body(
 /// only in the apply steps.
 pub(crate) fn answer_renegotiation_op(
     http: &reqwest::Client,
-    skype_token: &str,
+    key: &super::call_account::CallKey,
     session: &Option<webrtc_audio::WebRtcAudioSession>,
     me: Option<(serde_json::Value, String)>,
     controller: Option<serde_json::Value>,
@@ -420,9 +430,14 @@ pub(crate) fn answer_renegotiation_op(
 ) -> Op<Option<webrtc_audio::WebRtcAudioSession>, bool> {
     match prepare_reanswer(session, me, controller, event) {
         Ok(prepared) => {
-            let (http, token) = (http.clone(), skype_token.to_string());
+            // (The token asked when the answer goes, renewed if it must
+            // be, as hold, resume and re-offers do: TASK-1172.)
+            let (http, key) = (http.clone(), key.clone());
             Op::staged(
-                async move { send_reanswer(&http, &token, prepared).await },
+                async move {
+                    let token = key.token_or_err().await?;
+                    send_reanswer(&http, &key, &token, prepared).await
+                },
                 apply_reanswer,
             )
         }
@@ -529,6 +544,7 @@ type SentReanswer = (String, Option<MovedMedia>, String, Option<String>);
 
 async fn send_reanswer(
     http: &reqwest::Client,
+    key: &super::call_account::CallKey,
     skype_token: &str,
     r: Reanswer,
 ) -> Result<SentReanswer> {
@@ -553,7 +569,7 @@ async fn send_reanswer(
         let map = (meeting || from_mixer)
             .then(|| webrtc_audio::MidMap::for_meeting_offer(&offer))
             .flatten();
-        let mut local = webrtc_audio::LocalAudio::prepare().await?;
+        let mut local = webrtc_audio::LocalAudio::prepare(key).await?;
         match map {
             Some(map) => {
                 let canonical = map.to_ours(&offer);
@@ -1211,7 +1227,7 @@ pub async fn answer_transfer_request(
     };
     cc_request(
         &auth.http,
-        &auth.skype_token,
+        &auth.skype_token.token,
         reqwest::Method::POST,
         link,
         &body,
@@ -1489,6 +1505,8 @@ pub struct ActiveCall {
     /// The meeting's unmute link: from the attach, then as each
     /// conversationUpdate gives or takes it (TASK-1149).
     unmute_link: Option<String>,
+    /// The sign-in it was answered under (TASK-1172).
+    key: super::call_account::CallKey,
 }
 
 /// What mutes an SDES call's mic. Its media has one mute flag, so your
@@ -1532,6 +1550,11 @@ impl ActiveCall {
         &self.ops
     }
 
+    /// The sign-in it was answered under ([`super::call_account`]).
+    pub fn key(&self) -> &super::call_account::CallKey {
+        &self.key
+    }
+
     /// The call's media session (what a re-answer's operation changes).
     fn media_mut(&mut self) -> &mut Option<webrtc_audio::WebRtcAudioSession> {
         &mut self.webrtc
@@ -1557,7 +1580,7 @@ impl ActiveCall {
     /// Where the call tells its mute: the attach's conversation link
     /// (updateEndpointState), as a placed call's. An invitation answered
     /// without an attach has none: the others then don't see our mute.
-    fn with_endpoint_state(mut self, http: &reqwest::Client, skype_token: &str) -> Self {
+    fn with_endpoint_state(mut self, http: &reqwest::Client) -> Self {
         // (And the meeting's unmute link, which asks it once it muted us.)
         self.unmute_link = self.conversation_link("unmute");
         let link = self.conversation_link("updateEndpointState");
@@ -1568,7 +1591,7 @@ impl ActiveCall {
                     link,
                     from,
                     http.clone(),
-                    skype_token.to_string(),
+                    self.key.clone(),
                 ));
             }
             _ => tracing::info!("no endpoint state link: the others won't see this call's mute"),
@@ -1620,7 +1643,13 @@ impl ActiveCall {
     /// What asking the meeting to unmute us takes: its unmute link, our
     /// participant, the call's conversation (its client and token). The
     /// one test for [`Self::can_ask_unmute`] and [`Self::ask_unmute`].
-    fn unmute_ask(&self) -> Option<(String, serde_json::Value, (reqwest::Client, String))> {
+    fn unmute_ask(
+        &self,
+    ) -> Option<(
+        String,
+        serde_json::Value,
+        (reqwest::Client, super::call_account::CallKey),
+    )> {
         Some((
             self.unmute_link.clone()?,
             self.me.as_ref()?.json(),
@@ -1701,9 +1730,10 @@ impl ActiveCall {
             endpoint_state: None,
             server_muted: Default::default(),
             unmute_link: None,
+            key: super::call_account::CallKey::for_tests("test-skype"),
         };
         call.notification.conversation = Some(serde_json::json!({ "links": links }));
-        call.with_endpoint_state(&crate::auth::token_hosts::http_client(), "test-skype")
+        call.with_endpoint_state(&crate::auth::token_hosts::http_client())
     }
 
     /// Its endpoint state requests limited to `limit` (tests).
@@ -1741,7 +1771,7 @@ impl ActiveCall {
             .context("No participant list for this call")?;
         let me = self.me.as_ref().context("Not in the call's conversation")?;
         let body = serde_json::json!({ "from": me.id, "scope": "call", "scenario": 0 });
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Ok(async move {
             cc_request(
                 &http,
@@ -1838,7 +1868,7 @@ impl ActiveCall {
             Ok(me) => me,
             Err(e) => return super::call_request::failed(e),
         };
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, key) = (auth.http.clone(), self.key.clone());
         let (recorder, call_id, meeting) = (
             self.recorder.clone(),
             self.call_id().unwrap_or_default(),
@@ -1846,7 +1876,7 @@ impl ActiveCall {
         );
         Box::pin(async move {
             recorder
-                .command(&http, &token, &me, &call_id, command, &meeting)
+                .command(&http, &key, &me, &call_id, command, &meeting)
                 .await
         })
     }
@@ -1874,7 +1904,7 @@ impl ActiveCall {
         from["languageId"] = "en-US".into();
         let body = super::outgoing::merge_body(&from, thread_id, people, |p| me.callback(p));
         tracing::info!(people = people.len(), "merging calls");
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Box::pin(async move {
             cc_request(
                 &http,
@@ -1910,8 +1940,10 @@ impl ActiveCall {
         let (http, me, meeting) = (auth.http.clone(), me.json(), meeting.clone());
         let call_id = self.call_id().unwrap_or_default();
         let thread = self.meeting_thread().unwrap_or_default();
+        let key = self.key.clone();
         Box::pin(async move {
-            super::recorder::invite(&http, &link, &me, &meeting, &call_id, &thread, links).await
+            super::recorder::invite(&http, &key, &link, &me, &meeting, &call_id, &thread, links)
+                .await
         })
     }
 
@@ -1978,7 +2010,7 @@ impl ActiveCall {
             "inviting people into the call"
         );
         let added = super::outgoing::note_invited(&mut self.invited, people);
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Op::new(
             async move {
                 cc_request(
@@ -2032,7 +2064,7 @@ impl ActiveCall {
             });
             anyhow::Ok((link, body))
         })();
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Box::pin(async move {
             let (link, body) = prepared?;
             cc_request(&http, &token, reqwest::Method::POST, &link, &body, "Remove").await?;
@@ -2054,7 +2086,7 @@ impl ActiveCall {
             });
             anyhow::Ok((link, body))
         })();
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Box::pin(async move {
             let (link, body) = prepared?;
             cc_request(
@@ -2139,6 +2171,7 @@ impl ActiveCall {
         }
         let body = cs::join_body(&me.json(), &|p| me.callback(p));
         let request = Self::join_content_post(
+            self.key.clone(),
             link,
             body,
             session.correlation_id.clone(),
@@ -2153,18 +2186,21 @@ impl ActiveCall {
 
     /// The content session join's request (sent without the call).
     async fn join_content_post(
+        key: super::call_account::CallKey,
         link: String,
         body: serde_json::Value,
         correlation: String,
         call_id: String,
     ) -> Result<String> {
         use super::content_sharing as cs;
-        let config = crate::config::Config::load()?;
-        let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
+        let headers = key
+            .calling_headers()
+            .await
+            .context("No calling (IC3) token")?;
         super::call_request::dev_delay("content sharing").await;
         let resp = crate::auth::token_hosts::http_client()
             .post(&link)
-            .headers(super::consumer::auth_headers(&ic3))
+            .headers(headers)
             .header(cs::CHAIN_ID_HEADER, &correlation)
             .header("x-microsoft-skype-chain-id", call_id)
             .header(
@@ -2303,7 +2339,7 @@ impl ActiveCall {
         let Some(me) = self.me.clone() else {
             return Op::fail(anyhow::anyhow!("Hold needs a Teams call"));
         };
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         if held {
             let Some(link) = self.hold_link.clone() else {
                 return Op::fail(anyhow::anyhow!("This call can't be put on hold"));
@@ -2363,7 +2399,7 @@ impl ActiveCall {
             "id": me.id, "endpointId": me.endpoint_id,
             "participantId": me.participant_id, "languageId": "en-US",
         });
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Box::pin(async move {
             request_park(&http, &token, &link, &me.id, details, |p| me.callback(p)).await
         })
@@ -2386,7 +2422,7 @@ impl ActiveCall {
             "id": me.id, "endpointId": me.endpoint_id,
             "participantId": me.participant_id, "languageId": "en-US",
         });
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         let (target, how) = (target.to_string(), how.clone());
         Box::pin(async move {
             request_transfer(
@@ -2542,7 +2578,7 @@ impl ActiveCall {
             .me
             .as_ref()
             .map(|m| (m.json(), m.callback("call/mediaAcknowledgement/")));
-        answer_renegotiation_op(&auth.http, &auth.skype_token, &self.webrtc, me, None, event)
+        answer_renegotiation_op(&auth.http, &self.key, &self.webrtc, me, None, event)
             .map_call(Self::media_mut)
     }
 
@@ -2669,7 +2705,7 @@ impl ActiveCall {
             Ok(p) => p,
             Err(e) => return Op::fail(e),
         };
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Op::new(
             async move {
                 request_reoffer(
@@ -2716,7 +2752,7 @@ impl ActiveCall {
     pub fn acknowledge_answer_request(&self, auth: &CallAuth, link: &str) -> Request<()> {
         let (http, token, link) = (
             auth.http.clone(),
-            auth.skype_token.clone(),
+            auth.skype_token.token.clone(),
             link.to_string(),
         );
         Box::pin(async move {
@@ -2941,6 +2977,7 @@ pub async fn answer_unless_left(
         call.notification.is_some() || call.attached.is_some() || call.forked.is_some(),
         "Not a call invitation"
     );
+    let key = call.key.clone();
     // Answered while the push channel is (re)connecting: the answer waits
     // for it, as a placed call does (TASK-0803); Leave stops the wait.
     let endpoint = tokio::select! {
@@ -2983,6 +3020,7 @@ pub async fn answer_unless_left(
             return answer_meeting_offer(
                 http,
                 skype_token,
+                &key,
                 notification,
                 me,
                 raw,
@@ -2995,6 +3033,7 @@ pub async fn answer_unless_left(
         return answer_webrtc(
             http,
             skype_token,
+            &key,
             notification,
             me,
             offer,
@@ -3126,6 +3165,7 @@ pub async fn answer_unless_left(
     let (leg, keep_alive) = accept_with_keep_alive(
         http,
         skype_token,
+        &key,
         &notification,
         me.as_ref(),
         with_video,
@@ -3175,9 +3215,10 @@ pub async fn answer_unless_left(
         endpoint_state: None,
         server_muted: Default::default(),
         unmute_link: None,
+        key: key.clone(),
     }
     .with_conversation()
-    .with_endpoint_state(http, skype_token);
+    .with_endpoint_state(http);
     end_if_media_failed(call, audio_failed, http, skype_token).await
 }
 
@@ -3220,13 +3261,14 @@ fn answer_sets_mute(handed: bool, microphone_on: bool) -> Option<bool> {
 async fn answer_webrtc(
     http: &reqwest::Client,
     skype_token: &str,
+    key: &super::call_account::CallKey,
     notification: CallNotification,
     me: Option<LocalParticipant>,
     offer: webrtc_audio::WebRtcOffer,
     with_video: bool,
     microphone_on: bool,
 ) -> Result<ActiveCall> {
-    let mut local = webrtc_audio::LocalAudio::prepare().await?;
+    let mut local = webrtc_audio::LocalAudio::prepare(key).await?;
     // A peer's offer (a processor's goes to `answer_meeting_offer`).
     local.one_to_one = true;
     // Accept the caller's video whenever it's offered (Teams shows it even
@@ -3256,6 +3298,7 @@ async fn answer_webrtc(
     let (leg, keep_alive) = accept_with_keep_alive(
         http,
         skype_token,
+        key,
         &notification,
         me.as_ref(),
         video,
@@ -3303,9 +3346,10 @@ async fn answer_webrtc(
         endpoint_state: None,
         server_muted: Default::default(),
         unmute_link: None,
+        key: key.clone(),
     }
     .with_conversation()
-    .with_endpoint_state(http, skype_token);
+    .with_endpoint_state(http);
     end_if_media_failed(call, failed, http, skype_token).await
 }
 
@@ -3339,6 +3383,7 @@ async fn end_if_media_failed(
 async fn answer_meeting_offer(
     http: &reqwest::Client,
     skype_token: &str,
+    key: &super::call_account::CallKey,
     notification: CallNotification,
     me: Option<LocalParticipant>,
     raw: &str,
@@ -3349,7 +3394,7 @@ async fn answer_meeting_offer(
     let canonical = map.to_ours(raw);
     let mut parsed =
         webrtc_audio::WebRtcOffer::parse(&canonical).context("Meeting offer without DTLS-SRTP")?;
-    let mut local = webrtc_audio::LocalAudio::prepare().await?;
+    let mut local = webrtc_audio::LocalAudio::prepare(key).await?;
     local.meeting = true;
     local.receive_video = true;
     local.camera_on = cfg!(feature = "video") && with_video;
@@ -3396,6 +3441,7 @@ async fn answer_meeting_offer(
     let (leg, keep_alive) = accept_with_keep_alive(
         http,
         skype_token,
+        key,
         &notification,
         me.as_ref(),
         camera_on,
@@ -3441,9 +3487,10 @@ async fn answer_meeting_offer(
         endpoint_state: None,
         server_muted: Default::default(),
         unmute_link: None,
+        key: key.clone(),
     }
     .with_conversation()
-    .with_endpoint_state(http, skype_token);
+    .with_endpoint_state(http);
     end_if_media_failed(call, failed, http, skype_token).await
 }
 
@@ -3456,7 +3503,7 @@ pub async fn post_media_descriptions(
 ) -> Result<()> {
     cc_request(
         &auth.http,
-        &auth.skype_token,
+        &auth.skype_token.token,
         reqwest::Method::POST,
         link,
         body,
@@ -3470,6 +3517,7 @@ pub async fn post_media_descriptions(
 async fn accept_with_keep_alive(
     http: &reqwest::Client,
     skype_token: &str,
+    key: &super::call_account::CallKey,
     notification: &CallNotification,
     me: Option<&LocalParticipant>,
     with_video: bool,
@@ -3492,10 +3540,10 @@ async fn accept_with_keep_alive(
             .keep_alive_secs
             .unwrap_or(DEFAULT_KEEP_ALIVE_SECS)
             .clamp(15, 600);
-        let (http, token) = (http.clone(), skype_token.to_string());
+        let (http, key) = (http.clone(), key.clone());
         AbortOnDrop::spawn(keep_leg_alive(
             http,
-            token,
+            key,
             url,
             std::time::Duration::from_secs(secs),
         ))
@@ -3508,10 +3556,12 @@ async fn accept_with_keep_alive(
 /// 410: the call ended without us hearing). Each goes with the Skype token
 /// stored now, renewed when due: a call can outlast the token it was
 /// answered with (a personal account's lasts 8 hours). A refused token
-/// (401) is renewed for the next one.
+/// (401) is renewed for the next one. Only the call's own account's
+/// ([`super::call_account`]): with another account signed in, its own
+/// token while valid, else none is sent.
 async fn keep_leg_alive(
     http: reqwest::Client,
-    started_with: String,
+    key: super::call_account::CallKey,
     url: String,
     every: std::time::Duration,
 ) {
@@ -3521,7 +3571,10 @@ async fn keep_leg_alive(
     }
     loop {
         tokio::time::sleep(every).await;
-        let token = live_skype_token(&started_with).await;
+        let Some(token) = key.skype_token().await else {
+            tracing::info!("Call keep-alive: the call's sign-in is gone; not sent");
+            continue;
+        };
         super::call_request::dev_delay("Call keep-alive").await;
         let sent = http
             .post(&url)
@@ -3538,37 +3591,21 @@ async fn keep_leg_alive(
                 return;
             }
             Ok(status) if status == reqwest::StatusCode::UNAUTHORIZED => {
-                tracing::warn!("Call keep-alive: HTTP {status}; renewing the token");
-                if let Err(e) = crate::auth::oauth::refresh().await {
-                    tracing::warn!("Call keep-alive: token renewal failed: {e:#}");
+                // (Only the call's own account is renewed: another's isn't
+                // the call's to renew.)
+                if key.is_the_store() {
+                    tracing::warn!("Call keep-alive: HTTP {status}; renewing the token");
+                    if let Err(e) = crate::auth::oauth::refresh().await {
+                        tracing::warn!("Call keep-alive: token renewal failed: {e:#}");
+                    }
+                } else {
+                    tracing::warn!("Call keep-alive: HTTP {status}");
                 }
             }
             Ok(status) => tracing::warn!("Call keep-alive failed: HTTP {status}"),
             Err(e) => tracing::warn!("Call keep-alive failed to send: {e}"),
         }
     }
-}
-
-/// The Skype token a call's request goes with now: the stored one while
-/// it is valid (renewed first when due, as other requests renew it), else
-/// the one the call started with.
-pub(crate) async fn live_skype_token(started_with: &str) -> String {
-    if let Err(e) = crate::auth::oauth::refresh_expired().await {
-        tracing::debug!("token renewal for a call request: {e:#}");
-    }
-    current_skype_token(started_with)
-}
-
-/// [`live_skype_token`] without renewing: the stored token while it is
-/// valid, else `started_with`. (Reading the stored sign-in is a check of
-/// config.toml's metadata once it is loaded.)
-pub(crate) fn current_skype_token(started_with: &str) -> String {
-    crate::config::Config::shared()
-        .ok()
-        .and_then(|c| c.get_skype_token())
-        .filter(|t| !t.is_expired() && !t.token.is_empty())
-        .map(|t| t.token)
-        .unwrap_or_else(|| started_with.to_string())
 }
 
 fn modalities(video: bool) -> serde_json::Value {
@@ -4016,28 +4053,35 @@ impl ActiveCall {
     }
 }
 
-/// The HTTP client and Skype token call signalling needs, loaded (and
-/// renewed when expired) from the stored sign-in.
+/// The HTTP client and Skype token call signalling needs, for a call of
+/// `key`'s sign-in ([`super::call_account`]): the stored token (renewed
+/// when expired) while the store is still the call's account, else the
+/// call's own while it is valid, else none (an error: nothing is sent).
 pub struct CallAuth {
     http: reqwest::Client,
-    skype_token: String,
+    /// With its expiry: an answered call keeps it as its own token.
+    skype_token: crate::auth::StoredToken,
 }
 
 impl CallAuth {
-    pub async fn load() -> Result<Self> {
-        use crate::config::Config;
-        let mut config = Config::load()?;
-        if config.get_skype_token().is_none_or(|t| t.is_expired()) {
-            crate::auth::oauth::refresh()
-                .await
-                .context("Token refresh failed")?;
-            config = Config::load()?;
-        }
-        let skype_token = config.get_skype_token().context("Not signed in")?.token;
+    pub async fn load(key: &super::call_account::CallKey) -> Result<Self> {
+        let skype_token = key
+            .skype_token_with_end()
+            .await
+            .ok_or_else(|| key.not_sent())?;
         Ok(Self {
             http: crate::auth::token_hosts::http_client(),
             skype_token,
         })
+    }
+
+    /// `call` keeping the token it's answered with as its own: renewed for
+    /// the answer, it outlives a sign-out or another account's sign-in for
+    /// the keep-alive and the hang-up, as the invitation's own token did
+    /// (Codex on #1052).
+    fn answered_with(&self, mut call: IncomingCall) -> IncomingCall {
+        call.key = call.key.with_own(self.skype_token.clone());
+        call
     }
 
     pub async fn answer(
@@ -4046,9 +4090,10 @@ impl CallAuth {
         with_video: bool,
         microphone_on: bool,
     ) -> Result<ActiveCall> {
+        let call = self.answered_with(call);
         answer(
             &self.http,
-            &self.skype_token,
+            &self.skype_token.token,
             call,
             with_video,
             microphone_on,
@@ -4065,9 +4110,10 @@ impl CallAuth {
         microphone_on: bool,
         left: impl std::future::Future,
     ) -> Result<ActiveCall> {
+        let call = self.answered_with(call);
         answer_unless_left(
             &self.http,
-            &self.skype_token,
+            &self.skype_token.token,
             call,
             with_video,
             microphone_on,
@@ -4077,7 +4123,7 @@ impl CallAuth {
     }
 
     pub async fn decline(&self, call: &IncomingCall) -> Result<()> {
-        decline(&self.http, &self.skype_token, call).await
+        decline(&self.http, &self.skype_token.token, call).await
     }
 
     /// For a forked call (Teams web's), fetch the full invitation while it
@@ -4098,7 +4144,7 @@ impl CallAuth {
             return None;
         }
         let v = call.forked.clone()?;
-        let (http, token) = (self.http.clone(), self.skype_token.clone());
+        let (http, token) = (self.http.clone(), self.skype_token.token.clone());
         Some(Box::pin(async move {
             // (Not waited for: a probe is only a head start; answering
             // attaches the call then.)
@@ -4110,7 +4156,7 @@ impl CallAuth {
     }
 
     pub async fn hang_up(&self, call: ActiveCall) -> Result<()> {
-        call.hang_up(&self.http, &self.skype_token).await
+        call.hang_up(&self.http, &self.skype_token.token).await
     }
 }
 

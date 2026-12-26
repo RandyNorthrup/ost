@@ -492,23 +492,21 @@ pub fn artifacts_link(join: &Value) -> Option<String> {
 /// opening the pane.
 pub async fn history(
     http: &reqwest::Client,
+    key: &super::call_account::CallKey,
     link: &str,
     chain_id: &str,
 ) -> anyhow::Result<Vec<Entry>> {
     use anyhow::Context;
     crate::auth::token_hosts::ensure(link, crate::auth::token_hosts::Audience::Teams)?;
-    let mut config = crate::config::Config::load()?;
-    if super::consumer::calling_token_stale(&config) {
-        crate::auth::oauth::refresh()
-            .await
-            .context("Token refresh failed")?;
-        config = crate::config::Config::load()?;
-    }
-    let token = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
+    // (The call's own account's calling token, TASK-1172.)
+    let headers = key
+        .calling_headers()
+        .await
+        .context("No calling (IC3) token")?;
     let session = uuid::Uuid::new_v4().to_string();
     let resp = http
         .post(link)
-        .headers(super::consumer::auth_headers(&token))
+        .headers(headers)
         .header("x-ms-session-id", &session)
         .header("x-ms-correlation-id", &session)
         .header("x-microsoft-skype-chain-id", chain_id)

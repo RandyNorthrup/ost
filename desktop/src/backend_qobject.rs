@@ -29,6 +29,8 @@ impl qobject::Backend {
     pub fn start(mut self: Pin<&mut Self>) {
         let _ = QT_THREAD.set(self.qt_thread());
         let _ = GUI_THREAD.set(std::thread::current().id());
+        // What other launches handed over while OST started (TASK-1202).
+        crate::instance_lines_now();
         if cfg!(feature = "test-harness") && std::env::var_os("OST_GUI_STALL_WATCH").is_some() {
             spawn_gui_stall_watch(self.qt_thread());
         }
@@ -630,8 +632,8 @@ impl qobject::Backend {
             CALL.with(|c| c.hang_up());
         }
         RESTART.store(true, Ordering::SeqCst);
-        // (Its leave a moment to go out; it is sent with the tokens now
-        // stored.)
+        // (Its leave a moment to go out: with the call's own token, the
+        // stored one being another account's, or not at all; TASK-1172.)
         let wait = std::time::Duration::from_secs(if in_call { 3 } else { 0 });
         let qt = self.qt_thread();
         runtime().spawn(async move {
@@ -2630,6 +2632,10 @@ impl qobject::Backend {
         api::ecs::setting(&area.to_string(), &key.to_string())
             .map(|v| QString::from(v.to_string().as_str()))
             .unwrap_or_default()
+    }
+
+    pub fn drafts_roam(&self) -> bool {
+        api::drafts::roaming_enabled()
     }
 
     pub fn update_staged(&self) -> bool {

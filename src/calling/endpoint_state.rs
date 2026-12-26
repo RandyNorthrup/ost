@@ -35,8 +35,9 @@ struct Inner {
     link: String,
     from: serde_json::Value,
     http: reqwest::Client,
-    /// The call's Skype token (a newer one is used when there is one).
-    skype_token: String,
+    /// The call's sign-in: each request goes with its token then
+    /// ([`super::call_account`], TASK-1172).
+    key: super::call_account::CallKey,
     /// The state to tell: its turn, times two, plus one when muted.
     wanted: AtomicU64,
     /// One request at a time; the turn last told.
@@ -57,14 +58,14 @@ impl Teller {
         link: String,
         from: serde_json::Value,
         http: reqwest::Client,
-        skype_token: String,
+        key: super::call_account::CallKey,
     ) -> Self {
         Self {
             inner: Arc::new(Inner {
                 link,
                 from,
                 http,
-                skype_token,
+                key,
                 wanted: AtomicU64::new(0),
                 told: tokio::sync::Mutex::new(0),
                 seq: AtomicU64::new(0),
@@ -84,13 +85,10 @@ impl Teller {
         self
     }
 
-    /// The call's client and current token, for its other conversation
-    /// requests (the meeting's unmute, TASK-1149).
-    pub fn auth(&self) -> (reqwest::Client, String) {
-        (
-            self.inner.http.clone(),
-            super::incoming::current_skype_token(&self.inner.skype_token),
-        )
+    /// The call's client and sign-in, for its other conversation requests
+    /// (the meeting's unmute, TASK-1149).
+    pub fn auth(&self) -> (reqwest::Client, super::call_account::CallKey) {
+        (self.inner.http.clone(), self.inner.key.clone())
     }
 
     /// Tell the conversation we're `muted` (or not). Noted now; the
@@ -118,9 +116,8 @@ impl Inner {
         let muted = wanted & 1 == 1;
         let n = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
         let body = super::outgoing::endpoint_state_body(&self.from, muted, n);
-        let token = super::incoming::current_skype_token(&self.skype_token);
         let sent =
-            super::outgoing::cc_post(&self.http, &token, &self.link, &body, "Endpoint state");
+            super::outgoing::cc_post(&self.http, &self.key, &self.link, &body, "Endpoint state");
         tokio::time::timeout(self.limit, sent)
             .await
             .map_err(|_| anyhow::anyhow!("Endpoint state: no answer in {:?}", self.limit))??;

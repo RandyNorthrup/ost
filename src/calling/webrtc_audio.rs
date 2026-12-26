@@ -1695,8 +1695,8 @@ impl LocalAudio {
     /// host, server-reflexive (Teams' relay as the STUN server) and relay
     /// (a TURN allocation on Teams' relays), in that order. Without relays
     /// (no token, no answer) the call goes with host and server-reflexive,
-    /// or host alone.
-    pub async fn prepare() -> Result<Self> {
+    /// or host alone. The relays' token is the call's account's (`key`).
+    pub async fn prepare(key: &super::call_account::CallKey) -> Result<Self> {
         let socket = UdpSocket::bind("0.0.0.0:0")
             .await
             .context("Bind media socket")?;
@@ -1714,7 +1714,7 @@ impl LocalAudio {
             rport: None,
         };
         let policy = super::relays::ice_policy();
-        let gathered = super::relays::gather(&socket, &host, policy).await;
+        let gathered = super::relays::gather(&socket, &host, policy, key).await;
         let (relay_candidate, relay) = match gathered.relay {
             Some((c, client)) => (Some(c), Some(client)),
             None => (None, None),
@@ -6861,7 +6861,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     #[test]
     fn one_to_one_calls_offer_and_answer_transport_wide_feedback() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
         let ext = |sdp: &str| super::super::twcc::offered_extension_id(sdp);
         let ours = local.offer_sdp_with_video();
         assert_eq!(ext(&ours), Some(super::super::twcc::EXTENSION_ID));
@@ -6916,7 +6918,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     fn one_to_one_calls_offer_and_answer_abs_send_time_and_remb() {
         use super::super::abs_send_time as abs;
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         local.one_to_one = true;
         let remb_lines = |sdp: &str| sdp.matches("a=rtcp-fb:* goog-remb\r\n").count();
@@ -7024,7 +7028,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     fn the_answer_echoes_the_abs_send_time_uri_as_offered() {
         use super::super::abs_send_time as abs;
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         local.one_to_one = true;
         let standard = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
@@ -7047,7 +7053,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
             assert_eq!(lines, [want.as_str(), want.as_str()], "{a}");
         }
         // Our offers before any other's: Teams desktop's spelling.
-        let mut fresh = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut fresh = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         fresh.one_to_one = true;
         assert!(fresh.offer_sdp().contains(abs::EXTENSION_URI));
@@ -7060,7 +7068,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     fn later_lines_keep_the_peers_abs_send_time_uri() {
         use super::super::abs_send_time as abs;
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         local.one_to_one = true;
         let standard = "http://www.webrtc.org/experiments/rtp-hdrext/abs-send-time";
@@ -7081,7 +7091,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         assert!(!later.contains(abs::EXTENSION_URI), "{later}");
         // Our own offers keep Teams desktop's spelling until we have seen
         // another.
-        let mut fresh = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut fresh = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         fresh.one_to_one = true;
         assert!(fresh.bandwidth(None).lines().contains(abs::EXTENSION_URI));
@@ -7094,7 +7106,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     #[test]
     fn only_a_one_to_one_call_offers_abs_send_time_and_remb() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
         assert!(!local.one_to_one);
         let offer = local.offer_sdp();
         assert!(
@@ -7126,7 +7140,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     #[test]
     fn an_answer_cannot_put_abs_send_time_on_our_twcc_id() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         local.one_to_one = true;
         assert_eq!(local.twcc_id, super::super::twcc::EXTENSION_ID);
@@ -7156,7 +7172,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     fn the_kept_offer_drops_what_the_answer_did_not_take() {
         use super::super::abs_send_time as abs;
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         local.one_to_one = true;
         let offer = local.offer_sdp_with_video();
@@ -7184,7 +7202,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     #[test]
     fn an_unusable_abs_send_time_id_is_not_taken() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
 
         local.one_to_one = true;
         let answer = |id: u8, twcc: Option<u8>| {
@@ -7268,7 +7288,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
         let inactive = offer.replacen("a=mid:1\r\na=sendrecv", "a=mid:1\r\na=inactive", 1);
         assert!(WebRtcOffer::parse(&inactive).unwrap().video.is_none());
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
         // The sharing line is parsed with its own payload type.
         let sh = o.sharing.clone().unwrap();
         assert_eq!((sh.mid.as_str(), sh.payload_type), ("2", 102));
@@ -7358,7 +7380,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
             a=fmtp:108 packetization-mode=1;profile-level-id=42e01f\r\na=label:main-video\r\n";
         let o = WebRtcOffer::parse(offer).unwrap();
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let mut local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let mut local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
         // Camera off: we take theirs only (Teams then shows our picture).
         assert!(
             local
@@ -7424,7 +7448,9 @@ m=x-data 59842 RTP/SAVP 127 126\r\na=mid:2\r\n";
     #[test]
     fn our_video_offers_carry_an_idle_sharing_line() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let local = rt.block_on(LocalAudio::prepare()).unwrap();
+        let local = rt
+            .block_on(LocalAudio::prepare(&Default::default()))
+            .unwrap();
         let o = local.offer_sdp_with_video();
         assert!(o.contains("a=group:BUNDLE 0 1 2 3\r\n"), "{o}");
         assert!(
@@ -7977,7 +8003,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
     fn a_processor_move_is_answered_as_a_meeting() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let local = rt.block_on(async {
-            let mut l = LocalAudio::prepare().await.unwrap();
+            let mut l = LocalAudio::prepare(&Default::default()).await.unwrap();
             l.meeting = true;
             l.twcc_id = 5;
             l
@@ -8060,7 +8086,7 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
     fn meeting_offers_have_slots_and_a_data_line_as_teams() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let local = rt.block_on(async {
-            let mut l = LocalAudio::prepare().await.unwrap();
+            let mut l = LocalAudio::prepare(&Default::default()).await.unwrap();
             l.meeting = true;
             l
         });

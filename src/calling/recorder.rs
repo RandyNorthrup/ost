@@ -254,6 +254,7 @@ pub fn invitation_body(
 /// success and failure callbacks ([`invitation_body`]).
 pub async fn invite(
     http: &reqwest::Client,
+    key: &super::call_account::CallKey,
     link: &str,
     me: &Value,
     meeting: &Meeting,
@@ -263,12 +264,11 @@ pub async fn invite(
 ) -> Result<()> {
     use super::signaling;
     crate::auth::token_hosts::ensure(link, crate::auth::token_hosts::Audience::Teams)?;
-    let token = crate::auth::oauth::access_token_for(RECORDER_SCOPE).await?;
-    let config = crate::config::Config::load()?;
-    let ic3 = config
-        .get_ic3_token()
-        .context("No calling (IC3) token")?
-        .token;
+    // (The call's own account's tokens only, TASK-1172: its IC3 token from
+    // the gate, and the recorder's token minted from the stored sign-in
+    // while that is still the call's account after the mint.)
+    let ic3 = key.ic3_token().await.context("No calling (IC3) token")?;
+    let token = key.access_token_for(RECORDER_SCOPE).await?;
     let mut from = me.clone();
     if let Some(o) = from.as_object_mut() {
         o.entry("languageId").or_insert_with(|| "en-US".into());
@@ -406,11 +406,12 @@ impl Tracker {
     }
 
     /// Send `command` to the recorder as `me` (our participant: its `id`
-    /// and `participantId`) in the call `call_id`.
+    /// and `participantId`) in the call `call_id`, with the call's own
+    /// account's tokens only (`key`, TASK-1172).
     pub async fn command(
         &self,
         http: &reqwest::Client,
-        skype_token: &str,
+        key: &super::call_account::CallKey,
         me: &Value,
         call_id: &str,
         command: Command,
@@ -420,7 +421,7 @@ impl Tracker {
             .url
             .clone()
             .context("The meeting's recorder isn't in the call")?;
-        let token = crate::auth::oauth::access_token_for(RECORDER_SCOPE).await?;
+        let token = key.access_token_for(RECORDER_SCOPE).await?;
         let b = body(
             command,
             me["id"].as_str().unwrap_or_default(),
@@ -430,8 +431,11 @@ impl Tracker {
             &uuid::Uuid::new_v4().to_string(),
         );
         tracing::info!(?command, "recorder command");
-        let skype = command.needs_skype_token().then_some(skype_token);
-        send(http, &url, &token, skype, call_id, &b).await
+        let skype = match command.needs_skype_token() {
+            true => Some(key.token_or_err().await?),
+            false => None,
+        };
+        send(http, &url, &token, skype.as_deref(), call_id, &b).await
     }
 }
 

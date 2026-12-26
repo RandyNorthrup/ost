@@ -42,7 +42,9 @@ fn reoffer(neg: Value, meeting: bool, ours: &str) -> Reanswer {
 async fn posted_answer(server: &MockServer, r: Reanswer) -> (SentReanswer, Value) {
     let http = crate::auth::token_hosts::http_client();
     let before = server.requests_to(&answer_link()).len();
-    let sent = send_reanswer(&http, "test-skype", r).await.unwrap();
+    let sent = send_reanswer(&http, &Default::default(), "test-skype", r)
+        .await
+        .unwrap();
     let posted = server.requests_to(&answer_link());
     assert_eq!(posted.len(), before + 1, "one answer posted");
     let body = posted.last().unwrap().json();
@@ -172,16 +174,24 @@ async fn a_refused_re_answer_fails_and_changes_nothing() {
     server.sign_in();
     server.json("POST", &answer_link(), 500, json!({}));
     let http = crate::auth::token_hosts::http_client();
-    let e = send_reanswer(&http, "test-skype", reoffer(json!({}), false, "v=0"))
-        .await
-        .err()
-        .expect("refused");
+    let e = send_reanswer(
+        &http,
+        &Default::default(),
+        "test-skype",
+        reoffer(json!({}), false, "v=0"),
+    )
+    .await
+    .err()
+    .expect("refused");
     assert!(format!("{e:#}").contains("Re-answer failed"), "{e:#}");
 
     // A link off Teams' service hosts gets nothing.
     let mut r = reoffer(json!({}), false, "v=0");
     r.url = "https://evil.example.com/mediaAnswer/".into();
-    let e = send_reanswer(&http, "test-skype", r).await.err().unwrap();
+    let e = send_reanswer(&http, &Default::default(), "test-skype", r)
+        .await
+        .err()
+        .unwrap();
     assert!(
         format!("{e:#}").contains("not a Teams service link"),
         "{e:#}"

@@ -152,6 +152,9 @@ Rectangle {
     /// The keyboard (or a screen reader) on the profile button and Settings
     /// and more.
     function focusProfileForTest() { profile.forceActiveFocus(Qt.TabFocusReason) }
+    /// Back on the profile button (Teams' after its sign-out question's
+    /// Cancel: me-menu-avatar).
+    function focusProfile() { profile.forceActiveFocus(Qt.OtherFocusReason) }
     function focusMoreForTest() { (premiumPill.visible ? premiumPill : moreButton).forceActiveFocus(Qt.TabFocusReason) }
     function profileParts() { menuInside.active = true; root.pr.needPages(); return root.pr }
     function openProfileForTest() { menu.visible = true; profileParts().statusMenu.open() }

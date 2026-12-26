@@ -8430,7 +8430,7 @@ Window {
             Restricted: qsTr("Only select participants can unmute"),
             NoDevices: qsTr("No audio devices available"),
             NoDeviceSelected: qsTr("No Device Selected"),
-            CannotUnmuteSelf: qsTr("Unable to unmute yourself."),
+            CannotUnmuteSelf: qsTr("Unable to unmute yourself.", "calling:k4krfd998"),
             Policy: qsTr("Microphone disabled due to policy.")
         })[r] || ""
     }

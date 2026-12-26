@@ -88,6 +88,13 @@ impl StoredToken {
             None => false,
         }
     }
+
+    /// Whether the token is still valid at all: its real end not reached
+    /// ([`Self::is_expired`] keeps 5 minutes' margin, to renew in time).
+    /// For a last resort, when it couldn't be renewed (TASK-1172).
+    pub fn is_live(&self) -> bool {
+        self.expires_at.is_none_or(|exp| unix_now() < exp)
+    }
 }
 
 /// Token store trait for different storage backends

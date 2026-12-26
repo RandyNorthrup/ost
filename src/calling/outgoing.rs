@@ -47,7 +47,9 @@ pub struct OutgoingCall {
     /// Recorders seen leaving before the call was ours, until seen again:
     /// one back after leaving loses its departure state (Codex).
     departed_bots: Vec<String>,
-    skype_token: String,
+    /// The sign-in it was placed under (TASK-1172): its requests go with
+    /// this account's token, or its own, never another account's.
+    key: super::call_account::CallKey,
     end_url: Option<String>,
     call_leg: Option<String>,
     media: Option<WebRtcAudioSession>,
@@ -254,7 +256,8 @@ pub struct LobbyPerson {
 #[derive(Clone)]
 struct Net {
     http: reqwest::Client,
-    token: String,
+    /// The call's sign-in: its token is read as each request goes.
+    token: super::call_account::CallKey,
 }
 
 impl Net {
@@ -306,11 +309,18 @@ fn with_language(me: &serde_json::Value, language: &str) -> serde_json::Value {
 }
 
 impl OutgoingCall {
-    /// The Skype token this call's requests go with: the stored one while
-    /// it is valid (a call can outlast the one it started with; a personal
-    /// account's lasts 8 hours), else the one it started with.
-    fn skype_token(&self) -> String {
-        super::incoming::current_skype_token(&self.skype_token)
+    /// What this call's requests go with: its sign-in, whose token is read
+    /// when each is sent ([`super::call_account`]): the stored one while
+    /// the store is the call's account and it is valid (a call can outlast
+    /// the one it started with; a personal account's lasts 8 hours), else
+    /// the one it started with while valid, else none (not sent).
+    fn skype_token(&self) -> super::call_account::CallKey {
+        self.key.clone()
+    }
+
+    /// The sign-in it was placed under ([`super::call_account`]).
+    pub fn key(&self) -> &super::call_account::CallKey {
+        &self.key
     }
 
     /// The call's operation queue (TASK-0490).
@@ -604,7 +614,7 @@ impl OutgoingCall {
                 async move {
                     super::incoming::request_hold(
                         &net.http,
-                        &net.token,
+                        &net.token.token_or_err().await?,
                         &link,
                         &cb("call/holdCompletion/"),
                     )
@@ -635,7 +645,13 @@ impl OutgoingCall {
         Op::new(
             async move {
                 let completion = cb("call/resumeCompletion/");
-                super::incoming::request_resume(&net.http, &net.token, &link, &completion).await
+                super::incoming::request_resume(
+                    &net.http,
+                    &net.token.token_or_err().await?,
+                    &link,
+                    &completion,
+                )
+                .await
             },
             move |call: &mut Self, resumed| {
                 super::incoming::settle_resume(&mut call.resume_link, resumed)?;
@@ -1619,15 +1635,17 @@ impl OutgoingCall {
             "addParticipantSuccess": tc("conversation/addParticipantSuccess/"),
             "addParticipantFailure": tc("conversation/addParticipantFailure/"),
         });
-        let (http, me, meeting, call_id, thread) = (
+        let (http, me, meeting, call_id, thread, key) = (
             self.http.clone(),
             self.me.0.clone(),
             meeting.clone(),
             self.call_id.clone(),
             self.thread_id.clone(),
+            self.key.clone(),
         );
         Box::pin(async move {
-            super::recorder::invite(&http, &link, &me, &meeting, &call_id, &thread, links).await
+            super::recorder::invite(&http, &key, &link, &me, &meeting, &call_id, &thread, links)
+                .await
         })
     }
 
@@ -1647,10 +1665,11 @@ impl OutgoingCall {
         let from = with_language(&self.me.0, "en-US");
         let body = merge_body(&from, thread_id, people, self.callback_fn());
         tracing::info!(people = people.len(), "merging calls");
-        let (http, call_id) = (self.http.clone(), self.call_id.clone());
+        let (http, call_id, key) = (self.http.clone(), self.call_id.clone(), self.key.clone());
         Box::pin(async move {
             let status = ic3_post(
                 &http,
+                &key,
                 &link,
                 &call_id,
                 &body,
@@ -1712,8 +1731,8 @@ impl OutgoingCall {
             .artifacts_link
             .clone()
             .context("The meeting has no transcript store");
-        let (http, call_id) = (self.http.clone(), self.call_id.clone());
-        Box::pin(async move { super::transcript::history(&http, &link?, &call_id).await })
+        let (http, call_id, key) = (self.http.clone(), self.call_id.clone(), self.key.clone());
+        Box::pin(async move { super::transcript::history(&http, &key, &link?, &call_id).await })
     }
 
     /// Who answered the call, when the service named them.
@@ -1947,11 +1966,12 @@ impl OutgoingCall {
         tracing::info!("call me back");
         let phone = phone_mri.to_string();
         self.call_me = Some(phone.clone());
-        let (http, call_id) = (self.http.clone(), self.call_id.clone());
+        let (http, call_id, key) = (self.http.clone(), self.call_id.clone(), self.key.clone());
         Op::new(
             async move {
                 ic3_post(
                     &http,
+                    &key,
                     &link,
                     &call_id,
                     &body,
@@ -2046,11 +2066,12 @@ impl OutgoingCall {
         );
         let room = room_mri.to_string();
         self.room_pending = Some(room.clone());
-        let (http, call_id) = (self.http.clone(), self.call_id.clone());
+        let (http, call_id, key) = (self.http.clone(), self.call_id.clone(), self.key.clone());
         Op::new(
             async move {
                 ic3_post(
                     &http,
+                    &key,
                     &link,
                     &call_id,
                     &body,
@@ -2113,15 +2134,17 @@ impl OutgoingCall {
             "inviting people into the call"
         );
         let added = note_invited(&mut self.invited, people);
-        let (http, call_id, thread) = (
+        let (http, call_id, thread, key) = (
             self.http.clone(),
             self.call_id.clone(),
             thread_id.to_string(),
+            self.key.clone(),
         );
         Op::new(
             async move {
                 ic3_post(
                     &http,
+                    &key,
                     &link,
                     &call_id,
                     &body,
@@ -2184,15 +2207,17 @@ impl OutgoingCall {
                 "content sharing: not a Teams service link"
             ));
         }
-        let (http, call_id) = (self.http.clone(), self.call_id.clone());
+        let (http, call_id, key) = (self.http.clone(), self.call_id.clone(), self.key.clone());
         let (link, body, chain) = (link.to_string(), body.clone(), chain.to_string());
         Box::pin(async move {
-            let config = Config::load()?;
-            let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
+            let headers = key
+                .calling_headers()
+                .await
+                .context("No calling (IC3) token")?;
             super::call_request::dev_delay("content sharing").await;
             let resp = http
                 .request(method.clone(), &link)
-                .headers(super::consumer::auth_headers(&ic3))
+                .headers(headers)
                 .header(super::content_sharing::CHAIN_ID_HEADER, &chain)
                 .header("x-microsoft-skype-chain-id", &call_id)
                 .header(
@@ -3306,7 +3331,13 @@ impl OutgoingCall {
         let (target, how) = (target.to_string(), how.clone());
         Box::pin(async move {
             super::incoming::request_transfer(
-                &net.http, &net.token, &link?, &target, details, cb, &how,
+                &net.http,
+                &net.token.token_or_err().await?,
+                &link?,
+                &target,
+                details,
+                cb,
+                &how,
             )
             .await
         })
@@ -3330,7 +3361,15 @@ impl OutgoingCall {
             .to_string();
         let (net, cb) = (self.net(), self.callback_fn());
         Box::pin(async move {
-            super::incoming::request_park(&net.http, &net.token, &link?, &me, details, cb).await
+            super::incoming::request_park(
+                &net.http,
+                &net.token.token_or_err().await?,
+                &link?,
+                &me,
+                details,
+                cb,
+            )
+            .await
         })
     }
 
@@ -3592,7 +3631,7 @@ impl OutgoingCall {
             async move {
                 super::incoming::request_reoffer(
                     &net.http,
-                    &net.token,
+                    &net.token.token_or_err().await?,
                     &link,
                     me,
                     cb,
@@ -3780,7 +3819,7 @@ impl OutgoingCall {
         });
         super::incoming::answer_renegotiation_op(
             &self.http,
-            &self.skype_token(),
+            &self.key,
             &self.media,
             Some(self.me.clone()),
             Some(controller),
@@ -3848,7 +3887,7 @@ impl OutgoingCall {
         let resp = self
             .http
             .delete(&url)
-            .header("X-Skypetoken", &self.skype_token())
+            .header("X-Skypetoken", &self.key.token_or_err().await?)
             .json(&end_for_all_body(&self.me.0))
             .send()
             .await
@@ -3878,29 +3917,46 @@ impl OutgoingCall {
         // The leg and end links come in the callee's answer; our Skype
         // token goes only to Teams' services.
         let service = |l: &&String| super::incoming::is_service_link(l);
-        if let Some(leg) = self.call_leg.as_ref().filter(service) {
+        let leg = self.call_leg.as_ref().filter(service).cloned();
+        let end_url = self.end_url.as_ref().filter(service).cloned();
+        // Both go only with a Skype token, asked once: without one (it
+        // couldn't be renewed, or another account signed in) neither is
+        // sent, and the leave below, which can go with the call's IC3
+        // token, still ends the call (Codex on #1052).
+        let token = match leg.is_some() || end_url.is_some() {
+            true => self.key.skype_token().await,
+            false => None,
+        };
+        if token.is_none() && (leg.is_some() || end_url.is_some()) {
+            tracing::info!(tag = %self.call_tag, "no Skype token for the call's leg or end link: leaving its conversation instead");
+        }
+        if let (Some(token), Some(leg)) = (token.as_deref(), leg) {
             let body = serde_json::json!({
                 "callEnd": { "code": 0, "subCode": 0, "phrase": "CallEndReasonLocalUserInitiated" }
             });
-            let resp = self
+            let sent = self
                 .http
-                .delete(leg)
-                .header("X-Skypetoken", &self.skype_token())
+                .delete(&leg)
+                .header("X-Skypetoken", token)
                 .json(&body)
                 .send()
-                .await
-                .context("Call end failed to send")?;
-            if resp.status().is_success() {
-                tracing::info!(tag = %self.call_tag, status = %resp.status(), "hung up the call leg");
-                return Ok(());
+                .await;
+            match sent {
+                Ok(resp) if resp.status().is_success() => {
+                    tracing::info!(tag = %self.call_tag, status = %resp.status(), "hung up the call leg");
+                    return Ok(());
+                }
+                Ok(resp) => {
+                    tracing::info!("callLeg end returned {}, trying end link", resp.status())
+                }
+                Err(e) => tracing::info!("callLeg end failed to send ({e}), trying end link"),
             }
-            tracing::info!("callLeg end returned {}, trying end link", resp.status());
         }
-        if let Some(url) = self.end_url.as_ref().filter(service).cloned() {
+        if let (Some(token), Some(url)) = (token.as_deref(), end_url) {
             let sent = self
                 .http
                 .post(&url)
-                .header("X-Skypetoken", &self.skype_token())
+                .header("X-Skypetoken", token)
                 .json(&serde_json::json!({}))
                 .send()
                 .await;
@@ -4256,6 +4312,7 @@ pub fn leg_replacement(participant: &serde_json::Value) -> Option<serde_json::Va
 /// one the service refused.
 async fn ic3_post(
     http: &reqwest::Client,
+    key: &super::call_account::CallKey,
     link: &str,
     chain: &str,
     body: &serde_json::Value,
@@ -4263,12 +4320,14 @@ async fn ic3_post(
     what: &'static str,
     failed: &'static str,
 ) -> Result<reqwest::StatusCode> {
-    let config = Config::load()?;
-    let ic3 = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
+    let headers = key
+        .calling_headers()
+        .await
+        .context("No calling (IC3) token")?;
     super::call_request::dev_delay(what).await;
     let mut req = http
         .post(link)
-        .headers(super::consumer::auth_headers(&ic3))
+        .headers(headers)
         .header("x-microsoft-skype-chain-id", chain)
         .header(
             "x-microsoft-skype-message-id",
@@ -4296,7 +4355,7 @@ async fn ic3_post(
 /// POST JSON to a Teams service link; the JSON reply (Null when empty).
 pub(super) async fn cc_post(
     http: &reqwest::Client,
-    skype_token: &str,
+    skype_token: &super::call_account::CallKey,
     url: &str,
     body: &serde_json::Value,
     what: &str,
@@ -4304,38 +4363,12 @@ pub(super) async fn cc_post(
     cc_send(http, reqwest::Method::POST, skype_token, url, body, what).await
 }
 
-/// The user's IC3 token for a conversation request. Teams' calling stack
-/// signs its conversation requests with it (Skype token migration:
-/// `Authorization: Bearer <token>` and `X-MS-Migration: True`; ECS
-/// skypeTokenMigrationServiceInfo has Slimcore on CAE tokens for
-/// ic3CaeResource https://ic3.teams.office.com), not the Skype token. The
-/// call then acts for the user elsewhere: a Meet now's notes link is
-/// committed to the collab service on their behalf, which a Skype-token
-/// request fails (updateMeetingStates 500, subCode 6176, CollabCommitError
-/// CrossTenantRequest; TASK-0212).
-/// A personal account has no IC3 token: its requests carry the Skype token
-/// (None here), as Teams for personal use's do.
-async fn cc_bearer() -> Option<String> {
-    let mut config = Config::load().ok()?;
-    if super::consumer::is_personal_config(&config) {
-        return None;
-    }
-    if super::consumer::calling_token_stale(&config) {
-        crate::auth::oauth::refresh().await.ok()?;
-        config = Config::load().ok()?;
-    }
-    config
-        .get_ic3_token()
-        .filter(|t| !t.is_expired())
-        .map(|t| t.token)
-}
-
 /// A conversation request with the given method (Teams PUTs some, such as
 /// updateMeetingSettings).
 async fn cc_send(
     http: &reqwest::Client,
     method: reqwest::Method,
-    skype_token: &str,
+    skype_token: &super::call_account::CallKey,
     url: &str,
     body: &serde_json::Value,
     what: &str,
@@ -4349,7 +4382,7 @@ async fn cc_send(
 async fn cc_send_in_call(
     http: &reqwest::Client,
     method: reqwest::Method,
-    skype_token: &str,
+    key: &super::call_account::CallKey,
     url: &str,
     body: &serde_json::Value,
     what: &str,
@@ -4360,7 +4393,7 @@ async fn cc_send_in_call(
     }
     super::call_request::dev_delay(what).await;
     let message_id = uuid::Uuid::new_v4().to_string();
-    let send = |bearer: Option<String>| {
+    let send = |bearer: Option<&str>, skype_token: &str| {
         let mut req = http.request(method.clone(), url).json(body);
         if let Some(chain) = chain_id {
             req = req
@@ -4378,17 +4411,23 @@ async fn cc_send_in_call(
         }
         .send()
     };
-    let bearer = cc_bearer().await;
-    let signed = bearer.is_some();
-    let mut resp = send(bearer)
-        .await
-        .with_context(|| format!("{what} failed to send"))?;
+    // (The call's own account's tokens, or its own Skype token, or
+    // nothing goes: TASK-1172. The IC3 token first: a work account's goes
+    // without a live Skype token, which is asked only to send with it,
+    // Codex on #1052.)
+    let bearer = key.ic3_token().await;
+    let mut resp = match bearer.as_deref() {
+        Some(t) => send(Some(t), ""),
+        None => send(None, &key.token_or_err().await?),
+    }
+    .await
+    .with_context(|| format!("{what} failed to send"))?;
     // A conversation that doesn't take the user's token yet (Teams asks
     // the service's WWW-Authenticate for the token types it takes): the
     // Skype token.
-    if signed && resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+    if bearer.is_some() && resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         tracing::info!("{what}: the call refused the IC3 token, sending the Skype token");
-        resp = send(None)
+        resp = send(None, &key.token_or_err().await?)
             .await
             .with_context(|| format!("{what} failed to send"))?;
     }
@@ -4505,7 +4544,7 @@ fn lobby_people(reply: &serde_json::Value) -> Vec<LobbyPerson> {
 #[derive(Clone)]
 pub struct LiveInkingSender {
     http: reqwest::Client,
-    token: String,
+    token: super::call_account::CallKey,
     link: String,
     me: serde_json::Value,
 }
@@ -4703,7 +4742,7 @@ pub struct LinksUpdate {
     link: String,
     body: serde_json::Value,
     http: reqwest::Client,
-    token: String,
+    token: super::call_account::CallKey,
     to: (String, String),
     relinked: std::sync::Arc<std::sync::Mutex<Relinked>>,
 }
@@ -5989,15 +6028,15 @@ pub struct KeptConversation {
     meeting_data: Option<serde_json::Value>,
     me: serde_json::Value,
     http: reqwest::Client,
-    skype_token: String,
+    /// The sign-in it was kept under (TASK-1172).
+    key: super::call_account::CallKey,
 }
 
 impl KeptConversation {
-    /// The Skype token the kept conversation's requests go with: the stored one while
-    /// it is valid (it can outlast the one it started with; a personal
-    /// account's lasts 8 hours), else the one it started with.
-    fn skype_token(&self) -> String {
-        super::incoming::current_skype_token(&self.skype_token)
+    /// What the kept conversation's requests go with: its sign-in, as a
+    /// call's ([`OutgoingCall::skype_token`]).
+    fn skype_token(&self) -> super::call_account::CallKey {
+        self.key.clone()
     }
 
     /// The tag of its callbacks (its events carry it as `callTag`).
@@ -6049,7 +6088,9 @@ pub async fn keep_conversation(
 ) -> Result<KeptConversation> {
     let config = Config::load()?;
     let ic3_token = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
-    let skype_token = config.get_skype_token().context("Not signed in")?.token;
+    config.get_skype_token().context("Not signed in")?;
+    // (Whose conversation it is, from the same read: TASK-1172.)
+    let key = super::call_account::CallKey::of(&config);
     let oid = config
         .object_id()
         .context("Signed-in user has no object id")?;
@@ -6103,7 +6144,7 @@ pub async fn keep_conversation(
         tag,
         meeting_data: None,
         http,
-        skype_token,
+        key,
     })
 }
 
@@ -6731,7 +6772,7 @@ struct Placed<'a> {
     params: &'a signaling::ConversationCallParams<'a>,
     call_tag: String,
     http: reqwest::Client,
-    skype_token: String,
+    key: super::call_account::CallKey,
     meeting_media: bool,
     preheat: bool,
     links: CallLinks,
@@ -6748,7 +6789,7 @@ impl Placed<'_> {
             params,
             call_tag,
             http,
-            skype_token,
+            key,
             meeting_media,
             preheat,
             links,
@@ -6803,7 +6844,7 @@ impl Placed<'_> {
             call_tag,
             tags: MediaTags::default(),
             http,
-            skype_token,
+            key,
             end_url: acceptance.end,
             call_leg: acceptance.call_leg,
             media,
@@ -7027,6 +7068,8 @@ async fn start_tagged(
     }
     let skype_token = config.get_skype_token().context("Not signed in")?.token;
     let ic3_token = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
+    // (Whose call it is, from the same read: TASK-1172.)
+    let key = super::call_account::CallKey::of(&config);
     let oid = config
         .object_id()
         .context("Signed-in user has no object id")?;
@@ -7051,7 +7094,7 @@ async fn start_tagged(
     } = TargetPlan::of(thread_id, &target, cfg!(feature = "video"));
     let surl = format!("{}/x{call_tag}/", surl.trim_end_matches('/'));
 
-    let mut local = LocalAudio::prepare().await?;
+    let mut local = LocalAudio::prepare(&key).await?;
     // abs-send-time and REMB only for a call to a person (with or without
     // video built in).
     local.one_to_one = matches!(target, Target::Person(..) | Target::PersonWith(..));
@@ -7406,7 +7449,7 @@ async fn start_tagged(
         params: &params,
         call_tag,
         http,
-        skype_token,
+        key,
         meeting_media,
         preheat,
         links,

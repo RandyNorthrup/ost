@@ -37,7 +37,7 @@ fn cb(path: &str) -> String {
 fn auth() -> CallAuth {
     CallAuth {
         http: crate::auth::token_hosts::http_client(),
-        skype_token: "test-skype".into(),
+        skype_token: crate::auth::StoredToken::new("test-skype".into(), Some(3600)),
     }
 }
 
@@ -92,6 +92,7 @@ fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
         endpoint_state: None,
         server_muted: Default::default(),
         unmute_link: None,
+        key: crate::calling::call_account::CallKey::for_tests("test-skype"),
     }
     .with_conversation()
 }
@@ -339,6 +340,56 @@ async fn answering_without_media_accepts_as_teams_does() {
     );
 }
 
+/// A call answered with a Skype token renewed for the answer keeps that
+/// token as its own: with another account signed in afterwards, its
+/// requests (the keep-alive and the hang-up go with the same key) carry
+/// the renewed token, not the invitation's lapsed one (Codex on #1052).
+#[tokio::test]
+async fn a_call_answered_with_a_renewed_token_keeps_it_as_its_own() {
+    use crate::auth::oauth::net_tests::{ONE_AT_A_TIME, WORK_TOKEN, token_endpoint};
+    let _one = ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    let _ep = Endpoint::set();
+    server.json(
+        "POST",
+        "https://teams.microsoft.com/api/authsvc/v1.0/authz",
+        200,
+        json!({"tokens": {"skypeToken": "renewed-skype", "expiresIn": 86399}}),
+    );
+    token_endpoint(&server, WORK_TOKEN);
+    server.json("POST", &cc("accept"), 200, json!({}));
+    server.json("POST", &cc("end"), 200, json!({}));
+    let mut lapsed = crate::test_support::signed_in_config();
+    lapsed.set_skype_token("lapsed-skype".into(), Some(0));
+    server.sign_in_with(lapsed);
+    // Rung while the stored token had lapsed: its own is that one.
+    let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
+    let a = CallAuth::load(call.key()).await.unwrap();
+    assert_eq!(a.skype_token.token, "renewed-skype");
+    let active = a.answer(call, false, true).await.unwrap();
+    // Another account signs in.
+    let mut other = crate::test_support::signed_in_config();
+    let tenant = other.tenant_id();
+    other.set_identity(crate::identity::AccountIdentity::work(
+        "0000000b-0000-0000-0000-00000000000b",
+        tenant,
+        None,
+        None,
+    ));
+    other.set_skype_token("other-skype".into(), Some(3600));
+    crate::config::test_config::set(Some(other));
+    assert!(!active.key().is_the_store());
+    assert_eq!(
+        active.key().skype_token().await.as_deref(),
+        Some("renewed-skype")
+    );
+    let a = CallAuth::load(active.key()).await.unwrap();
+    a.hang_up(active).await.unwrap();
+    let end = server.requests_to(&cc("end"));
+    assert_eq!(end.len(), 1);
+    assert_eq!(end[0].header("x-skypetoken"), Some("renewed-skype"));
+}
+
 /// A call answered before the push channel has connected (OST just
 /// started, or its socket reconnecting) waits for it and is answered once
 /// it's there, with its callbacks; with none in time the answer fails,
@@ -496,7 +547,9 @@ async fn keep_alives_use_the_stored_token_and_stop_once_the_leg_is_gone() {
         std::time::Duration::from_secs(10),
         keep_leg_alive(
             http,
-            "token-at-answer".into(),
+            crate::calling::call_account::CallKey::of_store().with_own(
+                crate::auth::StoredToken::new("token-at-answer".into(), Some(3600)),
+            ),
             cc("leg"),
             std::time::Duration::from_millis(5),
         ),
@@ -513,7 +566,7 @@ async fn keep_alives_use_the_stored_token_and_stop_once_the_leg_is_gone() {
     let http = crate::auth::token_hosts::http_client();
     keep_leg_alive(
         http,
-        "t".into(),
+        Default::default(),
         "https://evil.example/leg".into(),
         std::time::Duration::from_millis(1),
     )
@@ -530,6 +583,7 @@ async fn an_invitation_with_nothing_to_answer_is_refused() {
         attached: None,
         group_thread: None,
         context: Default::default(),
+        key: Default::default(),
     };
     let e = auth()
         .answer(call.clone(), false, true)
@@ -746,10 +800,17 @@ async fn accepting_a_forked_call_reads_its_legs_links_and_keeps_it_alive() {
     );
     let n = notification(legacy(None));
     let http = crate::auth::token_hosts::http_client();
-    let (leg, keep_alive) =
-        accept_with_keep_alive(&http, "test-skype", &n, Some(&me()), true, true)
-            .await
-            .unwrap();
+    let (leg, keep_alive) = accept_with_keep_alive(
+        &http,
+        "test-skype",
+        &Default::default(),
+        &n,
+        Some(&me()),
+        true,
+        true,
+    )
+    .await
+    .unwrap();
     assert_eq!(leg.url.as_deref(), Some(cc("leg").as_str()));
     assert_eq!(leg.hold.as_deref(), Some(cc("hold").as_str()));
     assert_eq!(leg.transfer.as_deref(), Some(cc("transfer").as_str()));
@@ -785,9 +846,17 @@ async fn accepting_a_forked_call_reads_its_legs_links_and_keeps_it_alive() {
         200,
         json!({ "links": { "updateMediaDescriptions": cc("md") } }),
     );
-    let (leg, keep_alive) = accept_with_keep_alive(&http, "t", &n, Some(&me()), false, true)
-        .await
-        .unwrap();
+    let (leg, keep_alive) = accept_with_keep_alive(
+        &http,
+        "t",
+        &Default::default(),
+        &n,
+        Some(&me()),
+        false,
+        true,
+    )
+    .await
+    .unwrap();
     assert!(keep_alive.is_none() && leg.url.is_none());
     assert_eq!(leg.media_descriptions.as_deref(), Some(cc("md").as_str()));
     assert_eq!(
@@ -797,9 +866,17 @@ async fn accepting_a_forked_call_reads_its_legs_links_and_keeps_it_alive() {
 
     // No acceptance link.
     let none = notification(json!({ "callInvitation": { "links": {} } }));
-    let e = accept_with_keep_alive(&http, "t", &none, Some(&me()), false, true)
-        .await
-        .unwrap_err();
+    let e = accept_with_keep_alive(
+        &http,
+        "t",
+        &Default::default(),
+        &none,
+        Some(&me()),
+        false,
+        true,
+    )
+    .await
+    .unwrap_err();
     assert!(format!("{e:#}").contains("No acceptance link"), "{e:#}");
 }
 
@@ -1527,8 +1604,10 @@ async fn ringing_calls_are_declined_and_answered_calls_hung_up_on_their_legs() {
 async fn call_auth_loads_the_stored_skype_token_and_probes_only_forked_calls() {
     let server = MockServer::start();
     server.sign_in();
-    let loaded = CallAuth::load().await.unwrap();
-    assert_eq!(loaded.skype_token, "test-skype");
+    let loaded = CallAuth::load(&crate::calling::call_account::CallKey::of_store())
+        .await
+        .unwrap();
+    assert_eq!(loaded.skype_token.token, "test-skype");
     let a = auth();
     let mut video = IncomingCall::parse(
         &json!({
@@ -1607,6 +1686,7 @@ fn invitations_tell_group_calls_meetings_and_tenants() {
         attached: None,
         group_thread: None,
         context: Default::default(),
+        key: Default::default(),
     };
     assert_eq!(empty.call_id(), None);
     assert_eq!(empty.caller_id(), None);
@@ -1772,9 +1852,10 @@ async fn a_new_offer_in_a_one_to_one_call_keeps_its_video() {
         controller: None,
     };
     let http = crate::auth::token_hosts::http_client();
-    let (sdp, moved, _, _) = send_reanswer(&http, "test-skype", reanswer(true))
-        .await
-        .unwrap();
+    let (sdp, moved, _, _) =
+        send_reanswer(&http, &Default::default(), "test-skype", reanswer(true))
+            .await
+            .unwrap();
     let (local, _, map) = moved.expect("the media moves");
     assert!(map.is_none());
     let video = cfg!(feature = "video");
@@ -1782,7 +1863,7 @@ async fn a_new_offer_in_a_one_to_one_call_keeps_its_video() {
     assert_eq!(local.camera_on, video);
     assert_eq!(sdp.contains("a=rtpmap:108 H264/90000"), video, "{sdp}");
     // Camera off: the video is still received, ours isn't sent.
-    let (_, moved, _, _) = send_reanswer(&http, "test-skype", reanswer(false))
+    let (_, moved, _, _) = send_reanswer(&http, &Default::default(), "test-skype", reanswer(false))
         .await
         .unwrap();
     let (local, _, _) = moved.unwrap();
@@ -2056,7 +2137,9 @@ async fn a_web_callers_offer_is_answered_and_its_media_connects() {
     let _ep = Endpoint::set();
     server.json("POST", &cc("answer"), 200, json!({}));
     accept_with_leg(&server);
-    let caller = webrtc_audio::LocalAudio::prepare().await.unwrap();
+    let caller = webrtc_audio::LocalAudio::prepare(&Default::default())
+        .await
+        .unwrap();
     let offer = caller.offer_sdp();
     let call = IncomingCall::parse(&legacy(Some(&offer)).to_string()).unwrap();
     let answering = tokio::spawn(async move { auth().answer(call, false, true).await });
@@ -2163,7 +2246,9 @@ async fn an_answer_keeps_a_mute_clicked_while_it_connects() {
     for (n, (microphone_on, start, click)) in cases.into_iter().enumerate() {
         let answer_url = cc(&format!("answer-{n}"));
         server.json("POST", &answer_url, 200, json!({}));
-        let caller = webrtc_audio::LocalAudio::prepare().await.unwrap();
+        let caller = webrtc_audio::LocalAudio::prepare(&Default::default())
+            .await
+            .unwrap();
         let offer = caller.offer_sdp();
         let mut invitation = legacy(Some(&offer));
         invitation["callInvitation"]["links"]["mediaAnswer"] = json!(answer_url);
@@ -2479,8 +2564,7 @@ async fn answered_mute_told_last_after_quick_clicks() {
 #[tokio::test]
 async fn answered_mute_told_nowhere_without_the_link() {
     let server = state_server(200, std::time::Duration::ZERO);
-    let call = active(notification(legacy(None)), Some(me()))
-        .with_endpoint_state(&auth().http, "test-skype");
+    let call = active(notification(legacy(None)), Some(me())).with_endpoint_state(&auth().http);
     call.tell_mute(true).await.unwrap();
     // Nor a meeting answer whose links have none.
     let call = ActiveCall::answered_for_tests(json!({ "updateEndpointMetadata": cc("meta") }));
