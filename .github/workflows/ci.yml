@@ -251,6 +251,24 @@ jobs:
       - name: Every new commit is signed off by its author
         run: sh tools/ci/check-dco.sh HEAD^1 HEAD^2
 
+  # TASK-1215: WebEngine's user-namespace check through glibc's fork
+  # (desktop/src/userns_check.c). The reproducer needs user namespaces,
+  # which a container's seccomp filter refuses, so it runs on the runner
+  # itself (pinned: 24.04 lets the clone succeed); "not tested" (exit 77)
+  # fails the job, it never passes.
+  userns-fork:
+    name: WebEngine's user-namespace check can't hang on malloc's lock
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The clone child hangs, OST's doesn't, a refusal reads the same
+        run: timeout 300 sh tools/ci/userns-fork-test.sh
+
   fmt:
     name: Format
     needs: changes
@@ -789,6 +807,12 @@ jobs:
           if grep -qa 'OST_TROUTER_FORGET_SAVED' target/release/ost-desktop; then
             echo "::error::the release binary holds the harness's Trouter forget request"; exit 1
           fi
+          # The user-namespace check's comparison switch is harness-only, and
+          # the binary exports clone and nothing else of its own (TASK-1215).
+          if grep -qa 'OST_USERNS_CHECK' target/release/ost-desktop; then
+            echo "::error::the release binary holds the user-namespace check's switch"; exit 1
+          fi
+          sh tools/ci/userns-fork-test.sh --binary target/release/ost-desktop
           echo "no harness QML in the release build"
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}
