@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-11T23:55:00Z'
-updated_date: '2026-12-25T22:29:00Z'
+updated_date: '2026-12-26T05:42:00Z'
 labels:
   - parity
   - desktop
@@ -36,4 +36,6 @@ OST: a smaller dialog (about 828 x 560) with four stat tiles, no carousel and no
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far: branch parked/task-0673-app-details (7 commits on 2026-12-11's main, tip 55ca1d130): the screenshots carousel (AppScreenshots.qml), the dialog's 900 x 720 size from the window, the agent badge and the AI stat tile, with app_details.rs reads; work in progress, not yet on main. It is carried over by hand onto a fresh branch from main.
+
+State check 2026-12-26 (meetx, main babc5d5f7): nothing of it is on main (no AppScreenshots.qml, no carousel buttons or names, no 900 x 720 size); the work is only on the local branch parked/task-0673-app-details. No criterion is proven, so none is ticked. Missing: the work carried onto a fresh branch from main with its tests, then #2's names and #3's side-by-side checks against Teams desktop. Status stays In Progress (parked, still assigned).
 <!-- SECTION:NOTES:END -->
