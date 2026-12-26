@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T10:01:00Z'
-updated_date: '2026-12-26T02:31:00Z'
+updated_date: '2026-12-26T03:41:00Z'
 labels:
   - performance
   - 0.6.1
@@ -67,7 +67,8 @@ Built so far (#976): part 1.
 - Open: leg D (after a sign-out shown to have gone through, the kept file is gone and the next start shows neither the kept list nor the feed). k0909's D was INVALID: the sign-out restarts OST and the proof read the old process. k0909d, booked 2026-12-25 21:00-21:15 UTC, reads it again.
 - Open: AC #2 to #4 (PLAN item 4: the stale check, 48:saved first).
 
-- A call of the account before, and the calendar, calls list, people and files, aren't handled here; that is a separate change.
+- At an account change (another account's load, or a refused sign-in), after the boxes kept their text: every open popup closes but a call window's, the sign-in page's and the sign-in's own; the main window's posts list closes its reply boxes; the Followed and Activity thread panes empty their box and let go of the post. Another account's load keeps nothing first: that account's sends and drafts all go before the load (0.6.1).
+- Another account's remaining views (dialogs' and views' rows from feeds not emptied, the calendar, calls list, people and files, a call of the account before): the restart when another account signs in, a change of its own. It must be in the same release as this part.
 
 A refused sign-in: what each compose box keeps at draftsDue, before the drafts are sealed and the windows close (Codex on #976). What is kept under the same key already stays: the box's text first, the kept one whole after it, the pictures of both; the same text again is kept once. The box's own quote, delivery option and schedule win over the kept ones, which stay where the box set none. The joined draft comes back in its box with that schedule shown on it, as a kept draft's schedule always is, so a time isn't lost or used unseen.
 - A chat's, a channel's or a meeting chat's box (Conversation: the main window, a chat's own window, Chat in a window of its own, a call's chat pane, a tab's conversation): yes. Its 400 ms save is made at once, a channel's new post and an announcement with their fields.
@@ -81,6 +82,6 @@ A refused sign-in: what each compose box keeps at draftsDue, before the drafts a
 - An event not saved yet in Calendar's form: no. It is kept nowhere; the refusal closes the form with it.
 - Files, cloud files, a poll or an app's card in a box: no, a draft can't hold them. They stay with a box that stays open (the main window's isn't closed by a refusal); a window that closes takes them with it. The files themselves are untouched and can be attached again. Saying so on the sign-in page would need every box to report what it held: not in this change.
 
-- When the kept draft is the box's own (it took it), the box's options count as a whole: a quote or time taken and then removed doesn't come back. A box whose text is in the draft already (kept beside another's at an earlier refusal) leaves it as it is.
-- Two new posts of the same channel, both with a title (the main window's box and the channel's window): the box's title wins; the other post's text stays, its title doesn't.
+- The box's own draft (it took it, or an earlier refusal kept it as its own, and the draft is still the text it had) is replaced as a whole, its options with it: a quote or time taken and then removed doesn't come back. A channel window's new post never owns the channel's draft. A box that doesn't own the draft never replaces it: the draft is left as it is only when it holds all of the box (its text whole or as the first or last part, each picture, its formatting, its post fields, no option set otherwise; an option it lacks is taken from the box), else both are kept whole, the box's first.
+- Two posts' fields (the main window's box and the channel's window, both with a title): the kept ones stay and the box's title goes before its text; the box's theme, picture, reply permission and cross-post don't.
 <!-- SECTION:NOTES:END -->
