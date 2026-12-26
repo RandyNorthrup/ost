@@ -231,7 +231,10 @@ pub(crate) fn scheduled_back(
 /// A scheduled message's kept edit whose message went (or was deleted)
 /// as the draft of its chat's box (`draft_json`'s form): its words,
 /// pictures, quote and delivery option, with no time (that time has passed, or it was
-/// cancelled), so nothing goes until the person sends it.
+/// cancelled), so nothing goes until the person sends it. Its html is the
+/// edit box's RichText export (ComposeBox.formattedText), so it says
+/// `richExport`: read back as Qt's HTML, code blocks, quote blocks and
+/// inline code lost their form (returned_draft, Conversation's loadDraft).
 pub(crate) fn as_box_draft(back: &EditBack) -> serde_json::Value {
     let parse = |s: &str| serde_json::from_str::<serde_json::Value>(s).ok();
     serde_json::json!({
@@ -241,6 +244,7 @@ pub(crate) fn as_box_draft(back: &EditBack) -> serde_json::Value {
         "quote": parse(&back.quote).filter(|q| q.is_object()).unwrap_or(serde_json::Value::Null),
         "importance": if back.importance == "high" || back.importance == "urgent" { back.importance.as_str() } else { "" },
         "scheduleAt": 0,
+        "richExport": true,
     })
 }
 

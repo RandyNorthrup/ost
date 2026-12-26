@@ -457,6 +457,24 @@ fn a_posts_fields_alone_come_back_as_its_draft() {
     );
 }
 
+/// A scheduled message's kept edit back in its chat's box (TASK-1001) is the
+/// edit box's RichText export: read back as such, never as Qt's HTML, so
+/// its code blocks, quote blocks and inline code keep their form (Codex on
+/// #1011).
+#[test]
+fn a_gone_scheduled_edit_comes_back_as_a_rich_export() {
+    let back = crate::edit_drafts::EditBack {
+        html: "<pre>let x = 1;</pre><p>see <code>x</code></p>".into(),
+        ..Default::default()
+    };
+    let d = returned_draft(
+        crate::edit_drafts::as_box_draft(&back),
+        super::Draft::default(),
+    );
+    assert!(!d.qt_html, "the box's own export, not Qt's HTML");
+    assert_eq!(d.html, back.html);
+}
+
 /// A box with every field set, its send failed: what comes back is what a
 /// second Send sends, field by field. Its HTML (RichText's export) goes
 /// back through the importer (not as Qt's HTML, which drops code blocks,
