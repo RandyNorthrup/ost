@@ -62,6 +62,9 @@ mod room_host;
 mod room_remote;
 mod scheduled_cancels;
 mod settings_search;
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod sign_out_ask_tests;
 mod style_my_room;
 mod teams_link;
 mod timeline_cache;

@@ -2569,7 +2569,8 @@ Window {
         // presenceUpdateEvent), never a guess.
         presenceInfo: { try { return backend.myPresenceJson ? JSON.parse(backend.myPresenceJson) : {} } catch (e) { return {} } }
         presence: presenceInfo.availability || ""
-        onSignOut: backend.signOut()
+        // Teams asks first (TASK-1212).
+        onSignOut: window.askSignOut()
         chats: chatList.chats
         people: chatBackend.peopleJson ? JSON.parse(chatBackend.peopleJson) : []
         onSearchPeople: q => chatBackend.searchPeople(q)
@@ -3198,6 +3199,28 @@ Window {
                 onSignIn: backend.beginSignIn()
             }
         }
+    }
+    // Sign out: Teams' question first (TASK-1212).
+    function askSignOut() {
+        const d = signOutDialog
+        d.draftsRoam = backend.draftsRoam()
+        d.addAccountAllowed = backend.ecsSetting("auth", "disableAddAccountWhenSigningOut") !== "true"
+        const link = backend.ecsSetting("auth", "signoutLearnMoreLink")
+        let url = ""
+        try { url = link ? JSON.parse(link) : "" } catch (e) { url = "" }
+        d.learnMoreLink = typeof url === "string" && url.startsWith("https://") ? url : "https://go.microsoft.com/fwlink/?linkid=2163993"
+        d.ask()
+    }
+    SignOutDialog {
+        id: signOutDialog
+        th: theme
+        // (Live: the words follow a call taken or ended while it's open.)
+        callState: callBackend.callState
+        heldCallsJson: callBackend.callHeldCallsJson
+        onConfirmed: backend.signOut()
+        onCancelled: titleBar.focusProfile()
+        onAddAccount: backend.addAccount()
+        onLearnMore: link => backend.openExternal(link)
     }
     // A second personal account signed in: Teams' "Multiple personal
     // accounts aren't supported in Teams yet." (the sign-in is dropped).

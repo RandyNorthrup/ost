@@ -190,6 +190,7 @@ fn main() {
         "qml/PageCloseGuard.qml",
         "qml/TransferDialog.qml",
         "qml/PersonalRefusedDialog.qml",
+        "qml/SignOutDialog.qml",
         "qml/MeetingFileShareDialog.qml",
         "qml/LiveMeetingsDialog.qml",
         "qml/AudioFlyout.qml",

@@ -737,6 +737,12 @@ pub mod qobject {
         /// A Teams ECS setting as JSON ("" when ECS doesn't set it).
         #[qinvokable]
         fn ecs_setting(self: &Backend, area: &QString, key: &QString) -> QString;
+
+        /// Drafts roam to the chat service (Teams' enableRoamMessageDraft,
+        /// or OST_ROAM_DRAFTS): the sign-out question's text says which
+        /// (TASK-1212).
+        #[qinvokable]
+        fn drafts_roam(self: &Backend) -> bool;
         /// Teams' RSVP flags for meeting chats and the mode a chat with a
         /// message now would have, as JSON (api::rsvp_settings_json; for the
         /// Settings page, TASK-0911).

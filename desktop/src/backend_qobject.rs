@@ -2631,6 +2631,10 @@ impl qobject::Backend {
             .unwrap_or_default()
     }
 
+    pub fn drafts_roam(&self) -> bool {
+        api::drafts::roaming_enabled()
+    }
+
     pub fn update_staged(&self) -> bool {
         binary_replaced()
     }
