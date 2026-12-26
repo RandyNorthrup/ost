@@ -8149,14 +8149,25 @@ impl qobject::ChatBackend {
 
     pub fn edit_draft_json(&self, message_id: &QString) -> QString {
         let id = message_id.to_string();
+        // (A scheduled message's, by its row id alone, with where it goes:
+        // TASK-1001.)
+        let chat = if crate::edit_drafts::is_scheduled(&id) {
+            crate::edit_drafts::scheduled_chat(&id).unwrap_or_default()
+        } else {
+            self.chat_of(&id)
+        };
         // identity_mask: its quote as the chat's meeting allows (shown_json)
-        crate::edit_drafts::shown_json(&self.chat_of(&id), &id)
+        crate::edit_drafts::shown_json(&chat, &id)
             .map(|j| QString::from(j.as_str()))
             .unwrap_or_default()
     }
 
     pub fn drop_edit_draft(self: Pin<&mut Self>, message_id: &QString) {
         let id = message_id.to_string();
+        if crate::edit_drafts::is_scheduled(&id) {
+            crate::edit_drafts::drop_scheduled(&id);
+            return;
+        }
         crate::edit_drafts::drop_draft(&self.chat_of(&id), &id);
     }
 
@@ -9221,6 +9232,7 @@ impl qobject::ChatBackend {
             let mut list = api::scheduled::scheduled_from(&page, &me, &name);
             let _ = qt.queue(move |mut this| {
                 this.as_mut().apply_roamed(&page);
+                this.as_mut().return_gone_scheduled_edits(&page);
                 let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
                 let chat = chat
                     .filter(|id| chat_current && *id == this.rust().current_chat_id.to_string());
@@ -9259,6 +9271,34 @@ impl qobject::ChatBackend {
                 });
             });
         });
+    }
+
+    /// The kept edits of scheduled messages that have gone by `page` (sent
+    /// at their time as they were, or deleted elsewhere:
+    /// edit_drafts::scheduled_gone), back in their chat's box as its
+    /// draft, and said (TASK-1001): never lost without a word, never sent
+    /// by themselves.
+    pub(super) fn return_gone_scheduled_edits(mut self: Pin<&mut Self>, page: &serde_json::Value) {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+        for (chat, back) in crate::edit_drafts::take_gone_scheduled(page, now_ms) {
+            let draft = crate::edit_drafts::as_box_draft(&back);
+            let returned = self.as_mut().give_back(RichBack {
+                chat,
+                open: false,
+                session: back.session,
+                clip: serde_json::Value::Null,
+                clip_files: Vec::new(),
+                draft,
+                loop_as_link: false,
+            });
+            if returned {
+                core_status(QString::from(tr(
+                    "Your scheduled message was sent or deleted before your edit was saved. Your edit is in the chat's message box.",
+                )));
+            }
+        }
     }
 
     fn show_chat_scheduled(
@@ -9440,6 +9480,9 @@ impl qobject::ChatBackend {
         .flatten()
         .find(|s| s["id"].as_str() == Some(id.as_str()))
         .and_then(|s| draft_tombstone(&s));
+        // (Deleted here: an edit of it kept unsaved goes too, never back in
+        // a box as words the person just deleted; TASK-1001.)
+        let row = format!("{}{id}", crate::edit_drafts::SCHEDULED);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = async {
@@ -9449,6 +9492,7 @@ impl qobject::ChatBackend {
             .await;
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => {
+                    crate::edit_drafts::drop_scheduled(&row);
                     if let Some(tomb) = tomb {
                         deleted_drafts().lock().unwrap().push(tomb);
                         this.as_mut().refresh_lies();
@@ -9530,6 +9574,16 @@ impl qobject::ChatBackend {
             .to_string();
         // (Its quote, as the edit box still has it.)
         let quote = self.quote_from_view(&timeline, quote_json);
+        // (Kept as rebuilt from the stored message, never the box's masked
+        // view; shown masked again by edit_draft_json.)
+        let kept_quote = crate::edit_drafts::kept_quote(&quote);
+        // (Its time and delivery option as scheduled, kept with a refused
+        // edit: TASK-1001.)
+        let was_at_ms = found
+            .as_ref()
+            .and_then(|s| s["send_at_ms"].as_i64())
+            .unwrap_or(0);
+        let kept_importance = importance.clone();
         let mut o = new_outgoing(
             &self.rust().teams_json,
             &timeline,
@@ -9553,6 +9607,22 @@ impl qobject::ChatBackend {
         let none_removed = |k: &str| extras[k].as_array().is_none_or(|a| a.is_empty());
         let (keep_clips, keep_loop) = (none_removed("removedClips"), none_removed("removedLoops"));
         let id = id.to_string();
+        // What the edit box held, back in it when the edit isn't saved
+        // (refused, throttled, offline): 0.6.0 to 0.6.7 closed the box at
+        // Done and said only "Failed to edit scheduled message", and the
+        // edit was gone (TASK-1001). Kept by its row's id, with the
+        // conversation it goes to.
+        let row = format!("{}{id}", crate::edit_drafts::SCHEDULED);
+        let back = crate::edit_drafts::scheduled_back(
+            editor_html.to_string(),
+            kept_quote,
+            media_json.to_string(),
+            &extras_json.to_string(),
+            at_ms,
+            was_at_ms,
+            kept_importance,
+        );
+        let went_to = o.conversation_id.clone();
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut o = o;
@@ -9587,11 +9657,22 @@ impl qobject::ChatBackend {
                 api::scheduled::edit(&client, &id, &o, at_ms).await
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(()) => this.as_mut().load_scheduled(),
-                Err(e) => {
-                    tracing::warn!("scheduled edit failed: {}", short_error(&e));
-                    core_status(QString::from(tr("Failed to edit scheduled message")))
+            let _ = qt.queue(move |mut this| {
+                // (Saved, its kept edit goes; not saved, it's kept and
+                // the person told where to find it, as for any edit; after
+                // a sign-out, neither.)
+                let tell = crate::edit_drafts::settle(&went_to, &row, back, &result);
+                match result {
+                    Ok(()) => this.as_mut().load_scheduled(),
+                    Err(e) => {
+                        tracing::warn!("scheduled edit failed: {}", short_error(&e));
+                        if tell {
+                            this.as_mut().edit_not_saved(
+                                QString::from(went_to.as_str()),
+                                QString::from(row.as_str()),
+                            );
+                        }
+                    }
                 }
             });
         });

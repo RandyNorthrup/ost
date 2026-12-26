@@ -72,6 +72,8 @@ Item {
         return st
     }
     readonly property var quote: ({ message_id: "1797900000001", sender_mri: "8:orgid:a", sender_name: "Ay", preview: "quoted" })
+    // A time a day ahead of the run.
+    readonly property real ahead: Date.now() + 24 * 3600 * 1000
     function message(id, text) { return { id: id, html: "<p>" + text + "</p>", text: text } }
 
     TestCase {
@@ -79,7 +81,7 @@ Item {
         when: windowShown
         function init() {
             chatBackend.drafts = {}; chatBackend.asked = []; chatBackend.dropped = []
-            box.clear(); box.quote = null; box.importance = ""; box.media = []; box.videoClip = null; box.editLocalFiles = []
+            box.clear(); box.quote = null; box.importance = ""; box.media = []; box.videoClip = null; box.editLocalFiles = []; box.scheduleAt = 0
             for (const b of [box, postBox]) fakeRich(b)
         }
 
@@ -199,6 +201,39 @@ Item {
             box.setMessage(root.message("1797900000015", "before"))
             box.confirmDiscardForTest()
             compare(chatBackend.dropped, ["1797900000015"])
+        }
+        // A scheduled message's edit not saved (refused, throttled,
+        // offline: TASK-1001), kept by its row's id: Edit on it opens with
+        // the words and the time Done had, not the time it still has.
+        function test_a_scheduled_messages_kept_edit_comes_back_with_its_time() {
+            const row = { id: "scheduled:1797000000077", draft_id: "1797000000077", html: "<p>at two</p>", text: "at two", scheduled_at: 1797000000000 }
+            chatBackend.drafts = { "scheduled:1797000000077": JSON.stringify({ html: "<p>at three</p>", quote: JSON.stringify(root.quote), media: "[]", importance: "", extras: JSON.stringify({ importance: "", removedFiles: [], files: "", scheduleAt: root.ahead }) }) }
+            box.scheduleAt = row.scheduled_at
+            box.setMessage(row)
+            compare(chatBackend.asked, ["scheduled:1797000000077"])
+            compare(box.plainText(), "at three")
+            compare(box.quote, root.quote)
+            compare(box.scheduleAt, root.ahead)
+            box.confirmDiscardForTest()
+            compare(chatBackend.dropped, ["scheduled:1797000000077"])
+        }
+        // A kept time that has passed since (the message is still
+        // scheduled, later): the message's own time stays, so Done can't
+        // send it at once.
+        function test_a_kept_time_that_has_passed_keeps_the_messages_own() {
+            const later = Date.now() + 3600 * 1000
+            chatBackend.drafts = { "scheduled:1797000000080": JSON.stringify({ html: "<p>x</p>", quote: "", media: "[]", importance: "", extras: JSON.stringify({ importance: "", scheduleAt: Date.now() - 60000 }) }) }
+            box.scheduleAt = later
+            box.setMessage({ id: "scheduled:1797000000080", html: "<p>y</p>", text: "y", scheduled_at: later })
+            compare(box.plainText(), "x", "the words still come back")
+            compare(box.scheduleAt, later)
+        }
+        // (A kept edit with no time keeps the message's.)
+        function test_a_kept_edit_without_a_time_keeps_the_boxs() {
+            chatBackend.drafts = { "scheduled:1797000000079": JSON.stringify({ html: "<p>x</p>", quote: "", media: "[]", importance: "", extras: JSON.stringify({ importance: "" }) }) }
+            box.scheduleAt = 1797000000000
+            box.setMessage({ id: "scheduled:1797000000079", html: "<p>y</p>", text: "y", scheduled_at: 1797000000000 })
+            compare(box.scheduleAt, 1797000000000)
         }
         function test_a_new_message_box_asks_for_no_edit_draft() {
             newBox.setMessage(root.message("1797900000016", "a draft's form"))

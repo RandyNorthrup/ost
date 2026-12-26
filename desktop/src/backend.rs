@@ -19053,7 +19053,7 @@ fn picture_state(dir: &std::path::Path, key: &str) -> Option<(std::time::SystemT
     let mut newest = None;
     let mut bytes = 0;
     for ext in PICTURE_FILES {
-        if let Ok(m) = std::fs::metadata(dir.join(format!("{key}.{ext}"))) {
+        if let Ok(m) = photo_fs::metadata(&dir.join(format!("{key}.{ext}"))) {
             bytes += m.len();
             if let Ok(t) = m.modified() {
                 newest = newest.max(Some(t));
@@ -19061,6 +19061,48 @@ fn picture_state(dir: &std::path::Path, key: &str) -> Option<(std::time::SystemT
         }
     }
     newest.map(|t| (t, bytes))
+}
+
+/// The picture cache sweep's file system calls (each directory read and
+/// entry listed, file look and removal), counted in tests so a test can tell a sweep whose
+/// work grows with the cache from one that grows with its square, without
+/// a clock (TASK-0919's timing bounds failed on busy runners). Plain calls
+/// otherwise.
+mod photo_fs {
+    #[cfg(test)]
+    thread_local! {
+        /// This thread's calls so far.
+        pub(super) static CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    fn counted() {
+        #[cfg(test)]
+        CALLS.with(|c| c.set(c.get() + 1));
+    }
+
+    /// The directory's entries, each counted as it is listed (a second
+    /// listing per picture shows).
+    pub(super) fn read_dir(
+        dir: &std::path::Path,
+    ) -> std::io::Result<impl Iterator<Item = std::io::Result<std::fs::DirEntry>>> {
+        counted();
+        Ok(std::fs::read_dir(dir)?.inspect(|_| counted()))
+    }
+
+    pub(super) fn entry_metadata(e: &std::fs::DirEntry) -> std::io::Result<std::fs::Metadata> {
+        counted();
+        e.metadata()
+    }
+
+    pub(super) fn metadata(path: &std::path::Path) -> std::io::Result<std::fs::Metadata> {
+        counted();
+        std::fs::metadata(path)
+    }
+
+    pub(super) fn remove_file(path: &std::path::Path) -> std::io::Result<()> {
+        counted();
+        std::fs::remove_file(path)
+    }
 }
 
 /// Remove a picture's files, under its store lock, if it hasn't been
@@ -19077,7 +19119,7 @@ fn remove_picture_unless_newer(
         return None;
     }
     for ext in PICTURE_FILES {
-        let _ = std::fs::remove_file(dir.join(format!("{key}.{ext}")));
+        let _ = photo_fs::remove_file(&dir.join(format!("{key}.{ext}")));
     }
     Some(bytes)
 }
@@ -19088,13 +19130,15 @@ fn remove_picture_unless_newer(
 /// whole and under its store lock; files that aren't a picture's stay, and
 /// count towards the size. The keys removed.
 fn sweep_photo_cache(dir: &std::path::Path, max_age: std::time::Duration, cap: u64) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = photo_fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut pictures: HashMap<String, (std::time::SystemTime, u64)> = HashMap::new();
     let mut total = 0u64;
     for e in entries.flatten() {
-        let Ok(m) = e.metadata() else { continue };
+        let Ok(m) = photo_fs::entry_metadata(&e) else {
+            continue;
+        };
         if !m.is_file() {
             continue;
         }
@@ -19131,9 +19175,18 @@ fn sweep_photo_cache(dir: &std::path::Path, max_age: std::time::Duration, cap: u
 /// show one of the pictures the sweep removed (`keys`): forgotten, so the
 /// next ask fetches them again.
 fn swept_entries(photos: &HashMap<String, Option<String>>, keys: &[String]) -> Vec<String> {
+    swept_entries_with::<std::collections::hash_map::RandomState>(photos, keys)
+}
+
+/// [`swept_entries`] with the key set's hasher `S` (a test counts its
+/// hashes: one per key and one per picture's lookup, no scan).
+fn swept_entries_with<S: std::hash::BuildHasher + Default>(
+    photos: &HashMap<String, Option<String>>,
+    keys: &[String],
+) -> Vec<String> {
     // (Each URL's picture key read once and looked up: a sweep may remove
     // thousands, and this runs on the Qt thread. Codex on #766.)
-    let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
+    let keys: HashSet<&str, S> = keys.iter().map(String::as_str).collect();
     photos
         .iter()
         .filter(|(_, url)| {
@@ -20103,9 +20156,9 @@ mod tests {
         PhotoFetched, PictureNotKept, banner_preview, camera_blocked_text_for,
         camera_privacy_place, channel_keeps_tombstones, chat_muted, is_post_thread,
         listed_chat_name, name_lookup_asked, os_settings_command_in, person_mri, photo_by_id_in,
-        photo_checked_age, photo_store_lock, photo_target, photo_tmp, photo_url, picture_file_key,
-        round_picture, should_notify, store_photo, sweep_photo_cache, sweep_photo_tmps,
-        swept_entries, unique_tmp,
+        photo_checked_age, photo_fs, photo_store_lock, photo_target, photo_tmp, photo_url,
+        picture_file_key, round_picture, should_notify, store_photo, sweep_photo_cache,
+        sweep_photo_tmps, swept_entries, swept_entries_with, unique_tmp,
     };
     use serde_json::json;
     use std::collections::HashMap;
@@ -20543,16 +20596,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 
-    /// The best of `runs` timings of `f` (the least disturbed by a busy
-    /// machine).
-    fn best_of(runs: usize, mut f: impl FnMut() -> std::time::Duration) -> std::time::Duration {
-        (0..runs).map(|_| f()).min().unwrap()
-    }
-
-    /// The sweep's time on a cache of `n` pictures (each a JPEG, its round
-    /// PNG and its check): half old, then the rest over a cap that keeps 30%.
-    fn sweep_time(n: u32) -> std::time::Duration {
-        let dir = sweep_dir(&format!("timing-{n}"));
+    /// The sweep's file system calls (photo_fs) on a cache of `n` pictures
+    /// (each a JPEG, its round PNG and its check): half old, then the rest
+    /// over a cap that keeps 30%.
+    fn sweep_calls(n: u32) -> usize {
+        let dir = sweep_dir(&format!("counted-{n}"));
         for i in 0..n {
             let k = format!("user-{OID}-{i:08x}");
             let age = if i % 2 == 0 { 40 * DAY } else { DAY };
@@ -20560,30 +20608,43 @@ mod tests {
             put(&dir, &format!("{k}.round.png"), 400, age);
             put(&dir, &format!("{k}.checked"), 0, age);
         }
-        let started = std::time::Instant::now();
+        photo_fs::CALLS.with(|c| c.set(0));
         let removed = sweep_photo_cache(&dir, 30 * DAY, 600 * u64::from(n) * 3 / 10);
-        let took = started.elapsed();
+        let calls = photo_fs::CALLS.with(std::cell::Cell::get);
         assert_eq!(
             removed.len() as u32,
             n * 7 / 10,
             "half old, then 20% over the cap"
         );
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
-        took
+        calls
     }
 
-    // The sweep keeps up with a big cache: 5,000 pictures take no more than
-    // 25 times what 500 take (it reads, sorts and removes: about 10 times; a
-    // quadratic step measured 42 times), and a few seconds at most even on a
-    // busy runner. (A one-second bound on 5,000 alone failed on a CI runner
-    // at 1.0128 s; the forgetting test's 15 times failed at 15.6, below.)
+    // The sweep keeps up with a big cache: its work, counted in file system
+    // calls rather than timed (TASK-0919's time bounds failed on busy CI
+    // runners, 27.6 times against 25), is the directory read once, each
+    // file listed and looked at once, and each removed picture's five
+    // possible files (PICTURE_FILES) looked at and removed: 1 + 6n + 10 x
+    // 0.7n, so 5,000 pictures take 10 times the calls of 500, less the one
+    // read. A step that grows with the square (the directory listed again
+    // per picture) is many times that.
     #[test]
-    fn photo_cache_sweep_time_grows_with_the_cache_not_its_square() {
-        let small = best_of(3, || sweep_time(500));
-        let big = best_of(2, || sweep_time(5000));
-        eprintln!("swept 500 pictures in {small:?}, 5000 in {big:?}");
-        assert!(big <= small * 25, "5000: {big:?}, 500: {small:?}");
-        assert!(big < std::time::Duration::from_secs(5), "{big:?}");
+    fn photo_cache_sweep_work_grows_with_the_cache_not_its_square() {
+        let small = sweep_calls(500);
+        let big = sweep_calls(5000);
+        assert_eq!(small, 1 + 6 * 500 + 10 * 350, "500 pictures");
+        assert_eq!(big, 1 + 6 * 5000 + 10 * 3500, "5,000 pictures");
+        // (Every file call of the sweep is counted: none goes past photo_fs.)
+        let src = include_str!("backend.rs");
+        for f in [
+            "fn sweep_photo_cache(",
+            "fn picture_state(",
+            "fn remove_picture_unless_newer(",
+        ] {
+            let body = &src[src.find(f).unwrap()..];
+            let body = &body[..body.find("\n}\n").unwrap()];
+            assert!(!body.contains("std::fs::"), "{f} calls std::fs directly");
+        }
     }
 
     // The Backend forgets the pictures the sweep removed (their avatars ask
@@ -20610,9 +20671,26 @@ mod tests {
         );
     }
 
-    /// The Backend's forgetting time for `n` pictures in memory, 70% of
-    /// them swept.
-    fn forgetting_time(n: u32) -> std::time::Duration {
+    thread_local! {
+        /// The hashes [`Counted`] made on this thread.
+        static HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// A key set's hasher that counts its hashes ([`HASHES`]).
+    #[derive(Default)]
+    struct Counted;
+
+    impl std::hash::BuildHasher for Counted {
+        type Hasher = std::collections::hash_map::DefaultHasher;
+        fn build_hasher(&self) -> Self::Hasher {
+            HASHES.with(|h| h.set(h.get() + 1));
+            Self::Hasher::default()
+        }
+    }
+
+    /// The Backend's forgetting for `n` pictures in memory, 70% of them
+    /// swept: the hashes it makes.
+    fn forgetting_hashes(n: u32) -> usize {
         let photos: HashMap<String, Option<String>> = (0..n)
             .map(|i| {
                 (
@@ -20624,28 +20702,22 @@ mod tests {
         let keys: Vec<String> = (0..n * 7 / 10)
             .map(|i| format!("user-{OID}-{i:08x}"))
             .collect();
-        let started = std::time::Instant::now();
-        let gone = swept_entries(&photos, &keys);
-        let took = started.elapsed();
+        HASHES.with(|h| h.set(0));
+        let gone = swept_entries_with::<Counted>(&photos, &keys);
         assert_eq!(gone.len() as u32, n * 7 / 10);
-        took
+        HASHES.with(std::cell::Cell::get)
     }
 
     // The Backend's forgetting is a lookup each, not a scan (Codex on #766:
-    // the scan took about 6 s on the Qt thread): 10,000 pictures take no
-    // more than 30 times what 1,000 take, and well under a second. Linear
-    // work comes to about 10 times, a little more as the bigger set leaves
-    // the cache (15.6 times at 500 and 5,000 on a CI runner failed the
-    // first bound of 15, #817); the old scan takes about 100 times. The
-    // sizes are large enough that the small run's time (a few ms) isn't
-    // mostly the timer's.
+    // the scan took about 6 s on the Qt thread), counted rather than timed
+    // (TASK-0919's time bounds failed on busy CI runners, 40 times against
+    // 30): one hash per swept key (the set) and one per picture shown (its
+    // lookup), so 10,000 pictures take exactly 10 times 1,000's. A scan
+    // makes none.
     #[test]
-    fn photo_cache_forgetting_time_grows_with_the_cache_not_its_square() {
-        let small = best_of(7, || forgetting_time(1000));
-        let big = best_of(7, || forgetting_time(10_000));
-        eprintln!("forgot 700 of 1000 pictures in {small:?}, 7000 of 10000 in {big:?}");
-        assert!(big <= small * 30, "10000: {big:?}, 1000: {small:?}");
-        assert!(big < std::time::Duration::from_secs(1), "{big:?}");
+    fn photo_cache_forgetting_is_a_lookup_each_not_a_scan() {
+        assert_eq!(forgetting_hashes(1000), 700 + 1000);
+        assert_eq!(forgetting_hashes(10_000), 7000 + 10_000);
     }
 
     // A 304 for a picture whose file went (the sweep, while the conditional
