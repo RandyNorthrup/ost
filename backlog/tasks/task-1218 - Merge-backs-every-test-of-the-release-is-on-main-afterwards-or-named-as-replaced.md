@@ -3,11 +3,11 @@ id: TASK-1218
 title: >-
   Merge-backs: every test and fix of the release is on main afterwards, or named
   as replaced
-status: To Do
+status: In Progress
 assignee:
-  - '@ci'
+  - '@ci-agent'
 created_date: '2026-12-26T13:12:00Z'
-updated_date: '2026-12-26T13:14:00Z'
+updated_date: '2026-12-26T18:28:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -21,8 +21,30 @@ Merge 6c23abc61 (0.6.4 into main) kept main's older chat_names_left over TASK-10
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A script in tools/ci lists every test name of a release ref (Rust #[test] and #[tokio::test] functions, QML test_ functions, node test() titles) missing on a main ref, and fails unless each is in a replaced list naming a commit that is on main
-- [ ] #2 Its unit test runs in the lint and is red without the check
-- [ ] #3 Per release commit, the app-code lines still in the release but nowhere on main are counted; from 5 up the commit needs a line in the list (what replaced it, or lost); red test: 6c23abc61's parents against its result name 13248eda9 and 7d7c4ebf2
+- [x] #1 A script in tools/ci lists every test name of a release ref (Rust #[test] and #[tokio::test] functions, QML test_ functions, node test() titles) missing on a main ref, and fails unless each is in a replaced list naming a commit that is on main
+- [x] #2 Its unit test runs in the lint and is red without the check
+- [x] #3 Per release commit, the app-code lines still in the release but nowhere on main are counted; from 5 up the commit needs a line in the list (what replaced it, or lost); red test: 6c23abc61's parents against its result name 13248eda9 and 7d7c4ebf2
 - [ ] #4 The merge-back steps run it after merge-dup-scan, over the commits since the last merged release, with the list for v0.6.0..v0.6.8 as its first entries
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. tools/ci/release_on_main.py: the two checks (test names; app lines per release commit), exit 1 on anything not in the list
+2. tools/ci/release_on_main.tsv: the v0.6.0..v0.6.8 entries
+3. tools/ci/test_release_on_main.py over a repository made in the test, in lint.sh
+4. Red drills: each check taken out turns the tests red; 6c23abc61 by hand
+5. The merge-back steps run it after merge-dup-scan; its first real run is the next merge-back
+<!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (this PR): tools/ci/release_on_main.py <release> <result> <range> [--list], its list tools/ci/release_on_main.tsv and tools/ci/test_release_on_main.py (in lint.sh).
+- Check 1: every test name of the release (Rust #[test]/#[tokio::test] fns, QML test_ functions, node test() titles) in the result, or listed with the commit on main that replaced it; that commit must be in the result's history and not the release's own (after a merge-back the release's commits are in it too).
+- Check 2: per release commit in the range, the app-code lines it added that the release has and the result's app code has nowhere (src/, desktop/src/, desktop/qml/; tests and the live-test harness left out); from 5 up the commit needs a "commit" line (replaced or lost). Exit 1 on anything not accounted for.
+- Tests: five cases over a repository made in the test. Red drills: check 2's limit taken out -> 2 failures; check 1's list lookup taken out -> 1 failure, 1 error; back -> OK.
+- #3's red case by hand: release_on_main.py 6c23abc61^2 6c23abc61 6c23abc61^1..6c23abc61^2 --list /dev/null exits 1 and names 13248eda9 (5 lines) and 7d7c4ebf2 (23), with 425984116, d26986a12, 614af6aa5, 63b78b465 and ff4374e06.
+- First entries: v0.6.0..v0.6.8 against main d0ffab049: 32 commit lines, 12 test lines. Two more than the hand table: ee446bb13 and c6ff2dbe4 (0.6.7's unmute fixes; main has their functions since the 0.6.7 merge-back, the lines left are source-text test asserts). The rtcp tests are listed with c062f510f (TASK-0925 moved jitter into recv_report.rs).
+- Against d0ffab049 it exits 1 on five webrtc_video tests only (the 1:1 camera at 30 fps, c78f15cef, listed lost); #1072 brings all five back under the same names, after which the two commits' lines become "replaced".
+<!-- SECTION:NOTES:END -->

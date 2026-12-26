@@ -1,0 +1,208 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+"""After a merge-back: is everything a release fixed and tested still on main?
+
+    release_on_main.py <release> <result> <range> [--list FILE]
+
+release: the release's ref (v0.6.8). result: the merge-back's result (the merge commit,
+or main when nothing is merged yet). range: the release's own commits, from the last
+release merged into main (v0.6.7..v0.6.8).
+
+A merge-back resolved for main's side can drop a release's fix and its test with nothing
+failing: merge 6c23abc61 (0.6.4 into main) kept main's older chat_names_left over TASK-1031's.
+Two checks make such a loss visible:
+
+1. Every test name of the release (Rust #[test] and #[tokio::test] functions, QML test_
+   functions, node test() titles) is in the result, or the list names it with the commit
+   on main that replaced it. That commit must be in the result's history and not the
+   release's own (after a merge-back, the release's commits are in the result's history too).
+2. Per release commit in the range: the app-code lines it added that the release still
+   has, but that are nowhere in the result's app code, are counted. From 5 up, the commit
+   needs a line in the list: what replaced it, or that it is lost.
+
+The list (tools/ci/release_on_main.tsv), tab-separated, # starts a comment:
+    commit  <sha>   replaced|lost   <what replaced it, or where it comes back>
+    test    <name>  <commit on main>        <why: renamed, rewritten, removed>
+
+Exit 0: all accounted for; 1: something is missing and not in the list (listed); 2: usage.
+"""
+import os
+import re
+import subprocess
+import sys
+
+APP_DIRS = ("src/", "desktop/src/", "desktop/qml/")
+APP_EXT = (".rs", ".qml", ".mjs", ".js")
+LIMIT = 5
+RUST = re.compile(
+    r"#\[(?:tokio::)?test(?:\([^)]*\))?\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?"
+    r"(?:async\s+)?fn\s+(\w+)"
+)
+QML = re.compile(r"function\s+(test_\w+)\s*\(")
+NODE = re.compile(r"""\btest\(\s*(['"`])(.+?)\1""")
+
+
+class Git:
+    def __init__(self, repo):
+        self.repo = repo
+
+    def run(self, *args, ok=(0,)):
+        p = subprocess.run(["git", "-C", self.repo, *args], capture_output=True, text=True)
+        if p.returncode not in ok:
+            raise SystemExit(f"release_on_main: git {' '.join(args)}: {p.stderr.strip()}")
+        return p
+
+    def out(self, *args):
+        return self.run(*args).stdout
+
+    def files(self, ref):
+        return self.out("ls-tree", "-r", "--name-only", ref).splitlines()
+
+    def blobs(self, ref, paths):
+        """The text of each path at ref, read in one git cat-file --batch."""
+        if not paths:
+            return {}
+        query = "".join(f"{ref}:{p}\n" for p in paths)
+        p = subprocess.run(
+            ["git", "-C", self.repo, "cat-file", "--batch"], input=query.encode(), capture_output=True, check=True
+        )
+        data, at, out = p.stdout, 0, {}
+        for path in paths:
+            nl = data.index(b"\n", at)
+            head = data[at:nl].split()
+            at = nl + 1
+            if len(head) < 3 or head[1] != b"blob":
+                continue
+            size = int(head[2])
+            out[path] = data[at : at + size].decode("utf-8", "replace")
+            at += size + 1
+        return out
+
+    def on(self, commit, ref):
+        return self.run("merge-base", "--is-ancestor", commit, ref, ok=(0, 1, 128)).returncode == 0
+
+
+def is_app(path):
+    if not path.startswith(APP_DIRS) or not path.endswith(APP_EXT):
+        return False
+    # Tests, and the live-test harness (HarnessTimers.qml, harness.rs): not the app.
+    return not re.search(r"(^|/)tests?/|_tests?\.rs$|test|harness", path, re.I)
+
+
+def test_names(git, ref):
+    kinds = {".rs": ("rust", RUST), ".qml": ("qml", QML), ".mjs": ("node", NODE), ".js": ("node", NODE)}
+    paths = [f for f in git.files(ref) if os.path.splitext(f)[1] in kinds and not f.startswith("backlog/")]
+    names = {}
+    for path, text in git.blobs(ref, paths).items():
+        kind, rx = kinds[os.path.splitext(path)[1]]
+        for m in rx.finditer(text):
+            names.setdefault(m.group(2) if kind == "node" else m.group(1), (kind, path))
+    return names
+
+
+def trivial(line):
+    return len(line) < 8 or line.startswith(("//", "/*", "*")) or re.fullmatch(r"[\s{}()\[\];,]*", line)
+
+
+def lines_nowhere(git, release, result, commit, result_lines, release_text):
+    """The app-code lines commit added that release still has and result has nowhere."""
+    found, path = [], None
+    for line in git.out("show", "--format=", "-U0", "--no-renames", commit).splitlines():
+        if line.startswith("+++ "):
+            path = line[6:] if line.startswith("+++ b/") else None
+            continue
+        if not (path and is_app(path) and line.startswith("+")):
+            continue
+        s = line[1:].strip()
+        if trivial(s) or s in result_lines:
+            continue
+        if path not in release_text:
+            release_text[path] = {x.strip() for x in git.blobs(release, [path]).get(path, "").splitlines()}
+        if s in release_text[path]:
+            found.append((path, s))
+    return found
+
+
+def read_list(path):
+    commits, tests = {}, {}
+    if not os.path.exists(path):
+        return commits, tests
+    with open(path, encoding="utf-8") as f:
+        for n, raw in enumerate(f, 1):
+            line = raw.rstrip("\n")
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            cols = line.split("\t")
+            if cols[0] == "commit" and len(cols) >= 4 and cols[2] in ("replaced", "lost"):
+                commits[cols[1]] = cols[2:]
+            elif cols[0] == "test" and len(cols) >= 4:
+                tests[cols[1]] = cols[2:]
+            else:
+                raise SystemExit(f"release_on_main: {path}:{n}: not 'commit<TAB>sha<TAB>replaced|lost<TAB>why' "
+                                 "or 'test<TAB>name<TAB>commit<TAB>why'")
+    return commits, tests
+
+
+def listed(commits, sha):
+    return next((v for k, v in commits.items() if sha.startswith(k) or k.startswith(sha)), None)
+
+
+def main(argv):
+    args, list_path = [], os.path.join(os.path.dirname(os.path.abspath(__file__)), "release_on_main.tsv")
+    it = iter(argv)
+    for a in it:
+        if a == "--list":
+            list_path = next(it, None)
+        else:
+            args.append(a)
+    if len(args) != 3 or list_path is None or ".." not in args[2]:
+        print(__doc__.strip().split("\n\n")[1], file=sys.stderr)
+        return 2
+    release, result, rng = args
+    git = Git(os.environ.get("RELEASE_ON_MAIN_REPO", "."))
+    commits, tests = read_list(list_path)
+    bad = 0
+
+    have, want = test_names(git, result), test_names(git, release)
+    missing = sorted(n for n in want if n not in have)
+    print(f"tests: {len(want)} in {release}, {len(have)} in {result}, {len(missing)} not in {result}")
+    for name in missing:
+        kind, path = want[name]
+        entry = tests.get(name)
+        if entry is None:
+            print(f"  MISSING {kind} test {name} ({path}): not in {result} and not in the list")
+            bad += 1
+        elif not git.on(entry[0], result) or git.on(entry[0], release):
+            print(f"  MISSING {kind} test {name}: the list names {entry[0]}, which isn't main's own commit "
+                  f"in {result}'s history")
+            bad += 1
+        else:
+            print(f"  listed  {name}: {entry[0]} {entry[1]}")
+
+    result_lines = set()
+    for text in git.blobs(result, [f for f in git.files(result) if is_app(f)]).values():
+        result_lines.update(x.strip() for x in text.splitlines())
+    release_text = {}
+    print(f"app code: per commit in {rng}, lines it added that {release} has and {result} has nowhere")
+    for sha in git.out("rev-list", "--reverse", "--no-merges", rng).split():
+        lost = lines_nowhere(git, release, result, sha, result_lines, release_text)
+        entry = listed(commits, sha)
+        subject = git.out("log", "-1", "--format=%s", sha).strip()[:72]
+        if len(lost) < LIMIT:
+            state = "ok"
+        elif entry:
+            state = f"listed {entry[0]}: {entry[1]}"
+        else:
+            state = "MISSING: not in the list"
+            bad += 1
+        print(f"  {sha[:9]} {len(lost):4d}  {state}  ({subject})")
+        if len(lost) >= LIMIT and not entry:
+            for path, s in lost[:12]:
+                print(f"      {path}: {s[:120]}")
+    print(f"release_on_main: {'all accounted for' if not bad else f'{bad} not accounted for'}")
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

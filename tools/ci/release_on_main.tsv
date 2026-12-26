@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+# tools/ci/release_on_main.py's list: what a merge-back may leave out of main, and why.
+#   commit<TAB><sha><TAB>replaced|lost<TAB><what replaced it, or where it comes back>
+#   test<TAB><name><TAB><the commit on main that replaced it><TAB><why>
+# First entries: v0.6.0..v0.6.8 against main (2026-12-26).
+commit	183cbc8e9	replaced	compose_outgoing/apply_post/cross_post_channels on main, rewritten lines
+commit	fea925f3b	replaced	setReplyQuote and the refusal check on main; chatBackend -> Backends.chat (d3e0b8df4 lint round)
+commit	4d2e934e5	replaced	events_tz same_offsets/key_for_windows on main (b00b3032c TASK-1011 key chooser)
+commit	e0f8e2461	replaced	editDraftJson/dropEditDraft/edit_drafts on main
+commit	1cc87ffd1	replaced	SHARED_CACHE_FOLDERS, file_url_gone on main
+commit	1834da202	replaced	newPicturePath on main; chatBackend renamed
+commit	c43c04bf6	lost	30 fps 1:1 camera (calls: back in its own PR after #1034)
+commit	c78f15cef	lost	gap fill to 30 fps (calls: same)
+commit	425984116	replaced	takeReturned/takeReturnedFiles on main
+commit	01ecb3b96	replaced	files_not_sent_text on main
+commit	d26986a12	replaced	files_not_sent_text on main
+commit	614af6aa5	replaced	DraftKeys.takeKept/boxEmptied on main
+commit	d75eb3696	replaced	hand_back on main
+commit	63b78b465	lost	TASK-1029 clear_messages_retry (coverage put-back PR)
+commit	ff4374e06	lost	TASK-1029 (coverage)
+commit	13248eda9	lost	TASK-1031 (coverage)
+commit	7d7c4ebf2	lost	TASK-1031 (coverage)
+commit	0dd4bd0df	lost	TASK-1031 (coverage)
+commit	e75d9c028	replaced	links_update_for/send_retried on main (main's TASK-0914)
+commit	924ffd63d	replaced	SeriesKept.marked on main (main's TASK-1065, 98a17731b)
+commit	30c71a2ab	replaced	main's TASK-1065
+commit	24eab3a00	replaced	main's relative pattern PLACES incl. Last (calendar.rs ~7261)
+commit	3a47f6f79	replaced	same
+commit	d51e6bdca	replaced	pushes_at_relink() on main, its own tests (outgoing_net_tests 3585-3633)
+commit	ad79fda36	replaced	main's TASK-1091 (d0c216237..2f7ad8ffa)
+commit	1574574bc	replaced	main's TASK-1091 (d0c216237..2f7ad8ffa)
+commit	49bba98af	replaced	b00b3032c: TASK-1011's key chooser is the only one for a new meeting's zone (teams_key_of, same_offsets_over)
+commit	8c6449d38	replaced	lobby_mic/lobby_mic_step on main
+commit	f88201a93	replaced	#1011 forward of f88201a93 (TASK-1001 notes, "Built so far")
+commit	fb21cdf8a	replaced	53bfbe6f7 (restart decides by the loaded account); tests renamed: ..._nothing_before_a_load, while_dropped_only_the_calls_we_have_go_on
+commit	ee446bb13	replaced	the 0.6.7 merge-back 7308823d6 kept main's mute code (#981, #991): can_ask_unmute, meeting_unmute_stands on main; the lines left are its source-text test asserts
+commit	c6ff2dbe4	replaced	the 0.6.7 merge-back 7308823d6: unmute_pending as 0.6.7 has it, pending_key/failed_ask_clears on main; the lines left are its source-text test asserts
+test	another_or_an_unknown_account_restarts_and_nothing_before_the_socket	53bfbe6f7	renamed: another_or_an_unknown_account_restarts_and_nothing_before_a_load
+test	while_dropped_only_a_running_calls_events_go_on	53bfbe6f7	renamed: while_dropped_only_the_calls_we_have_go_on
+test	a shrinking column keeps a fixed-size image or icon whole	550a9db69	rewritten: a shrinking column follows Teams' flex; its image hangs into the gap, never past it
+test	Main.qml's openChat selects the meeting thread, and the pane follows chatBackend's current chat	d3e0b8df4	renamed: ... follows the chat backend's current chat
+test	the options not set, by the pane's names	d0c216237	main's TASK-1091: ... with only their picks; one line per meeting, in place
+test	test_answers_in_any_order_name_their_own_meeting	d0c216237	main's TASK-1091: test_options_not_set_are_said_until_closed
+test	test_media_session_binds	8f51ed367	removed with the dead MediaSession::start it tested
+test	a_receiver_report_carries_its_block_and_delay	c062f510f	TASK-0925 rewrote rtcp_tests.rs: a_receiver_report_carries_its_blocks
+test	a_sender_report_reports_on_the_peer_once_it_sent_something	c062f510f	TASK-0925: a_sender_report_carries_each_block_as_given; report blocks from recv_report.rs
+test	jitter_falls_back_when_the_difference_is_below_the_estimate	c062f510f	TASK-0925 moved jitter into recv_report.rs: audio_jitter_follows_a_late_packet_and_falls_back
+test	jitter_follows_the_rfc_formula_and_ignores_timestamp_wrap	c062f510f	TASK-0925: recv_report_tests (a_timestamp_jump_of_seconds_leaves_the_jitter, video_jitter_moves_only_with_a_new_timestamp)
+test	test_update_jitter	c062f510f	TASK-0925: update_jitter gone from rtcp.rs; recv_report.rs jitter() and its tests

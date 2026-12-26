@@ -208,7 +208,10 @@ lint_py() {
   # l10n.py's reading of OST's strings (Rust's \u{…} escapes, the tree's own strings).
   python3 -m unittest desktop/i18n/test_l10n.py || return 1
   # The hourly Prune workflow runs' selection: which finished runs it deletes (TASK-1209).
-  python3 -m unittest tools/ci/test_prune_runs.py
+  python3 -m unittest tools/ci/test_prune_runs.py || return 1
+  # A merge-back's check that the release's tests and fixes are on main (TASK-1218); the
+  # check itself runs in the merge-back steps, its tests here.
+  python3 -m unittest tools/ci/test_release_on_main.py
 }
 
 lint_cov() {

@@ -1,0 +1,127 @@
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+"""tools/ci/release_on_main.py over a small repository made here: a release branch
+with a fix and its tests, and a main that took the fix's place in its own way."""
+import io
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import release_on_main  # noqa: E402
+
+ENV = {
+    "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+    "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
+    "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+}
+FIX = "\n".join(f"    let step_{i} = compute_the_thing({i});" for i in range(6))
+
+
+class ReleaseOnMain(unittest.TestCase):
+    def git(self, *args):
+        env = dict(os.environ, **ENV)
+        return subprocess.run(["git", "-C", self.repo, *args], env=env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def write(self, path, text):
+        full = os.path.join(self.repo, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, "w", encoding="utf-8") as f:
+            f.write(text)
+
+    def commit(self, msg):
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", msg)
+        return self.git("rev-parse", "HEAD")
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = self.tmp.name
+        self.git("init", "-q", "-b", "main")
+        self.write("src/app.rs", "fn app() {\n    old_line_of_the_app();\n}\n")
+        self.write("desktop/tests/tst_box.qml", "function test_box_opens() {}\n")
+        self.write("desktop/tests/box.test.mjs", "test('the box opens', () => {})\n")
+        self.commit("base")
+        self.git("tag", "v1.0.0")
+        # The release: a fix of six lines and a test for each kind.
+        self.git("checkout", "-q", "-b", "release")
+        self.write("src/app.rs", "fn app() {\n    old_line_of_the_app();\n" + FIX + "\n}\n")
+        self.write("src/app_tests.rs",
+                   "#[test]\nfn the_fix_holds() {}\n\n#[tokio::test]\nasync fn the_fix_holds_async() {}\n")
+        self.write("desktop/tests/tst_box.qml", "function test_box_opens() {}\nfunction test_box_keeps_its_time() {}\n")
+        self.write("desktop/tests/box.test.mjs",
+                   "test('the box opens', () => {})\ntest(\"the box keeps its time\", () => {})\n")
+        self.fix = self.commit("the fix")
+        self.git("tag", "v1.0.1")
+        # Main: the same fix in its own words, under other test names.
+        self.git("checkout", "-q", "main")
+        self.write("src/app.rs", "fn app() {\n    old_line_of_the_app();\n    main_does_it_its_way();\n}\n")
+        self.write("src/app_tests.rs", "#[test]\nfn main_does_it() {}\n")
+        self.main_fix = self.commit("main's fix")
+        self.git("merge", "-q", "-s", "ours", "v1.0.1", "-m", "Merge v1.0.1 into main")
+        self.result = self.git("rev-parse", "HEAD")
+        self.list = os.path.join(self.repo, "list.tsv")
+        self.write("list.tsv", "")
+        os.environ["RELEASE_ON_MAIN_REPO"] = self.repo
+
+    def tearDown(self):
+        os.environ.pop("RELEASE_ON_MAIN_REPO", None)
+        self.tmp.cleanup()
+
+    def run_check(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = release_on_main.main(["v1.0.1", self.result, "v1.0.0..v1.0.1", "--list", self.list])
+        return code, out.getvalue()
+
+    def test_a_dropped_fix_and_its_tests_fail_by_name(self):
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        for name in ("the_fix_holds", "the_fix_holds_async", "test_box_keeps_its_time", "the box keeps its time"):
+            self.assertIn(f"test {name} ", out)
+        self.assertNotIn("test_box_opens", out)
+        self.assertIn(f"{self.fix[:9]}    6  MISSING: not in the list", out)
+
+    def test_each_listed_with_a_commit_on_main_passes(self):
+        lines = [f"commit\t{self.fix[:9]}\treplaced\tmain_does_it_its_way"]
+        for name in ("the_fix_holds", "the_fix_holds_async", "test_box_keeps_its_time", "the box keeps its time"):
+            lines.append(f"test\t{name}\t{self.main_fix[:9]}\trenamed: main_does_it")
+        self.write("list.tsv", "# comment\n" + "\n".join(lines) + "\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+        self.assertIn("all accounted for", out)
+
+    def test_a_listed_test_needs_its_commit_on_main(self):
+        lines = [f"commit\t{self.fix[:9]}\tlost\tcomes back later"]
+        for name in ("the_fix_holds", "the_fix_holds_async", "test_box_keeps_its_time", "the box keeps its time"):
+            lines.append(f"test\t{name}\t{self.fix[:9]}\tnamed by the release's own commit")
+        self.write("list.tsv", "\n".join(lines) + "\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertEqual(out.count("which isn't main's own commit"), 4, out)
+
+    def test_fewer_than_five_lines_need_no_entry(self):
+        self.git("checkout", "-q", "release")
+        self.git("reset", "-q", "--hard", "v1.0.0")
+        self.write("src/app.rs", "fn app() {\n    old_line_of_the_app();\n    let one_more_line = 1;\n}\n")
+        self.commit("a small fix")
+        self.git("tag", "-f", "v1.0.1")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "-s", "ours", "v1.0.1", "-m", "Merge v1.0.1 into main")
+        self.result = self.git("rev-parse", "HEAD")
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+        self.assertIn("   1  ok", out)
+
+    def test_the_list_refuses_a_line_it_cant_read(self):
+        self.write("list.tsv", "commit\tabc\tmaybe\twhy\n")
+        with self.assertRaises(SystemExit):
+            self.run_check()
+
+
+if __name__ == "__main__":
+    unittest.main()
