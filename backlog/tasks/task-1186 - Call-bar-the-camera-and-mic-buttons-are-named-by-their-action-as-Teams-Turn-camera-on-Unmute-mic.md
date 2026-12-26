@@ -27,6 +27,14 @@ Teams desktop 26334 names the call bar's camera and mic buttons by what they do:
 - [ ] #3 A QML test of the names and a red drill by name
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. CallWindow.qml: CallBarButton accessibleName, camera/mic by state, the held placeholder bar (#1019).
+2. Read Teams 26334's names for camera on, turning on, mic unmuted and no audio in a booked slot; correct the guesses and the spec's section 3.
+3. CompactCallWindow and SharingControlBar: the same names, the same test.
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
