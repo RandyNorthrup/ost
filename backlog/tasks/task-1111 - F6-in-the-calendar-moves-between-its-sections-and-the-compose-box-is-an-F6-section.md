@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T16:11:00Z'
-updated_date: '2026-12-26T10:10:00Z'
+updated_date: '2026-12-26T10:46:00Z'
 labels:
   - calendar
   - accessibility
@@ -48,4 +48,6 @@ Open for a later calendar run: ArrowLeft once, then ArrowRight once in the grid 
 2026-12-26 (coordinator's wording, calendar agent recording): #3 was reworded to go with the new #1. The old wording was: "A test presses F6 and Shift+F6 in the calendar and in a chat with a compose box and fails if a section repeats before the cycle ends or one is missing".
 
 2026-12-26 (calendar agent), #2 met on TASK-0633's reading (coordinator's decision): Teams 26304 on a Windows test PC, 2026-12-09, Ctrl+F6/F6 go Search -> Activity -> More list options -> the header picture -> the compose box (TASK-0633's notes), and OST's Main.qml sections() has had the same order since c6028bf4e (2026-12-08), the compose box after the conversation header. No reading on 26334 has had a compose box yet; one that does is added here.
+
+2026-12-26 (calendar agent), PR #1042 (open) for #1 and #3: inside the calendar Ctrl+F6 and Ctrl+Shift+F6 go round grid, date selector and toolbar only (calorder6's order); F6 and Shift+F6 stay the window's way in and out (the coordinator's decision: one keyboard way out in every case, said in the changelog). Ticks once it merges.
 <!-- SECTION:NOTES:END -->

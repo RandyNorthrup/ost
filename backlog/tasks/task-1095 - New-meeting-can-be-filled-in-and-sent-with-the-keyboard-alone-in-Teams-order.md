@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T11:43:00Z'
-updated_date: '2026-12-25T22:15:00Z'
+updated_date: '2026-12-26T10:46:00Z'
 labels:
   - parity
   - accessibility
@@ -37,4 +37,6 @@ Make the form's order Teams' (title, attendees, response options, date and time,
 
 <!-- SECTION:NOTES:BEGIN -->
 - 2026-12-24 whole-window probe (GitHub run 51577411587, no account): Tab from Add title left the form for the title bar and then the sign-in page, which lies over the window when nobody is signed in; Tab follows the item tree, not what is on top. When checking the form in the window, the view covered by a page on top must be disabled or out of the chain (the web view side has a task of its own).
+
+2026-12-26 (calendar agent), PR #1043 (open): the form's Tab order as tabChain() (every shown stop marked tabStop), the body's Tab, Ctrl+Tab and Shift+Tab, a focus outline with Enter and Space on each button, switch and list, the date picker and time list by keyboard, Esc in a list closes only it. Not read in Teams (coordinator: as they show, noted here): the order of what follows the body. OST puts the format buttons, Add an agenda, Send or Save, Close, the header's tabs, the command bar and the options pane there, as they show, and the calendar picker last before the title. Nothing ticked until it merges.
 <!-- SECTION:NOTES:END -->
