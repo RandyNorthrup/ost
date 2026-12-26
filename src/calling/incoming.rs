@@ -1932,6 +1932,16 @@ impl ActiveCall {
         .with_conversation()
     }
 
+    /// The same call with callback tag `tag` (for tests; None: untagged).
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn tagged_for_tests(mut self, tag: Option<&str>) -> Self {
+        if let Some(me) = self.me.as_mut() {
+            me.call_tag = tag.map(str::to_string);
+        }
+        self
+    }
+
     /// Our mic's own mute, whatever media the call has (for tests: one
     /// without media reports none in [`Self::is_muted`]).
     #[cfg(any(test, feature = "test-support"))]

@@ -2322,6 +2322,57 @@ mod tests {
         assert!(queued < event.find("drop(slot);").unwrap());
     }
 
+    // TASK-1200: a consent change tagged for another call (one answered
+    // while this one is still in the slot, such as a transfer's
+    // replacement) is kept for that call: the call here isn't gated by it,
+    // and the other takes it once stored. Without a tag on either side, the
+    // call here takes it as before.
+    #[test]
+    fn another_calls_consent_change_is_kept_for_it_not_taken_here() {
+        let mut slot = CallSlot::default();
+        // A in the slot (tag a1b2c3d4e5f6); B being answered (bbbbbbbbbbbb).
+        slot.active = Some(invited(false));
+        let asks = recording_asks();
+        let json = asks.to_string();
+        assert!(
+            super::super::consent_event(&mut slot, Some("bbbbbbbbbbbb".into()), &json, &asks)
+                .is_none()
+        );
+        let a = slot.active.as_ref().unwrap();
+        assert!(
+            !a.recording_consent_required(),
+            "the call here was gated by another call's consent"
+        );
+        assert!(!a.mic_muted_for_tests());
+        assert!(!consent_blocks(&slot));
+        // B, stored after it, takes it.
+        let mut b = invited(false).tagged_for_tests(Some("bbbbbbbbbbbb"));
+        super::super::adopt_early_consent(&mut slot, &mut b);
+        assert!(
+            b.recording_consent_required(),
+            "B never heard of its consent"
+        );
+
+        // A's own tag, in either case: taken by A.
+        assert!(
+            super::super::consent_event(&mut slot, Some("A1B2C3D4E5F6".into()), &json, &asks)
+                .is_some()
+        );
+        assert!(consent_blocks(&slot));
+        // No tag on the event: taken here, as before.
+        let mut slot = CallSlot::default();
+        slot.active = Some(invited(false));
+        assert!(super::super::consent_event(&mut slot, None, &json, &asks).is_some());
+        // No tag on the call here: taken here, as before.
+        let mut slot = CallSlot::default();
+        slot.active = Some(invited(false).tagged_for_tests(None));
+        assert!(
+            super::super::consent_event(&mut slot, Some("bbbbbbbbbbbb".into()), &json, &asks)
+                .is_some()
+        );
+        assert!(slot.early_consent.is_empty());
+    }
+
     // TASK-1200: the camera and sharing ask the call's own consent under the
     // slot's lock before they start: a turn on in the window's one hop, a
     // start that waited for the lock while the meeting began asking, or a
