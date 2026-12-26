@@ -1282,6 +1282,7 @@ async fn start_rx_bwe(
         much_pt: Arc::new(std::sync::atomic::AtomicU8::new(0)),
         audio_ssrc: OUR_AUDIO,
         audio_clock: 8_000,
+        audio_pts: Vec::new(),
         held: held.clone(),
         no_audio: no_audio.clone(),
         twcc: Some(twcc.clone()),
@@ -2703,5 +2704,70 @@ fn the_arrival_instant_is_taken_before_the_srtp_lock() {
     assert_eq!(
         body.matches("got,\n").count() + body.matches(", got)").count(),
         3
+    );
+}
+
+/// A tone (telephone-event) or comfort noise on the audio line counts as
+/// received there, as libwebrtc's receive statistics count every packet of
+/// a received SSRC: audio 1, 2, a tone 3, 4, 5, audio 6 is no loss and the
+/// highest number 6 (Codex on #1048: a tone read as loss with the next
+/// audio packet). A tone at another clock leaves the jitter alone; an
+/// unknown SSRC with an unknown payload type stays out.
+#[test]
+fn a_tone_on_the_audio_line_counts_as_received() {
+    use super::super::recv_report::{Line, Receivers, Via};
+    let section = rtpmap_clocks(
+        "m=audio 9 UDP/TLS/RTP/SAVPF 111 0 101 126 13\r\na=rtpmap:111 OPUS/48000/2\r\n\
+         a=rtpmap:0 PCMU/8000\r\na=rtpmap:101 telephone-event/8000\r\n\
+         a=rtpmap:126 telephone-event/48000\r\na=rtpmap:13 CN/8000\r\n",
+    );
+    assert_eq!(
+        section,
+        vec![
+            (111, 48_000),
+            (0, 8_000),
+            (101, 8_000),
+            (126, 48_000),
+            (13, 8_000)
+        ]
+    );
+    let t0 = std::time::Instant::now();
+    let mut r = Receivers::new();
+    let mut stream = None;
+    for (seq, pt, media) in [
+        (1u16, 111u8, Some(48_000)),
+        (2, 111, Some(48_000)),
+        (3, 126, None),
+        (4, 126, None),
+        (5, 126, None),
+        (6, 111, Some(48_000)),
+    ] {
+        let at = t0 + std::time::Duration::from_millis(20 * u64::from(seq));
+        if let Some(clock) = audio_line_clock(media, pt, stream, &section) {
+            stream = stream.or(media);
+            r.on_rtp(Line::Audio, 7, seq, u32::from(seq) * 960, clock, at);
+        }
+    }
+    let b = r.take_blocks(
+        Line::Audio,
+        t0 + std::time::Duration::from_millis(200),
+        Via::ReceiverReport,
+    );
+    assert_eq!(b.len(), 1, "{b:?}");
+    assert_eq!((b[0].cumulative_lost, b[0].highest_seq), (0, 6), "{b:?}");
+    // Its clock: the stream's (48 kHz) moves the jitter, another (8 kHz)
+    // is counted with the jitter left alone; on an SSRC audio came on, an
+    // unknown payload type counts without jitter; elsewhere it stays out.
+    assert_eq!(
+        audio_line_clock(None, 126, Some(48_000), &section),
+        Some(48_000)
+    );
+    assert_eq!(audio_line_clock(None, 101, Some(48_000), &section), Some(0));
+    assert_eq!(audio_line_clock(None, 13, Some(48_000), &section), Some(0));
+    assert_eq!(audio_line_clock(None, 99, Some(48_000), &section), Some(0));
+    assert_eq!(audio_line_clock(None, 99, None, &section), None);
+    assert_eq!(
+        audio_line_clock(Some(8_000), 0, None, &section),
+        Some(8_000)
     );
 }

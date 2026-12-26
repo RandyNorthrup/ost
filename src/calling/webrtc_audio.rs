@@ -247,6 +247,10 @@ pub struct WebRtcOffer {
     pub opus_pt: Option<u8>,
     /// The peer's x-much2 payload type, when it took per-speaker audio.
     pub much_pt: Option<u8>,
+    /// Every payload type of the audio section with its clock rate (its
+    /// `a=rtpmap`s: the codecs, telephone-event, CN): what the audio
+    /// line's receive statistics count.
+    pub audio_pts: Vec<(u8, u32)>,
     /// The screen-sharing video line, if offered (even inactive).
     pub sharing: Option<OfferedVideo>,
     /// A media processor's answer to a meeting offer: our receive slots.
@@ -270,6 +274,19 @@ pub struct WebRtcOffer {
     pub abs_send_time_uri: Option<String>,
     /// `a=rtcp-fb:* goog-remb`: the peer takes (and sends) REMB.
     pub remb: bool,
+}
+
+/// Every `a=rtpmap` of a section: its payload type and clock rate.
+fn rtpmap_clocks(section: &str) -> Vec<(u8, u32)> {
+    section
+        .lines()
+        .filter_map(|l| {
+            let rest = l.trim_end().strip_prefix("a=rtpmap:")?;
+            let (pt, codec) = rest.split_once(' ')?;
+            let clock = codec.split('/').nth(1)?.parse().ok()?;
+            Some((pt.parse().ok()?, clock))
+        })
+        .collect()
 }
 
 /// The payload type of `telephone-event/8000` in an audio section.
@@ -1519,6 +1536,7 @@ impl WebRtcOffer {
             dtmf48_pt: super::audio_codec::dtmf_payload_type(&audio, 48000),
             opus_pt: super::audio_codec::opus_payload_type(&audio),
             much_pt: super::much::payload_type(&audio),
+            audio_pts: rtpmap_clocks(&audio),
             slots: super::meeting_media::answered_slots(sdp),
             data_stream: super::meeting_media::data_stream(sdp),
             share_slot: super::meeting_media::answered_share(sdp),
@@ -4194,6 +4212,7 @@ impl WebRtcAudioSession {
                 super::audio_codec::Codec::Pcmu => None,
             },
             much_pt: much_pt.clone(),
+            audio_pts: offer.audio_pts.clone(),
             held: held.clone(),
             no_audio: no_audio.clone(),
             twcc: twcc.clone(),
@@ -4815,6 +4834,9 @@ struct RecvCtx {
     /// The peer's x-much2 payload type (each speaker's own audio; 0: the
     /// mix), changed when a re-offer asks for it or gives it up.
     much_pt: Arc<std::sync::atomic::AtomicU8>,
+    /// The audio section's payload types and clock rates (the offer's
+    /// `a=rtpmap`s): a tone or comfort noise counts on the audio line.
+    audio_pts: Vec<(u8, u32)>,
     /// Our audio SSRC (the peer's receiver reports on it) and its RTP
     /// clock rate.
     audio_ssrc: u32,
@@ -4874,6 +4896,9 @@ struct RecvStreams {
     /// Each audio stream's next sequence number: a gap is concealed, a
     /// packet behind it (late, already concealed) isn't played.
     next_seq: std::collections::HashMap<u32, u16>,
+    /// Each received audio stream's media clock rate (its last played
+    /// codec's): what else comes on that SSRC counts there too.
+    audio_clocks: std::collections::HashMap<u32, u32>,
     /// OST_VIDEO_META: each video stream's last header shape.
     #[cfg(feature = "video")]
     video_meta: std::collections::HashMap<u32, (u32, String)>,
@@ -4883,6 +4908,7 @@ impl RecvStreams {
     fn forget(&mut self, ssrc: u32) {
         self.noted.retain(|(s, _)| *s != ssrc);
         self.next_seq.remove(&ssrc);
+        self.audio_clocks.remove(&ssrc);
         #[cfg(feature = "video")]
         self.video_meta.remove(&ssrc);
     }
@@ -5320,13 +5346,30 @@ async fn recv_loop(ctx: RecvCtx) {
                         .unwrap_or_else(|e| e.into_inner())
                         .record(&csrcs, std::time::Instant::now());
                 }
-                // Call health counts every audio packet that arrives,
-                // whether or not it's played.
-                if is_audio && let Ok(pkt) = rtp::decode(&plain) {
+                // The audio line's receive statistics (the report blocks,
+                // call health) count every RTP packet of the line, played
+                // or not, whatever its payload: a tone (telephone-event)
+                // or comfort noise shares its SSRC and sequence numbers,
+                // and left out it read as loss (libwebrtc's
+                // ReceiveStatistics counts every packet of a received SSRC).
+                let media_clock = is_audio.then_some(if pt == 0 { 8_000 } else { 48_000 });
+                if let Ok(pkt) = rtp::decode(&plain)
+                    && let Some(clock) = audio_line_clock(
+                        media_clock,
+                        pt,
+                        per_ssrc.audio_clocks.get(&pkt.ssrc).copied(),
+                        &ctx.audio_pts,
+                    )
+                {
+                    // (The stream's first played packet names its codec,
+                    // a tone before it or not.)
+                    let first_media = media_clock
+                        .is_some_and(|c| per_ssrc.audio_clocks.insert(pkt.ssrc, c).is_none());
                     let s = health.stream(super::call_health::Kind::AudioRecv, pkt.ssrc);
                     s.received(pkt.payload.len(), pkt.sequence_number);
-                    let clock = if pkt.payload_type == 0 { 8_000 } else { 48_000 };
-                    s.arrived(pkt.timestamp, started.elapsed().as_secs_f64(), clock);
+                    if clock != 0 {
+                        s.arrived(pkt.timestamp, started.elapsed().as_secs_f64(), clock);
+                    }
                     count_received(
                         &ctx.reports,
                         super::recv_report::Line::Audio,
@@ -5334,7 +5377,7 @@ async fn recv_loop(ctx: RecvCtx) {
                         clock,
                         got,
                     );
-                    if s.packets.load(Ordering::Relaxed) == 1 {
+                    if first_media {
                         health.set_codec(
                             super::call_health::Kind::AudioRecv,
                             if much_packet {
@@ -5468,6 +5511,29 @@ struct SendCtx {
 /// An authenticated RTP packet (SSRC, sequence number, timestamp) at
 /// `clock` Hz counted for our report blocks; a stream that finds no room
 /// is logged now and then.
+/// How an RTP packet counts on the audio line: `None`, not the line's;
+/// else the clock its timestamp moves the line's jitter by (0: counted,
+/// the jitter left alone). A played packet (`media`: its codec's clock)
+/// counts; so does any packet of the audio section's other payload types
+/// (telephone-event, CN), its jitter only when its clock is the stream's
+/// (`stream`: the SSRC's media clock, once audio came on it); and any
+/// packet on an SSRC audio came on, its payload type unknown (no
+/// jitter). An unknown SSRC with an unknown payload type stays out.
+fn audio_line_clock(
+    media: Option<u32>,
+    pt: u8,
+    stream: Option<u32>,
+    section: &[(u8, u32)],
+) -> Option<u32> {
+    if media.is_some() {
+        return media;
+    }
+    match section.iter().find(|(p, _)| *p == pt) {
+        Some(&(_, clock)) => Some(if stream == Some(clock) { clock } else { 0 }),
+        None => stream.map(|_| 0),
+    }
+}
+
 fn count_received(
     reports: &super::recv_report::Shared,
     line: super::recv_report::Line,

@@ -161,6 +161,11 @@ impl Source {
         // In order: what it skipped is lost (until it arrives late).
         self.cumulative_loss += ext - self.seq_max;
         self.seq_max = ext;
+        // (Clock 0: a packet whose clock isn't the stream's, such as a
+        // tone at another rate; counted, but the jitter left alone.)
+        if clock == 0 {
+            return;
+        }
         if timestamp != self.last_timestamp && self.packets > 1 {
             self.jitter(timestamp, clock, at);
         }
@@ -309,7 +314,8 @@ impl Receivers {
 
     /// An authenticated RTP packet arrived at `at` (when it left the
     /// socket): SSRC, sequence number and timestamp from its header, the
-    /// payload's RTP clock. False when it isn't counted (no room).
+    /// payload's RTP clock (0: counted, the jitter left alone). False when
+    /// it isn't counted (no room).
     pub fn on_rtp(
         &mut self,
         line: Line,
