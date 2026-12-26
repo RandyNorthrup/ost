@@ -9,6 +9,10 @@
 //    the other whose boxes touch by 3 px or less with their glyphs apart are
 //    fine: a day header's date over its weekday);
 //  - "text over picture": a text crossing an icon or image that isn't its own;
+//    (these two, and "picture over picture", not where an opaque fill painted
+//    between the two hides the lower one over all of where they cross: what's
+//    drawn on a flyout or a hover bar isn't over the message under it, which
+//    is "text covered" by that fill, TASK-1197)
 //  - "text covered": an opaque fill painted after a text, over it;
 //  - "picture over picture": two icons or images crossing (over 3 px both
 //    ways), neither holding the other;
@@ -610,6 +614,17 @@ function findOverlapsWith(root, windowWidth, T, limit, opts) {
             if (v.w > 2 && v.h > 2) fills.push({ it, r: v });
         }
     }
+    // An opaque fill painted between two items, over all of where they cross, hides the lower one
+    // there: what's painted on the fill isn't over it (TASK-1197: a message's text under the
+    // participants flyout counted as text over its "People (2)" and its avatars, and a timestamp under
+    // the hover bar as text over the bar's icons; a person sees the fill, not the message). What the
+    // fill hides is still "text covered" / "picture covered" by it, reported on its own.
+    const solid = fills.filter(F => !stopsOf(F.it) && F.it.color.a * chainOpacity(F.it) >= 0.99);
+    const veiled = (a, ar, b, br) => {
+        const lo = Math.min(paint.get(a), paint.get(b)), hi = Math.max(paint.get(a), paint.get(b)), part = clipTo(ar, br);
+        return solid.some(G => paint.get(G.it) > lo && paint.get(G.it) < hi && G.r.x <= part.x + 0.5 && G.r.y <= part.y + 0.5
+            && G.r.x + G.r.w >= part.x + part.w - 0.5 && G.r.y + G.r.h >= part.y + part.h - 0.5);
+    };
     const out = [], allow = opts.allow || [];
     // (The text for the report only, never shown as HTML: its angle brackets
     // dropped rather than its tags parsed.)
@@ -636,12 +651,12 @@ function findOverlapsWith(root, windowWidth, T, limit, opts) {
                 if (isAncestor(A.it, B.it) || isAncestor(B.it, A.it) || apart(A.it, B.it)) continue;
                 const bInk = clipTo(B.g, B.v);
                 const o = opts.inkOf ? (looseTouch(ink, bInk, A.ink, B.ink) ? null : meets(ink, bInk, 2)) : cross(ink, bInk);
-                if (o) add("text over text", A.it, ink, B.it, bInk, { overlap: o });
+                if (o && !veiled(A.it, ink, B.it, bInk)) add("text over text", A.it, ink, B.it, bInk, { overlap: o });
             }
             for (const P of pictures) {
                 if (isAncestor(P.it, A.it) || isAncestor(A.it, P.it) || apart(P.it, A.it)) continue;
                 const o = cross(ink, P.r);
-                if (o) add("text over picture", A.it, ink, P.it, P.r, { overlap: o });
+                if (o && !veiled(A.it, ink, P.it, P.r)) add("text over picture", A.it, ink, P.it, P.r, { overlap: o });
             }
             for (const F of fills) {
                 if (paint.get(F.it) < paint.get(A.it) || isAncestor(F.it, A.it) || apart(F.it, A.it)) continue;
@@ -671,7 +686,7 @@ function findOverlapsWith(root, windowWidth, T, limit, opts) {
             const Q = pictures[n];
             if (isAncestor(P.it, Q.it) || isAncestor(Q.it, P.it) || apart(P.it, Q.it)) continue;
             const o = cross(P.r, Q.r);
-            if (o) add("picture over picture", P.it, P.r, Q.it, Q.r, { overlap: o });
+            if (o && !veiled(P.it, P.r, Q.it, Q.r)) add("picture over picture", P.it, P.r, Q.it, Q.r, { overlap: o });
         }
         for (const F of fills) {
             if (paint.get(F.it) < paint.get(P.it) || isAncestor(F.it, P.it) || isAncestor(P.it, F.it) || apart(F.it, P.it)) continue;

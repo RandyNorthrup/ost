@@ -23,7 +23,9 @@ The one detector is `desktop/qml/overlap_check.mjs` `findOverlaps` (TASK-0785, w
 rules from TASK-0787), which the chat's and the Calendar's harness checks call too. It walks a
 Qt Quick item tree in paint order and reports text over text (by glyph boxes), text or a picture
 over a picture, an opaque fill painted over text or a picture, text past its box (no elide), past
-the side of a list or past the window. Its options add the rules for whole-window scans:
+the side of a list or past the window. Where an opaque fill painted between two items hides the
+lower one over all of where they cross, only the fill's cover is reported: a flyout's name over the
+message under the flyout isn't text over text (TASK-1197). Its options add the rules for whole-window scans:
 
 | option | adds |
 |---|---|
