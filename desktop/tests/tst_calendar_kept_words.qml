@@ -217,6 +217,29 @@ Item {
             compare(form.timeLine(), "Occurs every Thursday %1 effective Thu 1/28/2027".arg(when(form)))
         }
 
+        // The form's own monthly words, as tl1's r4 has them ("Occurs on day
+        // 28 of every month from 12:00 PM to 12:30 PM effective Thu
+        // 1/28/2027"); every 2 months or years isn't "every month" or "every
+        // year": Teams' sentence, the repeat box's (Outlook's words for it
+        // aren't measured).
+        function test_a_monthly_series_by_date_says_its_interval_data() {
+            return [
+                { tag: "on day 28", pattern: { type: "absoluteMonthly", interval: 1, dayOfMonth: 28 } },
+                { tag: "every 2 months on day 28", pattern: { type: "absoluteMonthly", interval: 2, dayOfMonth: 28 } },
+                { tag: "every 2 years on January 28", pattern: { type: "absoluteYearly", interval: 2, dayOfMonth: 28, month: 1 } }
+            ]
+        }
+        function test_a_monthly_series_by_date_says_its_interval(d) {
+            const form = timeLineOf({ pattern: d.pattern, range: { type: "noEnd", startDate: "2027-01-28" } })
+            if (d.pattern.interval === 1)
+                compare(form.timeLine(), "Occurs on day 28 of every month %1 effective Thu 1/28/2027".arg(when(form)))
+            else {
+                compare(form.recurrence.interval, 2, "the form reads the interval")
+                compare(form.timeLine(), form.summary(form.recurrence))
+                verify(!/^Occurs (on day 28 of every month|every January 28)/.test(form.timeLine()), form.timeLine())
+            }
+        }
+
         function test_without_a_source_there_are_no_words() {
             view.keptRepeatSource = null
             backend.log.args = ""
