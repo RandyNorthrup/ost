@@ -169,7 +169,7 @@ fn an_older_update_is_left_out_before_anything_reads_it() {
     for reader in [
         "call_waiting::held_event(",
         "tagged_call_logic::preheat_event(",
-        "= consent_update(",
+        "= consent_event(",
         "conversation_update_logic::is_update(",
     ] {
         assert!(late < event.find(reader).unwrap(), "{reader}");

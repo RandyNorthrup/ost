@@ -2246,6 +2246,141 @@ mod tests {
         assert_eq!(after.matches("start_share(").count(), 1);
     }
 
+    // TASK-1200: a consent change that comes while the call is answered
+    // (after the attach's answer, before the call is stored) is kept by its
+    // tag and taken by that call as it's stored, muting it there; another
+    // call's kept change isn't its own.
+    #[test]
+    fn a_consent_change_while_answering_is_kept_for_the_call() {
+        let mut slot = CallSlot::default();
+        let asks = recording_asks();
+        let json = asks.to_string();
+        assert!(
+            super::super::consent_event(&mut slot, Some("a1b2c3d4e5f6".into()), &json, &asks)
+                .is_none()
+        );
+        // (Another call's, and one with no tag: not ours.)
+        let theirs = serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": false } } });
+        super::super::consent_event(
+            &mut slot,
+            Some("ffffffffffff".into()),
+            &theirs.to_string(),
+            &theirs,
+        );
+        super::super::consent_event(&mut slot, None, &json, &asks);
+        let mut call = invited(false);
+        assert!(!call.recording_consent_required());
+        super::super::adopt_early_consent(&mut slot, &mut call);
+        assert!(
+            call.recording_consent_required(),
+            "a consent change while answering was lost"
+        );
+        let (details, _) = call.recording_consent();
+        assert!(details.enabled, "another call's change was taken");
+        // Taken once: none left for a later call.
+        let mut later = invited(false);
+        super::super::adopt_early_consent(&mut slot, &mut later);
+        assert!(!later.recording_consent_required());
+
+        // Stored as the answer stores it: the kept changes are taken under
+        // the slot's lock before the camera, the mute and the window's
+        // consent are decided, and the window is told there, from the
+        // call's state then (an event after it queues after it).
+        let calling = include_str!("backend_calling.rs");
+        let answer = &calling[calling.find("    pub(super) fn answer_rung(").unwrap()..];
+        let block = &answer[answer.find("let (camera, described, told) = {").unwrap()..];
+        let block = &block[..block.find("\n                    };\n").unwrap()];
+        let at = |s: &str| {
+            block
+                .find(s)
+                .unwrap_or_else(|| panic!("not in the store block: {s}"))
+        };
+        let lock = at("let mut slot = call_slot().lock().await;");
+        let adopt = at("adopt_early_consent(&mut slot, &mut active);");
+        let needed = at("let consent_needed = active.recording_consent_required();");
+        let camera = at("&& !consent_needed");
+        let read = at("let consent = active.recording_consent();");
+        let shown = at("show_recording_consent(consent)");
+        let stored = at("slot.active = Some(active);");
+        // Answered muted for consent: the others are told so (TASK-1143).
+        assert!(at("(true, mute_answered(&active, true))") > needed);
+        assert!(lock < adopt && adopt < needed && needed < camera);
+        assert!(
+            read < shown && shown < stored,
+            "the window is told after the lock"
+        );
+        assert!(
+            !answer[..answer.find("let (camera, described, told) = {").unwrap()]
+                .contains("set_camera(true"),
+            "the camera starts before the consent is decided"
+        );
+        // And an event's change is queued while the slot is still held.
+        let backend = include_str!("backend.rs");
+        let event = &backend[backend.find("if let Some(state) = consent_event(").unwrap()..];
+        let queued = event.find("show_recording_consent(state)").unwrap();
+        assert!(queued < event.find("drop(slot);").unwrap());
+    }
+
+    // TASK-1200: the camera and sharing ask the call's own consent under the
+    // slot's lock before they start: a turn on in the window's one hop, a
+    // start that waited for the lock while the meeting began asking, or a
+    // re-offer answered after it, starts nothing and asks.
+    #[test]
+    fn camera_and_share_starts_check_the_calls_own_consent_under_the_lock() {
+        // The call's own state, placed or answered, read under the lock.
+        let mut slot = CallSlot::default();
+        slot.active = Some(invited(false));
+        super::super::consent_update(&mut slot, &recording_asks());
+        assert!(consent_blocks(&slot));
+        let calling = include_str!("backend_calling.rs");
+        let camera = &calling[calling.find("    pub fn toggle_camera(").unwrap()..];
+        let camera = &camera[..camera.find("\n    }\n").unwrap()];
+        let check = camera
+            .find("if on && consent_blocks(slot) {")
+            .expect("toggle_camera doesn't check the call's consent under the lock");
+        assert!(
+            camera
+                .find("let mut guard = call_slot().lock().await;")
+                .unwrap()
+                < check
+        );
+        assert!(check < camera.find("set_camera(on, device)").unwrap());
+        assert!(camera[check..].contains("ask_recording_consent(\"camera\")"));
+        let reoffer = &calling[calling.find("pub(crate) async fn reoffer_reply(").unwrap()..];
+        let blocked = reoffer.find("let blocked = consent_blocks(slot);").unwrap();
+        assert!(
+            blocked
+                < reoffer
+                    .find("Ok(ReofferStep::StartCamera) if blocked =>")
+                    .unwrap()
+        );
+        assert!(
+            reoffer
+                .find("Ok(ReofferStep::StartCamera) if blocked =>")
+                .unwrap()
+                < reoffer.find("Ok(ReofferStep::StartCamera) =>").unwrap()
+        );
+        assert!(
+            reoffer
+                .find("Ok(ReofferStep::StartShare(_)) if blocked =>")
+                .unwrap()
+                < reoffer
+                    .find("Ok(ReofferStep::StartShare((capture, frames))) =>")
+                    .unwrap()
+        );
+        let backend = include_str!("backend.rs");
+        let share = &backend[backend.find("async fn offer_capture(").unwrap()..];
+        assert!(
+            share.find("if consent_blocks(slot) {").unwrap()
+                < share.find("call.start_share(capture, frames)?;").unwrap()
+        );
+        let undo = &backend[backend.find("async fn undo_unconsented(").unwrap()..];
+        assert!(
+            undo[..undo.find("\n}\n").unwrap()].contains("if !consent_needed_on(slot, queue) {")
+        );
+    }
+
     /// Merge Calls: the server ends the held call's old leg (sent by its
     /// other side) after the merge took it; that's not the merged call's
     /// end, for a while.

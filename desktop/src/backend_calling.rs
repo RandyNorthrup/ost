@@ -4601,27 +4601,66 @@ impl qobject::CallBackend {
                     let has_audio = active.audio_on();
                     let can_video = active.can_send_video();
                     let can_dtmf = active.can_dtmf();
-                    // The meeting's recording consent as the attach gave it
-                    // (TASK-1200): answered while a recording needs our
-                    // agreement, the call started muted (its mute flag, set
-                    // by the answer) and the camera stays off until we agree.
-                    let consent = active.recording_consent();
-                    let consent_needed = active.recording_consent_required();
-                    // Accept with video: the camera starts on.
-                    let camera = with_video
-                        && can_video
-                        && video_allowed_now().is_ok()
-                        && !consent_needed
-                        && match active.set_camera(true, camera_device()) {
-                            Ok(()) => true,
-                            Err(e) => {
-                                tracing::info!("camera: {}", short_error(&e));
-                                false
-                            }
-                        };
                     let can_share = active.can_share();
                     let e2ee = active.is_e2ee();
                     let e2ee_numbers = active.e2ee_numbers().join(" ");
+                    // Stored, with the window's mute, camera and consent
+                    // decided under the slot's lock (TASK-1200: an event's
+                    // consent change is either before it, kept and taken
+                    // here, or after it, on the stored call; the window
+                    // hears them in that order).
+                    let (camera, described, told) = {
+                        let mut slot = call_slot().lock().await;
+                        slot.answering = None;
+                        // Consent changes that came while it was answered,
+                        // before there was a call to take them.
+                        adopt_early_consent(&mut slot, &mut active);
+                        // Our agreement needed (the attach's consent, or
+                        // one since): the call answered muted stays so and
+                        // the camera stays off until we agree.
+                        let consent_needed = active.recording_consent_required();
+                        // Accept with video: the camera starts on.
+                        let camera = with_video
+                            && can_video
+                            && video_allowed_now().is_ok()
+                            && !consent_needed
+                            && match active.set_camera(true, camera_device()) {
+                                Ok(()) => true,
+                                Err(e) => {
+                                    tracing::info!("camera: {}", short_error(&e));
+                                    false
+                                }
+                            };
+                        // The window shows the call's mute as it is now (a
+                        // click while it connected counts); the others are
+                        // told it too (TASK-1143). (Answered with its own
+                        // mute, shut: it stays so whatever a click meanwhile
+                        // said, until we agree.)
+                        let (shown, told) = if consent_needed {
+                            mute.store(true, Ordering::SeqCst);
+                            (true, mute_answered(&active, true))
+                        } else {
+                            settle_answered(&mute, &active)
+                        };
+                        show_started_mute(&qt, shown);
+                        window_shows_audio(active.audio_on());
+                        // Its recording consent as the call has it now,
+                        // queued before any later event's: the notice never
+                        // says we agree by attending while it asks.
+                        let consent = active.recording_consent();
+                        let _ =
+                            qt.queue(move |mut this| this.as_mut().show_recording_consent(consent));
+                        let described = active
+                            .media_descriptions_request()
+                            .map(|(link, body)| (link, body, active.key().clone()));
+                        slot.active = Some(active);
+                        (camera, described, told)
+                    };
+                    runtime().spawn(async move {
+                        if let Err(e) = told.await {
+                            tracing::warn!("mute state: {}", short_error(&e));
+                        }
+                    });
                     tracing::info!(
                         has_audio,
                         can_video,
@@ -4635,8 +4674,7 @@ impl qobject::CallBackend {
                     // (the others' clients then ask for it). Sent on its
                     // own: the call is stored at once, not after the
                     // request (a slow one held its events up, TASK-0490).
-                    if let Some((link, body)) = active.media_descriptions_request() {
-                        let key = active.key().clone();
+                    if let Some((link, body, key)) = described {
                         runtime().spawn(async move {
                             let described = async {
                                 teams_cli::calling::incoming::post_media_descriptions(
@@ -4652,35 +4690,6 @@ impl qobject::CallBackend {
                             }
                         });
                     }
-                    // The window shows the call's mute as it is now (a click
-                    // while it connected counts), queued as it's stored.
-                    // The others are told it too (TASK-1143).
-                    let told = {
-                        let mut slot = call_slot().lock().await;
-                        slot.answering = None;
-                        // (Answered while a recording asks for our agreement
-                        // (TASK-1200): its own mute, shut, stays so whatever a
-                        // click meanwhile said, and the others are told so.)
-                        let (shown, told) = if consent_needed {
-                            mute.store(true, Ordering::SeqCst);
-                            (true, mute_answered(&active, true))
-                        } else {
-                            settle_answered(&mute, &active)
-                        };
-                        show_started_mute(&qt, shown);
-                        window_shows_audio(active.audio_on());
-                        slot.active = Some(active);
-                        told
-                    };
-                    runtime().spawn(async move {
-                        if let Err(e) = told.await {
-                            tracing::warn!("mute state: {}", short_error(&e));
-                        }
-                    });
-                    // Its recording consent, shown before any roster or
-                    // recorder update of it: the notice never says we agree
-                    // by attending while our agreement is asked for.
-                    let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(consent));
                     spawn_call_stats_logger(qt.clone());
                     // What roster updates before the answer said is
                     // presented (they can be newer than the attach's roster).
@@ -8884,6 +8893,20 @@ impl qobject::CallBackend {
                         }
                     });
                 };
+                // The call's own consent, under the lock (TASK-1200): a
+                // turn on that came before the window heard the meeting
+                // ask (one queue hop), or that waited for the lock while
+                // it began asking, starts nothing and asks.
+                if on && consent_blocks(slot) {
+                    tracing::info!("camera held back: recording consent asked");
+                    let _ = qt.queue(move |mut this| {
+                        if latest() {
+                            calling::set_call_camera_pending(false);
+                        }
+                        this.as_mut().ask_recording_consent("camera");
+                    });
+                    return;
+                }
                 let Some(mut call) = MediaCall::of(slot) else {
                     gone(&qt);
                     return;
@@ -13314,6 +13337,15 @@ async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<calling::qobject::CallBack
                 .and_then(|c| c.call_tag())
                 .map(str::to_string),
         };
+        // Recording consent changes that came while it joined, before it
+        // was stored (TASK-1200): taken as they would have been, under
+        // this lock, the window told in order.
+        for v in early_consent_for(&mut slot, tag.as_deref()) {
+            if let Some(state) = consent_update(&mut slot, &v) {
+                tracing::info!(?state, "recording consent changed while joining");
+                let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
+            }
+        }
         (std::mem::take(&mut slot.early_rosters), tag)
     };
     let Some(tag) = tag else {
@@ -13435,6 +13467,10 @@ pub(crate) async fn reoffer_reply(
     let mut guard = call_slot().lock().await;
     let slot = &mut *guard;
     let pending = slot.share_pending.take();
+    // The call's own consent (TASK-1200): a camera or share whose re-offer
+    // was answered after the meeting began asking doesn't start.
+    let blocked = consent_blocks(slot);
+    let mut ask = None;
     let Some(mut call) = MediaCall::of(slot).filter(|c| c.reoffer_pending()) else {
         slot.share_pending = pending;
         return false;
@@ -13483,6 +13519,11 @@ pub(crate) async fn reoffer_reply(
         calling_logic::reoffer_step(change, taken, pending.map(|p| p.media))
     });
     let result: anyhow::Result<(Option<bool>, Option<bool>)> = match step {
+        Ok(ReofferStep::StartShare(_)) if blocked => {
+            tracing::info!("share held back: recording consent asked");
+            ask = Some("");
+            Ok((None, Some(false)))
+        }
         // The policy as it is now: it may have changed while Teams answered.
         Ok(ReofferStep::StartShare(_)) if !share_still_allowed() => {
             tracing::info!("share: your meeting policy doesn't allow it");
@@ -13493,6 +13534,11 @@ pub(crate) async fn reoffer_reply(
         Ok(ReofferStep::StartShare((capture, frames))) => call
             .start_share(capture, frames)
             .map(|()| (None, Some(true))),
+        Ok(ReofferStep::StartCamera) if blocked => {
+            tracing::info!("camera held back: recording consent asked");
+            ask = Some("camera");
+            Ok((Some(false), None))
+        }
         Ok(ReofferStep::StartCamera) => {
             camera_start = true;
             // The policy as it is now: it may have changed while Teams
@@ -13513,6 +13559,13 @@ pub(crate) async fn reoffer_reply(
         }
         Err(e) => Err(e),
     };
+    if let Some(action) = ask {
+        let _ = qt.queue(move |mut this| {
+            if call_generation() == generation {
+                this.as_mut().ask_recording_consent(action);
+            }
+        });
+    }
     // A meeting is told what our camera and sharing lines now do, as Teams
     // does, so its roster shows them and others can ask for them.
     drop(guard);

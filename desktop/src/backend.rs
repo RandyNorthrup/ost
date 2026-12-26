@@ -2006,6 +2006,11 @@ struct CallSlot {
     /// those of the joined call is applied once the join shows
     /// (`replay_early_rosters`).
     early_rosters: Vec<(std::time::Instant, String, String)>,
+    /// Recording consent changes that came while a call was answered or
+    /// joined (no call here yet to take them), with when and their call's
+    /// callback tag: the call takes its own once it's stored
+    /// (`early_consent_for`, TASK-1200).
+    early_consent: Vec<(std::time::Instant, String, String)>,
     /// The second call of a consult (Teams' Consult then transfer, Merge
     /// Calls) while the first waits on hold, its callback tag, where the
     /// consult stands, and what withdraws it while it rings.
@@ -2199,6 +2204,18 @@ impl CallSlot {
             || self.answering.is_some()
             || self.waiting.is_some()
             || call_waiting::held_count(self) > 0
+    }
+
+    /// A recording consent change that came while no call was here to take
+    /// it (one being answered or joined): kept, as early rosters are, for
+    /// the call with `tag` (`early_consent_for`).
+    fn keep_early_consent(&mut self, now: std::time::Instant, tag: String, json: &str) {
+        self.early_consent
+            .retain(|(at, _, _)| now.duration_since(*at) < EARLY_ROSTER_MAX_AGE);
+        if self.early_consent.len() >= EARLY_ROSTERS_KEPT {
+            self.early_consent.remove(0);
+        }
+        self.early_consent.push((now, tag, json.to_string()));
     }
 
     /// Whether `id` is the call ringing or answered now (an invitation can
@@ -3054,11 +3071,9 @@ async fn offer_capture(
         let mut guard = call_slot().lock().await;
         let slot = &mut *guard;
         // Nothing is shared while the meeting needs our agreement to be
-        // recorded (it may have started while the picker was open).
-        if slot.outgoing.as_ref().is_some_and(|c| {
-            let (details, consent) = c.recording_consent();
-            details.required(consent)
-        }) {
+        // recorded (it may have started while the picker was open; the
+        // call's own consent, placed or answered: TASK-1200).
+        if consent_blocks(slot) {
             return Err(anyhow::Error::new(ConsentNeeded));
         }
         // Only to the call it was asked for (the picker and a token
@@ -3139,15 +3154,7 @@ async fn undo_unconsented(queue: &OpQueue, camera: bool, share: bool) -> bool {
     let describe = {
         let mut guard = call_slot().lock().await;
         let slot = &mut *guard;
-        let required = slot
-            .outgoing
-            .as_ref()
-            .filter(|c| c.queue().same(queue))
-            .is_some_and(|c| {
-                let (details, consent) = c.recording_consent();
-                details.required(consent)
-            });
-        if !required {
+        if !consent_needed_on(slot, queue) {
             return false;
         }
         let Some(mut call) = media_by_queue(slot, queue) else {
@@ -6130,6 +6137,66 @@ fn consent_update(
         call.set_muted(true);
     }
     Some(call.recording_consent())
+}
+
+/// A conversation or roster update's recording consent: taken by the call
+/// in the slot ([`consent_update`]), or, with no call here yet (one being
+/// answered or joined), kept for it by its tag (TASK-1200: else it was
+/// lost, and the recording asked nobody). The consent as the call now has
+/// it when it changed.
+fn consent_event(
+    slot: &mut CallSlot,
+    tag: Option<String>,
+    json: &str,
+    v: &serde_json::Value,
+) -> Option<(
+    teams_cli::calling::recording_consent::Details,
+    teams_cli::calling::recording_consent::Consent,
+)> {
+    if slot.outgoing.is_none() && slot.active.is_none() {
+        if let Some(tag) = tag {
+            tracing::info!("recording consent: kept for the call being set up");
+            slot.keep_early_consent(std::time::Instant::now(), tag, json);
+        }
+        return None;
+    }
+    consent_update(slot, v)
+}
+
+/// An answered call about to be stored takes the consent changes kept for
+/// it while it was answered (TASK-1200), under the slot's lock.
+pub(crate) fn adopt_early_consent(slot: &mut CallSlot, call: &mut ActiveCall) {
+    for v in early_consent_for(slot, call.call_tag()) {
+        call.apply_recording_consent(&v);
+    }
+}
+
+/// The recording consent changes kept for the call with `tag`
+/// ([`CallSlot::keep_early_consent`]), its own only, in the order they
+/// came; the others go (TASK-1200).
+pub(crate) fn early_consent_for(slot: &mut CallSlot, tag: Option<&str>) -> Vec<serde_json::Value> {
+    let early = std::mem::take(&mut slot.early_consent);
+    let Some(tag) = tag else {
+        return Vec::new();
+    };
+    early_rosters_for(early, tag, std::time::Instant::now())
+        .iter()
+        .filter_map(|json| serde_json::from_str(json).ok())
+        .collect()
+}
+
+/// Our agreement to the recording of the call `queue` is for is needed and
+/// not given, as the call itself has it (placed or answered: TASK-1200).
+fn consent_needed_on(slot: &CallSlot, queue: &OpQueue) -> bool {
+    slot.outgoing
+        .as_ref()
+        .filter(|c| c.queue().same(queue))
+        .is_some_and(|c| c.recording_consent_required())
+        || slot
+            .active
+            .as_ref()
+            .filter(|c| c.queue().same(queue))
+            .is_some_and(|c| c.recording_consent_required())
 }
 
 /// Our agreement to the recording of the call in the slot is needed and
@@ -15489,11 +15556,14 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         || json.contains("onsentToRecording"))
         && let Ok(v) = serde_json::from_str::<serde_json::Value>(json)
     {
-        let changed = consent_update(&mut *call_slot().lock().await, &v);
-        if let Some(state) = changed {
+        let mut slot = call_slot().lock().await;
+        if let Some(state) = consent_event(&mut slot, call_tag.clone(), json, &v) {
             tracing::info!(?state, "recording consent changed");
+            // Queued while the slot is ours: the window hears consent
+            // changes in the order the call took them.
             let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
         }
+        drop(slot);
     }
     // The meeting locked or unlocked, or changed what attendees may do.
     // (Decided in conversation_update_logic.rs, TASK-0943.01.)
