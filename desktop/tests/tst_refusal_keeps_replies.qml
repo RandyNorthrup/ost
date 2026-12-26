@@ -52,16 +52,21 @@ Item {
     property var store: ({})
     // keepBoxBeside as box_beside_kept does it (its Rust tests check the
     // joining itself): nothing while sealed or for an empty box; the box's
-    // text alone over none or its own (the same text, or what it took);
+    // text alone over none or its own (it owns it and the draft is still
+    // what it took); left as it is when the kept text holds the box's;
     // else the box's first and the kept one after it. The box's options
-    // and post fields over the kept ones.
+    // and post fields over the kept ones. Each box's `held` is in `helds`.
+    property var helds: []
     function beside(k, held) {
+        helds = helds.concat([[k, held]])
         const text = String(held.text || "").trim()
         const post = held.post && String(held.post.subject || "").trim() ? held.post : null
         if (sealed || (!text && !(held.media || []).length && !post)) return ""
         const kept = store[k]
         const keptText = kept ? String(kept.text || "").trim() : ""
-        const own = !keptText || keptText === text || keptText === String(held.took || "").trim()
+        const own = !keptText || (held.owns && keptText === String(held.took || "").trim())
+        if (!own && text && (keptText === text || keptText.startsWith(text + "\n") || keptText.endsWith("\n" + text)) && !post)
+            return "joined"
         const s = Object.assign({}, store)
         s[k] = { text: own ? text : (text ? text + "\n" + keptText : keptText), html: held.html, media: held.media || [],
                  quote: held.quote || (kept ? kept.quote : null), importance: held.importance || (kept ? kept.importance : ""),
@@ -105,7 +110,11 @@ Item {
         name: "RefusalKeepsReplies"
         when: windowShown
 
-        function init() { top.store = ({}); top.sealed = false }
+        function init() { top.store = ({}); top.sealed = false; top.helds = [] }
+        function heldFor(k) {
+            const h = top.helds.filter(e => e[0] === k)
+            return h.length ? h[h.length - 1][1] : null
+        }
 
         function find(item, test) {
             if (!item) return null
@@ -263,6 +272,51 @@ Item {
             box.clear()
             tryVerify(() => box.empty)
             compare(top.store[key].text, kept, "the window's reply stays")
+            view.destroy()
+        }
+
+        // Whose draft it is (Codex on #976): a channel window's new post
+        // never owns the channel's draft, even with the same text; a reply
+        // box owns the draft it took, and no longer once its reply was kept
+        // beside another's.
+        function test_only_the_box_that_has_the_draft_owns_it() {
+            top.store = ({ [top.channel]: { text: "the same text", html: "", media: [], post: { subject: "Kept title" } } })
+            const w = channelWindow.createObject(null, { channelId: top.channel, channelName: "General", teamName: "OST Test Team" })
+            w.closing.connect(() => w.destroy())
+            newPostBox(w).setDraftState({ text: "the same text" })
+            refuse()
+            compare(heldFor(top.channel).owns, false, "the window's post doesn't own the channel's draft")
+            compare(top.store[top.channel].post.subject, "Kept title", "the kept draft isn't replaced")
+
+            top.sealed = false
+            top.store = ({ [top.threadKey]: { text: "taken", html: "", media: [] } })
+            const t = openThread()
+            t.closing.connect(() => t.destroy())
+            const box = t.composeForTest()
+            compare(box.plainText(), "taken")
+            box.insertHtmlAt(box.plainText().length, ", typed on")
+            compare(box.plainText(), "taken, typed on")
+            refuse()
+            compare(heldFor(top.threadKey).owns, true, "the box that took it owns it")
+            compare(heldFor(top.threadKey).took, "taken")
+            compare(top.store[top.threadKey].text, "taken, typed on", "replaced as a whole")
+
+            top.sealed = false
+            const key = top.channel + ";messageid=200"
+            top.store = ({ [key]: { text: "another box's", html: "", media: [] } })
+            const view = postsComponent.createObject(top)
+            const reply = view.openReplyForTest("200")
+            compare(reply.plainText(), "another box's")
+            reply.clear()
+            tryVerify(() => reply.empty)
+            top.store = ({ [key]: { text: "another box's", html: "", media: [] } })
+            reply.setDraftState({ text: "its own reply" })
+            chatBackend.draftsDue()
+            compare(heldFor(key).owns, false, "emptied: it gave the draft up")
+            compare(top.store[key].text, "its own reply\nanother box's")
+            chatBackend.draftsDue()
+            compare(heldFor(key).owns, false, "kept beside another's: still not its own")
+            compare(top.store[key].text, "its own reply\nanother box's", "once each")
             view.destroy()
         }
     }

@@ -683,9 +683,11 @@ fn a_second_failure_in_a_row_comes_back_too() {
 /// What a box held at a refused sign-in (Codex on #976), as its
 /// draftsDue sends it: text, RichText's HTML, pictures, options, post
 /// fields, and the text the box took from its kept draft.
+/// A box at a refusal: one that took the draft (`took`) owns it, as a
+/// reply box says (draft_keys.mjs' held).
 fn held(text: &str, took: &str) -> serde_json::Value {
     json!({ "text": text, "html": format!("<p>{text}</p>"), "media": [], "quote": null,
-            "importance": "", "scheduleAt": 0, "post": null, "took": took })
+            "importance": "", "scheduleAt": 0, "post": null, "owns": !took.is_empty(), "took": took })
 }
 
 /// Two boxes with the same key (a post's reply box and its thread's
@@ -705,16 +707,15 @@ fn two_boxes_with_one_key_keep_both_texts() {
     );
 }
 
-/// The same text a second time (both boxes show the draft, or the box
-/// saves again), or the text the box took and typed on from: replaced,
-/// never doubled.
+/// The same composition a second time from a box that doesn't own the
+/// draft: left as it is, never doubled. The text the box took and typed
+/// on from: its own, replaced.
 #[test]
 fn the_same_text_is_kept_once() {
     let (once, _) = box_beside_kept(held("the reply", ""), None).unwrap();
-    let (again, joined) = box_beside_kept(held("the reply", ""), Some(once)).unwrap();
-    assert!(!joined);
-    assert_eq!(again.text, "the reply", "kept once");
-    assert_eq!(again.html, "<p>the reply</p>");
+    let (again, joined) = box_beside_kept(held("the reply", ""), Some(once.clone())).unwrap();
+    assert!(joined, "not its own");
+    assert_eq!(again, once, "kept once");
     let taken = super::Draft {
         text: "taken".into(),
         html: "<p>taken</p>".into(),
@@ -833,4 +834,150 @@ fn a_second_refusal_keeps_each_text_once() {
     .unwrap();
     assert!(joined);
     assert_eq!(again.text, "the window's\nthe reply box's", "once each");
+}
+
+/// Codex on #976: a box that doesn't own the draft never replaces it, the
+/// same text included; it is left as it is only when it holds all of the
+/// box. Every combination: owns × text (the same, another, a part of the
+/// kept one) × pictures (none, the same, another) × formatting (the same,
+/// another) × post fields (none, the same, others), each at a first and a
+/// second refusal: nothing of either is lost, and nothing is doubled where
+/// the kept draft holds the box.
+#[test]
+fn whose_draft_it_is_every_combination() {
+    let pic = |n: &str| json!({ "kind": "image", "path": format!("/p/{n}.png"), "src": format!("file:///p/{n}.png") });
+    let has = |list: &[serde_json::Value], m: &serde_json::Value| {
+        list.iter().any(|x| x["path"] == m["path"])
+    };
+    let untimed = |mut d: super::Draft| {
+        d.time = 0;
+        d
+    };
+    let kept_post = json!({ "subject": "Kept title" });
+    let mut rows = 0;
+    for owns in [false, true] {
+        for txt in ["same", "other", "part"] {
+            for pics in ["none", "same", "other"] {
+                for fmt in ["same", "other"] {
+                    for post in ["none", "same", "other"] {
+                        let row = format!(
+                            "owns {owns}, text {txt}, pictures {pics}, formatting {fmt}, post {post}"
+                        );
+                        let (kept_text, kept_html) = if txt == "part" {
+                            (
+                                "box text\nanother box's",
+                                "<p>box text</p><p>another box's</p>",
+                            )
+                        } else {
+                            ("kept text", "<p>kept text</p>")
+                        };
+                        let kept = super::Draft {
+                            text: kept_text.into(),
+                            html: kept_html.into(),
+                            media: vec![pic("one")],
+                            post: Some(kept_post.clone()),
+                            ..Default::default()
+                        };
+                        let text = if txt == "same" {
+                            "kept text"
+                        } else {
+                            "box text"
+                        };
+                        let html = if fmt == "same" {
+                            format!("<p>{text}</p>")
+                        } else {
+                            format!("<p><b>{text}</b></p>")
+                        };
+                        let media = match pics {
+                            "none" => vec![],
+                            "same" => vec![pic("one")],
+                            _ => vec![pic("two")],
+                        };
+                        let box_post = match post {
+                            "none" => serde_json::Value::Null,
+                            "same" => kept_post.clone(),
+                            _ => json!({ "subject": "Box title" }),
+                        };
+                        let back = json!({ "text": text, "html": html, "media": media, "quote": null, "importance": "",
+                                           "scheduleAt": 0, "post": box_post, "owns": owns,
+                                           "took": if owns { kept_text } else { "" } });
+                        let (first, joined) =
+                            box_beside_kept(back.clone(), Some(kept.clone())).expect(&row);
+                        if owns {
+                            assert!(!joined, "{row}");
+                            assert_eq!(
+                                (first.text.as_str(), first.html.as_str()),
+                                (text, html.as_str()),
+                                "{row}: replaced as a whole"
+                            );
+                            assert_eq!(first.media, media, "{row}");
+                            assert_eq!(
+                                first.post,
+                                Some(box_post.clone()).filter(|p| p.is_object()),
+                                "{row}"
+                            );
+                        } else {
+                            assert!(joined, "{row}: never its own");
+                            let holds = txt != "other"
+                                && pics != "other"
+                                && fmt == "same"
+                                && post != "other";
+                            if holds {
+                                assert_eq!(first, kept, "{row}: left as it is");
+                            } else {
+                                // Nothing of either lost.
+                                for t in [text, kept_text] {
+                                    assert!(
+                                        first.text.contains(t),
+                                        "{row}: text {t:?} in {:?}",
+                                        first.text
+                                    );
+                                }
+                                for h in [html.as_str(), kept_html] {
+                                    assert!(
+                                        first.html.contains(h),
+                                        "{row}: html {h:?} in {:?}",
+                                        first.html
+                                    );
+                                }
+                                for m in media.iter().chain(&kept.media) {
+                                    assert!(has(&first.media, m), "{row}: picture {m}");
+                                }
+                                assert_eq!(
+                                    first.post,
+                                    Some(kept_post.clone()),
+                                    "{row}: the kept post's fields"
+                                );
+                                if post == "other" {
+                                    assert!(
+                                        first.text.starts_with("Box title\n"),
+                                        "{row}: the box's title kept: {:?}",
+                                        first.text
+                                    );
+                                }
+                            }
+                        }
+                        // A second refusal (the box still open): nothing doubled.
+                        let mut again = back.clone();
+                        again["owns"] = json!(!joined);
+                        again["took"] = json!(if joined {
+                            String::new()
+                        } else {
+                            first.text.clone()
+                        });
+                        let (second, joined2) =
+                            box_beside_kept(again, Some(first.clone())).expect(&row);
+                        assert_eq!(joined2, joined, "{row}");
+                        assert_eq!(
+                            untimed(second),
+                            untimed(first.clone()),
+                            "{row}: the second refusal changes nothing"
+                        );
+                        rows += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(rows, 108);
 }
