@@ -51,6 +51,13 @@ fi
 
 # (TASK-1136: no QML_DISABLE_DISK_CACHE; tests run what ships.)
 export QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QML_DISK_CACHE_PATH="$qcache"
+# No QML test starts Qt WebEngine (Chromium): off CI its helper process's
+# path points nowhere, so a test that makes a WebEngineView aborts at once
+# (exit 134) on a developer's machine instead of starting a browser there.
+# On CI, as root, the web engine refuses to start anyway (TASK-1207). A view
+# loads its web page by address where it shows (PinnedPlayerWeb.qml), so a
+# window's tests make none.
+[ -n "${CI:-}" ] || export QTWEBENGINEPROCESS_PATH=/nonexistent/ost-qml-tests-start-no-web-engine
 failed=0
 while IFS= read -r f; do
   # A file's own time zone (TASK-1160): a "// qml-test-tz: <TZ>" line runs
@@ -71,7 +78,7 @@ while IFS= read -r f; do
   ran=$(grep -E '^(PASS|FAIL!|XFAIL|XPASS|SKIP|BPASS|BFAIL|BXPASS|BXFAIL) +: ' "$out" \
           | grep -cvE '::(initTestCase|cleanupTestCase)\(\)' || true)
   if [ "$status" != 0 ]; then
-    echo "::error file=$f::QML tests failed (qmltestrunner exit $status)"
+    echo "::error file=$f::QML tests failed (qmltestrunner exit $status)$( [ "$status" = 134 ] && echo ': did it make a WebEngineView? QML tests start no web engine')"
     failed=$((failed + 1))
   elif [ "$ran" = 0 ]; then
     echo "::error file=$f::ran no test function: a TestCase needs test_ functions, and a when: that comes true"

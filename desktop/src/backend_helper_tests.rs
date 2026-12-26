@@ -2578,3 +2578,39 @@ fn a_woken_meeting_chat_is_shown_unmuted_and_listed_again() {
     ));
     assert_eq!(rows[1]["hidden"], json!(true));
 }
+
+/// A recording's player page (PinnedPlayerWeb.qml) gets OST's shared web
+/// profile before its address: an address bound from the start would begin
+/// loading in Qt's default profile, without the person's sign-in, and load
+/// again after. The recap window and an event's highlights both load that
+/// page by its address (Qt WebEngine only once a page shows, TASK-0492),
+/// neither has a web view of its own (TASK-1207).
+#[test]
+fn a_player_page_gets_its_profile_before_its_address() {
+    let page: String = include_str!("../qml/PinnedPlayerWeb.qml")
+        .split_whitespace()
+        .collect();
+    assert!(page.contains("Component.onCompleted:{profile=view.webProfile.shared();ready=true}"));
+    assert!(page.contains("url:ready?player:\"\""));
+    assert!(!page.contains("url:player"));
+    for (name, qml) in [
+        ("RecapWindow", include_str!("../qml/RecapWindow.qml")),
+        ("EventsView", include_str!("../qml/EventsView.qml")),
+    ] {
+        assert!(
+            !qml.contains("WebEngineView"),
+            "{name} makes a web view of its own"
+        );
+        assert!(
+            !qml.contains("import QtWebEngine"),
+            "{name} imports Qt WebEngine"
+        );
+        assert_eq!(
+            qml.matches("setSource(\"PinnedPlayerWeb.qml\"").count(),
+            2,
+            "{name}"
+        );
+        // The page follows another recording in the same place.
+        assert!(qml.contains("property: \"player\"; value:"), "{name}");
+    }
+}

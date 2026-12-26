@@ -17,6 +17,9 @@ Item {
     height: 800
 
     Ost.Theme { id: theme }
+    // (Main's shared web profile, which the window looks up; no recording
+    // here, so no player page is made.)
+    QtObject { id: webAppsProfile }
     Backend { id: backend }
     SettingsBackend { id: settingsBackend }
     ChatBackend { id: chatBackend }
