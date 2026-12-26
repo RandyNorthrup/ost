@@ -69,14 +69,24 @@ past state of its archive at [snapshot.ubuntu.com](https://snapshot.ubuntu.com/)
 and apt can install from it, so pin the archive to the time the release was
 built (the time of its release run, shown on the release page).
 
+The `ubuntu:26.04` image has no CA certificates yet, so apt reaches
+snapshot.ubuntu.com over HTTPS with the host's bundle, mounted read-only
+(Fedora's is `/etc/pki/tls/certs/ca-bundle.crt`). `--error-on=any` makes
+an index apt couldn't read stop the build there: without it `apt-get
+update` still exits 0, and the build stops later at "Unable to locate
+package". With Podman, name the image in full:
+`docker.io/library/ubuntu:26.04`.
+
 ```sh
 V=0.6.6                       # the release
 SNAPSHOT=20261225T100501Z     # the release run's time, UTC
 git clone https://github.com/RandyNorthrup/ost && cd ost && git checkout "v$V"
 export SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)
 docker run --rm -it -v "$PWD:/src" -w /src -e V -e SOURCE_DATE_EPOCH -e SNAPSHOT \
+  -v /etc/ssl/certs/ca-certificates.crt:/ca.crt:ro \
   --tmpfs /cargo:exec,size=4g -e CARGO_HOME=/cargo ubuntu:26.04 sh -c '
-  apt-get update --snapshot "$SNAPSHOT" &&
+  echo "Acquire::https::CaInfo \"/ca.crt\";" > /etc/apt/apt.conf.d/99ca &&
+  apt-get update --error-on=any --snapshot "$SNAPSHOT" &&
   echo "APT::Snapshot \"$SNAPSHOT\";" > /etc/apt/apt.conf.d/50snapshot &&
   sh desktop/packaging/build-deb.sh --deps-only &&
   apt-get install -y -q --no-install-recommends curl file 7zip \
@@ -104,6 +114,9 @@ release's `.deb` names have `.` where your build's have `~` (GitHub
 publishes `1~ubuntu26.04` as `1.ubuntu26.04`); the script matches them.
 With `diffoscope` installed, a file that differs gets a report of what
 differs in `./diffoscope/`.
+
+v0.6.6 rebuilt this way (with Podman, on 2026-12-26) gave all four of its
+release's Ubuntu 26.04 files byte for byte.
 
 The folder you build in, its file times and your user name don't matter.
 `CARGO_HOME` must be on tmpfs, as above (see "Directory order"). What does: the version string (`$V` must be the release's,
