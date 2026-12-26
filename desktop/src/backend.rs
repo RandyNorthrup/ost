@@ -3616,6 +3616,11 @@ fn channel_action_outcome(
         outcome["mri"] = json!(a["mri"].as_str().unwrap_or_default());
         outcome["list"] = a["list"].clone();
     }
+    // A tag's people name the tag, failed ones too: several tags' may be
+    // asked for at once (one for its chat, one for its page) (TASK-0963).
+    if op == "tag-members" {
+        outcome["tag"] = json!(arg);
+    }
     // Discover's answers name the request they answer, failed ones too:
     // the main window's Discover and its own window both hear every answer.
     if op.starts_with("discover-") {
@@ -22593,6 +22598,30 @@ mod channel_action_outcome_tests {
         assert_eq!(failed["req"], 1000002);
         let ok = super::channel_action_outcome("discover-feed", "poll", &arg, &Ok(json!({})));
         assert_eq!(ok["req"], 1000002);
+    }
+
+    // A failed fetch of a tag's people names the tag, so only what waited
+    // for that tag stops waiting (TASK-0963).
+    #[test]
+    fn a_tags_people_name_their_tag_failed_or_not() {
+        let failed = super::channel_action_outcome(
+            "tag-members",
+            "19:c@thread.tacv2",
+            "tag-1",
+            &Err(anyhow::anyhow!("HTTP 500")),
+        );
+        assert_eq!(failed["ok"], false);
+        assert_eq!(failed["tag"], "tag-1");
+        let ok = super::channel_action_outcome(
+            "tag-members",
+            "19:c@thread.tacv2",
+            "tag-1",
+            &Ok(json!({ "tag": "tag-1", "people": [] })),
+        );
+        assert_eq!(ok["tag"], "tag-1");
+        // Other actions are as before.
+        let load = super::channel_action_outcome("tags-load", "", "", &Ok(json!({})));
+        assert!(load.get("tag").is_none());
     }
 
     // Each VIP edit's result names its person, failed or not, so the

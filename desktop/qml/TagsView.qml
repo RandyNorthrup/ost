@@ -40,6 +40,10 @@ Item {
     property bool mineOpen: true
     property bool otherOpen: false
     property bool deletedOpen: false
+    /// The tag whose people are fetched for a chat (··· ▸ Chat with group):
+    /// that fetch only. One that failed, or another team's tags shown
+    /// meanwhile, ends it, as nothing else would before the tag's page asks
+    /// for the same people (TASK-0963; tst_tags_view_chat.qml).
     property string pendingChat: ""
     signal chatWithGroup(var people)
     readonly property bool canChange: owner || (list !== null && !list.only_owners)
@@ -56,7 +60,7 @@ Item {
         Backends.chat.channelAction("tag-members", teamId, teamThread, tag.id)
     }
     function act(op, arg) { Backends.chat.channelAction(op, teamId, teamThread, typeof arg === "string" ? arg : JSON.stringify(arg)) }
-    onTeamThreadChanged: { list = null; open = null; search.text = ""; load() }
+    onTeamThreadChanged: { list = null; open = null; pendingChat = ""; search.text = ""; load() }
     Component.onCompleted: load()
 
     Connections {
@@ -71,7 +75,9 @@ Item {
                 // Chat with group: a new chat with the tag's people (you left out).
                 view.pendingChat = ""
                 view.chatWithGroup((r.data.people || []).filter(p => p.mri.toLowerCase() !== view.myMri).map(p => ({ id: p.mri.replace(/^8:orgid:/, ""), name: p.name })))
-            } else if (r.op === "tag-members" && r.ok && view.open && r.data.tag === view.open.id) {
+            } else if (r.op === "tag-members" && !r.ok) {
+                if (r.tag === view.pendingChat) view.pendingChat = ""
+            } else if (r.op === "tag-members" && view.open && r.data.tag === view.open.id) {
                 view.people = r.data.people || []
                 view.peopleLoaded = true
             } else if (["tag-create", "tag-update", "tag-delete", "tag-restore", "tag-add-members", "tag-remove-members"].indexOf(r.op) >= 0) {
