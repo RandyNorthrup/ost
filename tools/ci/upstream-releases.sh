@@ -60,9 +60,13 @@ fi
 # A newer build of the same branch: Flathub ports fixes into it without a
 # new QtWebEngine version (CVE-2026-125350's libxslt patch on branch/6.11),
 # and only a Flatpak built after that build carries them. So a commit on the
-# branch after OST's latest release (allowing Flathub 12 hours to build and
-# publish it) is a Flatpak to release again. (release.yml's flatpak job
-# prints the build each release used.)
+# branch less than 12 hours (Flathub's time to build and publish it) before
+# OST's latest release was started, or after, is a Flatpak to release again.
+# "Started" is the release's created_at, the time its tag was pushed: the
+# flatpak job builds right after it, while the publishing comes 1.5 hours or
+# more later (a draft can wait longer), so a BaseApp build that came out in
+# between is caught too. (release.yml's flatpak job prints the build each
+# release used.)
 json() { python3 -I -c "import json, sys; d = json.load(sys.stdin); print($1)"; }
 if ! head_json=$(get ${auth:+-H "$auth"} "https://api.github.com/repos/flathub/io.qt.qtwebengine.BaseApp/commits/branch/$base") ||
    ! rel_json=$(get ${auth:+-H "$auth"} "https://api.github.com/repos/${OST_REPOSITORY:-RandyNorthrup/ost}/releases/latest"); then
@@ -72,12 +76,12 @@ b_sha=$(printf %s "$head_json" | json 'd["sha"][:12]')
 b_when=$(printf %s "$head_json" | json 'd["commit"]["committer"]["date"]')
 b_subj=$(printf %s "$head_json" | json 'd["commit"]["message"].splitlines()[0]')
 r_tag=$(printf %s "$rel_json" | json 'd["tag_name"]')
-r_when=$(printf %s "$rel_json" | json 'd["published_at"]')
+r_when=$(printf %s "$rel_json" | json 'd["created_at"]')
 if [ $(($(date -d "$r_when" +%s) - $(date -d "$b_when" +%s))) -lt 43200 ]; then
-  echo "::error::Flathub's io.qt.qtwebengine.BaseApp branch/$base has $b_sha ($b_when, \"$b_subj\"), less than 12 hours before OST $r_tag ($r_when) or after it: once Flathub has published its build, release the Flatpak again so it carries the change (a fix it ports into the branch keeps QtWebEngine's version)."
+  echo "::error::Flathub's io.qt.qtwebengine.BaseApp branch/$base has $b_sha ($b_when, \"$b_subj\"), less than 12 hours before OST $r_tag was started ($r_when) or after it: once Flathub has published its build, release the Flatpak again so it carries the change (a fix it ports into the branch keeps QtWebEngine's version)."
   fail=1
 else
-  echo "Flatpak: OST $r_tag ($r_when) came after BaseApp branch/$base's newest commit, $b_sha ($b_when)"
+  echo "Flatpak: OST $r_tag (started $r_when) came after BaseApp branch/$base's newest commit, $b_sha ($b_when)"
 fi
 
 # Qt and QtWebEngine.
