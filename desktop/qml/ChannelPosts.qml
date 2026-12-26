@@ -700,7 +700,7 @@ Item {
             const r = String(s.conversation).split(";messageid=")[1] || ""
             const g = byRoot[r]
             if (!g) continue
-            g.replies.push(Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, mine: true, kind: "message", reactions: [], root_id: r }))
+            g.replies.push(Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, cancel_state: s.cancel || "", list_stale: !!s.stale, mine: true, kind: "message", reactions: [], root_id: r }))
         }
         // Replies whose post is older than the loaded page still show,
         // under a placeholder header.
@@ -1359,7 +1359,7 @@ Item {
                                         x: root.compact ? 0 : parent.implicitWidth + 8; y: root.compact ? 17.1 : 0
                                         spacing: 8
                                         // (A scheduled one: when it goes.)
-                                        Text { textFormat: Text.PlainText; text: rep.modelData.scheduled_at ? qsTr("Sending on %1 at %2").arg(root.th.fmtDate(new Date(rep.modelData.scheduled_at), "dddd, MMM d")).arg(root.th.time(new Date(rep.modelData.scheduled_at))) : root.conversationStamp(rep.modelData.time); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
+                                        Text { textFormat: Text.PlainText; text: rep.modelData.scheduled_at ? root.th.scheduleLine(rep.modelData) : root.conversationStamp(rep.modelData.time); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
                                         Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.textSecondary }
                                         MessageStatusIcons { y: -1; message: rep.modelData }
                                     }
@@ -1449,7 +1449,7 @@ Item {
                                     message: rep.modelData
                                     context: "reply"
                                     acts: rep.modelData.mine
-                                        ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
+                                        ? (root.th.scheduledEditable(rep.modelData) ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }] : [])
                                         : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
                                     x: HoverPlace.barX(0, rep.width, width, rep.width); y: -3.7 - height; z: 5
                                 }
