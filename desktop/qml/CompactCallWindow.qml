@@ -283,10 +283,21 @@ Window {
         Rectangle {
             id: hcFill5
             x: 2; y: 105; width: 180; height: 99
-            // (Your tile's soft gradient, as in the call window.)
-            gradient: Gradient {
+            // (Your tile's soft gradient, as in the call window; in Dark
+            // flat #1F1F1F with its glows, as there.)
+            readonly property bool darkTile: !!cw.call && cw.call.darkStage
+            color: cw.th.callBackground
+            gradient: darkTile ? null : selfGradient
+            Gradient {
+                id: selfGradient
                 GradientStop { position: 0.0; color: cw.th.hc("#F6EEF2", "#000000") }
                 GradientStop { position: 1.0; color: cw.th.hc("#EEF0F8", "#000000") }
+            }
+            TileGlow {
+                anchors.fill: parent
+                radius: 0
+                visible: hcFill5.darkTile && !(hcFill5.selfFrame && hcFill5.selfFrame.visible)
+                spec: hcFill5.darkTile ? cw.call.tileBackground("dark:me") : []
             }
             property var selfFrame: null
             Avatar {

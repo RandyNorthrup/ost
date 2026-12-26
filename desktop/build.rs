@@ -150,6 +150,7 @@ fn main() {
         "qml/GuestAvatar.qml",
         "qml/LobbyToast.qml",
         "qml/MeetingTile.qml",
+        "qml/TileGlow.qml",
         "qml/ReactionSprite.qml",
         "qml/BotAvatar.qml",
         "qml/BotCardActions.qml",
