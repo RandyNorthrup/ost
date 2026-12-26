@@ -100,7 +100,7 @@ Rectangle {
     /// Show the refusal for `people` ([{id, name, mail}]) and `topic`;
     /// `message`: one message() or a JSON list of them.
     function showRefused(people, topic, message) {
-        picked = people; nameField.text = topic || ""; naming = !!topic
+        picked = people; awaited = []; nameField.text = topic || ""; naming = !!topic
         field.text = ""; suggestOpen = false
         let m = []
         try { m = message ? JSON.parse(message) : [] } catch (e) { m = [] }
@@ -133,7 +133,7 @@ Rectangle {
     /// An empty form (shown afresh, or filled by a new-chat link).
     function reset() {
         refused = null
-        picked = []; naming = false; field.text = ""; nameField.text = ""; compose.clear(); clearAttachments()
+        picked = []; awaited = []; naming = false; field.text = ""; nameField.text = ""; compose.clear(); clearAttachments()
         highlight = -1; suggestOpen = true; field.forceActiveFocus()
         root.search("")
     }
@@ -142,12 +142,12 @@ Rectangle {
         if (p.chat) { root.openChat(p.id, p.name); return }
         // A distribution list or group: its people join the To: line
         // (Teams' chat with a group, allowChatWithGroup).
-        if (p.kind === "dl") { root.backendRef.channelAction("group-people", "", "", p.id); field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return }
+        if (p.kind === "dl") { root.askPeople("group-people", "", "", p.id); field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return }
         // A tag: its people join the To: line (Teams' teamTagResults; OST
         // Test 2 picking "OST test tag (OST Test Team)" got OST Test 1).
         if (p.kind === "tag") {
             const t = JSON.parse(root.backendRef.teamsJson || "[]").find(x => x.thread_id === p.team)
-            if (t) { root.pendingTag = p.id; root.backendRef.channelAction("tag-members", t.id, t.thread_id, p.id) }
+            if (t) root.askPeople("tag-members", t.id, t.thread_id, p.id)
             field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return
         }
         if (!picked.some(x => x.id === p.id)) picked = picked.concat([{ id: p.id, name: (p.plain_name || p.name), mail: p.guest || p.external ? (p.sub || "") : (p.upn || p.mail || ""), external: p.external === true }])
@@ -177,17 +177,27 @@ Rectangle {
         function onChannelActionResultChanged() {
             if (!root.visible) return
             const r = JSON.parse(root.backendRef.channelActionResult || "{}")
-            const tag = r.op === "tag-members" && r.ok && root.pendingTag !== "" && r.data.tag === root.pendingTag
-            if (tag) root.pendingTag = ""
-            if (!tag && (r.op !== "group-people" || !r.ok)) return
+            if (!r.ok || (r.op !== "group-people" && r.op !== "tag-members")) return
+            const id = r.op === "tag-members" ? r.data.tag : r.data.group
+            const mine = root.awaited.find(a => a.op === r.op && a.channel === r.channel && a.id === id)
+            if (!mine) return
+            root.awaited = root.awaited.filter(a => a !== mine)
             const me = (root.chats.find(c => c.isSelf) || {}).peerMri || ""
             const add = (r.data.people || []).filter(x => x.mri && x.mri !== me).map(x => ({ id: x.mri.replace(/^8:orgid:/, ""), name: x.name, mail: x.mail || "" }))
                 .filter(x => !root.picked.some(y => y.id === x.id))
             root.picked = root.picked.concat(add)
         }
     }
-    /// The tag picked, its people on their way (tag-members).
-    property string pendingTag: ""
+    /// The groups and tags picked here, their people on their way: {op,
+    /// channel, id}. Every form hears every answer, also to the Add members
+    /// dialog's groups: only these join, and none once the form starts over
+    /// or shows a refused message's people (TASK-0959;
+    /// tst_new_chat_group_people.qml).
+    property var awaited: []
+    function askPeople(op, team, channel, id) {
+        awaited = awaited.concat([{ op: op, channel: channel, id: id }])
+        root.backendRef.channelAction(op, team, channel, id)
+    }
     function unpick(id) { picked = picked.filter(x => x.id !== id) }
     /// What the compose box holds, for the chat's own box to send
     /// (Conversation.adoptAndSend): {text, html, media, importance, files,

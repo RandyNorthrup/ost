@@ -3625,7 +3625,8 @@ fn channel_action_outcome(
         }
     }
     // Each outcome of these is told, though the same as the last (a second
-    // failed Leave channel or team fold must show again).
+    // failed Leave channel or team fold must show again; a group picked in
+    // a new form has the people it had in the last one).
     if matches!(
         op,
         "people-list-add"
@@ -3633,6 +3634,7 @@ fn channel_action_outcome(
             | "leave-channel"
             | "team-collapsed"
             | "channel-members"
+            | "group-people"
             | "tag-members"
             | "shared-with"
     ) {
@@ -22578,6 +22580,24 @@ mod channel_action_outcome_tests {
             )
         };
         assert_ne!(fold(), fold());
+    }
+
+    // The same group picked again (New chat started over, Add members
+    // opened again) brings the same people: its answer is told again, else
+    // the second form would wait for good (TASK-0959).
+    #[test]
+    fn a_group_picked_again_is_answered_again() {
+        let people = || {
+            super::channel_action_outcome(
+                "group-people",
+                "",
+                "group-1",
+                &Ok(json!({ "group": "group-1", "people": [{ "mri": "8:orgid:a", "name": "A" }] })),
+            )
+        };
+        let (first, again) = (people(), people());
+        assert_eq!(first["data"], again["data"]);
+        assert_ne!(first.to_string(), again.to_string());
     }
 
     // A Discover answer names its request whether it failed or not.
