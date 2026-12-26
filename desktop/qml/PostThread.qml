@@ -381,7 +381,20 @@ Item {
     Connections {
         target: Backends.chat
         function onDraftsDue() { if (win.openedKey && !win.chatThread) DraftKeys.keepBox(Backends.chat, compose, win.openedKey) }
+        // Another account, or a refused sign-in, in a pane of the main
+        // window (Followed threads, Activity's post): the reply, kept at
+        // draftsDue just before, goes from the box (its kept draft stays),
+        // and the pane lets go of the post (Codex on #976). A window's view
+        // closes with its window; the conversation's own goes with its chat.
+        function onAccountGone() {
+            if (!win.inPane) return
+            win.resetCompose()
+            win.accountLetGo()
+        }
     }
+    /// The pane's post is the account before's (accountGone): its holder
+    /// lets go of it.
+    signal accountLetGo()
     Component.onDestruction: if (openedKey) { const p = openedKey.split(";messageid="); Backends.chat.closeThreadWindow(p[0], p[1]) }
 
     // Test hooks.

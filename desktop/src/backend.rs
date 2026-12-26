@@ -175,6 +175,9 @@ unsafe extern "C" {
     /// Close every open popup in every window but those with
     /// `keepOnMasking` set; how many (src/native.cpp; the Qt thread).
     fn ost_close_popups_for_masking() -> core::ffi::c_int;
+    /// Close every open popup but a call window's, the sign-in page's and
+    /// the sign-in's own; how many (src/native.cpp; the Qt thread).
+    fn ost_close_popups_for_account() -> core::ffi::c_int;
     /// Put text (and its HTML form) on the clipboard (src/native.cpp).
     fn ost_set_clipboard(text: *const core::ffi::c_char, html: *const core::ffi::c_char);
     /// Route http(s) links through Backend::open_web_link, and the
