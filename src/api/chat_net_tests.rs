@@ -2133,7 +2133,9 @@ async fn the_chat_list_as_teams_lists_it() {
     // reads refused,
     // nothing more is sent (on 0.6.3 the rest were asked again 3 s on, and
     // the retry the moment the wait ended drew the longest hold), the names
-    // read before are kept, and the list comes back at once. (A block of
+    // read before are kept, and the list comes back without waiting out the
+    // hold: shown by the reads made and the hold still running, no clock
+    // limit. (A block of
     // this test: the older slices it keeps for ten minutes are the
     // process's.)
     {
@@ -2153,14 +2155,14 @@ async fn the_chat_list_as_teams_lists_it() {
         let members = json!({"members": [{"id": me_mri()}, {"id": ANN}, {"id": BEN}]});
         for (i, id) in ids.iter().enumerate() {
             match i / 4 {
-                // The second four refused with a 4 s wait (more than the 2 s
-                // waited out), then read.
+                // The second four refused with a 140 s wait (far more than
+                // the 2 s waited out), then read.
                 1 => {
                     server.sequence(
                         "GET",
                         &thread_url(id),
                         vec![
-                            Reply::json(429, json!({})).header("retry-after", "4"),
+                            Reply::json(429, json!({})).header("retry-after", "140"),
                             Reply::json(200, members.clone()),
                         ],
                     );
@@ -2184,14 +2186,9 @@ async fn the_chat_list_as_teams_lists_it() {
             200,
             json!({"responses": []}),
         );
-        let started = std::time::Instant::now();
         let chats = list_chats_data(&client, 50).await.unwrap();
-        // At once: no 3 s and 6 s pauses, no waiting out the hold.
-        assert!(
-            started.elapsed() < std::time::Duration::from_secs(2),
-            "{:?}",
-            started.elapsed()
-        );
+        // Back without waiting out the hold (by what it did, no clock
+        // limit): each refused read asked once, none after them.
         let sent = |i: usize| server.requests_to(&thread_url(&ids[i])).len();
         for i in 0..8 {
             assert_eq!(sent(i), 1, "chat {i}");
@@ -2205,10 +2202,15 @@ async fn the_chat_list_as_teams_lists_it() {
         for id in &ids[4..] {
             assert_ne!(find(&chats, id).name, "Ann and Ben");
         }
-        // The rest left for a read after the hold, and what of it is left.
+        // The rest left for a read after the hold, and the hold still
+        // running when the list came back (the gate's own value): not waited
+        // out.
         assert!(chat_names_left());
         let hold = chat_names_hold().expect("names left: the hold's time");
-        assert!(hold <= std::time::Duration::from_secs(4), "{hold:?}");
+        assert!(
+            hold > std::time::Duration::from_secs(100),
+            "the hold not waited out: {hold:?}"
+        );
     }
 
     // 7. A cold start with 9 untitled and 5 named group chats (TASK-0868: a
