@@ -1368,6 +1368,22 @@ pub fn sign_out() -> Result<()> {
     SESSION.renew(clear_stored_sign_in)
 }
 
+/// A refused sign-in dropped before its restart (the desktop's, TASK-1188):
+/// its tokens go if any are left, as at [`end_stored_sign_in`], and what the
+/// desktop keeps of the account for its next start stays set aside for the
+/// same account's sign-in within 15 minutes. Never deleted as an explicit
+/// [`sign_out`] deletes it: the restart's "sign in again" brings it back.
+/// What the refusal set aside already stays (the identity is gone by then:
+/// `kept_aside::set_aside_again`). A new session, as [`sign_out`].
+pub fn drop_refused_sign_in() -> Result<()> {
+    SESSION.renew(|| {
+        let mri = Config::load().ok().and_then(|c| c.self_mri());
+        let cleared = clear_tokens();
+        super::kept_aside::set_aside_again(mri.as_deref());
+        cleared
+    })
+}
+
 /// The stored sign-in ended without the user signing out (its refresh token
 /// was refused): its tokens go as on a sign-out, but the chat list and
 /// names kept for the next start are set aside for the same account's

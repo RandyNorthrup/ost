@@ -787,8 +787,11 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
         .find("call_slot().lock().await.has_call()")
         .expect("a call");
     let held = free.find("held_now()").expect("the rest");
+    // (Its tokens only: what the desktop keeps of the account stays set
+    // aside for its sign-in, never a sign-out's wipe. Codex on #1074.)
+    assert!(!free.contains("auth::sign_out()"), "not a sign-out");
     let gone = free
-        .find("teams_cli::auth::sign_out()")
+        .find("teams_cli::auth::drop_refused_sign_in()")
         .expect("the refused sign-in's tokens go");
     let restart = free.find("RESTART.store(true").expect("the restart");
     let quit = free.find("quit_application();").expect("main's exec");
@@ -807,7 +810,7 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
     );
     assert!(
         free[..gone].trim_end().ends_with("let Err(e) ="),
-        "only when the sign-out failed"
+        "only when dropping them failed"
     );
     // The page's words say what it waits for: the call's only with a call.
     assert!(

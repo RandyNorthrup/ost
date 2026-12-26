@@ -773,9 +773,11 @@ impl qobject::Backend {
                 // (The refused sign-in's tokens go, so the new process loads
                 // nothing; another account's, stored meanwhile, stay. Tokens
                 // that couldn't go would refuse the new process again: no
-                // restart then, this one stays on the sign-in page.)
+                // restart then, this one stays on the sign-in page. What
+                // the desktop keeps of the account stays set aside for its
+                // sign-in, as at the refusal: not a sign-out's wipe.)
                 if decided.reason != crate::account_restart::Reason::AnotherAccount
-                    && let Err(e) = teams_cli::auth::sign_out()
+                    && let Err(e) = teams_cli::auth::drop_refused_sign_in()
                 {
                     tracing::warn!(
                         "couldn't drop the refused sign-in: {}; not restarting",
