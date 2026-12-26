@@ -805,6 +805,8 @@ async fn a_personal_account_runs_chat_and_calling_sockets_until_shutdown() {
 /// socket, until shutdown.
 #[tokio::test]
 async fn failed_sessions_are_retried_until_shutdown() {
+    // (Its waits aren't cut short by a test that asks to connect again now.)
+    let _endpoints = ENDPOINTS.lock().await;
     let server = MockServer::start();
     let mut config = signed_in_config();
     config.auth_flow = Some(crate::auth::TEAMS_LIVE_FLOW.into());
