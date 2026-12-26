@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-22T00:26:00Z'
-updated_date: '2026-12-25T19:54:00Z'
+updated_date: '2026-12-26T05:35:00Z'
 labels:
   - ci
   - security
@@ -34,6 +34,8 @@ CI's Reproducible build compares two builds of one commit, but each build instal
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far: code on branch task-repro-apt-snapshot, not merged. (Collection 2026-12-25: this file comes to main as it was on that branch. No other task on main pins the Reproducible build workflow to one archive snapshot or gives apt steps their own timeouts; TASK-0453 and TASK-0572 pin snapshot.ubuntu.com only for the bundled libraries sources. Owner: ci.)
+
+- State check 2026-12-26 (main babc5d5f7): no criterion proven on main; In Progress is right: the code is on the pushed branch task-repro-apt-snapshot (074e04cb2) with no PR, so main pins no archive snapshot and has no per-step apt timeouts. Missing: a PR rebased on main and its Reproducible build run (#1, #2's red drill), the docs (#3), the apt timeouts on every workflow (#4), and #5's finding written down. Owner: ci.
 <!-- SECTION:NOTES:END -->
 
 ## Comments
