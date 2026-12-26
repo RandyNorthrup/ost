@@ -989,6 +989,12 @@ pub struct Facts {
     pub ppt_viewing: bool,
     /// A personal account's call (Teams for personal use).
     pub personal: bool,
+    /// ECS `calling.enableCallHealthForMeetings` as this account's reply
+    /// sets it (None: not set). Teams 26334 hides Call health without it
+    /// (`shouldEnableCallHealth`, and the button's `Vn`: reason
+    /// disabledForMeetings); its work config turns it on, its consumer
+    /// config doesn't set it.
+    pub call_health_flag: Option<bool>,
     /// The other side put the call on hold (Teams' RemoteHold: everything
     /// not marked `isOnHold` is disabled, as on your own hold).
     pub remote_hold: bool,
@@ -1322,9 +1328,13 @@ impl Facts {
             "MeetingHelpButton" => self.is_meeting() || self.group_call(),
             // More ▸ Report a concern (a security report about the meeting).
             "ReportMeetingButton" => self.is_meeting() && !self.town_hall && !self.webinar,
-            // Settings ▸ Call health (every call: the media path counts
-            // its streams in any call).
-            "CallHealth" => true,
+            // Settings ▸ Call health: no call kind of its own in Teams
+            // 26334 (any call that isn't a broadcast), but ECS'
+            // enableCallHealthForMeetings must be on. Teams' work config
+            // (config-prod) has it on, the consumer config (config-life)
+            // doesn't set it, so a personal account has no Call health
+            // unless ECS' reply turns it on (TASK-1190's bundle reading).
+            "CallHealth" => self.call_health_flag.unwrap_or(!self.personal),
             // Settings ▸ Accessibility settings (the in-meeting pane).
             "AccessibilitySettingsButton" | "MuteNotificationsButton" | "ChatBubblesButton" => {
                 self.is_meeting() || self.group_call()
@@ -1332,16 +1342,18 @@ impl Facts {
             // The new controls keep Video effects and Audio settings in
             // Settings ▸, so it shows in every call. A work 1:1 call has it
             // too, with Call health its only row (Teams 26334, cb1226s,
-            // 2026-12-26: More ▸ Settings ▸ Call health; TASK-1185). A 1:1
-            // with a phone number, a test call, voicemail and a personal
-            // account's 1:1 (`centered` is the user's new-controls setting,
-            // not the account's kind) weren't read: they stay as they were,
-            // without Settings ▸ and so without Call health.
+            // 2026-12-26: More ▸ Settings ▸ Call health; TASK-1185), and so
+            // does a 1:1 with a phone number: Teams' Settings ▸ is shown
+            // while a row of it is, and Call health doesn't look at the
+            // call's kind (oneToOnePstn lists both; TASK-1190's bundle
+            // reading). A test call, voicemail and a personal account's 1:1
+            // (`centered` is the user's new-controls setting, not the
+            // account's kind) weren't read: they stay without Settings ▸.
             "SettingsMenuControl" => {
                 self.is_meeting()
                     || self.group_call()
                     || self.centered
-                    || self.p2p && !self.pstn && !self.echo && !self.voicemail && !self.personal
+                    || self.p2p && !self.echo && !self.voicemail && !self.personal
             }
             // The new controls' More: Join info ▸ (Meeting info, Call
             // health) and Settings ▸ Hide me / Optimize for room (the old
@@ -2409,37 +2421,140 @@ mod tests {
         if let Some(park) = at("CallParkButton") {
             assert!(set < park, "Park Call after Settings ▸: {flat:?}");
         }
-        // A 1:1 with a phone number and a personal account's 1:1 (old
-        // controls) weren't read in Teams: unchanged, no Settings ▸ and no
-        // Call health in More.
-        for (what, facts) in [
-            (
-                "a phone 1:1",
-                Facts {
-                    p2p: true,
-                    pstn: true,
-                    ..Default::default()
-                },
-            ),
-            (
-                "a personal 1:1",
-                Facts {
-                    p2p: true,
-                    personal: true,
-                    ..Default::default()
-                },
-            ),
+        // A 1:1 with a phone number has the same Settings ▸ with Call
+        // health (Teams 26334's bundle: Settings ▸ shows while a row of it
+        // does, and Call health doesn't look at the call's kind; TASK-1190).
+        let phone = arrange(
+            &Facts {
+                p2p: true,
+                pstn: true,
+                ..Default::default()
+            },
+            &|_| 56.0,
+            17.0,
+            5000.0,
+        );
+        let flat = more_names(&phone).concat();
+        let settings = phone
+            .more
+            .iter()
+            .flat_map(|s| &s.items)
+            .find(|i| i.name == "SettingsMenuControl")
+            .unwrap_or_else(|| panic!("a phone 1:1 has Settings ▸ in More: {flat:?}"));
+        let rows: Vec<Vec<&str>> = settings
+            .sections
+            .iter()
+            .map(|s| s.items.iter().map(|i| i.name.as_str()).collect())
+            .filter(|s: &Vec<&str>| !s.is_empty())
+            .collect();
+        assert_eq!(
+            rows,
+            [vec!["CallHealth"]],
+            "a phone 1:1's Settings ▸ holds Call health only"
+        );
+        // A personal account's 1:1 (old controls) wasn't read in Teams:
+        // unchanged, no Settings ▸ and no Call health in More.
+        let flat = more_names(&arrange(
+            &Facts {
+                p2p: true,
+                personal: true,
+                ..Default::default()
+            },
+            &|_| 56.0,
+            17.0,
+            5000.0,
+        ))
+        .concat();
+        assert!(
+            !flat.iter().any(|n| n == "SettingsMenuControl"),
+            "a personal 1:1 keeps its More as it was: {flat:?}"
+        );
+        assert!(
+            !flat.iter().any(|n| n == "CallHealth"),
+            "a personal 1:1 keeps its More without Call health: {flat:?}"
+        );
+    }
+
+    /// Every name in More, its menus' rows included.
+    fn more_everywhere(a: &Arranged) -> Vec<String> {
+        fn walk(items: &[MenuItem], out: &mut Vec<String>) {
+            for i in items {
+                out.push(i.name.clone());
+                for s in &i.sections {
+                    walk(&s.items, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for s in &a.more {
+            walk(&s.items, &mut out);
+        }
+        out
+    }
+
+    /// Call health follows ECS' calling.enableCallHealthForMeetings, which
+    /// Teams 26334's work config turns on and its consumer config doesn't
+    /// set: a personal account's meetings and group calls have no Call
+    /// health unless ECS' reply turns it on, and a work account's lose it
+    /// when ECS turns it off (TASK-1190's bundle reading).
+    #[test]
+    fn call_health_follows_ecs_and_a_personal_account_has_none_without_it() {
+        let has = |f: &Facts| {
+            more_everywhere(&arrange(f, &|_| 56.0, 17.0, 5000.0))
+                .iter()
+                .any(|n| n == "CallHealth")
+        };
+        let meeting = Facts {
+            scheduled: true,
+            ..Default::default()
+        };
+        let group = Facts::default();
+        for (what, f) in [
+            ("a meeting", meeting.clone()),
+            ("a meeting with the new controls", new_controls_meeting()),
+            ("a group call", group.clone()),
         ] {
-            let flat = more_names(&arrange(&facts, &|_| 56.0, 17.0, 5000.0)).concat();
+            assert!(has(&f), "{what} on a work account has Call health");
             assert!(
-                !flat.iter().any(|n| n == "SettingsMenuControl"),
-                "{what} keeps its More as it was: {flat:?}"
+                !has(&Facts {
+                    personal: true,
+                    ..f.clone()
+                }),
+                "{what} on a personal account has no Call health"
             );
             assert!(
-                !flat.iter().any(|n| n == "CallHealth"),
-                "{what} keeps its More without Call health: {flat:?}"
+                has(&Facts {
+                    personal: true,
+                    call_health_flag: Some(true),
+                    ..f.clone()
+                }),
+                "{what} on a personal account has Call health when ECS turns it on"
+            );
+            assert!(
+                !has(&Facts {
+                    call_health_flag: Some(false),
+                    ..f.clone()
+                }),
+                "{what} on a work account has no Call health when ECS turns it off"
             );
         }
+        // A work 1:1's Settings ▸ holds only Call health: with ECS turning
+        // it off the menu is empty and leaves More altogether.
+        let off = more_everywhere(&arrange(
+            &Facts {
+                p2p: true,
+                call_health_flag: Some(false),
+                ..Default::default()
+            },
+            &|_| 56.0,
+            17.0,
+            5000.0,
+        ));
+        assert!(
+            !off.iter()
+                .any(|n| n == "SettingsMenuControl" || n == "CallHealth"),
+            "a work 1:1 with Call health off has no Settings ▸ at all in More: {off:?}"
+        );
     }
 
     #[test]
