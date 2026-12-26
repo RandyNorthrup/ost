@@ -1803,6 +1803,98 @@ fn files_inside_a_folder_are_resolved_not_read_as_text() {
     std::fs::remove_dir_all(&root).unwrap();
 }
 
+/// The clip editor only takes OST's own recordings and the music OST
+/// fetched, and writes only a new file among the recordings.
+#[cfg(unix)]
+#[test]
+fn the_clip_editor_only_takes_osts_own_recordings() {
+    let root = std::env::temp_dir().join(format!("ost-own-clip-{}", std::process::id()));
+    let (dir, songs) = (root.join("ost/recordings"), root.join("ost/music"));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(&songs).unwrap();
+    // Real recordings (a test pattern and a tone), also the ones outside:
+    // without the check each of them would render.
+    let recording = |path: &std::path::Path| {
+        crate::clip_edit::render(
+            "testsrc=size=64x64:rate=30:duration=0.5,format=yuv420p[v];\
+             sine=frequency=440:sample_rate=48000:duration=0.5,\
+             aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo[a]",
+            path.to_str().unwrap(),
+            64,
+            64,
+        )
+        .unwrap();
+    };
+    let (mine, outside) = (dir.join("mine.mp4"), root.join("outside.mp4"));
+    recording(&mine);
+    recording(&outside);
+    std::fs::copy(&mine, songs.join("song.aac")).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("link.mp4")).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("taken.mp4")).unwrap();
+    let before = std::fs::read(&outside).unwrap();
+    let files = || std::fs::read_dir(&dir).unwrap().count();
+    let had = files();
+    let part = |p: &std::path::Path| json!({ "path": p, "start_ms": 0, "end_ms": 300 });
+    let make = |spec: Value, name: &str| {
+        render_own_clip(&spec, name, Some(dir.clone()), Some(songs.clone()))
+            .map_err(|e| e.to_string())
+    };
+
+    // Outside the folder, out of it by `..`, out of it by a link, and a
+    // file that isn't there: refused, also after a part that is OST's own.
+    let not_own = "A part of the clip is gone or isn't one of OST's own recordings";
+    for path in [
+        outside.clone(),
+        dir.join("../../outside.mp4"),
+        dir.join("link.mp4"),
+        dir.join("none.mp4"),
+    ] {
+        let spec = json!({ "segments": [part(&mine), part(&path)], "music": null });
+        assert_eq!(
+            make(spec, "no.mp4"),
+            Err(not_own.to_string()),
+            "{}",
+            path.display()
+        );
+    }
+    // Music from anywhere but the folder OST fetches it into.
+    let spec = json!({ "segments": [part(&mine)], "music": { "path": outside, "level": 0.5 } });
+    assert_eq!(
+        make(spec, "no.mp4"),
+        Err("The clip's music is gone or isn't OST's own".to_string())
+    );
+    let spec = json!({ "segments": [], "music": null });
+    assert_eq!(make(spec, "no.mp4"), Err("Nothing to render".to_string()));
+    // Nothing was written for any of them.
+    assert_eq!(files(), had);
+
+    // A link where the clip would go is refused, not written through.
+    let spec = json!({ "segments": [part(&mine)], "music": null });
+    assert_eq!(
+        make(spec, "taken.mp4"),
+        Err("Couldn't make the clip's file".to_string())
+    );
+    assert_eq!(std::fs::read(&outside).unwrap(), before);
+
+    // OST's own recordings (as a path and as an address) with its music.
+    let spec = json!({
+        "segments": [part(&mine), { "path": format!("file://{}", mine.display()), "start_ms": 100, "end_ms": 300 }],
+        "music": { "path": format!("file://{}", songs.join("song.aac").display()), "level": 0.15 },
+    });
+    let clip = dir.join("clip.mp4");
+    assert_eq!(
+        make(spec, "clip.mp4"),
+        Ok(json!({ "path": format!("file://{}", clip.display()), "duration": 500 }))
+    );
+    let made = std::fs::metadata(&clip).unwrap();
+    assert!(made.len() > 0);
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&made.permissions()) & 0o777,
+        0o600
+    );
+    std::fs::remove_dir_all(&root).unwrap();
+}
+
 /// A folder upload takes the folder's own files and folders, not what
 /// its symbolic links point to; and it has a depth limit.
 #[cfg(unix)]

@@ -1632,42 +1632,15 @@ impl qobject::Backend {
             .as_str()
             .unwrap_or_default()
             .to_string();
-        let out = self
-            .recorder_file(&QString::from(
-                format!("clip-{}.mp4", teams_cli::clock::now_ms()).as_str(),
-            ))
-            .to_string();
+        // The clip editor only takes OST's own recordings, and writes only
+        // among them (render_own_clip).
+        let name = format!("clip-{}.mp4", teams_cli::clock::now_ms());
+        let (recordings, music) = (recordings_dir(), music_dir());
         runtime().spawn_blocking(move || {
-            let result = (|| {
-                let local = crate::link_gate::file_url_to_path_string;
-                let segments: Vec<api::video_clips::Segment> = spec["segments"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|s| {
-                        Some(api::video_clips::Segment {
-                            path: local(s["path"].as_str()?),
-                            start_ms: s["start_ms"].as_f64()?.max(0.0) as u64,
-                            end_ms: s["end_ms"].as_f64()?.max(0.0) as u64,
-                        })
-                    })
-                    .collect();
-                anyhow::ensure!(!segments.is_empty(), "Nothing to render");
-                let music = spec["music"]["path"]
-                    .as_str()
-                    .map(|p| api::video_clips::Music {
-                        path: local(p),
-                        level: spec["music"]["level"].as_f64().unwrap_or(0.15),
-                    });
-                let graph = api::video_clips::edit_graph(&segments, music.as_ref(), 1280, 720);
-                crate::clip_edit::render(&graph, &out, 1280, 720)?;
-                teams_cli::private_fs::make_private(std::path::Path::new(&out));
-                let duration: u64 = segments
-                    .iter()
-                    .map(|s| s.end_ms.saturating_sub(s.start_ms))
-                    .sum();
-                anyhow::Ok(json!({ "path": format!("file://{out}"), "duration": duration }))
-            })();
+            let result = render_own_clip(&spec, &name, recordings, music);
+            if let Err(e) = &result {
+                tracing::warn!("clip: {}", short_error(e));
+            }
             let mut v = result.unwrap_or_else(|e| json!({ "error": short_error(&e) }));
             v["source"] = source.into();
             let v = v.to_string();

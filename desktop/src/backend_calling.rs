@@ -3194,13 +3194,7 @@ impl qobject::CallBackend {
                             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '-'),
                     "Bad track name"
                 );
-                let base = std::env::var_os("XDG_CACHE_HOME")
-                    .map(std::path::PathBuf::from)
-                    .or_else(|| {
-                        std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".cache"))
-                    })
-                    .context("No cache directory")?;
-                let path = base.join("ost").join("music").join(&name);
+                let path = music_dir().context("No cache directory")?.join(&name);
                 if !path.exists() {
                     let bytes = api::video_clips::fetch_music(&url).await?;
                     std::fs::create_dir_all(path.parent().unwrap())?;

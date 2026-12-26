@@ -19608,6 +19608,71 @@ fn recordings_dir() -> Option<std::path::PathBuf> {
     }
 }
 
+/// Where the clip editor's music is fetched to (fetch_music).
+fn music_dir() -> Option<std::path::PathBuf> {
+    Some(
+        teams_cli::private_fs::cache_base()?
+            .join("ost")
+            .join("music"),
+    )
+}
+
+/// The recorder's edit `spec` (render_clip) made into the clip `name` in
+/// the recorder's own folder: {path, duration}. The clip editor only takes
+/// OST's own recordings, those in `recordings` as [`file_inside`] resolves
+/// them (as save_recording), and the music OST fetched into `music`;
+/// anything else refuses the whole clip.
+fn render_own_clip(
+    spec: &Value,
+    name: &str,
+    recordings: Option<std::path::PathBuf>,
+    music: Option<std::path::PathBuf>,
+) -> anyhow::Result<Value> {
+    let recordings = recordings.context("No folder for the clip")?;
+    let own = |path: &Value, dir: Option<std::path::PathBuf>| {
+        file_inside(path.as_str()?, dir)?
+            .into_os_string()
+            .into_string()
+            .ok()
+    };
+    let mut segments = Vec::new();
+    for s in spec["segments"].as_array().into_iter().flatten() {
+        let (Some(start), Some(end)) = (s["start_ms"].as_f64(), s["end_ms"].as_f64()) else {
+            continue;
+        };
+        segments.push(api::video_clips::Segment {
+            path: own(&s["path"], Some(recordings.clone()))
+                .context("A part of the clip is gone or isn't one of OST's own recordings")?,
+            start_ms: start.max(0.0) as u64,
+            end_ms: end.max(0.0) as u64,
+        });
+    }
+    anyhow::ensure!(!segments.is_empty(), "Nothing to render");
+    let music = match &spec["music"]["path"] {
+        Value::Null => None,
+        path => Some(api::video_clips::Music {
+            path: own(path, music).context("The clip's music is gone or isn't OST's own")?,
+            level: spec["music"]["level"].as_f64().unwrap_or(0.15),
+        }),
+    };
+    // A new file, owner-only: one already there, or a link, is refused.
+    drop(
+        teams_cli::private_fs::create_private_file(&recordings, name)
+            .context("Couldn't make the clip's file")?,
+    );
+    let out = recordings.join(name).display().to_string();
+    let graph = api::video_clips::edit_graph(&segments, music.as_ref(), 1280, 720);
+    if let Err(e) = crate::clip_edit::render(&graph, &out, 1280, 720) {
+        let _ = std::fs::remove_file(&out);
+        return Err(e);
+    }
+    let duration: u64 = segments
+        .iter()
+        .map(|s| s.end_ms.saturating_sub(s.start_ms))
+        .sum();
+    Ok(json!({ "path": format!("file://{out}"), "duration": duration }))
+}
+
 /// Where Recognition's photos wait while they are checked: this
 /// profile's own `capture` folder, owner-only, gone at sign-out (TASK-0996).
 fn capture_dir() -> Option<std::path::PathBuf> {
