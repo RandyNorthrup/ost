@@ -2262,12 +2262,9 @@ impl ChatRust {
 
     /// A rich message whose pictures couldn't upload, back to the chat it
     /// was sent in (never the one shown now) with its pictures, quote,
-    /// delivery option and schedule; None when the account signed out or
-    /// in again since Send (its drafts went with it).
-    pub(super) fn rich_back(&self, send: RichSend) -> Option<RichBack> {
-        if send.session != teams_cli::auth::session() {
-            return None;
-        }
+    /// delivery option and schedule; its Send's session with it, for
+    /// [`back_goes`] to say where it may go.
+    pub(super) fn rich_back(&self, send: RichSend) -> RichBack {
         let open = self.current_chat_id.to_string() == send.chat;
         let c = send.compose;
         // Its Loop component can't go back in the box as a component (the
@@ -2300,7 +2297,7 @@ impl ChatRust {
             clip_files: Vec::new(),
         };
         mark_app_card_lost(&mut back.draft, c.app_card.as_ref());
-        Some(back)
+        back
     }
 
     /// A rich message whose pictures are uploaded (`media`), to the chat
@@ -3272,6 +3269,43 @@ pub(super) enum Returned {
     Box,
     /// Its chat's kept draft, and its files kept for that chat's box.
     Kept,
+    /// Its chat's draft in the drafts file, the drafts sealed (a refused
+    /// sign-in's restart waiting): the next start shows it (Codex on
+    /// #1074). Its files kept for that chat's box while this process runs.
+    File,
+}
+
+/// Where a message that didn't go is given back (Codex on #1074).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum BackGoes {
+    /// Here: a box, or the drafts in memory (and their file).
+    Here,
+    /// Into the drafts file only ([`Returned::File`]).
+    File,
+    Nowhere,
+}
+
+/// [`BackGoes`] for a message, the drafts `sealed` or not, `same_session`
+/// when nothing signed in or out since its Send, `theirs` asked (reading
+/// the state's recorded account) only when one did or they are sealed:
+/// whether what is kept here is the account the window was loaded for,
+/// the message's. As always with nothing changed; else only its own
+/// account's: a sealed one's file (a refusal's restart waits; another
+/// account's sign-in or a sign-out took the state with them), or here
+/// once the same account signed in again.
+pub(super) fn back_goes(
+    sealed: bool,
+    same_session: bool,
+    theirs: impl FnOnce() -> bool,
+) -> BackGoes {
+    if !sealed && same_session {
+        return BackGoes::Here;
+    }
+    match (theirs(), sealed) {
+        (false, _) => BackGoes::Nowhere,
+        (true, true) => BackGoes::File,
+        (true, false) => BackGoes::Here,
+    }
 }
 
 /// Whether a draft key is a channel post's reply ("{channel};messageid=
@@ -3524,8 +3558,8 @@ pub(super) fn files_not_sent_text(
     match (to, reply) {
         (Returned::Box, _) => out.push(tr("It's back in its box.")),
         (Returned::Kept, false) => out.push(tr("It's back in its box when you open the chat.")),
-        (Returned::Kept, true) | (Returned::Nowhere, _) => {
-            if to == Returned::Kept && in_drafts {
+        (Returned::Kept, true) | (Returned::File | Returned::Nowhere, _) => {
+            if matches!(to, Returned::Kept | Returned::File) && in_drafts {
                 out.push(tr("Its text is in Drafts."));
             }
             if !names.is_empty() {
@@ -10359,8 +10393,8 @@ impl qobject::ChatBackend {
 
     /// [`Self::give_back`], saying where it went.
     pub(super) fn give_back_to(mut self: Pin<&mut Self>, back: RichBack) -> Returned {
-        if back.session != teams_cli::auth::session() {
-            return Returned::Nowhere;
+        if let Some(to) = self.as_mut().given_back_aside(&back) {
+            return to;
         }
         say_app_card_lost(&back.draft);
         let mut handed = back.draft.clone();
@@ -10386,10 +10420,12 @@ impl qobject::ChatBackend {
         // (Not for a channel post's reply: its reply box doesn't take kept
         // files, and the status names them to attach again.)
         if !taken && !is_reply_key(&back.chat) {
+            // (This sign-in's: the same account's, signed in again since
+            // its Send maybe.)
             keep_returned_files(
                 &mut self.as_mut().rust_mut().returned_files,
                 &back.chat,
-                back.session,
+                teams_cli::auth::session(),
                 files,
             );
         }
@@ -10416,6 +10452,78 @@ impl qobject::ChatBackend {
             self.as_mut().roam_draft(back.chat);
         }
         if taken { Returned::Box } else { Returned::Kept }
+    }
+
+    /// A message that didn't go, where this sign-in's boxes and drafts
+    /// can't take it ([`back_goes`]): with the drafts sealed, into its own
+    /// account's drafts file, here on the Qt thread as every drafts save,
+    /// so before the hold its completion has on a refusal's restart goes
+    /// (Codex on #1074); else nowhere, said without its content. None:
+    /// here, as always.
+    fn given_back_aside(mut self: Pin<&mut Self>, back: &RichBack) -> Option<Returned> {
+        let aside = BackAside {
+            dir: teams_cli::private_fs::state_dir(),
+            profile: teams_cli::config::profile(),
+            account: crate::account_restart::shown_for(),
+            sealed: drafts_sealed(),
+            same_session: back.session == teams_cli::auth::session(),
+        };
+        match aside.goes() {
+            BackGoes::Here => return None,
+            BackGoes::Nowhere => {
+                tracing::warn!(
+                    "a message that didn't go wasn't put back: signed out or in as another account since"
+                );
+                return Some(Returned::Nowhere);
+            }
+            BackGoes::File => {}
+        }
+        // A box still on its chat takes it too, all but its clip: a call's
+        // meeting chat in the call window, kept through the refusal while
+        // the call holds the restart. Its save once the same account signs
+        // in again then keeps it, never writes over it with what the box
+        // held alone. (Its clip to Downloads, as for no box; its files for
+        // its chat's box should the same account sign in again before the
+        // restart.)
+        let (taken, _) = self.as_mut().hand_back(&back.chat, &back.draft);
+        if !back.clip.is_null() {
+            keep_unsent_clip(&back.clip_files);
+        }
+        if !taken && !is_reply_key(&back.chat) {
+            let files: Vec<String> = back.draft["files"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|l| l.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            keep_returned_files(
+                &mut self.as_mut().rust_mut().returned_files,
+                &back.chat,
+                teams_cli::auth::session(),
+                files,
+            );
+        }
+        if !returns_text(&back.draft) {
+            return Some(if taken { Returned::Box } else { Returned::Kept });
+        }
+        // (Written here and now: the completion that gave it back, and the
+        // hold it has on the restart, end after.)
+        match aside.keep(&back.chat, back.draft.clone()) {
+            InFile::Written if taken => Some(Returned::Box),
+            InFile::Written => Some(Returned::File),
+            InFile::Failed => {
+                tracing::warn!("a message that didn't go couldn't be put in the drafts file");
+                // (In the box that took it all the same: only the restart
+                // won't have it.)
+                Some(if taken {
+                    Returned::Box
+                } else {
+                    Returned::Nowhere
+                })
+            }
+        }
     }
 
     pub fn take_returned(mut self: Pin<&mut Self>, chat_id: &QString, clip_taken: bool) -> bool {
@@ -16591,8 +16699,7 @@ impl qobject::ChatBackend {
         // (Or sent at once with a banner picture to upload first: back the
         // same way if that upload fails, TASK-1024.)
         let back = (schedule.is_some() || needs_banner_upload(&o))
-            .then(|| self.rust().rich_back(refused_back))
-            .flatten();
+            .then(|| self.rust().rich_back(refused_back));
         // Sent: the draft for its chat is done, unless written since.
         if draft_done {
             self.as_mut()
@@ -16610,9 +16717,10 @@ impl qobject::ChatBackend {
     /// its kept draft; never in another chat's (0.6.1).
     pub(super) fn rich_failed(mut self: Pin<&mut Self>, send: RichSend) {
         let window = send.window;
-        let Some(back) = self.rust().rich_back(send) else {
+        let back = self.rust().rich_back(send);
+        if self.as_mut().given_back_aside(&back).is_some() {
             return;
-        };
+        }
         if back.loop_as_link {
             core_status(QString::from(tr(
                 "Couldn't send the picture. Your Loop component is in the message as a link.",

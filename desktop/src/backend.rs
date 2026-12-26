@@ -11739,6 +11739,15 @@ fn kept_for_another(
     }
 }
 
+/// The account recorded with the state kept in the state folder `dir`
+/// (its object ID), when one is.
+fn kept_account_in(dir: &std::path::Path, profile: Option<&str>) -> Option<String> {
+    std::fs::read_to_string(profile_state_path(dir, ACCOUNT_STEM, profile))
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v["oid"].as_str().map(str::to_string))
+}
+
 /// [`forget_another_accounts_state`]'s files in the state folder `dir`:
 /// another account's go (as Sign out's do), then `me` is recorded with
 /// them. Whether they went.
@@ -11749,10 +11758,7 @@ fn forget_another_accounts_files_in(
     senders: &[String],
 ) -> bool {
     let marker = profile_state_path(dir, ACCOUNT_STEM, profile);
-    let kept = std::fs::read_to_string(&marker)
-        .ok()
-        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
-        .and_then(|v| v["oid"].as_str().map(str::to_string));
+    let kept = kept_account_in(dir, profile);
     let another = kept_for_another(me, kept.as_deref(), senders);
     if another {
         remove_state_files_in(dir, profile);
@@ -18561,6 +18567,11 @@ enum StoredDraft {
 
 /// drafts.json read, in either form.
 fn parse_drafts(text: &str) -> HashMap<String, Draft> {
+    try_parse_drafts(text).unwrap_or_default()
+}
+
+/// [`parse_drafts`], None when the text isn't a drafts file.
+fn try_parse_drafts(text: &str) -> Option<HashMap<String, Draft>> {
     serde_json::from_str::<HashMap<String, StoredDraft>>(text)
         .map(|all| {
             all.into_iter()
@@ -18577,7 +18588,7 @@ fn parse_drafts(text: &str) -> HashMap<String, Draft> {
                 })
                 .collect()
         })
-        .unwrap_or_default()
+        .ok()
 }
 
 /// A draft's preview, as plain text: pictures (the editor's object
@@ -18594,9 +18605,20 @@ fn load_drafts() -> HashMap<String, Draft> {
         .unwrap_or_default()
 }
 
-fn save_drafts(drafts: &HashMap<String, Draft>) -> anyhow::Result<()> {
+fn save_drafts(drafts: &HashMap<String, Draft>) -> anyhow::Result<DraftsSaved> {
     let path = drafts_path().ok_or_else(|| anyhow::anyhow!("No state directory"))?;
     save_drafts_at(&path, drafts)
+}
+
+/// What a drafts save did: an answer that wrote nothing says so (Codex on
+/// #1074: an Ok for nothing written hid a message lost at a refusal's
+/// restart).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+enum DraftsSaved {
+    Written,
+    /// Nothing: the drafts are sealed (`seal_drafts`).
+    Sealed,
 }
 
 /// Set as sign-out clears the drafts (Codex on #870): the window then
@@ -18606,13 +18628,86 @@ fn save_drafts(drafts: &HashMap<String, Draft>) -> anyhow::Result<()> {
 static DRAFTS_SEALED: AtomicBool = AtomicBool::new(false);
 
 /// `save_drafts` to `path`; nothing while sealed (`seal_drafts`).
-fn save_drafts_at(path: &std::path::Path, drafts: &HashMap<String, Draft>) -> anyhow::Result<()> {
+fn save_drafts_at(
+    path: &std::path::Path,
+    drafts: &HashMap<String, Draft>,
+) -> anyhow::Result<DraftsSaved> {
     if DRAFTS_SEALED.load(Ordering::SeqCst) {
-        return Ok(());
+        return Ok(DraftsSaved::Sealed);
     }
     teams_cli::private_fs::create_private_dir(path.parent().expect("drafts file has a directory"))?;
     teams_cli::private_fs::write_private(path, serde_json::to_string(drafts)?.as_bytes())?;
-    Ok(())
+    Ok(DraftsSaved::Written)
+}
+
+/// Where a message given back under the seal went ([`BackAside::keep`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InFile {
+    /// In its chat's draft in the drafts file.
+    Written,
+    /// Nowhere: the file couldn't be read or written.
+    Failed,
+}
+
+/// Where a message that didn't go may be given back when this sign-in's
+/// boxes and drafts can't take it (Codex on #1074): the profile's state
+/// folder (`dir`), the account the window was loaded for (`account`, the
+/// message's), whether the drafts are `sealed`, and whether the session is
+/// its Send's (`same_session`).
+struct BackAside {
+    dir: Option<std::path::PathBuf>,
+    profile: Option<String>,
+    account: Option<String>,
+    sealed: bool,
+    same_session: bool,
+}
+
+impl BackAside {
+    /// Where it goes (`chat::back_goes`).
+    fn goes(&self) -> chat::BackGoes {
+        chat::back_goes(self.sealed, self.same_session, || self.theirs())
+    }
+
+    /// Whether the state kept in `dir` is the message's account's: the
+    /// account recorded with it, read now, is `account`. Gone (a sign-out),
+    /// another account's or not known: not.
+    fn theirs(&self) -> bool {
+        let (Some(dir), Some(account)) = (&self.dir, &self.account) else {
+            return false;
+        };
+        kept_account_in(dir, self.profile.as_deref()).is_some_and(|k| {
+            !account.trim().is_empty() && k.trim().eq_ignore_ascii_case(account.trim())
+        })
+    }
+
+    /// Where it [`goes`](Self::goes) to the file (the drafts sealed: a
+    /// refused sign-in's restart waits for it, TASK-1188): merged into the
+    /// drafts file itself, read afresh, after what its chat's draft has
+    /// there (`returned_draft`), for the next start to show.
+    fn keep(&self, chat_id: &str, back: serde_json::Value) -> InFile {
+        let Some(dir) = &self.dir else {
+            return InFile::Failed;
+        };
+        let path = profile_state_path(dir, DRAFTS_STEM, self.profile.as_deref());
+        let mut drafts = match std::fs::read_to_string(&path) {
+            Ok(text) => match try_parse_drafts(&text) {
+                Some(d) => d,
+                // (Never written over: what it holds may still be read.)
+                None => return InFile::Failed,
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => HashMap::new(),
+            Err(_) => return InFile::Failed,
+        };
+        let old = drafts.remove(chat_id).unwrap_or_default();
+        drafts.insert(chat_id.to_string(), chat::returned_draft(back, old));
+        let written = serde_json::to_string(&drafts)
+            .map_err(std::io::Error::other)
+            .and_then(|json| teams_cli::private_fs::write_private(&path, json.as_bytes()));
+        match written {
+            Ok(()) => InFile::Written,
+            Err(_) => InFile::Failed,
+        }
+    }
 }
 
 /// Signing out: the drafts kept in memory go (the file went with the

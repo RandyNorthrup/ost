@@ -1993,9 +1993,17 @@ fn sign_out_removes_only_this_profiles_state_files() {
 /// it take turns.
 static SEALED: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// A sealing test's turn ([`SEALED`]), begun unsealed: one that failed
+/// while sealed leaves no seal to the next.
+fn seal_turn() -> std::sync::MutexGuard<'static, ()> {
+    let turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    DRAFTS_SEALED.store(false, Ordering::SeqCst);
+    turn
+}
+
 #[test]
 fn signing_out_with_a_draft_open_doesnt_write_drafts_again() {
-    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = seal_turn();
     let dir = std::env::temp_dir().join(format!("ost-drafts-sealed-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("drafts.json");
@@ -2009,7 +2017,10 @@ fn signing_out_with_a_draft_open_doesnt_write_drafts_again() {
         chat.to_string(),
         draft("A's unsent text"),
     )]));
-    save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap();
+    assert_eq!(
+        save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap(),
+        DraftsSaved::Written
+    );
     assert!(path.exists());
     // Sign-out: the state files go (forget_signed_out_account_state), then
     // the drafts in memory, before the window leaves its chat.
@@ -2026,16 +2037,19 @@ fn signing_out_with_a_draft_open_doesnt_write_drafts_again() {
             .is_some_and(|d| chat::keep_options_in_draft(d, &options))
     );
     all.insert(chat.to_string(), draft("A's unsent text"));
-    save_drafts_at(&path, all).unwrap();
+    assert_eq!(save_drafts_at(&path, all).unwrap(), DraftsSaved::Sealed);
     assert!(!path.exists(), "drafts.json written again after sign-out");
     // Signed in again: read again from that account's file, and written.
     unseal_drafts(&mut drafts);
     assert!(drafts.is_none());
-    save_drafts_at(
-        &path,
-        &HashMap::from([(chat.to_string(), draft("B's own"))]),
-    )
-    .unwrap();
+    assert_eq!(
+        save_drafts_at(
+            &path,
+            &HashMap::from([(chat.to_string(), draft("B's own"))]),
+        )
+        .unwrap(),
+        DraftsSaved::Written,
+    );
     assert!(path.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
@@ -2047,7 +2061,7 @@ fn signing_out_with_a_draft_open_doesnt_write_drafts_again() {
 #[test]
 fn another_accounts_load_keeps_what_is_typed_before_its_overview() {
     use teams_cli::identity::AccountIdentity;
-    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = seal_turn();
     let dir = std::env::temp_dir().join(format!("ost-drafts-another-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -2075,15 +2089,21 @@ fn another_accounts_load_keeps_what_is_typed_before_its_overview() {
         "19:a@thread.v2".to_string(),
         draft("A's text"),
     )]));
-    save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap();
+    assert_eq!(
+        save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap(),
+        DraftsSaved::Written
+    );
     // B's load: sealed, and A's box leaving its chat keeps and writes nothing.
     seal_drafts(&mut drafts);
     assert!(drafts_sealed());
-    save_drafts_at(
-        &path,
-        &HashMap::from([("19:a@thread.v2".to_string(), draft("A's box"))]),
-    )
-    .unwrap();
+    assert_eq!(
+        save_drafts_at(
+            &path,
+            &HashMap::from([("19:a@thread.v2".to_string(), draft("A's box"))]),
+        )
+        .unwrap(),
+        DraftsSaved::Sealed,
+    );
     assert!(
         std::fs::read_to_string(&path).unwrap().contains("A's text"),
         "nothing written while sealed"
@@ -2099,7 +2119,10 @@ fn another_accounts_load_keeps_what_is_typed_before_its_overview() {
     // B types in a chat of its kept list before the overview is in: kept.
     let mut b_drafts = HashMap::new();
     b_drafts.insert("19:b@thread.v2".to_string(), draft("B's text"));
-    save_drafts_at(&path, &b_drafts).unwrap();
+    assert_eq!(
+        save_drafts_at(&path, &b_drafts).unwrap(),
+        DraftsSaved::Written
+    );
     let file = std::fs::read_to_string(&path).unwrap();
     assert!(file.contains("B's text"), "B's draft is in B's file");
     assert!(!file.contains("A's"), "nothing of A's is left there");
@@ -2112,7 +2135,7 @@ fn another_accounts_load_keeps_what_is_typed_before_its_overview() {
 #[test]
 fn a_refused_account_signing_in_again_finds_its_drafts() {
     use teams_cli::identity::AccountIdentity;
-    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = seal_turn();
     let dir = std::env::temp_dir().join(format!("ost-drafts-refused-a-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -2133,14 +2156,20 @@ fn a_refused_account_signing_in_again_finds_its_drafts() {
         "19:a@thread.v2".to_string(),
         draft("A's text"),
     )]));
-    save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap();
+    assert_eq!(
+        save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap(),
+        DraftsSaved::Written
+    );
     // The refusal: sealed; a closing window's box writes nothing.
     seal_drafts(&mut drafts);
-    save_drafts_at(
-        &path,
-        &HashMap::from([("19:a@thread.v2".to_string(), draft("closing box"))]),
-    )
-    .unwrap();
+    assert_eq!(
+        save_drafts_at(
+            &path,
+            &HashMap::from([("19:a@thread.v2".to_string(), draft("closing box"))]),
+        )
+        .unwrap(),
+        DraftsSaved::Sealed,
+    );
     // A signs in again: nothing of A's goes, and its drafts are read again.
     assert!(!forget_another_accounts_files_in(&dir, None, &a, &[]));
     assert!(unseal_drafts(&mut drafts));
@@ -2156,7 +2185,7 @@ fn a_refused_account_signing_in_again_finds_its_drafts() {
 #[test]
 fn a_refused_accounts_drafts_never_reach_the_next_account() {
     use teams_cli::identity::AccountIdentity;
-    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = seal_turn();
     let dir = std::env::temp_dir().join(format!("ost-drafts-refused-b-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -2183,7 +2212,10 @@ fn a_refused_accounts_drafts_never_reach_the_next_account() {
         "19:a@thread.v2".to_string(),
         draft("A's text"),
     )]));
-    save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap();
+    assert_eq!(
+        save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap(),
+        DraftsSaved::Written
+    );
     // The refusal seals; B's load seals again: still sealed, A's file as it was.
     seal_drafts(&mut drafts);
     seal_drafts(&mut drafts);
@@ -2209,7 +2241,7 @@ fn a_refused_accounts_drafts_never_reach_the_next_account() {
 /// leaving their chats under the seal, are let go quietly.
 #[test]
 fn a_chat_opened_while_sealed_is_told_nothing_is_kept() {
-    let _turn = SEALED.lock().unwrap_or_else(|e| e.into_inner());
+    let _turn = seal_turn();
     let mut drafts = Some(HashMap::new());
     seal_drafts(&mut drafts);
     assert!(drafts_sealed());
@@ -2705,4 +2737,234 @@ fn a_player_page_gets_its_profile_before_its_address() {
         // The page follows another recording in the same place.
         assert!(qml.contains("property: \"player\"; value:"), "{name}");
     }
+}
+
+/// A give-back test's state folder, and its accounts A and B.
+fn back_aside_fixture(
+    name: &str,
+) -> (
+    std::path::PathBuf,
+    [teams_cli::identity::AccountIdentity; 2],
+) {
+    use teams_cli::identity::AccountIdentity;
+    let dir = std::env::temp_dir().join(format!("ost-back-aside-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let a = AccountIdentity::work(
+        "0a0a0a0a-0000-4000-8000-00000000000a",
+        Some("t".into()),
+        None,
+        None,
+    );
+    let b = AccountIdentity::work(
+        "0b0b0b0b-0000-4000-8000-00000000000b",
+        Some("t".into()),
+        None,
+        None,
+    );
+    (dir, [a, b])
+}
+
+/// What a send gives back, as its completion does: where give_back_to puts
+/// it ([`BackAside::goes`]): the file (`keep`), or here, the drafts in
+/// memory then their file (`save_drafts_at`, as give_back_to's Kept).
+fn give_back_as_the_app(
+    aside: &BackAside,
+    drafts: &mut Option<HashMap<String, Draft>>,
+    path: &std::path::Path,
+    chat_id: &str,
+    back: serde_json::Value,
+) -> chat::BackGoes {
+    let goes = aside.goes();
+    match goes {
+        chat::BackGoes::File => assert_eq!(aside.keep(chat_id, back), InFile::Written),
+        chat::BackGoes::Here => {
+            let all = drafts.get_or_insert_with(|| {
+                parse_drafts(&std::fs::read_to_string(path).unwrap_or_default())
+            });
+            let old = all.remove(chat_id).unwrap_or_default();
+            all.insert(chat_id.to_string(), chat::returned_draft(back, old));
+            let _ = save_drafts_at(path, all).unwrap();
+        }
+        chat::BackGoes::Nowhere => {}
+    }
+    goes
+}
+
+/// Codex on #1074 (P1): a message that comes back while a refused
+/// sign-in's restart waits for it (its hold, Unkept) is in its account's
+/// drafts file before that hold goes, after what its chat's draft had
+/// there, and the restarted process shows it. Before, the seal made its
+/// save write nothing (and say Ok), the hold went, and the restart lost it.
+#[test]
+fn a_message_given_back_while_a_refusals_restart_waits_is_in_its_drafts_file_after_the_restart() {
+    let _turn = seal_turn();
+    let (dir, [a, _]) = back_aside_fixture("refused");
+    let path = dir.join("drafts.json");
+    let chat_id = "19:back-aside-refused@thread.v2";
+    let typed = |text: &str| Draft {
+        text: text.into(),
+        time: 7,
+        ..Default::default()
+    };
+    // A's drafts, kept here for A; the message goes out.
+    assert!(!forget_another_accounts_files_in(&dir, None, &a, &[]));
+    let mut drafts = Some(HashMap::from([(chat_id.to_string(), typed("typed since"))]));
+    assert_eq!(
+        save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap(),
+        DraftsSaved::Written
+    );
+    let held = crate::account_restart::hold(crate::account_restart::HoldKind::Unkept);
+    // Refused: the boxes saved, the drafts sealed.
+    seal_drafts(&mut drafts);
+    // Its failure comes back (the same sign-in: the session moves only as
+    // the restart goes).
+    let aside = BackAside {
+        dir: Some(dir.clone()),
+        profile: None,
+        account: Some(a.object_id.clone()),
+        sealed: drafts_sealed(),
+        same_session: true,
+    };
+    let back = json!({ "text": "the message that came back", "html": "", "media": [] });
+    let goes = give_back_as_the_app(&aside, &mut drafts, &path, chat_id, back);
+    // Its completion ends: the hold goes, the restart runs.
+    drop(held);
+    // The new process: A's state is A's, its drafts file read.
+    unseal_drafts(&mut drafts);
+    assert!(!forget_another_accounts_files_in(&dir, None, &a, &[]));
+    let kept = parse_drafts(&std::fs::read_to_string(&path).unwrap_or_default());
+    let text = kept
+        .get(chat_id)
+        .map(|d| d.text.clone())
+        .unwrap_or_default();
+    assert_eq!(
+        text, "the message that came back\ntyped since",
+        "the message is in the file after the restart ({goes:?})"
+    );
+    assert_eq!(goes, chat::BackGoes::File);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Codex on #1074: a message of A's that comes back once B signed in here
+/// (A's state gone, B's recorded, the drafts sealed by B's load) is
+/// written nowhere: nothing of A's in B's drafts file. Nor after a
+/// sign-out (the state gone with it).
+#[test]
+fn a_message_given_back_after_another_accounts_sign_in_goes_nowhere() {
+    let _turn = seal_turn();
+    let (dir, [a, b]) = back_aside_fixture("another");
+    let path = dir.join("drafts.json");
+    let chat_id = "19:back-aside-another@thread.v2";
+    assert!(!forget_another_accounts_files_in(&dir, None, &a, &[]));
+    let mut drafts: Option<HashMap<String, Draft>> = Some(HashMap::new());
+    // B signs in: B's load seals A's drafts; A's state goes, B's recorded,
+    // and B writes its own draft.
+    seal_drafts(&mut drafts);
+    assert!(forget_another_accounts_files_in(&dir, None, &b, &[]));
+    teams_cli::private_fs::write_private(
+        &path,
+        serde_json::to_string(&HashMap::from([(
+            "19:b-own@thread.v2".to_string(),
+            Draft {
+                text: "B's own".into(),
+                time: 7,
+                ..Default::default()
+            },
+        )]))
+        .unwrap()
+        .as_bytes(),
+    )
+    .unwrap();
+    let back = || json!({ "text": "A's message", "html": "", "media": [] });
+    for (sealed, same_session) in [(true, false), (true, true)] {
+        let aside = BackAside {
+            dir: Some(dir.clone()),
+            profile: None,
+            account: Some(a.object_id.clone()),
+            sealed,
+            same_session,
+        };
+        let goes = give_back_as_the_app(&aside, &mut drafts, &path, chat_id, back());
+        let file = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !file.contains("A's message") && file.contains("B's own"),
+            "nothing of A in B's file ({sealed}, {same_session}: {goes:?})"
+        );
+    }
+    // Signed out: the state went (the account recorded with it too).
+    remove_state_files_in(&dir, None);
+    let aside = BackAside {
+        dir: Some(dir.clone()),
+        profile: None,
+        account: Some(a.object_id.clone()),
+        sealed: true,
+        same_session: false,
+    };
+    assert_eq!(aside.goes(), chat::BackGoes::Nowhere, "signed out");
+    assert!(!path.exists());
+    unseal_drafts(&mut drafts);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The normal case (Codex on #1074): A signs in again while a call holds
+/// the refusal's restart, the drafts unsealed and read again. A message
+/// that comes back then goes here, to the box or A's drafts, as with
+/// nothing changed (before, the new session sent it nowhere).
+#[test]
+fn the_same_account_signing_in_again_during_the_wait_gets_the_message_back() {
+    let _turn = seal_turn();
+    let (dir, [a, _]) = back_aside_fixture("again");
+    let path = dir.join("drafts.json");
+    let chat_id = "19:back-aside-again@thread.v2";
+    assert!(!forget_another_accounts_files_in(&dir, None, &a, &[]));
+    let mut drafts: Option<HashMap<String, Draft>> = Some(HashMap::new());
+    seal_drafts(&mut drafts);
+    // A signs in again (a new session): A's state kept, the drafts
+    // unsealed.
+    assert!(!forget_another_accounts_files_in(&dir, None, &a, &[]));
+    assert!(unseal_drafts(&mut drafts));
+    let aside = BackAside {
+        dir: Some(dir.clone()),
+        profile: None,
+        account: Some(a.object_id.clone()),
+        sealed: drafts_sealed(),
+        same_session: false,
+    };
+    let back = json!({ "text": "came back", "html": "", "media": [] });
+    let goes = give_back_as_the_app(&aside, &mut drafts, &path, chat_id, back);
+    assert_eq!(goes, chat::BackGoes::Here, "the box gets it");
+    let kept = parse_drafts(&std::fs::read_to_string(&path).unwrap());
+    assert_eq!(
+        kept.get(chat_id).map(|d| d.text.as_str()),
+        Some("came back")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// back_goes: as always with nothing changed; else only to the message's
+/// own account's state, its file while sealed (Codex on #1074).
+#[test]
+fn where_a_message_that_didnt_go_is_given_back() {
+    use chat::BackGoes::{File, Here, Nowhere};
+    // (sealed, same session, the state is the message's account's)
+    let rows = [
+        ((false, true, true), Here),
+        ((false, true, false), Here),
+        ((false, false, true), Here),
+        ((false, false, false), Nowhere),
+        ((true, true, true), File),
+        ((true, false, true), File),
+        ((true, true, false), Nowhere),
+        ((true, false, false), Nowhere),
+    ];
+    for ((sealed, same, theirs), want) in rows {
+        assert_eq!(
+            chat::back_goes(sealed, same, || theirs),
+            want,
+            "{sealed} {same} {theirs}"
+        );
+    }
+    // Asked only when it decides: nothing read with nothing changed.
+    assert_eq!(chat::back_goes(false, true, || panic!("read")), Here);
 }

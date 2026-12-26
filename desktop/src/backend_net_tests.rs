@@ -3343,7 +3343,7 @@ async fn a_rich_message_that_cant_upload_goes_back_to_its_own_chat() {
     chat.select_for_tests(b);
     // B's own box state stays B's.
     chat.next_importance = "urgent".into();
-    let back = chat.rich_back(send).unwrap();
+    let back = chat.rich_back(send);
     assert_eq!(back.chat, a);
     assert!(!back.open, "A isn't shown: it goes to A's kept draft");
     let d = back.draft;
@@ -3401,7 +3401,7 @@ async fn a_rich_message_that_cant_upload_goes_back_to_its_own_chat() {
     // Still shown when it comes back: to its box (QML's onComposeReturned).
     let mut shown = super::super::chat::ChatRust::showing_for_tests(a);
     let send = shown.rich_send("<p>x</p>".into(), Vec::new()).unwrap();
-    assert!(shown.rich_back(send).unwrap().open);
+    assert!(shown.rich_back(send).open);
 }
 
 /// 0.6.1 (S4): signed out, or in as another account, while a rich
@@ -3425,7 +3425,14 @@ async fn a_rich_message_doesnt_go_under_another_sign_in() {
         chat.next_ams_refs.is_empty(),
         "the upload's references aren't left for the next send"
     );
-    assert!(chat.rich_back(send).is_none());
+    // Back with its Send's session: under another sign-in it goes nowhere
+    // (back_goes; the state kept here isn't the window's account's).
+    let back = chat.rich_back(send);
+    assert_ne!(back.session, teams_cli::auth::session());
+    assert_eq!(
+        super::super::chat::back_goes(false, back.session == teams_cli::auth::session(), || false),
+        super::super::chat::BackGoes::Nowhere
+    );
     assert!(
         server
             .requests()
@@ -4086,7 +4093,7 @@ fn a_returned_messages_loop_component_comes_back_as_its_link() {
         card_client_id: "card-loopback-net061".into(),
     });
     let send = chat.rich_send(html.into(), vec![picture]).unwrap();
-    let back = chat.rich_back(send).unwrap();
+    let back = chat.rich_back(send);
     assert!(back.loop_as_link);
     assert_eq!(
         back.draft["html"],
@@ -4103,7 +4110,7 @@ fn a_returned_messages_loop_component_comes_back_as_its_link() {
     // Without one, the message as it was.
     let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
     let send = chat.rich_send(html.into(), Vec::new()).unwrap();
-    let back = chat.rich_back(send).unwrap();
+    let back = chat.rich_back(send);
     assert!(!back.loop_as_link);
     assert_eq!(back.draft["html"], html);
 }
@@ -4315,7 +4322,7 @@ async fn a_channel_post_that_comes_back_keeps_its_post_fields() {
     chat.next_schedule_ms = Some(later);
     let html = "<html><body><p>see the plan</p></body></html>";
     let send = chat.rich_send(html.into(), Vec::new()).unwrap();
-    let back = chat.rich_back(send).unwrap();
+    let back = chat.rich_back(send);
     assert_eq!(back.draft["post"], fields, "rich_back's draft");
     let draft = returned_draft(back.draft, Draft::default());
     assert_eq!(draft.post, Some(fields.clone()));

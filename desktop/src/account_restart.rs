@@ -217,6 +217,18 @@ pub(crate) fn loaded() -> bool {
         .is_some()
 }
 
+/// The account the window's views were loaded for (its object ID), when
+/// known: the account of every message sent from them, as another
+/// account's sign-in restarts OST before anything of it loads, never
+/// recorded here (`load_begins`, `after_sign_in`).
+pub(crate) fn shown_for() -> Option<String> {
+    SHOWN_FOR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .flatten()
+}
+
 /// How often a refusal's restart asks whether anything still holds it.
 pub(crate) const RESTART_POLL: Duration = Duration::from_millis(500);
 

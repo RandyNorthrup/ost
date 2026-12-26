@@ -915,6 +915,63 @@ fn every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_resta
     }
 }
 
+/// Codex on #1074: a message given back while the drafts are sealed is in
+/// its drafts file before the hold of the completion that gives it back
+/// goes. That completion runs on the Qt thread, its hold its first binding
+/// (above): the write happens there and then, in given_back_aside, never
+/// handed on to run later; and both ways back ask it first.
+#[test]
+fn a_message_given_back_under_the_seal_is_in_its_file_before_its_hold_goes() {
+    let chat = include_str!("backend_chat.rs");
+    let body = |head: &str| -> &str {
+        let at = chat.find(head).unwrap_or_else(|| panic!("{head}"));
+        &chat[at..at + 1 + chat[at + 1..].find("\n    }\n").unwrap()]
+    };
+    let aside = body("\n    fn given_back_aside(");
+    for later in ["spawn", "queue(", "qt_thread", "Timer", "invoke"] {
+        assert!(
+            !aside.contains(later),
+            "written before the completion ends, so before its hold goes: {later}"
+        );
+    }
+    let keep = aside
+        .find("match aside.keep(&back.chat, back.draft.clone()) {")
+        .expect("the file written in given_back_aside");
+    // A box still on its chat (a call's meeting chat, kept through the
+    // refusal) takes it too: else its save once the same account signs in
+    // again writes over the merged draft with what it held alone.
+    assert!(
+        aside[..keep].contains("self.as_mut().hand_back(&back.chat, &back.draft);"),
+        "a box still on its chat takes it too"
+    );
+    // (Taken, it is in that box, the file written or not.)
+    assert!(
+        aside[keep..].contains("Some(if taken {\n                    Returned::Box\n                } else {\n                    Returned::Nowhere\n                })"),
+        "a box that took it says so, the file written or not"
+    );
+    assert!(aside[keep..].contains("InFile::Written => Some(Returned::File),"));
+    for way in [
+        "\n    pub(super) fn give_back_to(",
+        "\n    pub(super) fn rich_failed(",
+    ] {
+        let f = body(way);
+        let ask = f
+            .find("given_back_aside(&back)")
+            .unwrap_or_else(|| panic!("{way}"));
+        for after in [
+            "hand_back(",
+            "save_drafts(",
+            "drafts_mut()",
+            "keep_returned_files(",
+        ] {
+            assert!(
+                f.find(after).is_none_or(|i| i > ask),
+                "{way}: asked before {after}"
+            );
+        }
+    }
+}
+
 /// A hold lasts while it lives: each one's drop ends only its own.
 #[test]
 fn a_hold_lasts_while_it_lives() {
