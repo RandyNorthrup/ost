@@ -4,9 +4,10 @@ title: >-
   Organization meeting backgrounds under a branding policy, side by side with
   Teams 26334: AllFilters, the order, a required image
 status: In Progress
-assignee: []
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-24T02:32:00Z'
-updated_date: '2026-12-26T05:46:00Z'
+updated_date: '2026-12-26T09:18:00Z'
 due_date: '2027-01-11'
 labels:
   - calls
