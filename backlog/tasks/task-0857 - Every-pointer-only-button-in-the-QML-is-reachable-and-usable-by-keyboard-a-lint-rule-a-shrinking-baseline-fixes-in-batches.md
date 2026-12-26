@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-25T21:12:00Z'
+updated_date: '2026-12-26T12:14:00Z'
 labels:
   - qml
   - lint
@@ -60,4 +60,6 @@ Batch 1 redesigned (coordinator, 2026-12-17 16:00 UTC: nothing slower than main)
 Header hand-over, read 2026-12-25 21:00 UTC on testpc1 (Teams 26334.1708.5530.6563, a group chat's header): Shift+Tab from the header's tab list goes to "Name group chat", Tab to "Meet now" in the "Chat actions" toolbar. In OST, with only the chat pane open, the focus chain after the tab strip is the message list, the compose box and its toolbar; none of the header's buttons is in it, so a call can't be started from the header by keyboard except by shortcut. Not measured yet: whether Teams' "Chat actions" toolbar is one Tab stop with the arrow keys. #4 stays open until the header's buttons can be reached by Tab in a chat, a channel and a pop-out, with a test for each.
 
 2026-12-25 (ci, clean-up): the unfinished work is on two local branches, to go as one PR before the next feature release, after #996 and the stack that follows it (owner: ci): parked/task-0857-presstap2 (e7db416b6; rebase on main without 1bfc95438, which is main's ee622bae0; then 98d1602e4, the ruff format of test_qml_keyboard.py, from archive/branches-1225/parked-0857.bundle): the app bar on RovingColumn, Enter and Space for plain buttons with Fluent's focus ring, PressTap and five dialogs, one FocusRing only while the keyboard is in use, the keyboard mode as keyborg, and the bench results; then parked/task-0857-b-inline's 8 commits on top: batch B (4fd3c9d77, 651320bb3, notes 2b0439713), the meeting body keeping Tab (1079ad7d6), and walks 5, 6 and 7 (6c38a4add, f4993a34e, 224212de4, 237deae96), which are measured evidence for AC #5 (Teams' keyboard model on a test PC). task-0857-press-keys, task-0857-presstap and task-0857-app-bar were superseded (presstap's two commits range-diffed against presstap2's ca6f9e439 and 5358d878c: only rebase context and a branch name in a note differ) and are kept in that bundle.
+
+Calendar batch (owner calendar, 2026-12-26, from the sweep of the meeting form's TapHandlers in #1043's review): two child tasks of this one (their parent_task_id), answering an invitation, the recurrence dialog and the suggestion lists by keyboard as by mouse (high, its #1 and #2 before the next feature release), and Outlook's event page by keyboard as by mouse, the page a work account gets for any event opened from the calendar. (Not named by id here: task_refs refuses a parent's line naming its children, which come later.)
 <!-- SECTION:NOTES:END -->
