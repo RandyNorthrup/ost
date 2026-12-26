@@ -6,6 +6,8 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import com.ost.desktop
+import "event_people.mjs" as EventPeople
+import "key_press.mjs" as KeyPress
 
 // Teams' Events app, drawn natively as Teams draws it itself (it is not a
 // hosted page): docs/spec/events.md, measured in Teams on the web as
@@ -62,6 +64,15 @@ Rectangle {
     /// "" (the tab), "create" (choose a template), "form" (New event) or
     /// "event" (an event's page).
     property string page: ""
+    /// In the calendar's New ▸ Webinar / Town hall window (EventFormWindow,
+    /// TASK-0831): Teams' classic form, with none of the Events app's own
+    /// header, lists and tabs. The window's navigation picks the `part`:
+    /// "details", "bios", "theming", "registration", "attendees",
+    /// "emails", "reports", "apps" or "draft" (View draft).
+    property bool classic: false
+    property string part: "details"
+    /// The classic form's banner's Try new experience: the Events app's form.
+    signal newExperience(string key)
     property var discoverData: null
     property var manageData: null
     property var features: null
@@ -246,8 +257,37 @@ Rectangle {
     }
     function openTab(t) { tab = t; page = ""; filtersOpen = false; reload() }
     function startCreate() { page = "create"; filtersOpen = false; loadTemplates() }
-    /// Calendar ▸ New ▸ Webinar / Town hall: the form with that template.
+    /// The form with that template (a webinar or town hall window, or its Try
+    /// new experience).
     function startFormKey(key) { const t = templates.find(x => x.key === key); if (t) { filtersOpen = false; startForm(t) } }
+    /// Whether an event's person is a guest or in another organization.
+    function isExternal(p) { return EventPeople.isExternal(p, Backends.core.tenantId()) }
+    /// The window's navigation: the form's own pages, the event's (once it
+    /// is saved; the form says so before), or a dialog over what shows.
+    function showPart(p) {
+        if (p === "apps") { connectApps.openNow(); return }
+        if (p === "theming" && form.sourceId) { branding.openNow(); return }
+        part = p
+        previewOn = p === "draft"
+        if (!form.sourceId || ["details", "bios", "registration"].indexOf(p) >= 0) { form.contentY = 0; page = "form"; return }
+        eventTab = p === "reports" ? "insights" : p === "draft" ? "overview" : "people"
+        page = "event"
+        if (eventTab === "people") loadPeopleTab()
+    }
+    // What the window's header and bar do and show.
+    readonly property bool formSaving: form.saving
+    readonly property alias formScrolled: form.contentY
+    readonly property bool formSaved: form.sourceId !== ""
+    readonly property bool formNamed: nameField.text.trim() !== ""
+    function formChanged() { return form.changed() }
+    function saveForm() { form.saveClassic() }
+    function shareEvent() { shareDialog.openFor(current, false) }
+    /// Publish: what changed is saved first, then "Ready to publish your
+    /// event?" with the event as the service has it.
+    function publishForm() {
+        const ask = () => publishDialog.openFor(current)
+        if (form.changed()) form.saveClassic(ask); else ask()
+    }
     function startForm(t) {
         const now = new Date(), s = new Date(now)
         // Teams' default: the next half hour, for 30 minutes.
@@ -493,8 +533,18 @@ Rectangle {
         else { hlPickerMenu.close(); hlDownloadMenu.close(); hlIncludedMenu.close() }
     }
     function openEvent(card) {
-        current = card; page = "event"; eventTab = "overview"; previewOn = false; peopleData = null
-        call("overview", { id: card.id }, v => { if (!v.error && v.card) current = Object.assign({}, v.card, { access: v.access, inviteOnly: v.inviteOnly, registration: v.registration, description: v.description }) })
+        page = "event"; eventTab = "overview"; previewOn = false
+        loadEvent(card)
+    }
+    /// `card`'s event read into `current` and `peopleData`; `then(ok)` once
+    /// its overview answered.
+    function loadEvent(card, then) {
+        current = card; peopleData = null
+        call("overview", { id: card.id }, v => {
+            var ok = !v.error && !!v.card
+            if (ok) current = Object.assign({}, v.card, { access: v.access, inviteOnly: v.inviteOnly, registration: v.registration, description: v.description })
+            if (then) then(ok)
+        })
         call("people", { id: card.id }, v => { if (!v.error) peopleData = v })
     }
     // Edit (a card's, the page's Edit details): the event in the form.
@@ -541,7 +591,7 @@ Rectangle {
             var cur = Object.assign(defaults, form.eventOptions || {}, form.optionChanges)
             // The form's own choices win.
             var restr = form.townHall && form.large ? "DisableAudio,DisableVideo" : form.mic && form.camera ? "UnRestricted" : !form.mic && !form.camera ? "DisableAudio,DisableVideo" : !form.mic ? "DisableAudio" : "DisableVideo"
-            Object.assign(cur, { attendeeRestrictions: restr, allowTeamsMeetingReactions: form.react, allowMeetingChat: form.chat ? (cur.allowMeetingChat && cur.allowMeetingChat !== "Disabled" ? cur.allowMeetingChat : "Enabled") : "Disabled",
+            Object.assign(cur, { attendeeRestrictions: restr, allowTeamsMeetingReactions: form.react, allowMeetingChat: form.chat ? (cur.allowMeetingChat && cur.allowMeetingChat !== "Disabled" ? cur.allowMeetingChat : root.classic && form.townHall ? form.chatMode : "Enabled") : "Disabled",
                                  yammerQNAEnabled: form.qna, stagingRoomEnabled: form.greenRoom })
             var opts = {}
             for (var o of (v.options || [])) {
@@ -560,12 +610,12 @@ Rectangle {
         })
     }
     Component.onCompleted: {
-        reload()
-        call("pinned", {}, v => { if (!v.error && v.pinned !== pinned) { pinned = v.pinned; pinToggled(v.pinned) } })
+        if (!classic) reload()
+        if (!classic) call("pinned", {}, v => { if (!v.error && v.pinned !== pinned) { pinned = v.pinned; pinToggled(v.pinned) } })
         call("zones", {}, v => { if (!v.error) { zones = v.zones || []; localZone = v.local || "" } })
         call("policy", {}, v => { if (!v.error) eventsPolicy = v })
     }
-    onVisibleChanged: if (visible && page === "") reload()
+    onVisibleChanged: if (visible && page === "" && !classic) reload()
     function stateForTest() {
         return JSON.stringify({ tab: tab, page: page, error: loadError, discover: discoverData ? { now: (discoverData.now || []).length, upcoming: (discoverData.upcoming || []).length, past: (discoverData.past || []).length } : null,
                                 manage: manageData ? { drafts: manageData.drafts ? manageData.drafts.total : 0, published: manageData.published ? manageData.published.total : 0, past: manageData.past ? manageData.past.total : 0,
@@ -632,41 +682,69 @@ Rectangle {
     function scrollFormForTest(y) { form.contentY = y }
 
     // ---- shared parts ----
-    component Btn: Rectangle {
-        id: b
-        property string text
-        property string icon
-        property bool primary: false
-        property bool outlined: false
-        property bool usable: true
-        property int fontSize: 14
-        property real pad: 12
-        signal clicked()
-        height: 32; radius: 4
-        implicitWidth: (icon ? 20 + (text ? 6 : 0) : 0) + bt.implicitWidth + pad * 2
-        width: implicitWidth
-        color: !usable ? root.th.bgDisabled : primary ? (bh.hovered ? root.th.brandHover : root.th.brandFill) : outlined ? (bh.hovered ? root.th.menuHover : root.th.surface) : (bh.hovered ? root.th.hover : "transparent")
-        border.width: outlined && usable ? 1 : 0
-        border.color: root.th.stroke
-        Row {
-            anchors.centerIn: parent
-            spacing: 6
-            FluentIcon { visible: !!b.icon; name: b.icon; size: 20; anchors.verticalCenter: parent.verticalCenter; color: !b.usable ? root.th.disabled : b.primary ? root.th.textOnBrand : root.th.textStrong }
-            Text {
-                id: bt
-                textFormat: Text.PlainText
-                text: b.text; visible: !!b.text
-                anchors.verticalCenter: parent.verticalCenter
-                font.family: root.th.font; font.pixelSize: b.fontSize; font.weight: b.fontSize >= 14 ? Font.DemiBold : Font.Normal
-                color: !b.usable ? root.th.disabledStrong : b.primary ? root.th.textOnBrand : b.outlined ? root.th.text : root.th.textStrong
-            }
-        }
-        HoverHandler { id: bh; cursorShape: b.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-        TapHandler { enabled: b.usable; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: b.clicked() }
-        Accessible.role: Accessible.Button
-        Accessible.name: b.text
-        Accessible.onPressAction: if (b.usable) b.clicked()
+    /// Enter or Space on a focused control that isn't a Qt one: `act`, as a
+    /// click would.
+    function pressKey(e, act) {
+        if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier)) return
+        if (e.key !== Qt.Key_Space && e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter) return
+        if (KeyPress.acts(e)) act()
+        e.accepted = true
     }
+    /// The 2 px outline of what the keyboard is on, around its parent.
+    component FocusRing: Rectangle {
+        z: 2
+        anchors.fill: parent; anchors.margins: -2
+        radius: (parent as Rectangle) ? (parent as Rectangle).radius + 2 : 6
+        color: "transparent"; border.width: 2; border.color: root.th.text
+    }
+    /// The form's dropdowns: `choices` [[value, label]], the one labelled
+    /// `label` shown; `chosen` with the picked value.
+    component Pick: OutlineDropdown {
+        id: pk
+        property var choices: []
+        property string label: ""
+        property string name: ""
+        signal chosen(string value)
+        options: choices.map(c => ({ label: c[1] }))
+        current: choices.findIndex(c => c[1] === label)
+        placeholder: label
+        accessibleName: current < 0 && label ? name + ", " + label : name
+        onPicked: i => pk.chosen(pk.choices[i][0])
+    }
+    /// A form's switch with its title (and a line about it).
+    component SwitchRow: Item {
+        id: sw
+        property string title
+        property string detail: ""
+        property alias on: swToggle.on
+        signal toggled(bool on)
+        width: parent ? parent.width : 400; height: detail ? 40 : 24
+        Text { text: sw.title; textFormat: Text.PlainText; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+        Text { visible: !!sw.detail; y: 24; width: parent.width - 80; elide: Text.ElideRight; textFormat: Text.PlainText; text: sw.detail; font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
+        SettingsParts.Toggle { id: swToggle; anchors.right: parent.right; anchors.rightMargin: 8; y: sw.detail ? 8 : 0; stateLabel: false; accessibleName: sw.title; onToggled: v => sw.toggled(v) }
+    }
+    component RegistrationSwitch: SwitchRow {
+        title: qsTr("Turn on registration?"); detail: qsTr("Attendees will need to register before they can view all event page content or join the event.")
+        on: form.registration; onToggled: v => form.registration = v
+    }
+    component ZonePick: Pick {
+        height: 32; name: qsTr("Time zone")
+        choices: root.zones
+        label: (root.zones.find(z => z[0] === (form.zone || root.localZone)) || ["", form.zone])[1]
+        onChosen: k => form.zone = k
+    }
+    component CapacityPick: Pick {
+        height: 32; name: root.classic ? qsTr("Max event capacity") : qsTr("Set your max event capacity")
+        label: form.townHall ? (choices.find(o => o[0] === String(form.capacity)) || choices[1])[1]
+            : qsTr("%1 attendees").arg(form.large ? "10,000" : form.capacity ? Number(form.capacity).toLocaleString(Qt.locale("en_US"), "f", 0) : "1,000")
+        // A town hall offers 1,000, 3,000 and the view-only 10,000
+        // (measured 2026-11-17).
+        choices: form.townHall ? [["1000", qsTr("%1 attendees").arg("1,000")], ["3000", qsTr("%1 attendees").arg("3,000")], ["10000", qsTr("%1 attendees (View only, with Q&A)").arg("10,000")]]
+            : [["0", qsTr("%1 attendees").arg("1,000")]].concat(((root.features || {}).eventCapacity || { eventCapacityOptions: [] }).eventCapacityOptions
+            .filter(o => o.isAvailableForUserLicense && !o.isBaseEventExperience).map(o => [String(o.capacity), qsTr("%1 attendees").arg(Number(o.capacity).toLocaleString(Qt.locale("en_US"), "f", 0))]))
+        onChosen: c => { form.capacity = Number(c); if (!form.townHall) form.large = false }
+    }
+    component Btn: EventButton { th: root.th }
     component Chip: Rectangle {
         property alias text: ct.text
         height: 24; radius: 12; width: ct.implicitWidth + 16
@@ -1306,7 +1384,8 @@ Rectangle {
     // ---- header ----
     Rectangle {
         id: header
-        width: parent.width; height: 61
+        visible: !root.classic
+        width: parent.width; height: root.classic ? 0 : 61
         color: root.th.pick("#FAFAFA", "#141414", "#000000")
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.dividerSoft }
         Rectangle {
@@ -2184,6 +2263,18 @@ Rectangle {
         property var rooms: []
         /// All options' changes (meetingOptions names) over the form's.
         property var optionChanges: ({})
+        /// The classic form's own (communicationProperties; what shows is what
+        /// is sent): Enable attendee emails, Allow sharing to social media.
+        property bool attendeeEmails: true
+        property bool socialShare: false
+        /// The classic town hall's chat (AllowMeetingChat), "In meeting only"
+        /// until picked.
+        readonly property string chatMode: optionChanges.allowMeetingChat || "InMeeting"
+        function setChat(mode) { optionChanges = Object.assign({}, optionChanges, { allowMeetingChat: mode }); chat = mode !== "Disabled" }
+        /// What is saved, or a new form's own values: the classic form asks
+        /// before it closes with others.
+        property string kept: ""
+        function snapshot() { const p = payload(); delete p.sessionId; return JSON.stringify(p) }
         /// The event's own meeting options (Edit details), for All options.
         property var eventOptions: null
         property var richState: ({})
@@ -2193,9 +2284,11 @@ Rectangle {
             const big = th && t.large !== false
             template = t; start = s; end = e; access = t.access || "Organization"; registration = !!t.registration; greenRoom = t.greenRoom !== undefined ? t.greenRoom : th
             mic = !big; camera = !big; react = true; chat = true; qna = true; capacity = big ? 3000 : th ? 1000 : 0; large = big; attendeeView = "Off"
-            open = [true, false, false, false]; nameField.text = qsTr("New event"); description.text = ""; contentY = 0
+            open = [true, false, false, false]; nameField.text = root.classic ? t.title : qsTr("New event"); description.text = ""; contentY = 0
             mode = "new"; sourceId = ""; sessionId = ""; promo = ""; discoverable = false; zone = root.localZone; zoneOpen = false
             team = []; presenters = []; attendees = []; rooms = []; optionChanges = ({}); eventOptions = null
+            attendeeEmails = true; socialShare = false
+            communication = null; kept = snapshot()
         }
         // An event's or template's fields into the form (Edit details,
         // Duplicate, Schedule, Edit template).
@@ -2237,14 +2330,54 @@ Rectangle {
         function payload() {
             // Teams' editor writes <strong> / <em> / <u>.
             const html = description.length > 0 ? rich.exportHtml().replace(/<b>/g, "<strong>").replace(/<\/b>/g, "</strong>").replace(/<i>/g, "<em>").replace(/<\/i>/g, "</em>") : ""
-            return { eventType: template.type, title: nameField.text.trim(), description: html,
+            const own = root.classic ? { attendeeEmails: attendeeEmails, socialShare: townHall ? null : socialShare } : {}
+            return Object.assign(own, { eventType: template.type, title: nameField.text.trim(), description: html,
                      start: start.toISOString(), end: end.toISOString(), access: access, registration: registration, greenRoom: greenRoom,
                      allowMic: mic, allowCamera: camera, reactions: react, chat: chat, qna: qna,
                      capacity: townHall ? capacity : large ? 10000 : capacity, baseExperience: !townHall && large,
                      largeAudience: townHall && large, attendeeView: attendeeView,
                      timeZone: zone, team: team, presenters: presenters, attendees: attendees, rooms: rooms,
                      meetingOptions: Object.keys(optionChanges).length ? optionChanges : null,
-                     promoImage: promo, sessionId: sessionId, discoverable: discoverable }
+                     promoImage: promo, sessionId: sessionId, discoverable: discoverable })
+        }
+        /// Whether closing the classic form would lose something typed or
+        /// picked (a name typed in a picker and not picked yet too).
+        function changed() {
+            return snapshot() !== kept || [teamPicker, presenterPicker, externalPicker, attendeePicker].some(p => p.text.trim() !== "")
+        }
+        // The classic form's Save: the draft made, then kept up to date in
+        // the same form; `then` once it is saved. A save that fails leaves
+        // the form as it is.
+        function saveClassic(then) {
+            if (saving || !nameField.text.trim()) return
+            saving = true
+            const made = mode === "new", sent = snapshot(), p = payload(), was = JSON.parse(kept)
+            const failed = why => root.toast({ text: qsTr("Couldn’t complete request.", "virtualEvents:kbj8atgta") + " " + why, intent: "error" })
+            const done = v => {
+                saving = false
+                if (v.error || made && !v.id) { failed(v.error || ""); return }
+                kept = sent
+                if (made) { mode = "edit"; sourceId = v.id; readSaved() }
+                root.toast({ text: made ? qsTr("Draft event created") : qsTr("Changes saved", "virtualEvents:k4ghgpdja"), intent: "success" })
+                // (A page that waited for the event shows it now.)
+                if (made && ["details", "bios", "registration"].indexOf(root.part) < 0) root.showPart(root.part === "theming" ? "details" : root.part)
+                root.loadEvent(Object.assign({}, root.current || {}, v.card || {}, { id: sourceId, title: p.title }), ok => { if (!then) return; if (ok) then(); else failed("") })
+            }
+            if (made) { root.call("create", p, done); return }
+            // (The event's emails and sharing go whole, as Teams sends them.)
+            const mail = p.attendeeEmails !== was.attendeeEmails || p.socialShare !== was.socialShare
+            const update = () => root.call("update", Object.assign(p, { id: sourceId, sessionId: sessionId, changedAccess: p.access !== was.access, changedCapacity: p.capacity !== was.capacity,
+                communication: mail ? Object.assign({}, communication, { disableAttendeeEmails: !p.attendeeEmails }, p.socialShare === null ? {} : { isSocialShareEnabled: p.socialShare }) : null }), done)
+            if (mail && !communication) readSaved(v => { if (communication) update(); else done({ error: v.error || " " }) }); else update()
+        }
+        /// The saved event's session (its presenters are saved with it) and
+        /// its communication properties.
+        property var communication: null
+        function readSaved(then) {
+            root.call("event", { id: sourceId }, v => {
+                if (!v.error) { sessionId = v.sessionId || ""; communication = v.communication || null }
+                if (then) then(v)
+            })
         }
         // Save changes (Edit details) and Edit template's Save.
         function saveChanges() {
@@ -2265,25 +2398,31 @@ Rectangle {
                 root.openEvent(Object.assign({}, root.current || {}, { id: sourceId, title: nameField.text.trim() }))
             })
         }
+        /// "1d 2h 30m", as the meeting form's (its Teams strings).
+        readonly property string durationLabel: {
+            const min = Math.max(0, Math.round((end - start) / 60000)), d = Math.floor(min / 1440), h = Math.floor(min % 1440 / 60), m = min % 60
+            return [d ? qsTr("%1d", "calendar:k1fh6unlv").arg(d) : "", h ? qsTr("%1h", "calendar:k4xp2r11v").arg(h) : "",
+                    m || !d && !h ? qsTr("%1m", "calendar:kdur9xdkr").arg(m) : ""].filter(t => t).join(" ")
+        }
         readonly property var times: {
             const out = []
             for (let m = 0; m < 24 * 60; m += 30) out.push([Math.floor(m / 60), m % 60])
             return out
         }
         function timeLabel(hm) { const d = new Date(2000, 0, 1, hm[0], hm[1]); return root.th.time(d) }
-        Btn { x: 24; y: 32; icon: "arrow-left-20"; text: ""; pad: 6; onClicked: root.page = form.mode === "edit" ? "event" : "create"; Accessible.name: qsTr("Go back") }
-        Text { x: 64; y: 34; textFormat: Text.PlainText; text: form.title; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
-        Btn { anchors.right: parent.right; anchors.rightMargin: 22; y: 32; primary: true; icon: "save-20"
+        Btn { visible: !root.classic; x: 24; y: 32; icon: "arrow-left-20"; text: ""; pad: 6; onClicked: root.page = form.mode === "edit" ? "event" : "create"; Accessible.name: qsTr("Go back") }
+        Text { visible: !root.classic; x: 64; y: 34; textFormat: Text.PlainText; text: form.title; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
+        Btn { visible: !root.classic; anchors.right: parent.right; anchors.rightMargin: 22; y: 32; primary: true; icon: "save-20"
               text: form.mode === "edit" ? qsTr("Save changes") : form.mode === "template" ? qsTr("Save") : qsTr("Save and continue")
               usable: nameField.text.trim().length > 0 && !form.saving
               onClicked: form.mode === "edit" || form.mode === "template" ? form.saveChanges() : saveDialog.open() }
         Column {
             id: formCol
-            x: 20; y: 88; width: form.width - 44
+            x: 20; y: root.classic ? 16 : 88; width: form.width - 44
             spacing: 16
             // The welcome card.
             Rectangle {
-                visible: root.welcome && form.mode === "new"
+                visible: root.welcome && form.mode === "new" && !root.classic
                 x: 2; width: parent.width; height: 162; radius: 16
                 color: root.th.pick("#F5F5F5", "#292929", "#000000"); border.color: root.th.divider; border.width: 1
                 Text { x: 25; y: 30; text: qsTr("Welcome! Let's walk through creating your first event."); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text }
@@ -2306,46 +2445,111 @@ Rectangle {
                     }
                 }
             }
+            // The classic form's banner: what the Events app's form adds.
+            Rectangle {
+                id: powerBanner
+                visible: root.classic && root.part === "details"
+                width: parent.width; height: 92; radius: 8
+                color: root.th.pick("#F5F5F5", "#292929", "#000000"); border.color: root.th.divider; border.width: 1
+                Text { x: 24; y: 18; text: qsTr("Create a more powerful event"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }
+                Flow {
+                    x: 24; y: 50; width: parent.width - 48 - tryNew.width - 24; spacing: 16
+                    Repeater {
+                        model: [qsTr("Equal editing access to co-organizers"), qsTr("Interactive event page"), qsTr("Scale to 100k"), qsTr("Save events as templates")]
+                        Row {
+                            id: powerItem
+                            required property string modelData
+                            spacing: 4
+                            FluentIcon { name: "checkmark-16"; size: 16; color: root.th.brand; anchors.verticalCenter: parent.verticalCenter }
+                            Text { textFormat: Text.PlainText; text: powerItem.modelData; font.family: root.th.font; font.pixelSize: 12; color: root.th.text; anchors.verticalCenter: parent.verticalCenter }
+                        }
+                    }
+                }
+                Btn { id: tryNew; anchors.right: parent.right; anchors.rightMargin: 24; anchors.verticalCenter: parent.verticalCenter; outlined: true; text: qsTr("Try new experience"); onClicked: root.newExperience(form.template.key) }
+            }
+            // The window's pages that aren't the form's sections.
+            Section {
+                visible: root.classic && root.part === "bios"
+                title: qsTr("Presenter bios")
+                Column {
+                    width: parent.width
+                    Item { width: 1; height: 16 }
+                    Text { visible: form.presenters.length === 0; text: qsTr("No presenters added yet"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                    PeopleTable { visible: form.presenters.length > 0; headers: [qsTr("Name"), qsTr("Email")]; people: form.presenters }
+                }
+            }
+            Section {
+                visible: root.classic && root.part === "registration"
+                title: qsTr("Registration")
+                Column { width: parent.width; Item { width: 1; height: 16 } RegistrationSwitch {} }
+            }
+            // What needs the event itself, before the first Save.
+            Text {
+                visible: root.classic && ["details", "bios", "registration"].indexOf(root.part) < 0
+                x: 5; text: qsTr("Available after you save."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+            }
             // 1. Add event details.
             Section {
-                index: 0; title: qsTr("Add event details")
+                visible: !root.classic || root.part === "details"
+                index: 0; title: root.classic ? qsTr("Basic info") : qsTr("Add event details")
                 Column {
                     width: parent.width; spacing: 0
                     Item { width: 1; height: 22 }
                     Row { spacing: 2
-                        Label { text: qsTr("Name") }
+                        Label { text: root.classic ? qsTr("Title") : qsTr("Name") }
                         Text { text: "*"; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.redForeground3 } }
                     Item { width: 1; height: 12 }
                     Rectangle {
                         width: parent.width; height: 40; radius: 4; color: root.th.input; border.color: nameField.activeFocus ? root.th.brand : root.th.stroke; border.width: 1
-                        TextInput { id: nameField; x: 19; width: parent.width - 38; anchors.verticalCenter: parent.verticalCenter; font.family: root.th.font; font.pixelSize: 16; color: root.th.text; clip: true; selectByMouse: true; Accessible.name: qsTr("Name") }
+                        TextInput { id: nameField; x: 19; width: parent.width - 38; anchors.verticalCenter: parent.verticalCenter; font.family: root.th.font; font.pixelSize: 16; color: root.th.text; clip: true; selectByMouse: true; activeFocusOnTab: true; Accessible.name: root.classic ? qsTr("Title") : qsTr("Name") }
                     }
                     Item { width: 1; height: 24 }
+                    // (The classic form's: no labels over the fields, an arrow
+                    // between start and end, then the duration and the zone.)
                     Row {
                         id: dateRow
-                        spacing: 16
+                        width: parent.width
+                        spacing: root.classic ? 10 : 16
                         readonly property real w: (parent.width - 48 - 48) / 4
+                        readonly property real dateW: root.classic ? 134 : w
+                        readonly property real timeW: root.classic ? 120 : w
                         enabled: form.mode !== "template"
                         opacity: enabled ? 1 : 0.5
                         Column { spacing: 12
-                            Label { text: qsTr("Start date") }
-                            DatePickerField { width: dateRow.w; height: 32; format: root.th.regional.shortDate; date: form.start; onPicked: d => { const len = form.end - form.start; const s = new Date(d); s.setHours(form.start.getHours(), form.start.getMinutes()); form.start = s; form.end = new Date(s.getTime() + len) } } }
+                            Label { visible: !root.classic; text: qsTr("Start date") }
+                            DatePickerField { width: dateRow.dateW; height: 32; activeFocusOnTab: true; format: root.th.regional.shortDate; date: form.start
+                                Accessible.role: Accessible.ComboBox; Accessible.name: qsTr("Start date") + ", " + root.th.fmtDate(form.start, format)
+                                onPicked: d => { const len = form.end - form.start; const s = new Date(d); s.setHours(form.start.getHours(), form.start.getMinutes()); form.start = s; form.end = new Date(s.getTime() + len) } } }
                         Column { spacing: 12
-                            Label { text: qsTr("Start time") }
-                            Dropdown { width: dateRow.w; height: 32; label: root.th.time(form.start); accessibleName: qsTr("Start time")
-                                       options: form.times.map(t => [t[0] + ":" + t[1], form.timeLabel(t)])
-                                       onPicked: c => { const len = form.end - form.start; form.start = form.setTime(form.start, c.split(":").map(Number)); form.end = new Date(form.start.getTime() + len) } } }
+                            Label { visible: !root.classic; text: qsTr("Start time") }
+                            Pick { width: dateRow.timeW; height: 32; label: root.th.time(form.start); name: qsTr("Start time")
+                                       choices: form.times.map(t => [t[0] + ":" + t[1], form.timeLabel(t)])
+                                       onChosen: c => { const len = form.end - form.start; form.start = form.setTime(form.start, c.split(":").map(Number)); form.end = new Date(form.start.getTime() + len) } } }
+                        Item { visible: root.classic; width: 20; height: 32
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-right-20"; size: 20; color: root.th.textSecondary } }
                         Column { spacing: 12
-                            Label { text: qsTr("End date") }
-                            DatePickerField { width: dateRow.w; height: 32; format: root.th.regional.shortDate; date: form.end; minDate: form.start; onPicked: d => { const e = new Date(d); e.setHours(form.end.getHours(), form.end.getMinutes()); form.end = e } } }
+                            Label { visible: !root.classic; text: qsTr("End date") }
+                            DatePickerField { width: dateRow.dateW; height: 32; activeFocusOnTab: true; format: root.th.regional.shortDate; date: form.end; minDate: form.start
+                                Accessible.role: Accessible.ComboBox; Accessible.name: qsTr("End date") + ", " + root.th.fmtDate(form.end, format)
+                                onPicked: d => { const e = new Date(d); e.setHours(form.end.getHours(), form.end.getMinutes()); form.end = e } } }
                         Column { spacing: 12
-                            Label { text: qsTr("End time") }
-                            Dropdown { width: dateRow.w; height: 32; label: root.th.time(form.end); accessibleName: qsTr("End time")
-                                       options: form.times.map(t => [t[0] + ":" + t[1], form.timeLabel(t)])
-                                       onPicked: c => form.end = form.setTime(form.end, c.split(":").map(Number)) } }
+                            Label { visible: !root.classic; text: qsTr("End time") }
+                            Pick { width: dateRow.timeW; height: 32; label: root.th.time(form.end); name: qsTr("End time")
+                                       choices: form.times.map(t => [t[0] + ":" + t[1], form.timeLabel(t)])
+                                       onChosen: c => form.end = form.setTime(form.end, c.split(":").map(Number)) } }
+                        Text {
+                            objectName: "eventDuration"
+                            visible: root.classic
+                            width: 60; height: 32; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight
+                            textFormat: Text.PlainText; text: form.durationLabel
+                            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Medium; color: root.th.textSecondary
+                            Accessible.role: Accessible.StaticText; Accessible.name: qsTr("Duration") + ", " + text
+                        }
+                        ZonePick { visible: root.classic; width: dateRow.width - 2 * (dateRow.dateW + dateRow.timeW) - 80 - 6 * dateRow.spacing }
                         // The time zone toggle (32 x 32, a 20 px globe in brand,
                         // #F0F0F0 while the Time zone row shows).
                         Item {
+                            visible: !root.classic
                             width: 32; height: 64
                             Rectangle {
                                 y: 32; width: 32; height: 32; radius: 4
@@ -2361,25 +2565,21 @@ Rectangle {
                     // Time zone (Teams' list of 140, "(UTC-08:00) Pacific Time (US &
                     // Canada)"), the form's full width.
                     Column {
-                        visible: form.zoneOpen
+                        visible: form.zoneOpen && !root.classic
                         width: parent.width; spacing: 8
                         Item { width: 1; height: 4 }
                         Label { text: qsTr("Time zone") }
-                        Dropdown {
-                            width: parent.width; height: 32; accessibleName: qsTr("Time zone")
-                            options: root.zones
-                            label: (root.zones.find(z => z[0] === (form.zone || root.localZone)) || ["", form.zone])[1]
-                            onPicked: k => form.zone = k
-                        }
+                        ZonePick { width: parent.width }
                     }
                     Item { width: 1; height: 22 }
-                    Label { text: qsTr("Location") }
-                    Item { width: 1; height: 8 }
+                    Label { visible: !root.classic; text: qsTr("Location") }
+                    Item { visible: !root.classic; width: 1; height: 8 }
                     // Location: the Teams Online Meeting chip, the rooms' chips (a
                     // 20 px initials disc, the name, a dismiss) and Add a room
                     // (Teams' room search for the event's time); Room options
                     // beside it once there's a room.
                     Item {
+                        visible: !root.classic
                         width: parent.width; height: 34
                         Rectangle {
                             id: locBox
@@ -2428,7 +2628,7 @@ Rectangle {
                             icon: "door-20"; text: qsTr("Room options"); onClicked: roomOptions.open()
                         }
                     }
-                    Item { width: 1; height: 18 }
+                    Item { visible: !root.classic; width: 1; height: 18 }
                     Label { text: qsTr("Description") }
                     Item { width: 1; height: 12 }
                     // The description editor (Teams' Formatting toolbar: Bold, Italic,
@@ -2482,17 +2682,18 @@ Rectangle {
             }
             // 2. Who's planning the event?
             Section {
-                index: 1; title: qsTr("Who's planning the event?")
+                visible: !root.classic || root.part === "details"
+                index: 1; title: root.classic ? qsTr("Event group") : qsTr("Who's planning the event?")
                 Column {
                     width: parent.width
                     Item { width: 1; height: 16 }
-                    Label { text: qsTr("Send invites as") }
-                    Item { width: 1; height: 12 }
-                    Rectangle { width: parent.width; height: 32; radius: 4; color: root.th.input; border.color: root.th.stroke; border.width: 1
+                    Label { visible: !root.classic; text: qsTr("Send invites as") }
+                    Item { visible: !root.classic; width: 1; height: 12 }
+                    Rectangle { visible: !root.classic; width: parent.width; height: 32; radius: 4; color: root.th.input; border.color: root.th.stroke; border.width: 1
                         Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("%1 on behalf of %2").arg(Backends.core.userName).arg(nameField.text.trim() || qsTr("New event")); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
-                    Text { text: qsTr("Invites sent from Event mailbox. Co-organizers have full access to manage the event."); font.family: root.th.font; font.pixelSize: 12; color: root.th.text; height: 16 }
-                    Item { width: 1; height: 16 }
-                    Label { text: qsTr("Organizers") }
+                    Text { visible: !root.classic; text: qsTr("Invites sent from Event mailbox. Co-organizers have full access to manage the event."); font.family: root.th.font; font.pixelSize: 12; color: root.th.text; height: 16 }
+                    Item { visible: !root.classic; width: 1; height: 16 }
+                    Label { text: root.classic ? qsTr("Organizer") : qsTr("Organizers") }
                     Item { width: 1; height: 10 }
                     Rectangle {
                         height: 32; radius: 16; width: orgRow.implicitWidth + 10; color: root.th.pick("#F5F5F5", "#292929", "#000000")
@@ -2510,12 +2711,26 @@ Rectangle {
                     }
                     Text { text: qsTr("They'll receive invites when you save the event."); font.family: root.th.font; font.pixelSize: 12; color: root.th.text; height: 18; verticalAlignment: Text.AlignBottom }
                     Item { width: 1; height: 16 }
-                    Label { text: qsTr("Presenters") }
+                    Label { text: root.classic ? qsTr("Presenters from your org") : qsTr("Presenters") }
                     Item { width: 1; height: 10 }
                     EventPeoplePicker {
                         id: presenterPicker
                         width: parent.width; kind: "presenters"; placeholder: qsTr("Add people to speak at the event")
-                        picked: form.presenters; onChanged: list => form.presenters = list
+                        from: root.classic ? "org" : ""
+                        picked: root.classic ? form.presenters.filter(p => !root.isExternal(p)) : form.presenters
+                        onChanged: list => form.presenters = root.classic ? list.concat(form.presenters.filter(p => root.isExternal(p))) : list
+                    }
+                    // The classic form picks guests and people of other
+                    // organizations in a field of their own.
+                    Item { visible: root.classic; width: 1; height: 16 }
+                    Label { visible: root.classic; text: qsTr("Add external presenters") }
+                    Item { visible: root.classic; width: 1; height: 10 }
+                    EventPeoplePicker {
+                        id: externalPicker
+                        visible: root.classic
+                        width: parent.width; kind: "presenters"; from: "outside"; placeholder: qsTr("Add external presenters")
+                        picked: form.presenters.filter(p => root.isExternal(p))
+                        onChanged: list => form.presenters = form.presenters.filter(p => !root.isExternal(p)).concat(list)
                     }
                     Text { text: qsTr("They'll receive invites when you save the event."); font.family: root.th.font; font.pixelSize: 12; color: root.th.text; height: 18; verticalAlignment: Text.AlignBottom }
                     Item { width: 1; height: 16 }
@@ -2523,17 +2738,23 @@ Rectangle {
             }
             // 3. Who can attend?
             Section {
-                index: 2; title: qsTr("Who can attend?")
+                visible: !root.classic || root.part === "details"
+                index: 2; title: root.classic ? qsTr("Event access") : qsTr("Who can attend?")
                 summary: (form.access === "Public" ? qsTr("Public") : form.access === "Private" ? qsTr("Specific people and groups") : qsTr("Your organization")) + "     " + qsTr("Registration") + " " + (form.registration ? qsTr("On") : qsTr("Off"))
                 Column {
                     width: parent.width
                     Item { width: 1; height: 26 }
                     Row {
                         spacing: 16
+                        // (A published event's stays: "These settings can't be changed after publishing".)
+                        enabled: !(root.classic && root.current && root.current.state === "Published")
+                        opacity: enabled ? 1 : 0.5
                         Repeater {
-                            model: [["Public", qsTr("Public"), qsTr("Anyone can view the event page, register, or join the event."), "globe-20"],
+                            // (The classic webinar's are two, your organization first.)
+                            readonly property var choices: [["Public", qsTr("Public"), qsTr("Anyone can view the event page, register, or join the event."), "globe-20"],
                                     ["Organization", qsTr("Your organization"), qsTr("Anyone in your org can view the event page, register, or join the event."), "building-20"],
-                                    ["Private", qsTr("Specific people and groups"), qsTr("Only people and groups you choose from your org can view the event page and join the event."), "people-20"]]
+                                    ["Private", root.classic ? qsTr("People and groups") : qsTr("Specific people and groups"), qsTr("Only people and groups you choose from your org can view the event page and join the event."), "people-20"]]
+                            model: root.classic && !form.townHall ? [choices[1], choices[0]] : choices
                             Item {
                                 id: opt
                                 required property var modelData
@@ -2548,42 +2769,70 @@ Rectangle {
                                     Rectangle { visible: opt.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand } }
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: form.access = opt.modelData[0] }
-                                Accessible.role: Accessible.RadioButton; Accessible.name: opt.modelData[1]; Accessible.checked: opt.chosen
+                                activeFocusOnTab: true
+                                Keys.onPressed: e => root.pressKey(e, () => form.access = opt.modelData[0])
+                                FocusRing { visible: opt.activeFocus; radius: 14 }
+                                Accessible.role: Accessible.RadioButton; Accessible.name: opt.modelData[1]; Accessible.description: opt.modelData[2]; Accessible.checked: opt.chosen
+                                Accessible.onPressAction: form.access = opt.modelData[0]
                             }
                         }
                     }
                     Item { width: 1; height: 24 }
                     // Invite people to attend (Optional): people and groups who get
                     // the invitation when the event is published.
-                    Label { text: qsTr("Invite people to attend (Optional)") }
-                    Item { width: 1; height: 16 }
+                    // (A classic webinar's attendees register: no field.)
+                    Label { visible: attendeePicker.visible; text: root.classic ? qsTr("Invite attendees") : qsTr("Invite people to attend (Optional)") }
+                    Item { visible: attendeePicker.visible; width: 1; height: 16 }
                     EventPeoplePicker {
                         id: attendeePicker
+                        visible: !root.classic || form.townHall
                         width: parent.width; kind: "attendees"
                         placeholder: form.access === "Private" ? qsTr("Add people and groups who can attend the event") : qsTr("Add people and groups who will receive email invites")
                         picked: form.attendees; onChanged: list => form.attendees = list
                     }
                     Text {
+                        visible: !root.classic
                         height: 18; verticalAlignment: Text.AlignBottom; textFormat: Text.StyledText
                         text: qsTr("They'll be invited when the event is published. Customize your invite preferences in the %1 tab.").arg("<b>" + root.th.esc(qsTr("People & emails")) + "</b>")
                         font.family: root.th.font; font.pixelSize: 12; color: root.th.text
                     }
-                    Item { width: 1; height: 28 }
-                    Item {
-                        width: parent.width; height: 40
-                        Text { text: qsTr("Turn on registration?"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                        Text { y: 24; width: parent.width - 80; elide: Text.ElideRight; text: qsTr("Attendees will need to register before they can view all event page content or join the event."); font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
-                        SettingsParts.Toggle { anchors.right: parent.right; anchors.rightMargin: 8; y: 8; stateLabel: false; on: form.registration; accessibleName: qsTr("Turn on registration?"); onToggled: v => form.registration = v }
-                    }
+                    Item { visible: attendeePicker.visible; width: 1; height: 28 }
+                    RegistrationSwitch { visible: !root.classic }
+                    // The classic form's switches (its registration has a page
+                    // of its own).
+                    SwitchRow { visible: root.classic; title: qsTr("Enable attendee emails"); on: form.attendeeEmails; onToggled: v => form.attendeeEmails = v }
+                    Item { visible: root.classic && !form.townHall; width: 1; height: 16 }
+                    SwitchRow { visible: root.classic && !form.townHall; title: qsTr("Allow sharing to social media"); on: form.socialShare; onToggled: v => form.socialShare = v }
                     Item { width: 1; height: 12 }
                 }
             }
             // 4. Set up experience and options.
             Section {
-                index: 3; title: qsTr("Set up experience and options")
+                visible: !root.classic || root.part === "details" && form.townHall
+                index: 3; title: root.classic ? qsTr("Attendee experience") : qsTr("Set up experience and options")
+                bodyHeight: root.classic ? classicExperience.height : -1
                 summary: form.townHall ? (form.large ? qsTr("Optimize for large audience") + " · " : "") + qsTr("%1 attendees").arg(Number(form.capacity).toLocaleString(Qt.locale("en_US"), "f", 0))
                     : qsTr("%1 attendees").arg(form.large ? "10,000" : form.capacity ? Number(form.capacity).toLocaleString(Qt.locale("en_US"), "f", 0) : "1,000")
                 Column {
+                    id: classicExperience
+                    visible: root.classic
+                    width: parent.width
+                    Item { width: 1; height: 16 }
+                    Label { text: qsTr("Max event capacity") }
+                    Item { width: 1; height: 12 }
+                    CapacityPick { width: 410 }
+                    Item { width: 1; height: 16 }
+                    Label { text: qsTr("Meeting chat") }
+                    Item { width: 1; height: 12 }
+                    Pick {
+                        width: 410; height: 32; name: qsTr("Meeting chat")
+                        choices: [["Enabled", qsTr("On", "calling:kar4y63pl")], ["InMeeting", qsTr("In meeting only")], ["Disabled", qsTr("Off")]]
+                        label: (choices.find(c => c[0] === form.chatMode) || choices[1])[1]
+                        onChosen: v => form.setChat(v)
+                    }
+                }
+                Column {
+                    visible: !root.classic
                     width: parent.width
                     Item { width: 1; height: 16 }
                     Label { text: qsTr("Set your max event capacity") }
@@ -2591,17 +2840,7 @@ Rectangle {
                     Item { width: 1; height: 12 }
                     Row {
                         spacing: 24; height: 36
-                        Dropdown {
-                            width: 250; height: 32; anchors.verticalCenter: parent.verticalCenter; accessibleName: qsTr("Set your max event capacity")
-                            label: form.townHall ? (options.find(o => o[0] === String(form.capacity)) || options[1])[1]
-                                : qsTr("%1 attendees").arg(form.large ? "10,000" : form.capacity ? Number(form.capacity).toLocaleString(Qt.locale("en_US"), "f", 0) : "1,000")
-                            // A town hall offers 1,000, 3,000 and the view-only 10,000
-                            // (measured 2026-11-17).
-                            options: form.townHall ? [["1000", qsTr("%1 attendees").arg("1,000")], ["3000", qsTr("%1 attendees").arg("3,000")], ["10000", qsTr("%1 attendees (View only, with Q&A)").arg("10,000")]]
-                                : [["0", qsTr("%1 attendees").arg("1,000")]].concat(((root.features || {}).eventCapacity || { eventCapacityOptions: [] }).eventCapacityOptions
-                                .filter(o => o.isAvailableForUserLicense && !o.isBaseEventExperience).map(o => [String(o.capacity), qsTr("%1 attendees").arg(Number(o.capacity).toLocaleString(Qt.locale("en_US"), "f", 0))]))
-                            onPicked: c => { form.capacity = Number(c); if (!form.townHall) form.large = false }
-                        }
+                        CapacityPick { width: 250; anchors.verticalCenter: parent.verticalCenter }
                         Row {
                             spacing: 8; anchors.verticalCenter: parent.verticalCenter
                             SettingsParts.Toggle { stateLabel: false; on: form.large; accessibleName: qsTr("Optimize for large audience")
@@ -2646,11 +2885,11 @@ Rectangle {
                         visible: form.townHall; width: 412; height: visible ? 80 : 0
                         Text { text: qsTr("Manage what attendees see"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                         Text { y: 26; text: qsTr("Control the layout, content, and people seen on screen."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                        Dropdown {
-                            x: 1; y: 49; width: 410; height: 30; accessibleName: qsTr("Manage what attendees see")
-                            options: [["Off", qsTr("Off")], ["On", qsTr("On")], ["Preview", qsTr("On with preview")]]
-                            label: (options.find(o => o[0] === form.attendeeView) || options[0])[1]
-                            onPicked: v => form.attendeeView = v
+                        Pick {
+                            x: 1; y: 49; width: 410; height: 30; name: qsTr("Manage what attendees see")
+                            choices: [["Off", qsTr("Off")], ["On", qsTr("On")], ["Preview", qsTr("On with preview")]]
+                            label: (choices.find(o => o[0] === form.attendeeView) || choices[0])[1]
+                            onChosen: v => form.attendeeView = v
                         }
                     }
                     Item { visible: form.townHall; width: 1; height: visible ? 16 : 0 }
@@ -2681,7 +2920,7 @@ Rectangle {
                 // (what attendees' meeting window will look like).
                 EventStagePreview {
                     id: stagePreview
-                    visible: form.visible && form.open[3] && parent.width > 1000
+                    visible: form.visible && !root.classic && form.open[3] && parent.width > 1000
                     z: 1
                     x: parent.width - width; y: 120
                     mic: form.mic; camera: form.camera; react: form.react; chat: form.chat; qna: form.qna
@@ -2691,25 +2930,36 @@ Rectangle {
         }
     }
     component Label: Text { font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text; height: 20 }
-    // One of the form's cards: its header toggles it.
+    // One of the form's cards: its header toggles it (the classic form's are
+    // always open).
     component Section: Item {
         id: sec
-        property int index
+        property int index: 0
         property string title
         property string summary: ""
+        /// The body's height when its children's own isn't it (-1).
+        property real bodyHeight: -1
+        readonly property bool opened: root.classic || !!form.open[index]
         default property alias content: body.data
-        width: formCol.width; height: form.open[index] ? body.y + body.childrenRect.height + 25 : 82
+        width: formCol.width; height: opened ? body.y + (bodyHeight >= 0 ? bodyHeight : body.childrenRect.height) + 25 : 82
         FluentSurface { anchors.fill: parent; depth: 2; radius: 16; color: root.th.surface }
-        Text { x: 25; y: 27; textFormat: Text.PlainText; text: sec.title; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
-        Text { visible: !!sec.summary; anchors.right: parent.right; anchors.rightMargin: 57; y: 33; textFormat: Text.PlainText; text: sec.summary; font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
-        FluentIcon { x: parent.width - 51; y: 31; name: form.open[sec.index] ? "chevron-up-20" : "chevron-down-20"; size: 20; color: root.th.textStrong }
+        Text { x: 25; y: 27; textFormat: Text.PlainText; text: sec.title; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text
+               Accessible.role: Accessible.Heading; Accessible.name: sec.title; Accessible.ignored: !root.classic }
+        Text { visible: !!sec.summary && !root.classic; anchors.right: parent.right; anchors.rightMargin: 57; y: 33; textFormat: Text.PlainText; text: sec.summary; font.family: root.th.font; font.pixelSize: 12; color: root.th.textStrong }
+        FluentIcon { visible: !root.classic; x: parent.width - 51; y: 31; name: sec.opened ? "chevron-up-20" : "chevron-down-20"; size: 20; color: root.th.textStrong }
         Item {
+            id: secHeader
+            visible: !root.classic
             x: 25; y: 25; width: parent.width - 50; height: 32
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: form.toggle(sec.index) }
+            activeFocusOnTab: true
+            Keys.onPressed: e => root.pressKey(e, () => form.toggle(sec.index))
+            FocusRing { visible: secHeader.activeFocus }
             Accessible.role: Accessible.Button; Accessible.name: sec.title
+            Accessible.onPressAction: form.toggle(sec.index)
         }
-        Item { id: body; visible: form.open[sec.index]; x: 25; y: 57; width: parent.width - 50; height: childrenRect.height }
+        Item { id: body; visible: sec.opened; x: 25; y: 57; width: parent.width - 50; height: childrenRect.height }
     }
 
     // "Save as a draft and continue?" (save-event-dialog), 600 wide.
@@ -2849,7 +3099,7 @@ Rectangle {
         readonly property var speakers: pd.presenterList || []
         Rectangle {
             id: draftCard
-            visible: eventPage.draft
+            visible: eventPage.draft && !root.classic
             x: eventPage.x0; y: 16; width: eventPage.w; height: visible ? 119 : 0; radius: 16
             color: root.th.pick("#F5F5F5", "#292929", "#000000"); border.color: root.th.divider; border.width: 1
             Image { x: 28; anchors.verticalCenter: parent.verticalCenter; width: 52; height: 52; source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.cdn + "webp/128/editor-l-standard-128x128.webp") }
@@ -2861,6 +3111,7 @@ Rectangle {
         }
         Item {
             id: evHead
+            visible: !root.classic
             x: eventPage.x0; y: eventPage.draft ? 162 : 32; width: eventPage.w; height: 32
             Btn { icon: "arrow-left-20"; text: ""; pad: 6; onClicked: root.openTab(root.tab); Accessible.name: qsTr("Go back") }
             Text { x: 42; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 420; elide: Text.ElideRight; textFormat: Text.PlainText; text: eventPage.ev.title || ""; font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
@@ -2892,7 +3143,7 @@ Rectangle {
         // The tabs, or Preview's note.
         Row {
             id: evTabs
-            visible: !root.previewOn
+            visible: !root.previewOn && !root.classic
             x: eventPage.x0; y: evHead.y + 55; height: 40
             Repeater {
                 model: [["overview", qsTr("Overview")], ["people", qsTr("People & emails")], ["insights", qsTr("Insights")], ["highlights", qsTr("Highlights")]]
@@ -2908,11 +3159,11 @@ Rectangle {
                 }
             }
         }
-        Text { visible: root.previewOn; x: eventPage.x0; y: evHead.y + 62; width: eventPage.w; horizontalAlignment: Text.AlignHCenter
+        Text { visible: root.previewOn; x: eventPage.x0; y: root.classic ? 16 : evHead.y + 62; width: eventPage.w; horizontalAlignment: Text.AlignHCenter
                text: qsTr("This is a preview of what attendees will see."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
         Column {
             id: pageCol
-            x: eventPage.x0; y: evHead.y + 105; width: eventPage.w
+            x: eventPage.x0; y: root.classic ? (root.previewOn ? 52 : 16) : evHead.y + 105; width: eventPage.w
             spacing: 16
             // Overview (and Preview).
             Item {
@@ -2995,7 +3246,7 @@ Rectangle {
                                 Text { textFormat: Text.PlainText; text: (eventPage.ev.rooms || []).length ? eventPage.ev.rooms.join(", ") + " • " + qsTr("Online") : qsTr("Online"); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
                             Row { spacing: 8
                                 FluentIcon { name: "people-20"; size: 20; color: root.th.brand }
-                                Text { text: eventPage.ev.access === "Public" ? qsTr("Anyone can view and join.") : eventPage.ev.inviteOnly ? qsTr("Only invited attendees can view and join.") : qsTr("Anyone in your organization can view and join."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
+                                Text { width: infoCol.width - 28; wrapMode: Text.Wrap; text: eventPage.ev.access === "Public" ? qsTr("Anyone can view and join.") : eventPage.ev.inviteOnly ? qsTr("Only invited attendees can view and join.") : qsTr("Anyone in your organization can view and join."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text } }
                             // Preview: attendees' Add to calendar.
                             Btn { visible: root.previewOn; width: parent.width; icon: "calendar-add-20"; text: qsTr("Add to calendar"); usable: false }
                             // Join (split) and the chat button.
@@ -3107,13 +3358,15 @@ Rectangle {
                 visible: root.eventTab === "people" && !root.previewOn
                 width: parent.width; spacing: 16
                 PeopleSection {
+                    visible: !root.classic || root.part === key
                     title: qsTr("Email notifications"); key: "emails"
                     Column {
                         width: parent.width; spacing: 0
                         Item {
                             width: parent.width; height: 40
                             Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Attendees"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                            Row { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                            // (The classic form has it under Event access.)
+                            Row { visible: !root.classic; anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; spacing: 8
                                 SettingsParts.Toggle { stateLabel: false; on: !eventPage.pd.disableAttendeeEmails; enabled: eventPage.draft; opacity: enabled ? 1 : 0.5
                                     accessibleName: eventPage.pd.disableAttendeeEmails ? qsTr("Turn on all attendee notifications") : qsTr("Turn off all attendee notifications")
                                     onToggled: v => root.call("theme", { id: eventPage.ev.id }, th => {
@@ -3139,6 +3392,7 @@ Rectangle {
                     }
                 }
                 PeopleSection {
+                    visible: !root.classic
                     title: qsTr("Organizers (%1)").arg((eventPage.pd.organizerList || []).length); key: "organizers"
                     Column {
                         width: parent.width; spacing: 12
@@ -3147,6 +3401,7 @@ Rectangle {
                     }
                 }
                 PeopleSection {
+                    visible: !root.classic
                     title: qsTr("Presenters (%1)").arg(eventPage.speakers.length); key: "presenters"
                     Column {
                         width: parent.width; spacing: 12
@@ -3156,12 +3411,13 @@ Rectangle {
                     }
                 }
                 PeopleSection {
-                    visible: (eventPage.pd.roomList || []).length > 0
+                    visible: !root.classic && (eventPage.pd.roomList || []).length > 0
                     title: qsTr("Location", "virtualEvents:kawc12xp5") + " (" + (eventPage.pd.roomList || []).length + ")"; key: "location"
                     PeopleTable { headers: [qsTr("Name"), qsTr("Email")]; people: eventPage.pd.roomList || [] }
                 }
                 PeopleSection {
-                    title: qsTr("Attendees"); key: "attendees"
+                    visible: !root.classic || root.part === key
+                    title: root.classic ? qsTr("Attendee status") : qsTr("Attendees"); key: "attendees"
                     Column {
                         width: parent.width; spacing: 16
                         PeopleTable { visible: (eventPage.pd.attendeeList || []).length > 0; headers: [qsTr("Name"), qsTr("Email")]; people: eventPage.pd.attendeeList || [] }
@@ -3761,12 +4017,6 @@ Rectangle {
                                 onCommand: (op, arg) => { edRich.apply(edBody.selectionStart, edBody.selectionEnd, op, arg || ""); edBody.forceActiveFocus(); parent.rs = JSON.parse(edRich.state(edBody.cursorPosition) || "{}") }
                                 Accessible.name: qsTr("Email body formatting")
                             }
-                            Btn {
-                                id: persBtn
-                                anchors.right: parent.right; anchors.rightMargin: 4; y: 4
-                                text: qsTr("Personalization"); icon: "chevron-down-20"
-                                onClicked: { persMenu.parent = persBtn; persMenu.x = persBtn.width - persMenu.width; persMenu.y = persBtn.height + 4; persMenu.open() }
-                            }
                             MenuPopup {
                                 id: persMenu
                                 items: emailEditor.tokenMenu.map(k => ({ key: k, label: emailEditor.labels[k] }))
@@ -3795,6 +4045,13 @@ Rectangle {
                                     Accessible.role: Accessible.EditableText
                                     Accessible.name: qsTr("Email body")
                                 }
+                            }
+                            // (After the box: Shift+Tab from the box goes to the format bar.)
+                            Btn {
+                                id: persBtn
+                                anchors.right: parent.right; anchors.rightMargin: 4; y: 4
+                                text: qsTr("Personalization"); icon: "chevron-down-20"
+                                onClicked: { persMenu.parent = persBtn; persMenu.x = persBtn.width - persMenu.width; persMenu.y = persBtn.height + 4; persMenu.open() }
                             }
                         }
                         Text { visible: emailEditor.subjectTouched && emailEditor.bodyEmpty; text: qsTr("Email body is required"); font.family: root.th.font; font.pixelSize: 12; color: root.th.danger } }
@@ -3970,7 +4227,7 @@ Rectangle {
             const which = view
             const n = ++savedSeq
             // (OST's private cache folder, not the shared /tmp.)
-            const out = Backends.core.capturePath("branding-" + which + "-" + n + ".jpg")
+            const out = Backends.core.capturePath("branding-" + root.tag + "-" + which + "-" + n + ".jpg")
             if (!out) { error = qsTr("Couldn't save the picture."); return }
             const scale = cropImg.sourceSize.width > 0 ? cropImg.sourceSize.width / cropImg.paintedWidth : 1
             cropBox.grabToImage(r => {
