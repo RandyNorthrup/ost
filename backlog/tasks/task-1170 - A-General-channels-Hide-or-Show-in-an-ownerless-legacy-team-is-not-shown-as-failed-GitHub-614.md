@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T20:06:00Z'
-updated_date: '2026-12-25T23:26:00Z'
+updated_date: '2026-12-26T00:10:00Z'
 labels:
   - channels
   - teams
@@ -28,6 +28,12 @@ Reported by pbjorklund in GitHub #614 (2026-12-15): Hide on General in an ownerl
 - [x] #3 Mock-service tests for both, each red-drilled
 - [x] #4 A changelog fragment credits pbjorklund's report in #614
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+On main: #1000 landed as ec932f26f (rebased; its PR head was 45862a6c0), with changelog.d/TASK-1170.fixed.md.
+<!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
