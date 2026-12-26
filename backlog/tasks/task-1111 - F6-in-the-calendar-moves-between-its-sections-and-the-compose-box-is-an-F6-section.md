@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T16:11:00Z'
-updated_date: '2026-12-26T10:46:00Z'
+updated_date: '2026-12-26T10:56:00Z'
 labels:
   - calendar
   - accessibility
@@ -50,4 +50,6 @@ Open for a later calendar run: ArrowLeft once, then ArrowRight once in the grid 
 2026-12-26 (calendar agent), #2 met on TASK-0633's reading (coordinator's decision): Teams 26304 on a Windows test PC, 2026-12-09, Ctrl+F6/F6 go Search -> Activity -> More list options -> the header picture -> the compose box (TASK-0633's notes), and OST's Main.qml sections() has had the same order since c6028bf4e (2026-12-08), the compose box after the conversation header. No reading on 26334 has had a compose box yet; one that does is added here.
 
 2026-12-26 (calendar agent), PR #1042 (open) for #1 and #3: inside the calendar Ctrl+F6 and Ctrl+Shift+F6 go round grid, date selector and toolbar only (calorder6's order); F6 and Shift+F6 stay the window's way in and out (the coordinator's decision: one keyboard way out in every case, said in the changelog). Ticks once it merges.
+
+Built so far (#1042, approved at a854d48e1): inside the calendar (grid, side pane, toolbar) Ctrl+F6 and Ctrl+Shift+F6 go round grid → date selector → toolbar and back, every stop named; the calendar takes the key with Keys.onShortcutOverride, so the window's single Ctrl+F6 shortcut stays; F6 and Shift+F6 stay the window's way in and out; with a form open, in a menu, or outside the calendar Ctrl+F6 stays the window's. Tests: tst_calendar_sections.qml (11 passed: both ways with names, F6 out after Ctrl+F6, from the app bar in, without the side pane, with a form open, in a menu), tst_core_window_sections.qml (4 passed). Red drills (drill-verdict): no-override 4 of 9, wrong-order 3 of 9, pane-unnamed 1 of 9, no-escape-f6 2 of 9. Nothing left open: #1 and #3 tick on this once it merges (#2 is ticked), and the task can be finished at the collection.
 <!-- SECTION:NOTES:END -->
