@@ -1547,6 +1547,18 @@ The chosen layout is saved through `updateUserExperiencePreferences{stageSetting
 - **No roster row indicator.** Teams' participant list draws no network state: `CallingParticipantNsi` is used only in the video tile's name tag (119108 `St`/`zt`), so the gap list's "on their tile and roster row" is the tile only.
 - OST: `roster::network_of` reads the state from `publishedStates` (on the participant, its endpoints or endpointDetails) into `Participant.network`; MeetingTile.qml draws it.
 
+### 8.2c The 1:1 call's stage and your tile (TASK-0820; Teams 26334, cb1226r on testpc1 and testpc2, 2026-12-26)
+- Measured in a 1:1 audio call between two work accounts, cameras off, from the computed styles over WebView2 debugging (leg C: `C-stage2.json` on testpc2 in Dark, window 1073 × 673; `C-stage1.json` on testpc1 in Light, window 1008 × 712).
+- Dark:
+  - `calling-screen-background` is flat rgb(31, 31, 31) (#1F1F1F) over the whole window, with no gradient.
+  - The title bar is rgb(10, 10, 10); the bar (`ubar-toolbar-wrapper`, 60 high under the 32 px title bar) is rgb(41, 41, 41).
+  - The remote tile is inset 5 px from the window's sides and bottom and from the bar (1063 × 571 at 5, 97). It is transparent over the call screen and carries Teams' soft radial glows at alpha .1, for example `radial-gradient(at 16% 22%, rgba(138, 202, 255, 0.1) 0px, transparent 77%)`, then black at .1 and others.
+  - Your tile (`myself-video`, 241 × 133, bottom right, 10 px from the edges) is #1F1F1F with three glows at .1: rgba(209, 79, 77, .1), rgba(120, 196, 187, .1) and rgba(0, 0, 0, .1).
+  - Every glow colour read is in Teams' dark camera-off palette (CallWindow's `tileBackground`).
+- Light, at the same time: `calling-screen-background` is flat rgb(245, 245, 245) (#F5F5F5), with glows at alpha .08 on both tiles; your tile is rgb(245, 245, 245). It has not been read a second time yet.
+- High contrast: not read here; OST keeps it black.
+- OST: in Dark, the 1:1 stage is `callBackground` (#1F1F1F), flat, with the remote tile's glows (TileGlow, the camera-off palette of MeetingTile). Your tile, in the call window and in the compact view, is #1F1F1F with its own glows. Light keeps its soft linear gradient until the second reading; High contrast is unchanged.
+
 ### 8.3 Reactions (React menu `mw`, 414673; items 402023; overlay 385168/776505)
 - Shown only when `enableMeetingReactions`, **not P2P**, not broadcast or overflow streaming, and meeting option `allowMeetingReactions` (or policy). Hidden in immersive events.
 - Flyout (toolbox, closes on click), in order: **Like, Love, Applause, Laugh, Surprised** (ids like, heart, applause, laugh, surprised).
