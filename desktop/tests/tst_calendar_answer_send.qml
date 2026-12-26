@@ -68,5 +68,18 @@ Item {
             view.tileAct(e, "rsvp:Tentative")
             compare(sent().send, true, "no flag read: as before")
         }
+
+        // (A series' meeting from the right-click menu: that meeting only, by
+        // the same rule.)
+        function test_a_series_meeting_not_requested_no_email() {
+            const e = invite(false)
+            e.event_type = "occurrence"
+            e.series_master_id = "master-1"
+            view.tileAct(e, "rsvp:Accept")
+            const a = sent()
+            compare(a.send, false, "no email")
+            compare(a.series, false, "that meeting only")
+            compare(a.id, e.id)
+        }
     }
 }
