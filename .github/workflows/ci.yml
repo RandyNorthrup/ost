@@ -746,11 +746,23 @@ jobs:
       # build.rs adds it only with the test-harness feature.
       - name: Harness QML is left out
         run: |
+          # Each OUT_DIR: build/ost-desktop-<hash>/out, or
+          # build/ost-desktop/<hash>/out with cargo 1.100 and later
+          # (TASK-1199). Only folders that exist: grep exits 2 for a missing
+          # one even when it finds a match, which `if` reads as none.
           out=target/release/build
-          grep -rqs --include='*.qrc' 'qml/Main.qml' $out/ost-desktop-*/out \
+          dirs=
+          for d in $out/ost-desktop-*/out $out/ost-desktop/*/out; do
+            if [ -d "$d" ]; then dirs="$dirs $d"; fi
+          done
+          # (No folder at all: grep -r would read the checkout instead.)
+          [ -n "$dirs" ] || { echo "::error::found no build script output folder of ost-desktop"; exit 1; }
+          # shellcheck disable=SC2086
+          grep -rqs --include='*.qrc' 'qml/Main.qml' $dirs \
             || { echo "::error::found no QML module resource list to check"; exit 1; }
+          # shellcheck disable=SC2086
           if grep -rls --include='*.qrc' -e 'HarnessScript.qml' -e 'HarnessTimers.qml' -e 'HarnessTests.qml' -e 'HarnessMode' -e 'KeysTest.qml' -e 'KbDialogTest.qml' \
-               -e 'MenuKeysTest.qml' -e 'ThreadOpenTest.qml' -e 'FlyoutsTest.qml' -e 'QuickViewsTest.qml' -e 'OpenPerfTest.qml' -e 'PerfTest.qml' -e 'DrivePerfTest.qml' -e 'VideoItemTest.qml' $out/ost-desktop-*/out; then
+               -e 'MenuKeysTest.qml' -e 'ThreadOpenTest.qml' -e 'FlyoutsTest.qml' -e 'QuickViewsTest.qml' -e 'OpenPerfTest.qml' -e 'PerfTest.qml' -e 'DrivePerfTest.qml' -e 'VideoItemTest.qml' $dirs; then
             echo "::error::a release build compiled the test harness's QML"; exit 1
           fi
           if grep -qa 'ost-harness-script' target/release/ost-desktop; then
