@@ -129,6 +129,22 @@ impl Bus {
             .expect("SetBindAnswer");
     }
 
+    /// The next bind that binds `id` also reports it pressed, while it's
+    /// being answered: before the bind's Response (TASK-0620).
+    async fn press_during_bind(&self, id: &str) {
+        self.connect()
+            .await
+            .call_method(
+                Some(PORTAL_NAME),
+                PATH,
+                Some(CONTROL),
+                "SetActivateOnBind",
+                &(id,),
+            )
+            .await
+            .expect("SetActivateOnBind");
+    }
+
     /// The desktop reports `id` pressed; how many sessions it went to.
     async fn press(&self, id: &str) -> u32 {
         self.connect()
@@ -181,6 +197,8 @@ struct Heard {
     lost: usize,
     /// When each bind and each loss was reported.
     bound_at: Vec<std::time::Instant>,
+    /// For each activation, how many binds had been reported before it.
+    binds_before: Vec<usize>,
     lost_at: Vec<std::time::Instant>,
 }
 
@@ -209,7 +227,12 @@ async fn serve_in_background(
                 h.bound.push(ids);
                 h.bound_at.push(std::time::Instant::now());
             },
-            &move |id| a.lock().unwrap().activated.push(id),
+            &move |id| {
+                let mut h = a.lock().unwrap();
+                h.activated.push(id);
+                let n = h.bound.len();
+                h.binds_before.push(n);
+            },
             &move || {
                 let mut h = l.lock().unwrap();
                 h.lost += 1;
@@ -414,5 +437,37 @@ async fn a_portal_that_keeps_going_away_is_bound_again_ever_more_slowly() {
     // Still working at the end.
     assert_eq!(bus.press("decline").await, 1);
     eventually("the press", &heard, |h| h.activated == ["decline"]).await;
+    task.abort();
+}
+
+// A key pressed while the keys are being bound (the mock sends Activated as
+// it answers BindShortcuts, before the bind's Response goes out) reaches OST,
+// after `bound` (TASK-0620). OST listens for activations before it binds;
+// subscribed after the bind, as before, the press was lost every time: no
+// wait in the mock or here decides it.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn a_key_pressed_while_the_keys_are_bound_still_reaches_ost() {
+    let bus = Bus::start().await;
+    bus.press_during_bind("accept-audio").await;
+    let (heard, task) = serve_in_background(&bus, PORTAL_BACK).await;
+    eventually("the keys bound", &heard, |h| h.bound.len() == 1).await;
+    eventually("the press made while binding", &heard, |h| {
+        h.activated.len() == 1
+    })
+    .await;
+    {
+        let h = heard.lock().unwrap();
+        assert_eq!(h.activated, ["accept-audio"]);
+        // Handled after the keys were reported bound, not before.
+        assert_eq!(h.binds_before, [1]);
+    }
+    // Later presses go on as before.
+    assert_eq!(bus.press("decline").await, 1);
+    eventually("a later press", &heard, |h| h.activated.len() == 2).await;
+    assert_eq!(heard.lock().unwrap().activated, ["accept-audio", "decline"]);
     task.abort();
 }
