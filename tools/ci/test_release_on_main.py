@@ -196,6 +196,45 @@ class ReleaseOnMain(unittest.TestCase):
             m = release_on_main.RUST.search(f"#[test]\n{comments}\nfn after_it() {{}}\n")
             self.assertEqual(m.group(1) if m else None, "after_it", comments)
 
+    def test_lines_starting_with_a_star_are_code_outside_a_comment(self):
+        """Codex on #1073: *slot = ...; is code in Rust and C++; a block comment's lines aren't."""
+        self.git("checkout", "-q", "release")
+        self.git("reset", "-q", "--hard", "v1.0.0")
+        stars = "\n".join(f"    *slot_{i} = compute_the_thing({i});" for i in range(6))
+        comment = "    /*\n     * a comment of six lines\n     * that says what the fix does\n" \
+                  "     * and why it does it\n     * in some detail\n     */"
+        self.write("src/app.rs", f"fn app() {{\n    old_line_of_the_app();\n{comment}\n{stars}\n}}\n")
+        fix = self.commit("a fix through pointers")
+        self.git("tag", "-f", "v1.0.1")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "-s", "ours", "v1.0.1", "-m", "Merge v1.0.1 into main")
+        self.result = self.git("rev-parse", "HEAD")
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"{fix[:9]}    6  MISSING: not in the list", out)
+        self.assertNotIn("a comment of six lines", out)
+
+    def test_a_release_merge_counts_what_its_resolution_added(self):
+        """Codex on #1073: lines a release-side merge wrote while resolving belong to no parent."""
+        self.git("checkout", "-q", "-b", "side", "v1.0.0")
+        self.write("src/app.rs", "fn app() {\n    side_line_of_the_app();\n}\n")
+        self.commit("a side change")
+        self.git("checkout", "-q", "release")
+        env = dict(os.environ, **ENV)
+        subprocess.run(["git", "-C", self.repo, "merge", "-q", "side"], env=env, capture_output=True)
+        resolved = "\n".join(f"    let resolved_{i} = both_ways({i});" for i in range(6))
+        self.write("src/app.rs", f"fn app() {{\n{resolved}\n}}\n")
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "Merge side into release, resolved")
+        merge = self.git("rev-parse", "HEAD")
+        self.git("tag", "-f", "v1.0.1")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "-s", "ours", "v1.0.1", "-m", "Merge v1.0.1 into main")
+        self.result = self.git("rev-parse", "HEAD")
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn(f"{merge[:9]}    6  MISSING: not in the list", out)
+
     def test_the_list_refuses_a_line_it_cant_read(self):
         self.write("list.tsv", "commit\tabc\tmaybe\twhy\n")
         with self.assertRaises(SystemExit):

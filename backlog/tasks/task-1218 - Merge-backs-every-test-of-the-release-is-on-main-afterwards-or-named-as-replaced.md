@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-26T13:12:00Z'
-updated_date: '2026-12-26T19:12:00Z'
+updated_date: '2026-12-26T19:31:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -54,4 +54,6 @@ Built so far (#1073): tools/ci/release_on_main.py <release> <result> <range> [--
 - What the old Rust pattern missed: 3 tests in v0.6.8 and on main (link_gate.rs qml_opens_links_only_through_the_gate, sdp_compress.rs an_oversized_blob_is_refused, twcc.rs sequence_jumps_and_the_arrivals_map_are_bounded). v0.6.8 now has 5516 tests under 5499 (kind, name) pairs (before: 5496 names); main d0ffab049 7747 under 7726. v0.6.0..v0.6.8 against d0ffab049 again: still only the five webrtc_video tests missing; with C++ one commit gains 3 lines (23af33bdd, under the limit), no new commit over it.
 
 - 2026-12-26 after #1072 (main 147b9ce3d): c43c04bf6 and c78f15cef listed as replaced by 0a17d61d4, 6be3b1b00 and 147b9ce3d; release_on_main.py v0.6.8 147b9ce3d v0.6.0..v0.6.8 exits 0: the five webrtc_video tests are back under their names (12 names fewer, all listed), no commit listed as lost.
+
+- 2026-12-26 Codex round 2 (CodeQL py/redos and two points): block comments read one way only (/\*(?:[^*]|\*(?!/))*\*/, a test with 5,000 "*//*" ends at once); lines starting with "*" count unless inside a block comment of the release file; a release merge counts its --remerge-diff (v0.6.0..v0.6.8: one with app lines, f35743dd1, 3 lines, all on main). Against main 600102f19: all accounted for, 5516 tests in v0.6.8, 7770 on main, 12 names fewer and all listed.
 <!-- SECTION:NOTES:END -->

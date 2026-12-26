@@ -18,8 +18,9 @@ Two checks make such a loss visible:
    on main that replaced it. That commit must be in the result's history and not the
    release's own (after a merge-back, the release's commits are in the result's history too).
 2. Per release commit in the range: the app-code lines it added that the release still
-   has, but that are nowhere in the result's app code, are counted. From 5 up, the commit
-   needs a line in the list: what replaced it, or that it is lost.
+   has outside block comments, but that are nowhere in the result's app code, are counted.
+   A merge in the range counts what it added in resolving (its --remerge-diff). From 5 up,
+   the commit needs a line in the list: what replaced it, or that it is lost.
 
 The list (tools/ci/release_on_main.tsv), tab-separated, # starts a comment:
     commit  <sha>   replaced|lost   <what replaced it, or where it comes back>
@@ -110,14 +111,27 @@ def test_names(git, ref):
     return names
 
 
+# A block comment, read one way only (as in RUST). Its lines aren't app code; a line starting with
+# "*" outside one is (*slot = None; in Rust or C++).
+BLOCK_COMMENT = re.compile(r"/\*(?:[^*]|\*(?!/))*\*/")
+
+
 def trivial(line):
-    return len(line) < 8 or line.startswith(("//", "/*", "*")) or re.fullmatch(r"[\s{}()\[\];,]*", line)
+    return len(line) < 8 or line.startswith("//") or re.fullmatch(r"[\s{}()\[\];,]*", line)
 
 
-def lines_nowhere(git, release, result, commit, result_lines, release_text):
-    """The app-code lines commit added that release still has and result has nowhere."""
+def code_lines(text):
+    """The stripped lines of text outside block comments (a comment's lines become empty)."""
+    text = BLOCK_COMMENT.sub(lambda m: "\n" * m.group(0).count("\n"), text)
+    return {x.strip() for x in text.splitlines()}
+
+
+def lines_nowhere(git, release, result, commit, result_lines, release_text, merge=False):
+    """The app-code lines commit added that release still has, outside its block comments, and result
+    has nowhere. A merge's lines are those it added in resolving (its --remerge-diff)."""
     found, path = [], None
-    for line in git.out("show", "--format=", "-U0", "--no-renames", commit).splitlines():
+    how = ["--remerge-diff"] if merge else []
+    for line in git.out("show", "--format=", "-U0", "--no-renames", *how, commit).splitlines():
         if line.startswith("+++ "):
             path = line[6:] if line.startswith("+++ b/") else None
             continue
@@ -127,7 +141,7 @@ def lines_nowhere(git, release, result, commit, result_lines, release_text):
         if trivial(s) or s in result_lines:
             continue
         if path not in release_text:
-            release_text[path] = {x.strip() for x in git.blobs(release, [path]).get(path, "").splitlines()}
+            release_text[path] = code_lines(git.blobs(release, [path]).get(path, ""))
         if s in release_text[path]:
             found.append((path, s))
     return found
@@ -200,8 +214,11 @@ def main(argv):
         result_lines.update(x.strip() for x in text.splitlines())
     release_text = {}
     print(f"app code: per commit in {rng}, lines it added that {release} has and {result} has nowhere")
-    for sha in git.out("rev-list", "--reverse", "--no-merges", rng).split():
-        lost = lines_nowhere(git, release, result, sha, result_lines, release_text)
+    merges = set(git.out("rev-list", "--merges", rng).split())
+    for sha in git.out("rev-list", "--reverse", rng).split():
+        lost = lines_nowhere(git, release, result, sha, result_lines, release_text, sha in merges)
+        if sha in merges and not lost:
+            continue  # (a merge counts only for what its resolution added: its remerge-diff)
         entry = listed(commits, sha)
         subject = git.out("log", "-1", "--format=%s", sha).strip()[:72]
         if len(lost) < LIMIT:
