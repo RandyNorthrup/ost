@@ -6282,10 +6282,7 @@ fn dtls_handshake(
     ctx.set_tlsext_use_srtp(profiles.as_deref().unwrap_or(SRTP_PROFILES))?;
     let groups = crate::dev_env_string("OST_DTLS_GROUPS");
     ctx.set_groups_list(groups.as_deref().unwrap_or(DTLS_GROUPS))?;
-    // PEER also makes a server request the client's certificate.
-    // WebRTC peers use self-signed certificates; trust comes from the SDP
-    // fingerprint, checked below against the certificate actually presented.
-    ctx.set_verify_callback(SslVerifyMode::PEER, |_, _| true);
+    trust_the_fingerprint_only(&mut ctx);
     let ctx = ctx.build();
     let ssl = openssl::ssl::Ssl::new(&ctx)?;
 
@@ -6369,10 +6366,23 @@ fn dtls_handshake(
             None => format!("{:?}-{}", k.id(), k.bits()),
         }
     };
+    // The size of each certificate the peer sent, to see how far real ones
+    // stay from MAX_CERT_LIST (a client's own isn't in the server's list).
+    let size = |c: &openssl::x509::X509Ref| c.to_der().map_or(0, |d| d.len());
+    let mut peer_certs: Vec<usize> = ssl
+        .peer_cert_chain()
+        .into_iter()
+        .flatten()
+        .map(size)
+        .collect();
+    if !client {
+        peer_certs.extend(ssl.peer_certificate().map(|c| size(&c)));
+    }
     tracing::info!(
         client,
         dtls = %crate::tls::negotiated(ssl),
         peer_key = %key_of(ssl.peer_certificate()),
+        ?peer_certs,
         local_key = %key_of(ssl.certificate().map(|c| c.to_owned())),
         srtp = %profile,
         "DTLS-SRTP negotiated"
@@ -6481,6 +6491,68 @@ fn random_u64() -> u64 {
     let b = uuid::Uuid::new_v4().into_bytes();
     u64::from_be_bytes([b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]])
 }
+
+/// WebRTC peers use self-signed certificates: trust comes from the SDP
+/// fingerprint, which [`dtls_handshake`] compares with the certificate
+/// actually presented. No chain is built or checked, and a peer's
+/// certificates take [`MAX_CERT_LIST`] at most.
+fn trust_the_fingerprint_only(ctx: &mut openssl::ssl::SslContextBuilder) {
+    // PEER also makes a server request the client's certificate.
+    ctx.set_verify(SslVerifyMode::PEER);
+    // SAFETY: `ctx` is the live SSL_CTX this builder owns and nothing else
+    // uses yet. The function given has the type OpenSSL calls it with, lives
+    // as long as the program and doesn't use its argument (null here).
+    unsafe {
+        SSL_CTX_set_cert_verify_callback(
+            ctx.as_ptr(),
+            Some(fingerprint_decides),
+            std::ptr::null_mut(),
+        );
+    }
+    // SAFETY: the same SSL_CTX; SSL_CTRL_SET_MAX_CERT_LIST takes the size as
+    // its number and no pointer.
+    unsafe {
+        openssl_sys::SSL_CTX_ctrl(
+            ctx.as_ptr(),
+            SSL_CTRL_SET_MAX_CERT_LIST,
+            MAX_CERT_LIST,
+            std::ptr::null_mut(),
+        );
+    }
+}
+
+/// In place of OpenSSL's own certificate verification: the handshake goes
+/// on, for the fingerprint to decide.
+extern "C" fn fingerprint_decides(
+    _: *mut openssl_sys::X509_STORE_CTX,
+    _: *mut std::ffi::c_void,
+) -> std::os::raw::c_int {
+    1
+}
+
+unsafe extern "C" {
+    /// openssl/ssl.h's, which the openssl crates don't declare.
+    fn SSL_CTX_set_cert_verify_callback(
+        ctx: *mut openssl_sys::SSL_CTX,
+        verify: Option<
+            extern "C" fn(
+                *mut openssl_sys::X509_STORE_CTX,
+                *mut std::ffi::c_void,
+            ) -> std::os::raw::c_int,
+        >,
+        arg: *mut std::ffi::c_void,
+    );
+}
+
+/// The most a peer's certificates may take in the handshake, in bytes.
+/// Teams desktop and its media servers send one P-384 certificate
+/// (docs/security/cryptography.md) of 367 to 369 bytes; a CA's chain is a
+/// few KB. (OpenSSL's own limit is 100 KB, and it takes any handshake
+/// message up to about 17 KB whatever is set here.)
+const MAX_CERT_LIST: std::os::raw::c_long = 32 * 1024;
+
+/// `SSL_CTRL_SET_MAX_CERT_LIST` (openssl/ssl.h).
+const SSL_CTRL_SET_MAX_CERT_LIST: std::os::raw::c_int = 51;
 
 /// `DTLS_CTRL_HANDLE_TIMEOUT` (openssl/dtls1.h): run pending retransmits.
 const DTLS_CTRL_HANDLE_TIMEOUT: std::os::raw::c_int = 74;
@@ -8176,6 +8248,10 @@ m=x-data 3481 RTP/SAVP 127 126\r\na=mid:3\r\na=label:data\r\na=x-data-protocol: 
 #[cfg(test)]
 #[path = "webrtc_audio_tests.rs"]
 pub(in crate::calling) mod session_tests;
+
+#[cfg(test)]
+#[path = "webrtc_audio_certificate_tests.rs"]
+mod certificate_tests;
 
 #[cfg(all(test, feature = "video"))]
 #[path = "webrtc_audio_share_line_tests.rs"]
