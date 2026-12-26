@@ -334,6 +334,11 @@ fn a_gone_scheduled_messages_edit_comes_back_as_a_draft_with_no_time() {
         json!(0),
         "its time has passed: nothing goes by itself"
     );
+    assert_eq!(
+        d["richExport"],
+        json!(true),
+        "the edit box's RichText export, read back as such"
+    );
     let bare = as_box_draft(&EditBack {
         html: "<p>x</p>".into(),
         importance: "bogus".into(),
