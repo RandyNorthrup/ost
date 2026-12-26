@@ -5135,6 +5135,7 @@
 ["Unable to respond to '%1'. Close and try again.", "calendar:ka9nkhgzu", "calendar:ka9nkhgzu", ["subject"]],
 ["Unable to save %1 tab configuration.", "", "extensibility:k4itf50h7", ["tabName"]],
 ["Unable to start meeting", "", "calling:k70ju7sys", []],
+["Unable to unmute yourself.", "calling:k4krfd998", "calling:k4krfd998", []],
 ["Unable to update categories for this event", "calendar:k2hahmr9o", "calendar:k2hahmr9o", []],
 ["Unassigned", "", "breakoutRooms:kc4xd236u", []],
 ["Unassigned (%1)", "", "calling:kdig0i93y", ["unassignedUsersCount"]],

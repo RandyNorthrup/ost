@@ -4708,7 +4708,7 @@ mod join_audio_tests {
         assert!(qml.contains(concat!("cannotUnmuteSelf: calls.callCannot", "UnmuteSelf,")));
         assert!(qml.contains(concat!(
             "CannotUnmuteSelf: qsTr(\"Unable to unmute ",
-            "yourself.\"),"
+            "yourself.\", \"calling:k4krfd998\"),"
         )));
         assert!(qml.contains(concat!(
             "Accessible.description: !bb.usable ? bb.disabled",
