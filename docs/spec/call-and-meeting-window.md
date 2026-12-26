@@ -603,7 +603,7 @@ Full code reading: scratchpad timer/spec.md (session 744c3998); the model is `ca
 ### 1.8i Call health (More ▸ Settings ▸ Call health; call-health-panel bundle, measured on winpc, 2026-11-09)
 
 - **Menu item.** `CallHealth` in Settings ▸ group 1, in every call (meetings: `enableCallHealthForMeetings`, live true). Pulse glyph; the label toggles: "Call health" / "Hide call health" while the pane is open. It toggles the right-side pane.
-- **A work 1:1 call** (Teams 26334, cb1226s leg A, 2026-12-26, both test PCs): More ▸ Settings ▸ holds Call health as its only row (after Video effects and settings, Audio settings and Language and speech ▸; Park Call last where the account has it). OST shows Settings ▸ there too, with Call health only (TASK-1185); a 1:1 with a phone number, a test call and voicemail weren't read and keep Call health as a row of More.
+- **A work 1:1 call** (Teams 26334, cb1226s leg A, 2026-12-26, both test PCs): More ▸ Settings ▸ holds Call health as its only row (after Video effects and settings, Audio settings and Language and speech ▸; Park Call last where the account has it). OST shows Settings ▸ there too, with Call health only (TASK-1185); a 1:1 with a phone number, a test call, voicemail and a personal account's 1:1 weren't read and stay as they were, with no Settings ▸ and no Call health in More.
 - **Root page.** Header "Call health" (16/22 bold) and a close button ("Close call health pane"). Below it:
   - "Your call is receiving data. Most metrics refresh every 15 seconds." and a "Learn more" link (12/16).
   - "Last updated at: h:mm:ss AM".

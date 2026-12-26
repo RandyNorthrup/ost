@@ -1332,14 +1332,16 @@ impl Facts {
             // The new controls keep Video effects and Audio settings in
             // Settings ▸, so it shows in every call. A work 1:1 call has it
             // too, with Call health its only row (Teams 26334, cb1226s,
-            // 2026-12-26: More ▸ Settings ▸ Call health; TASK-1185), not
-            // Call health as a row of More. A 1:1 with a phone number, a
-            // test call and voicemail weren't read: they keep the flat row.
+            // 2026-12-26: More ▸ Settings ▸ Call health; TASK-1185). A 1:1
+            // with a phone number, a test call, voicemail and a personal
+            // account's 1:1 (`centered` is the user's new-controls setting,
+            // not the account's kind) weren't read: they stay as they were,
+            // without Settings ▸ and so without Call health.
             "SettingsMenuControl" => {
                 self.is_meeting()
                     || self.group_call()
                     || self.centered
-                    || self.p2p && !self.pstn && !self.echo && !self.voicemail
+                    || self.p2p && !self.pstn && !self.echo && !self.voicemail && !self.personal
             }
             // The new controls' More: Join info ▸ (Meeting info, Call
             // health) and Settings ▸ Hide me / Optimize for room (the old
@@ -2360,8 +2362,8 @@ mod tests {
     /// A work 1:1 call's More as Teams 26334 shows it (cb1226s leg A,
     /// 2026-12-26, testpc1 and testpc2, A-menus-*.json): Video effects and
     /// settings, Audio settings, then Settings ▸ with Call health as its only
-    /// row, and Park Call after them (TASK-1185). Call health isn't a row of
-    /// More of its own any more.
+    /// row, and Park Call after them (TASK-1185). Before, a 1:1's More had
+    /// no Call health at all (Settings ▸ hidden takes its rows with it).
     #[test]
     fn a_work_one_to_one_more_has_settings_with_call_health() {
         let a = arrange(
@@ -2407,24 +2409,37 @@ mod tests {
         if let Some(park) = at("CallParkButton") {
             assert!(set < park, "Park Call after Settings ▸: {flat:?}");
         }
-        // A 1:1 with a phone number wasn't read in Teams: unchanged.
-        let pstn = arrange(
-            &Facts {
-                p2p: true,
-                pstn: true,
-                ..Default::default()
-            },
-            &|_| 56.0,
-            17.0,
-            5000.0,
-        );
-        assert!(
-            !more_names(&pstn)
-                .concat()
-                .iter()
-                .any(|n| n == "SettingsMenuControl"),
-            "a phone 1:1 keeps its More as it was"
-        );
+        // A 1:1 with a phone number and a personal account's 1:1 (old
+        // controls) weren't read in Teams: unchanged, no Settings ▸ and no
+        // Call health in More.
+        for (what, facts) in [
+            (
+                "a phone 1:1",
+                Facts {
+                    p2p: true,
+                    pstn: true,
+                    ..Default::default()
+                },
+            ),
+            (
+                "a personal 1:1",
+                Facts {
+                    p2p: true,
+                    personal: true,
+                    ..Default::default()
+                },
+            ),
+        ] {
+            let flat = more_names(&arrange(&facts, &|_| 56.0, 17.0, 5000.0)).concat();
+            assert!(
+                !flat.iter().any(|n| n == "SettingsMenuControl"),
+                "{what} keeps its More as it was: {flat:?}"
+            );
+            assert!(
+                !flat.iter().any(|n| n == "CallHealth"),
+                "{what} keeps its More without Call health: {flat:?}"
+            );
+        }
     }
 
     #[test]
