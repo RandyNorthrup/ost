@@ -331,11 +331,11 @@ fn the_restart_comes_after_the_forgetting_and_before_the_load() {
             .count(),
         2
     );
-    // The restart: once, the call ended first, then the restart itself.
+    // The restart: once, then the restart itself; its calls end as every
+    // exit's do, at the event loop's return (call_teardown_tests).
     let f = &src[src.find("fn restart_for_another_account(").unwrap()..];
     let f = &f[..f.find("\n    }\n").unwrap()];
     let once = f.find("begin_restart()").expect("once");
-    let hang = f.find("c.hang_up()").expect("the call ended");
     let restart = f.find("RESTART.store(true").expect("restart");
     // (The sign-in's number, not the session's, which a renewal moves on.)
     let read = f.find("c.object_id()").expect("the account");
@@ -344,7 +344,11 @@ fn the_restart_comes_after_the_forgetting_and_before_the_load() {
         .expect("asked with the sign-in, read after its account");
     assert!(read < asked && asked < once);
     let quit = f.find("quit_application()").expect("quit");
-    assert!(once < hang && hang < restart && restart < quit);
+    assert!(once < restart && restart < quit);
+    assert!(
+        !f.contains("hang_up()"),
+        "no call of its own ended here: {f}"
+    );
     // The account shown: where a load begins (refresh), once the policy
     // has let it in and the views of another have gone, the sign-in stored
     // then, before anything loads; never where the push socket starts.
@@ -1556,7 +1560,13 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
         after[other..].contains("restart_waits_words(crate::account_restart::waiting_for())"),
         "the words for what it waits for"
     );
-    assert!(after[other..].find("return true;") < after[other..].find("c.hang_up()"));
+    // Another account's restart ends no call itself: every exit's calls end
+    // at the event loop's return (call_teardown_tests).
+    assert!(after[other..].contains("return true;"));
+    assert!(
+        !after.contains("hang_up()"),
+        "no call of its own ended here: {after}"
+    );
     // The new process: why, and one note for a refusal.
     let start = fn_body("    pub fn start(");
     let why = start

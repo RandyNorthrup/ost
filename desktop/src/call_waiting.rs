@@ -575,7 +575,35 @@ async fn watch_shown_call() {
     }
 }
 
+/// Every held call, taken out of the slot for an exit's leave
+/// (TASK-1153): none comes back as the call shown.
+pub(super) fn take_all_held(slot: &mut CallSlot) -> Vec<Held> {
+    let mut all: Vec<Held> = slot.waiting_held.take().into_iter().collect();
+    all.append(&mut slot.held_more);
+    all
+}
+
 impl Held {
+    /// Its calls, for an exit's leave (TASK-1153).
+    pub(super) fn into_calls(self) -> (Option<ActiveCall>, Option<OutgoingCall>) {
+        (self.active, self.outgoing)
+    }
+
+    /// A held call with no call object (tests of what an exit takes).
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(super) fn empty_for_tests() -> Self {
+        Held {
+            active: None,
+            outgoing: None,
+            ui: Ui::default(),
+            second: None,
+            superseded_untagged: false,
+            mute_untold: false,
+            since_ms: 0,
+        }
+    }
+
     /// The held call (an operation that was out as it was put on hold
     /// applies its reply to it: [`super::outgoing_by_queue`]).
     pub(super) fn outgoing(&self) -> Option<&OutgoingCall> {

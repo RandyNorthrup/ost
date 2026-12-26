@@ -647,20 +647,11 @@ impl qobject::Backend {
         self.as_mut().set_status_text(QString::from(tr(
             "Restarting to sign in as another account…",
         )));
-        let state = calling::call_state().to_string();
-        let in_call = !state.is_empty() && state != "ended";
-        if in_call {
-            CALL.with(|c| c.hang_up());
-        }
+        // (Every call of this process ends as OST quits, each with its own
+        // account's token: main.rs, end_every_call_at_exit.)
         RESTART.store(true, Ordering::SeqCst);
-        // (Its leave a moment to go out: with the call's own token, the
-        // stored one being another account's, or not at all; TASK-1172.)
-        let wait = std::time::Duration::from_secs(if in_call { 3 } else { 0 });
         let qt = self.qt_thread();
-        runtime().spawn(async move {
-            tokio::time::sleep(wait).await;
-            let _ = qt.queue(|_| quit_application());
-        });
+        let _ = qt.queue(|_| quit_application());
         true
     }
 

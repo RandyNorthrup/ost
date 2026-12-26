@@ -1896,6 +1896,11 @@ mod call_handover_logic;
 /// A second call while in a call (TASK-0502).
 #[path = "call_waiting.rs"]
 mod call_waiting;
+
+/// Every call of this process ended at exit (TASK-1153).
+#[path = "call_teardown.rs"]
+mod call_teardown;
+pub(crate) use call_teardown::end_every_call_at_exit;
 /// What a compliance recorder's lookup asks and learns (TASK-0943.10).
 #[path = "compliance_lookup_logic.rs"]
 mod compliance_lookup_logic;
