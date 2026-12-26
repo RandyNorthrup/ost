@@ -4058,7 +4058,9 @@ Window {
             objectName: "callStageGlow"
             anchors.fill: parent
             radius: stage.radius
-            visible: !win.meeting && win.darkStage
+            // (The camera-off background: none under their video or their
+            // shared screen.)
+            visible: !win.meeting && win.darkStage && !remoteVideo.visible && !shareVideo.visible
             spec: win.darkStage ? win.tileBackground("dark:" + (win.peerOid || win.peer)) : []
         }
         // Teams' floating reactions (ReactionsOverlay, 776505; mounted by

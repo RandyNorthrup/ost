@@ -77,6 +77,33 @@ Item {
             darkGlows(selfGlow.spec, "your tile")
         }
 
+        // Their video or their shared screen on the stage: no camera-off
+        // glow beside the picture; the stage stays flat #1F1F1F.
+        function test_dark_no_glow_under_their_video_or_share_data() {
+            return [{ tag: "video", source: "remote" }, { tag: "share", source: "share" }]
+        }
+        function test_dark_no_glow_under_their_video_or_share(d) {
+            setTheme(true, false)
+            const w = callWindow()
+            w.state = "connected"
+            const stage = find(w.contentItem, "callStage")
+            const glow = find(stage, "callStageGlow")
+            verify(glow.visible, "the glow before any frame")
+            let frame = null
+            for (let i = 0; i < stage.children.length && !frame; ++i) {
+                const c = stage.children[i]
+                if (c.setHasFrame !== undefined && c.source === d.source) frame = c
+            }
+            verify(frame, "the stage's " + d.source + " frame")
+            frame.setHasFrame(true)
+            tryVerify(() => frame.visible, 2000, d.tag + " shows")
+            verify(!glow.visible, "no glow under their " + d.tag)
+            verify(!stage.gradient, "still flat")
+            verify(Qt.colorEqual(stage.color, "#1F1F1F"), String(stage.color))
+            frame.setHasFrame(false)
+            tryVerify(() => glow.visible, 2000, "the glow back once the " + d.tag + " stops")
+        }
+
         function test_light_keeps_its_gradient() {
             const w = callWindow()
             const stage = find(w.contentItem, "callStage"), self = find(w.contentItem, "oneToOneSelfTile")
