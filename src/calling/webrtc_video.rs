@@ -3640,6 +3640,11 @@ fn send_loop(
                 tracing::info!(ssrc, "call held: our pictures aren't sent");
             }
             was_held = true;
+            // Nothing from before the hold goes after it: neither the
+            // fill nor the repeat sends the last picture again once the
+            // call is resumed; the first picture out is a new one.
+            last = None;
+            camera_at = None;
             continue;
         }
         if std::mem::take(&mut was_held) {

@@ -1255,6 +1255,85 @@ fn a_held_calls_pictures_use_up_no_sequence_numbers() {
     tx.finish();
 }
 
+/// TASK-1220: a held 1:1 camera's gaps aren't filled. The camera keeps
+/// giving pictures at 15 fps while the call is held; none of them, and
+/// none of the fill's repeats of the last one, goes out: the hold's gate
+/// comes before the fill's own send as before the camera's.
+#[test]
+fn a_held_one_to_one_camera_sends_no_fill() {
+    let held = Arc::new(AtomicBool::new(false));
+    let cfg = SendConfig {
+        preview: None,
+        effects: false,
+        ..CAMERA
+    };
+    let mut tx = start_sender_with(cfg, 0xF112, SendControl::for_call_held(false, held.clone()));
+    feed_at(&mut tx, 15.0, 0.5);
+    std::thread::sleep(Duration::from_millis(100));
+    sent_so_far(&mut tx);
+    // Held just after a camera picture went (it goes first: on a busy
+    // machine its encoding takes a while), then a camera gap of three
+    // frames, where its fill is due after one and a half.
+    tx.frame(frame(1, W, H));
+    let until = Instant::now() + Duration::from_secs(2);
+    let mut went = 0;
+    while went == 0 && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(2));
+        went = sent_so_far(&mut tx);
+    }
+    assert!(went > 0, "the picture before the hold");
+    held.store(true, Ordering::Relaxed);
+    std::thread::sleep(Duration::from_millis(100));
+    let (given, sent, _) = feed_at(&mut tx, 15.0, 1.0);
+    assert_eq!(sent, 0, "{sent} pictures sent while held ({given} given)");
+    tx.finish();
+}
+
+/// TASK-1220: nothing from before a hold goes out after it. A camera held
+/// in a gap and resumed: no picture leaves until the camera gives a new one
+/// (that one a keyframe), neither the repeat of a still picture nor a 1:1
+/// camera's fill sending the last one from before the hold. The repeat
+/// keeps its picture through any hold, so that part holds whatever the
+/// timing; the fill's shows only in a hold shorter than its gap.
+#[test]
+fn nothing_from_before_a_hold_goes_out_after_it() {
+    let one_to_one = SendConfig {
+        preview: None,
+        effects: false,
+        ..CAMERA
+    };
+    // Each hold long enough for the loop to take the picture given in it,
+    // and short enough to end before the repeat (300 ms after the last
+    // picture) or the fill (half a frame past the next one) is due.
+    for (what, hold, cfg) in [("repeat", 100, TEST_CFG), ("fill", 25, one_to_one)] {
+        let held = Arc::new(AtomicBool::new(false));
+        let mut tx =
+            start_sender_with(cfg, 0x0DD5, SendControl::for_call_held(false, held.clone()));
+        tx.frame(frame(1, W, H));
+        // Held, a picture dropped there, and resumed, inside the gap.
+        held.store(true, Ordering::Relaxed);
+        tx.frames.as_ref().unwrap().send(frame(2, W, H)).unwrap();
+        std::thread::sleep(Duration::from_millis(hold));
+        held.store(false, Ordering::Relaxed);
+        // Past the repeat's 300 ms and the fill's gaps.
+        std::thread::sleep(Duration::from_millis(700));
+        assert_eq!(
+            sent_so_far(&mut tx),
+            0,
+            "{what}: a picture from before the hold went out after it"
+        );
+        let after = tx.frame(frame(3, W, H));
+        let mut depack = Depacketizer::default();
+        let mut dec = super::super::codec::H264Decoder::new().unwrap();
+        assert_eq!(
+            decode(&mut depack, &mut dec, &after).map(|d| d.2),
+            Some(true),
+            "{what}: the new picture is a keyframe"
+        );
+        tx.finish();
+    }
+}
+
 /// SRTP keys from `seed`.
 fn srtp_material(seed: u8) -> super::super::srtp::SrtpKeyingMaterial {
     super::super::srtp::SrtpKeyingMaterial {
