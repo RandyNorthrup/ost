@@ -4,6 +4,7 @@ title: 'Call window: record and transcribe in a work 1:1 call, as Teams 26334'
 status: To Do
 assignee: []
 created_date: '2026-12-26T04:16:00Z'
+updated_date: '2026-12-26T07:04:00Z'
 labels:
   - calls
 dependencies: []
@@ -23,4 +24,5 @@ What the bundle says (Teams 26334, module 804564, the function eS that decides t
 - [ ] #1 Teams 26334's requests for starting and stopping recording and transcription in a work 1:1 call are captured and written into the spec, with what the other side sees (banner, consent)
 - [ ] #2 OST's More in a work 1:1 call offers Record and transcribe ▸ where Teams does, and starting and stopping each works against Teams, the other side seeing it as with Teams
 - [ ] #3 A unit test for the 1:1 rule and a red drill by name
+- [ ] #4 A phone 1:1's and a personal 1:1's More are read in Teams for Settings ▸ Call health (OST has no way to Call health in either today), and OST builds it to match what is read
 <!-- AC:END -->
