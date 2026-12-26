@@ -211,6 +211,11 @@ Item {
     /// gives the words, "" for none, and keptSeriesRule(the same) the rule
     /// a save sends for Outlook's time line (TASK-1159), null for none.
     property var keptRepeatSource: null
+    /// The opened occurrence's original start (Graph's originalStart, UTC),
+    /// where this and all following events split its series (TASK-1039):
+    /// the backend finds its day as the save does (in the series' zone, an
+    /// all-day one's date). "" without one: then no number is shown.
+    readonly property string originalStart: event ? event.original_start_utc || "" : ""
     property string location: ""
     /// Teams' location chips (a channel meeting's page lists each place,
     /// its own "Microsoft Teams Meeting" too): [{name, address, room}],
@@ -1152,13 +1157,43 @@ Item {
     // summary_pattern_* sentences): every day of the week weekly is daily,
     // Monday to Friday weekly is "every Monday through Friday", a yearly
     // one names no start.
+    /// What the calendar backend takes of a series' kept repeat, null for
+    /// none; for this and all following events with where they split it
+    /// (TASK-1039).
+    function keptArgs(r) {
+        const kept = SeriesKept.keptArgs(r)
+        if (kept && seriesScoped && scope === "following" && originalStart) {
+            kept.original_start = originalStart
+            kept.all_day = !!(event && event.is_all_day)
+        }
+        return kept
+    }
+    /// This and all following events of a series with a number of meetings
+    /// (TASK-1039): how many the new series gets, as a save sends them (the
+    /// ones left from this occurrence's own day; 0: none would be left, and
+    /// the save sends nothing), or -1 for none to say.
+    function countLeft(r) {
+        const kept = keptRepeatSource ? keptArgs(r) : null
+        if (!kept || !kept.original_start) return -1
+        kept.count = true
+        const n = keptRepeatSource.keptRepeatText(kept, sentRecurrence(r), startAt)
+        return n === "" ? -1 : Number(n)
+    }
+    /// `text`, a repeat's words, with the meetings left (countLeft).
+    function withCountLeft(text, r) {
+        const n = countLeft(r)
+        return n < 0 ? text
+            : n === 0 ? qsTr("%1. The series' last meeting is before this Start date, so none of its meetings would be left.").arg(text)
+            : n === 1 ? qsTr("%1, once").arg(text)
+            : qsTr("%1, %2 times").arg(text).arg(n)
+    }
     function summary(r) {
         if (!r) return qsTr("Does not repeat")
         // (A series' rule as read: Teams' words for the rule a save sends,
         // not the form's lossy reading of it; TASK-1065.)
         const kept = keptRepeatSource ? SeriesKept.keptArgs(r) : null
         const said = kept ? keptRepeatSource.keptRepeatText(kept, sentRecurrence(r), startAt) : ""
-        if (said) return said
+        if (said) return withCountLeft(said, r)
         const n = r.interval, s = fmtDate(r.start), e = r.end ? fmtDate(r.end) : ""
         const d = r.days.slice().sort()
         if (r.unit === "day" || r.unit === "week" && n === 1 && d.length === 7)
@@ -6395,7 +6430,7 @@ Item {
         // says them, not the form's lossy reading of it; TASK-1159. One
         // Outlook's words aren't measured for says Teams' sentence for it,
         // the repeat box's. Any other rule: the form's own words.)
-        const kept = keptRepeatSource && keptRepeatSource.keptSeriesRule ? SeriesKept.keptArgs(r) : null
+        const kept = keptRepeatSource && keptRepeatSource.keptSeriesRule ? keptArgs(r) : null
         const rule = kept ? keptRepeatSource.keptSeriesRule(kept, sentRecurrence(r), startAt) : null
         const keptHead = rule ? outlookKeptHead(rule.pattern || {}) : ""
         if (!keptHead && rule && /^relative/.test((rule.pattern || {}).type || "")) return summary(r)
@@ -6409,7 +6444,7 @@ Item {
         const when = allDay ? "" : " " + qsTr("from %1 to %2").arg(fmtTime(startAt)).arg(fmtTime(endAt))
         const from = " " + qsTr("effective %1").arg(theme.fmtDate(start, "ddd M/d/yyyy"))
         const until = end ? " " + qsTr("until %1").arg(theme.fmtDate(end, "ddd M/d/yyyy")) : ""
-        return head + when + from + until
+        return withCountLeft(head + when + from + until, r)
     }
     /// A Graph day ("2027-01-28") as a local midnight, null for none.
     function graphDay(iso) {

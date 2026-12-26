@@ -88,6 +88,103 @@ Item {
             compare(JSON.parse(backend.log.args).read, graph)
         }
 
+        // This and all following events (TASK-1039): the backend is asked
+        // for the meetings left from the occurrence's original start, where
+        // the series splits (T1 D2: from January 28), and the form's sentence
+        // and time line say them before saving: 11, once, or none left; a
+        // moved Start date leaves that day; the whole series isn't asked.
+        function test_this_and_following_says_the_meetings_left() {
+            const asked = []
+            let left = "11"
+            const counting = {
+                keptRepeatText: argsJson => {
+                    const a = JSON.parse(argsJson)
+                    asked.push(a)
+                    return a.count ? left : "Occurs every fourth Thursday"
+                }
+            }
+            view.keptRepeatSource = counting
+            const form = view.needForm()
+            const open = scope => form.openEvent({
+                id: "AAMkOccurrence=", subject: "Plan", event_type: "occurrence", is_organizer: true,
+                start_utc: "2027-01-28T21:00:00Z", end_utc: "2027-01-28T21:30:00Z", recurrence: fourthThursday,
+                original_start_utc: "2027-01-28T21:00:00Z"
+            }, true, scope)
+            open("following")
+            compare(form.scope, "following")
+            compare(form.summary(form.recurrence), "Occurs every fourth Thursday, 11 times")
+            const q = asked.filter(a => a.count)
+            verify(q.length > 0, "asked for the count")
+            compare(q[q.length - 1].original_start, "2027-01-28T21:00:00Z", "the occurrence's original start")
+            compare(q[q.length - 1].all_day, false)
+            compare(q[q.length - 1].read, fourthThursday)
+            verify(form.outlookEdit, "Outlook's form, its time line")
+            verify(form.timeLine().endsWith(", 11 times"), form.timeLine())
+            // Outlook's line for a rule by the week of the month: the
+            // backend's rule is asked for with where the series splits, so
+            // its last day is the new series' own.
+            const rules = []
+            view.keptRepeatSource = {
+                keptRepeatText: counting.keptRepeatText,
+                keptSeriesRule: argsJson => {
+                    const a = JSON.parse(argsJson)
+                    rules.push(a)
+                    return JSON.stringify({ pattern: a.read.pattern, range: { type: "numbered", startDate: "2027-01-28", numberOfOccurrences: 11 }, last: "2027-11-25" })
+                }
+            }
+            compare(form.timeLine(), "Occurs every fourth Thursday from %1 to %2 effective Thu 1/28/2027 until Thu 11/25/2027, 11 times"
+                                     .arg(form.fmtTime(form.startAt)).arg(form.fmtTime(form.endAt)))
+            compare([rules[rules.length - 1].original_start, rules[rules.length - 1].all_day], ["2027-01-28T21:00:00Z", false])
+            view.keptRepeatSource = counting
+            // Its Start date moved: still from the occurrence's original start.
+            form.setStart(new Date(2027, 1, 4, 13, 0))
+            asked.length = 0
+            form.summary(form.recurrence)
+            compare(asked.filter(a => a.count)[0].original_start, "2027-01-28T21:00:00Z", "still its original start after a move")
+            left = "1"
+            compare(form.summary(form.recurrence), "Occurs every fourth Thursday, once")
+            left = "0"
+            verify(form.summary(form.recurrence).indexOf("none of its meetings would be left") > 0, form.summary(form.recurrence))
+            // A series without a number of meetings: nothing added.
+            left = ""
+            compare(form.summary(form.recurrence), "Occurs every fourth Thursday")
+            // The whole series: not asked.
+            left = "11"
+            open("series")
+            asked.length = 0
+            compare(form.summary(form.recurrence), "Occurs every fourth Thursday")
+            compare(asked.filter(a => a.count).length, 0, "the whole series: no count")
+        }
+
+        // An occurrence that was moved (an exception) splits at its original
+        // start, as the save does (daily, 10 times, the 3rd moved to the
+        // 5th): the form hands that and whether it is all-day to the backend
+        // as they are (its day is the backend's, in the series' zone); without
+        // an original start nothing is asked and no number is shown.
+        function test_the_meetings_left_count_from_the_original_day() {
+            const asked = []
+            view.keptRepeatSource = {
+                keptRepeatText: argsJson => {
+                    const a = JSON.parse(argsJson)
+                    asked.push(a)
+                    return a.count ? "8" : "Occurs every day"
+                }
+            }
+            const daily = { pattern: { type: "daily", interval: 1 }, range: { type: "numbered", startDate: "2027-01-01", numberOfOccurrences: 10 } }
+            const form = view.needForm()
+            const open = ev => form.openEvent(Object.assign({ id: "AAMkException=", subject: "Plan", event_type: "exception",
+                                                              is_organizer: true, recurrence: daily }, ev), true, "following")
+            const handed = () => { asked.length = 0; form.summary(form.recurrence); const q = asked.filter(a => a.count); return q.length ? [q[0].original_start, q[0].all_day] : "not asked" }
+            open({ start_utc: "2027-01-05T18:00:00Z", end_utc: "2027-01-05T18:30:00Z", original_start_utc: "2027-01-03T18:00:00Z" })
+            compare(handed(), ["2027-01-03T18:00:00Z", false], "a moved one: its original start")
+            compare(form.summary(form.recurrence), "Occurs every day, 8 times")
+            open({ start_utc: "2027-01-03T00:00:00", end_utc: "2027-01-04T00:00:00", is_all_day: true, original_start_utc: "2027-01-03T00:00:00Z" })
+            compare(handed(), ["2027-01-03T00:00:00Z", true], "an all-day one: as it is, and all-day")
+            open({ start_utc: "2027-01-05T18:00:00Z", end_utc: "2027-01-05T18:30:00Z" })
+            compare(handed(), "not asked", "without an original start: no number")
+            compare(form.summary(form.recurrence), "Occurs every day")
+        }
+
         // O1's series: the fourth Thursday, 12 times from Thu 2026-12-24.
         readonly property var fourthThursday: ({
             pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: ["thursday"], index: "fourth" },

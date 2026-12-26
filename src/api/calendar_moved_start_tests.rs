@@ -392,9 +392,9 @@ fn this_and_following_keeps_the_series_own_rule_when_its_start_date_moves() {
     assert_eq!(r["Body"]["EventScope"], 2);
     assert_eq!(sent_recurrence(&r), json!(null));
     // Its Start date moved a week later (the form's "every month on day 8"
-    // from the new day): the first Monday stays, from the occurrence's day.
-    // (The count is the series' 12 as read: whether Outlook wants the ones
-    // left is open until measured.)
+    // from the new day): the first Monday stays, from the occurrence's day,
+    // with the 11 of its 12 left from February 1 (TASK-1039: the two series
+    // still make 12, as Exchange's own split keeps them).
     let read = json!({"pattern": {"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 8}},
                       "range": {"startDate": "2027-02-08T00:00:00-08:00", "endDate": null}});
     let mut form = moved(
@@ -413,7 +413,7 @@ fn this_and_following_keeps_the_series_own_rule_when_its_start_date_moves() {
     assert_eq!(rec["RecurrencePattern"]["DaysOfWeek"], "Monday");
     assert_eq!(rec["RecurrencePattern"]["DayOfWeekIndex"], "First");
     assert_eq!(rec["RecurrenceRange"]["__typename"], "NumberedRecurrence");
-    assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 12);
+    assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 11);
     assert_eq!(rec["RecurrenceRange"]["StartDate"], "2027-02-08");
     // Without its master's rule (not read): refused, not the form's.
     let mut bare = occ.clone();
