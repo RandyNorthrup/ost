@@ -25,7 +25,9 @@ Window {
     flags: Qt.Window | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
     color: "transparent"
     title: qsTr("Don't need the floating window?") + " | OST"
-    width: Math.ceil(card.width + 16); height: Math.ceil(card.height + 16)
+    // The window is the alert (Teams 26334's: 280 wide, 136 high with this
+    // text, testpc1 2026-12-26), with no margin for a shadow.
+    width: Math.ceil(card.width); height: Math.ceil(card.height)
     // Teams' floating UFD: centred, 70 down from the work area's top.
     readonly property int topGap: 70
     readonly property var scr: sw.screen
@@ -48,7 +50,7 @@ Window {
 
     CallAlert {
         id: card
-        x: 8; y: 8
+        floatingLayout: true
         icon: "stack-20"
         title: qsTr("Don't need the floating window?")
         text: qsTr("You can stop it from appearing when you minimize the meeting window. Turn it back on anytime in More > Settings > Accessibility.")
