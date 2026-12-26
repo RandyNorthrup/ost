@@ -170,8 +170,8 @@ jobs:
           { echo "V=$v-repro"; echo "SOURCE_DATE_EPOCH=$epoch"; } >> "$GITHUB_ENV"
           echo "version $v-repro, SOURCE_DATE_EPOCH $epoch (${GITHUB_SHA})"
       # The AppImage's compile (Qt, FFmpeg, ost-desktop against them) goes on
-      # beside the .deb, in a work folder outside the checkout (build-deb.sh
-      # copies the checkout): each compiles every crate itself, as before, but
+      # beside the .deb, in the checkout's appimage folder (build-deb.sh leaves
+      # it out of its copy): each compiles every crate itself, as before, but
       # most of each runs on one core. The AppImage's two big crates wait for
       # the .deb's ost-desktop, so the two big compiles never run at once (14 GB
       # together on a 16 GB runner). If the background compile fails, the step
