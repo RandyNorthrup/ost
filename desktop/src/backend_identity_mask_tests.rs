@@ -7133,14 +7133,19 @@ fn a_meeting_that_masks_nothing_adds_nothing_to_the_union() {
         "Attendee",
         "Attendee (%1)",
     );
-    let nothing = mask_of(
-        false,
-        &[json!({ "id": ME, "name": "Me Self", "role": "attendee" })],
-        ME,
-        CHANNEL,
-        "Attendee",
-        "Attendee (%1)",
-    );
+    // (Whatever role it records, here an attendee's: a mask made by
+    // mask_of records none, one read back from the file may.)
+    let nothing = Mask {
+        viewer_attendee: true,
+        ..mask_of(
+            false,
+            &[json!({ "id": ME, "name": "Me Self", "role": "attendee" })],
+            ME,
+            CHANNEL,
+            "Attendee",
+            "Attendee (%1)",
+        )
+    };
     for u in [
         union(presenter.clone(), nothing.clone()),
         union(nothing.clone(), presenter.clone()),
