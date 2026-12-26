@@ -173,6 +173,7 @@ on:
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
       - src/calling/recv_bwe.rs
+      - src/calling/recv_report.rs
       - src/calling/relays.rs
       - src/calling/remb.rs
       - src/calling/reoffer_pace.rs
@@ -398,6 +399,7 @@ on:
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
       - src/calling/recv_bwe.rs
+      - src/calling/recv_report.rs
       - src/calling/relays.rs
       - src/calling/remb.rs
       - src/calling/reoffer_pace.rs
