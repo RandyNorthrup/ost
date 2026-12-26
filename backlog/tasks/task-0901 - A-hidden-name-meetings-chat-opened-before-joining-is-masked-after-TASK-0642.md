@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-19T05:54:00Z'
-updated_date: '2026-12-26T07:08:00Z'
+updated_date: '2026-12-26T10:41:00Z'
 labels:
   - meetings
   - chat
@@ -66,4 +66,6 @@ A joined channel meeting's first masking can be written before the call slot nam
 Gap, named (coordinator's question, 2026-12-26): while a channel call's post isn't known yet, the call's masking is keyed to the channel alone, so a name only a kept meeting of that channel hides (not in the call's roster) isn't taken out of the call's own captions, toasts or transcript, though the channel's chat already hides it. The post comes with the join itself (the link's or the join answer's messageId, outgoing.rs group_message_id), noted when the connected call goes into the call slot (backend.rs CallSlotGuard::drop); captions and the transcript only exist after that, so the window is the connect step, with no text in it. A join whose answer has no messageId never gets a post, but then the pre-join kept its masking under the same channel-only key (PrejoinMasking::of reads the same message_id), so the call learns it in set().
 
 Drills, one hunk each (box winpc at d444ca92f; tests strengthened in 1a54d0f02): the preheat note's named, union's stricter rule, bound_thread, the join's masking_named (teams-cli), the preheat's event json, meeting_key's post, shown_quote, forget()'s call post (its test alone in its own process too), keep_prejoin's merge, its roster-of-only-you guard and its call's-own-masking guard each turn their own tests red. The preheat passing the event's json to note is held by a source-text check only, because preheat_for_prejoin's loop has no unit seam.
+
+Codex on 5222e2353, three findings, one kind (the pre-join lacked steps the joined call takes), fixed in eb77baa3b: the joined call's demotion rule on the preheat's roster; every tagged update from while the preheat is placed kept in order and noted through the same note() as a live one (PrejoinMaskFeed), lost updates (hub lag, push loss, over 256 kept) strict while the masking isn't named, the participant list asked for once placed and again after a loss; union() takes the real name of anyone it hides out of the text, both ways (a property test over 1,800 cases). Box winpc at eb77baa3b: both clippies clean, identity_mask 137 passed; drills e1-e11 each red at their own test (e4 one assert earlier than written, the same property), g6 red alone (its test shares the kept-mask writer with others in the process).
 <!-- SECTION:NOTES:END -->
