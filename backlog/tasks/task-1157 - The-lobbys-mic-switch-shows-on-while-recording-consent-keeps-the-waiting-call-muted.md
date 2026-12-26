@@ -3,9 +3,11 @@ id: TASK-1157
 title: >-
   The lobby's mic switch shows on while recording consent keeps the waiting call
   muted
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@callbar-agent'
 created_date: '2026-12-25T14:49:00Z'
+updated_date: '2026-12-26T01:00:00Z'
 labels:
   - calling
   - audio
@@ -24,6 +26,26 @@ It needs the consent details on the call while it waits in the lobby: they come 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Whether Teams sends a meeting's recording consent details to a participant waiting in its lobby is measured live and noted
-- [ ] #2 When consent is required while waiting in the lobby, the lobby's mic switch never shows on while the call stays muted: it stays off, or the wish is kept and consent is asked once admitted
-- [ ] #3 A unit test and a red drill by name
+- [x] #2 When consent is required while waiting in the lobby, the lobby's mic switch never shows on while the call stays muted: it stays off, or the wish is kept and consent is asked once admitted
+- [x] #3 A unit test and a red drill by name
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far (on task-1157-lobby-consent, 69ee64710 and this record): the lobby's mic switch never shows on while recording consent keeps the waiting call muted. An unmute the consent holds back puts the switch back off (lobby_mic answers "held"; Main.qml's lobbyMicSwitched), and nothing is asked or recorded as asked. The other order (the switch on first, the consent after): the consent's mute turns this call's lobby switch off (Main.qml's lobbyConsentMutes, on callRecordingConsentRequiredChanged, not a click) and sets the switch's last ask to muted (calling_logic::lobby_ask_on_consent in show_recording_consent), so after the consent goes again a later "on" is an unmute with its checks; lobby_mic_with_consent holds every unmute of this call while consent is required (AsIs too) as a second guard.
+
+Not only the lobby: an unmute still on its way when a meeting starts asking for recording consent could open the mic of someone who hadn't agreed (mute_to(false)'s task checked only its mute turn, and show_recording_consent muted only when the window showed the call unmuted). Fixed here: when consent becomes required the call is muted always, as the newest mute turn, so an older unmute's task does nothing and one that already ran is shut again. In plain words: if you unmute at the moment a meeting starts asking for recording consent, you stay muted until you've agreed.
+
+Answers from the code (coordinator, 2026-12-25): (1) the other order was the same fault by another route, fixed as above; (2) what Teams shows when the switch goes back off: not measured in Teams.
+
+Test: calling_logic::tests::recording_consent_holds_the_lobby_switchs_unmute (the hold in every case, the chain switch on -> consent mutes -> consent gone -> switch on gives Set(false), and the backend's and window's code). Proof at 69ee64710: clippy run 51857634085 green; harness-tests base run 51864109101 BASE OK (5654 ran, 0 failed). Drills (filter calling_logic::tests), each RED at its own assert in that test:
+- e1 no consent hold, run 51868663934: backend_calling_logic.rs:514 (Set(false) held).
+- e2 the window doesn't put the switch back, run 51868807686: :557 (lobbyMicSwitched's "held").
+- e3 the window doesn't follow a later consent, run 51869074311: :618 (onCallRecordingConsentRequiredChanged).
+- e4 the old Set(false)-only hold, run 51871430793: :526 (AsIs held).
+- e5 the lobby's ask not reset on consent, run 51872029928: :570 (ask Some(true)).
+- e6 the old "mute only when shown unmuted", run 51872119662: :591 (mute_to(true) always).
+
+#1 stays open: whether Teams sends a meeting's recording consent details to a participant waiting in its lobby is measured in the cb1226 slot (2026-12-26 01:30 UTC, leg B).
+<!-- SECTION:NOTES:END -->
