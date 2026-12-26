@@ -115,7 +115,7 @@ jobs:
     env:
       CARGO_HOME: /cargo
       CARGO_TARGET_DIR: ${{ github.workspace }}/${{ matrix.dir }}/target
-      SNAPSHOT: ${{ needs.snapshot.outputs.time }}
+      SNAPSHOT: ${{ matrix.name == 'second' && '20261221T000000Z' || needs.snapshot.outputs.time }}  # DRILL (TASK-0948 #2): the second build on 12-21's archive (krb5 4.3)
       # snapshot.ubuntu.com has no mirror for apt-prefetch.sh to fall back
       # on: 15 minutes per try instead of 5 (as release.yml's backfill).
       OST_APT_TRY_LIMIT: "900"
