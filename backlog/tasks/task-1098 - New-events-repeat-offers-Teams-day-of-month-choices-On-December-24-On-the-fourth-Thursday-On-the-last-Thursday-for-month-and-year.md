@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T12:16:00Z'
-updated_date: '2026-12-26T07:38:00Z'
+updated_date: '2026-12-26T09:58:00Z'
 labels:
   - desktop
   - calendar
@@ -27,7 +27,7 @@ OST keeps a relative series ('the fourth Thursday') when it is edited (0.6.5, TA
 - [x] #1 The choices exactly as Teams words them, for month and year, following the Start date: when 'fourth' and 'last' are both offered, and what a fifth Thursday shows
 - [ ] #2 What Teams sends for each on your own calendar (OWA RelativeMonthly/RelativeYearly, AbsoluteMonthly/AbsoluteYearly) and on a team's or shared one (Graph/middle tier), from cal54/calrel captures where they have it, the rest in one short read in a slot already held; OST sends the same
 - [x] #3 An existing series opened: the matching choice is preselected; changing nothing sends no Recurrence
-- [ ] #4 Tests at the request level and in QML, with red drills; the changelog says how a series that an older OST rewrote as 'day 24' is put right
+- [x] #4 Tests at the request level and in QML, with red drills; the changelog says how a series that an older OST rewrote as 'day 24' is put right
 - [ ] #5 A series whose relative pattern names more than one day (Outlook's 'first weekday of the month'; 'the first Monday and Wednesday'), its Start moved in Teams' Edit series: what Teams' panel shows and what it sends (measured). If Teams keeps the set of days, OST does too; if Teams reduces it to the new start's one weekday and place, OST's 0.6.5 behaviour stays, with a note; if Teams refuses or shows no repeat, OST refuses with its kept-repeat sentence
 <!-- AC:END -->
 
@@ -92,4 +92,6 @@ Built so far (#1032): the changelog sentence for #4. changelog.d/TASK-1098.added
   - So Teams reduces a set of weekdays to the new start's one weekday and place, and it also drops the series' count (6 meetings became no end).
   - OST keeps such a rule as read and moves only its range, count kept (test_an_unshowable_rule_moved_by_the_start_date_stays_as_read). This difference is on purpose: OST keeps the rule and the count, so nothing of the person's is lost. What Teams does when a series' Until falls before the new start was not part of tl2 and is still open.
 - T, "last" picked on the fourth Thursday Dec 24, 2026 (not the month's last): Teams' Start date stayed 12/24/2026. The sentence read "Occurs every last Thursday from 2:00 PM to 2:30 PM effective Thu 12/24/2026", and "On the last Thursday" was picked. It was discarded unsaved, so what Teams sends for it isn't read. OST moves the Start date to Dec 31 on that pick: this differs from Teams' form.
+
+2026-12-26 (calendar agent), #4 met: the changelog half is on main as 88a5cfbfd (#1032, merged 08:13 UTC), changelog.d/TASK-1098.added.md's sentence on putting a 'day 24' series back to 'On the fourth Thursday' in OST, with its end date as the end and no count. The tests and red drills half is #994's (main 641d476af): node, QML and Rust request-shape tests, each with its red drill, as in 'Built so far (#994)'.
 <!-- SECTION:NOTES:END -->
