@@ -22,8 +22,8 @@ import QtQuick.Controls.Basic
 //   the Events app's own form and event page (EventsView, `classic`), with
 //   its requests, pickers and dialogs.
 // Save keeps the window open on the draft it made; a save that fails says so
-// over the form and leaves it as it is. Closing asks "Discard event" first
-// when something isn't saved, as the calendar's own form.
+// over the form and leaves it as it is. Closing asks "Unsaved changes" first
+// when something isn't saved (UnsavedChangesDialog).
 Window {
     id: win
     /// "webinar" or "townhall" (EventsView's template keys).
@@ -43,13 +43,13 @@ Window {
     minimumWidth: 960; minimumHeight: 480
     color: events.color
 
-    /// Close without asking (OK in Discard event, another account).
+    /// Close without asking (Discard changes, another account).
     property bool leaving: false
     function leave() { leaving = true; close() }
     onClosing: close => {
         if (!leaving && events.formChanged()) {
             close.accepted = false
-            discardDialog.open()
+            unsaved.open()
             return
         }
         win.gone()
@@ -67,6 +67,7 @@ Window {
         notice = d
         if (d.intent === "error") noticeTimer.stop(); else noticeTimer.restart()
         noticeText.Accessible.announce(d.text)
+        unsaved.answered(d.intent !== "error")
     }
 
     Item {
@@ -171,12 +172,11 @@ Window {
             onNewExperience: key => win.newExperience(key)
             onOpenMeetingDetails: (url, start) => win.openMeetingDetails(url, start)
         }
-        // OK: the form and what is typed in it go; Cancel or Esc stay.
-        DiscardEventDialog { id: discardDialog; th: win.th; onDiscarded: win.leave() }
+        UnsavedChangesDialog { id: unsaved; th: win.th; canSave: events.formNamed && !events.formSaving; onSave: events.saveForm(); onDiscarded: win.leave() }
     }
     /// For the tests: the form's view and the question on closing.
     readonly property alias view: events
-    readonly property alias question: discardDialog
+    readonly property alias question: unsaved
 
     // A button that says why it can't be used yet.
     component TipButton: EventButton {

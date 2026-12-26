@@ -31,11 +31,35 @@ Events app basics: docs/spec/events.md.
   draft and keeps the window; the next Saves update it, with who can view
   it, the capacity and `communicationProperties` (all of them,
   `disableAttendeeEmails` and `isSocialShareEnabled` on top) when those
-  changed. Not measured: what the navigation's pages other than Details
-  hold (OST shows the Events app's parts for them, "Available after you
-  save." before there is an event), the start values of the switches (OST:
-  emails on, sharing off), and that the service takes a draft's changed
-  access and capacity in a PATCH.
+  changed.
+- **The classic form's own rules**, read in Teams 26334's code (not yet
+  seen on screen or captured on the wire):
+  - A new webinar is Public when your organization's policy lets everyone
+    in, else Your organization; a town hall is Your organization. Attendee
+    emails start on; a public webinar's sharing starts off.
+  - "Allow sharing to social media from event site" shows for a public
+    webinar only. `isSocialShareEnabled` is null for every event that isn't
+    public; choosing Public sets it to false for a webinar and true for a
+    town hall.
+  - Invite attendees shows for a town hall while its attendee emails are
+    on, and always for People and groups. The emails switch and the access
+    choices are for a draft only.
+  - Closing the window with changes: "Unsaved changes", "Do you want to save
+    your changes?", Discard changes (closes) and Save (stays), an X; a
+    failed save: "Unable to save changes. Let's try again."
+  - `PATCH events/{id}` takes `access {accessType, inviteOnly,
+    isRegistrationEnabled, isDiscoverable}`, `communicationProperties` and
+    `eventCapacityProperties {maxEventCapacity, isBaseEventExperience}`;
+    `allowMeetingChat` is Enabled, Disabled or InMeeting.
+- **Where OST's window still differs from that code**: before the first
+  Save another page of the navigation asks "Save your details first" (OST
+  shows the page, "Available after you save." where it needs the event); a
+  published event's closing question offers to send updates; Publish site
+  asks "Ready to publish?" (OST: the Events app's own question); the
+  organizer is a presenter from the start; the policy isn't asked for a
+  webinar's first access; and a new event is sent as the Events app's form
+  sends it (`clientTags.version` "2.0", `enableOneEventsArtifacts` true)
+  where the classic form has "1.0" and false.
 - **Town hall form** ("New town hall"), differences from Create from
   scratch:
   - Set up experience and options: capacity 1,000 / **3,000** (default) /
