@@ -1,11 +1,11 @@
 ---
 id: TASK-1159
 title: 'Calendar: Outlook''s time line says a kept series in its own words'
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T14:59:00Z'
-updated_date: '2026-12-26T02:24:00Z'
+updated_date: '2026-12-26T03:05:00Z'
 labels:
   - calendar
 dependencies: []
@@ -66,3 +66,19 @@ In Outlook's form (an event on your own calendar) the time line under the date r
 - Tests: tst_calendar_kept_words.qml test_a_monthly_series_by_date_says_its_interval (on day 28; every 2 months on day 28; every 2 years on January 28), 19/19 local in LA and UTC; qmllint clean on both files.
 - Drills (local qml-tests): interval-out (the interval condition removed) red in both interval rows, Actual "Occurs on day 28 of every month from 9:00 AM …" and "Occurs every January 28 from 9:00 AM …"; the old words back red at "on day 28", Actual "Occurs day 28 of every month …".
 <!-- SECTION:NOTES:END -->
+
+Built so far (#1012): kept_series_rule gives the time line the rule a save sends, and MeetingForm.timeLine says a kept series by the week of the month, the form's own monthly series by date and a numbered one's last meeting in the words tl1 read for Teams 26334's form; a series every 2 or more months or years says Teams' repeat-box sentence.
+<!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Outlook's time line (an event on your own calendar) says a series in Teams 26334's own words, as tl1 read them, instead of the form's lossy reading ("Occurs day 28 of every month" for a fourth-Thursday series).
+
+Changes:
+- calendar::kept_series_rule: the rule a save sends for a kept repeat (kept_ews in Graph's words, else the rule as read) with `last`, a numbered relative rule's last meeting; CalendarBackend.keptSeriesRule / CalendarView.keptSeriesRule.
+- MeetingForm.timeLine: "Occurs every fourth Thursday", "Occurs every last Thursday", "Occurs every year on the fourth Thursday of January", with the effective day and until from the kept rule ("until Thu 12/23/2027" for 12 meetings).
+- The form's own monthly words "Occurs on day N of every month"; every 2 or more months or years says Teams' repeat-box sentence instead of a false "every month" / "every year"; kept shapes Outlook's words aren't read for (a count, a set of weekdays) say the same.
+
+Tests: tst_calendar_kept_words.qml (7 kept rows, a weekly one, 3 by-date rows); Rust a_kept_rule_for_the_time_line_names_its_last_meeting and a_kept_repeat_gives_the_rule_its_save_sends. Red drills: no kept rule, no `last`, a start after its month's meeting counted, the interval condition out, the old "Occurs day" words. GitHub: harness-tests 5730 ran 0 failed, all 134 QML files, clippy clean.
+<!-- SECTION:FINAL_SUMMARY:END -->

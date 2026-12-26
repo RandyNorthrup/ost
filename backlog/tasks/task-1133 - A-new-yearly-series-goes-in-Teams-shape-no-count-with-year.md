@@ -1,11 +1,11 @@
 ---
 id: TASK-1133
 title: 'A new yearly series goes in Teams'' shape: no count with year'
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T04:17:00Z'
-updated_date: '2026-12-26T01:40:00Z'
+updated_date: '2026-12-26T09:10:00Z'
 labels:
   - calendar
 dependencies: []
@@ -20,7 +20,7 @@ OST sends a new event's yearly repeat as patternType 5 yearly {interval, month, 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A measured create (test account, deleted after, gone on Graph's word) shows how the middle tier reads OST's yearly pattern: Graph's pattern, interval, month, day and the first two occurrences
+- [x] #1 A measured create (test account, deleted after, gone on Graph's word) shows how the middle tier reads OST's yearly pattern: Graph's pattern, interval, month, day and the first two occurrences
 - [x] #2 A new yearly series is sent in the shape Teams sends, or the measurement shows OST's shape gives the same series, with the capture named in the notes
 - [x] #3 A test holds the sent shape
 <!-- AC:END -->
@@ -46,4 +46,18 @@ OST sends a new event's yearly repeat as patternType 5 yearly {interval, month, 
 2026-12-26 (calendar agent), Codex's thread on #1004 (an edit that leaves a yearly repeat alone was converted, or refused every 2 years): an update converts a new yearly repeat to Teams' shape (mt_update_event, the personal update, update_meeting and a team update) and refuses one every few years only where the rule is new (recurrenceChanged); a rule kept as read, or left alone every few years, goes as it was, and a title-only edit goes. A new meeting (mt_event) converts and refuses as before.
 - Test: a_yearly_repeat_is_converted_only_where_the_rule_is_new (the title alone, personal and team; a new rule refused; left alone every year converted, every 2 years as it was; a create). GitHub harness-tests at the fix's tree (6109a2a86, run 51870510321): api::calendar 193 passed, `drill-verdict --base`: "BASE OK: 193 ran, 0 failed"; clippy (run 51875459333, workspace and desktop -D warnings): both "Finished", exit 0.
 - Drills (drill-verdict, each its own run): old-shape and rel-yearly-keeps-count "RED: api::calendar::tests::a_new_yearly_repeat_goes_as_teams_form_builds_it"; kept-alone (refused wherever the rule isn't kept) RED at row 1, the title alone (calendar.rs:9641); changed-alone (refused only where the rule changed, a create too) RED at row 3, a create every 2 years (9702); unchanged-not-converted (an update left alone not converted) RED at row 4 (9680): each "RED: api::calendar::tests::a_yearly_repeat_is_converted_only_where_the_rule_is_new".
+
+Built so far (#1004): a new yearly repeat goes to the middle tier in Teams' shape, {patternType 5, yearly: {dayOfTheMonth, month}}, and a new relative yearly one without its count (mt_new_pattern in mt_event_in); every few years is refused before anything is sent; test a_new_yearly_repeat_goes_as_teams_form_builds_it with a red drill on the old shape. Open: AC #1, the live create and read-back.
+
+2026-12-26 (calendar agent), y1133 (00:15–00:23 UTC, linuxlt, OST Test 4's own calendar, a harness build of task-1133-yearly-shape at b7382da4b, sha256 9a43af5f…b27): three new series made through OST's form and the middle tier, read back through Graph (OST's detail op) and its calendar view, cancelled as series and gone on the server's word (each master's read "This isn't available"; five windows read back none):
+- y1 yearly December 24: made (schedule err none); Graph absoluteYearly interval 1, month 12, dayOfMonth 24, range noEnd from 2026-12-24; first two 2026-12-24, 2027-12-24.
+- y2 yearly February 29, 2028: made; Graph absoluteYearly interval 1, month 2, dayOfMonth 29, from 2028-02-29; occurrences 2028-02-29 and 2029-02-28 (a common year's falls on February 28).
+- m1 monthly day 24 (the control): made; absoluteMonthly interval 1, dayOfMonth 24; first two 2026-12-24, 2027-01-24.
+AC #1: measured.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A new yearly series goes to the middle tier in Teams' own shape, {patternType 5, yearly: {dayOfTheMonth, month}}, and a new relative yearly one without its count (mt_new_pattern in mt_event_in, #1004). Every few years is refused before sending, and an edit that leaves the repeat alone keeps it as it was. Tested at the request level with red drills. y1133 measured the live create and read-back on a test account (December 24 and February 29 as Teams makes them), all deleted.
+<!-- SECTION:FINAL_SUMMARY:END -->
