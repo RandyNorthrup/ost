@@ -467,8 +467,8 @@ Window {
     // channels.
     Repeater {
         model: window.slackShortcuts ? ["activity", "chat", "calendar", "calls", "onedrive"] : []
-        Item { required property string modelData; required property int index
-            Shortcut { sequence: "Ctrl+Shift+" + (index + 1); onActivated: rail.current = modelData } }
+        Item { id: slackAppKey; required property string modelData; required property int index
+            Shortcut { sequence: "Ctrl+Shift+" + (slackAppKey.index + 1); onActivated: rail.current = slackAppKey.modelData } }
     }
     Shortcut { enabled: window.slackShortcuts; sequence: "Ctrl+;"; onActivated: window.needShortcutsDialog().open() }
     Shortcut { enabled: window.slackShortcuts; sequence: "Ctrl+K"; onActivated: titleBar.focusSearch() }
@@ -487,8 +487,8 @@ Window {
     // order (Separate view's Teams included).
     Repeater {
         model: 9
-        Item { required property int index
-            Shortcut { sequence: "Ctrl+" + (index + 1); onActivated: rail.pickAt(index) } }
+        Item { id: barAppKey; required property int index
+            Shortcut { sequence: "Ctrl+" + (barAppKey.index + 1); onActivated: rail.pickAt(barAppKey.index) } }
     }
     // Open existing conversation in new window (Teams' PopoutConversation).
     // (As the conversation's own Open in new window: a channel in a channel
@@ -673,9 +673,10 @@ Window {
     Repeater {
         model: 5
         Item {
+            id: chatTabKey
             required property int index
             // (Only with a conversation shown: Calendar's Alt+1…7 are its own.)
-            Shortcut { sequence: "Alt+" + (index + 1); enabled: conversation.visible; onActivated: conversation.openTab(index) }
+            Shortcut { sequence: "Alt+" + (chatTabKey.index + 1); enabled: conversation.visible; onActivated: conversation.openTab(chatTabKey.index) }
         }
     }
     Shortcut { sequence: "Alt+N"; onActivated: { rail.current = "calendar"; window.needCalendar().newMeeting() } }
@@ -4189,6 +4190,7 @@ Window {
         id: hostedApps
         model: hostedModel
         Loader {
+            id: hostedApp
             required property string json
             readonly property var modelData: JSON.parse(json)
             property bool opened: false
@@ -4199,19 +4201,19 @@ Window {
             active: opened
             anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }
             sourceComponent: modelData.appId ? personalAppComp : webAppComp
-            Component { id: webAppComp; WebApp { appName: modelData.name; appIcon: modelData.icon; appColor: modelData.color; home: modelData.url } }
+            Component { id: webAppComp; WebApp { appName: hostedApp.modelData.name; appIcon: hostedApp.modelData.icon; appColor: hostedApp.modelData.color; home: hostedApp.modelData.url } }
             Component {
                 id: personalAppComp
                 WebApp {
-                    appName: modelData.name; appId: modelData.appId; teamsHost: true; personalApp: true
-                    personalSubEntity: modelData.key === "avatars" ? window.avatarBuilderSubEntity : ""
+                    appName: hostedApp.modelData.name; appId: hostedApp.modelData.appId; teamsHost: true; personalApp: true
+                    personalSubEntity: hostedApp.modelData.key === "avatars" ? window.avatarBuilderSubEntity : ""
                     // Copilot as the chat list's row opens it (server-rendered).
-                    ssr: !!modelData.ssr
-                    runtimeSupports: modelData.key === "copilot" ? ({ appPerformanceMetrics: {}, copilot: { eligibility: {} } }) : null
-                    frameAllow: modelData.key === "copilot" ? "clipboard-write *; media-playback-while-not-visible 'none'; local-network-access *; display-capture *;" : ""
+                    ssr: !!hostedApp.modelData.ssr
+                    runtimeSupports: hostedApp.modelData.key === "copilot" ? ({ appPerformanceMetrics: {}, copilot: { eligibility: {} } }) : null
+                    frameAllow: hostedApp.modelData.key === "copilot" ? "clipboard-write *; media-playback-while-not-visible 'none'; local-network-access *; display-capture *;" : ""
                     // The Avatars app's colour icon (its definition's
                     // largeImageUrl), as Teams' header shows it.
-                    tileUrl: modelData.key === "avatars" ? (avatarHost.app.icon || "") : ""
+                    tileUrl: hostedApp.modelData.key === "avatars" ? (avatarHost.app.icon || "") : ""
                     onPresentRequested: window.presentApp(appName)
                 }
             }
