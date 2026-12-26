@@ -1797,7 +1797,10 @@ async fn seen_after_a_held_page(
     };
     let ((), loaded) = tokio::join!(
         held,
-        tokio::time::timeout(bound, load_messages(chat.to_string(), false, true))
+        tokio::time::timeout(
+            bound,
+            load_messages(chat.to_string(), false, true, RowNow::default())
+        )
     );
     let (json, ..) = loaded.expect("the load ended").expect("the load answered");
     let timeline: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
@@ -1833,6 +1836,10 @@ fn seen_kept_for(chat: &str) {
             }),
             rc: Default::default(),
             pinned: Vec::new(),
+            rc_pushes: 0,
+            sync: None,
+            thread: String::new(),
+            from: None,
         },
     );
 }
