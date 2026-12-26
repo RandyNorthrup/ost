@@ -622,6 +622,19 @@ pub struct NewEvent {
     /// registration converter drops its form ids "predefined-…" /
     /// "custom-…"), sent as the event's `registrationInfo`.
     pub questions: Vec<Value>,
+    /// The classic webinar and town hall form's Enable attendee emails and
+    /// Allow sharing to social media (TASK-0831), for a new event. None:
+    /// what the Events app's form sends, which has neither.
+    pub attendee_emails: Option<bool>,
+    pub social_share: Option<bool>,
+    /// The classic form's Save on its draft: who can view it, and its
+    /// capacity, changed since they were saved, so the update sends them
+    /// (the Events app's Edit details doesn't).
+    pub changed_access: bool,
+    pub changed_capacity: bool,
+    /// The same Save with a switch above changed: every communication
+    /// property of the event, the switches' on top (Teams sends them all).
+    pub communication: Option<Value>,
 }
 
 /// Someone (or a room or group) from the form's pickers.
@@ -806,15 +819,30 @@ pub fn zones() -> Value {
     )
 }
 
+/// The form's access as the service has it: its type and whether only
+/// invited people get in.
+fn access_of(e: &NewEvent) -> (&'static str, bool) {
+    match e.access.as_str() {
+        "Public" => ("Public", false),
+        "Private" => ("Private", true),
+        _ => ("Private", false),
+    }
+}
+
+/// A chosen capacity as the service has it; null for Teams' default.
+fn capacity_of(e: &NewEvent) -> Value {
+    if e.capacity > 0 {
+        json!({ "maxEventCapacity": e.capacity, "isBaseEventExperience": e.base_experience })
+    } else {
+        Value::Null
+    }
+}
+
 /// The new event as Teams sends it (`POST events`): a draft with you as the
 /// owner, the people and rooms from the pickers, Teams' default meeting
 /// options (with All options' changes) and theme.
 pub fn create_body(e: &NewEvent, owner: &Value, tz: Value, promo: &str) -> Value {
-    let (access_type, invite_only) = match e.access.as_str() {
-        "Public" => ("Public", false),
-        "Private" => ("Private", true),
-        _ => ("Private", false),
-    };
+    let (access_type, invite_only) = access_of(e);
     let town_hall = e.event_type == "Townhall";
     let mut meeting_options = new_meeting_options(e, town_hall);
     merge_options(&mut meeting_options, e.meeting_options.as_ref());
@@ -836,8 +864,8 @@ pub fn create_body(e: &NewEvent, owner: &Value, tz: Value, promo: &str) -> Value
         "presenters": e.presenters.iter().chain(presenting(&e.rooms)).map(|p| person_body(p, Some(""))).collect::<Vec<_>>(),
         "attendees": e.attendees.iter().chain(viewing(&e.rooms)).map(|p| person_body(p, None)).collect::<Vec<_>>(),
         "communicationProperties": {
-            "isReminderEmailEnabled": true, "isGroupMailboxEnabled": true, "disableAttendeeEmails": false,
-            "isSocialShareEnabled": null, "isSeparateAttendeeInvitesEnabled": false, "enableOneEventsArtifacts": true,
+            "isReminderEmailEnabled": true, "isGroupMailboxEnabled": true, "disableAttendeeEmails": e.attendee_emails == Some(false),
+            "isSocialShareEnabled": e.social_share, "isSeparateAttendeeInvitesEnabled": false, "enableOneEventsArtifacts": true,
             "enablePreviewOneEventsArtifacts": false, "enableNotifyForNonRegAttendeesEmail": false,
             "enableOneEventsEmailTemplates": false, "enableEventAccessLobbyValidation": true
         },
@@ -850,11 +878,7 @@ pub fn create_body(e: &NewEvent, owner: &Value, tz: Value, promo: &str) -> Value
             "useBackroomChatAsMainThread": false, "useStreamingThreadForApps": town_hall
         },
         "registrationInfo": registration_info(&e.questions),
-        "eventCapacityProperties": if e.capacity > 0 {
-            json!({ "maxEventCapacity": e.capacity, "isBaseEventExperience": e.base_experience })
-        } else {
-            Value::Null
-        },
+        "eventCapacityProperties": capacity_of(e),
         "substrateGroupSessionKey": uuid::Uuid::new_v4().to_string(),
         "meetingOptions": meeting_options,
         "clientTags": { "version": "2.0" },
@@ -1437,7 +1461,7 @@ pub fn update_body(e: &NewEvent) -> Value {
     };
     let mut options = new_meeting_options(e, e.event_type == "Townhall");
     merge_options(&mut options, e.meeting_options.as_ref());
-    json!({
+    let mut body = json!({
         "type": if e.event_type.is_empty() { "Webinar" } else { e.event_type.as_str() },
         "title": e.title,
         "description": e.description,
@@ -1447,7 +1471,19 @@ pub fn update_body(e: &NewEvent) -> Value {
         "presenters": e.presenters.iter().chain(presenting(&e.rooms)).map(|p| person_body(p, Some(&e.session_id))).collect::<Vec<_>>(),
         "attendees": e.attendees.iter().chain(viewing(&e.rooms)).map(|p| person_body(p, None)).collect::<Vec<_>>(),
         "meetingOptions": options,
-    })
+    });
+    if e.changed_access {
+        let (access_type, invite_only) = access_of(e);
+        body["access"]["accessType"] = json!(access_type);
+        body["access"]["inviteOnly"] = json!(invite_only);
+    }
+    if e.changed_capacity {
+        body["eventCapacityProperties"] = capacity_of(e);
+    }
+    if let Some(c) = e.communication.as_ref().filter(|c| c.is_object()) {
+        body["communicationProperties"] = c.clone();
+    }
+    body
 }
 
 pub async fn update(client: &TeamsClient, id: &str, e: &NewEvent) -> Result<()> {
@@ -2682,6 +2718,49 @@ mod tests {
         assert_eq!(
             big["eventCapacityProperties"],
             json!({"maxEventCapacity": 10000, "isBaseEventExperience": true})
+        );
+    }
+
+    /// The classic webinar and town hall form's switches and its Save on a
+    /// draft (TASK-0831); without them the bodies are the Events app's.
+    #[test]
+    fn the_classic_forms_choices_are_sent() {
+        let from = |v: Value| serde_json::from_value::<NewEvent>(v).unwrap();
+        let new = |v: Value| {
+            create_body(&from(v), &json!({}), json!({}), "")["communicationProperties"].clone()
+        };
+        let plain = new(json!({}));
+        assert_eq!(plain["disableAttendeeEmails"], false);
+        assert_eq!(plain["isSocialShareEnabled"], Value::Null);
+        let off = new(json!({"attendeeEmails": false, "socialShare": false}));
+        assert_eq!(off["disableAttendeeEmails"], true);
+        assert_eq!(off["isSocialShareEnabled"], false);
+        let on = new(json!({"attendeeEmails": true, "socialShare": true}));
+        assert_eq!(on["disableAttendeeEmails"], false);
+        assert_eq!(on["isSocialShareEnabled"], true);
+
+        let kept = update_body(&from(
+            json!({"access": "Public", "capacity": 1000, "attendeeEmails": true, "communication": null}),
+        ));
+        assert_eq!(
+            kept["access"],
+            json!({"isRegistrationEnabled": false, "isDiscoverable": false})
+        );
+        assert!(kept.get("eventCapacityProperties").is_none());
+        assert!(kept.get("communicationProperties").is_none());
+        let changed = update_body(&from(json!({
+            "access": "Private", "capacity": 1000, "changedAccess": true, "changedCapacity": true,
+            "communication": {"isReminderEmailEnabled": true, "disableAttendeeEmails": true}
+        })));
+        assert_eq!(changed["access"]["accessType"], "Private");
+        assert_eq!(changed["access"]["inviteOnly"], true);
+        assert_eq!(
+            changed["eventCapacityProperties"],
+            json!({"maxEventCapacity": 1000, "isBaseEventExperience": false})
+        );
+        assert_eq!(
+            changed["communicationProperties"],
+            json!({"isReminderEmailEnabled": true, "disableAttendeeEmails": true})
         );
     }
 
