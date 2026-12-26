@@ -5168,7 +5168,10 @@ Item {
                         id: unitMenu
                         // (No tabOut: in a dialog Tab goes on along Qt's chain.)
                         y: unitBox.height + 2
-                        items: [qsTr("Day"), qsTr("Week"), qsTr("Month"), qsTr("Year")].map(l => ({ label: l }))
+                        // (The keyboard on the unit chosen, checked as
+                        // Fluent's dropdown shows it.)
+                        startOnChecked: true
+                        items: [qsTr("Day"), qsTr("Week"), qsTr("Month"), qsTr("Year")].map((l, i) => ({ label: l, checked: ["day", "week", "month", "year"][i] === recDialog.unit }))
                         onPicked: i => {
                             const u = ["day", "week", "month", "year"][i]
                             if (u !== recDialog.unit) {
@@ -5700,6 +5703,8 @@ Item {
                     id: respMenu
                     // (No tabOut: in a dialog Tab goes on along Qt's chain.)
                     y: respBox.height + 2
+                    // (The keyboard on the answer chosen.)
+                    startOnChecked: true
                     width: 152
                     items: [["Accept", qsTr("Accept")], ["Decline", qsTr("Decline")], ["Tentative", qsTr("Tentative")], ["Follow", qsTr("Follow")]].map(l => ({ label: l[1], checked: rsvpDialog.response === l[0] }))
                     onPicked: i => rsvpDialog.response = ["Accept", "Decline", "Tentative", "Follow"][i]

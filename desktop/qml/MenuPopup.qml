@@ -443,10 +443,17 @@ Popup {
         if (!back && a && a !== w.contentItem && a.visible && !owns(a)) return
         if (p.visible && p.enabled) p.forceActiveFocus()
     }
+    /// A dropdown's list (Response, Repeat unit): the keyboard starts on
+    /// the chosen (checked) row, else the first, as Fluent's Listbox does
+    /// (Teams 26334's bundle: on mount it focuses selectedOptions[0], else
+    /// first(); TASK-0857.01).
+    property bool startOnChecked: false
     function toFirstStop() {
         const s = stops()
-        current = s.length ? s[0].i : -1
-        currentPart = s.length ? s[0].part : ""
+        const c = startOnChecked ? s.find(x => x.part === "" && items[x.i].checked === true) : undefined
+        const f = c || s[0]
+        current = f ? f.i : -1
+        currentPart = f ? f.part : ""
     }
     onAboutToShow: {
         built = true
