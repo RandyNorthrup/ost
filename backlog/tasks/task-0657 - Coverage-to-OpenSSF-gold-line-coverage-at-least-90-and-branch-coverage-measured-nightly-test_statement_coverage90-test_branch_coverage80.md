@@ -7,11 +7,12 @@ status: In Progress
 assignee:
   - '@claude-coverage'
 created_date: '2026-12-10T02:20:00Z'
-updated_date: '2026-12-24T00:45:00Z'
+updated_date: '2026-12-25T19:42:00Z'
 labels:
   - testing
   - openssf
 dependencies: []
+priority: high
 ---
 
 ## Description
@@ -110,4 +111,9 @@ Built so far (#879): three packages: start_tagged's decisions moved into tested 
 Built so far (cov90-oauth PR, 2026-12-23): src/auth/oauth.rs's renewals and sign-in, tested against a mock Azure AD / middle tier (oauth_renew_net_tests.rs, 10 tests; tests only, no behaviour change). Covered: a personal refresh with one token throttled or offline keeps the rest and the rotated refresh token; the same token refused fails as an ended session; a lapsed renewal names the token it couldn't get; a work refresh keeps the IC3 and recorder tokens it couldn't renew; a sign-in names each missing token, and without a refresh token asks nothing; the web view is loaded ahead of a browser sign-in's renewal only; a token asked before a sign-out isn't minted after it; a sign-out removes only its profile's desktop files; a throttled or offline work renewal keeps every token, is asked once, and signs nobody out. Runs: renew_net_tests 10/10 (51416901048), clippy green (51416900829); drills: eight mutations of oauth.rs together red 9/9 (51329076405), Graph-failure-ends-the-refresh red 2/10 (51339832439).
 
 Built so far (crypto risks docs PR, 2026-12-23): docs/security/cryptography.md gains "MD5 in TURN and HMAC-SHA1 in STUN: risks and what limits them" (where they're used, why OST can't choose others, what an attacker could and couldn't do, what limits it), the description the badge team's proposed crypto_weaknesses exception asks for at silver. openssf-best-practices.md: crypto_weaknesses and achieve_silver agreed in principle, waiting for the badge team's PR 3192; the form's answer stays Unmet until it is merged and live.
+
+Figures as of the 2026-12-25 backlog collection. Lines: main's last finished push Coverage run 51814197698 (97b268719). Branches: the nightly 51701773147 (6343f598a). Per-function counts are missed branch outcomes read from that nightly's branch-lcov.info; they replace the counts from run 50944804516 in the description.
+- Totals: lines 89.64 % of app code with the files left out (16,446 of 158,819 missed), 74.83 % of all app code (50,671 of 201,327). Branches 78.39 % with the files left out (6,401 of 29,615 missed), 63.98 % of all app code (13,496 of 37,467).
+- To gold: 564 more lines covered for 90 % (142,373 of 158,819 now), 478 more branches for 80 % (23,214 of 29,615 now). COVERAGE_FLOOR is still 88.9.
+- Criteria: none ticked yet. #2's nightly job runs, but coverage.md's branch figures are from 2026-12-10/11 and the OpenSSF doc's from 2026-12-22. A docs PR after tonight's nightly brings both up to date, with run ids.
 <!-- SECTION:NOTES:END -->

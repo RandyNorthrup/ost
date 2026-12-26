@@ -3,10 +3,11 @@ id: TASK-0945
 title: >-
   Search: the title bar's search box keeps the query on the results page, as
   Teams (found in TASK-0671)
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-22T00:11:00Z'
-updated_date: '2026-12-23T20:45:00Z'
+updated_date: '2026-12-25T19:37:00Z'
 labels:
   - search
   - parity
@@ -43,4 +44,6 @@ So Teams keeps the query in the box only while the results page is the one it op
 Slot s0945a, testpc2, 2026-12-23 20:30–20:43 UTC (OST Test 2; Teams 26334 read over CDP first; OST = this branch's harness build at Teams' window size 1600x852):
 - On the results page the box keeps the query ("ost") in Light, Dark and High contrast; going to Chat empties it, in all three. Not read: the clear button's presence, and the box after Back to the results (AC #2's second half). The harness's shot timer quit OST about 30 s after sign-in, before the mode's Back step (the runner passed a screenshot path; same trap as TASK-0632's 18:35 run), so each theme's step ended red at "chat".
 - Pictures of each state in each theme are kept with the slot's output. 0 QML errors. OST stopped, its tokens and folders removed, testpc2 muted.
+
+Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): In Progress, not To Do: the box's behaviour is on main (74280254b). Slot s0945a (2026-12-23) read the kept query in Light, Dark and High contrast and the box emptied on leaving; not read yet: the clear button, the box after Back (AC #2's second half), and clearing (AC #3). No criterion is ticked until those are read.
 <!-- SECTION:NOTES:END -->

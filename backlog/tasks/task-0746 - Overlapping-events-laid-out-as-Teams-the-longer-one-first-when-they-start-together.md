@@ -4,9 +4,10 @@ title: >-
   Overlapping events laid out as Teams: the longer one first when they start
   together
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-12T07:11:00Z'
-updated_date: '2026-12-15T04:17:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - week-view
@@ -33,3 +34,9 @@ Wed Dec 16 had overlap A 10:00-11:00, recurring 10:00-10:30 and overlap B 10:30-
 <!-- SECTION:NOTES:BEGIN -->
 Built (95fa8e31d): events that start together go longer first (10:00-11:00 left of 10:00-10:30) in the day's lanes and the month's lists; the lane layout moves to calendar_layout.js layLanes, with tests (the Dec 16 case). Light live (2026-12-13 19:26-19:36 UTC / 11:26-11:36 PT): OST Test 1 in testpc2's WSL, 1600 x 852, QML disk cache off, the audit's test events (deleted after). 10:00-11:00 sits left of 10:00-10:30 on Dec 16. Dark and High contrast (2026-12-14 11:33-11:40 UTC / 03:33-03:40 PT): this branch's build (cal15) in testpc2's WSL as OST Test 2, 1600 x 852, the audit's test events (deleted after), captures o6d_grid_* / o6c_grid_* (Work week, Week, Month), side by side with Teams desktop 26334's t3d_week / t3d_month / t3h_week / t3h_month (testpc2, OST Test 2, 2026-12-12, Teams' theme through teams_theme.sh). 'OST audit overlap A' (10:00-11:00) left of B in Week, and listed first in Month, as Teams'. Screenshots are kept by the calendar agent.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. Events that start together are laid out longer first, as Teams 26334 does, in the day lanes and the month lists; the lane layout moved to calendar_layout.js layLanes with a test for the Dec 16 case (ef8979dd1). Compared live in Light, Dark and High contrast (2026-12-13 and 12-14).
+<!-- SECTION:FINAL_SUMMARY:END -->

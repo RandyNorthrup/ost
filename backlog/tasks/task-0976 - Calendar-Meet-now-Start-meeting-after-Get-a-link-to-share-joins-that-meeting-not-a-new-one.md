@@ -5,9 +5,9 @@ title: >-
   not a new one
 status: In Progress
 assignee:
-  - '@claude'
+  - '@meetx'
 created_date: '2026-12-22T08:02:00Z'
-updated_date: '2026-12-22T09:04:00Z'
+updated_date: '2026-12-25T22:15:00Z'
 labels:
   - desktop
   - calendar

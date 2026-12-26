@@ -5,10 +5,13 @@ title: >-
   call delegation, speed dial
 status: In Progress
 assignee:
-  - '@claude-task-0354'
+  - '@calls-agent'
 created_date: '2026-11-27T17:31:00Z'
-updated_date: '2026-12-24T06:25:00Z'
-labels: []
+updated_date: '2026-12-25T22:14:00Z'
+labels:
+  - calls
+  - parity
+  - desktop
 dependencies: []
 priority: medium
 ---

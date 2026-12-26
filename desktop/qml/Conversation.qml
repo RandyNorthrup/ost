@@ -2569,16 +2569,22 @@ Rectangle {
           }
           readonly property var hidden: root.tabNames.map((n, i) => i).filter(i => shown.indexOf(i) < 0)
         }
-        // By keyboard a tab list, as Teams' (teamsorder on testpc1,
-        // 2026-12-25, a chat's header; TASK-1150): one Tab stop, Left / Right
-        // and Home / End move the focus along the tabs, "+N" and Add a tab
-        // (End is Add a tab) and select nothing; Enter or Space opens the
-        // focused one as a click does. Tab back in lands on the tab the
-        // focus left, or the selected one once the selection changed.
+        // By keyboard a tab list, as Teams' (Teams 26334.1708.5530.6563 on
+        // testpc1, 2026-12-25, a group chat's header; TASK-1150): one Tab
+        // stop, Left / Right and Home / End move the focus along the tabs,
+        // "+N" and Add a tab (End is Add a tab) and select nothing, and the
+        // arrows go round at either end; Enter or Space opens the focused
+        // one as a click does. Tab out and back in lands on the selected
+        // tab, wherever the arrows left the focus.
         RovingRow {
             id: tabs
             objectName: "conversationTabs"
             items: [tabRepeater, tabOverflow, addTabButton]
+            wrap: true
+            selected: {
+                const i = root.tab === "" ? 0 : root.tabNames.indexOf(root.tab);
+                return tabRepeater.count > i && i >= 0 ? tabRepeater.itemAt(i) : null;
+            }
             Accessible.role: Accessible.PageTabList
             // (A chat with someone on Teams free has no tabs in Teams.)
             visible: !root.narrowTitle && (!root.popout || root.windowTabs) && !root.externalOneOnOne && !(root.personal && root.chatRequest)
@@ -2740,7 +2746,9 @@ Rectangle {
                 HoverHandler { id: plusHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: tabOverflowMenu.open() }
                 FocusOutline {}
-                Accessible.role: Accessible.Button
+                // A tab in the tab list, as Teams' tab-overflow-button (role
+                // tab, in the tablist; Teams 26334.1708, tabs1150).
+                Accessible.role: Accessible.PageTab
                 Accessible.name: qsTr("%1 more tabs.").arg(tabsFit.hidden.length)
                 // By keyboard the menu opens with its outline, as Teams'.
                 Accessible.onPressAction: { tabOverflowMenu.open(); tabOverflowMenu.focusRing = true }

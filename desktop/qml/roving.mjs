@@ -82,12 +82,14 @@ export function keyPressed(group, e, focused, vertical, rtl, press) {
     if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return false;
     if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) {
         // Tab or Shift+Tab out: back in, the focus goes to the item it left,
-        // whether the arrows or a menu giving the focus back put it there.
+        // whether the arrows or a menu giving the focus back put it there;
+        // in a tab list with a selected item shown, to that one instead.
         const s = stops(group.items);
         const at = stopOf(group, s, focused);
         if (at) {
-            group.current = at;
-            group.lastIndex = s.indexOf(at);
+            const back = group.selected && s.includes(group.selected) ? group.selected : at;
+            group.current = back;
+            group.lastIndex = s.indexOf(back);
         }
         return false;
     }

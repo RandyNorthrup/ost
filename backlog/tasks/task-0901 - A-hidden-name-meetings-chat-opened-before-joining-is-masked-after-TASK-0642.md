@@ -3,10 +3,14 @@ id: TASK-0901
 title: A hidden-name meeting's chat opened before joining is masked (after TASK-0642)
 status: In Progress
 assignee:
-  - '@claude'
+  - '@coverage-agent'
 created_date: '2026-12-19T05:54:00Z'
-updated_date: '2026-12-24T04:27:00Z'
-labels: []
+updated_date: '2026-12-26T00:08:00Z'
+labels:
+  - meetings
+  - chat
+  - privacy
+  - security
 dependencies: []
 priority: high
 ---

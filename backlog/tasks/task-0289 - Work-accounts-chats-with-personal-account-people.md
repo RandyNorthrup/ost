@@ -3,9 +3,9 @@ id: TASK-0289
 title: 'Work accounts: chats with personal-account people'
 status: To Do
 assignee:
-  - '@tperH'
+  - '@compose-agent'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-12-14T06:57:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - personal-accounts
 dependencies:
@@ -13,6 +13,7 @@ dependencies:
 references:
   - docs/research/personal-accounts-features.md
   - docs/research/personal-accounts-protocol.md
+priority: medium
 ---
 
 ## Description
@@ -75,6 +76,8 @@ Built so far: everything in PR #68 (merged 2026-11-27): names/pictures via fetch
 - Left for AC #2: unchanged. OST's search > External row > sticky thread path is built and was verified from the found-person step (by MRI) and with a real discoverable account's lookup; only an end-to-end run from a typed test address is missing, and it needs a personal test account whose email Microsoft lets be searchable (the switch doesn't persist on these new accounts; a different or older account, or Microsoft support, may be needed).
 
 - 2026-12-05 (@limits0550): Known limit, blocked outside our control: AC #2 needs Microsoft's people search (externalsearchv3) to return a personal account's address, and the personal test accounts' email discoverability setting doesn't persist, so the search answers []. Documented in CHANGELOG [Unreleased] Known limits and docs/help/get-started/personal-accounts.md (Limits).
+
+Status check (2026-12-25 backlog collection): To Do is kept on purpose. #1 and #3 are built and on main (d06a88220, d597f20b3). #2 waits on a live check: a work user starting a chat by email with a discoverable personal account. Its assignee @tperH no longer runs, and the owners list names nobody, so the task waits for an owner and a slot.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

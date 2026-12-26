@@ -1,10 +1,11 @@
 ---
 id: TASK-0999
 title: A scheduled message Teams does not take comes back to its box
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx'
 created_date: '2026-12-22T16:37:00Z'
-updated_date: '2026-12-24T06:05:00Z'
+updated_date: '2026-12-25T19:46:00Z'
 labels:
   - compose
   - 0.6.3
@@ -31,4 +32,8 @@ Pressing Send on a scheduled message clears the box and its draft at once; the m
 
 <!-- SECTION:NOTES:BEGIN -->
 Closing sweep 2026-12-24: code on main (4b25ad82b), none proven: the only test (backend_net_tests.rs::a_message_that_couldnt_be_scheduled_comes_back_whole) feeds the kept draft; nothing fails the schedule request (offline, 429) or checks the box taking it back, the status line, the sign-in check (#2), files kept on failure (#3) or the clip back into a box (#5).
+
+Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #1 NO TEST: schedule_outgoing's Err arm gives back (4b25ad82b) but a_message_that_couldnt_be_scheduled_comes_back_whole calls back_draft/returned_draft directly; no failing schedule, box or status line asserted (and give_back says 'back in its box' for the kept-draft case too). #2 NO TEST (give_back_to's session check). #3 NO TEST (release_files_of only on Ok). #4 NOT BUILT (no offline/429 failure of POST users/ME/drafts). #5 partly tested (keep_unsent to Downloads); the toast and clip-back are source checks only. Live: linuxlt OST Test 1, schedule offline with picture, quote, Urgent and clip: back in box with status; with another chat shown; with a sign-in change before the failure.
+
+Backlog collection 2026-12-25 (meetx): not a duplicate of the task for an EDIT of a scheduled message failing (this one is the first schedule SEND failing), nor of compose's task for a message with files that cannot go (its own note says the same). All stay.
 <!-- SECTION:NOTES:END -->

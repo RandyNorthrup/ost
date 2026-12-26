@@ -1,9 +1,11 @@
 ---
 id: TASK-1088
 title: 'VA-API decoder: a far frame_num gap costs as little as a short one'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calls'
 created_date: '2026-12-24T09:41:00Z'
+updated_date: '2026-12-25T19:40:00Z'
 labels:
   - calls
   - security
@@ -23,3 +25,9 @@ The GPU H.264 decoder (main only, not in a release) fills a gap in frame_num by 
 - [ ] #2 The order counts after a gap are the same as when each skipped frame_num went by
 - [ ] #3 Tests count the steps and use no wall-clock time
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-25: code on branch task-vaapi-gap (5ed2208cc, with the audio-only clippy fix ce0cac27b), not on main; on the list for the next feature release, first after the answered-call mute stack.
+<!-- SECTION:NOTES:END -->

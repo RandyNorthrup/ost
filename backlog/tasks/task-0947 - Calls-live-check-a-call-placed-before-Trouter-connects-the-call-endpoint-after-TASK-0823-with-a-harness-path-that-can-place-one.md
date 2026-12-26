@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-22T00:13:00Z'
+updated_date: '2026-12-25T17:28:00Z'
 labels:
   - calls
   - trouter
@@ -29,3 +30,9 @@ Built so far: the endpoint wait itself (TASK-0823, #833) and its unit tests; che
 - [ ] #2 Live: a call OST places in its first seconds, before "Trouter connected" (logged order), waits for the endpoint and connects with Teams desktop, its call events arriving on the v4/c socket
 - [ ] #3 The same with OST_TROUTER_SOCKETIO=1 (the socket.io fallback)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): #1 not built: the --rc-commands timer lives in HarnessTimers.qml, made with the main window (Main.qml:744); no launch argument or from-start timer. #2 and #3 open (live, after #1): a test-harness OST on the laptop calls Teams desktop on a test PC, 2 accounts, about 20 + 15 min.
+<!-- SECTION:NOTES:END -->

@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-23T12:53:00Z'
-updated_date: '2026-12-24T00:48:00Z'
+updated_date: '2026-12-25T19:42:00Z'
 labels:
   - messaging
   - reliability
@@ -38,3 +38,9 @@ Teams (26304, module 763654 `xt` and `dt`): on a failed page its hook logs "Unli
 - 01c560b73: Reactors { people, complete }; reaction_users_incomplete signal (NO_PEOPLE_SIGNALS); WhoReacted note line, reopen asks again.
 - Runs: react tests 23/23 (51337744663), identity_mask 101/101 (51347425582), reactor drill red 3/3 at targets (51342478097); tst_who_reacted_incomplete 6/6 locally, drills red (4/4 and 1/1). qml-tests kind not on main's agent-build.yml yet.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. Who reacted keeps the people earlier pages named when a later page fails (throttled or offline) and marks the list incomplete; a failed first page still fails. The list shows a line that it couldn't load everyone, only for its own message, key and count; reopening asks again, and a whole list drops the line (bf503c93b). The new signal is classified ids-only for identity masking. Runs: react tests 23/23 (51337744663), identity_mask 101/101 (51347425582), the reactor drill red 3/3 (51342478097).
+<!-- SECTION:FINAL_SUMMARY:END -->

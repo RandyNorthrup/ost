@@ -1420,12 +1420,25 @@ impl qobject::Backend {
                 if push.call_activity() {
                     CALL.queue(|mut call| call.as_mut().other_device_calls_changed());
                 }
-                for m in push.message_events().into_iter().filter(|_| !recovered) {
+                // A message delivered again (the same one, its same
+                // version) isn't announced twice: no second bubble,
+                // notification, card or sound (TASK-1135). Asked and marked
+                // here, where it goes to them.
+                let messages = super::delivered::announce(
+                    push.message_events(),
+                    recovered,
+                    &user_mri_any_thread(),
+                    &mut super::delivered::seen(),
+                    std::time::Instant::now(),
+                );
+                for (m, announce) in messages {
                     let qt2 = qt.clone();
                     let _ = qt.queue(move |mut this| {
                         this.as_mut().typer_posted(&m);
-                        this.as_mut().maybe_chat_bubble(&m);
-                        this.as_mut().maybe_notify(m, qt2)
+                        if announce {
+                            this.as_mut().maybe_chat_bubble(&m);
+                            this.as_mut().maybe_notify(m, qt2);
+                        }
                     });
                 }
                 for t in push.typing_events() {

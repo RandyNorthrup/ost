@@ -59,4 +59,6 @@ Priority from the gap list: P2. Created by the 2026-12-08 parity audit of docs/p
 - AC3 (share zoom): per the coordinator, the zoom moves to #344's ShareZoom (meetx); check after it merges.
 
 - 2026-12-24 (meetx, #3): the Alt+Shift keys were on main since #344 (CallWindow's seven Shortcuts into the viewed ShareZoom) but untested. They are now ShareZoomKeys.qml, which the call window uses with its viewedZoom, and tst_share_zoom_keys.qml presses the real sequences against a real ShareZoom: Alt+Shift+= / + zoom in by Teams' steps (120, 145, 170, 200 %, stopping at 200), - / _ out, 0 back to 100 % and the centre, the arrows pan 20 px, each step announced ("Zoomed in to 120%", "Zoom is reset to 100%"); without Alt or without a share viewed, nothing. Qt 6.11.2 offscreen: 6 pass. Red drills: Alt+Shift+- wired to zoomIn, 1 fails; Alt+Shift+Right removed, 1 fails; restored, 6 pass. qmllint 0 above the baseline; node tests 664 pass. Live, against Teams desktop: with #4.
+
+Built so far (#932): the OS-wide call keys register again after the GlobalShortcuts portal restarts, tested against a stand-in portal. Still open: #4, the live check against Teams desktop, and what happens after the person's earlier "no" to the portal.
 <!-- SECTION:NOTES:END -->

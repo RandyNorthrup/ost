@@ -6,7 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T02:40:00Z'
-updated_date: '2026-12-17T02:41:00Z'
+updated_date: '2026-12-25T17:28:00Z'
 labels:
   - calls
   - parity
@@ -32,4 +32,6 @@ Teams 26304/26334 1:1 chat header (seen live on testpc2, 2026-12-17): a sticky A
 
 <!-- SECTION:NOTES:BEGIN -->
 - Scope (coordinator, 2026-12-17): keyboard focus and keys for HeaderAction (and every TapHandler/MouseArea "button") belong to the lint agent's app-wide rule and batch fixes. This task keeps the header-specific parity: the participants button's name and count, live tooltips, and the dropdown items. Tell the lint agent before touching HeaderAction itself.
+
+Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): not built. #1: Conversation.qml:2880-2885 shows the header's ToolTip only when the action is off, so the 1:1 call button and its chevron have none while enabled. #2: the 1:1 participants button (Conversation.qml:2928) is still named "Start a group chat", with no tooltip. #3 (live): the menu has Video call (video-20, Alt+Shift+V) then Audio call (call-20, Alt+Shift+A); no width is set, none of it checked live. #4: no test covers the call menu or the participants button's name. Live once built: Teams 26334 1:1 chat on testpc2 next to OST, 2 accounts, about 30 min.
 <!-- SECTION:NOTES:END -->

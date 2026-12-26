@@ -4,9 +4,10 @@ title: >-
   teams-cli chat-with: start (or find) the 1:1 chat with someone, so test
   fixtures are scriptable
 status: In Progress
-assignee: []
+assignee:
+  - '@test-infra'
 created_date: '2026-12-15T06:50:00Z'
-updated_date: '2026-12-24T06:06:00Z'
+updated_date: '2026-12-25T19:36:00Z'
 labels:
   - cli
   - testing

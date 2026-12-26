@@ -1791,6 +1791,13 @@ mod call_end_logic;
 mod call_waiting;
 #[path = "content_share.rs"]
 mod content_share;
+/// Pushes delivered again, announced once (TASK-1135).
+#[path = "delivered.rs"]
+mod delivered;
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "delivered_call_tests.rs"]
+mod delivered_call_tests;
 /// A call's callbacks registered again at a new push address (TASK-0914).
 #[path = "links_update.rs"]
 mod links_update;
@@ -1923,6 +1930,85 @@ struct CallSlot {
 
 /// How many calls that rang while busy are remembered.
 const UNANSWERED_WHILE_BUSY: usize = 16;
+
+/// What an incoming call's invitation does (on_call_event).
+#[derive(Debug, PartialEq, Eq)]
+enum Incoming {
+    /// It rings (the slot is free).
+    Rings,
+    /// It rings over the call we're in (call waiting, TASK-0502).
+    Waits,
+    /// The invitation of the call ringing or answered now, delivered
+    /// again: the same call, as before.
+    Again,
+    /// An invitation already announced, delivered again after its call
+    /// (TASK-1135): not announced twice.
+    Repeated,
+    /// A second call while busy that call waiting can't ring (another call
+    /// rings or waits, a consult, a breakout room, the lobby, three held):
+    /// noted as unanswered, as before, and not marked as announced, so the
+    /// same invitation delivered again once the slot is free rings.
+    Busy,
+}
+
+/// What `call` (its invitation's `key`: [`delivered::call_key`]) does
+/// with the slot as it is. The key is marked only where it rings: a free
+/// slot, or call waiting once [`call_waiting::can_ring_over`] says yes. The
+/// caller holds the slot's lock from here through `call_waiting::ring`,
+/// whose own can_wait check then sees the same slot, so a call marked here
+/// rings. A delivery stopped before that lets its redelivery through.
+fn incoming_action(
+    slot: &mut CallSlot,
+    call: &IncomingCall,
+    key: Option<&str>,
+    seen: &mut delivered::Delivered,
+    now: std::time::Instant,
+) -> Incoming {
+    incoming_action_when(slot, call, key, seen, now, call_waiting::can_ring_over)
+}
+
+/// [`incoming_action`] with the call-waiting check given (the tests' stand-in
+/// for a slot state a unit test can't build: a live call, a consult, a
+/// breakout room, the lobby, held calls).
+fn incoming_action_when(
+    slot: &mut CallSlot,
+    call: &IncomingCall,
+    key: Option<&str>,
+    seen: &mut delivered::Delivered,
+    now: std::time::Instant,
+    can_wait: fn(&CallSlot) -> bool,
+) -> Incoming {
+    if slot.busy() {
+        let id = call.call_id();
+        // The ringing (or answered) call's invitation delivered again
+        // is not another call.
+        let again = id
+            .as_ref()
+            .is_some_and(|i| slot.unanswered_while_busy.contains(i) || slot.is_current_call(i));
+        // (Noted as unanswered only for a call that rings over ours, or
+        // one noted before: an ended call's invitation delivered again is
+        // no missed call.)
+        return if again {
+            slot.note_unanswered(id);
+            Incoming::Again
+        } else if seen.announced(key, now) {
+            Incoming::Repeated
+        } else if !can_wait(slot) {
+            slot.note_unanswered(id);
+            Incoming::Busy
+        } else if seen.first_of(key, now) {
+            slot.note_unanswered(id);
+            Incoming::Waits
+        } else {
+            Incoming::Repeated
+        };
+    }
+    if seen.first_of(key, now) {
+        Incoming::Rings
+    } else {
+        Incoming::Repeated
+    }
+}
 
 impl CallSlot {
     /// In a call or meeting, placing or joining one, or one is ringing:
@@ -4311,6 +4397,10 @@ fn dispose_preheat(mut p: Preheat) {
     });
 }
 
+#[path = "prejoin_request.rs"]
+mod prejoin_request;
+use prejoin_request::PrejoinRequest;
+
 /// The pre-join's details `now` with a meeting theme's fetched pictures
 /// (`pictured`), while they still show the meeting the pictures were
 /// fetched for (`first`, the details that went out with its theme): the
@@ -4393,6 +4483,7 @@ async fn preheat_for_prejoin(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     url: String,
     link: outgoing::MeetingLink,
+    request: PrejoinRequest,
 ) {
     use teams_cli::calling::phone_audio::{
         PSTN_CAPABILITIES_TIMEOUT, has_meeting_details, prejoin_fallback, prejoin_pstn,
@@ -4403,11 +4494,7 @@ async fn preheat_for_prejoin(
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
     {
         let mut slot = call_slot().lock().await;
-        if let Some(old) = slot.preheat.take() {
-            old.stop.notify_one();
-            dispose_preheat(old);
-        }
-        slot.preheat = Some(Preheat {
+        let preheat = Preheat {
             url,
             tag: tag.clone(),
             call: None,
@@ -4416,27 +4503,23 @@ async fn preheat_for_prejoin(
             breakout: None,
             joining: false,
             early: Vec::new(),
-        });
-    }
-    let ours = |slot: &CallSlot| slot.preheat.as_ref().is_some_and(|p| p.tag == tag);
-    let publish = |available: bool, how: &'static str| {
-        let tag = tag.clone();
-        let qt = qt.clone();
-        async move {
-            if call_slot()
-                .lock()
-                .await
-                .preheat
-                .as_ref()
-                .is_none_or(|p| p.tag != tag)
-            {
-                return;
-            }
-            tracing::info!(available, how, "pre-join phone audio");
-            let json = serde_json::json!({ "checked": true, "available": available }).to_string();
-            let _ =
-                qt.queue(move |_| calling::set_prejoin_phone_json(QString::from(json.as_str())));
+        };
+        if !request.replace_preheat(&mut slot, Some(preheat)) {
+            return;
         }
+    }
+    let ours = |slot: &CallSlot| {
+        request.is_current() && slot.preheat.as_ref().is_some_and(|p| p.tag == tag)
+    };
+    let publish = async |available: bool, how: &'static str| {
+        if !ours(&*call_slot().lock().await) {
+            return;
+        }
+        tracing::info!(available, how, "pre-join phone audio");
+        let json = serde_json::json!({ "checked": true, "available": available }).to_string();
+        request.queue(&qt, move || {
+            calling::set_prejoin_phone_json(QString::from(json.as_str()));
+        });
     };
     let mut events = teams_cli::event_hub::subscribe();
     // The meeting's checks as they come, from the call's answer and its
@@ -4449,6 +4532,9 @@ async fn preheat_for_prejoin(
         .ok()
         .and_then(|c| c.self_mri())
         .unwrap_or_default();
+    if !request.is_current() {
+        return;
+    }
     tracing::info!("pre-join: preheating the meeting's call");
     let start = outgoing::preheat_meeting(&link, &tag, cancel_rx);
     tokio::pin!(start);
@@ -4474,11 +4560,8 @@ async fn preheat_for_prejoin(
                             // Its title and times, for a pre-join opened
                             // from a link (Teams' pre-join shows them).
                             if let Some(i) = teams_cli::calling::meeting_info::from_join_response(d) {
-                                // (And how many are in it already: Teams'
-                                // auto-mute, TASK-0605.)
-                                // (And who is in it already: Teams' auto-mute
-                                // and the header's participant summary,
-                                // TASK-0605, TASK-0625.)
+                                // People already in the meeting: auto-mute
+                                // and the header's participant summary.
                                 let people = teams_cli::calling::roster::prejoin_people(
                                     &call.joined_roster(),
                                     call.endpoint_id(),
@@ -4526,7 +4609,7 @@ async fn preheat_for_prejoin(
                                 // can't arrive before the details it merges
                                 // into, even when they're cached.)
                                 let first = info.clone();
-                                let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
+                                request.queue(&qt, move || calling::set_prejoin_info_json(QString::from(info.as_str())));
                                 if let Some(t) = theme {
                                     // Its pictures, then merged into the
                                     // details the pre-join shows by then, if
@@ -4545,7 +4628,7 @@ async fn preheat_for_prejoin(
                                                 pictured[k] = crate::video_effects::theme_image(&uri).await.into();
                                             }
                                         }
-                                        let _ = qt.queue(move |_| {
+                                        request.queue(&qt, move || {
                                             let now = calling::prejoin_info_json().to_string();
                                             if let Some(updated) = with_theme_pictures(&now, &first, pictured) {
                                                 calling::set_prejoin_info_json(QString::from(updated.as_str()));
@@ -4561,7 +4644,7 @@ async fn preheat_for_prejoin(
                             checks.merge(&call.join_checks());
                             info_out = true;
                             let info = serde_json::json!({ "checks": checks.to_json() }).to_string();
-                            let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
+                            request.queue(&qt, move || calling::set_prejoin_info_json(QString::from(info.as_str())));
                         }
                         // A town hall we present in: Teams' split Join now.
                         let e = call.event();
@@ -4572,7 +4655,7 @@ async fn preheat_for_prejoin(
                         } else {
                             String::new()
                         };
-                        let _ = qt.queue(move |_| calling::set_prejoin_event_json(QString::from(ev.as_str())));
+                        request.queue(&qt, move || calling::set_prejoin_event_json(QString::from(ev.as_str())));
                         // A meeting that hides names: its chat is masked
                         // from here, before joining (TASK-0901), and again as
                         // later updates name the masking or change the
@@ -4604,6 +4687,7 @@ async fn preheat_for_prejoin(
                         }
                         return;
                     }
+                    Err(_) if !ours(&slot) => return,
                     Err(e) => {
                         tracing::info!("pre-join: preheat failed: {}", short_error(&e));
                         if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {
@@ -4661,7 +4745,7 @@ async fn preheat_for_prejoin(
                 if checks.merge(&update) && info_out {
                     tracing::info!(captcha = checks.captcha, consent = checks.consent, "pre-join: the meeting's checks changed");
                     let now = checks.to_json();
-                    let _ = qt.queue(move |_| {
+                    request.queue(&qt, move || {
                         let info = calling::prejoin_info_json().to_string();
                         let Ok(mut i) = serde_json::from_str::<serde_json::Value>(&info) else { return };
                         i["checks"] = now;
@@ -14102,25 +14186,37 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     if let Some(call) = IncomingCall::parse(json) {
         tracing::debug!(payload = %json.chars().take(6000).collect::<String>(), "incoming call payload");
         let mut slot = call_slot().lock().await;
+        let key = delivered::call_key(&user_mri_any_thread(), call.call_id().as_deref(), json);
         // Already ringing, in a call or in a meeting (a placed call or a
         // join): the call we're in keeps its window; the one ringing now
         // rings with Teams' call waiting toast over it (TASK-0502), and
         // Teams' activity feed reports it missed if nobody answers it
-        // (TASK-0481).
-        if slot.busy() {
-            let id = call.call_id();
-            // The ringing (or answered) call's invitation delivered again
-            // is not another call.
-            let again = id
-                .as_ref()
-                .is_some_and(|i| slot.unanswered_while_busy.contains(i) || slot.is_current_call(i));
-            slot.note_unanswered(id);
-            // Teams rings it over the call (call waiting, TASK-0502).
-            if !again {
+        // (TASK-0481). An invitation announced before, delivered again
+        // after its call, rings nothing (TASK-1135).
+        let action = incoming_action(
+            &mut slot,
+            &call,
+            key.as_deref(),
+            &mut delivered::seen(),
+            std::time::Instant::now(),
+        );
+        match action {
+            Incoming::Rings => {}
+            Incoming::Waits => {
+                // Teams rings it over the call (call waiting, TASK-0502).
                 tracing::info!("second incoming call while busy");
                 call_waiting::ring(qt, &mut slot, call);
+                return;
             }
-            return;
+            Incoming::Again => return,
+            Incoming::Busy => {
+                tracing::info!("second incoming call while busy: call waiting can't ring it");
+                return;
+            }
+            Incoming::Repeated => {
+                delivered::note_again("call");
+                return;
+            }
         }
         let peer = call.caller_name();
         let peer_id = call.caller_id().unwrap_or_default();
@@ -14206,6 +14302,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             if slot.ringing.as_ref().map(|c| c.call_id()) == Some(call_id) {
                 slot.ringing = None;
                 drop(slot);
+                // (Fully announced and missed: its invitation delivered
+                // again stays remembered, TASK-1135.)
                 tracing::info!("call missed");
                 teams_cli::calling::hid_telephony::push_notification(
                     teams_cli::calling::hid_telephony::AspEvent::MissedCall,
@@ -14581,10 +14679,12 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
 }
 
 /// Read (and with `changes`, first save) the meeting's options for Teams'
-/// Controls menu, into call_controls_json.
+/// Controls menu, into call_controls_json while the call is in that meeting;
+/// `title` is the meeting's, for a failed save the call has moved on from.
 async fn load_controls(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     link: teams_cli::calling::outgoing::MeetingLink,
+    title: String,
     changes: Vec<(String, serde_json::Value)>,
 ) {
     let (tenant, organizer) = (
@@ -14634,6 +14734,7 @@ async fn load_controls(
         }
     }
     .await;
+    let (apply, failed) = (!changes.is_empty(), result.is_err());
     let json = match result {
         Ok(o) => {
             tracing::info!(count = o.options.len(), invitees = o.invitees.len(), changed = ?changes.iter().map(|c| &c.0).collect::<Vec<_>>(), "meeting options");
@@ -14649,7 +14750,31 @@ async fn load_controls(
             json!({ "options": [], "error": short_error(&e) }).to_string()
         }
     };
-    let _ = qt.queue(move |_| calling::set_call_controls_json(QString::from(json.as_str())));
+    // Shown only while the call is still in the meeting it was asked for
+    // (TASK-1134): a late answer of a meeting left doesn't fill the next one's,
+    // and a save that failed there (or after the call ended) is told where
+    // the organizer is now.
+    let asked = teams_cli::api::meeting_options::meeting_key(&link);
+    let _ = qt.queue(move |this| {
+        let now = this
+            .call_meeting_link()
+            .map(|l| teams_cli::api::meeting_options::meeting_key(&l));
+        let in_call = calling_logic::in_call(&calling::call_state().to_string());
+        let still = calling_logic::still_that_meeting(&asked, now.as_deref(), in_call);
+        match calling_logic::options_answer(still, apply, failed) {
+            calling_logic::OptionsAnswer::Show => {
+                calling::set_call_controls_json(QString::from(json.as_str()))
+            }
+            calling_logic::OptionsAnswer::Drop => tracing::info!(
+                apply,
+                "meeting options: an answer for a meeting the call has left, dropped"
+            ),
+            calling_logic::OptionsAnswer::DropAndTell => {
+                tracing::warn!("meeting options: a save for a meeting the call has left failed");
+                this.meeting_options_not_saved(QString::from(title.as_str()));
+            }
+        }
+    });
 }
 
 /// The names Meeting options' people pickers show ({mri: name}: the

@@ -211,6 +211,46 @@ pub(crate) fn lobby_mic_step(
     }
 }
 
+/// Whether the call is still in the meeting `asked` a Meeting options answer
+/// is for (`call_now`: the meeting the call's join link names now, if any;
+/// `in_call`: whether there is a call at all). A call that has ended keeps
+/// its meeting's link (for Rejoin), but nobody is in that meeting any more:
+/// a save that failed after you left is told, not set on a call that's gone.
+pub(crate) fn still_that_meeting(asked: &str, call_now: Option<&str>, in_call: bool) -> bool {
+    in_call && call_now == Some(asked)
+}
+
+/// Whether the call state (`call_state`) is a call: not "" (none) and not
+/// "ended".
+pub(crate) fn in_call(call_state: &str) -> bool {
+    !call_state.is_empty() && call_state != "ended"
+}
+
+/// What a call's Meeting options answer does (TASK-1134).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum OptionsAnswer {
+    /// Set on the call: the dialog shows it.
+    Show,
+    /// Not set, only logged: the dialog keeps what it shows of the meeting
+    /// the call is in now, and an Apply from there starts from its values.
+    Drop,
+    /// Not set, and the call window says the save failed: an Apply the
+    /// organizer made in a meeting they have since left, who would otherwise
+    /// never learn it wasn't saved.
+    DropAndTell,
+}
+
+/// [`OptionsAnswer`] for an answer: whether the call is `still` in its
+/// meeting, whether it answers an `apply` (else a read) and whether it
+/// `failed`. A dropped read or a dropped success says nothing.
+pub(crate) fn options_answer(still: bool, apply: bool, failed: bool) -> OptionsAnswer {
+    match (still, apply && failed) {
+        (true, _) => OptionsAnswer::Show,
+        (false, true) => OptionsAnswer::DropAndTell,
+        (false, false) => OptionsAnswer::Drop,
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -640,5 +680,109 @@ mod tests {
             ),
             "a replacement joined as its group chat's call"
         );
+    }
+
+    /// TASK-1134: a Meeting options answer for meeting A that arrives once
+    /// the call is in meeting B (a breakout room, back to the main meeting, a
+    /// new call) leaves B's dialog as it was; B's own answer is shown.
+    #[test]
+    fn a_meeting_options_answer_is_shown_only_in_its_own_meeting() {
+        let link = |thread: &str, message: &str| teams_cli::calling::outgoing::MeetingLink {
+            thread_id: thread.to_string(),
+            message_id: message.to_string(),
+            organizer_id: Some("organizer".to_string()),
+            tenant_id: Some("tenant".to_string()),
+            meeting_data: None,
+        };
+        let a = teams_cli::api::meeting_options::meeting_key(&link("19:meeting_a@thread.v2", "0"));
+        let b = teams_cli::api::meeting_options::meeting_key(&link("19:meeting_b@thread.v2", "0"));
+        assert_ne!(a, b);
+        // A channel's meetings share its thread: each is its own.
+        assert_ne!(
+            teams_cli::api::meeting_options::meeting_key(&link(
+                "19:channel@thread.tacv2",
+                "1700000000001"
+            )),
+            teams_cli::api::meeting_options::meeting_key(&link(
+                "19:channel@thread.tacv2",
+                "1700000000002"
+            ))
+        );
+        // What the call shows: an answer sets it only when it's for the call's meeting.
+        fn arrives(shown: &mut String, asked: &str, now: Option<&str>, answer: &str) {
+            let failed = answer.contains("\"error\"");
+            if options_answer(still_that_meeting(asked, now, true), true, failed)
+                == OptionsAnswer::Show
+            {
+                *shown = answer.to_string();
+            }
+        }
+        let shown_b =
+            r#"{"options":[{"name":"AutoAdmittedUsers","currentValue":"OrganizerOnly"}]}"#;
+        let mut shown = shown_b.to_string();
+        // A's read or Apply, and A's failure, late: B's dialog as it was.
+        let a_read = r#"{"options":[{"name":"AutoAdmittedUsers","currentValue":"Everyone"}]}"#;
+        arrives(&mut shown, &a, Some(&b), a_read);
+        arrives(&mut shown, &a, Some(&b), r#"{"options":[],"error":"403"}"#);
+        // No meeting for the call now: nothing is set either.
+        arrives(&mut shown, &b, None, r#"{"options":[],"error":"late"}"#);
+        assert_eq!(shown, shown_b);
+        // B's own answer is shown.
+        let own =
+            r#"{"options":[{"name":"AutoAdmittedUsers","currentValue":"EveryoneInCompany"}]}"#;
+        arrives(&mut shown, &b, Some(&b), own);
+        assert_eq!(shown, own);
+    }
+
+    /// TASK-1134: once the call has ended (it keeps its meeting's link, for
+    /// Rejoin) no answer counts as its meeting's: a save that failed after you
+    /// left is told, a read or a save that worked says nothing.
+    #[test]
+    fn after_the_call_has_ended_a_failed_apply_is_told() {
+        let a = "19:meeting_a@thread.v2/0";
+        for state in ["", "ended"] {
+            assert!(!in_call(state), "{state:?}");
+            let still = still_that_meeting(a, Some(a), in_call(state));
+            assert!(
+                !still,
+                "{state:?}: the link still names it, but there's no call"
+            );
+            assert_eq!(
+                options_answer(still, true, true),
+                OptionsAnswer::DropAndTell
+            );
+            assert_eq!(options_answer(still, true, false), OptionsAnswer::Drop);
+            assert_eq!(options_answer(still, false, true), OptionsAnswer::Drop);
+        }
+        for state in ["calling", "connecting", "connected", "ringing", "parked"] {
+            assert!(in_call(state), "{state}");
+            assert!(still_that_meeting(a, Some(a), in_call(state)));
+        }
+    }
+
+    /// TASK-1134: a dropped answer tells only of an Apply that failed; a read
+    /// or a save that worked, dropped, says nothing; in its own meeting every
+    /// answer is shown.
+    #[test]
+    fn a_failed_apply_for_a_meeting_left_is_told_and_nothing_else_is() {
+        use OptionsAnswer::{Drop, DropAndTell, Show};
+        // (still in that meeting, an Apply, failed) -> what it does
+        let cases = [
+            ((true, false, false), Show),
+            ((true, false, true), Show),
+            ((true, true, false), Show),
+            ((true, true, true), Show),
+            ((false, true, true), DropAndTell),
+            ((false, true, false), Drop),
+            ((false, false, true), Drop),
+            ((false, false, false), Drop),
+        ];
+        for ((still, apply, failed), want) in cases {
+            assert_eq!(
+                options_answer(still, apply, failed),
+                want,
+                "still {still}, apply {apply}, failed {failed}"
+            );
+        }
     }
 }

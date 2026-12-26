@@ -5934,6 +5934,31 @@ Window {
         z: 5
         onAnnounce: text => win.contentItem.Accessible.announce(text, Accessible.Assertive)
     }
+    // A Meeting options Apply that failed after you moved on to another
+    // meeting (TASK-1134), in Teams' words for a failed options save, with
+    // the meeting it was for when known; for 10 s, read out.
+    property string optionsNotSavedTitle: ""
+    property bool optionsNotSavedShown: false
+    Timer { id: optionsNotSavedTimer; interval: 10000; onTriggered: win.optionsNotSavedShown = false }
+    function meetingOptionsNotSaved(title) {
+        optionsNotSavedTitle = title
+        optionsNotSavedShown = true
+        optionsNotSavedTimer.restart()
+        contentItem.Accessible.announce(optionsNotSaved.title + (optionsNotSaved.text ? " " + optionsNotSaved.text : ""))
+    }
+    MutedNotice {
+        id: optionsNotSaved
+        objectName: "optionsNotSavedNotice"
+        visible: win.optionsNotSavedShown
+        x: stage.x + (stage.width - width) / 2
+        y: win.belowBar + 10.7
+        z: 5
+        icon: "alert-warning-16-filled"
+        title: qsTr("Some of the meeting options failed to save. Try again later.")
+        text: win.optionsNotSavedTitle ? qsTr("Meeting: %1").arg(win.optionsNotSavedTitle) : ""
+        action: ""
+        onDismissed: win.optionsNotSavedShown = false
+    }
     MutedNotice {
         id: recorderNotice
         visible: win.recorderFailure.length > 0

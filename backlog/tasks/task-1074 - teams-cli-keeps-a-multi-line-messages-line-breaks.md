@@ -1,10 +1,11 @@
 ---
 id: TASK-1074
 title: teams-cli keeps a multi-line message's line breaks
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@claude-callbar'
 created_date: '2026-12-24T06:29:00Z'
-updated_date: '2026-12-24T16:59:00Z'
+updated_date: '2026-12-25T19:38:00Z'
 labels:
   - cli
   - 0.6.5
@@ -33,4 +34,6 @@ A code trace (send-path audit, 2026-12-24); not yet confirmed or reproduced.
 
 - sh070e slot (2026-12-24 16:45-16:56 UTC, testpc2, OST Test 2, build 6fadc508 = the 0.6.5 share path and teams-cli): Share this file to the chat OST TEST 908, the channel OST test channel (OST Test Team) and two people (OST Test 1 + OST Test 3, which went to the existing group chat of exactly test1/test2/test3, as Teams does) each posted, the dialog closed, the pick was no longer offered after it was picked, and the chat service read each message back with its file. teams-cli's three-line message read back as <p>line one<br />line two<br />line three</p>. Everything was deleted and read back gone (4 messages, 3 OneDrive files); testpc2 muted.
 - Not verified in that run: Teams desktop's own view of the shares (the checking tool, tdsee.mjs, exited 0 on NOT SEEN, its screenshots were blank, and the channel check failed at its navigation). A Teams-side recheck is planned for the 20:47 UTC window.
+
+Task check 2026-12-25: status was To Do, but the fix is on main (5d78e7c67, "teams-cli: a multi-line message keeps its line breaks", in 0.6.5). So In Progress until the drill is read. The drill runs on main's tree: base1074 (the tests as they are) and d1074 (src/api/chat.rs sending format!("<p>{}</p>", html_escape(message)) again). #2 is ticked only on a red d1074 next to a green base. #1 also needs a send from the TUI and from teams-cli send that arrives with its line breaks.
 <!-- SECTION:NOTES:END -->

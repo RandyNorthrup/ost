@@ -1,10 +1,11 @@
 ---
 id: TASK-1143
 title: 'Calls: the others see an answered call''s mute'
-status: To Do
+status: In Progress
 assignee:
   - '@calls'
 created_date: '2026-12-25T12:06:00Z'
+updated_date: '2026-12-25T19:40:00Z'
 labels:
   - calls
   - parity
@@ -26,3 +27,9 @@ Steps: find, from Teams' code and from OST's own answered calls, where the answe
 - [ ] #2 An answered call tells its mute and unmute as a placed call does, and a mute clicked while the call connected is told once it is up; net tests show each request
 - [ ] #3 Live with Teams on the other side: mute, unmute, and a mute clicked before the answer went out each show on the other side's tile as in a Teams-to-Teams call
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-25: this is our own mute on an answered call, told to the others; the meeting muting us in an answered call is a separate, later task (not a duplicate). Code: 4f8816280, first in the answered-call mute stack on the 0.6.7 merge-back; PR after #996 and TASK-1125's. Live check (criterion #3) booked 2026-12-25 19:50-20:20 UTC.
+<!-- SECTION:NOTES:END -->

@@ -1380,6 +1380,11 @@ pub mod qobject {
         /// Try again).
         #[qsignal]
         fn meeting_action_failed(self: Pin<&mut CallBackend>, action: QString);
+        /// A Meeting options Apply failed after the call had moved on to
+        /// another meeting or ended (TASK-1134): `title` is the meeting it was
+        /// for ("" when not known).
+        #[qsignal]
+        fn meeting_options_not_saved(self: Pin<&mut CallBackend>, title: QString);
         /// A breakout rooms action finished: `error` is empty when it
         /// worked.
         #[qsignal]
@@ -4278,6 +4283,7 @@ impl qobject::CallBackend {
             // The meeting's roster from the attach (a room invited into a
             // meeting: what is presented there already).
             let initial_roster = call.initial_roster_event();
+            let answered_id = call.call_id().unwrap_or_default();
             let result = async {
                 let auth = CallAuth::load().await?;
                 teams_cli::calling::webrtc_audio::with_call_mute(
@@ -4421,6 +4427,10 @@ impl qobject::CallBackend {
                         tracing::info!("answer withdrawn: {msg}");
                     } else {
                         tracing::warn!("answer failed: {msg}");
+                        // Not answered, maybe still ringing at the service:
+                        // its invitation delivered again is the person's
+                        // second chance, and rings (TASK-1135).
+                        super::delivered::seen().forget_call(&answered_id);
                     }
                     // A waiting call answered over a call: back to that call.
                     let restored = call_waiting::restore(&qt, &mut *call_slot().lock().await);
@@ -5805,7 +5815,8 @@ impl qobject::CallBackend {
             return;
         };
         let qt = self.qt_thread();
-        runtime().spawn(async move { load_controls(qt, link, Vec::new()).await });
+        let title = self.rust().last_join.1.to_string();
+        runtime().spawn(async move { load_controls(qt, link, title, Vec::new()).await });
     }
 
     pub fn set_meeting_option(self: Pin<&mut Self>, name: &QString, value_json: &QString) {
@@ -5817,7 +5828,8 @@ impl qobject::CallBackend {
         };
         let qt = self.qt_thread();
         let name = name.to_string();
-        runtime().spawn(async move { load_controls(qt, link, vec![(name, value)]).await });
+        let title = self.rust().last_join.1.to_string();
+        runtime().spawn(async move { load_controls(qt, link, title, vec![(name, value)]).await });
     }
 
     pub fn set_meeting_options(self: Pin<&mut Self>, changes_json: &QString) {
@@ -5834,7 +5846,8 @@ impl qobject::CallBackend {
             return;
         }
         let qt = self.qt_thread();
-        runtime().spawn(async move { load_controls(qt, link, changes).await });
+        let title = self.rust().last_join.1.to_string();
+        runtime().spawn(async move { load_controls(qt, link, title, changes).await });
     }
 
     pub fn rejoin_call(self: Pin<&mut Self>, thread: &QString, title: &QString) {
@@ -6489,6 +6502,9 @@ impl qobject::CallBackend {
         calling::set_call_notes_url(QString::default());
         NOTES_OPEN.store(false, Ordering::Relaxed);
         calling::set_call_lobby_thread(QString::default());
+        // The meeting left's Meeting options aren't this one's (TASK-1134):
+        // the dialog reads this meeting's when it opens.
+        calling::set_call_controls_json(QString::default());
         self.as_mut().show_transcript(Vec::new(), true);
         self.as_mut().reset_captions();
     }
@@ -7944,30 +7960,25 @@ impl qobject::CallBackend {
 
     pub fn check_prejoin_phone(self: Pin<&mut Self>, join_url: &QString) {
         let url = join_url.to_string();
-        // (A new pre-join: nothing answered for another meeting carries over.)
+        let request = PrejoinRequest::new();
         clear_prejoin_answers();
         calling::set_prejoin_phone_json(QString::from(r#"{"checked":false,"available":false}"#));
         calling::set_prejoin_event_json(QString::default());
         calling::set_prejoin_info_json(QString::default());
-        // A meeting started now (Meet now) has nothing to preheat yet.
+        // Like Teams, preheat supported links without sending or playing audio.
+        if let Some(link) = outgoing::MeetingLink::parse_join(&url) {
+            let qt = self.qt_thread();
+            runtime().spawn(preheat_for_prejoin(qt, url, link, request));
+            runtime().spawn(load_dial_plan());
+            return;
+        }
+        request.withdraw_preheat();
         if url.is_empty() {
             calling::set_prejoin_phone_json(QString::from(r#"{"checked":true,"available":false}"#));
             return;
         }
-        // Teams joins the meeting hidden while its pre-join window is open
-        // (its preheat): the meeting's details then say whether it offers
-        // Phone audio. In another call too (ECS enablePreheatWhileCallIsActive,
-        // on for this tenant): the preheated call sends and plays nothing.
-        // A short link (…/meet/<ID>?p=…) is preheated by its meetingData,
-        // as Teams' MeetingData calling intent is.
-        if let Some(link) = outgoing::MeetingLink::parse_join(&url) {
-            let qt = self.qt_thread();
-            runtime().spawn(preheat_for_prejoin(qt, url, link));
-            runtime().spawn(load_dial_plan());
-            return;
-        }
-        // A link OST can't join (not a meetup-join link): the meeting's
-        // invitation in your calendar says whether it has dial-in.
+        calling::set_prejoin_info_json(QString::from(r#"{"alert":"unsupportedLink"}"#));
+        // The calendar invitation may still offer dial-in.
         let event_id = serde_json::from_str::<serde_json::Value>(&calendar::events_json())
             .ok()
             .and_then(|v| {
@@ -8011,8 +8022,7 @@ impl qobject::CallBackend {
             tracing::info!(available = dial.is_some(), "pre-join phone audio checked");
             let json =
                 serde_json::json!({ "checked": true, "available": dial.is_some() }).to_string();
-            let _ =
-                qt.queue(move |_| calling::set_prejoin_phone_json(QString::from(json.as_str())));
+            request.queue(&qt, move || calling::set_prejoin_phone_json(json.into()));
         });
         runtime().spawn(load_dial_plan());
     }

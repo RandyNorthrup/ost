@@ -5,9 +5,9 @@ title: >-
   Transfer dialog V2, consult dialog, transferring state
 status: In Progress
 assignee:
-  - '@claude'
+  - '@calls-agent'
 created_date: '2026-12-09T01:04:00Z'
-updated_date: '2026-12-14T06:34:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - parity
   - desktop

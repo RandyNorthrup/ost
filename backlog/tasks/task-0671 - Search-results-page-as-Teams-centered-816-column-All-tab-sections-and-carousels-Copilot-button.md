@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@test-infra'
 created_date: '2026-12-11T23:54:00Z'
-updated_date: '2026-12-22T04:05:00Z'
+updated_date: '2026-12-25T19:36:00Z'
 labels:
   - parity
   - desktop
@@ -50,3 +50,9 @@ OST: the column starts at x 180 and is about 690 wide; no Copilot button; All sh
 2026-12-21: AC #4 unchecked until a Dark re-shot shows OST's #292929 cards (booked 15:00–15:12 UTC). They were set from Teams' sampled colour after the side by side. tst_search_view_all.qml and tst_search_carousel.qml now assert the card and tile colours per theme.
 2026-12-22 (test-infra): Dark re-shot on testpc1, 03:54–03:56 UTC, harness build of 3fa02979e (snapshot 10bb87dd04, the same tree; vetted by ghbuild run 50932725937; testinfra/search671/out4/dark). The People cards and the message cards are #292929 on the #1F1F1F page, sampled from OST's own screenshots (ost-sp-all.png, ost-sp-messages.png), as in Teams. AC #4 checked; the task is done.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The search results page is laid out as Teams desktop 26334 (testpc1, ost-test1, 984 x 780, query "ost"): the column is 816 at most, centred, starting at x 141 on every tab (AC #1); All shows Teams' sections in Teams' order, with People, Group chats and Channels as carousels with Previous/Next and More links (AC #2); for an account without Copilot there is no Open Copilot button, as in Teams; the licensed case is its own task (AC #3); checked side by side in Light, Dark and High contrast, with the Dark cards #292929 confirmed by the 2026-12-22 re-shot (AC #4). Tests: tst_search_view_all.qml and tst_search_carousel.qml assert the layout and the card colours per theme. Left outside this task: Teams keeps the query in the title bar's search box on the results page.
+<!-- SECTION:FINAL_SUMMARY:END -->

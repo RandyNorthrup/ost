@@ -3,10 +3,11 @@ id: TASK-1140
 title: >-
   A message without text (a picture, GIF, sticker, file, voice message, card)
   gives no banner, no sound and no chat list line
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-25T07:30:00Z'
-updated_date: '2026-12-25T13:55:00Z'
+updated_date: '2026-12-25T19:37:00Z'
 labels:
   - notifications
   - chat
@@ -48,4 +49,8 @@ Found by compose, read in the code of 0.6.5 and main (coordinator, 2026-12-25). 
 - Built so far (local, not pushed): one commit for release/0.6.x with the detector, the toast words for messages without text, the ids lines and tests.
 
 - main (216282712): a message of only spaces (an &nbsp; paragraph) with nothing to name gets no chat-list preview, as Teams' list (""); it ended in the last arm with " ", which row_preview kept as a blank preview. The 0.6.x line keeps " " there, as 0.6.6 already does (a blank list line, no lost message); main fixes it.
+
+- 2026-12-25, the s1140 live check's driver: before 16:36 UTC its do() counted OST's echo of each command as the command's marker (an echo alone passed as ok), so no s1140 run before the 16:50 one may be quoted as evidence for this task. Fixed (only a marker line counts, the echo never), tested against the log's own lines.
+
+Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): In Progress, not To Do: the code is on main (3e4befe9f, 9576ab04f, 18f984385, ddc24968a, 7aa3952a1). The live comparison with Teams 26334 (slot s1140b, 2026-12-26 04:20 UTC) is still to come; no criterion is ticked before it.
 <!-- SECTION:NOTES:END -->

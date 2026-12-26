@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-calls'
 created_date: '2026-12-17T03:04:00Z'
-updated_date: '2026-12-25T04:23:00Z'
+updated_date: '2026-12-25T19:40:00Z'
 labels:
   - calls
 dependencies: []
@@ -38,4 +38,6 @@ Live 2026-12-17 (testpc2, Teams desktop 26304.1215): Teams desktop's 1:1 offer c
 Paused 2026-12-17 in favour of th3noname's implementation (posted on #640, 09:25 UTC). It covers abs-send-time and goog-remb in 1:1 offers and answers, a receive-side delay-gradient estimator sending REMB, Teams' REMB and loss bounding the send estimate, the peer's H.264 fmtp limits as a ceiling, and NACK over RTX with coalesced keyframe requests. Our part is to review it and live-test it on the Teams desktop rig (before and after against main: received size and fps both ways, REMB values, keyframe requests, NACK/RTX counts, and optionally a 1 Mbit/s capped leg). This task closes with that PR if it meets the acceptance criteria.
 
 th3noname's implementation is PR #860, with thanks: abs-send-time and goog-remb in 1:1 offers and answers, the receive-side estimator sending REMB, and Teams' REMB and receiver reports bounding the send estimate (AC #1 to #3). The live numbers are on the PR: Teams desktop's camera reached OST at 640x360 and 30 fps with 0 lost, against 320x180 and 424x240 at about 7.5 fps on main, and went to 1280x720 within 10 s of OST's REMB rising. Once #818 is on main we merge main and #818 into their branch (a merge commit, their commits as they are), with one commit on top: a 1:1 sender follows a REMB that has held below its own rate for 3 s (EstimateCap), as with Teams desktop REMB is all the call learns of its uplink. Then a live 1:1 check against Teams desktop, under a 500 kbit/s uplink cap too.
+
+- 2026-12-25: abs-send-time and REMB both ways are PR #860 (open); the old branch task-0858-remb is superseded by it and goes.
 <!-- SECTION:NOTES:END -->

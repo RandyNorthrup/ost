@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude-people-pane'
 created_date: '2026-12-09T01:02:00Z'
-updated_date: '2026-12-10T14:46:00Z'
+updated_date: '2026-12-25T19:41:00Z'
 labels:
   - parity
   - desktop
@@ -51,3 +51,9 @@ Priority from the gap list: P1. Created by the 2026-12-08 parity audit of docs/p
 
 AC #8 live (2026-12-10, testpc1 WSL, --prejoin-review=camflyout on a test meeting): OST's camera flyout shows 'Camera' / 'No camera is connected', a divider, then 'More video settings' (about 360 wide, as Teams desktop's measured on testpc2), and Don't use audio shows Teams desktop 26304's 'Join with your microphone and speakers off to avoid audio disruptions.' under the selected card. Side by side with the Teams desktop measurements and wording recorded above. (The run also caught a binding loop in the Don't use audio card's height when it's selected, now fixed.)
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. Pre-join as Teams: the Connecting state with Cancel after Join now, remembered mic and camera, the auto-mute notice at Teams' threshold, Join now's rules, the speaker on/off button and Teams' audio subtitles (5c2fa7889). AC #8 (12-08 recheck): More video settings in the camera flyout and Teams 26304's own Don't use audio wording, checked live on testpc1 on 2026-12-10 (76e1917bc, which also removed a binding loop).
+<!-- SECTION:FINAL_SUMMARY:END -->
