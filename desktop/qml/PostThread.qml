@@ -248,7 +248,7 @@ Item {
             for (const s of list) {
                 if (s.conversation !== threadKey || seen[s.id]) continue
                 seen[s.id] = true
-                out.push(Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, mine: true, kind: "message", reactions: [], root_id: rootId }))
+                out.push(Object.assign({}, s.message, { id: "scheduled:" + s.id, draft_id: s.id, scheduled_at: s.send_at_ms, cancel_state: s.cancel || "", list_stale: !!s.stale, mine: true, kind: "message", reactions: [], root_id: rootId }))
             }
         }
         return out.sort((a, b) => a.scheduled_at - b.scheduled_at)
@@ -1119,7 +1119,7 @@ Item {
                             spacing: 8
                             Text {
                                 textFormat: Text.PlainText
-                                text: rep.modelData.scheduled_at ? qsTr("Sending on %1 at %2").arg(win.th.fmtDate(new Date(rep.modelData.scheduled_at), "dddd, MMM d")).arg(win.th.time(new Date(rep.modelData.scheduled_at))) : thost.conversationStamp(rep.modelData.time)
+                                text: rep.modelData.scheduled_at ? win.th.scheduleLine(rep.modelData) : thost.conversationStamp(rep.modelData.time)
                                 font.family: win.th.font; font.pixelSize: 12
                                 lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                                 color: win.th.textSecondary
@@ -1191,7 +1191,7 @@ Item {
                                 message: rep.modelData
                                 context: "reply"
                                 acts: rep.modelData.mine
-                                    ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }]
+                                    ? (win.th.scheduledEditable(rep.modelData) ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }] : [])
                                     : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
                             }
                         }

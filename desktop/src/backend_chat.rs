@@ -415,6 +415,10 @@ pub mod qobject {
         /// Cancel a scheduled message (Teams' Delete on it).
         #[qinvokable]
         fn cancel_scheduled(self: Pin<&mut ChatBackend>, id: &QString);
+        /// A scheduled message's row note is read: its cancel failed, or
+        /// it was sent before the cancel could go (TASK-1178).
+        #[qinvokable]
+        fn dismiss_cancel_note(self: Pin<&mut ChatBackend>, id: &QString);
         /// A Find in chat file result's ··· action: "download" or
         /// "favorite" (Teams' Download and Favorite), by its address.
         #[qinvokable]
@@ -1851,6 +1855,17 @@ pub struct ChatRust {
     scheduled_json: QString,
     window_scheduled_json: QString,
     scheduled_loads: chat_logic::ScheduledLoads,
+    /// The chat whose scheduled messages scheduledJson shows (TASK-1178):
+    /// kept while that chat's list is read again, emptied for another.
+    scheduled_chat: String,
+    /// The last read of the chat's (or the windows') scheduled messages
+    /// failed: what they show may be out of date (TASK-1178).
+    scheduled_stale: bool,
+    window_scheduled_stale: bool,
+    /// The sign-in session whose kept cancels were looked at (TASK-1178):
+    /// once per session, so a cancel a renewal stopped while the account
+    /// wasn't known yet is taken up by the new session's first list.
+    cancels_resumed: Option<u64>,
     /// The next message from the compose goes at this time (Schedule
     /// message), epoch ms.
     pub(super) next_schedule_ms: Option<i64>,
@@ -9125,9 +9140,15 @@ impl qobject::ChatBackend {
         self.as_mut().set_chat_read_to(QString::default());
         self.as_mut().load_chat_members();
         self.as_mut().load_chat_meeting();
-        self.as_mut().set_scheduled_json(QString::from("[]"));
-        self.as_mut().rust_mut().scheduled_after_load = true;
         let id = chat_id.to_string();
+        // (The same chat chosen again keeps its scheduled messages until
+        // they're read again; another chat's never show, TASK-1178.)
+        if self.rust().scheduled_chat != id {
+            self.as_mut().rust_mut().scheduled_chat = id.clone();
+            self.as_mut().rust_mut().scheduled_stale = false;
+            self.as_mut().set_scheduled_json(QString::from("[]"));
+        }
+        self.as_mut().rust_mut().scheduled_after_load = true;
         if self.is_channel_conversation(&id) {
             self.as_mut().check_channel_layout(id);
         }
@@ -9184,7 +9205,14 @@ impl qobject::ChatBackend {
     /// and those of the channels shown in windows of their own.
     pub(super) fn load_scheduled(mut self: Pin<&mut Self>) {
         let chat = self.rust().current_chat_id.to_string();
-        self.as_mut().set_scheduled_json(QString::from("[]"));
+        // (The chat's last list stays until the service answers, a failed
+        // read keeps it, marked: a message still waiting never looks gone,
+        // TASK-1178. Another chat's never shows.)
+        if self.rust().scheduled_chat != chat {
+            self.as_mut().rust_mut().scheduled_chat = chat.clone();
+            self.as_mut().rust_mut().scheduled_stale = false;
+            self.as_mut().set_scheduled_json(QString::from("[]"));
+        }
         self.load_scheduled_for((!chat.is_empty() && !chat.starts_with("48:")).then_some(chat));
     }
 
@@ -9206,6 +9234,13 @@ impl qobject::ChatBackend {
             .rust_mut()
             .scheduled_loads
             .publish(chat.is_some());
+        // (The kept cancels read before any row shows: theirs say
+        // "Cancelling…" from the first list on, also if this read fails;
+        // and this read's start, after which a deleted message's row may
+        // go once the list doesn't have it; TASK-1178.)
+        crate::scheduled_cancels::open(state_file(CANCELS_STEM));
+        let started = crate::scheduled_cancels::tick();
+        let started_ms = teams_cli::clock::now_ms();
         let me = my_mri().unwrap_or_default();
         let name = core_user_name();
         let qt = self.qt_thread();
@@ -9214,6 +9249,18 @@ impl qobject::ChatBackend {
                 Ok(pair) => pair,
                 Err(e) => {
                     tracing::debug!("scheduled messages unavailable: {}", short_error(&e));
+                    // (Not answered: what's shown stays, said to be maybe
+                    // out of date, TASK-1178.)
+                    let _ = qt.queue(move |mut this| {
+                        let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
+                        if chat_current && chat.is_some() {
+                            this.as_mut().rust_mut().scheduled_stale = true;
+                        }
+                        if windows {
+                            this.as_mut().rust_mut().window_scheduled_stale = true;
+                        }
+                        this.as_mut().redecorate_scheduled();
+                    });
                     return;
                 }
             };
@@ -9221,6 +9268,10 @@ impl qobject::ChatBackend {
             let _ = qt.queue(move |mut this| {
                 this.as_mut().apply_roamed(&page);
                 this.as_mut().return_gone_scheduled_edits(&page);
+                crate::scheduled_cancels::forget_cancelled(&page, started, started_ms);
+                // (An answered list: cancels kept from an earlier run go
+                // now, once per sign-in session, TASK-1178.)
+                this.as_mut().resume_cancels(&page);
                 let (windows, chat_current) = this.rust().scheduled_loads.current(revision);
                 let chat = chat
                     .filter(|id| chat_current && *id == this.rust().current_chat_id.to_string());
@@ -9233,9 +9284,11 @@ impl qobject::ChatBackend {
                 };
                 list.retain(|s| chat_logic::displayed(&s.conversation, chat.as_deref(), &channels));
                 if windows {
+                    this.as_mut().rust_mut().window_scheduled_stale = false;
                     this.as_mut().show_window_scheduled(&list);
                 }
                 if let Some(id) = &chat {
+                    this.as_mut().rust_mut().scheduled_stale = false;
                     this.as_mut().show_chat_scheduled(id, &list);
                 }
                 if list.is_empty() {
@@ -9294,7 +9347,9 @@ impl qobject::ChatBackend {
         chat: &str,
         list: &[api::scheduled::Scheduled],
     ) {
-        let json = chat_logic::scheduled_json(list, Some(chat), &[]);
+        self.as_mut().rust_mut().scheduled_chat = chat.to_string();
+        let stale = self.rust().scheduled_stale;
+        let json = chat_logic::scheduled_json(list, Some(chat), &[], stale);
         if self.rust().scheduled_json.to_string() != json {
             self.as_mut()
                 .set_scheduled_json(QString::from(json.as_str()));
@@ -9310,7 +9365,8 @@ impl qobject::ChatBackend {
         let channels = chat_logic::window_channels(&self.rust().thread_windows, |c| {
             self.is_channel_conversation(c)
         });
-        let json = chat_logic::scheduled_json(list, None, &channels);
+        let json =
+            chat_logic::scheduled_json(list, None, &channels, self.rust().window_scheduled_stale);
         if self.rust().window_scheduled_json.to_string() != json {
             self.as_mut()
                 .set_window_scheduled_json(QString::from(json.as_str()));
@@ -9456,44 +9512,251 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn cancel_scheduled(self: Pin<&mut Self>, id: &QString) {
+    pub fn cancel_scheduled(mut self: Pin<&mut Self>, id: &QString) {
         let id = id.to_string();
-        // A channel reply's leaves its tombstone in the thread (TASK-0442).
-        let tomb = [
+        let rows: Vec<serde_json::Value> = [
             self.rust().scheduled_json.to_string(),
             self.rust().window_scheduled_json.to_string(),
         ]
         .iter()
         .filter_map(|j| serde_json::from_str::<Vec<serde_json::Value>>(j).ok())
         .flatten()
-        .find(|s| s["id"].as_str() == Some(id.as_str()))
-        .and_then(|s| draft_tombstone(&s));
-        // (Deleted here: an edit of it kept unsaved goes too, never back in
-        // a box as words the person just deleted; TASK-1001.)
-        let row = format!("{}{id}", crate::edit_drafts::SCHEDULED);
+        .collect();
+        let Some(row) = rows
+            .into_iter()
+            .find(|s| s["id"].as_str() == Some(id.as_str()))
+        else {
+            return;
+        };
+        // (Delete on a message sent first: its note is done with. A cancel
+        // that failed goes again; one on its way isn't sent twice.)
+        if row["cancel"].as_str() == Some("sent") {
+            self.dismiss_cancel_note(&QString::from(id.as_str()));
+            return;
+        }
+        if crate::scheduled_cancels::cancelling(&id) {
+            return;
+        }
+        let Some(account) = signed_in_account() else {
+            return;
+        };
+        crate::scheduled_cancels::open(state_file(CANCELS_STEM));
+        let mut kept = row.clone();
+        if let Some(o) = kept.as_object_mut() {
+            o.remove("cancel");
+            o.remove("stale");
+        }
+        let pending = crate::scheduled_cancels::Pending {
+            id: id.clone(),
+            conversation: row["conversation"].as_str().unwrap_or_default().to_string(),
+            send_at_ms: row["send_at_ms"].as_i64().unwrap_or_default(),
+            account,
+            row: kept,
+            // (Deleted here: an unsaved edit of it, TASK-1001's, is held
+            // with the cancel, out of the kept edits, so a list read while
+            // the cancel waits doesn't give the deleted words back; back
+            // under the message only if the cancel fails for good.)
+            edit: crate::edit_drafts::take_scheduled(&format!(
+                "{}{id}",
+                crate::edit_drafts::SCHEDULED
+            )),
+        };
+        crate::scheduled_cancels::add(pending.clone());
+        self.as_mut().redecorate_scheduled();
+        self.run_cancel(pending, true);
+    }
+
+    /// Send a kept cancel (TASK-1178): through a hold and after a 429, as
+    /// Teams' does; its row says what it came to. One worker per cancel.
+    /// Each try goes with the sign-in as it is then (its tokens renewed if
+    /// they lapsed in a long wait), and only if that sign-in's own account
+    /// is the one the cancel was made in. The wait ends at a new sign-in
+    /// session: a sign-out or another account (the cancel goes with the
+    /// account's other kept state), or a renewal of the same account
+    /// (sent again with it: restart_stopped_cancel); a quit keeps it, sent
+    /// at the next start if the message still waits.
+    /// (`clicked`: Delete chosen now, not a cancel kept from an earlier run.)
+    fn run_cancel(self: Pin<&mut Self>, p: crate::scheduled_cancels::Pending, clicked: bool) {
+        if !crate::scheduled_cancels::start_running(&p.id) {
+            return;
+        }
+        // A channel reply's leaves its tombstone in the thread (TASK-0442).
+        let tomb = draft_tombstone(&p.row);
+        let session = teams_cli::auth::session();
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let still = move || teams_cli::auth::session() == session;
+            let account = p.account.as_str();
             let result = async {
-                let client = TeamsClient::new().await?;
-                api::scheduled::cancel(&client, &id).await
+                let client = cancel_client(account).await?;
+                // (A live check's hold, test-harness builds only.)
+                #[cfg(feature = "test-harness")]
+                if clicked {
+                    crate::harness_hold::before("cancel", &client.chat_service_url());
+                }
+                #[cfg(not(feature = "test-harness"))]
+                let _ = clicked;
+                let renew = move || cancel_client(account);
+                api::scheduled::cancel_waiting(&client, renew, &p.id, p.send_at_ms, still).await
             }
             .await;
-            let _ = qt.queue(move |mut this| match result {
-                Ok(()) => {
-                    crate::edit_drafts::drop_scheduled(&row);
-                    if let Some(tomb) = tomb {
-                        deleted_drafts().lock().unwrap().push(tomb);
-                        this.as_mut().refresh_lies();
+            if result
+                .as_ref()
+                .err()
+                .is_some_and(api::client::user_action::stopped)
+            {
+                let _ = qt.queue(move |this| this.restart_stopped_cancel(p));
+                return;
+            }
+            let _ = qt.queue(move |mut this| {
+                crate::scheduled_cancels::stop_running(&p.id);
+                // (Its unsaved edit: back under the message if the cancel
+                // failed for good, else forgotten; answer. Back under the
+                // sign-in now if it's still the cancel's account (a
+                // renewal moves the session), else under the cancel's own
+                // session, which counts as gone.)
+                let edit_session = if signed_in_account()
+                    .is_some_and(|me| crate::scheduled_cancels::same_account(&me, &p.account))
+                {
+                    teams_cli::auth::session()
+                } else {
+                    session
+                };
+                use crate::scheduled_cancels::{State, answer, cancelled_now};
+                match result {
+                    Ok(api::scheduled::Cancelled::Done) => {
+                        answer(&p.id, Some(cancelled_now()), edit_session);
+                        if let Some(tomb) = tomb {
+                            deleted_drafts().lock().unwrap().push(tomb);
+                            this.as_mut().refresh_lies();
+                        }
                     }
-                    this.as_mut().load_scheduled()
+                    Ok(api::scheduled::Cancelled::SentFirst) => {
+                        answer(&p.id, Some(State::SentFirst), edit_session);
+                        core_status(QString::from(tr(
+                            "The message was sent before it could be canceled.",
+                        )));
+                    }
+                    Err(e) => {
+                        answer(&p.id, Some(State::Failed), edit_session);
+                        core_status(QString::from(
+                            crate::failed_actions::Refused::CancelScheduled
+                                .line(&e, &short_error)
+                                .as_str(),
+                        ));
+                    }
                 }
-                Err(e) => core_status(QString::from(
-                    crate::failed_actions::Refused::CancelScheduled
-                        .line(&e, &short_error)
-                        .as_str(),
-                )),
+                this.as_mut().redecorate_scheduled();
+                this.as_mut().load_scheduled();
             });
         });
+    }
+
+    /// A kept cancel whose wait a new sign-in session stopped before it
+    /// went (TASK-1178), by scheduled_cancels::when_stopped: sent again if
+    /// the sign-in's own account is still the cancel's (a renewal), gone if
+    /// it's another's, left for the new session's resume if not known yet;
+    /// nothing if a sign-out or another account cleared it. Its worker has
+    /// ended, so nothing goes twice.
+    fn restart_stopped_cancel(mut self: Pin<&mut Self>, p: crate::scheduled_cancels::Pending) {
+        use crate::scheduled_cancels::{Stopped, answer, cancelling, stop_running, when_stopped};
+        stop_running(&p.id);
+        let me = signed_in_account();
+        let decision = when_stopped(cancelling(&p.id), me.as_deref(), &p.account);
+        tracing::info!(draft = %p.id, ?decision, "kept cancel's wait stopped by a new sign-in");
+        match decision {
+            Stopped::Again => self.run_cancel(p, false),
+            Stopped::Forget => {
+                // (Forgotten with its unsaved edit, never sent with
+                // another account's sign-in.)
+                answer(&p.id, None, teams_cli::auth::session());
+                self.as_mut().redecorate_scheduled();
+            }
+            Stopped::Later => self.as_mut().rust_mut().cancels_resumed = None,
+            Stopped::Nothing => {}
+        }
+    }
+
+    /// Cancels kept from an earlier run of this account (TASK-1178), once
+    /// the drafts list was answered (`page`), judged by at_start: one the
+    /// list proves gone after its time was sent before the cancel could go
+    /// (its row says so), before it cancelled elsewhere; any other (waiting,
+    /// or not known: no list, a full page) is cancelled now.
+    fn resume_cancels(mut self: Pin<&mut Self>, page: &serde_json::Value) {
+        let session = teams_cli::auth::session();
+        if self.rust().cancels_resumed == Some(session) {
+            return;
+        }
+        // (The sign-in's own account, its token's: never another's kept
+        // cancels.)
+        let Some(account) = signed_in_account() else {
+            return;
+        };
+        self.as_mut().rust_mut().cancels_resumed = Some(session);
+        crate::scheduled_cancels::open(state_file(CANCELS_STEM));
+        let now = teams_cli::clock::now_ms();
+        let mut said = false;
+        for p in crate::scheduled_cancels::pending_of(&account) {
+            use crate::scheduled_cancels::{AtStart, State, answer, at_start};
+            // (Its worker still on its way: it answers, or restarts itself.)
+            if crate::scheduled_cancels::running(&p.id) {
+                continue;
+            }
+            let decision = at_start(&p, page, now);
+            // (What the list said decides it; a live check reads this.)
+            tracing::info!(draft = %p.id, ?decision, "kept cancel at start");
+            match decision {
+                AtStart::Send => self.as_mut().run_cancel(p, false),
+                AtStart::SentFirst => {
+                    answer(&p.id, Some(State::SentFirst), teams_cli::auth::session());
+                    said = true;
+                }
+                // (Gone before its time: cancelled after all.)
+                AtStart::Cancelled => {
+                    answer(&p.id, None, teams_cli::auth::session());
+                }
+            }
+        }
+        if said {
+            core_status(QString::from(tr(
+                "A message you canceled was sent before the cancel could reach Teams.",
+            )));
+        }
+    }
+
+    pub fn dismiss_cancel_note(mut self: Pin<&mut Self>, id: &QString) {
+        if crate::scheduled_cancels::dismiss(&id.to_string()) {
+            self.as_mut().redecorate_scheduled();
+        }
+    }
+
+    /// scheduledJson and windowScheduledJson again from what they show,
+    /// with what the cancels came to now (TASK-1178).
+    fn redecorate_scheduled(mut self: Pin<&mut Self>) {
+        let chat = self.rust().scheduled_chat.clone();
+        let json = chat_logic::redecorated(
+            &self.rust().scheduled_json.to_string(),
+            Some(chat.as_str()),
+            &[],
+            self.rust().scheduled_stale,
+        );
+        if self.rust().scheduled_json.to_string() != json {
+            self.as_mut()
+                .set_scheduled_json(QString::from(json.as_str()));
+        }
+        let channels = chat_logic::window_channels(&self.rust().thread_windows, |c| {
+            self.is_channel_conversation(c)
+        });
+        let json = chat_logic::redecorated(
+            &self.rust().window_scheduled_json.to_string(),
+            None,
+            &channels,
+            self.rust().window_scheduled_stale,
+        );
+        if self.rust().window_scheduled_json.to_string() != json {
+            self.as_mut()
+                .set_window_scheduled_json(QString::from(json.as_str()));
+        }
     }
 
     pub fn edit_scheduled(
@@ -9616,6 +9879,9 @@ impl qobject::ChatBackend {
             let mut o = o;
             let result = async {
                 let client = TeamsClient::new().await?;
+                // (A live check's hold, test-harness builds only.)
+                #[cfg(feature = "test-harness")]
+                crate::harness_hold::before("edit", &client.chat_service_url());
                 // Only onto the draft still waiting, with what it holds
                 // (its files, link previews, cards, a post's subject and
                 // announcement) carried over: TASK-1165. Sent, cancelled
@@ -16557,6 +16823,10 @@ fn new_chat_steps(answer: &NewChatAnswer) -> &'static [NewChatStep] {
 #[cfg(test)]
 #[path = "backend_chat_new_chat_tests.rs"]
 mod new_chat_tests;
+
+#[cfg(test)]
+#[path = "backend_chat_scheduled_tests.rs"]
+mod scheduled_tests;
 
 #[cfg(test)]
 #[path = "backend_chat_reach_tests.rs"]

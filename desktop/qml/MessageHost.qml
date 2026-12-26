@@ -160,7 +160,8 @@ Item {
         return !!m && m.mine === true && m.importance !== "urgent" && !m.no_edit && !m.deleted
             && !m.admin_deleted && m.send_state !== "failed" && m.send_state !== "sending" && m.send_state !== "retrying"
     }
-    function startEdit(m) { if (root.canEdit(m) || m.scheduled_at) root.editingId = m.id }
+    // (A scheduled message's by its cancel, TASK-1178: Theme.scheduledEditable.)
+    function startEdit(m) { if (m.scheduled_at ? root.th.scheduledEditable(m) : root.canEdit(m)) root.editingId = m.id }
     // The emoji picker inserts into whichever compose asked for it.
     property var emojiTarget: null
     // Teams 26304 (measured on testpc2, TASK-0700): the picker's right edge
@@ -327,8 +328,10 @@ Item {
     function messageMenuItems(m, rightClick, context) {
         root.loadMessageApps()
         // A scheduled message (Teams: Delete, which cancels it, and
-        // Translation; translating it before it's sent isn't built).
-        if (m.scheduled_at) return [{ key: "delete-scheduled", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del" }]
+        // Translation; translating it before it's sent isn't built). Its
+        // cancel on its way: nothing until it's answered (TASK-1178); sent
+        // first: Delete takes its note away.
+        if (m.scheduled_at) return m.cancel_state === "cancelling" ? [] : [{ key: "delete-scheduled", label: qsTr("Delete"), icon: "delete-menu-20", keys: "Del" }]
         const own = m.mine === true
         const out = []
         const save = m.saved
