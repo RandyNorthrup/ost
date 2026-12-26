@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-24T07:06:00Z'
-updated_date: '2026-12-26T23:18:00Z'
+updated_date: '2026-12-26T23:51:00Z'
 labels:
   - desktop
   - chat
@@ -69,4 +69,6 @@ Decided with the coordinator (2026-12-24, plan on 0.6.5's send paths): #1's line
 - All 172 QML test files on GitHub (Qt 6.10.2) passed (run 52022686446), on a test tree with this and three other finished branches merged. No Rust line changed. qmllint: no category higher than on main (this machine's).
 - #1 stays open for a look in the real window: the test uses the real Conversation with a queue handed to it; Main.qml's line that hands it the queue is read, not tested.
 - #2 and #4-#6 come on a branch of their own.
+
+- Built so far (#1086): #1, the line over the box, and the line's half of #3. #1-#6 stay open: #1 for the look in the real window, #3 for its quit half, #2 and #4-#6 for the second part.
 <!-- SECTION:NOTES:END -->
