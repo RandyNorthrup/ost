@@ -1956,6 +1956,13 @@ impl qobject::FilesBackend {
         let args: serde_json::Value =
             serde_json::from_str(&args_json.to_string()).unwrap_or(json!({}));
         let group_chats = group_chat_ids(&chat::chats_json().to_string());
+        // (The teams list says whose roster a picked channel has.)
+        let roster = if op.ends_with(":members") {
+            let teams = serde_json::from_str(&chat::teams_json().to_string()).unwrap_or_default();
+            files_logic::share_roster(&teams, &args["target"])
+        } else {
+            None
+        };
         // A file's sharing information (Copy link's first step), fetched
         // ahead when its menu opens ("prefetch_info") and kept a minute, so
         // Copy link is one round trip (TASK-0511). No link is made ahead.
@@ -2017,6 +2024,20 @@ impl qobject::FilesBackend {
                         let upns: Vec<String> = args["upns"].as_array().into_iter().flatten().filter_map(|u| u.as_str().map(str::to_string)).collect();
                         json!(api::sharing::check_access(&item, &upns).await?.into_iter().map(|(u, ok)| json!({ "upn": u, "ok": ok })).collect::<Vec<_>>())
                     }
+                    // Who of the picked chat or channel can't open the file.
+                    "members" => {
+                        let client = TeamsClient::new().await?;
+                        match &roster {
+                            Some(r) => json!(api::share_members::check(&client, &item, r).await?),
+                            None => json!(api::share_members::MembersAccess::default()),
+                        }
+                    }
+                    // Give access, for those people.
+                    "grant" => {
+                        let people: Vec<api::share_members::ShutOut> = serde_json::from_value(args["people"].clone())?;
+                        api::share_members::grant(&item, &people, args["edit"].as_bool().unwrap_or(false)).await?;
+                        json!({})
+                    }
                     "post" => {
                         let client = TeamsClient::new().await?;
                         let targets = args["targets"].as_array().cloned().unwrap_or_default();
@@ -2057,7 +2078,7 @@ impl qobject::FilesBackend {
             let share_op = op.rsplit(':').next().unwrap_or_default();
             api::drive_speed::timing(&format!("share:{share_op}"), started, usize::from(result.is_ok()));
             // (Sharing shows in the lists' Sharing column.)
-            if !matches!(share_op, "info" | "prefetch_info" | "people" | "recipients" | "access" | "frpeople") {
+            if !matches!(share_op, "info" | "prefetch_info" | "people" | "recipients" | "access" | "members" | "frpeople") {
                 forget_kept_listings();
             }
             if matches!(share_op, "info" | "prefetch_info")

@@ -98,5 +98,131 @@ Item {
             dialog.share()
             compare(filesBackend.mockCalls.filter(c => c[0] === "shareAction" && c[1] === "sf:post").length, 1)
         }
+
+        // A picked chat's or channel's members (TASK-1082): what was asked,
+        // and the answers to the last one.
+        function asked(kind) { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && String(c[1]).endsWith(":" + kind)) }
+        function answerLast(kind, result, error) {
+            const calls = asked(kind)
+            verify(calls.length > 0, "nothing asked for " + kind)
+            filesBackend.shareDone(calls[calls.length - 1][1], result ? JSON.stringify(result) : "", error || "")
+        }
+        function bar() { return dialog.stateForTest().bar }
+        function give() { return dialog.stateForTest().give }
+        function pickOne(who) {
+            filesBackend.mockCalls = []
+            answer("x", [who])
+            verify(dialog.pickForTest(who.name))
+        }
+        readonly property var two: ({ no_access: [{ oid: "o1", guest: false }, { oid: "o2", guest: true }], limit: 0 })
+        readonly property string some: "Some people can't access this item."
+
+        function test_a_chat_whose_members_all_have_access_shows_no_prompt() {
+            pickOne(root.design)
+            compare(asked("members").length, 1)
+            compare(JSON.parse(asked("members")[0][3]).target.id, "19:design@thread.v2")
+            compare(bar(), "Checking permissions... Please wait.")
+            compare(give(), false)
+            answerLast("members", { no_access: [], limit: 0 })
+            compare(bar(), "")
+            compare(give(), false)
+        }
+
+        function test_members_without_access_are_said_and_given_access() {
+            pickOne(root.general)
+            answerLast("members", two)
+            compare(bar(), some)
+            compare(give(), true)
+            filesBackend.shareDone("sf:info", JSON.stringify({ tenant: "Contoso", direct_url: "https://x", default_edit: false }), "")
+            const button = dialog.giveForTest()
+            compare(button.Accessible.name, "Give access")
+            button.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            compare(asked("grant").length, 1)
+            // Those people, no one else, with the file's default role.
+            compare(JSON.parse(asked("grant")[0][3]), { people: two.no_access, edit: false })
+            // Once, and nothing is shared before the answer.
+            dialog.giveAccess()
+            dialog.share()
+            compare(asked("grant").length, 1)
+            compare(asked("post").length, 0)
+            answerLast("grant", {})
+            compare(bar(), "")
+            compare(give(), false)
+            dialog.share()
+            compare(asked("post").length, 1)
+        }
+
+        function test_a_failed_grant_says_so_and_can_be_tried_again() {
+            pickOne(root.design)
+            answerLast("members", two)
+            dialog.giveAccess()
+            answerLast("grant", null, "SharePoint 403")
+            compare(bar(), "Permissions not granted")
+            compare(give(), true)
+            dialog.giveAccess()
+            compare(asked("grant").length, 2)
+            answerLast("grant", {})
+            compare(bar(), "")
+        }
+
+        function test_a_big_chat_says_how_many_get_access() {
+            pickOne(root.design)
+            answerLast("members", { no_access: [{ oid: "o1", guest: false }], limit: 100 })
+            compare(bar(), some)
+            dialog.giveAccess()
+            answerLast("grant", {})
+            compare(bar(), "Only 100 people in this chat will get access. Others will have to request access.")
+            compare(give(), false)
+        }
+
+        function test_a_check_that_fails_says_nothing() {
+            pickOne(root.design)
+            answerLast("members", null, "SharePoint 503")
+            compare(bar(), "")
+            compare(give(), false)
+        }
+
+        function test_an_answer_for_an_earlier_pick_is_left() {
+            pickOne(root.design)
+            const late = asked("members")[0][1]
+            dialog.unpick(0)
+            compare(bar(), "")
+            pickOne(root.general)
+            filesBackend.shareDone(late, JSON.stringify(two), "")
+            compare(bar(), "Checking permissions... Please wait.")
+            answerLast("members", { no_access: [], limit: 0 })
+            compare(bar(), "")
+        }
+
+        function test_a_link_that_lets_them_in_needs_no_check() {
+            dialog.linkForTest(0, true)
+            pickOne(root.design)
+            compare(asked("members").length, 0, "anyone's link")
+            compare(bar(), "")
+            // The organization's link: its guests are still shut out.
+            dialog.linkForTest(1, true)
+            compare(asked("members").length, 1)
+            answerLast("members", two)
+            compare(bar(), some)
+            dialog.giveAccess()
+            compare(JSON.parse(asked("grant")[0][3]), { people: [{ oid: "o2", guest: true }], edit: true })
+            answerLast("grant", {})
+            compare(bar(), "")
+            // People in this chat, then existing access: not asked again.
+            dialog.linkForTest(4, true)
+            compare(bar(), "")
+            dialog.linkForTest(3, true)
+            compare(bar(), some, "the guest got access, the other member didn't")
+            compare(asked("members").length, 1)
+        }
+
+        function test_people_alone_keep_their_own_check() {
+            pickOne(Object.assign({}, root.ann, { upn: "ann@x.test" }))
+            compare(asked("members").length, 0)
+            filesBackend.shareDone("sf:access", JSON.stringify([{ upn: "ann@x.test", ok: false }]), "")
+            compare(bar(), "The recipient can’t access this item")
+            compare(give(), true)
+        }
     }
 }

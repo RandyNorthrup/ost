@@ -246,7 +246,7 @@
  "desktop/qml/SettingsView.qml": 40,
  "desktop/qml/ShareChannelDialog.qml": 3,
  "desktop/qml/ShareContactDialog.qml": 2,
- "desktop/qml/ShareFileDialog.qml": 11,
+ "desktop/qml/ShareFileDialog.qml": 10,
  "desktop/qml/ShareForm.qml": 8,
  "desktop/qml/ShareMeetingInviteDialog.qml": 2,
  "desktop/qml/SharePeoplePicker.qml": 2,

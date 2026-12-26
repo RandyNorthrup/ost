@@ -18,9 +18,29 @@ Opened from Share in a search file card's ··· (Grid view). Measured on winpc 
   can't open the file puts "The recipient can't access this item" and Give access under the
   card head. Teams keeps the bar after a link is chosen; the link only reaches them when the
   message is posted.
-- **The link line and Give access** open OneDrive's Link settings on its own (no Back). An
-  extra choice, "People currently in this chat", sits third, with no line under it. Apply
-  sets the card's link line:
+- **A picked chat's or channel's members** (TASK-1082). Teams' dialog doesn't check them; the
+  file card it posts does (Teams 26334). OST checks here, once the chat or channel is picked and
+  before anything is posted, with one check per pick (`api::share_members`):
+  - The roster as it is now: a chat's own, the team's for a team or standard channel, a private
+    or shared channel's own. You and bots are left out. Up to 100 people are looked up in Graph
+    (`$batch`, 20 at a time) for their sign-in names, then asked about with `CheckPermissions`,
+    30 at a time (Teams' `checkAccessRecipientsLimit`).
+  - While it runs the bar says "Checking permissions... Please wait."; Share works meanwhile. A
+    check that fails says nothing. Someone the directory doesn't know (deleted, or of another
+    organization) isn't counted.
+  - When some can't open the file: "Some people can't access this item." and Give access, which
+    gives those people access of their own (`driveItem/invite` with `objectId` and
+    `requireSignIn`), as "Can edit" or "Can view" by the link chosen, or by the file's default
+    link while the link is for people with existing access. A refusal, or a partial success, says
+    "Permissions not granted" and keeps Give access.
+  - Teams gives access to 100 people at most (`inviteApiUserPayloadLimit`). In a bigger chat, only
+    the first 100 are asked about, and after Give access the bar says "Only 100 people in this
+    chat will get access. Others will have to request access."
+  - Nobody is asked about while the link lets them in: anyone's link, or "People currently in this
+    chat" for a chat. With the organization's link only guests count.
+- **The link line**, and Give access for picked people, open OneDrive's Link settings on its own
+  (no Back). An extra choice, "People currently in this chat", sits third, with no line under
+  it. Apply sets the card's link line:
   - "People with existing access can use the link" (the starting choice)
   - "Anyone with the link can edit / view"
   - "People in <org> with the link can …"

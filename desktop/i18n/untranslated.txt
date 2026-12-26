@@ -366,6 +366,7 @@
 "OneDrive"		AppRail.qml:106 AppRail.qml:159 AppRail.qml:165	
 "OneDrive - %1"		OutlookUploadTo.qml:51	
 "OneNote"		AppRail.qml:58 AppRail.qml:409 FindPane.qml:366	
+"Only %1 people in this chat will get access. Others will have to request access."		ShareFileDialog.qml:189	
 "Only people with existing access can access this Loop component"		LoopAccessPopover.qml:91	
 "Only specified people with the link can access this Loop component"		LoopAccessPopover.qml:90	
 "Only the people you specified can edit"		OneDriveShare.qml:857	
@@ -391,6 +392,7 @@
 "People in your organization with the link can view"		ComposeBox.qml:1846	
 "People you choose can edit"		ComposeBox.qml:1848	
 "People you choose can view"		ComposeBox.qml:1848	
+"Permissions not granted"		ShareFileDialog.qml:188	
 "Pill"		CalendarView.qml:264	
 "Pinned %1 to Quick access"		FileActions.qml:270	
 "Pizza"		OutlookFormPane.qml:116	
@@ -465,9 +467,10 @@
 "Snooze"		RoomAutoExit.qml:135	
 "Soccer"		CalendarView.qml:266	
 "Some issues were found"		OutlookFormPane.qml:470	
+"Some people can't access this item."		ShareFileDialog.qml:188	
 "Speaker"	calling:kp3u3qpn	AudioFlyout.qml:82 SettingsView.qml:2744 SettingsView.qml:2751	unknown id
-"Specific people with the link can edit"		ShareFileDialog.qml:143	
-"Specific people with the link can view"		ShareFileDialog.qml:143	
+"Specific people with the link can edit"		ShareFileDialog.qml:221	
+"Specific people with the link can view"		ShareFileDialog.qml:221	
 "Spelling"		OutlookEditorSettings.qml:104	
 "Split Clip"		VideoClipRecorder.qml:1306	
 "Sprint"		CalendarView.qml:269	

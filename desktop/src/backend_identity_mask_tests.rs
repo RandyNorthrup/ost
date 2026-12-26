@@ -5551,8 +5551,8 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
     ),
     (
         "ShareFileDialog.qml",
-        &["fileName", "noAccess"],
-        NotMeeting("a file"),
+        &["fileName", "noAccess", "members", "grantLimit"],
+        NotMeeting("a file, and who of the picked can't open it (ids, no names)"),
     ),
     (
         "StoreView.qml",

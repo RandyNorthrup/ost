@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use serde_json::Value;
+use teams_cli::api::share_members::Roster;
 
 /// A drive action's kind: the last part of its op (`"<tag>:<kind>"`, the
 /// tag naming the page that asked).
@@ -71,6 +72,31 @@ pub(crate) fn upload_bytes(path: &std::path::Path) -> u64 {
 /// the chat while the rest get nothing.
 pub(crate) fn share_targets_refused(targets: &[Value]) -> bool {
     targets.len() > 1 && targets.iter().any(|t| t["kind"] == "chat")
+}
+
+/// Whose roster the people a file is shared to are on (Share this file with
+/// a chat or channel picked, TASK-1082): a chat's own; a team's for the
+/// team or a standard channel; a private or shared channel's own. None for
+/// a channel that isn't among your teams (`teams`, the teams list): whose
+/// roster it has isn't known, so nothing is asked.
+pub(crate) fn share_roster(teams: &Value, target: &Value) -> Option<Roster> {
+    let id = target["id"].as_str().filter(|i| !i.is_empty())?;
+    if target["kind"] != "chat" {
+        return None;
+    }
+    match target["thread_type"].as_str().unwrap_or_default() {
+        "team" => Some(Roster::Team(id.to_string())),
+        "channel" => teams.as_array().into_iter().flatten().find_map(|t| {
+            let channel = t["channels"]
+                .as_array()?
+                .iter()
+                .find(|c| c["id"].as_str() == Some(id))?;
+            let own = channel["channel_type"].as_u64().unwrap_or(0) != 0;
+            let thread = if own { id } else { t["thread_id"].as_str()? };
+            (!thread.is_empty()).then(|| Roster::Team(thread.to_string()))
+        }),
+        _ => Some(Roster::Chat(id.to_string())),
+    }
 }
 
 #[cfg(test)]
@@ -142,6 +168,39 @@ mod tests {
             vec![ben, chat],
         ] {
             assert!(share_targets_refused(&picks), "{picks:?}");
+        }
+    }
+
+    #[test]
+    fn a_shared_file_is_for_the_chats_the_teams_or_the_channels_own_people() {
+        let teams = json!([{ "id": "g1", "thread_id": "19:team@thread.tacv2", "channels": [
+            { "id": "19:general@thread.tacv2", "channel_type": 0 },
+            { "id": "19:shared@thread.tacv2", "channel_type": 2 },
+        ] }]);
+        let pick = |id: &str, kind: &str| json!({ "kind": "chat", "id": id, "thread_type": kind });
+        let team = |id: &str| Some(Roster::Team(id.to_string()));
+        assert_eq!(
+            share_roster(&teams, &pick("19:a@thread.v2", "Chat")),
+            Some(Roster::Chat("19:a@thread.v2".into()))
+        );
+        assert_eq!(
+            share_roster(&teams, &pick("19:general@thread.tacv2", "channel")),
+            team("19:team@thread.tacv2")
+        );
+        assert_eq!(
+            share_roster(&teams, &pick("19:shared@thread.tacv2", "channel")),
+            team("19:shared@thread.tacv2")
+        );
+        assert_eq!(
+            share_roster(&teams, &pick("19:team@thread.tacv2", "team")),
+            team("19:team@thread.tacv2")
+        );
+        for none in [
+            pick("19:elsewhere@thread.tacv2", "channel"),
+            pick("", "Chat"),
+            json!({ "kind": "person", "oid": "a", "id": "x" }),
+        ] {
+            assert_eq!(share_roster(&teams, &none), None, "{none}");
         }
     }
 }
