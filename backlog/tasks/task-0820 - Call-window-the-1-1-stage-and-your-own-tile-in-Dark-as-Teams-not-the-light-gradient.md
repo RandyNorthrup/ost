@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-15T05:39:00Z'
-updated_date: '2026-12-26T03:24:00Z'
+updated_date: '2026-12-26T07:05:00Z'
 labels:
   - calls
   - theme
@@ -33,7 +33,7 @@ In OST's 1:1 call window in Dark (new meeting controls; the TASK-0622 hold run o
 <!-- SECTION:NOTES:BEGIN -->
 Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): #1 open (live): the spec has no 1:1 Dark stage or self-tile colours; testpc2 (Teams 26334, Dark), a 1:1 between OST Test 1 and OST Test 2, colours read over CDP, about 30 min. #2 not built: CallWindow.qml:4047-4048 and 5206-5207 and CompactCallWindow.qml:288-289 still use theme.hc(light, "#000000"), with no Dark value. #3 open (live, after #2): a held 1:1 in all three themes, same accounts, about 20 min.
 
-Built so far on task-0820-dark-stage (its PR; 240469523 on main e470f7df7):
+On main (#1015, merged 2026-12-26 05:28 UTC, 582fbac1b):
 - #1: Teams 26334 measured in a coordinator slot (cb1226r leg C, 2026-12-26 02:29 UTC, testpc2 in Dark, C-stage2.json) and written in docs/spec/call-and-meeting-window.md §8.2c: calling-screen-background flat #1F1F1F, title bar rgb(10,10,10), bar rgb(41,41,41), remote tile inset 5 px with glows at .1, your tile 241 x 133 #1F1F1F with three glows at .1.
 - #2: in Dark (not High contrast) the 1:1 stage is callBackground #1F1F1F with no gradient and the remote tile's glows (TileGlow.qml, MeetingTile's canvas now shared, dark palette); your tile in CallWindow and in CompactCallWindow is #1F1F1F with its glows. Light keeps its gradient, High contrast its black stops. Test desktop/tests/tst_call_stage_dark.qml, 6 passed on the laptop (Qt 6.11, offscreen); red drill: the Light gradient back in Dark fails test_dark_is_flat_1f1f1f_with_glows ("QGradient" read in Dark). tst_meeting_tile.qml passes with the shared canvas.
 - Light: Teams was flat #F5F5F5 with glows at .08 on testpc1 at the same time (C-stage1.json), not OST's linear gradient; a second reading comes first (testpc1 in Light), then Light changes in its own change.
