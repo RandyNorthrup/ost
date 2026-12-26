@@ -699,6 +699,177 @@ fn every_download_upload_clip_and_recording_holds_the_restart() {
     assert!(held(qobject, "Clip") + held(qobject, "Recording") >= 2);
 }
 
+/// Every way a message leaves a compose box (chat, pop-out, reply, thread,
+/// channel post, clip, files, pasted pictures and captioned stickers,
+/// banner, scheduled, edit, forward, quick message, notification reply):
+/// into the outbox (on disk at once: it survives the restart), or through
+/// a step that holds the restart from the press until its answer is shown
+/// or its message is back in its box (Codex on #1074: a reply with a file
+/// or a pasted picture died in the restart with its box emptied). A new
+/// sender in backend_chat.rs is red here until it is listed.
+#[test]
+fn every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_restart() {
+    let chat = include_str!("backend_chat.rs");
+    let body = |name: &str| -> &str {
+        // (The impl's own fn, not the bridge's declaration of it.)
+        let at = [
+            format!("\n    pub fn {name}("),
+            format!("\n    pub(super) fn {name}("),
+            format!("\n    pub(super) fn {name}<"),
+            format!("\n    fn {name}("),
+        ]
+        .iter()
+        .find_map(|s| chat.find(s.as_str()))
+        .unwrap_or_else(|| panic!("{name}"));
+        &chat[at..at + 1 + chat[at + 1..].find("\n    }\n").unwrap()]
+    };
+    // The steps outside the outbox: each holds (a send's hold, capped at
+    // SEND_HOLD_MAX: a stuck one never holds it for good), from before its
+    // task until its completion on the Qt thread has run.
+    let held = [
+        "send_files_in",
+        "upload_compose_pictures_or",
+        "schedule_outgoing",
+        "submit_outgoing_back",
+        "forward_ids",
+        "send_quick_message",
+        "message_action_kept",
+        "edit_scheduled",
+    ];
+    let hold = "let held = crate::account_restart::hold(crate::account_restart::HoldKind::Send);";
+    for name in held {
+        let f = body(name);
+        let h = f.find(hold).unwrap_or_else(|| panic!("{name}: no hold"));
+        let task = h + f[h..].find("runtime().spawn(async move {").expect(name);
+        let done = task + f[task..].find("qt.queue(move |").expect(name);
+        let open = done + f[done..].find('{').unwrap();
+        let first = f[open + 1..]
+            .lines()
+            .map(str::trim)
+            .find(|l| !l.is_empty() && !l.starts_with("//"))
+            .unwrap_or_default();
+        assert!(
+            first == "let _held = held;",
+            "{name}: held until its completion has run"
+        );
+    }
+    assert_eq!(chat.matches(hold).count(), held.len());
+    // Every way in, and where it goes: the outbox, a held step, or
+    // another way listed here.
+    let ways: [(&str, &[&str]); 29] = [
+        ("send_message", &["send_composed("]),
+        (
+            "send_composed",
+            &["submit_outgoing_back(", "schedule_outgoing("],
+        ),
+        ("send_rich", &["send_rich_media("]),
+        ("send_rich_media", &["send_rich_as("]),
+        (
+            "send_rich_as",
+            &[
+                "upload_compose_pictures_or(",
+                "submit_outgoing_back(",
+                "schedule_outgoing(",
+            ],
+        ),
+        ("send_chat_window_message", &["send_rich_as("]),
+        ("send_chat_window_files", &["send_files_in("]),
+        ("send_chat_window_files_html", &["send_chat_files_html_as("]),
+        ("send_files", &["send_files_in("]),
+        ("send_files_html", &["send_chat_files_html_as("]),
+        (
+            "send_chat_files_html_as",
+            &["upload_compose_pictures_or(", "send_files_in("],
+        ),
+        ("send_thread_files", &["send_files_in("]),
+        ("send_thread_files_html", &["send_thread_files_html_as("]),
+        (
+            "send_thread_files_html_as",
+            &["upload_compose_pictures_or(", "send_files_in("],
+        ),
+        ("send_thread_reply", &["send_thread_reply_with("]),
+        ("send_thread_clip", &["send_thread_reply_with("]),
+        ("send_thread_reply_with", &["send_thread_reply_as("]),
+        (
+            "send_thread_reply_as",
+            &[
+                "upload_compose_pictures_or(",
+                "outbox()",
+                "schedule_outgoing(",
+            ],
+        ),
+        ("send_reply", &["enqueue("]),
+        ("enqueue", &["submit_outgoing("]),
+        ("submit_outgoing", &["submit_outgoing_back("]),
+        ("banner_reply", &["submit_outgoing("]),
+        ("send_channel_post", &["send_channel_post_as("]),
+        ("send_channel_clip_post", &["send_channel_post_as("]),
+        ("send_channel_post_as", &["submit_outgoing("]),
+        ("send_with_clip", &["send_clip("]),
+        ("send_with_clip_to", &["send_clip("]),
+        (
+            "send_clip",
+            &["upload_compose_pictures_or(", "send_composed("],
+        ),
+        ("forward_message", &["forward_ids("]),
+    ];
+    let more: [(&str, &[&str]); 4] = [
+        ("forward_messages", &["forward_ids("]),
+        ("edit_message", &["message_action_kept("]),
+        ("edit_message_rich", &["message_action_kept("]),
+        ("edit_message_with", &["message_action_kept("]),
+    ];
+    for (name, goes) in ways.iter().chain(more.iter()) {
+        let f = body(name);
+        let f = &f[f.find('{').unwrap()..];
+        for to in *goes {
+            assert!(f.contains(to), "{name} goes on by {to}");
+            let next = to.trim_end_matches('(');
+            assert!(
+                *to == "outbox()"
+                    || held.contains(&next)
+                    || ways.iter().chain(more.iter()).any(|(n, _)| *n == next),
+                "{name}: {to} is listed"
+            );
+        }
+    }
+    // Every sender's name in backend_chat.rs is one of these (send_refusal
+    // only asks whether a send may go).
+    let listed = |n: &str| {
+        n == "send_refusal"
+            || held.contains(&n)
+            || ways.iter().chain(more.iter()).any(|(w, _)| *w == n)
+    };
+    for line in chat.lines() {
+        let Some(rest) = line
+            .strip_prefix("    pub fn ")
+            .or_else(|| line.strip_prefix("    pub(super) fn "))
+        else {
+            continue;
+        };
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        let sender = [
+            "send_",
+            "forward_",
+            "edit_message",
+            "edit_scheduled",
+            "banner_reply",
+            "schedule_outgoing",
+            "submit_outgoing",
+            "enqueue",
+        ]
+        .iter()
+        .any(|p| name.starts_with(p));
+        assert!(
+            !sender || listed(&name),
+            "{name}: a new sender, listed nowhere"
+        );
+    }
+}
+
 /// A hold lasts while it lives: each one's drop ends only its own.
 #[test]
 fn a_hold_lasts_while_it_lives() {
