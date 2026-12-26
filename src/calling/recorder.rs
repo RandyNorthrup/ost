@@ -254,6 +254,7 @@ pub fn invitation_body(
 /// success and failure callbacks ([`invitation_body`]).
 pub async fn invite(
     http: &reqwest::Client,
+    key: &super::call_account::CallKey,
     link: &str,
     me: &Value,
     meeting: &Meeting,
@@ -263,12 +264,14 @@ pub async fn invite(
 ) -> Result<()> {
     use super::signaling;
     crate::auth::token_hosts::ensure(link, crate::auth::token_hosts::Audience::Teams)?;
+    // (The call's own account's tokens only, TASK-1172: its IC3 token from
+    // the gate, and the recorder's token minted from the stored sign-in
+    // while that is still the call's account after the mint.)
+    let ic3 = key.ic3_token().await.context("No calling (IC3) token")?;
     let token = crate::auth::oauth::access_token_for(RECORDER_SCOPE).await?;
-    let config = crate::config::Config::load()?;
-    let ic3 = config
-        .get_ic3_token()
-        .context("No calling (IC3) token")?
-        .token;
+    if !key.is_the_store() {
+        return Err(super::call_account::gone());
+    }
     let mut from = me.clone();
     if let Some(o) = from.as_object_mut() {
         o.entry("languageId").or_insert_with(|| "en-US".into());

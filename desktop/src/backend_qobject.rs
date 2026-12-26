@@ -629,8 +629,8 @@ impl qobject::Backend {
             CALL.with(|c| c.hang_up());
         }
         RESTART.store(true, Ordering::SeqCst);
-        // (Its leave a moment to go out; it is sent with the tokens now
-        // stored.)
+        // (Its leave a moment to go out: with the call's own token, the
+        // stored one being another account's, or not at all; TASK-1172.)
         let wait = std::time::Duration::from_secs(if in_call { 3 } else { 0 });
         let qt = self.qt_thread();
         runtime().spawn(async move {

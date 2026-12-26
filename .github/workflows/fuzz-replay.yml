@@ -123,6 +123,7 @@ on:
       - src/calling/audio.rs
       - src/calling/audio_codec.rs
       - src/calling/breakout.rs
+      - src/calling/call_account.rs
       - src/calling/call_health.rs
       - src/calling/call_request.rs
       - src/calling/call_test.rs
@@ -344,6 +345,7 @@ on:
       - src/calling/audio.rs
       - src/calling/audio_codec.rs
       - src/calling/breakout.rs
+      - src/calling/call_account.rs
       - src/calling/call_health.rs
       - src/calling/call_request.rs
       - src/calling/call_test.rs

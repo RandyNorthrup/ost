@@ -4081,7 +4081,7 @@ impl qobject::CallBackend {
             // meeting: what is presented there already).
             let initial_roster = call.initial_roster_event();
             let result = async {
-                let auth = CallAuth::load().await?;
+                let auth = CallAuth::load(call.key()).await?;
                 teams_cli::calling::webrtc_audio::with_call_mute(
                     mute.clone(),
                     auth.answer_unless_left(call, with_video, !muted, &mut left),
@@ -4096,7 +4096,13 @@ impl qobject::CallBackend {
             let result = match result {
                 Ok(active) if withdrawn => {
                     tracing::info!("left while the call was answered; hanging it up");
-                    let ended = async { CallAuth::load().await?.hang_up(active).await }.await;
+                    let ended = async {
+                        CallAuth::load(&active.key().clone())
+                            .await?
+                            .hang_up(active)
+                            .await
+                    }
+                    .await;
                     if let Err(e) = ended {
                         tracing::warn!("hang up failed: {}", short_error(&e));
                     }
@@ -4137,10 +4143,11 @@ impl qobject::CallBackend {
                     // own: the call is stored at once, not after the
                     // request (a slow one held its events up, TASK-0490).
                     if let Some((link, body)) = active.media_descriptions_request() {
+                        let key = active.key().clone();
                         runtime().spawn(async move {
                             let described = async {
                                 teams_cli::calling::incoming::post_media_descriptions(
-                                    &CallAuth::load().await?,
+                                    &CallAuth::load(&key).await?,
                                     &link,
                                     &body,
                                 )
@@ -4245,7 +4252,7 @@ impl qobject::CallBackend {
             let Some(call) = call_slot().lock().await.ringing.take() else {
                 return;
             };
-            let result = async { CallAuth::load().await?.decline(&call).await }.await;
+            let result = async { CallAuth::load(call.key()).await?.decline(&call).await }.await;
             if let Err(e) = result {
                 tracing::warn!("decline failed: {}", short_error(&e));
             }
@@ -6154,7 +6161,13 @@ impl qobject::CallBackend {
             let Some(call) = active else {
                 return;
             };
-            let result = async { CallAuth::load().await?.hang_up(call).await }.await;
+            let result = async {
+                CallAuth::load(&call.key().clone())
+                    .await?
+                    .hang_up(call)
+                    .await
+            }
+            .await;
             if let Err(e) = result {
                 tracing::warn!("hang up failed: {}", short_error(&e));
             }
@@ -9248,7 +9261,7 @@ impl qobject::CallBackend {
                             let _ = call.hang_up().await;
                         }
                         if let Some(call) = first_active
-                            && let Ok(auth) = CallAuth::load().await
+                            && let Ok(auth) = CallAuth::load(call.key()).await
                         {
                             let _ = auth.hang_up(call).await;
                         }
@@ -11996,7 +12009,16 @@ pub(crate) async fn take_transfer(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     request: teams_cli::calling::incoming::TransferRequest,
 ) {
-    let auth = match CallAuth::load().await {
+    // (The call we're transferred from: its own sign-in, TASK-1172.)
+    let key = {
+        let slot = call_slot().lock().await;
+        match (&slot.active, &slot.outgoing) {
+            (Some(a), _) => a.key().clone(),
+            (None, Some(o)) => o.key().clone(),
+            (None, None) => CallKey::of_store(),
+        }
+    };
+    let auth = match CallAuth::load(&key).await {
         Ok(a) => a,
         Err(e) => {
             tracing::warn!("transfer: {}", short_error(&e));
@@ -12157,16 +12179,16 @@ pub(crate) async fn room_incoming(
     video: bool,
 ) {
     use teams_cli::calling::room_mode::Decision;
-    let (conference, thread) = {
+    let (conference, thread, key) = {
         let slot = call_slot().lock().await;
         match slot.ringing.as_ref().filter(|c| c.call_id() == call_id) {
-            Some(c) => (c.is_conference(), c.thread_id()),
+            Some(c) => (c.is_conference(), c.thread_id(), c.key().clone()),
             None => return,
         }
     };
     let auto_exit = teams_cli::calling::room_mode::auto_exits_when_alone(thread.as_deref());
     let checked = tokio::time::timeout(std::time::Duration::from_secs(4), async {
-        let auth = CallAuth::load().await.ok();
+        let auth = CallAuth::load(&key).await.ok();
         // The early attach goes out without the slot; its reply is kept
         // on the call if it's still ringing.
         let probe = {

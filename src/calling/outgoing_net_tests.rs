@@ -66,7 +66,7 @@ fn call() -> OutgoingCall {
         joined_compliance: Vec::new(),
         reduced_bots: Vec::new(),
         departed_bots: Vec::new(),
-        skype_token: "test-skype".into(),
+        key: crate::calling::call_account::CallKey::for_tests("test-skype"),
         end_url: Some(leg("end")),
         call_leg: Some(leg("callLeg")),
         media: None,
@@ -2702,7 +2702,7 @@ fn kept(leave_link: Option<String>, controller: &str) -> KeptConversation {
         meeting_data: None,
         me: me(),
         http: crate::auth::token_hosts::http_client(),
-        skype_token: "test-skype".into(),
+        key: crate::calling::call_account::CallKey::for_tests("test-skype"),
     }
 }
 

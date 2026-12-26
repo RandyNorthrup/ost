@@ -88,6 +88,7 @@ fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
         recorder: Default::default(),
         invited: Vec::new(),
         ops: Default::default(),
+        key: crate::calling::call_account::CallKey::for_tests("test-skype"),
     }
     .with_conversation()
 }
@@ -492,7 +493,9 @@ async fn keep_alives_use_the_stored_token_and_stop_once_the_leg_is_gone() {
         std::time::Duration::from_secs(10),
         keep_leg_alive(
             http,
-            "token-at-answer".into(),
+            crate::calling::call_account::CallKey::of_store().with_own(
+                crate::auth::StoredToken::new("token-at-answer".into(), Some(3600)),
+            ),
             cc("leg"),
             std::time::Duration::from_millis(5),
         ),
@@ -509,7 +512,7 @@ async fn keep_alives_use_the_stored_token_and_stop_once_the_leg_is_gone() {
     let http = crate::auth::token_hosts::http_client();
     keep_leg_alive(
         http,
-        "t".into(),
+        Default::default(),
         "https://evil.example/leg".into(),
         std::time::Duration::from_millis(1),
     )
@@ -526,6 +529,7 @@ async fn an_invitation_with_nothing_to_answer_is_refused() {
         attached: None,
         group_thread: None,
         context: Default::default(),
+        key: Default::default(),
     };
     let e = auth()
         .answer(call.clone(), false, true)
@@ -742,10 +746,17 @@ async fn accepting_a_forked_call_reads_its_legs_links_and_keeps_it_alive() {
     );
     let n = notification(legacy(None));
     let http = crate::auth::token_hosts::http_client();
-    let (leg, keep_alive) =
-        accept_with_keep_alive(&http, "test-skype", &n, Some(&me()), true, true)
-            .await
-            .unwrap();
+    let (leg, keep_alive) = accept_with_keep_alive(
+        &http,
+        "test-skype",
+        &Default::default(),
+        &n,
+        Some(&me()),
+        true,
+        true,
+    )
+    .await
+    .unwrap();
     assert_eq!(leg.url.as_deref(), Some(cc("leg").as_str()));
     assert_eq!(leg.hold.as_deref(), Some(cc("hold").as_str()));
     assert_eq!(leg.transfer.as_deref(), Some(cc("transfer").as_str()));
@@ -781,9 +792,17 @@ async fn accepting_a_forked_call_reads_its_legs_links_and_keeps_it_alive() {
         200,
         json!({ "links": { "updateMediaDescriptions": cc("md") } }),
     );
-    let (leg, keep_alive) = accept_with_keep_alive(&http, "t", &n, Some(&me()), false, true)
-        .await
-        .unwrap();
+    let (leg, keep_alive) = accept_with_keep_alive(
+        &http,
+        "t",
+        &Default::default(),
+        &n,
+        Some(&me()),
+        false,
+        true,
+    )
+    .await
+    .unwrap();
     assert!(keep_alive.is_none() && leg.url.is_none());
     assert_eq!(leg.media_descriptions.as_deref(), Some(cc("md").as_str()));
     assert_eq!(
@@ -793,9 +812,17 @@ async fn accepting_a_forked_call_reads_its_legs_links_and_keeps_it_alive() {
 
     // No acceptance link.
     let none = notification(json!({ "callInvitation": { "links": {} } }));
-    let e = accept_with_keep_alive(&http, "t", &none, Some(&me()), false, true)
-        .await
-        .unwrap_err();
+    let e = accept_with_keep_alive(
+        &http,
+        "t",
+        &Default::default(),
+        &none,
+        Some(&me()),
+        false,
+        true,
+    )
+    .await
+    .unwrap_err();
     assert!(format!("{e:#}").contains("No acceptance link"), "{e:#}");
 }
 
@@ -1523,7 +1550,9 @@ async fn ringing_calls_are_declined_and_answered_calls_hung_up_on_their_legs() {
 async fn call_auth_loads_the_stored_skype_token_and_probes_only_forked_calls() {
     let server = MockServer::start();
     server.sign_in();
-    let loaded = CallAuth::load().await.unwrap();
+    let loaded = CallAuth::load(&crate::calling::call_account::CallKey::of_store())
+        .await
+        .unwrap();
     assert_eq!(loaded.skype_token, "test-skype");
     let a = auth();
     let mut video = IncomingCall::parse(
@@ -1603,6 +1632,7 @@ fn invitations_tell_group_calls_meetings_and_tenants() {
         attached: None,
         group_thread: None,
         context: Default::default(),
+        key: Default::default(),
     };
     assert_eq!(empty.call_id(), None);
     assert_eq!(empty.caller_id(), None);

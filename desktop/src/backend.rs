@@ -247,6 +247,7 @@ const SHARING_BAR_TITLE: &core::ffi::CStr = c"Sharing control bar";
 const BANNER_WINDOW_TITLE: &core::ffi::CStr = c"OST notifications";
 /// Teams' banner window sits 90 px from the top or bottom of the work area.
 const BANNER_EDGE_MARGIN: i32 = 90;
+use teams_cli::calling::call_account::CallKey;
 use teams_cli::calling::call_request::{Applied, Op, OpQueue, Request};
 use teams_cli::calling::incoming::{ActiveCall, CallAuth, IncomingCall};
 use teams_cli::calling::outgoing::{self, OutgoingCall};
@@ -2349,14 +2350,15 @@ fn loaded_auth(pre: &Option<anyhow::Result<CallAuth>>) -> anyhow::Result<&CallAu
 /// once the call slot is let go.
 enum Describe {
     Placed(Request<()>),
-    Answered(String, serde_json::Value),
+    /// The answered call's sign-in (TASK-1172), its link and body.
+    Answered(CallKey, String, serde_json::Value),
     Nothing,
 }
 
 fn describe_of(slot: &CallSlot) -> Describe {
     match (slot.active.as_ref(), slot.outgoing.as_ref()) {
         (Some(a), _) => match a.media_descriptions_request() {
-            Some((link, body)) => Describe::Answered(link, body),
+            Some((link, body)) => Describe::Answered(a.key().clone(), link, body),
             None => Describe::Nothing,
         },
         (None, Some(o)) => {
@@ -2660,9 +2662,9 @@ async fn interpreter_joined(qt: cxx_qt::CxxQtThread<calling::qobject::CallBacken
 async fn describe_media(d: Describe) -> anyhow::Result<()> {
     match d {
         Describe::Placed(request) => request.await,
-        Describe::Answered(link, body) => {
+        Describe::Answered(key, link, body) => {
             teams_cli::calling::incoming::post_media_descriptions(
-                &CallAuth::load().await?,
+                &CallAuth::load(&key).await?,
                 &link,
                 &body,
             )
@@ -4765,10 +4767,9 @@ async fn captions_command(
     command: teams_cli::calling::recorder::Command,
     meeting: &teams_cli::calling::recorder::Meeting,
 ) -> anyhow::Result<()> {
-    let auth = if call_slot().lock().await.outgoing.is_none() {
-        Some(CallAuth::load().await?)
-    } else {
-        None
+    let auth = match auth_unless_placed().await {
+        Some(auth) => Some(auth?),
+        None => None,
     };
     let request = {
         let slot = call_slot().lock().await;
@@ -4785,10 +4786,9 @@ async fn captions_command(
 async fn captions_add_recorder(
     meeting: &teams_cli::calling::recorder::Meeting,
 ) -> anyhow::Result<()> {
-    let auth = if call_slot().lock().await.outgoing.is_none() {
-        Some(CallAuth::load().await?)
-    } else {
-        None
+    let auth = match auth_unless_placed().await {
+        Some(auth) => Some(auth?),
+        None => None,
     };
     let request = {
         let slot = call_slot().lock().await;
@@ -4821,10 +4821,9 @@ async fn cancel_invite(id: &str, name: &str) -> Option<anyhow::Result<()>> {
 
 /// Say in our endpoint metadata whether we want live captions.
 async fn captions_pref(on: bool) -> anyhow::Result<()> {
-    let auth = if call_slot().lock().await.outgoing.is_none() {
-        Some(CallAuth::load().await?)
-    } else {
-        None
+    let auth = match auth_unless_placed().await {
+        Some(auth) => Some(auth?),
+        None => None,
     };
     let request = {
         let slot = call_slot().lock().await;
@@ -4843,12 +4842,31 @@ async fn captions_pref(on: bool) -> anyhow::Result<()> {
 /// call is one we placed or joined; [`loaded_auth`] reads it when the
 /// request is prepared.
 async fn answered_call_auth() -> Option<anyhow::Result<CallAuth>> {
-    let answered = call_slot().lock().await.active.is_some();
-    if answered {
-        Some(CallAuth::load().await)
-    } else {
-        None
-    }
+    // (The answered call's own sign-in: TASK-1172.)
+    let key = call_slot()
+        .lock()
+        .await
+        .active
+        .as_ref()
+        .map(|a| a.key().clone())?;
+    Some(CallAuth::load(&key).await)
+}
+
+/// The answered call's [`CallAuth`] when the call isn't one we placed or
+/// joined (that one signs its own requests): with its own sign-in
+/// (TASK-1172), or with no answered call the stored one's (whose requests
+/// then find no call). None for a placed call.
+async fn auth_unless_placed() -> Option<anyhow::Result<CallAuth>> {
+    let key = {
+        let slot = call_slot().lock().await;
+        if slot.outgoing.is_some() {
+            return None;
+        }
+        slot.active
+            .as_ref()
+            .map_or_else(CallKey::of_store, |a| a.key().clone())
+    };
+    Some(CallAuth::load(&key).await)
 }
 
 /// A call taken out of the slot that's over for us ([`CallSlot::drop_shown`]).
@@ -4873,7 +4891,7 @@ fn leave_dropped(dropped: Dropped) {
             tracing::warn!("leaving the call handed over: {}", short_error(&e));
         }
         if let Some(call) = active
-            && let Ok(auth) = CallAuth::load().await
+            && let Ok(auth) = CallAuth::load(call.key()).await
             && let Err(e) = auth.hang_up(call).await
         {
             tracing::warn!("leaving the call handed over: {}", short_error(&e));
@@ -13941,7 +13959,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                     let _ = old.hang_up().await;
                 }
                 if let Some(old) = replaced_active
-                    && let Ok(auth) = CallAuth::load().await
+                    && let Ok(auth) = CallAuth::load(old.key()).await
                     && let Err(e) = auth.hang_up(old).await
                 {
                     tracing::warn!("leaving the replaced call: {}", short_error(&e));
@@ -13997,6 +14015,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         let peer_id = call.caller_id().unwrap_or_default();
         let video = call.has_video();
         let call_id = call.call_id();
+        let key = call.key().clone();
         let toast = incoming_toast_json(&call);
         slot.ringing = Some(call);
         drop(slot);
@@ -14031,7 +14050,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         if !video && !room {
             let (qt, call_id) = (qt.clone(), call_id.clone());
             runtime().spawn(async move {
-                let Ok(auth) = CallAuth::load().await else {
+                let Ok(auth) = CallAuth::load(&key).await else {
                     return;
                 };
                 // Accept waits for the probe (its answer reuses the
@@ -15126,11 +15145,7 @@ async fn fetch_compliance_of(
     attempt: usize,
 ) -> bool {
     // (An answered call's operations need the account's call auth.)
-    let auth = if call_slot().lock().await.outgoing.is_none() {
-        CallAuth::load().await.ok()
-    } else {
-        None
-    };
+    let auth = auth_unless_placed().await.and_then(Result::ok);
     let request = {
         let slot = call_slot().lock().await;
         let Some(call) = compliance_call_key(&slot) else {

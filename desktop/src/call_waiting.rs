@@ -155,7 +155,7 @@ pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
             tracing::warn!("call waiting: leaving the held call: {}", short_error(&e));
         }
         if let Some(call) = active
-            && let Ok(auth) = CallAuth::load().await
+            && let Ok(auth) = CallAuth::load(call.key()).await
             && let Err(e) = auth.hang_up(call).await
         {
             tracing::warn!("call waiting: leaving the held call: {}", short_error(&e));
@@ -419,7 +419,7 @@ fn merged(slot: &mut CallSlot, me: Option<String>, shown: (String, String), call
             let _ = call.hang_up().await;
         }
         if let Some(call) = active
-            && let Ok(auth) = CallAuth::load().await
+            && let Ok(auth) = CallAuth::load(call.key()).await
         {
             let _ = auth.hang_up(call).await;
         }
@@ -854,6 +854,12 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         // its queue wherever it is by then (shown again, if the window went
         // back to it while a token refresh was awaited).
         let answered = held.active.is_some();
+        // (The held call's own sign-in: TASK-1172.)
+        let key = held
+            .active
+            .as_ref()
+            .map(|c| c.key().clone())
+            .unwrap_or_default();
         let queue = match (&held.active, &held.outgoing) {
             (Some(c), _) => c.queue().clone(),
             (None, Some(c)) => c.queue().clone(),
@@ -861,7 +867,7 @@ pub(super) async fn held_event(json: &str, tag: Option<&str>) -> bool {
         };
         drop(guard);
         let result = if answered {
-            let auth = Some(CallAuth::load().await);
+            let auth = Some(CallAuth::load(&key).await);
             queued_op_on(
                 &queue,
                 active_by_queue,
@@ -1662,7 +1668,7 @@ impl calling::qobject::CallBackend {
                 return;
             };
             tracing::info!("call waiting: declined the second call");
-            let result = async { CallAuth::load().await?.decline(&call).await }.await;
+            let result = async { CallAuth::load(call.key()).await?.decline(&call).await }.await;
             if let Err(e) = result {
                 tracing::warn!("call waiting: decline failed: {}", short_error(&e));
             }

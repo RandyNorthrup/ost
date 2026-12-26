@@ -16,6 +16,7 @@ pub mod audio_codec;
 #[cfg(feature = "audio")]
 pub mod audio_test;
 pub mod breakout;
+pub mod call_account;
 pub mod call_health;
 pub mod call_monitor;
 pub mod call_request;
