@@ -5,7 +5,7 @@ status: To Do
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T03:19:00Z'
-updated_date: '2026-12-26T03:56:00Z'
+updated_date: '2026-12-26T08:36:00Z'
 labels:
   - accounts
   - start
@@ -17,16 +17,15 @@ priority: high
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-A read asked while one account is signed in can come back after another account's views have taken its place: Quick views (Mentions, Saved, Followed and the others) take the answer of channel_action whoever is signed in by then, so an answer still on its way when the account changes shows the account before's rows again, unless the new account's own read comes after it and succeeds. The raw answers the views keep for the identity masking (channel_result_raw, and Find in chat's and the search page's ones to be checked) aren't emptied with the views either, and a masking change publishes them again. The next account sees nothing that was asked for or kept for the account before.
+Since TASK-1153 another account's sign-in restarts OST, so within one process an account's views go only at a refused sign-in or at sign-out: the sign-in page comes, then either the same account's load or the restart. A read asked before that can come back after it: Quick views (Mentions, Saved, Followed and the others) take the answer of channel_action whatever happened since, so an answer still on its way shows the account's rows again behind the sign-in page, or after the same account signs in again before its own read. The raw answers the views keep for the identity masking (channel_result_raw, and Find in chat's and the search page's ones to be checked) aren't emptied with the views either, and a masking change publishes them again. Nothing asked for or kept before a refused sign-in or sign-out is published after it.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 One account counter in the backend, raised where an account's views go (another account's load, a refused sign-in, sign-out); channel_action takes it at the call and drops its answer when it has moved on
+- [ ] #1 One account counter in the backend, raised where an account's views go at a refused sign-in or at sign-out (another account's load restarts OST since TASK-1153); channel_action takes it at the call and drops its answer when it has moved on
 - [ ] #2 Every other read that publishes names or texts goes through the same check; the task's notes list them (by qt.queue with a set_*_json or *_result), each as guarded, harmless or already checked
 - [ ] #3 The kept raw answers and the shown properties are emptied together with the views
-- [ ] #4 Tests: an answer that comes after the change publishes nothing, one before it does, and a masking change after the change publishes nothing of the account before; each red without its line
-- [ ] #5 A file upload started by the account before is never reused by the next one: ChatBackend's finished attach uploads (keyed by chat and path, holding a link into the account before's OneDrive) are dropped or keyed by account at the change. Test: same chat id, same path, other account → a new upload; red without the fix
+- [ ] #4 Tests: an answer that comes after a refused sign-in or sign-out publishes nothing, one before it does, and a masking change after it publishes nothing of what was kept; each red without its line
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -45,4 +44,6 @@ Things that go on by themselves after an account change (checked 2026-12-26; the
 - WebApp.pendingPermissions: a page's permission request waiting for the app's facts is decided by the next account's facts, and granted to the page the account before loaded, if that page still lives. Fix: deny them at accountGone.
 - ChatBackend's attach_uploads, keyed by chat and path only: an upload the account before started finishes with its sign-in, and its record (a link to its OneDrive file) stays. The next account attaching the same file in the same chat (a group chat both are in) gets that record and sends it. Fix: empty the store at the change, or key it by account too.
 - CloudAttach.pending: no gap found. Its cards are kept per chat when the box leaves the chat and KeptBoxes forgets them all when the account changes; a read answered after finds no card (placeOf is null). Conversation, NewChat and PostThread pendingFiles likewise: the box's files go with KeptBoxes, NewChat and PostThread's windows close at accountGone; what stays is the backend's attach_uploads above.
+
+Cut down (coordinator, 2026-12-26): since TASK-1153 another account's sign-in restarts OST, so #1-#4 hold for the refused sign-in and sign-out window alone. The former #5 (a finished attach upload of the account before reused by the next one) doesn't arise any more: the finished uploads are kept in memory and go with the process at the restart, and the same account signing in again after a refusal may reuse its own.
 <!-- SECTION:NOTES:END -->
