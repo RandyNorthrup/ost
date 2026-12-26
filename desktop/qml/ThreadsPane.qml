@@ -111,8 +111,10 @@ Rectangle {
     }
     Component.onDestruction: if (openedRoot) Backends.chat.closeThreadWindow(openedChannel, openedRoot)
     /// A suggested action's text in the open thread's reply box (once the
-    /// thread's compose is there).
-    function applySuggestion(action) { pendingSuggestion = action; suggestionTimer.restart() }
+    /// thread's compose is there): that thread's only, not one opened
+    /// meanwhile (TASK-0957; tst_threads_pane_suggestion.qml).
+    function applySuggestion(action) { pendingSuggestion = { thread: threadKey, action: action }; suggestionTimer.tries = 0; suggestionTimer.restart() }
+    /// The one waiting: {thread (its threadKey), action}.
     property var pendingSuggestion: null
     /// The open thread's "Last read" (the reply it was read to).
     property real threadLastReadAfter: 0
@@ -122,8 +124,11 @@ Rectangle {
         id: suggestionTimer; interval: 150; repeat: true
         property int tries: 0
         onTriggered: {
-            if (threadsPane.thread && threadsPane.thread.visible && threadsPane.thread.composeReady()) { stop(); tries = 0; threadsPane.thread.applySuggestion(threadsPane.pendingSuggestion); threadsPane.pendingSuggestion = null }
-            else if (++tries > 40) { stop(); tries = 0 }
+            const p = threadsPane.pendingSuggestion
+            const there = p && p.thread === threadsPane.threadKey && threadsPane.thread && threadsPane.thread.visible && threadsPane.thread.composeReady()
+            if (!there && ++tries <= 40) return
+            stop(); threadsPane.pendingSuggestion = null
+            if (there) threadsPane.thread.applySuggestion(p.action)
         }
     }
     function openThread(id) {
