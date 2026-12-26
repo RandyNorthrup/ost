@@ -549,8 +549,7 @@
    "unqualified": 11
   },
   "desktop/qml/Main.qml": {
-   "missing-property": 22,
-   "unqualified": 825
+   "unqualified": 674
   },
   "desktop/qml/ManageAppsView.qml": {
    "unqualified": 1
