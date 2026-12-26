@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-24T16:09:00Z'
-updated_date: '2026-12-25T23:40:00Z'
+updated_date: '2026-12-26T00:34:00Z'
 labels:
   - a11y
 dependencies: []
@@ -44,4 +44,6 @@ Teams, compose2 (test-infra, 2026-12-25, testpc2): in Teams' editor Tab in a lis
 Teams, calorder3 (test-infra, 2026-12-25 21:05 UTC, testpc2, OST Test 5, Teams 26334, Work week, one event; ~/.cache/ost-agents/testinfra/pt2/calorder/calorder3.jsonl): from the app bar's Calendar button, Tab enters the Outlook frame and cycles only its left pane (12 stops: jump link, Show all, Date selector, month button, 2 unnamed arrows, Sunday, Expand mini-month, Add calendar, My calendars, Deselect all, option Calendar), repeating from stop 2. Shift+Tab: five Teams controls (profile, Settings and more, search, Back, Collapse app bar), the frame body, then the left pane in reverse. F6: the frame body only; Shift+F6: search, frame body. Teams' main toolbar (Today, New event, the view switch), the week grid and the event are never reached by Tab or F6 there. The coordinator's reading of #3: OST keeps reaching the toolbar, the grid and its events (equal or better); Teams' left-pane-only cycle is a keyboard gap, not copied. Where Teams has no order, #3 is met by OST's own tested order, with "Teams: not reachable, measured 26334" as its evidence.
 
 calorder4 (2026-12-25 23:33 UTC): INVALID, no order read (its picker took the date picker's grid for the calendar's); repeated as calorder5 (2026-12-26 00:31-00:50 UTC). Its reading goes into these notes afterwards.
+
+calorder5 (2026-12-26 00:31 UTC, testpc2, Teams as OST Test 5): INVALID, start pick failed (the event was out of view, no grid found), no order read; retry calorder6 2026-12-26 05:15 UTC.
 <!-- SECTION:NOTES:END -->
