@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T12:25:00Z'
-updated_date: '2026-12-25T13:48:00Z'
+updated_date: '2026-12-26T05:51:00Z'
 labels:
   - calendar
   - parity
@@ -22,11 +22,11 @@ Teams 26334 gives a new series an end date unless somebody removes it; OST sends
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 From Teams 26334's own code (its calendar bundle), how the default end is worked out for every pattern: daily, every weekday, weekly, monthly, yearly and a custom interval; counted from which day (the picked Start or the first occurrence; T1's weekly says the picked Start); and what happens to it when the Start or the pattern changes before saving. Recorded with the file and function names, and checked against the measured points (Dec 31 -> Mar 31 daily, Jan 1 -> Jun 18 weekly, cal53, cal54)
-- [ ] #2 OST's new series gets that end date for every pattern, worked out the same way, and follows a change of Start or pattern before saving as Teams' form does
-- [ ] #3 The form shows it as Teams does: the sentence ("Occurs every day until Mar 31, 2027") and the Until field; "No end date" (Remove end date) stays choosable and then nothing ends
-- [ ] #4 An existing series with no end stays without one when it is edited (T1 leg C: Teams kept noEnd when the Start date moved)
+- [x] #2 OST's new series gets that end date for every pattern, worked out the same way, and follows a change of Start or pattern before saving as Teams' form does
+- [x] #3 The form shows it as Teams does: the sentence ("Occurs every day until Mar 31, 2027") and the Until field; "No end date" (Remove end date) stays choosable and then nothing ends
+- [x] #4 An existing series with no end stays without one when it is edited (T1 leg C: Teams kept noEnd when the Start date moved)
 - [ ] #5 Tested with red drills for the rule per pattern, for following a Start change, and for an endless series kept endless; checked live against Teams on one daily and one weekly series
-- [ ] #6 The changelog line tells people that OST no longer makes endless series where Teams makes ones that end
+- [x] #6 The changelog line tells people that OST no longer makes endless series where Teams makes ones that end
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -42,4 +42,21 @@ Teams' rule, from its own code (calendar agent, 2026-12-25). Teams 26334's New e
 - Teams' own forms give no end: its scheduling form's repeat list (calv2-sf-recurrence, 374080-508137894a117bcb.js onChangeProcessing: Every weekday/Daily/Weekly/Monthly/Yearly) sends endDate undefined; its Custom dialog starts on "Never". Not yet checked on the box: whether a channel meeting opens that form or Outlook's (until then OST gives a channel meeting no end).
 Checks against the measured points (base day = Start when the unit was picked): T1 A daily Dec 31 -> Mar 31; T1 B Series turned on Fri Dec 25 (weekly, until Jun 18 = Dec 25 + 25 weeks), Start then moved to Jan 1 and Until kept; cal53 weekly Dec 22 -> Jun 15 (+25 weeks); cal54 daily Dec 23 -> Mar 23 (+3 months). cal54's one weekly with no end: an existing series (leg C kept noEnd).
 OST (branch task-1147-default-end on the TASK-1098 trial head): series_start.mjs defaultEnd/addMonths/afterUnit, preset/defaultSeries with ends, afterMove keeps the span in days; MeetingForm defaultEnds (not channel, channel form, personal account or team calendar), pickUnit, Set recurrence's unit, the Until link and names; the fields card above the cards after it while the time panel is open (the panel's repeat row was under the body card: a Series on a one-off event couldn't reach Until or Remove). Found, not fixed here: with the options pane open the panel is 659 wide and Remove end date (at 672) is outside it.
+
+Built so far (#1025): on main 641d476af, PR #1025 at 3a1de0f6c.
+- #2: a new series gets Outlook's end from its Start date: daily three months (clamped), weekly and Custom 25 weeks, monthly twelve months, yearly none. A new unit starts the repeat again with that unit's end. Interval, weekdays and the day choice keep the end. A Start moved past Until keeps its distance in days.
+  - node, series_start.test.mjs: "a new repeat's default end, per unit, as Outlook's form works it out", "the repeat list's choices end as Outlook's form ends them, from the Start date", "a new unit starts the repeat anew from the Start date with that unit's end", "a Start moved past Until keeps its distance in days, across a clock change too".
+  - QML, tst_calendar_default_end: test_a_new_daily_meeting_ends_three_months_on, test_series_on_an_event_ends_25_weeks_on_and_shows_it.
+  - A channel meeting gets no end (test_a_channel_meeting_gets_no_end), as Teams' own New meeting window sends none.
+- #3: the end shows before saving. With an end, Until's date field is named "<repeat> until <date>" (Teams' "Occurs every day until Mar 31, 2027" for every 1; the summary's words for other counts). Without one, the link "Choose an end date" shows. Remove end date (and Remove in Set recurrence) stays and then nothing ends. Both are reachable from the keyboard.
+  - tst_calendar_default_end: test_series_on_an_event_ends_25_weeks_on_and_shows_it, test_the_end_opens_from_the_keyboard.
+  - tst_calendar_repeat_row: test_the_row_and_the_time_line_name_a_count_other_than_one.
+- #4: an endless series stays endless when edited, except for a new unit (test_an_endless_series_stays_endless_but_for_a_new_unit).
+- #6: changelog.d/TASK-1147.changed.md says a new repeating meeting now ends by default as in Teams, and how to make one without an end.
+- Red drills, each failing the test it should:
+  - 6 in node;
+  - 13 in QML: a channel meeting given an end, the Set recurrence unit keeping its end, the repeat list giving no end, no "Choose an end date" link, the panel under the body, Series giving no end, a new unit keeping the end, Until's old name, and the end without its Tab stop, Enter, Space or outline;
+  - the proven words with both fallbacks removed: four tests red.
+- Runs at 3a1de0f6c's tree: harness tests 5830 run, 0 failed (run 51902887700); all 140 QML test files passed (run 51902917717).
+Still open: #5's live part, one daily and one weekly series made in Teams and in OST on the same days, their ends read back through Graph. Booked as s1147 for 2026-12-26 14:10 UTC. The red drills of #5 are done (above).
 <!-- SECTION:NOTES:END -->
