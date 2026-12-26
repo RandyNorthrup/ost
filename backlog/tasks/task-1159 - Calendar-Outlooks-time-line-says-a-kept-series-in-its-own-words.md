@@ -1,11 +1,11 @@
 ---
 id: TASK-1159
 title: 'Calendar: Outlook''s time line says a kept series in its own words'
-status: To Do
+status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T14:59:00Z'
-updated_date: '2026-12-25T16:34:00Z'
+updated_date: '2026-12-26T00:44:00Z'
 labels:
   - calendar
 dependencies: []
@@ -23,6 +23,15 @@ In Outlook's form (an event on your own calendar) the time line under the date r
 - [ ] #1 Outlook's time line says a kept series as Teams 26334's Outlook form says it (measured: a relative monthly, a relative yearly and a numbered series), never the form's lossy reading
 - [ ] #2 A QML test reads the time line for a kept relative series, red with the lossy words back
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Rust (src/api/calendar.rs): kept_series_rule, the rule a save sends for a kept repeat (kept_ews in Graph's words, else the rule as read) with `last`, the day of a numbered relative rule's last meeting (Outlook's "until").
+2. The desktop: CalendarBackend.keptSeriesRule (the same arguments as keptRepeatText), CalendarView.keptSeriesRule.
+3. MeetingForm.timeLine: a kept rule by the week of the month says Outlook's words (tl1's pictures: "Occurs every fourth Thursday", "Occurs every last Thursday", "Occurs every year on the fourth Thursday of January"), its effective day and until from that rule; a kept one Outlook's words aren't measured for (a count, two weekdays) says Teams' sentence (the repeat box's); any other rule keeps the form's words.
+4. Tests: tst_calendar_kept_words.qml (the time line, red with the lossy words back), calendar_kept_rule_tests.rs and backend_calendar_logic.rs (the rule and its last day).
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 

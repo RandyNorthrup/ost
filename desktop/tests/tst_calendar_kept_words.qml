@@ -21,10 +21,19 @@ Item {
     // The calendar backend's part: what it was asked.
     QtObject {
         id: backend
-        readonly property var log: ({ args: "" })
+        readonly property var log: ({ args: "", ruleArgs: "" })
         function keptRepeatText(argsJson) {
             log.args = argsJson
             return "Occurs on the second Monday of every month"
+        }
+        // (Rust's kept_series_rule: here the rule as read, with the `last`
+        // a test gives it.)
+        property string last: ""
+        function keptSeriesRule(argsJson) {
+            log.ruleArgs = argsJson
+            const rule = JSON.parse(argsJson).read
+            if (last) rule.last = last
+            return JSON.stringify(rule)
         }
     }
 
@@ -147,6 +156,65 @@ Item {
             compare(f.recurrence.pattern.monthly.interval, 2, "the count sent")
             compare(f.recurrenceStartSet, false, "recurrenceStartSet: the move is no new start")
             compare(f.recurrenceRangeSet, false, "recurrenceRangeSet")
+        }
+
+        // Outlook's time line for a series kept as read (TASK-1159): Teams
+        // 26334's form's words (tl1, 2026-12-26, testpc1), not the form's
+        // lossy reading ("Occurs day 28 of every month …").
+        function timeLineOf(recurrence, last) {
+            view.keptRepeatSource = backend
+            backend.last = last || ""
+            backend.log.ruleArgs = ""
+            const form = view.needForm()
+            form.openEvent({
+                id: "AAMkSeriesMaster=", subject: "Plan", event_type: "seriesMaster", is_organizer: true,
+                start_utc: "2027-01-28T17:00:00Z", end_utc: "2027-01-28T17:30:00Z", recurrence: recurrence
+            }, true, "series")
+            verify(form.outlookEdit, "Outlook's form")
+            return form
+        }
+        function when(form) { return "from " + form.fmtTime(form.startAt) + " to " + form.fmtTime(form.endAt) }
+
+        function test_the_time_line_says_a_kept_series_in_outlooks_words_data() {
+            const thu = ["thursday"]
+            return [
+                { tag: "the fourth Thursday", pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: thu, index: "fourth" },
+                  range: { type: "noEnd", startDate: "2027-01-28" }, last: "",
+                  words: "Occurs every fourth Thursday %1 effective Thu 1/28/2027" },
+                { tag: "the last Thursday", pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: thu, index: "last" },
+                  range: { type: "noEnd", startDate: "2027-01-28" }, last: "",
+                  words: "Occurs every last Thursday %1 effective Thu 1/28/2027" },
+                { tag: "the fourth Thursday of January", pattern: { type: "relativeYearly", interval: 1, daysOfWeek: thu, index: "fourth", month: 1 },
+                  range: { type: "noEnd", startDate: "2027-01-28" }, last: "",
+                  words: "Occurs every year on the fourth Thursday of January %1 effective Thu 1/28/2027" },
+                { tag: "the fourth Thursday 12 times", pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: thu, index: "fourth" },
+                  range: { type: "numbered", startDate: "2027-01-28", numberOfOccurrences: 12 }, last: "2027-12-23",
+                  words: "Occurs every fourth Thursday %1 effective Thu 1/28/2027 until Thu 12/23/2027" },
+                { tag: "until a day", pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: thu, index: "fourth" },
+                  range: { type: "endDate", startDate: "2027-01-28", endDate: "2027-06-24" }, last: "",
+                  words: "Occurs every fourth Thursday %1 effective Thu 1/28/2027 until Thu 6/24/2027" },
+                // (Outlook's words for these aren't measured: Teams' sentence, the repeat box's.)
+                { tag: "every 2 months", pattern: { type: "relativeMonthly", interval: 2, daysOfWeek: thu, index: "fourth" },
+                  range: { type: "noEnd", startDate: "2027-01-28" }, last: "",
+                  words: "Occurs on the second Monday of every month" },
+                { tag: "two weekdays", pattern: { type: "relativeMonthly", interval: 1, daysOfWeek: ["monday", "thursday"], index: "fourth" },
+                  range: { type: "noEnd", startDate: "2027-01-28" }, last: "",
+                  words: "Occurs on the second Monday of every month" }
+            ]
+        }
+        function test_the_time_line_says_a_kept_series_in_outlooks_words(d) {
+            const rule = { pattern: d.pattern, range: d.range }
+            const form = timeLineOf(rule, d.last)
+            compare(form.timeLine(), d.words.arg(when(form)))
+            const a = JSON.parse(backend.log.ruleArgs)
+            compare(a.read, rule, "asked with the rule as read")
+            compare(a.recurrence, view.sentRecurrence(form.sentRecurrence(form.recurrence), form.startAt), "and the rule as a save sends it")
+        }
+
+        // A rule the form reads whole keeps the form's own words.
+        function test_a_weekly_series_keeps_the_forms_words() {
+            const form = timeLineOf({ pattern: { type: "weekly", interval: 1, daysOfWeek: ["thursday"] }, range: { type: "noEnd", startDate: "2027-01-28" } })
+            compare(form.timeLine(), "Occurs every Thursday %1 effective Thu 1/28/2027".arg(when(form)))
         }
 
         function test_without_a_source_there_are_no_words() {

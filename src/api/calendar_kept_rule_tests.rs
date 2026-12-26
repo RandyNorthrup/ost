@@ -876,3 +876,107 @@ fn a_last_weekday_series_stays_last_while_its_start_stays() {
         }))
     );
 }
+
+/// Outlook's time line for a kept repeat (TASK-1159): the rule a save sends,
+/// with the day of a numbered relative one's last meeting, Outlook's "until"
+/// (Teams 26334, tl1 2026-12-26: the fourth Thursday 12 times from Thu
+/// 2027-01-28 says "until Thu 12/23/2027").
+#[test]
+fn a_kept_rule_for_the_time_line_names_its_last_meeting() {
+    let rule = |ty: &str,
+                index: &str,
+                day: &str,
+                month: u64,
+                interval: u64,
+                start: &str,
+                n: u64| {
+        json!({
+            "pattern": {"type": ty, "interval": interval, "daysOfWeek": [day], "index": index, "month": month,
+                        "dayOfMonth": 0, "firstDayOfWeek": "sunday"},
+            "range": {"type": "numbered", "startDate": start, "endDate": "0001-01-01", "numberOfOccurrences": n}
+        })
+    };
+    let last =
+        |read: &serde_json::Value| kept_series_rule(read, &json!({}), [false; 3])["last"].clone();
+    let thursday = |index: &str, start: &str, interval: u64, n: u64| {
+        last(&rule(
+            "relativeMonthly",
+            index,
+            "thursday",
+            0,
+            interval,
+            start,
+            n,
+        ))
+    };
+    assert_eq!(
+        thursday("fourth", "2027-01-28", 1, 12),
+        json!("2027-12-23"),
+        "tl1's r5"
+    );
+    // Jan 28, Feb 25, Mar 25; a start after its month's meeting: Feb 25, Mar 25.
+    assert_eq!(thursday("last", "2027-01-28", 1, 3), json!("2027-03-25"));
+    assert_eq!(thursday("fourth", "2027-01-29", 1, 2), json!("2027-03-25"));
+    // Every 2 months: Jan 28, Mar 25, May 27.
+    assert_eq!(thursday("fourth", "2027-01-28", 2, 3), json!("2027-05-27"));
+    assert_eq!(
+        thursday("fourth", "2026-12-24", 1, 12),
+        json!("2027-11-25"),
+        "O1's series"
+    );
+    // Yearly, the fourth Thursday of January: 2027-01-28, 2028-01-27, 2029-01-25.
+    assert_eq!(
+        last(&rule(
+            "relativeYearly",
+            "fourth",
+            "thursday",
+            1,
+            1,
+            "2027-01-28",
+            3
+        )),
+        json!("2029-01-25")
+    );
+    // The rule as read comes back whole, `last` added.
+    let read = first_monday_12_times();
+    let mut back = kept_series_rule(&read, &json!({}), [false; 3]);
+    assert_eq!(back["last"], json!("2027-12-06"));
+    back.as_object_mut().unwrap().remove("last");
+    assert_eq!(back, read);
+    // A new count (every 2 months) is the rule a save sends: the 12th meeting moves.
+    let sent = kept_series_rule(&read, &form_repeat(2, None), [true, false, false]);
+    assert_eq!(sent["pattern"]["type"], json!("relativeMonthly"));
+    assert_eq!(sent["pattern"]["interval"], json!(2));
+    assert_eq!(sent["pattern"]["index"], json!("first"));
+    assert_eq!(sent["last"], json!("2028-11-06"));
+    // No last: no count, two weekdays, a rule by the day of the month.
+    let mut no_end = rule(
+        "relativeMonthly",
+        "fourth",
+        "thursday",
+        0,
+        1,
+        "2027-01-28",
+        12,
+    );
+    no_end["range"] = json!({"type": "noEnd", "startDate": "2027-01-28"});
+    assert!(
+        kept_series_rule(&no_end, &json!({}), [false; 3])
+            .get("last")
+            .is_none()
+    );
+    let mut two = rule("relativeMonthly", "first", "monday", 0, 1, "2027-02-01", 6);
+    two["pattern"]["daysOfWeek"] = json!(["monday", "wednesday"]);
+    assert!(
+        kept_series_rule(&two, &json!({}), [false; 3])
+            .get("last")
+            .is_none()
+    );
+    let by_day = json!({"pattern": {"type": "absoluteMonthly", "interval": 1, "dayOfMonth": 28},
+                        "range": {"type": "numbered", "startDate": "2027-01-28", "numberOfOccurrences": 12}});
+    assert!(
+        kept_series_rule(&by_day, &json!({}), [false; 3])
+            .get("last")
+            .is_none()
+    );
+}

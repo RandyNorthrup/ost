@@ -206,7 +206,8 @@ Item {
     /// What says a series' kept repeat as its save would send it
     /// (CalendarView, through the calendar backend; TASK-1065): an object
     /// whose keptRepeatText(kept, recurrence as the form sends it, start)
-    /// gives the words, "" for none.
+    /// gives the words, "" for none, and keptSeriesRule(the same) the rule
+    /// a save sends for Outlook's time line (TASK-1159), null for none.
     property var keptRepeatSource: null
     property string location: ""
     /// Teams' location chips (a channel meeting's page lists each place,
@@ -5777,14 +5778,48 @@ Item {
         const showSeries = outlookEdit && !!recurrence && (!isSeries || scope !== "occurrence")
         if (!showSeries) return allDay ? day + " " + qsTr("All day") : day + " " + fmtTime(startAt) + " - " + fmtTime(endAt)
         const r = recurrence
-        const head = r.unit === "day" ? (r.interval === 1 ? qsTr("Occurs every day") : qsTr("Occurs every %1 days").arg(r.interval))
+        // (A series' rule kept as read by the week of the month, TASK-1065:
+        // Outlook's words for the rule a save sends, as Teams 26334's form
+        // says them, not the form's lossy reading of it; TASK-1159. One
+        // Outlook's words aren't measured for says Teams' sentence for it,
+        // the repeat box's. Any other rule: the form's own words.)
+        const kept = keptRepeatSource && keptRepeatSource.keptSeriesRule ? SeriesKept.keptArgs(r) : null
+        const rule = kept ? keptRepeatSource.keptSeriesRule(kept, sentRecurrence(r), startAt) : null
+        const keptHead = rule ? outlookKeptHead(rule.pattern || {}) : ""
+        if (!keptHead && rule && /^relative/.test((rule.pattern || {}).type || "")) return summary(r)
+        const head = keptHead ? keptHead
+            : r.unit === "day" ? (r.interval === 1 ? qsTr("Occurs every day") : qsTr("Occurs every %1 days").arg(r.interval))
             : r.unit === "week" ? (r.interval === 1 ? qsTr("Occurs every %1").arg(daysText(r.days)) : qsTr("Occurs every %1 weeks on %2").arg(r.interval).arg(daysText(r.days)))
             : r.unit === "month" ? qsTr("Occurs day %1 of every month").arg(r.start.getDate())
             : qsTr("Occurs every %1 %2").arg(monthLabels[r.start.getMonth()]).arg(r.start.getDate())
+        const range = keptHead && rule.range ? rule.range : null
+        const start = range && graphDay(range.startDate) || r.start
+        const end = !range ? r.end : range.type === "numbered" ? graphDay(rule.last) : range.type === "endDate" ? graphDay(range.endDate) : null
         const when = allDay ? "" : " " + qsTr("from %1 to %2").arg(fmtTime(startAt)).arg(fmtTime(endAt))
-        const from = " " + qsTr("effective %1").arg(theme.fmtDate(r.start, "ddd M/d/yyyy"))
-        const until = r.end ? " " + qsTr("until %1").arg(theme.fmtDate(r.end, "ddd M/d/yyyy")) : ""
+        const from = " " + qsTr("effective %1").arg(theme.fmtDate(start, "ddd M/d/yyyy"))
+        const until = end ? " " + qsTr("until %1").arg(theme.fmtDate(end, "ddd M/d/yyyy")) : ""
         return head + when + from + until
+    }
+    /// A Graph day ("2027-01-28") as a local midnight, null for none.
+    function graphDay(iso) {
+        const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso || "")
+        return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null
+    }
+    /// Outlook's head words for a kept rule by the week of the month (Graph's
+    /// pattern), as Teams 26334's event form says them (tl1, 2026-12-26:
+    /// "Occurs every fourth Thursday", "Occurs every last Thursday", "Occurs
+    /// every year on the fourth Thursday of January"); "" for any other
+    /// (a count, or more than one weekday, isn't measured).
+    function outlookKeptHead(p) {
+        const days = p.daysOfWeek || []
+        const d = days.length === 1 ? ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(String(days[0]).toLowerCase()) : -1
+        const nth = ({ first: qsTr("first"), second: qsTr("second"), third: qsTr("third"), fourth: qsTr("fourth"), last: qsTr("last") })[p.index || "first"]
+        if (d < 0 || !nth || (p.interval || 1) !== 1) return ""
+        if (p.type === "relativeMonthly")
+            return qsTr("Occurs every %1 %2", "the time line: the week of the month, then the weekday").arg(nth).arg(dayLabels[d])
+        if (p.type === "relativeYearly" && p.month >= 1 && p.month <= 12)
+            return qsTr("Occurs every year on the %1 %2 of %3").arg(nth).arg(dayLabels[d]).arg(monthLabels[p.month - 1])
+        return ""
     }
     FileDialog {
         id: pictureDialog

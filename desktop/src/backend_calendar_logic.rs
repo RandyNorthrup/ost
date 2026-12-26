@@ -360,6 +360,23 @@ pub fn kept_repeat_text(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
     }
 }
 
+/// The rule a save sends for a series' kept repeat, for Outlook's time
+/// line (TASK-1159): `kept_repeat_text`'s arguments as JSON to Graph's
+/// `{pattern, range}` (and `last` for a numbered one), "" for none.
+pub fn kept_series_rule(args_json: &str) -> String {
+    let a: Value = serde_json::from_str(args_json).unwrap_or_default();
+    if !a["read"].is_object() {
+        return String::new();
+    }
+    let mark = |i: usize| a["marks"][i].as_bool().unwrap_or(false);
+    teams_cli::api::calendar::kept_series_rule(
+        &a["read"],
+        &a["recurrence"],
+        [mark(0), mark(1), mark(2)],
+    )
+    .to_string()
+}
+
 /// The account whose kept meeting options a start sets (TASK-1091): the
 /// signed-in client's own, as the new meeting's picks were kept under it.
 /// The backend's copy (`mine`) only when the client names none: at a
@@ -428,6 +445,30 @@ mod tests {
         let mut none = args.clone();
         none["start"] = json!("");
         assert_eq!(kept_repeat_text(&none.to_string(), &pst), "");
+    }
+
+    // TASK-1159: Outlook's time line asks for the rule a save sends through
+    // the invokable's JSON (the same arguments); none without a rule read.
+    #[test]
+    fn a_kept_repeat_gives_the_rule_its_save_sends() {
+        let args = json!({
+            "read": {"pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth"},
+                     "range": {"type": "numbered", "startDate": "2026-12-24", "numberOfOccurrences": 12}},
+            "recurrence": {"pattern": {"patternType": 3, "monthly": {"interval": 2, "dayOfMonth": 24}},
+                           "range": {"startDate": "2026-12-24T00:00:00-08:00"}},
+            "marks": [true, false, false],
+            "start": "2026-12-24T19:00:00.000Z"
+        });
+        let rule: Value = serde_json::from_str(&kept_series_rule(&args.to_string())).unwrap();
+        assert_eq!(rule["pattern"]["type"], json!("relativeMonthly"));
+        assert_eq!(rule["pattern"]["index"], json!("fourth"));
+        assert_eq!(rule["pattern"]["interval"], json!(2));
+        // Every 2 months from Dec 24 2026, 12 times: the 12th is Oct 26 2028.
+        assert_eq!(rule["last"], json!("2028-10-26"));
+        let mut none = args.clone();
+        none["read"] = Value::Null;
+        assert_eq!(kept_series_rule(&none.to_string()), "");
+        assert_eq!(kept_series_rule("not json"), "");
     }
 
     /// TASK-1091: a start resumes the picks under the signed-in client's
