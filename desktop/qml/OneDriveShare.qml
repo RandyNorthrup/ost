@@ -680,7 +680,7 @@ Popup {
                                 Rectangle {
                                     x: parent.width - 16; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; color: "transparent"
                                     FluentIcon { anchors.centerIn: parent; size: 12; name: "dismiss-20"; color: root.ink }
-                                    TapHandler { onTapped: root.pendExpiration = "" }
+                                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.pendExpiration = "" }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Remove expiration date")
                                 }

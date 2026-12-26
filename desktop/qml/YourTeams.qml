@@ -372,6 +372,7 @@ Rectangle {
                     FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: page.th.onFill(rowMore, row.menuOpen ? page.th.brand : page.th.textStrong) }
                     HoverHandler { id: rowMoreHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler {
+                        gesturePolicy: TapHandler.ReleaseWithinBounds
                         onTapped: {
                             rowMenu.team = row.modelData
                             rowMenu.show(rowMore, rowMore.width - rowMenu.menu.implicitWidth, rowMore.height + 4)

@@ -340,7 +340,7 @@ Rectangle {
                         color: saveHover.hovered ? root.th.menuHover : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: row.modelData.saved ? "bookmark-20-filled" : "bookmark-20"; size: 20; color: root.th.onFill(hcFill2, root.th.text) }
                         HoverHandler { id: saveHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.toggleSaved(row.modelData) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.toggleSaved(row.modelData) }
                         ToolTip.visible: saveHover.hovered; ToolTip.delay: 500
                         ToolTip.text: row.modelData.saved ? qsTr("Unsave this message") : qsTr("Save this message")
                         Accessible.role: Accessible.Button
@@ -353,7 +353,7 @@ Rectangle {
                         color: moreHover.hovered || rowMenu.opened ? root.th.menuHover : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill3, rowMenu.opened ? root.th.brand : root.th.text) }
                         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { rowMenu.items = root.menuItems(row.modelData); rowMenu.openFor(hcFill3) } }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { rowMenu.items = root.menuItems(row.modelData); rowMenu.openFor(hcFill3) } }
                         ToolTip.visible: moreHover.hovered && !rowMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("More options")
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("More options")

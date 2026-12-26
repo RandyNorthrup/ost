@@ -821,7 +821,7 @@ Rectangle {
                     FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: root.th.textStrong }
                 }
                 HoverHandler { id: rbh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { unregisterMenu.ev = ec.modelData; unregisterMenu.parent = registeredBtn; unregisterMenu.x = 5; unregisterMenu.y = registeredBtn.height + 4.4; unregisterMenu.open() } }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { unregisterMenu.ev = ec.modelData; unregisterMenu.parent = registeredBtn; unregisterMenu.x = 5; unregisterMenu.y = registeredBtn.height + 4.4; unregisterMenu.open() } }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Registered")
             }
             Btn { height: 23.3; width: 24; outlined: true; icon: "link-16"; text: ""; pad: 2

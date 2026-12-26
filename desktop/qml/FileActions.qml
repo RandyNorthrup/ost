@@ -2405,7 +2405,7 @@ Item {
         readonly property bool pinned: !!lib && lib.pinned
         FluentIcon { anchors.centerIn: parent; name: pb.pinned ? "pin-16-filled" : "pin-16"; size: 16; color: root.th.onFill(pb, root.ink) }
         HoverHandler { id: pbh; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: root.pinLibrary(pb.lib, !pb.pinned) }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.pinLibrary(pb.lib, !pb.pinned) }
         ToolTip.visible: pbh.hovered; ToolTip.delay: 300
         ToolTip.text: lib ? (pinned ? qsTr("Unpin %1 from Quick access") : qsTr("Pin %1 to Quick access")).arg(lib.label) : ""
         Accessible.role: Accessible.Button

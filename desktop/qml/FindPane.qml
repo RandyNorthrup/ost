@@ -765,7 +765,7 @@ Rectangle {
                         color: mh.hovered ? pane.th.hover : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: pane.th.onFill(moreBtn, pane.th.textStrong) }
                         HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: fileMenu.open() }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: fileMenu.open() }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("More options")
                         MenuPopup {

@@ -509,7 +509,7 @@ Item {
             color: qph.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
             FluentIcon { anchors.centerIn: parent; name: qr.modelData.pinned ? "pin-16-filled" : "pin-16"; size: 16; color: root.th.onFill(hcFill1, root.ink) }
             HoverHandler { id: qph; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: actions.pinLibrary(qr.modelData, !qr.modelData.pinned) }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: actions.pinLibrary(qr.modelData, !qr.modelData.pinned) }
             ToolTip.visible: qph.hovered; ToolTip.delay: 300
             ToolTip.text: (qr.modelData.pinned ? qsTr("Unpin %1 from Quick access") : qsTr("Pin %1 to Quick access")).arg(qr.modelData.label)
             Accessible.role: Accessible.Button
@@ -2234,7 +2234,7 @@ Item {
                     }
                 }
                 HoverHandler { id: chh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: chips.openFile(chip.f) }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: chips.openFile(chip.f) }
                 Accessible.role: Accessible.Button
                 Accessible.name: (chip.f.visual_title || chip.f.title || chip.f.name) + " " + chip.f.kind + (chip.f.shared_day ? " " + qsTr("Shared %1").arg(chip.f.shared_day) : "")
             }

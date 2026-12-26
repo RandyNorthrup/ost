@@ -2063,7 +2063,7 @@ Rectangle {
                                         color: delHover.hovered ? root.th.menuHover : "transparent"
                                         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: root.th.onFill(hcFill4, root.th.textSecondary) }
                                         HoverHandler { id: delHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: root.setStatusNote("", false, "Never") }
+                                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.setStatusNote("", false, "Never") }
                                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Delete status message")
                                     }
                                 }

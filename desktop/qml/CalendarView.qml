@@ -1997,7 +1997,7 @@ Item {
                                     name: parent.st === 2 ? "checkbox-checked-20-filled" : parent.st === 1 ? "checkbox-indeterminate-20" : "checkbox-unchecked-20"
                                     color: root.calPrimary
                                 }
-                                TapHandler { onTapped: root.togglePaneGroup(grp.modelData) }
+                                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.togglePaneGroup(grp.modelData) }
                                 Accessible.role: Accessible.CheckBox
                                 Accessible.name: qsTr("Select all calendars")
                                 Accessible.checked: st === 2
@@ -2027,7 +2027,7 @@ Item {
                                 color: gMoreH.hovered || groupMenu.forGroup === grp.modelData.key ? theme.pick("#E8EBFA", "#3D3E78", "#1AEBFF") : "transparent"
                                 FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.paneText }
                                 HoverHandler { id: gMoreH; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: groupMenu.openFor(grp.modelData, gMore) }
+                                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: groupMenu.openFor(grp.modelData, gMore) }
                                 activeFocusOnTab: true
                                 Keys.onReturnPressed: groupMenu.openFor(grp.modelData, gMore)
                                 Keys.onSpacePressed: groupMenu.openFor(grp.modelData, gMore)

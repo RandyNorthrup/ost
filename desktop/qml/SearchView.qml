@@ -328,7 +328,7 @@ Rectangle {
                 color: fxh.hovered ? root.th.hover : "transparent"
                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 12; color: root.th.onFill(hcFill1, root.th.textSecondary) }
                 HoverHandler { id: fxh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: fb.cleared() }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: fb.cleared() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Clear selection")
             }
@@ -905,7 +905,7 @@ Rectangle {
                 width: 16; height: 20
                 FluentIcon { y: 2; size: 16; name: thumbItem.modelData.icon; color: tth.hovered ? root.th.brand : root.th.textStrong }
                 HoverHandler { id: tth; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: root.feedback(thumbItem.modelData.kind) }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.feedback(thumbItem.modelData.kind) }
                 Accessible.role: Accessible.Button
                 Accessible.name: modelData.name
             }
@@ -930,7 +930,7 @@ Rectangle {
         color: cah2.hovered ? root.th.hover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: ca.icon; size: 18; color: root.th.onFill(ca, root.th.textStrong) }
         HoverHandler { id: cah2; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: ca.clicked() }
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: ca.clicked() }
         ToolTip.visible: cah2.hovered; ToolTip.delay: 500; ToolTip.text: ca.label
         Accessible.role: Accessible.Button
         Accessible.name: ca.label
@@ -1363,7 +1363,7 @@ Rectangle {
                         FluentIcon { x: 10.6; anchors.verticalCenter: parent.verticalCenter; name: hcFill12.chat ? "chat-20" : "edit-20"; size: 16; color: root.th.onFill(hcFill12, root.th.text) }
                         Text { id: ebText; x: 32.6; anchors.verticalCenter: parent.verticalCenter; text: hcFill12.chat ? qsTr("Chat") : qsTr("Edit"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(hcFill12, root.th.text) }
                         HoverHandler { id: ebh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.openMeeting(eventCardItem.e) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.openMeeting(eventCardItem.e) }
                         Accessible.role: Accessible.Button
                         Accessible.name: hcFill12.chat ? qsTr("Chat with participants") + ", " + eventCardItem.e.subject : qsTr("Edit %1").arg(eventCardItem.e.subject)
                     }

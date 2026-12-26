@@ -509,7 +509,7 @@ Rectangle {
                     FluentIcon { x: 11; anchors.verticalCenter: parent.verticalCenter; name: "edit-20"; size: 16; color: pane.th.onFill(editButton, pane.th.textStrong) }
                     Text { x: 33; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Edit"); font.family: pane.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: pane.th.onFill(editButton, pane.th.textStrong) }
                     HoverHandler { id: editHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: pane.editMeeting(pane.withOrganizer(card.m)) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: pane.editMeeting(pane.withOrganizer(card.m)) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Edit %1").arg(card.m.subject || "")
                 }
@@ -521,7 +521,7 @@ Rectangle {
                     border.width: 1; border.color: pane.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                     FluentIcon { anchors.centerIn: parent; name: "chat-20"; size: 16; color: pane.th.onFill(chatButton, pane.th.textStrong) }
                     HoverHandler { id: chatHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: pane.openChat(card.m) }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: pane.openChat(card.m) }
                     ToolTip.visible: chatHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Chat with participants")
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Chat with participants")
@@ -538,7 +538,7 @@ Rectangle {
                     color: moreHover.hovered || moreMenu.opened ? pane.th.hover : "transparent"
                     FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: pane.th.onFill(moreButton, pane.th.textStrong) }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: moreMenu.open() }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: moreMenu.open() }
                     ToolTip.visible: moreHover.hovered && !moreMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("More options")
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("More options")

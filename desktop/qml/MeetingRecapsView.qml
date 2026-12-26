@@ -856,7 +856,7 @@ Rectangle {
                         Rectangle { id: fmore; anchors.right: parent.right; anchors.rightMargin: 7.7; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 21.3; radius: 4; color: fmh.hovered ? root.th.hover : "transparent"
                             FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: root.th.text }
                             HoverHandler { id: fmh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { fileMenu.file = fileRow.modelData; fileMenu.popup(fmore, 0, fmore.height + 4) } }
+                            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { fileMenu.file = fileRow.modelData; fileMenu.popup(fmore, 0, fmore.height + 4) } }
                             Accessible.role: Accessible.Button; Accessible.name: qsTr("More options for note") }
                         HoverHandler { id: frh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { const mt = filesPop.m; filesPop.close(); root.openRecapOf(mt, "notes") } }
@@ -1115,7 +1115,7 @@ Rectangle {
                                         color: rch.hovered ? root.th.hover : root.th.surface; border.color: root.th.stroke; border.width: 1
                                 Text { anchors.centerIn: parent; text: qsTr("Recap"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
                                 HoverHandler { id: rch; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: root.openRecap(chRow.modelData.threadId, chRow.modelData.title) }
+                                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.openRecap(chRow.modelData.threadId, chRow.modelData.title) }
                                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Recap") }
                             HoverHandler { id: chh2; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.playChapter(chRow.modelData.idx >= 0 ? chRow.modelData.idx : chRow.modelData.first) }

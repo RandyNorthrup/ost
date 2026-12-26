@@ -4040,7 +4040,7 @@ Item {
                                     color: achipMoreHover.hovered || achipMenu.opened ? theme.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                                     FluentIcon { anchors.centerIn: parent; name: "chevron-down-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                                     HoverHandler { id: achipMoreHover; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: achipMenu.open() }
+                                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: achipMenu.open() }
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("More actions")
                                     MenuPopup {
