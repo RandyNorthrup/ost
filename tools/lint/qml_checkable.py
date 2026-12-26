@@ -26,7 +26,8 @@ import re
 import sys
 
 CHECKED = re.compile(r"(?:^|[;{\s])Accessible\.checked\s*:")
-CHECKABLE = re.compile(r"(?:^|[;{\s])(?:Accessible\.)?checkable\s*:")
+# (A literal false says the item can't be on or off: no answer.)
+CHECKABLE = re.compile(r"(?:^|[;{\s])(?:Accessible\.)?checkable\s*:(?![ \t]*false[ \t]*(?:$|[;}\n]))")
 SELF_CHECKABLE = re.compile(r"(?:^|[;{\s])Accessible\.role\s*:\s*Accessible\.(?:CheckBox|RadioButton|Switch)\b")
 
 

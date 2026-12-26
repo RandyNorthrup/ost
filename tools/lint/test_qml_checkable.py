@@ -45,6 +45,15 @@ class Findings(unittest.TestCase):
         text = "Button {\n    checkable: true\n    Accessible.checked: checked\n}\n"
         self.assertEqual(qml_checkable.findings(text), [])
 
+    def test_a_literal_false_is_no_answer(self):
+        for line in ("checkable: false", "Accessible.checkable: false", "Accessible.checkable: false; x: 1"):
+            text = f"Item {{\n    {line}\n    Accessible.checked: on\n}}\n"
+            self.assertEqual(qml_checkable.findings(text), [3], line)
+        # A binding that can be false is an answer.
+        for line in ("Accessible.checkable: !chevron", "checkable: falseish", "Accessible.checkable: false || on"):
+            text = f"Item {{\n    {line}\n    Accessible.checked: on\n}}\n"
+            self.assertEqual(qml_checkable.findings(text), [], line)
+
     def test_each_object_answers_for_itself(self):
         # The outer object's checkable doesn't cover its child, nor the
         # child's the outer one.

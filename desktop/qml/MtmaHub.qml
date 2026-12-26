@@ -757,6 +757,7 @@ Item {
         Accessible.role: mr.checkable ? Accessible.CheckBox : Accessible.MenuItem
         Accessible.name: label
         Accessible.description: disabled ? disabledTip : ""
+        Accessible.checkable: mr.checkable
         Accessible.checked: checked
     }
     // One activity or chat (Teams' list entry: 8 in; a 6 px dot column, the
