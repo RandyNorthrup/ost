@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls'
 created_date: '2026-12-25T00:06:00Z'
-updated_date: '2026-12-25T19:40:00Z'
+updated_date: '2026-12-25T23:27:00Z'
 labels:
   - calls
   - bug
@@ -43,4 +43,6 @@ Seen in the dry run of 2026-12-24 (test accounts, linuxlt): after hold, resume, 
 
 <!-- SECTION:NOTES:BEGIN -->
 - 2026-12-25: the fix is on branch task-1125-roster (619325954), after TASK-1125's; not on main yet. Its PR comes after #996, with TASK-1125.
+
+Built so far (#1002): c4edc56bc on task-1125-roster (rebased onto main 7659cc572; was 619325954). stop_sharing and the call's end clear presenting.kind; the injector starts only while the window shares (injector_source); a new share stops any session left from before. Tests: give_control_has_no_session_while_nothing_is_shared, presenting_shows_and_stops (presenting_logic_tests.rs), nothing_shared_means_nobody_controls_our_screen (screen_control_more_tests.rs).
 <!-- SECTION:NOTES:END -->
