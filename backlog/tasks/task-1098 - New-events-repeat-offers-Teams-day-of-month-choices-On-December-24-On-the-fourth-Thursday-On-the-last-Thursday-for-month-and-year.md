@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T12:16:00Z'
-updated_date: '2026-12-26T05:22:00Z'
+updated_date: '2026-12-26T06:27:00Z'
 labels:
   - desktop
   - calendar
@@ -19,7 +19,7 @@ priority: medium
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-OST keeps a relative series ('the fourth Thursday') when it is edited (0.6.5, TASK-1065) but offers no way to set one. Teams 26334's New event panel does, for month and for year (calrel1 2026-12-24, testpc1/test1, y_form.png: 'On December 24 / On the fourth Thursday of December / On the last Thursday of December'). TASK-1015 #5 lists the panel without these choices and 0094922f9 has no code for them. For main after 0.6.5's merge-back and PR 2 of TASK-1015; one PR with TASK-1096 (the number behind year), the same panel. It also lets people repair inside OST a series an older version rewrote as 'day 24'; the 0.6.5 changelog sends them to Teams or Outlook for that.
+OST keeps a relative series ('the fourth Thursday') when it is edited (0.6.5, TASK-1065) but offers no way to set one. Teams 26334's New event panel does, for month and for year (calrel1 2026-12-24, testpc1/test1, y_form.png: 'On December 24 / On the fourth Thursday of December / On the last Thursday of December'). TASK-1015 #5 lists the panel without these choices and 0094922f9 has no code for them. For main after 0.6.5's merge-back and PR 2 of TASK-1015; one PR with TASK-1096 (the number behind year), the same panel. It also lets people repair inside OST a series an older version rewrote as 'day 24'. (Corrected 2026-12-26: the 0.6.5 changelog never pointed to Teams or Outlook for that; the changelog is to say how such a series is put right.)
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria
@@ -27,7 +27,7 @@ OST keeps a relative series ('the fourth Thursday') when it is edited (0.6.5, TA
 - [x] #1 The choices exactly as Teams words them, for month and year, following the Start date: when 'fourth' and 'last' are both offered, and what a fifth Thursday shows
 - [ ] #2 What Teams sends for each on your own calendar (OWA RelativeMonthly/RelativeYearly, AbsoluteMonthly/AbsoluteYearly) and on a team's or shared one (Graph/middle tier), from cal54/calrel captures where they have it, the rest in one short read in a slot already held; OST sends the same
 - [x] #3 An existing series opened: the matching choice is preselected; changing nothing sends no Recurrence
-- [ ] #4 Tests at the request level and in QML, with red drills; the 0.6.5 changelog's pointer to Teams or Outlook for repairing a 'day 24' series is updated
+- [ ] #4 Tests at the request level and in QML, with red drills; the changelog says how a series that an older OST rewrote as 'day 24' is put right
 - [ ] #5 A series whose relative pattern names more than one day (Outlook's 'first weekday of the month'; 'the first Monday and Wednesday'), its Start moved in Teams' Edit series: what Teams' panel shows and what it sends (measured). If Teams keeps the set of days, OST does too; if Teams reduces it to the new start's one weekday and place, OST's 0.6.5 behaviour stays, with a note; if Teams refuses or shows no repeat, OST refuses with its kept-repeat sentence
 <!-- AC:END -->
 
@@ -77,4 +77,6 @@ Still open, and why:
 - #2: OST doesn't offer the choices for a new meeting or for a team's or shared calendar (Graph or the middle tier). rel2 measured the middle tier's numbers shape for a new relative series, and it refused OST's yearly-by-date shape (400). New meetings keep the choices off until that path is put right and measured.
 - #4: #994 doesn't update the 0.6.5 changelog's pointer to Teams or Outlook for repairing a "day 24" series. The tests and drills part is in.
 - #5: the live part is open: what Teams sends after the Start of a set-of-weekdays series moves, and what Teams does with an Until before the new day. Both are tl2's, 07:15–07:43 UTC.
+
+2026-12-26 (coordinator's wording, calendar agent recording): #4's second half was reworded. The old wording was: "the 0.6.5 changelog's pointer to Teams or Outlook for repairing a 'day 24' series is updated". That pointer was never in 0.6.5's changelog or release text (searched 2026-12-26: CHANGELOG.md, changelog.d, the v0.6.5 release body, git log --all -G). The description's sentence about it is corrected the same way. The sentence goes into changelog.d/TASK-1098.added.md with the next calendar PR for this task; #994 is already on main.
 <!-- SECTION:NOTES:END -->
