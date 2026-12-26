@@ -132,7 +132,9 @@ Item {
                 return
             } else return
             e.accepted = true
-            if (!root.inRange(d)) return
+            // Only a step that leaves the range is refused: a day already
+            // outside it (the month moved by mouse) still moves.
+            if (!root.inRange(d) && root.inRange(c)) return
             year = d.getFullYear(); month = d.getMonth(); cursor = d
         }
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }

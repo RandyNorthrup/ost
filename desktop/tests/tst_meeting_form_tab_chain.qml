@@ -715,6 +715,44 @@ Item {
             tryVerify(() => focused() === board2, 2000, "back on Board")
         }
 
+        // The keyboard's day can land outside the range when the month is
+        // moved by mouse (End date: back into the start's month, on a day
+        // before the start). The arrows still move it back; only a step that
+        // leaves the range is refused, and Enter outside it picks nothing.
+        function test_the_arrows_bring_a_day_outside_the_range_back() {
+            form.openNew(new Date(2026, 11, 15, 10, 0), [], null)
+            form.setEnd(new Date(2027, 0, 10, 10, 30))
+            compare([form.endAt.getMonth() + 1, form.endAt.getDate()], [1, 10], "the end on Jan 10")
+            const end = byName("End date")
+            const inPicker = n => everything(form).find(x => x.visible && x.Accessible && x.Accessible.name === n && x.width > 0)
+            end.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryVerify(() => !within(focused(), end) && !!focused(), 2000, "the picker has the focus")
+            mouseClick(inPicker("Go to previous month"))
+            // The day is Dec 10 now, before the start: Enter picks nothing.
+            keyClick(Qt.Key_Return)
+            verify(!within(focused(), end), "Enter outside the range picks nothing, the picker stays")
+            compare([form.endAt.getMonth() + 1, form.endAt.getDate()], [1, 10], "the end unchanged")
+            // Right moves it on (Dec 11, still outside), Down into the range.
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Return)
+            tryVerify(() => focused() === end, 2000, "back on End date")
+            compare([form.endAt.getFullYear(), form.endAt.getMonth() + 1, form.endAt.getDate()], [2026, 12, 18], "Dec 10 + 1 day + 1 week")
+            // From the range's first day, a step out of it is refused.
+            end.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            tryVerify(() => !within(focused(), end) && !!focused(), 2000, "the picker again")
+            keyClick(Qt.Key_Up)
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Return)
+            tryVerify(() => focused() === end, 2000, "back on End date")
+            compare([form.endAt.getMonth() + 1, form.endAt.getDate()], [12, 15], "Up (Dec 11) refused; Left to the 15th, the 14th refused")
+        }
+
         // A time picked from its list with the keyboard alone.
         function test_a_time_picked_by_keyboard() {
             const time = byName("Start time")
