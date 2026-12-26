@@ -10,8 +10,8 @@ commit	4d2e934e5	replaced	events_tz same_offsets/key_for_windows on main (b00b30
 commit	e0f8e2461	replaced	editDraftJson/dropEditDraft/edit_drafts on main
 commit	1cc87ffd1	replaced	SHARED_CACHE_FOLDERS, file_url_gone on main
 commit	1834da202	replaced	newPicturePath on main; chatBackend renamed
-commit	c43c04bf6	lost	30 fps 1:1 camera (calls: back in its own PR after #1034)
-commit	c78f15cef	lost	gap fill to 30 fps (calls: same)
+commit	c43c04bf6	replaced	0a17d61d4 (#1072): the 1:1 camera at 30 fps, its tests back under the same names
+commit	c78f15cef	replaced	0a17d61d4 + 6be3b1b00 + 147b9ce3d (#1072): the gap fill, with the lowered size cap and a late sender
 commit	425984116	replaced	takeReturned/takeReturnedFiles on main
 commit	01ecb3b96	replaced	files_not_sent_text on main
 commit	d26986a12	replaced	files_not_sent_text on main

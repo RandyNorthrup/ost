@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-26T13:12:00Z'
-updated_date: '2026-12-26T18:37:00Z'
+updated_date: '2026-12-26T19:12:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -52,4 +52,6 @@ Built so far (#1073): tools/ci/release_on_main.py <release> <result> <range> [--
 
 - 2026-12-26 Codex round on #1073 (three points, all taken): tests are counted per (kind, name), not per file: a name the result has fewer times than the release is missing, with all of the release's paths and "2 in the release, 1 in the result"; a test moved to another file still counts; a list entry covers the name. Comments (// and /* */) may stand between #[test] and its fn, like attributes. .cpp and .h are app code (desktop/src has no .hpp/.cc, and no vendored folder under src/ or desktop/src). Drills: each fix taken out turns its test red.
 - What the old Rust pattern missed: 3 tests in v0.6.8 and on main (link_gate.rs qml_opens_links_only_through_the_gate, sdp_compress.rs an_oversized_blob_is_refused, twcc.rs sequence_jumps_and_the_arrivals_map_are_bounded). v0.6.8 now has 5516 tests under 5499 (kind, name) pairs (before: 5496 names); main d0ffab049 7747 under 7726. v0.6.0..v0.6.8 against d0ffab049 again: still only the five webrtc_video tests missing; with C++ one commit gains 3 lines (23af33bdd, under the limit), no new commit over it.
+
+- 2026-12-26 after #1072 (main 147b9ce3d): c43c04bf6 and c78f15cef listed as replaced by 0a17d61d4, 6be3b1b00 and 147b9ce3d; release_on_main.py v0.6.8 147b9ce3d v0.6.0..v0.6.8 exits 0: the five webrtc_video tests are back under their names (12 names fewer, all listed), no commit listed as lost.
 <!-- SECTION:NOTES:END -->
