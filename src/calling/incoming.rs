@@ -430,6 +430,30 @@ pub(crate) fn answer_renegotiation_op(
     }
 }
 
+/// How long the answer to a peer's re-offer waits: a 1:1 call's re-offer
+/// that asks for nothing but other video limits than the last one answered,
+/// again and again, is answered later and later (TASK-1007,
+/// [`super::reoffer_pace`]); anything else, and a new offer, at once.
+pub fn reoffer_hold(
+    session: &Option<webrtc_audio::WebRtcAudioSession>,
+    event: &serde_json::Value,
+) -> std::time::Duration {
+    let Some(neg) = event
+        .pointer("/body/mediaNegotiation")
+        .or_else(|| event.get("mediaNegotiation"))
+    else {
+        return std::time::Duration::ZERO;
+    };
+    let new_offer = neg
+        .pointer("/mediaContent/newOffer")
+        .and_then(|v| v.as_bool())
+        == Some(true);
+    match (session, str_at(neg, "/mediaContent/blob")) {
+        (Some(s), Some(offer)) if !new_offer => s.reoffer_hold(&offer),
+        _ => std::time::Duration::ZERO,
+    }
+}
+
 /// A peer's re-offer read, and what of our session answering it needs.
 struct Reanswer {
     offer: String,
@@ -572,6 +596,11 @@ async fn send_reanswer(
             None => {
                 let parsed = webrtc_audio::WebRtcOffer::parse(&offer)
                     .context("New offer without DTLS-SRTP")?;
+                // A peer's new offer (a media processor's names its
+                // streams, `a=x-source-streamid`).
+                local.one_to_one = !meeting
+                    && !from_mixer
+                    && !offer.lines().any(|l| l.starts_with("a=x-source-streamid:"));
                 // As a call's first answer: the offered video is taken
                 // (received, and sending when our camera is on), so the
                 // camera carries on in the new session.
@@ -655,11 +684,13 @@ fn apply_reanswer(
         }
         return Applied::Done(Ok(session.as_ref().is_some_and(|s| s.is_held_by_peer())));
     };
-    // The new session starts as the old one is (muted, held): no frame of
-    // the microphone goes out before it takes over (and is set again then).
+    // The new session starts as the old one is (muted, held, without
+    // audio): no frame of the microphone goes out before it takes over (and
+    // is set again then).
     if let Some(s) = session.as_ref() {
         local.start_muted = s.is_muted();
         local.start_held = s.is_held();
+        local.start_no_audio = s.is_no_audio();
     }
     Applied::Then(Op::new(
         async move {
@@ -673,9 +704,9 @@ fn apply_reanswer(
             };
             // What the old session does now (the camera may have been
             // turned off or on while the new one connected).
-            let (muted, held) = session
-                .as_ref()
-                .map_or((false, false), |s| (s.is_muted(), s.is_held()));
+            let (muted, held, no_audio) = session.as_ref().map_or((false, false, false), |s| {
+                (s.is_muted(), s.is_held(), s.is_no_audio())
+            });
             let camera = session
                 .as_ref()
                 .and_then(|current| current.camera_on().then(|| current.camera_device()));
@@ -689,6 +720,9 @@ fn apply_reanswer(
                 tracing::debug!("camera kept by the old media session: {e:#}");
             }
             fresh.set_local_sdp(&sdp);
+            if let Some(old) = session.as_ref() {
+                fresh.take_reoffer_pace(old);
+            }
             // End-to-end encryption as the new answer agreed it (as a
             // first answer's sets it).
             fresh.set_e2ee(
@@ -696,6 +730,7 @@ fn apply_reanswer(
                     .any(|l| l.trim_end() == webrtc_audio::E2EE_ATTRIBUTE),
             );
             fresh.set_muted(muted);
+            fresh.set_no_audio(no_audio);
             fresh.set_held(held);
             // The offer that moved the media may itself hold us (sendonly or
             // inactive audio): the new session knows it, as a re-answer would.
@@ -1401,6 +1436,8 @@ pub struct ActiveCall {
     call_leg: Option<String>,
     keep_alive: Option<AbortOnDrop<()>>,
     audio: Option<MediaSession>,
+    /// The SDES media's mic: what mutes it, kept apart (see [`SdesMic`]).
+    sdes_mic: SdesMic,
     /// Audio with a WebRTC (DTLS-SRTP) caller.
     webrtc: Option<webrtc_audio::WebRtcAudioSession>,
     video: Option<VideoMediaSession>,
@@ -1434,6 +1471,33 @@ pub struct ActiveCall {
     /// This call's turn for operations that change it (hold and resume,
     /// re-offers): see [`super::call_request`].
     ops: OpQueue,
+}
+
+/// What mutes an SDES call's mic. Its media has one mute flag, so your
+/// mute, a hold and "Don't use audio" are kept here apart and the media's
+/// flag is set to any of them: none lifts another, in any order (as the
+/// WebRTC session's own three flags don't). Before (0.6.6), "Don't use
+/// audio" set the media's flag only: it read as your mute, a headset's
+/// unmute opened the mic, and the call said it had audio (Codex on #979).
+#[derive(Default)]
+struct SdesMic {
+    muted: std::sync::atomic::AtomicBool,
+    held: std::sync::atomic::AtomicBool,
+    no_audio: std::sync::atomic::AtomicBool,
+}
+
+impl SdesMic {
+    fn muted_at_start(muted: bool) -> Self {
+        let m = Self::default();
+        m.muted.store(muted, std::sync::atomic::Ordering::SeqCst);
+        m
+    }
+
+    /// The media's flag: muted when any of the three says so.
+    fn shut(&self) -> bool {
+        use std::sync::atomic::Ordering::SeqCst;
+        self.muted.load(SeqCst) || self.held.load(SeqCst) || self.no_audio.load(SeqCst)
+    }
 }
 
 impl Drop for ActiveCall {
@@ -2021,17 +2085,31 @@ impl ActiveCall {
     }
 
     pub fn set_muted(&self, muted: bool) {
+        self.sdes_mic
+            .muted
+            .store(muted, std::sync::atomic::Ordering::SeqCst);
         if let Some(a) = &self.audio {
-            a.set_muted(muted);
+            a.set_muted(self.sdes_mic.shut());
         }
         if let Some(w) = &self.webrtc {
             w.set_muted(muted);
         }
     }
 
+    /// Your mute (not a hold's, not "Don't use audio"'s).
     pub fn is_muted(&self) -> bool {
-        self.audio.as_ref().is_some_and(|a| a.is_muted())
+        (self.audio.is_some()
+            && self
+                .sdes_mic
+                .muted
+                .load(std::sync::atomic::Ordering::SeqCst))
             || self.webrtc.as_ref().is_some_and(|w| w.is_muted())
+    }
+
+    /// The call's own mute flag (its WebRTC media's; none for the SDES
+    /// media, whose mute is apart).
+    pub fn mute_flag(&self) -> Option<std::sync::Arc<std::sync::atomic::AtomicBool>> {
+        self.webrtc.as_ref().map(|w| w.mute_flag())
     }
 
     /// Hold or resume the call with the call controller (the other person
@@ -2151,8 +2229,75 @@ impl ActiveCall {
         if let Some(w) = &self.webrtc {
             w.set_held(held);
         }
+        self.sdes_mic
+            .held
+            .store(held, std::sync::atomic::Ordering::SeqCst);
         if let Some(a) = &self.audio {
-            a.set_muted(held || self.is_muted());
+            a.set_muted(self.sdes_mic.shut());
+        }
+    }
+
+    /// Take the call's audio away, or bring it back (our media only): see
+    /// [`webrtc_audio::WebRtcAudioSession::set_no_audio`]. Holds and
+    /// resumes leave it as it is.
+    pub fn set_no_audio(&self, no_audio: bool) {
+        if let Some(w) = &self.webrtc {
+            w.set_no_audio(no_audio);
+        }
+        self.sdes_mic
+            .no_audio
+            .store(no_audio, std::sync::atomic::Ordering::SeqCst);
+        if let Some(a) = &self.audio {
+            a.set_muted(self.sdes_mic.shut());
+        }
+    }
+
+    /// Whether the call is without audio (nothing of the mic sent, nothing
+    /// played, held or not): its WebRTC media's, or its SDES media's own.
+    pub fn is_no_audio(&self) -> bool {
+        self.webrtc.as_ref().is_some_and(|w| w.is_no_audio())
+            || (self.audio.is_some()
+                && self
+                    .sdes_mic
+                    .no_audio
+                    .load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    /// Whether the call's audio is on, as the call window shows it: it
+    /// has audio media and isn't without audio.
+    pub fn audio_on(&self) -> bool {
+        self.has_audio() && !self.is_no_audio()
+    }
+
+    /// Whether the mic is shut here by your own doing: your mute, "Don't use
+    /// audio", or (`hold_counts`) a hold of ours, never the other side's.
+    /// What a call that takes over from this one (a replacement, a
+    /// transfer's new call) starts with, so its mic doesn't open by itself;
+    /// `is_muted` stays your mute alone, for what the window shows and the
+    /// meeting is told (Codex on #981).
+    pub fn mic_shut(&self, hold_counts: bool) -> bool {
+        self.is_muted() || self.is_no_audio() || (hold_counts && self.held_by_us())
+    }
+
+    /// Whether we hold the call (its WebRTC media's hold, or the SDES
+    /// media's own), not the other side.
+    fn held_by_us(&self) -> bool {
+        self.is_held()
+            || (self.audio.is_some()
+                && self.sdes_mic.held.load(std::sync::atomic::Ordering::SeqCst))
+    }
+
+    /// The call is the one shown again (a held call's place): its audio as
+    /// the window shows it, see [`OutgoingCall::shown_again`] (a 1:1
+    /// call's resume is the service's, apart).
+    ///
+    /// [`OutgoingCall::shown_again`]: super::outgoing::OutgoingCall::shown_again
+    pub fn shown_again(&self, muted: Option<bool>, audio_on: Option<bool>) {
+        if let Some(m) = muted {
+            self.set_muted(m);
+        }
+        if let Some(on) = audio_on {
+            self.set_no_audio(!on);
         }
     }
 
@@ -2196,6 +2341,16 @@ impl ActiveCall {
         event: &serde_json::Value,
     ) -> Result<bool> {
         self.answer_renegotiation_op(auth, event).run(self).await
+    }
+
+    /// How long the answer to this re-offer waits ([`reoffer_hold`]).
+    pub fn reoffer_hold(&self, event: &serde_json::Value) -> std::time::Duration {
+        reoffer_hold(&self.webrtc, event)
+    }
+
+    /// The net, when the camera should go off now ([`webrtc_audio::WebRtcAudioSession::reoffer_net_due`]).
+    pub fn reoffer_net_due(&self) -> Option<super::reoffer_pace::NetDue> {
+        self.webrtc.as_ref().and_then(|s| s.reoffer_net_due())
     }
 
     /// [`Self::answer_renegotiation`] as an operation: the answer is sent,
@@ -2823,6 +2978,7 @@ pub async fn answer_unless_left(
         call_leg: leg.url,
         keep_alive,
         audio,
+        sdes_mic: SdesMic::muted_at_start(!microphone_on),
         webrtc: None,
         video,
         started: Instant::now(),
@@ -2868,6 +3024,15 @@ fn sdes_answer(
     ))
 }
 
+/// What a WebRTC answer sets its media's mute to once the media is up
+/// (None: left as it is). A mute handed in by whoever answers
+/// (`with_call_mute`) is theirs: a click while the answer connects counts
+/// and is never set back here, and a muted answer is muted from its first
+/// frame by `start_muted` (TASK-1131). Media of its own takes the answer's.
+fn answer_sets_mute(handed: bool, microphone_on: bool) -> Option<bool> {
+    (!handed).then_some(!microphone_on)
+}
+
 /// Answer a DTLS-SRTP (WebRTC) offer: bundled audio (PCMU), plus the
 /// caller's video when `with_video`.
 async fn answer_webrtc(
@@ -2880,6 +3045,8 @@ async fn answer_webrtc(
     microphone_on: bool,
 ) -> Result<ActiveCall> {
     let mut local = webrtc_audio::LocalAudio::prepare().await?;
+    // A peer's offer (a processor's goes to `answer_meeting_offer`).
+    local.one_to_one = true;
     // Accept the caller's video whenever it's offered (Teams shows it even
     // to someone who answers with audio, and lets them turn their camera
     // on later); `with_video` only decides whether our camera starts on.
@@ -2900,6 +3067,9 @@ async fn answer_webrtc(
     // Aborted (its ICE and DTLS with it) if the accept below fails.
     // Answered muted: muted from the first frame.
     local.start_muted = !microphone_on;
+    // A mute handed in by whoever answers is theirs: a click while the
+    // answer connects counts, never set back here (TASK-1131).
+    let handed_mute = local.mute.is_some();
     let media = AbortOnDrop::spawn(webrtc_audio::WebRtcAudioSession::start(local, offer));
     let (leg, keep_alive) = accept_with_keep_alive(
         http,
@@ -2912,7 +3082,9 @@ async fn answer_webrtc(
     .await?;
     let (webrtc, failed) = match media.await {
         Ok(Ok(session)) => {
-            session.set_muted(!microphone_on);
+            if let Some(m) = answer_sets_mute(handed_mute, microphone_on) {
+                session.set_muted(m);
+            }
             session.set_local_sdp(&sdp);
             // Teams asked for E2EE and our answer said yes (Teams then shows
             // the call end-to-end encrypted).
@@ -2930,6 +3102,7 @@ async fn answer_webrtc(
         call_leg: leg.url,
         keep_alive,
         audio: None,
+        sdes_mic: Default::default(),
         webrtc,
         video: None,
         started: Instant::now(),
@@ -3031,6 +3204,8 @@ async fn answer_meeting_offer(
     let camera_on = local.camera_on;
     // Answered muted: muted from the first frame.
     local.start_muted = !microphone_on;
+    // (A mute handed in is the answerer's, as above.)
+    let handed_mute = local.mute.is_some();
     let media = AbortOnDrop::spawn(webrtc_audio::WebRtcAudioSession::start(local, parsed));
     let (leg, keep_alive) = accept_with_keep_alive(
         http,
@@ -3043,7 +3218,9 @@ async fn answer_meeting_offer(
     .await?;
     let (webrtc, failed) = match media.await {
         Ok(Ok(session)) => {
-            session.set_muted(!microphone_on);
+            if let Some(m) = answer_sets_mute(handed_mute, microphone_on) {
+                session.set_muted(m);
+            }
             session.set_local_sdp(&sdp);
             session.set_mid_map(map);
             (Some(session), None)
@@ -3059,6 +3236,7 @@ async fn answer_meeting_offer(
         call_leg: leg.url,
         keep_alive,
         audio: None,
+        sdes_mic: Default::default(),
         webrtc,
         video: None,
         started: Instant::now(),
@@ -3749,6 +3927,18 @@ impl CallAuth {
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
+    // TASK-1131: a WebRTC answer whose mute was handed in leaves it as it
+    // is once its media is up (a click while it connected stays); one
+    // with media of its own takes the answer's, muted or not.
+    #[test]
+    fn an_answer_leaves_a_handed_in_mute_as_it_is() {
+        use super::answer_sets_mute;
+        assert_eq!(answer_sets_mute(true, true), None);
+        assert_eq!(answer_sets_mute(true, false), None);
+        assert_eq!(answer_sets_mute(false, true), Some(false));
+        assert_eq!(answer_sets_mute(false, false), Some(true));
+    }
+
     /// An answered call's tag comes from its call id: the same for its
     /// attach and its answer, another for another call, none without one
     /// (TASK-0661); its callbacks go under it, as a placed call's.
@@ -4299,3 +4489,7 @@ mod tests {
 #[cfg(test)]
 #[path = "incoming_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "incoming_reanswer_tests.rs"]
+mod reanswer_tests;

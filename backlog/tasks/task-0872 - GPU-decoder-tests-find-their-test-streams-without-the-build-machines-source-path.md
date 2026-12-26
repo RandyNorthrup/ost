@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-17T14:19:00Z'
+updated_date: '2026-12-25T17:28:00Z'
 labels:
   - calls
   - testing
@@ -25,3 +26,9 @@ The VA-API H.264 decoder tests (src/calling/vaapi_h264_dec_tests.rs, #659) read 
 - [ ] #2 A tests-bin executable copied to another machine runs the GPU decode tests from any directory, without root
 - [ ] #3 docs/testing (or the test file) says how a hardware run finds its streams
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closing pass 2026-12-25 (origin/main 7aa3952a1, read only): not built: vaapi_h264_dec_tests.rs:116 still builds the stream path from env!("CARGO_MANIFEST_DIR"); no include_bytes! or OST_TESTDATA, nothing in docs. #2 live once built: a tests-bin copied to linuxlt run from /tmp as a plain user, about 15 min.
+<!-- SECTION:NOTES:END -->

@@ -30,10 +30,12 @@ fn frame(n: u8, w: u32, h: u32) -> super::super::camera::YuvFrame {
 const TEST_CFG: SendConfig = SendConfig {
     fps: 15,
     kbps: 300,
+    estimated_kbps: 300,
     preview: Some("test-video-preview"),
     repeat: Some(Duration::from_millis(300)),
     health: super::super::call_health::Kind::VideoSend,
     effects: false,
+    avatar: false,
 };
 
 /// The sender's loop on its own thread, as the camera's sender runs it.
@@ -218,6 +220,8 @@ fn the_sender_encodes_frames_paces_them_and_follows_the_processors_limits() {
         max_fs: 4,
         max_kbps: 100,
         max_fps: 10,
+        max_mbps: 0,
+        fps_cap: 0,
     });
     // The loop takes new limits up from its next frame on: two frames,
     // decoded in turn by a decoder that starts at the small keyframe.
@@ -237,6 +241,8 @@ fn the_sender_encodes_frames_paces_them_and_follows_the_processors_limits() {
         max_fs: 4,
         max_kbps: 80,
         max_fps: 10,
+        max_mbps: 0,
+        fps_cap: 0,
     });
     std::thread::sleep(Duration::from_millis(60));
     let same = tx.frame(frame(16, W, H));
@@ -354,7 +360,7 @@ fn senders_say_when_they_ended_and_keyframes_are_requested_by_fir_too() {
     let mut bad = pli(1, 42);
     bad[3] = 9;
     assert!(!wants_keyframe(&bad, 42));
-    assert_eq!(capture_format(None), (SEND_W, SEND_H, 15));
+    assert_eq!(capture_format(None), (SEND_W, SEND_H, 30));
     assert_eq!(
         capture_format(Some(super::super::camera::AVATAR_DEVICE)),
         (AVATAR_W, AVATAR_H, 30)
@@ -477,4 +483,278 @@ fn meeting_camera_follows_the_estimate_from_the_start() {
     let mut cap = EstimateCap::new(false);
     assert_eq!(cap.apply(SEND_KBPS, 608_000), 462);
     assert_eq!(cap.apply(SEND_KBPS, 0), SEND_KBPS);
+}
+
+/// A 1:1 call that reads REMB (Teams desktop's), fed one REMB a second
+/// from `rembs` (bit/s), with 40 kbit/s of audio throughout. From tick
+/// `on` (100 ms each) a sender whose own rate is `own` sends what its cap
+/// leaves, up to what its pictures take at that tick (`takes`, kbit/s).
+/// Its cap at every tick from `on`.
+fn remb_caps_of(rembs: &[u64], on: usize, own: u32, takes: impl Fn(usize) -> u32) -> Vec<u32> {
+    use super::super::rtp;
+    let mut s = super::super::send_bwe::SendSide::with(None, Some(1), true);
+    let mut cap = EstimateCap::new(true);
+    let t0 = Instant::now();
+    let mut seq = 0u16;
+    let mut send = |s: &mut super::super::send_bwe::SendSide, bytes: usize, at| {
+        let mut p = rtp::encode(96, seq, 0, 1, &vec![0; bytes - 12]);
+        seq = seq.wrapping_add(1);
+        s.stamp(&mut p, at);
+    };
+    let mut caps = Vec::new();
+    for tick in 0..rembs.len() * 10 {
+        let at = t0 + Duration::from_millis(tick as u64 * 100);
+        if tick % 10 == 0 {
+            let remb = super::super::remb::build(5, rembs[tick / 10], &[9]);
+            s.on_rtcp(&remb, at).expect("an estimate");
+        }
+        // 100-byte audio packets every 20 ms.
+        for _ in 0..5 {
+            send(&mut s, 100, at);
+        }
+        if tick < on {
+            continue;
+        }
+        let (bps, _) = s.estimate(at).expect("the REMB");
+        let kbps = cap.apply_remb(own, bps, s.remb_holds(at));
+        caps.push(kbps);
+        // 100 ms at that rate, in packets of up to 1000 bytes.
+        let bytes = kbps.min(takes(tick)) as usize * 125 / 10;
+        let n = bytes.div_ceil(1000);
+        for _ in 0..n {
+            send(&mut s, bytes / n, at);
+        }
+    }
+    caps
+}
+
+/// `remb_caps_of` for the camera on from the first REMB, sending its cap.
+fn remb_caps(rembs: &[u64]) -> Vec<u32> {
+    remb_caps_of(rembs, 0, SEND_KBPS, |_| u32::MAX)
+}
+
+/// An uplink too slow for the camera's own rate, in a 1:1 call whose
+/// peer sends REMB: a REMB that stays low, steady or not, bounds the
+/// camera within 4 s of the first (3 s of sending against it). A REMB of 0 is the estimate's floor,
+/// not "no estimate".
+#[test]
+fn a_one_to_one_camera_follows_a_remb_that_stays_low() {
+    // Around 500 kbit/s as Teams desktop's REMB read behind a 500 kbit/s
+    // uplink cap (240 to 640).
+    let noisy = [
+        640_000, 310_000, 520_000, 240_000, 600_000, 380_000, 450_000, 300_000,
+    ];
+    for (rembs, last) in [
+        ([300_000; 8], video_kbps_of(300_000)),
+        (noisy, video_kbps_of(300_000)),
+        ([0; 8], 50),
+    ] {
+        let caps = remb_caps(&rembs);
+        assert!(
+            caps[..30].iter().all(|&k| k == SEND_KBPS),
+            "{rembs:?}: {caps:?}"
+        );
+        assert!(caps[40] < SEND_KBPS, "{rembs:?}: {caps:?}");
+        assert_eq!(caps.last(), Some(&last), "{rembs:?}");
+    }
+}
+
+/// A REMB is no measurement of a link we didn't push against. A 1:1 call
+/// with the camera off for 30 s: 40 kbit/s of audio hold a libwebrtc-style
+/// peer's REMB at about 70 kbit/s (1.5 times what arrives and 10). The
+/// camera then starts at its own rate, and only 3 s of sending against a
+/// REMB still that low make it one.
+#[test]
+fn a_remb_held_low_by_audio_alone_doesnt_cap_the_camera_coming_on() {
+    let caps = remb_caps_of(&[70_000; 40], 300, SEND_KBPS, |_| u32::MAX);
+    assert!(caps[..30].iter().all(|&k| k == SEND_KBPS), "{caps:?}");
+    assert!(caps[40] < SEND_KBPS, "{caps:?}");
+}
+
+/// A still shared screen sending 50 kbit/s, with audio, holds the peer's
+/// REMB at 1.5 times that and 10 (145 kbit/s): the share keeps its own
+/// rate however long it stays. Once it moves and sends more than the
+/// REMB, 3 s of that make the REMB its cap.
+#[test]
+fn a_still_share_isnt_held_to_the_remb_it_sends_under() {
+    let caps = remb_caps_of(&[145_000; 20], 0, 1500, |tick| {
+        if tick < 100 { 50 } else { u32::MAX }
+    });
+    assert!(caps[..130].iter().all(|&k| k == 1500), "{caps:?}");
+    assert!(caps[140] < 1500, "{caps:?}");
+}
+
+/// A peer's receive-side estimator ramping up from its start (8 % a
+/// second, from what it got) is no measurement of the link: the camera
+/// isn't held to it, which would keep it too low for the REMB to rise,
+/// and goes by it once it has risen above the camera's own rate.
+#[test]
+fn a_one_to_one_camera_isnt_held_to_a_remb_still_ramping_up() {
+    let rembs: Vec<u64> = (0..14)
+        .map(|i| (400_000.0 * 1.08f64.powi(i)) as u64)
+        .collect();
+    assert!(video_kbps_of(rembs[8]) < SEND_KBPS, "low for over 3 s");
+    let caps = remb_caps(&rembs);
+    assert!(caps.iter().all(|&k| k == SEND_KBPS), "{caps:?}");
+    // Above it now: followed from here on, down as well.
+    let mut s = super::super::send_bwe::SendSide::with(None, Some(1), true);
+    let mut cap = EstimateCap::new(true);
+    let t0 = Instant::now();
+    for (i, r) in rembs.iter().enumerate() {
+        let at = t0 + Duration::from_secs(i as u64);
+        s.on_rtcp(&super::super::remb::build(5, *r, &[9]), at);
+        let (bps, _) = s.estimate(at).unwrap();
+        cap.apply_remb(SEND_KBPS, bps, s.remb_holds(at));
+    }
+    assert_eq!(
+        cap.apply_remb(SEND_KBPS, 400_000, false),
+        video_kbps_of(400_000)
+    );
+}
+
+/// MS-H264PF's frame rate table (7.5, 12.5, 15, 25, 30, 50, 60): each
+/// rate goes to the index of the nearest entry.
+#[test]
+fn frame_rates_take_their_ms_h264pf_table_index() {
+    for (fps, index) in [
+        (0, 0),
+        (7, 0),
+        (9, 0),
+        (10, 1),
+        (13, 1),
+        (14, 2),
+        (15, 2),
+        (20, 2),
+        (21, 3),
+        (25, 3),
+        (27, 3),
+        (28, 4),
+        (30, 4),
+        (40, 4),
+        (41, 5),
+        (50, 5),
+        (55, 5),
+        (56, 6),
+        (60, 6),
+        (120, 6),
+    ] {
+        assert_eq!(fps_index(fps), index, "{fps} fps");
+    }
+}
+
+/// Every H.264 level's limits are Table A-1's (macroblocks a second and a
+/// frame, MaxBR in kbit/s), level 1b's too; the frame no larger than we
+/// send, and a peer's max-fps (15 here) holding the rate.
+#[test]
+fn each_level_gives_table_a1s_limits() {
+    let largest = (SEND_W / 16) * (SEND_H / 16);
+    for (profile, mbps, fs, br) in [
+        ("42e00a", 1485, 99, 64),
+        ("42f00b", 1485, 99, 128),
+        ("42e00b", 3000, 396, 192),
+        ("42e00c", 6000, 396, 384),
+        ("42e00d", 11880, 396, 768),
+        ("42e014", 11880, 396, 2000),
+        ("42e015", 19800, 792, 4000),
+        ("42e016", 20250, 1620, 4000),
+        ("42e01e", 40500, 1620, 10000),
+        ("42e01f", 108000, 3600, 14000),
+        ("42e020", 216000, 5120, 20000),
+        ("42e028", 245760, 8192, 20000),
+        ("42e029", 245760, 8192, 50000),
+        ("42e02a", 522240, 8704, 50000),
+        ("42e032", 589824, 22080, 135000),
+        ("42e033", 983040, 36864, 240000),
+        ("42e034", 2073600, 36864, 240000),
+    ] {
+        let l = negotiated_limits(profile, "max-fps=1500").expect(profile);
+        assert_eq!(l.max_mbps, mbps, "{profile}");
+        assert_eq!(l.max_fs, fs.min(largest), "{profile}");
+        assert_eq!(l.max_kbps, br, "{profile}");
+        assert_eq!(l.fps_cap, 15, "{profile}");
+        assert_eq!(
+            l.max_fps,
+            (mbps / fs.min(largest)).clamp(1, 15),
+            "{profile}"
+        );
+    }
+}
+
+/// A received stream's line goes to the log at most every 5 s, with the
+/// pictures a second since the last one.
+#[test]
+fn a_received_streams_stats_are_logged_every_five_seconds() {
+    let mut s = ReceiveStats {
+        pictures: 60,
+        ..ReceiveStats::default()
+    };
+    let r = ReorderCounts::default();
+    // The first call starts the clock.
+    s.maybe_log("video", &r);
+    assert_eq!(s.pictures_logged, 0);
+    let back = Instant::now()
+        .checked_sub(ReceiveStats::EVERY + Duration::from_millis(10))
+        .unwrap();
+    s.last = Some(back);
+    s.maybe_log("video", &r);
+    assert_eq!(s.pictures_logged, 60);
+    assert!(s.last.is_some_and(|t| t > back));
+}
+
+/// The camera loop's steps read the clock themselves: one light frame, or
+/// one rate a step takes, changes no step at once.
+#[test]
+fn a_single_note_at_the_clock_changes_no_step() {
+    let mut o = Overuse::new();
+    assert_eq!(
+        o.note(
+            Duration::from_millis(1),
+            Duration::from_millis(33),
+            (1280, 720)
+        ),
+        None
+    );
+    let mut s = BitrateScaler::new();
+    assert_eq!(s.note(5000, 30), None);
+    assert_eq!(s.level(), 0);
+}
+
+/// The camera goes at a fixed size and rate only where the test variable
+/// (OST_TEST_VIDEO_SEND) asks for one a test build reads.
+#[test]
+fn the_camera_is_fixed_only_by_the_test_variable() {
+    let asked = crate::dev_env_string("OST_TEST_VIDEO_SEND").and_then(|v| parse_forced_send(&v));
+    assert_eq!(forced_send(), asked);
+}
+
+/// What the GPU decoder's answer counts as for the fall-back: pictures
+/// shown; none, after a picture (waiting its turn) or before one (no
+/// keyframe yet); a damaged stream; one the GPU path doesn't do; and the
+/// GPU's own failure.
+#[cfg(all(feature = "video", target_os = "linux"))]
+#[test]
+fn the_gpu_decoders_answers_count_as_their_outcomes() {
+    use super::super::vaapi_h264_dec::{Error, Picture};
+    let picture = Picture {
+        width: 2,
+        height: 2,
+        y: vec![0; 4],
+        u: vec![0; 1],
+        v: vec![0; 1],
+    };
+    assert_eq!(gpu_outcome(&Ok(vec![picture]), false), GpuOutcome::Shown);
+    assert_eq!(gpu_outcome(&Ok(Vec::new()), true), GpuOutcome::Quiet);
+    assert_eq!(gpu_outcome(&Ok(Vec::new()), false), GpuOutcome::Waiting);
+    assert_eq!(
+        gpu_outcome(&Err(Error::Broken("gap")), true),
+        GpuOutcome::Damaged
+    );
+    assert_eq!(
+        gpu_outcome(&Err(Error::Unsupported("4:4:4")), true),
+        GpuOutcome::Refused
+    );
+    assert_eq!(
+        gpu_outcome(&Err(Error::Gpu("vaEndPicture")), true),
+        GpuOutcome::Failed
+    );
 }

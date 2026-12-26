@@ -5,12 +5,13 @@ title: >-
   queue hops, timeouts, filter gaps)
 status: In Progress
 assignee:
-  - '@claude'
+  - '@ci-agent'
 created_date: '2026-12-11T16:59:00Z'
-updated_date: '2026-12-12T03:10:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - ci
 dependencies: []
+priority: medium
 ---
 
 ## Description
@@ -28,7 +29,7 @@ CI on pull requests waits about 96 minutes (median, Dec 8-11) with 12 agents pus
 - [x] #5 Every job in every workflow has a timeout-minutes sized from measured durations
 - [x] #6 CI's docs-only skip counts PROVENANCE.md and README.md as code; Fuzz corpus paths cover every module the fuzzed parsers import; Reproducible build watches Cargo.lock and vendor/**
 - [x] #7 A deliberately failing commit (format error, Clippy warning, failing test) still fails Format, Clippy and Build and test
-- [ ] #8 CI and Coverage on main keep at most one running and the newest pending run (older pending runs dropped), never cancel a running main run; pull requests still cancel superseded runs; CI called from Release has a group of its own
+- [x] #8 CI and Coverage on main keep at most one running and the newest pending run (older pending runs dropped), never cancel a running main run; pull requests still cancel superseded runs; CI called from Release has a group of its own
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -58,4 +59,8 @@ CI on pull requests waits about 96 minutes (median, Dec 8-11) with 12 agents pus
 
 - Randy approved (via the coordinator): main CI runs piled up (11 queued at once, cancelled by hand). CI groups by pull request number or ref: on main one group, cancel-in-progress only for pull_request, so one runs and GitHub keeps only the newest pending run. CI called from Release gets a group per Release run (run_id), never shared, so never cancelled or replaced (a group by ref would let a second Release dispatch on main replace the first's pending CI). Coverage: same rule (it cancelled running main runs before).
 - Warm compiler-cache saving could not be measured on this PR: the first run's PR-scoped caches (saved: release check 57 MB etc.) were evicted within hours, the repository sitting at its 10 GB limit under Fuzz corpus's per-PR caches (8 x 533 MB still listed), the very thrash this PR stops. The second run restored nothing (1 hit in 716). To measure on the first pull request run after main's CI saves the cache.
+
+Closing sweep 2026-12-24: #8 on main (9ca7c1bd2): main CI 51512426724 and Coverage 51512426814 dropped while pending when 3de05e601 queued, 207d72545's finished; Release 51321139902 ran whole. Not proven: #2, the saving is unmeasured: PR run 51512605310 hit 29 of 944 compiles (Build and test) and 33 of 1393 (Clippy).
+
+2026-12-25 (ci, whole-list check): #2 still not proven: the ccache caches exist on main (ccache-v1-clippy, -build-test, -release-harness-off, -deb-ubuntu-2610, the newest of each kept in the 2026-12-25 cache clean-up), but the saving on a PR is still unmeasured (PR run 51512605310: 29 of 944 compiles hit). Left: one PR whose Build and test and Clippy restore a warm cache, with the minutes against the median.
 <!-- SECTION:NOTES:END -->

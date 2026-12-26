@@ -5,9 +5,9 @@ title: >-
   ARGB window)
 status: Done
 assignee:
-  - '@test-infra'
+  - '@test-infra-agent'
 created_date: '2026-12-17T18:31:00Z'
-updated_date: '2026-12-19T04:44:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - overlap
   - translucency

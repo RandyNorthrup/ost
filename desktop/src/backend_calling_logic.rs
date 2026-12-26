@@ -155,10 +155,241 @@ pub(crate) fn room_accepts(decision: &teams_cli::calling::room_mode::Decision) -
     }
 }
 
+/// The meeting a join link names, as the lobby's switch and the call in
+/// the lobby are compared: its thread and message when the link has them,
+/// else the link itself (a meeting ID's link, its thread not known yet).
+pub(crate) fn lobby_key(join_url: &str) -> String {
+    match teams_cli::calling::outgoing::MeetingLink::parse_join(join_url) {
+        Some(l) if !l.thread_id.is_empty() => format!("{}/{}", l.thread_id, l.message_id),
+        _ => join_url.trim().to_string(),
+    }
+}
+
+/// What the lobby's mic switch does to the call.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum LobbyMic {
+    /// No call is in this meeting's lobby (another pre-join's switch, a
+    /// call already let in, none at all): nothing; the switch is the next
+    /// join's.
+    NotThisCall,
+    /// The call in the lobby already has that mute.
+    AsIs,
+    /// The call in the lobby mutes (true) or unmutes (false) now, as a
+    /// click in the window does, with its checks.
+    Set(bool),
+    /// An unmute recording consent holds back (TASK-1157): the call stays
+    /// muted and the switch goes back off. The consent is asked in the
+    /// call's window, which the lobby doesn't have.
+    Held,
+}
+
+/// The lobby switch's `step` (the switch asked `muted`) when the call's
+/// recording consent is required (`consent_required`): an unmute of this
+/// call is held, also one its last ask says it has already (the switch was
+/// on before the consent came and muted the call), all else as it was.
+pub(crate) fn lobby_mic_with_consent(
+    step: LobbyMic,
+    muted: bool,
+    consent_required: bool,
+) -> LobbyMic {
+    match step {
+        LobbyMic::NotThisCall => LobbyMic::NotThisCall,
+        _ if consent_required && !muted => LobbyMic::Held,
+        step => step,
+    }
+}
+
+/// The lobby switch's last ask (`asked`) once recording consent became
+/// required and muted the call (`in_lobby`: the call waits in the lobby):
+/// muted, so a later "on" is an unmute with its checks again, also after
+/// the consent stopped being required (TASK-1157). Else as it was.
+pub(crate) fn lobby_ask_on_consent(asked: Option<bool>, in_lobby: bool) -> Option<bool> {
+    if in_lobby { Some(true) } else { asked }
+}
+
+/// Whether the switch's meeting `switch` is the call's: one of its keys
+/// (as it was joined, as its link reads now).
+pub(crate) fn same_lobby_meeting(switch: &str, call: &[&str]) -> bool {
+    !switch.is_empty() && call.contains(&switch)
+}
+
+/// What the admission tells the meeting of our mute: muted, told again
+/// (TASK-1131); after the lobby's switch changed it, as it is either way
+/// (Codex on #979); else nothing (the join told it).
+pub(crate) fn admission_tell(muted: bool, lobby_switched: bool) -> Option<bool> {
+    (muted || lobby_switched).then_some(muted)
+}
+
+/// [`LobbyMic`] for the lobby's switch of the meeting `switch` set to
+/// `muted`, with the call (`call_state`, its meeting's keys `call`, the
+/// mute it has or is about to have: `current`).
+pub(crate) fn lobby_mic_step(
+    call_state: &str,
+    switch: &str,
+    call: &[&str],
+    current: bool,
+    muted: bool,
+) -> LobbyMic {
+    if call_state != "lobby" || !same_lobby_meeting(switch, call) {
+        LobbyMic::NotThisCall
+    } else if current == muted {
+        LobbyMic::AsIs
+    } else {
+        LobbyMic::Set(muted)
+    }
+}
+
+/// Whether the call is still in the meeting `asked` a Meeting options answer
+/// is for (`call_now`: the meeting the call's join link names now, if any;
+/// `in_call`: whether there is a call at all). A call that has ended keeps
+/// its meeting's link (for Rejoin), but nobody is in that meeting any more:
+/// a save that failed after you left is told, not set on a call that's gone.
+pub(crate) fn still_that_meeting(asked: &str, call_now: Option<&str>, in_call: bool) -> bool {
+    in_call && call_now == Some(asked)
+}
+
+/// Whether the call state (`call_state`) is a call: not "" (none) and not
+/// "ended".
+pub(crate) fn in_call(call_state: &str) -> bool {
+    !call_state.is_empty() && call_state != "ended"
+}
+
+/// What a call's Meeting options answer does (TASK-1134).
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum OptionsAnswer {
+    /// Set on the call: the dialog shows it.
+    Show,
+    /// Not set, only logged: the dialog keeps what it shows of the meeting
+    /// the call is in now, and an Apply from there starts from its values.
+    Drop,
+    /// Not set, and the call window says the save failed: an Apply the
+    /// organizer made in a meeting they have since left, who would otherwise
+    /// never learn it wasn't saved.
+    DropAndTell,
+}
+
+/// [`OptionsAnswer`] for an answer: whether the call is `still` in its
+/// meeting, whether it answers an `apply` (else a read) and whether it
+/// `failed`. A dropped read or a dropped success says nothing.
+pub(crate) fn options_answer(still: bool, apply: bool, failed: bool) -> OptionsAnswer {
+    match (still, apply && failed) {
+        (true, _) => OptionsAnswer::Show,
+        (false, true) => OptionsAnswer::DropAndTell,
+        (false, false) => OptionsAnswer::Drop,
+    }
+}
+
+/// A new call's roster: none of an earlier call's (TASK-1125). A meeting's
+/// roster outlived the meeting into the next call placed or answered: give
+/// control named the person's data source in the meeting instead of the new
+/// call's, and invite refused anyone who had been active in it. Empties
+/// `roster` and returns the window's roster JSON for it.
+pub(super) fn fresh_call_roster(
+    roster: &mut Vec<teams_cli::calling::roster::Participant>,
+) -> &'static str {
+    roster.clear();
+    "[]"
+}
+
+/// Whether inviting `mri` into the call adds nothing: they're among the
+/// invites shown already, or active in the call's roster.
+pub(super) fn invite_adds_nothing(
+    invites: &[Value],
+    roster: &[teams_cli::calling::roster::Participant],
+    mri: &str,
+) -> bool {
+    let here = |m: &str| m.eq_ignore_ascii_case(mri);
+    invites.iter().any(|i| i["id"].as_str().is_some_and(here))
+        || roster.iter().any(|p| p.active && here(&p.id))
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A call that rings after a meeting: its roster starts empty when it
+    /// rings, and what its pushes say from then on is kept through the
+    /// answer (TASK-1125). A group call is answered by joining its
+    /// conversation, which starts empty again and fills from the join's
+    /// pushes; a room invited into a meeting hears who's there while it
+    /// rings, and the answer adds to that (nothing clears it there).
+    #[test]
+    fn a_rung_calls_roster_starts_when_it_rings_and_outlives_the_answer() {
+        use teams_cli::calling::roster::{apply, roster_delta};
+        let push = |people: serde_json::Value| {
+            roster_delta(
+                &serde_json::json!({"callAgentPath": "conversation/rosterUpdate/",
+                    "body": {"participants": people}})
+                .to_string(),
+            )
+            .unwrap()
+        };
+        let active = serde_json::json!({"state": "active"});
+        let ids = |r: &[teams_cli::calling::roster::Participant]| {
+            let mut v: Vec<String> = r.iter().map(|p| p.id.clone()).collect();
+            v.sort();
+            v
+        };
+        // The meeting just left.
+        let mut window = push(serde_json::json!({
+            "8:orgid:ann": active, "8:orgid:bob": active}));
+        // A group call rings: none of the meeting's people are in it.
+        assert_eq!(fresh_call_roster(&mut window), "[]");
+        assert!(!invite_adds_nothing(&[], &window, "8:orgid:ann"));
+        // Answered: its conversation is joined (empty again), and the
+        // join's pushes say who's there.
+        fresh_call_roster(&mut window);
+        apply(
+            &mut window,
+            push(serde_json::json!({
+            "8:orgid:carl": active, "8:orgid:dan": active})),
+        );
+        assert_eq!(ids(&window), ["8:orgid:carl", "8:orgid:dan"]);
+        assert!(invite_adds_nothing(&[], &window, "8:orgid:carl"));
+        assert!(!invite_adds_nothing(&[], &window, "8:orgid:bob"));
+        // A room's meeting invitation: who's there comes while it rings,
+        // and later pushes (only the changes) add to it.
+        fresh_call_roster(&mut window);
+        apply(
+            &mut window,
+            push(serde_json::json!({"8:orgid:eve": active})),
+        );
+        apply(
+            &mut window,
+            push(serde_json::json!({"8:orgid:fay": active})),
+        );
+        assert_eq!(ids(&window), ["8:orgid:eve", "8:orgid:fay"]);
+    }
+
+    /// Someone active in the last meeting can be invited into the next
+    /// call: its roster starts empty (TASK-1125). Already invited, or active
+    /// in this call's roster: nothing to add.
+    #[test]
+    fn inviting_someone_from_the_last_meeting_isnt_refused() {
+        let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": {
+            "8:orgid:ann": {"state": "active"},
+            "8:orgid:bob": {"state": "inLobby"},
+        }}});
+        let mut roster = teams_cli::calling::roster::roster_delta(&ev.to_string()).unwrap();
+        assert!(
+            invite_adds_nothing(&[], &roster, "8:orgid:ANN"),
+            "active here"
+        );
+        assert!(
+            !invite_adds_nothing(&[], &roster, "8:orgid:bob"),
+            "not active"
+        );
+        assert_eq!(fresh_call_roster(&mut roster), "[]");
+        assert!(roster.is_empty());
+        assert!(!invite_adds_nothing(&[], &roster, "8:orgid:ann"));
+        let invites = [serde_json::json!({"id": "8:orgid:Ann", "name": "Ann"})];
+        assert!(
+            invite_adds_nothing(&invites, &roster, "8:orgid:ann"),
+            "invited already"
+        );
+        assert!(!invite_adds_nothing(&invites, &roster, "8:orgid:carl"));
+    }
 
     #[test]
     fn a_refused_camera_leaves_sharing_alone() {
@@ -339,5 +570,478 @@ mod tests {
         assert_eq!(transferred_peer("  ", Some("Bob")), "Bob");
         assert_eq!(transferred_peer("", None), "");
         assert_eq!((TRANSFER_CONNECTED, TRANSFER_FAILED), (0, 500));
+    }
+
+    /// Codex on #979 (0.6.6): the lobby's mic switch is the call's at once,
+    /// only for the call in that meeting's lobby; it went nowhere before
+    /// (the call started with the join's mic and the admission no longer
+    /// looked). `current` follows what the switch last asked, as
+    /// lobby_mic_asked does.
+    #[test]
+    fn the_lobby_mic_switch_is_the_lobby_calls_at_once_and_only_its() {
+        use LobbyMic::{AsIs, NotThisCall, Set};
+        let a = lobby_key(
+            "https://teams.microsoft.com/l/meetup-join/19%3ameeting_YTZlMzU2NjQtMjA2Yy00OGI3LTllYzMtMmM3OWM4NjNlMzkz%40thread.v2/0",
+        );
+        let b = lobby_key(
+            "https://teams.microsoft.com/l/meetup-join/19%3ameeting_ZmFrZW1lZXRpbmdiYmJiYmJiYmJiYmJiYmJiYmJiYmJi%40thread.v2/0",
+        );
+        assert_ne!(a, b);
+        // A meeting ID's link (its thread not known yet): the link itself.
+        let code = lobby_key("https://teams.microsoft.com/meet/27717937843796?p=Ab3dEf");
+        assert_eq!(
+            code,
+            "https://teams.microsoft.com/meet/27717937843796?p=Ab3dEf"
+        );
+        assert_eq!(
+            lobby_mic_step("lobby", &code, &[&code], true, false),
+            Set(false)
+        );
+
+        // Off at the join, on in the lobby: unmuted now, before admission.
+        assert_eq!(lobby_mic_step("lobby", &a, &[&a], true, false), Set(false));
+        // On at the join, off in the lobby: muted now, before admission.
+        assert_eq!(lobby_mic_step("lobby", &a, &[&a], false, true), Set(true));
+        // On, off, on again: each change is set, from what was asked last.
+        let mut current = false;
+        for (want, step) in [(true, Set(true)), (false, Set(false)), (false, AsIs)] {
+            assert_eq!(
+                lobby_mic_step("lobby", &a, &[&a], current, want),
+                step,
+                "{want}"
+            );
+            if let Set(m) = step {
+                current = m;
+            }
+        }
+        assert!(!current);
+        // Another pre-join's switch while A waits in its lobby: A is left
+        // alone (the switch is B's join's).
+        assert_eq!(lobby_mic_step("lobby", &b, &[&a], false, true), NotThisCall);
+        // Once let in, or with no call, or still connecting: not the
+        // lobby's switch any more (the window's mute is the call's).
+        for state in ["connected", "connecting", "", "ended", "ringing"] {
+            assert_eq!(
+                lobby_mic_step(state, &a, &[&a], false, true),
+                NotThisCall,
+                "{state}"
+            );
+        }
+        assert_eq!(lobby_mic_step("lobby", "", &[""], false, true), NotThisCall);
+        // Joined by a meeting ID: the call's link may read as its chat's
+        // once that is known, while the lobby's screen keeps the ID's link.
+        // The join's own key still counts (and the new one too: a screen
+        // made after the rewrite takes the call's link as it reads then).
+        assert_eq!(
+            lobby_mic_step("lobby", &code, &[&code, &a], false, true),
+            Set(true)
+        );
+        assert_eq!(
+            lobby_mic_step("lobby", &a, &[&code, &a], false, true),
+            Set(true)
+        );
+        assert_eq!(
+            lobby_mic_step("lobby", &b, &[&code, &a], false, true),
+            NotThisCall
+        );
+        assert!(!same_lobby_meeting("", &["", &a]));
+        // An unmute the meeting must allow first is asked, as a click in the
+        // window is (the switch takes the click's own path, mute_to): it
+        // opens nothing a click wouldn't.
+        let route = super::super::mute_route(false, Some(true), None);
+        assert!(route.ask && !route.outgoing);
+    }
+
+    // TASK-1157: recording consent required while waiting in the lobby
+    // keeps the call muted; the switch's unmute is held (the switch goes
+    // back off), its mute and every other step are as they were.
+    #[test]
+    fn recording_consent_holds_the_lobby_switchs_unmute() {
+        use LobbyMic::{AsIs, Held, NotThisCall, Set};
+        assert_eq!(lobby_mic_with_consent(Set(false), false, true), Held);
+        assert_eq!(lobby_mic_with_consent(Set(false), false, false), Set(false));
+        assert_eq!(lobby_mic_with_consent(Set(true), true, true), Set(true));
+        assert_eq!(lobby_mic_with_consent(AsIs, true, true), AsIs);
+        assert_eq!(lobby_mic_with_consent(AsIs, false, false), AsIs);
+        assert_eq!(
+            lobby_mic_with_consent(NotThisCall, false, true),
+            NotThisCall
+        );
+        // The other order: the switch was turned on (its ask: unmuted), then
+        // the consent came and muted the call. The switch on again is no
+        // AsIs: it is held too.
+        assert_eq!(lobby_mic_with_consent(AsIs, false, true), Held);
+
+        // The backend asks it of every step, with the call's own consent,
+        // and a held unmute sets nothing: no mute_to (whose consent prompt
+        // the lobby has no window for), no "asked" mic.
+        let calling = include_str!("backend_calling.rs");
+        let body = &calling[calling.find("    pub fn lobby_mic(").unwrap()..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        let with = body
+            .find("calling_logic::lobby_mic_with_consent(")
+            .expect("lobby_mic asks about consent");
+        let consent = body
+            .find("calling::call_recording_consent_required()")
+            .expect("with the call's consent");
+        let matched = body.find("match step {").unwrap();
+        assert!(with < matched && consent < matched, "{body}");
+        let held = &body[body
+            .find("calling_logic::LobbyMic::Held =>")
+            .expect("a held arm")..];
+        let held = &held[..held.find(",\n").unwrap()];
+        assert!(held.contains("\"held\""), "{held}");
+        assert!(
+            !held.contains("mute_to") && !held.contains("set_lobby_mic_asked"),
+            "{held}"
+        );
+
+        // The window puts the switch back off when the step is held, without
+        // asking again (its own change isn't a click).
+        let main = include_str!("../qml/Main.qml");
+        let f = &main[main.find("    function lobbyMicSwitched(p) {").unwrap()..];
+        let f = &f[..f.find("\n    }\n").unwrap()];
+        assert!(f.contains("step === \"held\""), "{f}");
+        let back = &f[f.find("step === \"held\"").unwrap()..];
+        assert!(
+            back.contains("lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false"),
+            "{f}"
+        );
+
+        // The chain by steps: the switch on (its ask: unmuted), the consent
+        // comes and mutes the call, the consent goes (recording stopped)
+        // while it still waits, the switch on again: an unmute, Set(false),
+        // with its checks; not the old ask's AsIs.
+        let ask = Some(false);
+        let ask = lobby_ask_on_consent(ask, true);
+        assert_eq!(ask, Some(true));
+        let step = lobby_mic_with_consent(
+            lobby_mic_step("lobby", "m", &["m"], ask.unwrap_or(true), false),
+            false,
+            false,
+        );
+        assert_eq!(step, Set(false));
+        // Not in the lobby: its ask is left as it was.
+        assert_eq!(lobby_ask_on_consent(Some(false), false), Some(false));
+        assert_eq!(lobby_ask_on_consent(None, false), None);
+
+        // The backend: when consent becomes required it mutes the call
+        // always (also when the window shows it muted: an unmute may be on
+        // its way; the mute is the newest turn), and the lobby's ask with it.
+        let shows = &calling[calling
+            .find("    pub(super) fn show_recording_consent(")
+            .unwrap()..];
+        let shows = &shows[..shows.find("\n    }\n").unwrap()];
+        let block = &shows[shows
+            .find("if required && !was {")
+            .expect("the consent's mute")..];
+        assert!(block.contains("self.as_mut().mute_to(true);"), "{block}");
+        assert!(!block.contains("if !calling::call_muted()"), "{block}");
+        assert!(
+            block.contains("calling_logic::lobby_ask_on_consent(asked, in_lobby)")
+                && block.contains("set_lobby_mic_asked(ask)"),
+            "{block}"
+        );
+        // An unmute's task asked before that mute is an older turn: it does
+        // nothing when it runs.
+        let backend = include_str!("backend.rs");
+        let mute_to = &calling[calling.find("    fn mute_to(").unwrap()..];
+        let mute_to = &mute_to[..mute_to.find("\n    }\n").unwrap()];
+        assert!(
+            mute_to.contains("let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;")
+                && mute_to
+                    .contains("if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {"),
+            "{mute_to}"
+        );
+        assert!(backend.contains(
+            "fn mute_turn_stands(mine: u64, latest: u64) -> bool {\n    mine == latest\n}"
+        ));
+
+        // The other order: the consent comes while the switch is on. The
+        // backend mutes the call (show_recording_consent); the lobby's switch
+        // of this call goes off with it, which isn't a click.
+        let conn =
+            "function onCallRecordingConsentRequiredChanged() { window.lobbyConsentMutes() }";
+        assert!(main.contains(conn), "the window follows the consent");
+        let f = &main[main.find("    function lobbyConsentMutes() {").unwrap()..];
+        let f = &f[..f.find("\n    }\n").unwrap()];
+        for want in [
+            "window.calls.callRecordingConsentRequired",
+            "window.calls.isLobbyJoin(p.joinUrl)",
+            "lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false",
+        ] {
+            assert!(f.contains(want), "{want} in {f}");
+        }
+    }
+
+    // TASK-1131 told a muted join again at its admission; after the lobby's
+    // switch changed the mute, it is told as it is, unmuted too, else the
+    // others could keep the join's "muted" (Codex on #979).
+    #[test]
+    fn the_admission_tells_the_mute_the_lobby_switch_left() {
+        assert_eq!(admission_tell(true, false), Some(true));
+        assert_eq!(admission_tell(false, false), None);
+        assert_eq!(admission_tell(false, true), Some(false));
+        assert_eq!(admission_tell(true, true), Some(true));
+    }
+
+    // The lobby's switch takes a click's own work (recording consent, the
+    // meeting's say, "Don't use audio" kept shut are mute_to's) and sets no
+    // call's mic by itself; it is kept as the join's mic (a Rejoin starts
+    // with it), which the admission doesn't toggle a second time; a
+    // pre-join's join still stores its mic for the join only.
+    #[test]
+    fn the_lobby_mic_switch_goes_the_way_a_click_does_and_only_once() {
+        let calling = include_str!("backend_calling.rs");
+        let start = calling.find("    pub fn lobby_mic(").unwrap();
+        let body = &calling[start..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        assert!(body.contains("self.mute_to(m)"), "{body}");
+        assert!(
+            !body.contains("set_muted(") && !body.contains("JOIN_MUTED"),
+            "{body}"
+        );
+        let toggle = &calling[calling.find("    pub fn toggle_mute(").unwrap()..];
+        assert!(toggle[..toggle.find("\n    }\n").unwrap()].contains("self.mute_to(muted)"));
+        let set_join = &calling[calling.find("    pub fn set_join_muted(").unwrap()..];
+        let set_join = &set_join[..set_join.find("\n    }\n").unwrap()];
+        assert!(!set_join.contains("mute_to") && !set_join.contains("toggle_mute"));
+
+        // A mute click's task sets nothing once a newer click is numbered,
+        // checked with the slot held (the runtime may hand the slot to an
+        // older task after a newer one: on, off, on landing as off).
+        let mute_to = &calling[calling.find("    fn mute_to(").unwrap()..];
+        let mute_to = &mute_to[..mute_to.find("\n    }\n").unwrap()];
+        let lock = mute_to
+            .find("let slot = call_slot().lock().await;")
+            .unwrap();
+        let stands = mute_to
+            .find("if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {")
+            .expect("mute_to checks its turn");
+        let first_set = mute_to.find("call.set_muted(muted)").unwrap();
+        assert!(lock < stands && stands < first_set);
+        assert!(mute_to.contains("let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;"));
+
+        let main = include_str!("../qml/Main.qml");
+        // The lobby's screen is the waiting call's even for a join that
+        // never went through it (a room's Join, a cast): on entering the
+        // lobby it takes the call's join and its mute, which no switch
+        // counts as a click.
+        for handler in [
+            "onLobbyChanged: if (lobby) {",
+            "Component.onCompleted: if (lobby) {",
+        ] {
+            let line = main.lines().find(|l| l.contains(handler)).unwrap();
+            assert!(line.contains("window.lobbyEntered(preJoinSelf)"), "{line}");
+        }
+        let entered = &main[main.find("function lobbyEntered(p)").unwrap()..];
+        let entered = &entered[..entered.find("\n    }\n").unwrap()];
+        assert!(entered.contains("lobbyScreenTakesCall(p)"), "{entered}");
+        let take = &main[main.find("function lobbyScreenTakesCall(p)").unwrap()..];
+        let take = &take[..take.find("\n    }\n").unwrap()];
+        assert!(
+            take.contains("window.calls.isLobbyJoin(p.joinUrl)"),
+            "{take}"
+        );
+        assert!(take.contains("p.joinUrl = j.url"), "{take}");
+        assert!(take.contains("p.micOn = !window.calls.callMuted"), "{take}");
+        let line = main
+            .lines()
+            .find(|l| l.contains("onMicOnChanged: if (lobby"))
+            .unwrap();
+        // The switch is kept as the join's mic too: a Rejoin (nobody let
+        // us in) starts with it, and an off isn't lost there.
+        assert!(
+            line.contains("window.lobbyMicSwitched(preJoinSelf)"),
+            "{line}"
+        );
+        let switched = &main[main.find("function lobbyMicSwitched(p)").unwrap()..];
+        let switched = &switched[..switched.find("\n    }\n").unwrap()];
+        assert!(
+            switched.contains("if (lobbyMicTaking) return"),
+            "{switched}"
+        );
+        assert!(
+            switched.contains("if (step === \"taken\") window.muteOnJoin = !p.micOn"),
+            "{switched}"
+        );
+        // The admission mutes only a call not muted already, so a switch
+        // the call has taken isn't toggled a second time.
+        let admitted = &main[main
+            .find(r#"if (callBackend.callState === "connected" && window.muteOnJoin) {"#)
+            .unwrap()..];
+        let admitted = &admitted[..admitted.find("\n            }\n").unwrap()];
+        assert!(
+            admitted.contains("if (!callBackend.callMuted) callBackend.toggleMute()"),
+            "{admitted}"
+        );
+    }
+
+    // Codex on #981: a call that takes over (a transfer's new call, a
+    // replacement's answer, one answered by joining its group chat's call)
+    // starts with the old call's mic as it was shut there (`mic_shut`: your
+    // mute, "Don't use audio", a hold of ours), answered and placed alike;
+    // never your mute alone, which let "Don't use audio" on an SDES call (and
+    // on any call before) open the new call's mic by itself. A hold counts
+    // only when no merge or consult of ours holds the call.
+    #[test]
+    fn a_call_taking_over_starts_with_the_old_calls_mic_shut() {
+        let backend = include_str!("backend.rs");
+        let shown = &backend[backend.find("    fn shown_mute(&self) -> bool {").unwrap()..];
+        let shown = &shown[..shown.find("\n    }\n").unwrap()];
+        assert!(
+            shown.contains("let hold = self.own_hold_counts();"),
+            "a transfer: whether a hold counts: {shown}"
+        );
+        assert!(
+            shown.contains("self.active.as_ref().map(|c| c.mic_shut(hold))"),
+            "a transfer from an answered call: {shown}"
+        );
+        assert!(
+            shown.contains("self.outgoing.as_ref().map(|c| c.mic_shut(hold))"),
+            "a transfer from a placed call: {shown}"
+        );
+        let carry = &backend[backend.find("let hold = slot.own_hold_counts();").unwrap()..];
+        let carry = &carry[..carry.find(".then(").unwrap()];
+        assert!(
+            carry.contains("replaced_active.as_ref().map(|c| c.mic_shut(hold))"),
+            "a replacement of an answered call: {carry}"
+        );
+        assert!(
+            carry.contains("replaced_outgoing.as_ref().map(|c| c.mic_shut(hold))"),
+            "a replacement of a placed call: {carry}"
+        );
+        let own = &backend[backend
+            .find("    fn own_hold_counts(&self) -> bool {")
+            .unwrap()..];
+        let own = &own[..own.find("\n    }\n").unwrap()];
+        assert!(
+            own.contains("self.merging.is_none() && self.consult.is_none()"),
+            "a hold for our own merge or consult counted: {own}"
+        );
+        // The transfer's new call takes it from its first frame and again at
+        // the hand-over.
+        let calling = include_str!("backend_calling.rs");
+        let take = &calling[calling.find("pub(crate) async fn take_transfer(").unwrap()..];
+        assert!(take.contains("begin_mute(slot.shown_mute())"));
+        assert!(take.contains("transfer_mute(slot.shown_mute(), mute.load(Ordering::SeqCst))"));
+        assert!(backend.contains(
+            "let muted = transfer_mute(self.shown_mute(), starting.load(Ordering::SeqCst));"
+        ));
+        // A replacement answered by joining its group chat's call.
+        let group = &calling[calling
+            .find("    pub(super) fn start_group_call_as(")
+            .unwrap()..];
+        let group = &group[..group.find("\n    }\n").unwrap()];
+        assert!(
+            group.contains(
+                "JOIN_MUTED.load(Ordering::SeqCst) || REPLACEMENT_START_MUTED.load(Ordering::SeqCst)"
+            ),
+            "a replacement joined as its group chat's call"
+        );
+    }
+
+    /// TASK-1134: a Meeting options answer for meeting A that arrives once
+    /// the call is in meeting B (a breakout room, back to the main meeting, a
+    /// new call) leaves B's dialog as it was; B's own answer is shown.
+    #[test]
+    fn a_meeting_options_answer_is_shown_only_in_its_own_meeting() {
+        let link = |thread: &str, message: &str| teams_cli::calling::outgoing::MeetingLink {
+            thread_id: thread.to_string(),
+            message_id: message.to_string(),
+            organizer_id: Some("organizer".to_string()),
+            tenant_id: Some("tenant".to_string()),
+            meeting_data: None,
+        };
+        let a = teams_cli::api::meeting_options::meeting_key(&link("19:meeting_a@thread.v2", "0"));
+        let b = teams_cli::api::meeting_options::meeting_key(&link("19:meeting_b@thread.v2", "0"));
+        assert_ne!(a, b);
+        // A channel's meetings share its thread: each is its own.
+        assert_ne!(
+            teams_cli::api::meeting_options::meeting_key(&link(
+                "19:channel@thread.tacv2",
+                "1700000000001"
+            )),
+            teams_cli::api::meeting_options::meeting_key(&link(
+                "19:channel@thread.tacv2",
+                "1700000000002"
+            ))
+        );
+        // What the call shows: an answer sets it only when it's for the call's meeting.
+        fn arrives(shown: &mut String, asked: &str, now: Option<&str>, answer: &str) {
+            let failed = answer.contains("\"error\"");
+            if options_answer(still_that_meeting(asked, now, true), true, failed)
+                == OptionsAnswer::Show
+            {
+                *shown = answer.to_string();
+            }
+        }
+        let shown_b =
+            r#"{"options":[{"name":"AutoAdmittedUsers","currentValue":"OrganizerOnly"}]}"#;
+        let mut shown = shown_b.to_string();
+        // A's read or Apply, and A's failure, late: B's dialog as it was.
+        let a_read = r#"{"options":[{"name":"AutoAdmittedUsers","currentValue":"Everyone"}]}"#;
+        arrives(&mut shown, &a, Some(&b), a_read);
+        arrives(&mut shown, &a, Some(&b), r#"{"options":[],"error":"403"}"#);
+        // No meeting for the call now: nothing is set either.
+        arrives(&mut shown, &b, None, r#"{"options":[],"error":"late"}"#);
+        assert_eq!(shown, shown_b);
+        // B's own answer is shown.
+        let own =
+            r#"{"options":[{"name":"AutoAdmittedUsers","currentValue":"EveryoneInCompany"}]}"#;
+        arrives(&mut shown, &b, Some(&b), own);
+        assert_eq!(shown, own);
+    }
+
+    /// TASK-1134: once the call has ended (it keeps its meeting's link, for
+    /// Rejoin) no answer counts as its meeting's: a save that failed after you
+    /// left is told, a read or a save that worked says nothing.
+    #[test]
+    fn after_the_call_has_ended_a_failed_apply_is_told() {
+        let a = "19:meeting_a@thread.v2/0";
+        for state in ["", "ended"] {
+            assert!(!in_call(state), "{state:?}");
+            let still = still_that_meeting(a, Some(a), in_call(state));
+            assert!(
+                !still,
+                "{state:?}: the link still names it, but there's no call"
+            );
+            assert_eq!(
+                options_answer(still, true, true),
+                OptionsAnswer::DropAndTell
+            );
+            assert_eq!(options_answer(still, true, false), OptionsAnswer::Drop);
+            assert_eq!(options_answer(still, false, true), OptionsAnswer::Drop);
+        }
+        for state in ["calling", "connecting", "connected", "ringing", "parked"] {
+            assert!(in_call(state), "{state}");
+            assert!(still_that_meeting(a, Some(a), in_call(state)));
+        }
+    }
+
+    /// TASK-1134: a dropped answer tells only of an Apply that failed; a read
+    /// or a save that worked, dropped, says nothing; in its own meeting every
+    /// answer is shown.
+    #[test]
+    fn a_failed_apply_for_a_meeting_left_is_told_and_nothing_else_is() {
+        use OptionsAnswer::{Drop, DropAndTell, Show};
+        // (still in that meeting, an Apply, failed) -> what it does
+        let cases = [
+            ((true, false, false), Show),
+            ((true, false, true), Show),
+            ((true, true, false), Show),
+            ((true, true, true), Show),
+            ((false, true, true), DropAndTell),
+            ((false, true, false), Drop),
+            ((false, false, true), Drop),
+            ((false, false, false), Drop),
+        ];
+        for ((still, apply, failed), want) in cases {
+            assert_eq!(
+                options_answer(still, apply, failed),
+                want,
+                "still {still}, apply {apply}, failed {failed}"
+            );
+        }
     }
 }

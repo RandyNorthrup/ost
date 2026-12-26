@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-12T00:00:00Z'
+updated_date: '2026-12-25T20:07:00Z'
 labels:
   - parity
   - desktop
@@ -31,3 +32,15 @@ Note: the title bar itself is TASK-0632's; coordinate the box position with that
 - [ ] #3 People in the empty-focus popup include you as Teams; the footer is Teams' Send feedback with the thumbs
 - [ ] #4 Checked side by side with Teams desktop in Light, Dark and High contrast
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Slot s0945a, testpc2, 2026-12-23 20:30–20:43 UTC (Teams 26334 and OST at 1600x852, OST Test 2):
+- Teams: the box's input at rest x 517.5, w 613, h 32 (its search icon sits in the 51 px before it, so the box spans 466.5–1130.5); typed in, the input narrows to 581 (the clear button). The popup focused and typed in: x 466.5, w 664, h 576.3 (empty focus) and 596.4 ("ost"), footer "Send feedback" with the thumbs.
+- OST: the box x 466.5, w 664, h 32 at rest, focused and typed in (the same span as Teams'); its popup w 664, h 592.2 (empty focus) and 596 ("ost"). Empty focus pills: Messages, Files, Channels, Group chats, Meetings, Images (all whole); with "ost": from:OST Test 3 first, then the same six.
+- Side by side, the box's edges, icon and placeholder start line up; Teams' placeholder at rest was a tip ("Press Ctrl+G to go right to a chat or channel"), OST's "Search (Ctrl+E)".
+- Not settled by this run: Teams' empty-focus pills and Expand filters chevron (the reader picked up the feedback thumbs, not pills), so AC #2 and the 16 px difference in the empty-focus popup's height need another reading.
+
+Built so far: branch parked/task-0687-search-box (local in ~/coding/ost, 8 wip commits of 2026-12-11/12 on a main of 12-11; 134 lines in SearchSuggest.qml, TitleBar.qml, src/api/autosuggest.rs, backend_chat.rs). There: the pills fold to the ones that fit with an Expand/Collapse filters chevron (AC #2), and People with nothing typed taken from the zero-query powerbar reply's People group in the service's order, you included (AC #4). Superseded on main since: the box's place and width (main's TitleBar.qml model measured on winpc) and the Tip row (on main). Missing: a rebase onto today's SearchSuggest/TitleBar (74280254b changed the title bar's box), tests, and AC #1/#3's side-by-side in Light, Dark and High contrast.
+<!-- SECTION:NOTES:END -->

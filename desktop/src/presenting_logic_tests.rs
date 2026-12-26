@@ -51,6 +51,41 @@ fn a_one_to_one_peer_is_named_by_its_data_line() {
     assert_eq!(s.source_of("8:orgid:someone"), None);
 }
 
+/// A 1:1 call right after a meeting gives control to the other side's own
+/// data source: the meeting's roster isn't the new call's (TASK-1125; the
+/// 2026-12-24 dry run's give went to Bob's source in the meeting).
+#[test]
+fn the_next_one_to_one_gives_control_to_its_own_source() {
+    // The window's roster as the meeting left it: Bob with 21 and 22.
+    let mut window = roster();
+    // The 1:1 call with Bob is placed: it starts with an empty roster.
+    assert_eq!(
+        crate::backend::calling_logic::fresh_call_roster(&mut window),
+        "[]"
+    );
+    assert!(window.is_empty());
+    let named = control_roster(&window, &[], false);
+    let s = Sources {
+        roster: &named,
+        peer: control_peer(false, Some(60967), "8:orgid:bob"),
+    };
+    let mut c = Control::default();
+    assert_eq!(
+        control_action(&mut c, "give", "8:orgid:bob", &s),
+        ControlStep::Send {
+            command: ControlCommand::Give(60967),
+            inject: true,
+            ungrant: false
+        },
+        "the 1:1 call's data line, not the meeting's 22"
+    );
+    // Ann, only in the meeting, isn't anyone to give control to here.
+    assert_eq!(
+        control_action(&mut c, "give", "8:orgid:ann", &s),
+        ControlStep::Nothing
+    );
+}
+
 /// In a meeting, people are found by any of their data sources, and
 /// given control by their share's (else their first).
 #[test]
@@ -84,6 +119,33 @@ fn a_meetings_people_are_named_by_their_data_sources() {
     assert_eq!(viewing, Some(22));
     assert_eq!(roster_sources(&[], r.first()), (vec![], Some(11)));
     assert_eq!(roster_sources(&[], None), (vec![], None));
+    // Every data source in the roster, the share's too, once each: only
+    // they can be viewers who ask for control.
+    assert_eq!(all_data_sources(&r), vec![11, 21, 22]);
+    assert_eq!(
+        all_data_sources(&[r[1].clone(), r[1].clone()]),
+        vec![21, 22]
+    );
+    assert!(all_data_sources(&[]).is_empty());
+}
+
+/// The call's media is told the roster's data sources when they change,
+/// and all of them again when a call (a held one too) comes into the
+/// window, which forgets what it told: a held call's roster comes back
+/// whole, so resuming tells every one of its sources.
+#[test]
+fn the_roster_is_told_again_when_a_call_comes_back() {
+    let r = roster();
+    assert_eq!(roster_to_tell(&[], &r), Some(vec![11, 21, 22]));
+    assert_eq!(roster_to_tell(&[11, 21, 22], &r), None);
+    assert_eq!(roster_to_tell(&[11, 21, 22], &r[1..]), Some(vec![21, 22]));
+    assert_eq!(roster_to_tell(&[21, 22], &[]), Some(vec![]));
+    assert_eq!(roster_to_tell(&[], &[]), None);
+    // Held and back: told nothing since, the whole roster goes again.
+    let told: Vec<u32> = Vec::new();
+    assert_eq!(roster_to_tell(&told, &r), Some(vec![11, 21, 22]));
+    // A 1:1 call's other side, named again from its mixer entry.
+    assert_eq!(roster_to_tell(&told, &r[..1]), Some(vec![11]));
 }
 
 /// Losing the focus lets go of Teams' four modifiers and of any key
@@ -192,7 +254,9 @@ fn presenting_shows_and_stops() {
     assert_eq!(sharing_mode(Mode::NewsAnchor, true), Mode::NewsAnchor);
     assert_eq!(sharing_mode(Mode::NewsAnchor, false), Mode::ContentOnly);
 
+    p.kind = Some(teams_cli::calling::screencast::Source::Screen);
     assert!(stop_sharing(&mut p), "a presenter mode was published");
+    assert_eq!(p.kind, None, "nothing shared (TASK-1127)");
     assert_eq!(
         (p.mode, p.published, p.optimize),
         (Mode::ContentOnly, Mode::ContentOnly, false)
@@ -205,6 +269,33 @@ fn presenting_shows_and_stops() {
     p.control.state = "controlling".into();
     stop_sharing(&mut p);
     assert_eq!(p.control.state, "controlling");
+}
+
+/// Give control opens a remote-control session only for what we share,
+/// while we share (TASK-1127): not after the share ended, nor for a share
+/// that never started.
+#[test]
+fn give_control_has_no_session_while_nothing_is_shared() {
+    use teams_cli::calling::screencast::Source;
+    assert_eq!(
+        injector_source(true, Some(Source::Screen)),
+        Some(Source::Screen)
+    );
+    assert_eq!(
+        injector_source(false, Some(Source::Screen)),
+        None,
+        "share ended"
+    );
+    assert_eq!(injector_source(true, None), None, "content from camera");
+    assert_eq!(injector_source(false, None), None);
+    // A share ends: what it shared is gone with it, so a give afterwards
+    // (sharing shown again or not) has nothing to open a session on.
+    let mut p = Presenting {
+        kind: Some(Source::Screen),
+        ..Default::default()
+    };
+    stop_sharing(&mut p);
+    assert_eq!(injector_source(true, p.kind), None);
 }
 
 /// Give / take control's actions: a request and its cancel, release and

@@ -1,10 +1,11 @@
 ---
 id: TASK-0775
 title: 'Chat list: no gap under the Copilot row, as Teams 26334'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@shell-agent'
 created_date: '2026-12-13T17:21:00Z'
-updated_date: '2026-12-15T04:55:00Z'
+updated_date: '2026-12-25T19:37:00Z'
 labels:
   - parity
   - desktop
@@ -32,4 +33,8 @@ OST: ChatList.qml puts a 4 px spacer under the Copilot row, so Favorites starts 
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far: the spacer under Copilot is gone. In Teams 26334 (2026-12-15) Quick views starts right under Copilot (y 154 + 32 = 186); OST's matching position wasn't read in the same session, so #1 and #2 wait for the next look.
+
+Closing sweep 2026-12-24: spacer removed on main (f09bcee2c), not proven: #1 OST's first section y never read against the Copilot row's bottom, no test; #2 no recorded side-by-side with Teams 26334.
+
+Backlog collection 2026-12-25 (status checked against origin/main 5a02ebc4d): In Progress, not To Do: the spacer's removal is on main (f09bcee2c). #1 and #2 still need OST's first-section position read against Teams 26334 side by side.
 <!-- SECTION:NOTES:END -->

@@ -4,9 +4,10 @@ title: >-
   Calendar card in Dark and High contrast: coloured RSVP icons, HC button fill,
   message box not focused
 status: Done
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-13T18:03:00Z'
-updated_date: '2026-12-15T12:23:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - calendar
   - card
@@ -40,3 +41,9 @@ Built so far (task-0777-card-colours): RSVP icons #54B054 / #E37D80 / #ECA5D1 in
 
 AC #3 live (2026-12-14 11:46 UTC, Light, cal23 = this branch at 68ef3246, testpc2 WSL, OST Test 2, --cal-cards on 'OST audit invite open'): CALTEST card layout … focus Tentative, ring false: the card's focus on its Tentative button without a ring, where Teams 26334 puts it (document.activeElement after a real click, 2026-12-14). AC #4 (2026-12-15 12:07-12:10 UTC / 04:07-04:10 PT, cal23, an invitation from OST Test 6 to OST Test 2): grabs f20d_777_* (Dark) and f20h_777_* (High contrast) beside Teams' t11dark_card_open / t11hc_card_open: the RSVP icons green, red and pink; the RSVP buttons #292929 with a #666666 edge; the message box #292929 with its #666666 edge and #ADADAD foot; as Teams'. (That build's card has no Join/Chat row for this invitation: main's TASK-0742 bug, which #475 fixed and is now in this branch's base.) Light: f16l_777_* (2026-12-14 11:46). Screenshots are kept by the calendar agent.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Summary added at the 2026-12-25 backlog collection, from the task's ticked criteria, notes and commits on main. An invitation card in Dark and High contrast as Teams 26334: the Accept, Decline and Tentative icons' colours, High contrast's #292929 buttons with a #666666 edge, Teams' message box colours, and focus on the Tentative button without a ring after a real click, where Teams puts it (749c673ad, e391e068c). Compared live in Light, Dark and High contrast (2026-12-14, 12-15).
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -301,6 +301,30 @@ fn a_held_calls_content_sharing_is_kept() {
     ));
 }
 
+/// A meeting held for a call taken meanwhile: that call starts with an
+/// empty roster (TASK-1125), and the meeting's own roster comes back with
+/// it whole when it's resumed.
+#[test]
+fn a_held_meetings_roster_comes_back_after_a_call_that_started_empty() {
+    let r = roster(json!({
+        "8:orgid:aaa": {"state": "active", "endpoints": {"e": {"call": {"mediaStreams": []}}}},
+        "8:orgid:bbb": {"state": "active"},
+    }));
+    // Held: the meeting's roster goes with it (its Ui); the window's is the
+    // new call's, empty.
+    let held = r.clone();
+    let mut window = r.clone();
+    assert_eq!(
+        crate::backend::calling_logic::fresh_call_roster(&mut window),
+        "[]"
+    );
+    assert!(window.is_empty());
+    // Resumed: the meeting's own, as it was.
+    let (back, peer) = held_roster(held, "8:orgid:x", true);
+    assert_eq!(back, r);
+    assert!(peer.is_none());
+}
+
 /// A meeting comes back with its roster; a 1:1 call with none, but its
 /// other side's mixer entry (when it named their streams) asked for again.
 #[test]

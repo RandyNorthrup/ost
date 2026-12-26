@@ -5,9 +5,9 @@ title: >-
   when no microphone is found
 status: Done
 assignee:
-  - '@claude-meetx'
+  - '@meetx-agent'
 created_date: '2026-12-12T05:21:00Z'
-updated_date: '2026-12-17T07:03:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - calls
   - audio

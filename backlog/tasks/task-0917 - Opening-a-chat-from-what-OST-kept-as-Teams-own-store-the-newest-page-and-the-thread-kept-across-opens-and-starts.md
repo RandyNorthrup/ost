@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T15:42:00Z'
-updated_date: '2026-12-21T08:20:00Z'
+updated_date: '2026-12-24T12:52:00Z'
 labels:
   - performance
   - 0.6.1
@@ -51,4 +51,8 @@ Teams 26334 opens a chat from its own store: in TASK-0849's re-run it read read 
 2026-12-20 23:12-23:21 UTC probe (examples/msg_delta.rs on probe-0917, not for merge; test5 posting, test6 reading; linuxlt, throwaway profiles signed out and removed, keyring entries checked gone): the newest page's _metadata.syncState (a URL) read later answers 200 with each message changed since at its latest version: a new message, an older one edited (edittime, new version), deleted (deletetime, no content, new version) and reacted to (emotions, new version); one syncState read after all four gave 3 (edit and reaction folded in). Each answer has the next syncState. A changed syncState answers HTTP 400; one older than 45 s untried. Test chat: "OST TEST 917 delta" (test5, test6), 19:8e36c7dce3a74d11969c82a22a73dd76@thread.v2, left empty (the probe's messages deleted and read back gone). Option B (approved): a first open after a start reads this delta instead of the full open.
 
 2026-12-21: option B built (a chat's first open after a start reads the messages delta from the syncState kept with its copy on disk; pins and members kept while the list's thread version holds), option A kept (in-run opens from this run's copy). PR #824. ghbuild: clippy; full harness tests 666 passed, one unrelated flake (the picture cache's sweep-scaling test at 16.6x, its bound raised to 25x by #819). Live check against main on linuxlt to come (5 chats cold and warm, 3 rounds; staleness in OST TEST 908: a message, an edit, a delete, a pin while closed; own read marks keep the thread version).
+
+Live run 2026-12-24 12:10-12:24 UTC on testpc2 (#824 at 65298a68d, debug build):
+- #2 staleness in OST TEST 908: all six legs shown as expected (message, reaction, member added and removed, renamed and back); each first open after a start read the delta, each open after a push read the page.
+- #4 five chats: OST 33 requests for five cold opens (all from the kept copy by delta), 22 for five warm opens (all kept); Teams desktop opened only two of the five (one read-horizons request an open): three of test1's chats have no row by that name in test2's Teams list. Not yet a complete comparison; next run picks chats both sides list by the same title.
 <!-- SECTION:NOTES:END -->

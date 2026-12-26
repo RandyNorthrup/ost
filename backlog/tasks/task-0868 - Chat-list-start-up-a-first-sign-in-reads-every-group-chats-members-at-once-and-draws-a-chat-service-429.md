@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-17T12:19:00Z'
-updated_date: '2026-12-17T13:46:00Z'
+updated_date: '2026-12-25T17:13:00Z'
 labels:
   - bug
   - performance
@@ -31,6 +31,8 @@ Found in TASK-0849's measurement setup (2026-12-17 12:11 UTC, OST Test 2, a new 
 - [x] #2 Untitled group chats' members (for their generated names) are read through the chat-service gate a few at a time, the rows shown in the list first, after the names kept on disk, so a first sign-in can't send 100+ thread reads in a burst
 - [x] #3 A test counts the thread reads of a cold start with N untitled and M named group chats (none for the named ones, the untitled ones paced) and fails on the code before the fix
 - [ ] #4 What Teams 26304 reads at its cold start for named and untitled groups is recorded in the task, and OST's pacing is no faster
+- [ ] #5 A desktop-side test: a list read that leaves names because of a hold leads to exactly one more read, not before the hold's end and at most 30 s after the last read began; red without the chat_names_left() branch
+- [ ] #6 Live: a fresh sign-in on a main build has no chat name missing 60 s after the hold's end (rides with the next slot that signs in fresh on main)
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -51,4 +53,8 @@ Found in TASK-0849's measurement setup (2026-12-17 12:11 UTC, OST Test 2, a new 
 - Teams' clean sync (an empty store) wasn't captured; whether it carries group chats' members (enableMembershipSummary) is open: if it does, OST's one clean sync per session could name untitled groups with no thread read (follow-up).
 - Implemented: generated_titles(read: untitled, known: named): named from the kept members only; untitled paced (TITLE_READS_AT_ONCE 4, TITLE_READ_GAP 500 ms), a hold over 2 s leaves the rest (chat_names_left(); the desktop reads the list again later, reload_chats_soon(false)); thread_member_ids notes a group chat's members (note_title_members) so opening a named chat gives it its member line, saved with the next list read.
 - Tests: the_chat_list_as_teams_lists_it: the named chat isn't read at start, gets its member line after thread_member_ids (as opening it does) and is kept on disk; block 7: a cold start with 9 untitled and 5 named: 0 named reads, untitled in list order four at a time with >= 480 ms gaps; a 30 s throttle at the fifth read: nothing read after its chunk, chat_names_left(). GitHub: clippy clean, the chat tests (274) pass.
+
+- 2026-12-24 19:34 UTC (testpc2, OST Test 2, probe from main): CSA's groupchats list answered 200 with 314 chats (chat 67, meeting 247); members[] is in 66 of the 67 chats (sizes 1-54) and 238 of the 247 meetings (1-5), and all 19 untitled chats carry it; member keys mri, role, isMuted, isIdentityMasked, objectId in all 665, friendlyName 83, shareHistoryTime 109, tenantId 1. So the list a start reads already names untitled groups' members. Still open for #4: Teams 26304's own cold-start reads, and OST's pacing against them.
+
+- 2026-12-24 (from the 19:34 probe): the groupchats list a start reads already names untitled groups' members, so if OST makes extra reads for those names, that's a possible saving. Not measured yet whether OST makes them.
 <!-- SECTION:NOTES:END -->

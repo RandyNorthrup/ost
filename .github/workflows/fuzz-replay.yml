@@ -68,10 +68,13 @@ on:
       - src/api/loop_page.rs
       - src/api/me.rs
       - src/api/meeting_notes.rs
+      - src/api/meeting_options.rs
+      - src/api/meeting_wake.rs
       - src/api/messages.rs
       - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
+      - src/api/no_text.rs
       - src/api/outbox.rs
       - src/api/personal_files.rs
       - src/api/podcast.rs
@@ -115,6 +118,7 @@ on:
       - src/auth/token_cache.rs
       - src/auth/token_hosts.rs
       - src/auth/tokens.rs
+      - src/calling/abs_send_time.rs
       - src/calling/active_speakers.rs
       - src/calling/ai_interpreter.rs
       - src/calling/apm.rs
@@ -160,6 +164,7 @@ on:
       - src/calling/much.rs
       - src/calling/network_quality.rs
       - src/calling/outgoing.rs
+      - src/calling/packet_pacer.rs
       - src/calling/phone_audio.rs
       - src/calling/pixfmt.rs
       - src/calling/playout.rs
@@ -167,11 +172,15 @@ on:
       - src/calling/recorder.rs
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
+      - src/calling/recv_bwe.rs
       - src/calling/relays.rs
+      - src/calling/remb.rs
+      - src/calling/reoffer_pace.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
       - src/calling/rtp.rs
+      - src/calling/rtx.rs
       - src/calling/screen_control.rs
       - src/calling/screencast.rs
       - src/calling/sdp.rs
@@ -192,6 +201,10 @@ on:
       - src/calling/transcript.rs
       - src/calling/turn.rs
       - src/calling/twcc.rs
+      - src/calling/vaapi.rs
+      - src/calling/vaapi_h264.rs
+      - src/calling/vaapi_h264_dec.rs
+      - src/calling/vaapi_jpeg.rs
       - src/calling/video.rs
       - src/calling/voice_isolation.rs
       - src/calling/webrtc_audio.rs
@@ -216,6 +229,7 @@ on:
       - src/trouter/mod.rs
       - src/trouter/registrar.rs
       - src/trouter/session.rs
+      - src/trouter/v4c.rs
       - src/trouter/websocket.rs
       - vfx/selfie_segmentation_landscape.onnx
       - vfx/src/avatar.rs
@@ -279,10 +293,13 @@ on:
       - src/api/loop_page.rs
       - src/api/me.rs
       - src/api/meeting_notes.rs
+      - src/api/meeting_options.rs
+      - src/api/meeting_wake.rs
       - src/api/messages.rs
       - src/api/missing.rs
       - src/api/mod.rs
       - src/api/msgactions.rs
+      - src/api/no_text.rs
       - src/api/outbox.rs
       - src/api/personal_files.rs
       - src/api/podcast.rs
@@ -326,6 +343,7 @@ on:
       - src/auth/token_cache.rs
       - src/auth/token_hosts.rs
       - src/auth/tokens.rs
+      - src/calling/abs_send_time.rs
       - src/calling/active_speakers.rs
       - src/calling/ai_interpreter.rs
       - src/calling/apm.rs
@@ -371,6 +389,7 @@ on:
       - src/calling/much.rs
       - src/calling/network_quality.rs
       - src/calling/outgoing.rs
+      - src/calling/packet_pacer.rs
       - src/calling/phone_audio.rs
       - src/calling/pixfmt.rs
       - src/calling/playout.rs
@@ -378,11 +397,15 @@ on:
       - src/calling/recorder.rs
       - src/calling/recording.rs
       - src/calling/recording_consent.rs
+      - src/calling/recv_bwe.rs
       - src/calling/relays.rs
+      - src/calling/remb.rs
+      - src/calling/reoffer_pace.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
       - src/calling/rtp.rs
+      - src/calling/rtx.rs
       - src/calling/screen_control.rs
       - src/calling/screencast.rs
       - src/calling/sdp.rs
@@ -403,6 +426,10 @@ on:
       - src/calling/transcript.rs
       - src/calling/turn.rs
       - src/calling/twcc.rs
+      - src/calling/vaapi.rs
+      - src/calling/vaapi_h264.rs
+      - src/calling/vaapi_h264_dec.rs
+      - src/calling/vaapi_jpeg.rs
       - src/calling/video.rs
       - src/calling/voice_isolation.rs
       - src/calling/webrtc_audio.rs
@@ -427,6 +454,7 @@ on:
       - src/trouter/mod.rs
       - src/trouter/registrar.rs
       - src/trouter/session.rs
+      - src/trouter/v4c.rs
       - src/trouter/websocket.rs
       - vfx/selfie_segmentation_landscape.onnx
       - vfx/src/avatar.rs
@@ -471,7 +499,7 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends python3
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends python3
       - name: This workflow's paths cover every file the fuzz targets reach
         run: python3 tools/ci/fuzz_replay_paths.py --check
       # Saved from main only: a pull request's cache can't be restored by any

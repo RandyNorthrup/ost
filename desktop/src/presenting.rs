@@ -228,6 +228,9 @@ impl calling::qobject::CallBackend {
     pub fn presenting_sharing_changed(mut self: Pin<&mut Self>) {
         let on = calling::call_sharing();
         if on {
+            // A new share: no remote-control session of an earlier one
+            // (its area was that share's).
+            stop_injector();
             let mode = sharing_mode(self.rust().presenting.mode, calling::call_camera_on());
             self.as_mut().rust_mut().presenting.published = mode;
             if mode != Mode::ContentOnly {
@@ -291,7 +294,7 @@ impl calling::qobject::CallBackend {
             roster: &roster,
             peer: self.call_peer_source(),
         };
-        let kind = self.rust().presenting.kind;
+        let kind = injector_source(calling::call_sharing(), self.rust().presenting.kind);
         let step = control_action(
             &mut self.as_mut().rust_mut().presenting.control,
             &action.to_string(),
@@ -407,7 +410,7 @@ impl calling::qobject::CallBackend {
     /// (`ost/screenControl/`'s body).
     pub(super) fn screen_control_event(mut self: Pin<&mut Self>, body: serde_json::Value) {
         let roster = self.control_roster();
-        let share_kind = self.rust().presenting.kind;
+        let share_kind = injector_source(calling::call_sharing(), self.rust().presenting.kind);
         let sources = Sources {
             roster: &roster,
             peer: self.call_peer_source(),
@@ -465,13 +468,23 @@ impl calling::qobject::CallBackend {
         self.as_mut().control_notice("request", &mri);
     }
 
-    /// The roster changed: who we watch (the presenter's data source),
-    /// who left, and whose camera carries an implicit mask.
+    /// The roster changed: every data source in it (only they can be
+    /// viewers who ask for control), who we watch (the presenter's data
+    /// source), who left, and whose camera carries an implicit mask.
     pub(super) fn presenting_roster(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
+        roster: &[teams_cli::calling::roster::Participant],
         left: &[teams_cli::calling::roster::Participant],
         presenter: Option<&teams_cli::calling::roster::Participant>,
     ) {
+        if let Some(known) = roster_to_tell(&self.rust().presenting_known, roster) {
+            self.as_mut().rust_mut().presenting_known = known.clone();
+            // Kept for a data channel that isn't up yet, too.
+            teams_cli::calling::meeting_media::remember_control_role(&ControlCommand::Roster(
+                known.clone(),
+            ));
+            command(ControlCommand::Roster(known));
+        }
         let (gone, viewing) = roster_sources(left, presenter);
         if !gone.is_empty() {
             command(ControlCommand::Left(gone));

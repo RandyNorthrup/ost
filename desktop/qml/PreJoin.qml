@@ -331,7 +331,8 @@ Window {
     readonly property color brandLinkHover: shades ? shades.foregroundHover : theme.pick("#444791", "#9299F7", "#FFFF00")
     readonly property color checkedFill: shades ? shades.foregroundRest : theme.checkedFill
     readonly property color brandOnFill: shades ? shades.onFill : "white"
-    /// Teams' pre-join alert for the meeting (calling-app fO;
+    /// A link error ("unsupportedLink": OST can't join the link) or Teams'
+    /// pre-join alert for the meeting (calling-app fO;
     /// meeting_options::prejoin_alert): "preventScreenCaptureAudioOnly",
     /// "watermarkUnsupported", "watermarkAnonymous" or "".
     property string alertType: ""
@@ -392,6 +393,8 @@ Window {
     // avatar is the camera: the panel previews your avatar ("Select an
     // avatar" until you choose one), and you join with it as your video.
     readonly property bool avatarsOffered: !!avatarHost.app.url
+    /// Your video effects (read through this, qualified).
+    readonly property var fx: videoEffects
     property string pickerTab: "effects"
     readonly property bool avatarsShown: visible && effectsOpen && avatarsOffered && pickerTab === "avatars"
     onAvatarsShownChanged: {
@@ -541,8 +544,8 @@ Window {
         effectsOpen = false; effectsPaneOpen = false
         retryReason = ""
         findRooms()
-        callBackend.checkPrejoinPhone(url)
         show(); raise(); requestActivate()
+        callBackend.checkPrejoinPhone(url)
         titleField.forceActiveFocus(); titleField.cursorPosition = titleField.text.length
     }
     signal narrowAudioMenuForTestSignal(bool open)
@@ -573,11 +576,12 @@ Window {
         effectsOpen = false; effectsPaneOpen = false
         retryReason = ""
         transfer = false
+        // takeDetails ignores hidden windows, and link errors arrive synchronously.
+        show(); raise(); requestActivate()
         if (!companion) {
             findRooms()
             callBackend.checkPrejoinPhone(url)
         }
-        show(); raise(); requestActivate()
     }
     /// Add this device: joined at once without audio either way, the
     /// camera off; the other device stays in (Teams' joinContentOnly; the
@@ -607,7 +611,7 @@ Window {
     // Teams' Join now: the state allows joining (not held in the lobby,
     // not already connecting), an audio choice is made (a room picked for
     // Room audio), and you're online.
-    readonly property bool canJoin: !lobby && !connecting && online && (audio !== "room" || !!room)
+    readonly property bool canJoin: alertType !== "unsupportedLink" && !lobby && !connecting && online && (audio !== "room" || !!room)
     // Teams names the devices in use (the system's default by its own
     // name), as their pickers do.
     property int devicesRev: 0
@@ -894,6 +898,7 @@ Window {
             color: theme.text
             text: {
                 switch (win.alertType) {
+                case "unsupportedLink": return theme.esc(qsTr("OST can’t join this meeting link. Ask the organizer for a new link."))
                 // (With its Learn more link: ECS
                 // preventScreenCaptureLearnMoreLink.)
                 case "preventScreenCaptureAudioOnly":
@@ -909,7 +914,7 @@ Window {
             onLinkActivated: link => win.core.openExternal(link)
             HoverHandler { cursorShape: alertText.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             Accessible.role: Accessible.AlertMessage
-            Accessible.name: alertText.text.replace(/<[^>]*>/g, "")
+            Accessible.name: win.th.plain(alertText.text)
         }
     }
     function alertBarForTest() { return alertBar }
@@ -1506,7 +1511,10 @@ Window {
                 visible: win.effectsOpen
                 x: 1; y: cameraPanel.barY + 44; width: parent.width - 2
                 readonly property real tabsH: win.avatarsOffered ? 46 : 0
-                height: tabsH + (win.pickerTab === "avatars" ? avatarsPart.height : win.cameraOn && videoEffects.quickFilters.length > 0 ? 194 : 114)
+                // (Backgrounds 71.2 and Filters 80 within; under No filters
+                // the Backgrounds part is left out, TASK-0721.)
+                height: tabsH + (win.pickerTab === "avatars" ? avatarsPart.height
+                    : !win.cameraOn ? 114 : 114 - (win.fx.backgroundsPart ? 0 : 71.2) + (win.fx.quickFilters.length > 0 ? 80 : 0))
                 color: theme.inputFilledDark; border.color: theme.transparentStroke
                 radius: 3
                 Rectangle { width: parent.width; height: 4; color: parent.color }
@@ -1543,7 +1551,7 @@ Window {
                         }
                     }
                 }
-                Rectangle { visible: win.avatarsOffered; y: 45.3; width: parent.width; height: 0.67; color: theme.pick(Qt.rgba(0, 0, 0, 0.12), Qt.rgba(0, 0, 0, 0.24)) }
+                Rectangle { visible: win.avatarsOffered; y: 45.3; width: parent.width; height: win.th.tableBorder; color: theme.pick(Qt.rgba(0, 0, 0, 0.12), Qt.rgba(0, 0, 0, 0.24)) }
                 // Avatars: the notice, then your avatars (or Teams' "create
                 // your avatar"); with your camera on, Teams' tip.
                 Column {
@@ -1593,77 +1601,93 @@ Window {
                 Column {
                     visible: win.cameraOn && win.pickerTab === "effects"
                     y: picker.tabsH + 12; width: parent.width
+                    // Teams leaves the Backgrounds part out under No filters
+                    // unless the organization has images (TASK-0721).
                     Text {
+                        visible: win.fx.backgroundsPart
                         x: 12; height: 18; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Backgrounds")
                         font.family: theme.font; font.pixelSize: 12
                         color: theme.text
                     }
                     Row {
+                        visible: win.fx.backgroundsPart
                         x: 9; height: 53.2
                         Cell {
-                            visible: videoEffects.showNone
+                            visible: win.fx.showNone
                             EffectTile {
                                 x: 4; y: 4; width: 74; height: 42
                                 kind: "none"; label: qsTr("None"); accessibleName: qsTr("No background effect")
-                                selected: videoEffects.applied === "none"
-                                onPicked: videoEffects.setBackground("none")
+                                selected: win.fx.applied === "none"
+                                onPicked: win.fx.setBackground("none")
                             }
                         }
                         Cell {
-                            visible: videoEffects.showOps
+                            visible: win.fx.showOps
                             EffectTile {
                                 x: 4; y: 4; width: 74; height: 42
-                                kind: "blur"; label: videoEffects.blurLabel
-                                blurKind: videoEffects.blurKind
-                                selected: videoEffects.applied === "blur"
-                                onPicked: videoEffects.setBackground("blur")
-                                onBlurPicked: kind => videoEffects.setBlur(kind)
+                                kind: "blur"; label: win.fx.blurLabel
+                                blurKind: win.fx.blurKind
+                                selected: win.fx.applied === "blur"
+                                onPicked: win.fx.setBackground("blur")
+                                onBlurPicked: kind => win.fx.setBlur(kind)
+                            }
+                        }
+                        // Teams' Style my room entry, after Blur (TASK-0778);
+                        // the row keeps its six places until Teams' own
+                        // quick picker with the tile is measured.
+                        Cell {
+                            visible: win.fx.showStyleMyRoom
+                            EffectTile {
+                                objectName: "styleMyRoomTile"
+                                x: 4; y: 4; width: 74; height: 42
+                                kind: "decorate"; label: qsTr("Decorate", "calling:kap897t9e")
+                                onPicked: { win.effectsPaneKind = "effects"; effectsPane.styleMyRoomOpen = true; win.effectsPaneOpen = true }
                             }
                         }
                         Repeater {
-                            model: videoEffects.quickImages(4)
+                            model: win.fx.quickImages(win.fx.showStyleMyRoom ? 3 : 4)
                             Cell {
                                 required property var modelData
                                 EffectTile {
                                     x: 4; y: 4; width: 74; height: 42
                                     thumb: parent.modelData.thumb; animated: parent.modelData.animated
                                     label: parent.modelData.name; accessibleName: qsTr("%1 background effect").arg(parent.modelData.name)
-                                    selected: videoEffects.applied === parent.modelData.id
-                                    onPicked: videoEffects.setBackground(parent.modelData.id)
+                                    selected: win.fx.applied === parent.modelData.id
+                                    onPicked: win.fx.setBackground(parent.modelData.id)
                                 }
                             }
                         }
                     }
                     // Teams' Filters row: None and its quick-picker filters.
                     Text {
-                        visible: videoEffects.quickFilters.length > 0
+                        visible: win.fx.quickFilters.length > 0
                         x: 12; height: visible ? 30 : 0; verticalAlignment: Text.AlignVCenter
                         text: qsTr("Filters")
                         font.family: theme.font; font.pixelSize: 12
                         color: theme.text
                     }
                     Row {
-                        visible: videoEffects.quickFilters.length > 0
+                        visible: win.fx.quickFilters.length > 0
                         x: 9; height: visible ? 50 : 0
                         Cell {
                             EffectTile {
                                 x: 4; y: 4; width: 74; height: 42
                                 kind: "none"; label: qsTr("None"); accessibleName: qsTr("No video effect selected")
-                                selected: videoEffects.filter === ""
-                                onPicked: videoEffects.setFilter("")
+                                selected: win.fx.filter === ""
+                                onPicked: win.fx.setFilter("")
                             }
                         }
                         Repeater {
-                            model: videoEffects.quickFilters
+                            model: win.fx.quickFilters
                             Cell {
                                 required property var modelData
                                 EffectTile {
                                     x: 4; y: 4; width: 74; height: 42
                                     thumb: parent.modelData.thumb
                                     label: parent.modelData.name; accessibleName: parent.modelData.name
-                                    selected: videoEffects.filter === parent.modelData.id
-                                    onPicked: videoEffects.setFilter(parent.modelData.id)
+                                    selected: win.fx.filter === parent.modelData.id
+                                    onPicked: win.fx.setFilter(parent.modelData.id)
                                 }
                             }
                         }
@@ -1831,7 +1855,7 @@ Window {
                 }
                 Rectangle {
                     visible: phoneCard.selected
-                    x: 0.67; y: phoneHeader.height; width: parent.width - 1.33; height: 0.67; color: theme.dividerSoft
+                    x: 0.67; y: phoneHeader.height; width: parent.width - 1.33; height: win.th.tableBorder; color: theme.dividerSoft
                 }
                 Rectangle {
                     visible: phoneCard.selected
@@ -1905,7 +1929,7 @@ Window {
                 }
                 Rectangle {
                     visible: roomCard.selected
-                    x: 0.67; y: roomHeader.height; width: parent.width - 1.33; height: 0.67; color: theme.dividerSoft
+                    x: 0.67; y: roomHeader.height; width: parent.width - 1.33; height: win.th.tableBorder; color: theme.dividerSoft
                 }
                 Rectangle {
                     visible: roomCard.selected
@@ -1964,7 +1988,7 @@ Window {
                 }
                 Rectangle {
                     visible: noneCard.selected
-                    x: 0.67; y: noneHeader.height; width: parent.width - 1.33; height: 0.67; color: theme.dividerSoft
+                    x: 0.67; y: noneHeader.height; width: parent.width - 1.33; height: win.th.tableBorder; color: theme.dividerSoft
                 }
                 Rectangle {
                     visible: noneCard.selected
@@ -2147,7 +2171,7 @@ Window {
             anchors.fill: parent; radius: 4
             color: theme.surface
             border.color: fieldHover.hovered ? theme.strokeHover : theme.stroke; border.width: 0.67
-            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus || roomList.opened ? 2 : 0.67; color: field.activeFocus || roomList.opened ? win.brand : theme.textSecondary }
+            Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: field.activeFocus || roomList.opened ? 2 : theme.tableBorder; color: field.activeFocus || roomList.opened ? win.brand : theme.textSecondary }
             HoverHandler { id: fieldHover }
         }
         TextInput {
@@ -2346,7 +2370,7 @@ Window {
                 }
             }
         }
-        Rectangle { y: 54; width: parent.width; height: 0.67; color: win.th.dividerSoft }
+        Rectangle { y: 54; width: parent.width; height: win.th.tableBorder; color: win.th.dividerSoft }
         // Computer audio: the devices on one row.
         Item {
             visible: win.audio === "computer"
@@ -2463,6 +2487,7 @@ Window {
     }
     // Teams' "More video effects" pane before joining.
     VideoEffectsPane {
+        id: effectsPane
         visible: win.effectsPaneOpen && win.lobbyPaneW === 0
         anchors { top: titleRow.bottom; bottom: parent.bottom; right: parent.right }
         width: 360
@@ -2507,8 +2532,8 @@ Window {
             id: lpBanner
             y: 61; width: parent.width; height: lpBannerText.implicitHeight + 10 + 1.33
             color: theme.pick("#F0F0F0", "#2E2E2E", "#000000")
-            Rectangle { width: parent.width; height: 0.67; color: theme.divider }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 0.67; color: theme.divider }
+            Rectangle { width: parent.width; height: win.th.tableBorder; color: theme.divider }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: win.th.tableBorder; color: theme.divider }
             Text {
                 id: lpBannerText
                 x: 16.7; y: 5.67; width: parent.width - 33.3

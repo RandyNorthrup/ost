@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
+import com.ost.desktop
 
 // Teams' Meeting options dialog (Controls ▸ View more options; calling
 // meeting options form), measured on winpc 2026-11-10 (CSS px):
@@ -60,6 +61,14 @@ Popup {
     function valueName(option, v) { return fromReply(option + "_" + v, (labels[option] || {})[v] || ((options[option] || {}).valuesMap || {})[v] || String(v)) }
     /// What's been changed and not applied yet ({name: value}).
     property var changes: ({})
+    /// A new meeting's options still being set (TASK-1091): shown as
+    /// picked, and said under the heading.
+    property var beingSet: []
+    /// Picks that answer said weren't set (the calendar's notice has Try
+    /// again), and whether the dialog still shows them as picked (the
+    /// meeting's own values not read since).
+    property var notSet: []
+    property bool notSetPicked: false
     signal apply(var changes)
     /// Teams for personal use's Upgrade (the banner and the premium marks).
     signal upgrade()
@@ -69,9 +78,9 @@ Popup {
     /// while some option needs Microsoft 365 (`isPremium`), the "Unlock all
     /// meeting options" banner over the sections and a diamond after each
     /// such option's label; those options are disabled (`isDisabled`).
-    readonly property bool freePlan: backend.personalAccount
+    readonly property bool freePlan: Backends.core.personalAccount
     /// A link from the dialog's notes and alerts, in the system browser.
-    function openLink(url) { backend.openExternal(url) }
+    function openLink(url) { Backends.core.openExternal(url) }
     readonly property bool premiumBanner: freePlan && Object.keys(options).some(k => !!options[k].isPremium && !!options[k].isDisabled)
     onAboutToShow: changes = ({})
     function isPeople(o) { return !!o && (o.type === "PeopleSelection" || o.type === "PresenterSelection") }
@@ -309,6 +318,25 @@ Popup {
         Accessible.role: Accessible.Heading
         Accessible.name: text
     }
+    Text {
+        id: picksLine
+        objectName: "optionsBeingSet"
+        x: 24; y: 54; width: root.width - 48; height: 20; verticalAlignment: Text.AlignVCenter
+        visible: root.beingSet.length > 0 || root.notSet.length > 0
+        elide: Text.ElideRight; textFormat: Text.PlainText
+        text: [root.beingSet.length ? qsTr("Still being set: %1").arg(root.beingSet.map(n => root.fromReply(n, n)).join(", ")) : "",
+               !root.notSet.length ? ""
+               : root.notSetPicked ? qsTr("Not set (shown as picked): %1. Try again is in the calendar's notice.").arg(root.notSet.map(n => "\u201c" + root.fromReply(n, n) + "\u201d").join(", "))
+               : qsTr("Not set: %1. Try again is in the calendar's notice.").arg(root.notSet.map(n => "\u201c" + root.fromReply(n, n) + "\u201d").join(", "))].filter(s => s).join("  ")
+        // (Cut off at the dialog's width: the whole line on hover; the
+        // accessible name has all of it.)
+        HoverHandler { id: picksLineHover }
+        ToolTip { objectName: "optionsBeingSetTip"; visible: picksLineHover.hovered && picksLine.truncated; text: picksLine.text }
+        font.family: root.th.font; font.pixelSize: 12
+        color: root.th.textSecondary
+        Accessible.role: Accessible.StaticText
+        Accessible.name: text
+    }
     Rectangle {
         id: hcFill1
         x: root.width - 24 - 20.8; y: 28.9; width: 20.8; height: 20.8; radius: 4
@@ -523,7 +551,7 @@ Popup {
                                 // (Under the label: a dropdown 8.7, Pattern's
                                 // cards 8, the Transparency level's slider row
                                 // at once; Teams 26334, s45.)
-                                Item { visible: !field.isSwitch; width: 1; height: field.modelData.kind === "pattern" ? 8 : field.modelData.kind === "range" ? 0.5 : 8.7 }
+                                Item { visible: !field.isSwitch; width: 1; height: field.modelData.kind === "pattern" ? 8 : field.modelData.kind === "range" ? 0.5 : 8.7 }  // hairline: a spacer: Teams' gap before the slider row
                                 Dropdown {
                                     visible: field.modelData.kind === "list"
                                     x: 0.67; width: 497.3

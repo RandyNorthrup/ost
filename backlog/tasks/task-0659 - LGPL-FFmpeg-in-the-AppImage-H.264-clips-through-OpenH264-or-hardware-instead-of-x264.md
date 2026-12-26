@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-10T05:25:00Z'
+updated_date: '2026-12-25T20:03:00Z'
 labels:
   - security
   - licensing
@@ -31,3 +32,11 @@ Build FFmpeg without x264 and with libopenh264 (Ubuntu's BSD build, or OpenH264 
 - [ ] #3 Side-by-side check against Teams desktop: same resolution and frame rate, equal or better visual quality, file size no larger, for a camera, screen and editor-rendered clip
 - [ ] #4 THIRD-PARTY-NOTICES, the release notes and the VEX are updated for the licence and the removed x264
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Closing sweep 2026-12-24: not started: build-ffmpeg.sh:138-139 (main, release/0.6.4, v0.6.3) still passes --enable-gpl --enable-libx264, BUILD-INFO says GPL-3.0-or-later; clipedit.cpp ENCODERS still has libx264; no side-by-side, no THIRD-PARTY-NOTICES, release notes or VEX change.
+
+2026-12-25 (ci, whole-list check): status To Do is true. The "code on main" the check found is TASK-0655's FFmpeg build (desktop/packaging/build-ffmpeg.sh), not this task's: main still configures --enable-gpl --enable-libx264, and clipedit.cpp still asks for libx264. Nothing of #1-#4 started.
+<!-- SECTION:NOTES:END -->

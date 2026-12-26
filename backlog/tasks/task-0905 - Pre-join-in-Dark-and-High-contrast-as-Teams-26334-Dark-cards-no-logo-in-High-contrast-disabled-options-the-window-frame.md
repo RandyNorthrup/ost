@@ -5,9 +5,9 @@ title: >-
   contrast, disabled options, the window frame
 status: Done
 assignee:
-  - '@meetx'
+  - '@meetx-agent'
 created_date: '2026-12-19T08:47:00Z'
-updated_date: '2026-12-20T22:51:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - meetings
   - parity

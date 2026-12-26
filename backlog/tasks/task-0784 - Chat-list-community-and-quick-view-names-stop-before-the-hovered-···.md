@@ -4,7 +4,7 @@ title: 'Chat list: community and quick view names stop before the hovered ···
 status: To Do
 assignee: []
 created_date: '2026-12-13T20:35:00Z'
-updated_date: '2026-12-15T04:56:00Z'
+updated_date: '2026-12-25T19:42:00Z'
 labels:
   - parity
   - desktop
@@ -50,4 +50,6 @@ Chat rows already stop the name 10 before the ··· on hover.
 Built so far: every chat list row's text (chat name and two-line preview, community, team, channel, Copilot and quick view labels, and a quick view's New badge) ends before the hovered ··· at Teams 26334's measured place: 10 before it on one-line rows, 8 on two-line rows. The two-line ··· sits 12 from the row's end, and a call's sound-wave takes the time stamp's place. --chat-overlap-check checks it all: 0 failures on this branch, 15 with main's limits. Left: the check in Dark and High contrast, and Teams' New badge gap, unmeasured until a quick view shows a New badge (the badge ends with the text area meanwhile).
 
 - 2026-12-15 04:50 UTC: --chat-overlap-check in Dark and in High contrast (--theme=dark / --theme=highContrast, list at 280, testpc2 WSL as OST Test 2): 0 failures in each. With Light (2026-12-13), #1 holds.
+
+Status check (2026-12-25 backlog collection): To Do is kept on purpose. All the code is on main (ff35bc13d … 2ab3caccd), and #1, #3, #4 and #6 are ticked with their live proof. #2 and #5 need Teams to show a quick view's New badge, so its gap to the ··· can be measured; Teams showed none on 2026-12-13. The owners list names nobody, so the task waits for an owner and a Teams slot with a New badge.
 <!-- SECTION:NOTES:END -->

@@ -97,6 +97,8 @@ pub fn sdp_parse(data: &[u8]) {
     }
     let _ = webrtc_audio::WebRtcOffer::parse(&s);
     let _ = twcc::offered_extension_id(&s);
+    let _ = calling::abs_send_time::offered_extension_id(&s);
+    let _ = calling::abs_send_time::offers_remb(&s);
     let _ = much::payload_type(&s);
     for line in s.lines().take(64) {
         let _ = ice::parse_candidate(line.strip_prefix("a=candidate:").unwrap_or(line));
@@ -137,9 +139,12 @@ fn srtp_keys() -> &'static (
 ///   they come (bit 1: as SRTCP);
 /// - bit 0 set: the rest is plain packets we protect, then unprotect on
 ///   the other side; what unprotects must be what was sent, and a copy
-///   with one byte changed must fail authentication.
+///   with one byte changed must fail authentication. Each SSRC has its
+///   own sender (as a media processor forwards many senders' streams), and
+///   what the receiver keeps per SSRC, dropped as `take_evicted` says, must
+///   never be for more SSRCs than `MAX_STREAMS`.
 pub fn srtp(data: &[u8]) {
-    use calling::srtp::{SrtpStreams, create_context, unprotect, unprotect_rtcp};
+    use calling::srtp::{MAX_STREAMS, SrtpStreams, create_context, unprotect, unprotect_rtcp};
     let Some((&mode, rest)) = data.split_first() else {
         return;
     };
@@ -159,7 +164,9 @@ pub fn srtp(data: &[u8]) {
         }
         return;
     }
-    let mut tx = SrtpStreams::new(&a, &b).expect("keys");
+    let mut senders: std::collections::HashMap<u32, SrtpStreams> = Default::default();
+    // The receiver's per-SSRC state, as the receive loop keeps it.
+    let mut kept: std::collections::HashSet<u32> = Default::default();
     // Per SSRC, the newest RTP sequence number sent: a packet ahead of it
     // (by less than half the number space) is fresh and must open. One
     // behind it, or a repeat, may rightly be refused as a replay. A packet
@@ -169,6 +176,13 @@ pub fn srtp(data: &[u8]) {
     let mut newest: std::collections::HashMap<u32, u16> = Default::default();
     let mut ambiguous: std::collections::HashSet<u32> = Default::default();
     for (i, p) in packets(rest).into_iter().enumerate() {
+        let at = if rtcp { 4 } else { 8 };
+        let Some(s) = p.get(at..at + 4) else {
+            continue;
+        };
+        let tx = senders
+            .entry(u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
+            .or_insert_with(|| SrtpStreams::new(&a, &b).expect("keys"));
         let sealed = if rtcp {
             tx.protect_rtcp(p)
         } else {
@@ -210,10 +224,27 @@ pub fn srtp(data: &[u8]) {
             }
             ahead && !ambiguous.contains(&ssrc)
         };
+        for gone in rx.take_evicted() {
+            kept.remove(&gone);
+        }
         match opened {
-            Ok(plain) => assert_eq!(plain, p, "SRTP round trip"),
+            Ok(plain) => {
+                assert_eq!(plain, p, "SRTP round trip");
+                if !rtcp {
+                    kept.insert(u32::from_be_bytes([p[8], p[9], p[10], p[11]]));
+                }
+            }
             Err(e) => assert!(!fresh, "a fresh protected packet didn't open: {e:#}"),
         }
+        assert!(
+            rx.inbound_len() <= MAX_STREAMS,
+            "SRTP streams past the limit"
+        );
+        assert!(
+            kept.len() <= MAX_STREAMS,
+            "state kept for {} SSRCs, past the SRTP streams' limit",
+            kept.len()
+        );
     }
 }
 
@@ -266,7 +297,15 @@ pub fn rtcp(data: &[u8]) {
     };
     let _ = rtcp::parse_rtcp(rest);
     let _ = send_bwe::feedback_packets(rest);
-    let _ = send_bwe::feedback_counts(rest);
+    // The statuses read from one compound packet are bounded by the limit
+    // given (the send history's size), all its reports together.
+    for max in [usize::from(sent), usize::from(u16::MAX)] {
+        let read: usize = send_bwe::feedback_reports(rest, max)
+            .iter()
+            .map(|r| r.count)
+            .sum();
+        assert!(read <= max, "{read} statuses read with a limit of {max}");
+    }
     let mut side = send_bwe::SendSide::new(twcc::EXTENSION_ID);
     let start = Instant::now();
     for seq in 0..u16::from(sent) {
@@ -276,6 +315,74 @@ pub fn rtcp(data: &[u8]) {
     let at = start + Duration::from_millis(u64::from(sent) * 5 + 50);
     for (i, p) in packets(rest).into_iter().enumerate() {
         let _ = side.on_rtcp(p, at + Duration::from_millis(i as u64 * 20));
+    }
+}
+
+/// REMB and receiver reports from the peer (RTCP), and the send-side
+/// estimator they bound. The first byte is the call's shape: bit 0 with
+/// transport-wide feedback, bit 1 with REMB negotiated. Whatever arrives,
+/// a REMB round-trips within its precision and the estimate is 0 or
+/// within the estimator's bounds.
+pub fn remb(data: &[u8]) {
+    use calling::{remb, rtp, send_bwe};
+    let Some((&shape, rest)) = data.split_first() else {
+        return;
+    };
+    let mut side = send_bwe::SendSide::with((shape & 1 != 0).then_some(3), Some(1), shape & 2 != 0);
+    let start = Instant::now();
+    for seq in 0..20u16 {
+        let mut p = rtp::encode(96, seq, u32::from(seq) * 3000, 1, &[0; 100]);
+        side.stamp(&mut p, start + Duration::from_millis(u64::from(seq) * 5));
+    }
+    for (i, p) in packets(rest).into_iter().enumerate() {
+        for r in remb::parse(p) {
+            let again = remb::parse(&remb::build(r.sender_ssrc, r.bitrate_bps, &r.ssrcs));
+            assert_eq!(again.len(), 1);
+            assert!(again[0].bitrate_bps <= r.bitrate_bps);
+            assert!(r.bitrate_bps - again[0].bitrate_bps <= r.bitrate_bps >> 17);
+        }
+        for (_, loss) in remb::report_losses(p) {
+            assert!((0.0..=1.0).contains(&loss));
+        }
+        let at = start + Duration::from_millis(200 + i as u64 * 300);
+        let _ = side.on_rtcp(p, at);
+        let bps = side.bps();
+        assert!((80_000..=4_000_000).contains(&bps), "{bps}");
+    }
+}
+
+/// The absolute send time extension: read from RTP of the peer (the first
+/// byte is the extension id asked for), the SDP lines that offer it, a
+/// stamp written and read back, and the receive-side estimator fed with
+/// packets (seven bytes each: the 24-bit send time, the size, and the
+/// arrival in 0.1 ms after the one before).
+pub fn abs_send_time(data: &[u8]) {
+    use calling::{abs_send_time as abs, recv_bwe, rtp};
+    let Some((&id, rest)) = data.split_first() else {
+        return;
+    };
+    let _ = abs::read(rest, id);
+    let s = text(rest);
+    let _ = abs::offered_extension_id(&s);
+    let _ = abs::offers_remb(&s);
+    // A stamp reads back, next to a transport-wide number.
+    let mut p = rtp::encode(96, 1, 3000, 1, rest.get(..64).unwrap_or(rest));
+    let ts = u32::from_be_bytes([0, rest.first().copied().unwrap_or(0), 1, 2]);
+    if abs::add_extensions(&mut p, Some((3, 7)), Some((id, ts))) {
+        assert_eq!(abs::read(&p, id), Some(ts));
+        assert_eq!(calling::twcc::sequence_number(&p, 3), Some(7));
+    }
+    let _ = abs::delta_seconds(ts, u32::from(id) << 8);
+    let mut est = recv_bwe::RecvBwe::new();
+    let mut at = Instant::now();
+    for c in rest.chunks_exact(7).take(4096) {
+        at += Duration::from_micros(u64::from(u16::from_be_bytes([c[5], c[6]])) * 100);
+        let size = usize::from(u16::from_be_bytes([c[3], c[4]]));
+        est.on_packet(u32::from_be_bytes([0, c[0], c[1], c[2]]), size, at);
+        if let Some(bps) = est.estimate_bps() {
+            assert!(bps.is_finite() && bps <= 4_000_000.0, "{bps}");
+        }
+        let _ = est.take_remb(at);
     }
 }
 
@@ -358,6 +465,14 @@ pub fn h264_depacketizer(data: &[u8]) {
             let _ = d.push(&p);
         }
     }
+}
+
+/// A received H.264 stream (Annex B, as the depacketizer hands it on)
+/// through the GPU decoder's parsers: the parameter sets kept by id, each
+/// slice header read against the ones it names.
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub fn h264_headers(data: &[u8]) {
+    calling::vaapi_h264_dec::fuzzing::headers(data);
 }
 
 /// Call signalling JSON (invitations, callbacks, re-offers, transfers,
@@ -681,6 +796,53 @@ pub fn redact(data: &[u8]) {
     let _ = redact(&s, Level::Personal);
 }
 
+/// A USB camera's MJPEG frame: the header parser of the GPU decoder
+/// (`decode` opens the GPU first, so it is fuzzed on its own).
+#[cfg(all(feature = "video", target_os = "linux"))]
+pub fn mjpeg_headers(data: &[u8]) {
+    calling::vaapi_jpeg::fuzzing::jpeg_headers(data);
+}
+
+/// A meeting's data channel packets put back together into messages
+/// (`calling/datapacket.rs`). Each packet's first byte is how long after
+/// the one before it came, in 100 ms. The limits are small, so short
+/// inputs reach them: what waits must never pass them, per sender or in
+/// all, nor wait past the expiry.
+pub fn data_packets(data: &[u8]) {
+    use calling::datapacket::{Depacketizer, Limits};
+    let limits = Limits {
+        per_sender: 600,
+        total: 1500,
+        expiry: Duration::from_secs(5),
+    };
+    let mut d = Depacketizer::with_limits(limits);
+    let mut now = Instant::now();
+    for p in packets(data) {
+        let Some((&step, packet)) = p.split_first() else {
+            continue;
+        };
+        now += Duration::from_millis(u64::from(step) * 100);
+        let _ = d.push_at(packet, now);
+        assert!(
+            d.pending_bytes() <= limits.total,
+            "{} bytes wait, past the total",
+            d.pending_bytes()
+        );
+        if let Some(s) = packet.get(6..10) {
+            let source = u32::from_be_bytes([s[0], s[1], s[2], s[3]]);
+            assert!(
+                d.pending_bytes_from(source) <= limits.per_sender,
+                "{} bytes wait from one sender",
+                d.pending_bytes_from(source)
+            );
+        }
+        assert!(
+            d.oldest_pending(now).is_none_or(|age| age <= limits.expiry),
+            "a message waits past the expiry"
+        );
+    }
+}
+
 /// A target's name and body.
 pub type Target = (&'static str, fn(&[u8]));
 
@@ -690,6 +852,10 @@ pub fn targets() -> Vec<Target> {
     let mut all = TARGETS.to_vec();
     #[cfg(feature = "video")]
     all.push(("h264_depacketizer", h264_depacketizer));
+    #[cfg(all(feature = "video", target_os = "linux"))]
+    all.push(("h264_headers", h264_headers));
+    #[cfg(all(feature = "video", target_os = "linux"))]
+    all.push(("mjpeg_headers", mjpeg_headers));
     all
 }
 
@@ -701,6 +867,9 @@ const TARGETS: &[Target] = &[
     ("rtp", rtp),
     ("rtcp", rtcp),
     ("twcc_recorder", twcc_recorder),
+    ("remb", remb),
+    ("abs_send_time", abs_send_time),
+    ("data_packets", data_packets),
     ("h264_fua", h264_fua),
     ("call_signaling", call_signaling),
     ("trouter_frame", trouter_frame),

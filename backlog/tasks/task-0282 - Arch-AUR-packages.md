@@ -2,12 +2,14 @@
 id: TASK-0282
 title: Arch AUR packages
 status: In Progress
-assignee: []
+assignee:
+  - '@ci-agent'
 created_date: '2026-11-25T01:16:00Z'
-updated_date: '2026-12-05T06:36:00Z'
+updated_date: '2026-12-25T20:03:00Z'
 labels:
   - packaging
 dependencies: []
+priority: low
 ---
 
 ## Description
@@ -34,4 +36,13 @@ Offer OST on the Arch User Repository: ost-bin (from the release AppImage/tarbal
 
 - 2026-12-05 (@limits0550): Known limit, blocked outside our control: AUR account registration is still closed, so the ost/ost-bin PKGBUILDs (built and tested) can't be published. Documented in CHANGELOG [Unreleased] Known limits and README Install. AC #2 stays open until registration reopens.
 Built so far: both PKGBUILDs build, install and start on Arch (AC #1, #3); publishing waits on an AUR account.
+
+- 2026-12-22 (test-infra, coordinator): until an AUR package is published, user-facing text leaves the AUR out. When `ost`/`ost-bin` are on the AUR, put back:
+  - release.yml's release notes: "the AppImage, the tarball and AUR ost-bin bundle" (the web-engine note and both bundled-libraries-source notes) and "(AUR's ost package builds from it)" after ost-$V-source.tar.gz;
+  - SECURITY.md: the paragraph "The AUR packages are updated from the same release files…" (before "Build provenance"), "AUR `ost-bin`" in the bundled-libraries SBOM item, the VEX paragraph and the "Embedded web content" table (rows "AppImage, tarball, AUR `ost-bin`" and ".deb, .rpm, AUR `ost`"), and "AUR `ost-bin` depends on the system's OpenSSL 3 and doesn't install the copy.";
+  - wiki Meeting-links: "AUR" in the package list; README line 54 and the wiki's Installation/FAQ notes say "not published" and need rewording;
+  - the changelog's next entry: say ost-bin and ost are available.
+  Removed in 0.6.3 by the PR for the AppImage's OpenSSL 3 change (#883) and the wiki commit e847b02.
+
+2026-12-25 (ci, whole-list check): In Progress is still true: #1 and #3 done, #2 waits on AUR registration (still closed). The PKGBUILDs on main follow the releases (pkgver 0.6.6 on main, 0.6.7 with the merge-back #996).
 <!-- SECTION:NOTES:END -->

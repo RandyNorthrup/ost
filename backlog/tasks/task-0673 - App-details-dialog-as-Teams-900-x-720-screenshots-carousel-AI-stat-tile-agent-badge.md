@@ -3,9 +3,11 @@ id: TASK-0673
 title: >-
   App details dialog as Teams: 900 x 720, screenshots carousel, AI stat tile,
   agent badge
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-11T23:55:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - parity
   - desktop
@@ -29,3 +31,9 @@ OST: a smaller dialog (about 828 x 560) with four stat tiles, no carousel and no
 - [ ] #2 Keyboard and screen-reader names match Teams (carousel buttons 'Previous', 'Next', 'Carousel navigation button N')
 - [ ] #3 Checked side by side with Teams desktop in Light, Dark and High contrast
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far: branch parked/task-0673-app-details (7 commits on 2026-12-11's main, tip 55ca1d130): the screenshots carousel (AppScreenshots.qml), the dialog's 900 x 720 size from the window, the agent badge and the AI stat tile, with app_details.rs reads; work in progress, not yet on main. It is carried over by hand onto a fresh branch from main.
+<!-- SECTION:NOTES:END -->

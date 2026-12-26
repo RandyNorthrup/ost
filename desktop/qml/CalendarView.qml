@@ -6,8 +6,10 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtCore
 import "calendar_layout.js" as CalLayout
+import "meet_now.js" as MeetNow
 import "local_date.mjs" as LocalDate
 import "html_text.mjs" as HtmlText
+import "new_meeting_options.mjs" as PaneOptions
 
 // The Calendar app, laid out as Teams' calendar (its Outlook-hosted
 // calendar, measured in Teams on the web as ost-test1, 2026-11-17, at 1x;
@@ -33,6 +35,8 @@ import "html_text.mjs" as HtmlText
 //   series), and the expand button for the event page (MeetingForm).
 Item {
     id: root
+    /// The window's theme, for the parts given one by name.
+    readonly property Theme th: theme
     property var events: []
     /// The first day shown (local midnight).
     property date start: CalLayout.workWeekStart(new Date(), 0)
@@ -149,6 +153,7 @@ Item {
         calendarId = r.calendarId || ""
         objectId = r.objectId || ""
         copilotEntries = !!r.copilot
+        onlineByDefault = r.onlineByDefault === true || r.onlineByDefault === false ? r.onlineByDefault : null
         tenantId = r.tenantId || ""
         const m = {}
         for (const e of r.filters || []) if (e && e.length === 2 && Array.isArray(e[1]) && e[1].length) m[e[0]] = e[1]
@@ -460,6 +465,11 @@ Item {
     signal updateEvent(string id, string subject, string startUtc, string endUtc)
     /// calendarBackend.calendarAction(op, argsJson).
     signal calendarAction(string op, string argsJson)
+    /// The calendar backend (Main's calendarBackend): its
+    /// keptRepeatText(argsJson) gives the form's words for a series' kept
+    /// repeat (TASK-1065), keptSeriesRule(argsJson) the rule a save sends
+    /// for Outlook's time line (TASK-1159).
+    property var keptRepeatSource: null
     /// A channel meeting's "+" (Add a tab): its tabs' home
     /// ("<channel>;messageid=<post>") and its team.
     signal addMeetingTab(string home, string teamId)
@@ -829,12 +839,27 @@ Item {
             if (op === "schedule" && form && form.poppedOut && formPopout) formPopout.close()
             loadExtraEvents()
         }
+        // A new meeting's picked options, set after its form closed, and
+        // the notice's Try again (TASK-1091).
+        else if (op === "newMeetingOptions" || op === "retryMeetingOptions") {
+            noteMeetingOptions(r, error)
+            // (An options dialog open on that meeting shows what it has now.)
+            if (form) form.optionsAnswered(r, error)
+        }
         // A change made elsewhere (Teams' push): the other calendars shown
         // are read again with yours.
         else if (op === "pushed") loadExtraEvents()
         else if (op === "joinById" && !error && r.joinUrl) root.joinMeeting(r.joinUrl, r.subject || qsTr("Meeting"))
-        else if (op === "meetNow" && !error && r.joinUrl) {
-            if (meetNowDialog.linkOnly) { meetNowDialog.link = r.joinUrl } else { meetNowDialog.close(); root.startMeetNow(r.joinUrl, r.subject || qsTr("Meeting")) }
+        else if (op === "meetNow" || op === "meetNowStart") {
+            // (Meet now's answer: the link shown, or the meeting joined. A
+            // link asked for by a panel since closed isn't shown in the one
+            // opened after it, which starts afresh as Teams' does.)
+            // (The answer says which it was: Present's own Meet now, from
+            // the main window, starts too.)
+            const a = MeetNow.answer(meetNowDialog, op, r, error)
+            meetNowDialog.busy = false
+            if (a.link) { meetNowDialog.link = a.link; meetNowDialog.linkSubject = a.linkSubject }
+            else if (a.join) { meetNowDialog.close(); root.startMeetNow(a.join.url, a.join.subject || qsTr("Meeting")) }
         }
     }
 
@@ -924,7 +949,7 @@ Item {
             else togglePane()
             return true
         }
-        if (a.act === "region") { focusRegion(a.arg); return true }
+        if (a.act === "region") { sectionStep(a.arg); return true }
         if (a.act === "print") { openOutlookCommand(["Print"]); return true }
         if (a.act === "forward") {
             // The focused event, when it's a meeting.
@@ -943,14 +968,27 @@ Item {
         }
         return false
     }
-    /// F6 / Shift+F6 / Ctrl+Shift+Tab: the side pane, the toolbar and the
-    /// grid in turn.
-    function focusRegion(by) {
-        const regions = [paneInline || paneOverlayOpen ? paneFlick : null, todayBtn, gridKeys].filter(x => !!x && x.visible)
-        let i = regions.findIndex(r => r.activeFocus || (r === gridKeys && root.tileFocused()))
-        i = ((i < 0 ? (by > 0 ? -1 : 0) : i) + by + regions.length) % regions.length
-        regions[i].forceActiveFocus()
+    /// Ctrl+Shift+Tab (a calendar key): the window's section before
+    /// (Main.qml cycleSection; F6 and Shift+F6 are the window's own).
+    signal sectionStep(int by)
+    /// The calendar's F6 sections, in Main.qml's sections() (TASK-1111):
+    /// each [its root, focus it]. The side pane (when shown), the toolbar
+    /// and the grid (its day heads, tiles and keyboard) or the month; an
+    /// event's form open over them, the form alone.
+    function sections() {
+        if (formLayer.visible) return [[formLayer, root.enterForm]]
+        const out = []
+        if (paneInline || paneOverlayOpen) out.push([paneFlick, root.enterPane])
+        out.push([bar, root.enterToolbar])
+        if (monthView) out.push([monthArea, root.enterMonth])
+        else out.push([gridArea, root.enterGrid])
+        return out
     }
+    function enterForm() { const f = needForm(); if (f) f.forceActiveFocus(Qt.TabFocusReason) }
+    function enterPane() { paneFlick.forceActiveFocus(Qt.TabFocusReason) }
+    function enterToolbar() { todayBtn.forceActiveFocus(Qt.TabFocusReason) }
+    function enterMonth() { const n = monthArea.nextItemInFocusChain(true); if (n) n.forceActiveFocus(Qt.TabFocusReason) }
+    function enterGrid() { gridKeys.forceActiveFocus(Qt.TabFocusReason) }
     /// Test hooks (--cal-drag, --cal-keys): drag `subject`'s tile `cols`
     /// columns and `dy` px (or its `edge` handle); a calendar key.
     function dragForTest(subject, cols, dy, edge) {
@@ -962,7 +1000,6 @@ Item {
     }
     function keyForTest(name, alt, ctrl, shift) { return runKey(CalLayout.keyAction(name, alt, ctrl, shift)) }
     function focusForTest() { const f = Window.activeFocusItem; return f === gridKeys ? "grid " + gridKeys.Accessible.name : f && f.ev ? "tile " + f.ev.subject : f ? String(f) : "none" }
-    function tileFocused() { for (let i = 0; i < eventRepeater.count; i++) { const t = eventRepeater.itemAt(i); if (t && t.activeFocus) return true } return false }
     /// A key event's name for keyAction.
     function keyName(k) {
         if (k >= Qt.Key_0 && k <= Qt.Key_9) return String(k - Qt.Key_0)
@@ -1176,6 +1213,32 @@ Item {
     }
     function sameDay(a, b) { return a.toDateString() === b.toDateString() }
     function midnight(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate()) }
+    /// The form's repeat ({patternType, daily|weekly|monthly|yearly, range})
+    /// as the calendar backend takes it: {pattern, range} with local
+    /// midnights, from `start` without a range start.
+    /// The form's words for a series' kept repeat (MeetingForm's
+    /// keptRepeatSource): the rule `kept` read, the form's recurrence `r`
+    /// as its save sends it, the series' `start`; "" for none (TASK-1065).
+    function keptRepeatText(kept, r, start) {
+        return keptRepeatSource ? keptRepeatSource.keptRepeatText(JSON.stringify({
+            read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString() })) : ""
+    }
+    /// Outlook's time line for a series' kept repeat (TASK-1159): the same
+    /// arguments to the rule a save sends ({pattern, range}, `last` for a
+    /// numbered one), null for none.
+    function keptSeriesRule(kept, r, start) {
+        if (!keptRepeatSource || !keptRepeatSource.keptSeriesRule) return null
+        const t = keptRepeatSource.keptSeriesRule(JSON.stringify({
+            read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString() }))
+        try { return t ? JSON.parse(t) : null } catch (e) { return null }
+    }
+    function sentRecurrence(r, start) {
+        const pattern = { patternType: r.patternType }
+        for (const k of ["daily", "weekly", "monthly", "yearly"]) if (r[k]) pattern[k] = r[k]
+        const range = { startDate: root.isoLocal(root.midnight(r.range && r.range.startDate ? r.range.startDate : start)) }
+        if (r.range && r.range.endDate) range.endDate = root.isoLocal(root.midnight(r.range.endDate))
+        return { pattern: pattern, range: range }
+    }
     /// The first of the month the view is on (Month's own month, not the
     /// week before it its grid starts on).
     function viewMonth() { return CalLayout.pickerMonth(view, focusMonth, start) }
@@ -1237,6 +1300,11 @@ Item {
     // (Switching to the calendar puts the keyboard in its grid, on the slot
     // after now.)
     onVisibleChanged: if (visible) { nowCatchUp.restart(); Qt.callLater(() => { scrollToWorkingHours(); if (selCol < 0) defaultSelection(); if (!monthView && !formLayer.visible) gridKeys.forceActiveFocus() }) }
+    /// A +N chip's click: the grid scrolled to its nearest hidden event,
+    /// Teams' margin above it (TASK-1057).
+    function tapMoreChip(c) { grid.contentY = CalLayout.chipScrollY(c.near, hourHeight, grid.contentHeight, grid.height) }
+    /// Test hook: the top (or foot) chip clicked; the grid's scroll after.
+    function moreChipTapForTest(top) { const c = moreChips.find(x => x.top === top); if (!c) return "no chip"; tapMoreChip(c); return gridScrollForTest() }
     function gridScrollForTest() { return { contentY: grid.contentY, hourHeight: hourHeight, minutes: scrollMinutes(), height: grid.height } }
     // Leaving Month: the week of today when it's in the month shown, else
     // of the month's first day.
@@ -1257,7 +1325,7 @@ Item {
     // grid and its tiles take them first): keyAction's.
     Repeater {
         model: ["Alt+Shift+1", "Alt+Shift+2", "Alt+Shift+3", "Alt+Shift+4", "Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6", "Alt+7",
-                "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Alt+Up", "Alt+Down", "Alt+PgUp", "Alt+PgDown", "Alt+Shift+Y", "Alt+F1", "F6", "Shift+F6", "Ctrl+Shift+Tab", "Ctrl+P"]
+                "Ctrl+Alt+Left", "Ctrl+Alt+Right", "Alt+Up", "Alt+Down", "Alt+PgUp", "Alt+PgDown", "Alt+Shift+Y", "Alt+F1", "Ctrl+Shift+Tab", "Ctrl+P"]
         Item {
             id: keyItem
             required property string modelData
@@ -1274,9 +1342,13 @@ Item {
     }
     Component.onCompleted: {
         // The device's copy of your week first, so the first range is right.
-        try { applyWeek(JSON.parse(calendarLocal.weekPrefs || "{}")) } catch (e) {}
+        try { applyWeek(deviceWeek(calendarLocal.weekPrefs)) } catch (e) {}
         emitRange(); loadPrefs()
     }
+    /// The device's copy of the week without its weather: the forecast
+    /// waits for this run's settings, whose weather went through this run's
+    /// gate (TASK-0799).
+    function deviceWeek(text) { const w = JSON.parse(text || "{}"); delete w.weather; return w }
     function loadPrefs() {
         calendarAction("prefs", "{}"); calendarAction("calendars", "{}")
         try { otherSelected = JSON.parse(calendarLocal.selectedCalendars || "[]") } catch (e) { otherSelected = [] }
@@ -1432,7 +1504,7 @@ Item {
     // 2026-11-23) is Teams' "contrast" palette for the frame: days and
     // past days #000000, lines #5C5C5C, dashes #141414; the mini month
     // keeps dark's range #383966 and a #4F52B2 today.
-    readonly property color calDay: theme.pick("#FFFFFF", "#292929", "#000000")
+    readonly property color calDay: root.th.pick("#FFFFFF", "#292929", "#000000")
     readonly property color calOff: theme.pick("#FAFAFA", "#242424", "#000000")
     readonly property color calLine: theme.pick("#D1D1D1", "#5C5C5C", "#5C5C5C")
     readonly property color calDash: theme.pick("#EBEBEB", "#141414", "#5C5C5C")
@@ -1772,6 +1844,9 @@ Item {
         Flickable {
             id: paneFlick
             anchors.fill: parent; anchors.rightMargin: 1
+            // (F6's stop in the side pane: named by its heading, TASK-1109.)
+            Accessible.role: Accessible.Pane
+            Accessible.name: qsTr("Calendar")
             contentHeight: paneCol.y + paneCol.height + 16
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -3069,7 +3144,7 @@ Item {
                     font.family: theme.font; font.pixelSize: 12; color: root.paneText
                 }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: grid.contentY = Math.max(0, Math.min(grid.contentHeight - grid.height, moreChip.modelData.near / 60 * root.hourHeight - 8)) }
+                TapHandler { onTapped: root.tapMoreChip(moreChip.modelData) }
                 Accessible.role: Accessible.Button
                 Accessible.name: moreChip.modelData.n === 1 ? qsTr("+1 more event") : qsTr("+%1 more events").arg(moreChip.modelData.n)
             }
@@ -3517,7 +3592,12 @@ Item {
         if (formHost) { closingHosted = true; hostedFormClosed(); closingHosted = false }
     }
     onEventsChanged: {
-        moved = ({})
+        // (Only when something was moved: the view's first read of
+        // movedEvents (the "+N" chips' Repeater, while the view is being
+        // made) makes `events` and `moved` take their first values, and a
+        // write to `moved` then would land inside movedEvents' own
+        // evaluation, a binding loop on Qt 6.10.)
+        if (Object.keys(moved || {}).length) moved = ({})
         if (pendingMeeting) {
             const p = pendingMeeting
             const e = root.events.find(x => (p.joinUrl && x.join_url === p.joinUrl) || (p.icalUid && x.ical_uid === p.icalUid))
@@ -4471,6 +4551,9 @@ Item {
     /// Copilot's entry points show for a Copilot licence (Teams' calendar:
     /// the Copilot button, the card's room, prepare and prompt rows).
     property bool copilotEntries: false
+    /// Outlook's "Add online meeting to all meetings" (calendar_prefs
+    /// onlineByDefault: true, false or null), for New event's Teams meeting.
+    property var onlineByDefault: null
     function askCopilot(prompt) { details.close(); openCopilotWith(prompt, true) }
     // A suggestion or prompt goes to Copilot as Teams' calendar hands it
     // over: the pane's host sends updatePromptInputData {promptText,
@@ -5203,9 +5286,26 @@ Item {
         onAboutToShow: meetNowInside.active = true
         // (Teams': 218 tall, 35 under its buttons.)
         bottomPadding: 35
-        property bool linkOnly: false
+        // The meeting Get a link to share made, and its name then: Start
+        // meeting joins that one (TASK-0976, meet_now.js). A request on its
+        // way: neither button sends another.
         property string link: ""
-        function openFresh() { linkOnly = false; link = ""; meetNowInside.active = true; meetNameRef.text = qsTr("Meeting with %1").arg(root.me.name || ""); open() }
+        property string linkSubject: ""
+        property bool busy: false
+        // (Each opening is a panel of its own: `sentIn` is the one that
+        // sent the request on its way. One request at a time, even across
+        // a close and an opening: `busy` lasts until its answer.)
+        property int panel: 0
+        property int sentIn: -1
+        function openFresh() { panel++; link = ""; linkSubject = ""; meetNowInside.active = true; meetNameRef.text = qsTr("Meeting with %1").arg(root.me.name || ""); open() }
+        // Its two buttons (the harness presses them too).
+        function pressStart() { return send(MeetNow.start(meetNowDialog, meetNameRef ? meetNameRef.text : "")) }
+        function pressGetLink() {
+            const a = MeetNow.getLink(meetNowDialog, meetNameRef ? meetNameRef.text : "")
+            if (a.copy) { textCopy.text = a.copy; textCopy.selectAll(); textCopy.copy(); return true }
+            return send(a)
+        }
+        function send(a) { if (!a.op) return false; busy = true; sentIn = panel; root.calendarAction(a.op, JSON.stringify(a.args)); return true }
         property var meetNameRef: null
         // What it shows, made when it first opens (TASK-0492).
         contentItem: Loader {
@@ -5232,14 +5332,11 @@ Item {
                     Item { visible: !!meetNowDialog.link; width: 1; height: 12 }
                     Row {
                         anchors.right: parent.right; spacing: 8
-                        CardButton { primary: true; icon: "video-20"; label: qsTr("Start meeting"); onClicked: { meetNowDialog.linkOnly = false; root.calendarAction("meetNow", JSON.stringify({ subject: meetName.text.trim() || "Meeting", start: true })) } }
+                        CardButton { primary: true; icon: "video-20"; label: qsTr("Start meeting"); enabled: !meetNowDialog.busy; onClicked: meetNowDialog.pressStart() }
                         CardButton {
                             icon: "link-20"; label: meetNowDialog.link ? qsTr("Copy link") : qsTr("Get a link to share")
-                            onClicked: {
-                                if (meetNowDialog.link) { textCopy.text = meetNowDialog.link; textCopy.selectAll(); textCopy.copy(); return }
-                                meetNowDialog.linkOnly = true
-                                root.calendarAction("meetNow", JSON.stringify({ subject: meetName.text.trim() || "Meeting", start: false }))
-                            }
+                            enabled: !!meetNowDialog.link || !meetNowDialog.busy
+                            onClicked: meetNowDialog.pressGetLink()
                         }
                     }
                 }
@@ -5523,7 +5620,11 @@ Item {
         anchors.rightMargin: root.copilotWidth
         z: 11
         readonly property var win: CalLayout.pageWindow(width, height)
-        onVisibleChanged: if (!visible) { composeHost.active = false; root.refreshAfterCompose() }
+        onVisibleChanged: if (!visible) {
+            // (Closed another way, Save's stageViewClose: any Close in hand ends.)
+            composeGuard.reset()
+            composeHost.active = false; root.refreshAfterCompose()
+        }
         Loader {
             anchors.fill: parent
             active: composeLayer.visible
@@ -5551,9 +5652,9 @@ Item {
                 id: composeClose
                 anchors.right: parent.right; width: 48; height: 48
                 color: ccHover.hovered ? composeBar.hoverFill : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: theme.onFill(composeClose, composeBar.glyph) }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(composeClose, composeBar.glyph) }
                 HoverHandler { id: ccHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: composeLayer.visible = false }
+                TapHandler { onTapped: root.closeCompose() }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
             }
         }
@@ -5566,6 +5667,7 @@ Item {
                 appName: "Calendar"; appId: "ef56c0de-36fc-4ef8-b417-3d82ba9d073c"
                 homeTemplate: root.composeUrl
                 hostContext: ({ entityId: "calendar", subEntityId: JSON.stringify({ type: "compose" }) })
+                asksBeforeClose: true
                 onHostEvent: (name, json) => {
                     console.warn("CALCOMPOSE host", name, (json || "").slice(0, 300))
                     if (name === "stageViewClose") composeLayer.visible = false
@@ -5576,6 +5678,19 @@ Item {
             }
         }
     }
+    // Close: as Teams 26334's New event, at once when nobody typed in it,
+    // else "Discard event" first (PageCloseGuard, TASK-0740).
+    PageCloseGuard {
+        id: composeGuard
+        th: root.th
+        page: composeHost.item
+        onClosed: composeLayer.visible = false
+    }
+    function closeCompose() { if (composeLayer.visible) composeGuard.requestClose() }
+    function composeDiscardShownForTest() { return composeGuard.asking }
+    function composeDiscardOkForTest() { composeGuard.okForTest() }
+    function composeDiscardCancelForTest() { composeGuard.cancelForTest() }
+    function composeOpenForTest() { return composeLayer.visible }
     Component {
         id: composeWindow
         Window {
@@ -5899,6 +6014,98 @@ Item {
         }
     }
 
+    // A new meeting's options that weren't set (TASK-1091): the meeting
+    // exists; one line per meeting (by its join link), each naming its
+    // options, with Try again (the same picks, that meeting only), kept
+    // until Close. A meeting that's gone, or whose options were changed
+    // since, says so instead, without Try again, and its line goes by
+    // itself after a while: nothing is left to do about it.
+    property var optionsNotSet: []
+    /// A "newMeetingOptions" or "retryMeetingOptions" answer, noted (also
+    /// for a Calendar window closed before its answer came: Main.qml,
+    /// calendar_place.mjs).
+    function noteMeetingOptions(r, error) {
+        optionsNotSet = PaneOptions.noticeAfter(optionsNotSet, r, error || "", { lobby: qsTr("Who can bypass the lobby?"), record: qsTr("Record and transcribe automatically") })
+        if (optionsNotSet.some(l => l.state === "gone" || l.state === "changed" || l.state === "noTeams")) optionsNoticeExpiry.restart()
+    }
+    /// A line's Try again: its meeting named once more (the backend sets
+    /// the picks still kept for it).
+    function retryMeetingOptions(line) {
+        const args = PaneOptions.retryArgs(line)
+        if (!args) return
+        optionsNotSet = optionsNotSet.map(l => l.joinUrl === line.joinUrl ? Object.assign({}, l, { state: "retrying" }) : l)
+        if (form) form.optionsRetrying(line.joinUrl)
+        root.calendarAction("retryMeetingOptions", JSON.stringify(args))
+    }
+    Timer {
+        id: optionsNoticeExpiry
+        objectName: "optionsNoticeExpiry"
+        interval: 12000
+        onTriggered: root.optionsNotSet = root.optionsNotSet.filter(l => l.state !== "gone" && l.state !== "changed" && l.state !== "noTeams")
+    }
+    Rectangle {
+        id: optionsNotice
+        objectName: "optionsNotSetNotice"
+        visible: root.optionsNotSet.length > 0
+        // (Under an open form, over the calendar once it's closed.)
+        z: 9
+        anchors { top: parent.top; left: parent.left; right: parent.right; topMargin: 8; leftMargin: 8; rightMargin: root.copilotWidth + 8 }
+        height: visible ? Math.max(40, optionsNoticeLines.implicitHeight + 16) : 0
+        radius: 4; color: root.th.surface; border.width: 1; border.color: root.th.danger
+        FluentIcon { x: 10; y: 10; name: "warning-20"; size: 20; color: root.th.danger }
+        Column {
+            id: optionsNoticeLines
+            x: 40; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 40 - 48
+            spacing: 4
+            Repeater {
+                model: root.optionsNotSet
+                Item {
+                    id: optionsLine
+                    required property var modelData
+                    readonly property string subject: modelData.subject || qsTr("(No title)")
+                    readonly property bool canRetry: modelData.state === "failed" || modelData.state === "retrying"
+                    width: parent.width
+                    height: Math.max(lineText.implicitHeight, canRetry ? 28 : 0)
+                    Text {
+                        id: lineText
+                        objectName: "optionsNotSetLine"
+                        width: parent.width - (optionsLine.canRetry ? tryAgain.width + 12 : 0)
+                        anchors.verticalCenter: parent.verticalCenter
+                        wrapMode: Text.Wrap; textFormat: Text.PlainText
+                        text: optionsLine.modelData.state === "noTeams"
+                              ? qsTr("\u201c%1\u201d was created without a Teams meeting, so its options weren't set.").arg(optionsLine.subject)
+                              : optionsLine.modelData.state === "gone"
+                              ? qsTr("\u201c%1\u201d no longer exists or no longer has a Teams meeting, so its options can't be set.").arg(optionsLine.subject)
+                              : optionsLine.modelData.state === "nothingLeft"
+                              ? qsTr("OST has nothing left to set for \u201c%1\u201d. Check its options in the meeting's Meeting options.").arg(optionsLine.subject)
+                              : optionsLine.modelData.state === "changed"
+                              ? qsTr("The options of \u201c%1\u201d were changed since, so nothing was set. Check them in the meeting's Meeting options.").arg(optionsLine.subject)
+                              : qsTr("\u201c%1\u201d was created, but these options weren't set: %2.").arg(optionsLine.subject).arg(optionsLine.modelData.options)
+                                + (optionsLine.modelData.lobby ? " " + qsTr("Until then, your organization's lobby setting applies.") : "")
+                        font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                        Accessible.role: Accessible.AlertMessage; Accessible.name: text
+                    }
+                    CardButton {
+                        id: tryAgain
+                        objectName: "optionsTryAgain"
+                        visible: optionsLine.canRetry
+                        anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                        enabled: optionsLine.modelData.state === "failed"
+                        opacity: enabled ? 1 : 0.6
+                        label: optionsLine.modelData.state === "retrying" ? qsTr("Trying again\u2026") : qsTr("Try again")
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: clicked()
+                        Keys.onEnterPressed: clicked()
+                        Keys.onSpacePressed: clicked()
+                        Accessible.name: qsTr("Try again: set the options of %1").arg(optionsLine.subject)
+                        onClicked: root.retryMeetingOptions(optionsLine.modelData)
+                    }
+                }
+            }
+        }
+        NavButton { anchors.right: parent.right; anchors.rightMargin: 6; y: 4; icon: "dismiss-20"; tip: qsTr("Close"); onClicked: root.optionsNotSet = [] }
+    }
+
     // ── the scheduling form and event page (Teams' own, MeetingForm) ────
     Rectangle {
         id: formLayer
@@ -5944,8 +6151,12 @@ Item {
                     charms: root.charms
                     charm: root.charmOf(event)
                     copilot: root.copilotEntries
+                    onlineByDefault: root.onlineByDefault
                     categories: root.categories
                     categoryTagOf: c => root.categoryTag(c)
+                    // (The words for a kept repeat come from the very rule a save
+                    // sends; TASK-1065.)
+                    keptRepeatSource: root
                     onCommand: act => root.formAct(act)
                     onCalendarCall: (op, args) => root.calendarAction(op, JSON.stringify(Object.assign({ id: form.event.id || "" }, args || {})))
                     onCopilotPrompt: label => { if (label) root.openCopilotWith(label, true); else root.copilotOpen = !root.copilotOpen }
@@ -5968,6 +6179,9 @@ Item {
                             editingId: f.editingId || "", sendPersonalInvites: !!f.sendPersonalInvites, timeZone: root.mtTimeZone,
                             templateId: f.templateId || "", guests: f.guests || [], bodyChanged: !!f.bodyChanged,
                             recurrenceChanged: !!f.recurrenceChanged, targetAudience: f.targetAudience || 0, scope: f.scope || "",
+                            // (A series' rule as read, and what of it changed; TASK-1065.)
+                            recurrenceKept: !!f.recurrenceKept, recurrenceRangeSet: !!f.recurrenceRangeSet, recurrenceIntervalSet: !!f.recurrenceIntervalSet,
+                            recurrenceStartSet: !!f.recurrenceStartSet,
                             outlook: f.outlook || {}, schedulingEvent: f.schedulingEvent || null,
                             // A new event's calendar (the form's picker), categories,
                             // reminder and Private.
@@ -5978,18 +6192,13 @@ Item {
                         // rooms it keeps; Outlook's page the rooms alone.)
                         if (f.locations) out.locations = f.locations
                         if (f.rooms) out.rooms = f.rooms
-                        if (f.recurrence) {
-                            const r = f.recurrence, pattern = { patternType: r.patternType }
-                            for (const k of ["daily", "weekly", "monthly", "yearly"]) if (r[k]) pattern[k] = r[k]
-                            const range = { startDate: root.isoLocal(root.midnight(r.range && r.range.startDate ? r.range.startDate : f.start)) }
-                            if (r.range && r.range.endDate) range.endDate = root.isoLocal(root.midnight(r.range.endDate))
-                            out.recurrence = { pattern: pattern, range: range }
-                        }
+                        if (f.recurrence) out.recurrence = root.sentRecurrence(f.recurrence, f.start)
                         // (A channel meeting's update goes to its team's calendar by
                         // its iCalUId and start, as Teams' form sends a team event's.)
                         if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
                                                                                           icalUid: out.channel ? form.event.ical_uid || "" : "", startUtc: form.event.start_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
-                        else root.calendarAction("schedule", JSON.stringify({ form: out }))
+                        // (The Options pane's picks, set once it's made: TASK-1091.)
+                        else root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {} }))
                     }
                     onCancelMeeting: (note, scope) => {
                         const e = root.withTeam(form.event)

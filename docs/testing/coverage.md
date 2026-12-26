@@ -161,7 +161,14 @@ Device code is tested against real system services too, private to the
 test run: [`tools/coverage/fixtures.sh`](../../tools/coverage/fixtures.sh)
 starts a D-Bus session bus, a PipeWire server and WirePlumber in a
 directory of their own (their sockets in its `run/`, never a desktop
-session's), and adds what the tests use:
+session's), and adds what the tests use. WirePlumber runs without its
+device monitors (ALSA, Bluetooth, V4L2, libcamera), so on a machine with
+a sound card or camera the fixtures never open it: a second WirePlumber
+with the ALSA monitor opens the real card and applies its own (empty)
+state to it, which unmutes the speakers. `start` fails if a real device
+shows up anyway, and `stop` fails if a real card's mute switches, as
+`amixer` reads them, changed while the fixtures ran. After a run on a
+machine with speakers, read back that they're still muted.
 
 - a camera: SPA's `videotestsrc` as a PipeWire Video/Source node in the
   Camera role, `node.name` `ost-fixture-camera` (`OST_FIXTURE_CAMERA_NODE`);
@@ -179,6 +186,15 @@ session's), and adds what the tests use:
   connection that hasn't registered, so a missing registration fails the
   test. [`tools/coverage/test_mock_portal.py`](../../tools/coverage/test_mock_portal.py)
   checks those rules in the Coverage job.
+- a desktop keyring on that bus
+  ([`tools/coverage/mock_secret_service.py`](../../tools/coverage/mock_secret_service.py)):
+  the Secret Service as OST's keyring store reaches it (keyring-core's zbus
+  store, the encrypted `dh-ietf1024-sha256-aes128-cbc-pkcs7` session), with
+  one "login" collection. The tests set its state through
+  `org.ost.MockSecrets`: locked, with an unlock prompt that is answered or
+  dismissed; entries lost; a daemon that fails every call.
+  [`tools/coverage/test_mock_secret_service.py`](../../tools/coverage/test_mock_secret_service.py)
+  checks it in the Coverage job.
 
 The tests that need them are in `*_fixture_tests.rs` modules
 (`fixture_tests` in the test names) and are `#[ignore]`d, with the reason
@@ -349,8 +365,25 @@ summary, and the branch job does the same for branches. Quote both.
 | `src/calling/system_sound.rs` | 318 | Capture of the computer's sound through PipeWire (Include computer sound). |
 | `src/calling/screencast.rs` | 500 | Screen capture through the ScreenCast portal and its PipeWire stream. |
 | `src/calling/remote_input.rs` | 178 | Remote control input through the RemoteDesktop portal. |
+| `src/calling/vaapi.rs` | ~270 | libva loaded at run time and a VA-API display on the machine's GPU render node, shared by the GPU video decoders and encoders. CI's runners have no GPU. The decoders' and encoders' own parsing and bitstream writing are in their files, measured and unit-tested; their GPU tests skip without a VA-API device. |
 
 Line counts are llvm-cov's (lines with code) when the file was left out.
+
+**Measured, but run only with a GPU.** The VA-API decoders and encoder
+stay measured (they aren't left out): what they decide from a stream,
+a camera frame or the encoder's state runs in unit tests without a GPU
+(slice headers, parameter sets, the picture buffer, the parameters each
+driver call is given, JPEG headers, NV12 and other surface layouts). What
+is left is the GPU session itself, which needs a VA-API device: CI's
+runners have none, so these lines count as missed. Their tests (bit-exact
+against OpenH264 and the CPU JPEG decoder) run where a device is and skip
+without one.
+
+| File | What needs the GPU |
+|------|--------------------|
+| `src/calling/vaapi_h264_dec.rs` | `Decoder`'s methods: opening it on a render node, `decode` and `decode_nals` (the NAL units handed to a decoder that holds a VA display), `slice`, `start_at_i_picture`, `start_picture` and `activate` (a session of surfaces and a context), `finish_picture` and `render` (the buffers given to the driver), `read` (a surface mapped back), `emit`, `end_session` and `Drop`. |
+| `src/calling/vaapi_h264.rs` | `Encoder::new` (its config, surfaces, context and coded buffer), `encode`, `upload` (the frame copied into a mapped surface), `parameters`' driver calls (what they are given is `frame_parameters`, tested), `set_bitrate` and `Drop`. |
+| `src/calling/vaapi_jpeg.rs` | `Decoder`'s session, `decode` (the driver calls; what they are given is `parameters`, tested), `read` and `Drop`, and `decode`'s per-thread decoder. |
 
 ## The figures
 
@@ -363,6 +396,8 @@ Line counts are llvm-cov's (lines with code) when the file was left out.
 | 2026-12-10 (main 860e977 after TASK-0589's split, with PR #366's workflow; CI run 48456006372) | 75.01% (51,114 of 204,568 lines missed) | 87.55% (21,337 of 171,365 lines missed) | 87% |
 | 2026-12-11 (main e37ded6 after TASK-0657's tests through #397, test code counted; CI run 48853376941) | 76.04% (50,734 of 211,782 lines missed) | 90.15% (17,206 of 174,680 lines missed) | 87% |
 | **2026-12-11, app code only** (test code left out, PR #415 on main e37ded6; Coverage run 48889669143) | **69.88%** (50,102 of 166,330 lines missed) | **87.27%** (16,623 of 130,588 lines missed) | 87.2% |
+| 2026-12-21 (main df4d46e60, before TASK-0657's calling tests; Coverage run 50793101129) | 73.78% (48,817 of 186,189 lines missed) | 88.95% (16,221 of 146,781 lines missed) | 87.2% |
+| 2026-12-21 (TASK-0657's calling tests, PR #844 on main d96e44fb4; Coverage run 50815030483) | 73.88% (48,687 of 186,433 lines missed) | 89.06% (16,090 of 147,020 lines missed) | 88.9% |
 
 Until 2026-12-11 the figures counted test code too (cargo-llvm-cov's
 default); from the row in bold on, only app code is counted ("How it's

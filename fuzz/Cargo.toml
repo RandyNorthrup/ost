@@ -98,8 +98,29 @@ doc = false
 bench = false
 
 [[bin]]
+name = "data_packets"
+path = "fuzz_targets/data_packets.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "twcc_recorder"
 path = "fuzz_targets/twcc_recorder.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "remb"
+path = "fuzz_targets/remb.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "abs_send_time"
+path = "fuzz_targets/abs_send_time.rs"
 test = false
 doc = false
 bench = false
@@ -114,6 +135,22 @@ bench = false
 [[bin]]
 name = "h264_depacketizer"
 path = "fuzz_targets/h264_depacketizer.rs"
+test = false
+doc = false
+bench = false
+required-features = ["video"]
+
+[[bin]]
+name = "h264_headers"
+path = "fuzz_targets/h264_headers.rs"
+test = false
+doc = false
+bench = false
+required-features = ["video"]
+
+[[bin]]
+name = "mjpeg_headers"
+path = "fuzz_targets/mjpeg_headers.rs"
 test = false
 doc = false
 bench = false

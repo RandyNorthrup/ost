@@ -17,6 +17,9 @@ import "cal_test_events.mjs" as CalTestEvents
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --cal-test (docs/desktop.md): the calendar as Teams lays it out, its
@@ -108,8 +111,8 @@ QtObject {
                 rail.current = "calendar"
                 // --cal-theme=dark|contrast: this window only (the theme
                 // setting itself is left alone: it roams to the account).
-                if (arg("cal-theme") === "dark") theme.dark = true
-                else if (arg("cal-theme") === "contrast") { theme.dark = true; theme.highContrast = true }
+                if (arg("cal-theme") === "dark") root.th.dark = true
+                else if (arg("cal-theme") === "contrast") { root.th.dark = true; root.th.highContrast = true }
                 if (arg("cal-view")) needCalendar().view = arg("cal-view")
                 // --cal-cancel looks in the whole week: a weekend meeting isn't in the work week
                 // view, the default (live 2026-12-19: Sunday's meetings were never found).

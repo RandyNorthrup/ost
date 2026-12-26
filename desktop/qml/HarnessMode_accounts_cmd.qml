@@ -17,6 +17,9 @@ import QtQuick
 // Main.qml's (its context), which the linter can't see from here:
 // qmllint disable unqualified
 QtObject {
+    id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property list<QtObject> timers: [
 
     // --accounts-cmd=<file> --shots=<dir> (TASK-0290, test-harness builds;
@@ -79,7 +82,7 @@ QtObject {
                 else if (c === "change") needPreJoin().changeAccountForTest(true)
                 else if (c === "change-close") needPreJoin().changeAccountForTest(false)
                 else if (c === "prejoin-cancel") needPreJoin().cancel()
-                else if (c === "send") conversation.adoptAndSend({ text: arg, html: "<p>" + theme.esc(arg).replace(/(https:\/\/[^\s<]+)/g, "<a href=\"$1\">$1</a>") + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
+                else if (c === "send") conversation.adoptAndSend({ text: arg, html: "<p>" + root.th.esc(arg).replace(/(https:\/\/[^\s<]+)/g, "<a href=\"$1\">$1</a>") + "</p>", media: [], importance: "", files: [], cloud: [], clip: null })
                 else if (c === "people-empty") { if (personalPeople.item) personalPeople.item.data_ = { personal: true, contacts: [], blocked: [] } }
                 else if (c === "newchat") { rail.current = "chat"; window.startNewChat(); Qt.callLater(() => needNewChat().setFieldForTest(arg)) }
                 else if (c === "newchat-pick") needNewChat().pickFirstForTest()
@@ -87,7 +90,7 @@ QtObject {
                 else if (c === "refused") console.warn("RQ refused", JSON.stringify(needNewChat().refused), "composing", window.composing, "status", backend.statusText)
                 // (The form as chatBackend.newChatRefused leaves it, for a look
                 // without the service's 403: refused-show <mri> <name>.)
-                else if (c === "refused-show") { const sp = arg.indexOf(" "); window.newChatAsked = { people: [{ id: arg.slice(0, sp), name: arg.slice(sp + 1), mail: "" }], topic: "" }; window.newGroupMessage = JSON.stringify({ text: "OST TEST 389 refused look" }); chatBackend.newChatRefused() }
+                else if (c === "refused-show") { const sp = arg.indexOf(" "); newChatMessages.ask(arg.slice(0, sp), [{ id: arg.slice(0, sp), name: arg.slice(sp + 1), mail: "" }], "", JSON.stringify({ text: "OST TEST 389 refused look" })); chatBackend.newChatRefused(); chatBackend.newChatAnswered(arg.slice(0, sp), "", "refused") }
                 else if (c === "accept") chatBackend.answerChatRequest(conversation.chatId, (conversation.chatEntry || {}).inviter || "", "accept")
             }
         }

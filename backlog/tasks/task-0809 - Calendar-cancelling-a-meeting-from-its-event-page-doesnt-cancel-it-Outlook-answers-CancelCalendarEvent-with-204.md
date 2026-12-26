@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-14T06:56:00Z'
-updated_date: '2026-12-15T06:45:00Z'
+updated_date: '2026-12-25T19:38:00Z'
 labels:
   - calendar
   - bug
@@ -57,3 +57,9 @@ AC #2: Outlook's empty 204 for an action stays a failure ('no answer'); the star
 
 AC #1 live, with an attendee (2026-12-14 11:23-11:26 UTC / 03:23-03:26 PT, testpc2's WSL, OST Test 2, #597's build cal24): 'OST TEST 809 cancel' made with OST Test 3 invited, then cancelled from its page: the start-up's one StartupData (200, Ready), GetCalendarEvent 200, CancelCalendarEvent 200 NoError, CALTEST cancelled true; the cleanup at 11:47 found 'Canceled: OST TEST 809 cancel' (cancelled) in OST Test 3's calendar, so the attendee got the cancellation, and deleted it.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Cancelling a meeting from its event page cancels it: OST now makes the start-up Teams' hosted calendar makes before its first Outlook request (StartupData, the language/time-zone post, StartupData again), so a fresh mailbox no longer answers every action with an empty 204. Outlook's empty 204 for an action stays a failure, Graph's 202/204 stay success, with tests (calendar_net_tests); the start-up waits 15 s at most, 4 tries, a failed one again after 5 minutes. Live: OST Test 5 fresh mailbox 2026-12-14 08:10-08:16 UTC, and a cancel with OST Test 3 invited 11:23-11:26 UTC (notes).
+<!-- SECTION:FINAL_SUMMARY:END -->

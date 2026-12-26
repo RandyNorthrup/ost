@@ -1338,7 +1338,9 @@ async fn answer_personal_request(
 
 /// Mute or unmute a chat as Teams does: the conversation property
 /// `alerts`, "false" when muted (`PUT /v1/users/ME/conversations/{id}/
-/// properties?name=alerts`, measured on winpc).
+/// properties?name=alerts`, measured on winpc). Unmuting a declined
+/// meeting's chat also lists it again, as Teams' setChatConversationMuteStatus
+/// does (TASK-0894).
 pub async fn set_chat_muted(client: &TeamsClient, chat_id: &str, muted: bool) -> Result<()> {
     let url = format!(
         "{}/v1/users/ME/conversations/{}/properties?name=alerts",
@@ -1352,6 +1354,10 @@ pub async fn set_chat_muted(client: &TeamsClient, chat_id: &str, muted: bool) ->
             &serde_json::json!({ "alerts": if muted { "false" } else { "true" } }),
         )
         .await?;
+    super::meeting_wake::alerts_written(client.session(), chat_id);
+    if !muted {
+        super::meeting_wake::wake(client, chat_id, super::meeting_wake::Act::MenuUnmute).await;
+    }
     Ok(())
 }
 
@@ -1515,6 +1521,14 @@ pub async fn add_call_invitee_to_chat(
     thread: &str,
     mri: &str,
 ) -> Result<bool> {
+    // A meeting's own chat or a channel by its id alone: never added, so
+    // nothing to read (the chat service throttles a call's chat reads).
+    // A breakout room's chat is a meeting thread too (`19:meeting_…`,
+    // threadType meeting): Teams leaves it alone as well (its
+    // isPrivateMeeting, ECS addNudgedUserToThread off).
+    if !adds_call_invitee(thread, None, &[], mri) {
+        return Ok(false);
+    }
     let base = format!(
         "{}/v1/threads/{}",
         client.chat_service_url(),
