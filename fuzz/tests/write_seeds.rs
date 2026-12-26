@@ -14,8 +14,9 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::time::Instant;
 
+use teams_cli::calling::remb as remb_packet;
 use teams_cli::calling::{
-    datapacket, ice, rtcp, rtp, sdp, sdp_compress, send_bwe, srtp, twcc, video,
+    abs_send_time, datapacket, ice, rtcp, rtp, sdp, sdp_compress, send_bwe, srtp, twcc, video,
 };
 
 fn write(target: &str, name: &str, data: &[u8]) {
@@ -220,6 +221,43 @@ fn write_builder_seeds() {
         recs.push(report);
     }
     write("twcc_recorder", "wrap", &recs);
+
+    // REMB: a call with both (mode 3), REMBs and a receiver report framed.
+    let remb = remb_packet::build(0x5678, 1_250_000, &[0x1234, 0x4321]);
+    let low = remb_packet::build(0x5678, 90_000, &[0x1234]);
+    let mut loss_rr = rr.clone();
+    loss_rr[4 + 4 + 4] = 80; // a report block's fraction lost
+    for (name, mode, p) in [
+        ("remb", 3u8, remb.as_slice()),
+        ("remb-no-transport-wide", 2, remb.as_slice()),
+        ("rr", 2, rr.as_slice()),
+    ] {
+        write("remb", name, &with_mode(mode, &framed([p])));
+    }
+    write(
+        "remb",
+        "compound",
+        &with_mode(
+            2,
+            &framed([remb.as_slice(), low.as_slice(), loss_rr.as_slice()]),
+        ),
+    );
+
+    // abs-send-time: an RTP packet carrying it (id 1), and the receive-side
+    // estimator's packets (send time, size, arrival gap): a steady stream
+    // and one that queues up.
+    let mut stamped = rtp::encode(96, 1, 3000, 1, &[0; 40]);
+    abs_send_time::add_extensions(&mut stamped, Some((3, 7)), Some((1, 0x0003_0000)));
+    write("abs_send_time", "rtp", &with_mode(1, &stamped));
+    let mut stream = vec![1u8];
+    for i in 0..300u32 {
+        let send = i * 2621; // 10 ms in 6.18 fixed point
+        stream.extend_from_slice(&send.to_be_bytes()[1..]);
+        stream.extend_from_slice(&1000u16.to_be_bytes());
+        let gap: u16 = if i < 150 { 100 } else { 130 };
+        stream.extend_from_slice(&gap.to_be_bytes());
+    }
+    write("abs_send_time", "stream", &stream);
 
     // A meeting's data channel: each packet after its delay (100 ms
     // units). A message in three pieces; several senders' unfinished

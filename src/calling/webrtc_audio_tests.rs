@@ -73,6 +73,10 @@ pub(in crate::calling) async fn local(n: u32, receive_video: bool) -> LocalAudio
         meeting: false,
         twcc_id: super::super::twcc::EXTENSION_ID,
         twcc: true,
+        abs_send_time_id: None,
+        abs_send_time_uri: None,
+        one_to_one: false,
+        remb: false,
         answered_pts: None,
         start_muted: false,
         start_held: false,
@@ -737,7 +741,7 @@ async fn a_call_answered_without_twcc_re_answers_without_it() {
         let answer_sdp = lb.answer_sdp_with(&WebRtcOffer::parse(&offer_sdp).unwrap(), true);
         la.take_answered_twcc(&WebRtcOffer::parse(&answer_sdp).unwrap());
         assert_eq!(la.twcc, answered_twcc);
-        let kept = offer_to_keep(&offer_sdp, la.twcc);
+        let kept = offer_to_keep(&offer_sdp, la.twcc, la.abs_id().is_some(), la.remb_on());
         let (a, b) = call(la, lb, &offer_sdp, &answer_sdp).await;
         a.set_local_sdp(&kept);
         // The callee turns its camera on: a re-offer from its own answer.
@@ -1204,6 +1208,24 @@ async fn start_rx() -> Rx {
 
 /// The receive loop of a call whose transport-wide sequence has `twcc_id`.
 async fn start_rx_with(twcc_id: u8) -> Rx {
+    start_rx_full(twcc_id, None).await
+}
+
+/// ... and, in a 1:1 call with abs-send-time and REMB, its receive-side
+/// estimator.
+async fn start_rx_full(
+    twcc_id: u8,
+    recv_bwe: Option<(Arc<std::sync::Mutex<super::super::recv_bwe::RecvBwe>>, u8)>,
+) -> Rx {
+    start_rx_bwe(twcc_id, recv_bwe, super::super::send_bwe::shared(twcc_id)).await
+}
+
+/// [`start_rx_full`] with the call's send-side estimate given.
+async fn start_rx_bwe(
+    twcc_id: u8,
+    recv_bwe: Option<(Arc<std::sync::Mutex<super::super::recv_bwe::RecvBwe>>, u8)>,
+    bwe: super::super::send_bwe::Shared,
+) -> Rx {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let peer = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let to = socket.local_addr().unwrap();
@@ -1263,7 +1285,9 @@ async fn start_rx_with(twcc_id: u8) -> Rx {
         no_audio: no_audio.clone(),
         twcc: Some(twcc.clone()),
         twcc_id,
-        bwe: Some(super::super::send_bwe::shared(twcc_id)),
+        recv_bwe,
+        remb: true,
+        bwe: Some(bwe),
         speakers: Some(speakers.clone()),
         #[cfg(feature = "video")]
         video: vec![video.clone()],
@@ -2519,4 +2543,89 @@ async fn a_call_unmuted_as_it_starts_is_heard_from_its_first_packet() {
             "not heard from the start (answers: {talker_answers}): {levels:?}"
         );
     }
+}
+
+/// A packet of the peer's with abs-send-time feeds the receive-side
+/// estimator; one from an address the call doesn't talk to (it decrypts,
+/// as the peer's keys are no secret to a path that copied them, but is not
+/// the peer's) doesn't.
+#[tokio::test]
+async fn only_the_peers_packets_feed_the_receive_estimate() {
+    use super::super::abs_send_time as abs;
+    let est = Arc::new(std::sync::Mutex::new(super::super::recv_bwe::RecvBwe::new()));
+    let mut rx = start_rx_full(super::super::twcc::EXTENSION_ID, Some((est.clone(), 1))).await;
+    let stamped = |seq: u16, id: u8| {
+        let mut p = rtp::encode(0, seq, u32::from(seq) * 160, PEER_SSRC, &[0u8; 160]);
+        assert!(abs::add_extensions(
+            &mut p,
+            None,
+            Some((id, u32::from(seq) * 100))
+        ));
+        p
+    };
+    let seen = || est.lock().unwrap().received();
+    for seq in 1..=3 {
+        let sealed = rx.peer_srtp.protect(&stamped(seq, 1)).unwrap();
+        rx.send(&sealed).await;
+    }
+    rx.stats_when(|s| s.packets_received >= 3).await;
+    assert_eq!(seen(), 3);
+    // Another extension id in the call: not ours to read.
+    let sealed = rx.peer_srtp.protect(&stamped(4, 6)).unwrap();
+    rx.send(&sealed).await;
+    rx.stats_when(|s| s.packets_received >= 4).await;
+    assert_eq!(seen(), 3);
+    // From another address.
+    let other = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    for seq in 5..=6 {
+        let sealed = rx.peer_srtp.protect(&stamped(seq, 1)).unwrap();
+        other.send_to(&sealed, rx.to).await.unwrap();
+    }
+    rx.stats_when(|s| s.packets_received >= 6).await;
+    assert_eq!(seen(), 3);
+    // And the peer again.
+    let sealed = rx.peer_srtp.protect(&stamped(7, 1)).unwrap();
+    rx.send(&sealed).await;
+    rx.stats_when(|s| s.packets_received >= 7).await;
+    assert_eq!(seen(), 4);
+}
+
+/// Only the peer's RTCP feeds the send-side estimate (REMB, receiver
+/// reports): what decrypts from another address does not.
+#[tokio::test]
+async fn only_the_peers_rtcp_feeds_the_send_estimate() {
+    let bwe = super::super::send_bwe::shared_with(None, Some(1), true);
+    let mut rx = start_rx_bwe(super::super::twcc::EXTENSION_ID, None, bwe.clone()).await;
+    let bps = || bwe.lock().unwrap().bps();
+    let remb = |rate: u64| super::super::remb::build(PEER_SSRC, rate, &[OUR_AUDIO]);
+    // The start rate until feedback comes.
+    let start = bps();
+    let sealed = rx.peer_srtp.protect_rtcp(&remb(300_000)).unwrap();
+    rx.send(&sealed).await;
+    for _ in 0..250 {
+        if bps() != start {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let first = bps();
+    assert!((first as f64 - 300_000.0).abs() < 1000.0, "{first}");
+    // From another address: not ours to read.
+    let other = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let sealed = rx.peer_srtp.protect_rtcp(&remb(1_500_000)).unwrap();
+    other.send_to(&sealed, rx.to).await.unwrap();
+    // A packet of the peer's after it, so the first was surely handled.
+    rx.rtp(0, 1, &[0u8; 160]).await;
+    rx.stats_when(|s| s.packets_received >= 1).await;
+    assert_eq!(bps(), first);
+    // And the peer again.
+    let sealed = rx.peer_srtp.protect_rtcp(&remb(1_500_000)).unwrap();
+    rx.send(&sealed).await;
+    for _ in 0..250 {
+        if bps() != first {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!((bps() as f64 - 1_500_000.0).abs() < 1000.0, "{}", bps());
 }
