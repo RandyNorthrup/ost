@@ -5412,6 +5412,26 @@ pub const MAY_EXIST: &str =
 pub const NOT_ALL_SAVED: &str =
     "This meeting was scheduled, but your latest changes weren't saved. Save again to send them.";
 
+/// What a new meeting's form says when "Does not repeat" was chosen after
+/// an earlier try made the meeting as a series (Codex on #1080): no
+/// request is known that makes a series a single meeting, so nothing was
+/// sent. The form stays open, its id kept.
+pub const SERIES_STAYS: &str = "This meeting was scheduled as a series. It can't be changed to a meeting that doesn't repeat, so your latest changes weren't saved.";
+
+/// Whether a new meeting's Save that failed with `e` made nothing, for sure
+/// (Codex on #1080): a definite no to its create (not an open outcome,
+/// [`outcome_open`]), not one of the sentences of a meeting an earlier try
+/// made ([`MAY_EXIST`], [`NOT_ALL_SAVED`], [`SERIES_STAYS`]). The form's
+/// next Save is then its first try again, unless an earlier one may have
+/// made it.
+pub fn create_refused(e: &anyhow::Error) -> bool {
+    let made_before = e
+        .chain()
+        .find_map(|c| c.downcast_ref::<ForThePerson>())
+        .is_some_and(|p| [MAY_EXIST, NOT_ALL_SAVED, SERIES_STAYS].contains(&p.0.as_str()));
+    !made_before && !outcome_open(e)
+}
+
 /// On a [`NOT_ALL_SAVED`] whose update went through before the patch
 /// failed (Codex on #1080): the meeting now has this Save's body and
 /// repeat, so the form's next Save compares those with what it sent last,
@@ -6038,7 +6058,8 @@ async fn made_before(
     let path = format!(
         "{calendar}/calendarView?startDateTime={start}&endDateTime={end}&$top=250\
          &$select=id,subject,start,end,isAllDay,location,organizer,isOnlineMeeting,onlineMeeting,showAs,bodyPreview,isOrganizer,\
-         iCalUId,type,seriesMasterId,responseStatus,responseRequested,attendees,isCancelled,categories,sensitivity,transactionId"
+         iCalUId,type,seriesMasterId,responseStatus,responseRequested,attendees,isCancelled,categories,sensitivity,\
+         isReminderOn,reminderMinutesBeforeStart,transactionId"
     );
     let mut ev = match calendar_view_get(client, &path).await {
         Ok(v) => made_with(&v, tid).ok_or_else(|| for_the_person(MAY_EXIST))?,
@@ -6075,6 +6096,12 @@ async fn made_before(
     now.scope = String::new();
     now.target_audience = 0;
     now.recurrence_kept = false;
+    // ("Does not repeat" chosen since: no request is known that makes a
+    // series a single meeting (Teams' event page has none), so nothing is
+    // sent and the form says what stays. Codex on #1080.)
+    if now.recurrence_changed && form.recurrence.is_none() {
+        return Err(for_the_person(SERIES_STAYS));
+    }
     // (The meeting exists; what failed is the last change: the form stays
     // open, its id kept, and says so rather than "could not schedule".)
     let not_saved = |e: anyhow::Error| {
@@ -6085,14 +6112,35 @@ async fn made_before(
         .await
         .map_err(not_saved)?;
     // Categories, reminder and Private, which the update doesn't send: as
-    // the event page saves them (patch_event), those changed since the first
-    // try.
-    if let Some(first) = &form.first_try {
+    // the event page saves them (patch_event), those that differ from the
+    // made meeting as read back, so a patch that may have gone through
+    // before (no answer) is no baseline to guess from (Codex on #1080).
+    {
         let mut patch = serde_json::Map::new();
-        if first.categories != form.categories {
+        let mut read_categories: Vec<String> = ev["categories"]
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|c| c.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let mut categories = form.categories.clone();
+        read_categories.sort();
+        categories.sort();
+        if read_categories != categories {
             patch.insert("categories".into(), serde_json::json!(form.categories));
         }
-        if first.reminder != form.reminder {
+        // (-1 for none; not read, it is sent as the form has it.)
+        let read_reminder = match ev["isReminderOn"].as_bool() {
+            Some(false) => Some(-1),
+            Some(true) => ev["reminderMinutesBeforeStart"].as_i64(),
+            None => None,
+        };
+        if form
+            .reminder
+            .is_some_and(|m| read_reminder != Some(m.max(-1)))
+        {
             match form.reminder.filter(|m| *m >= 0) {
                 Some(m) => {
                     patch.insert("isReminderOn".into(), true.into());
@@ -6103,7 +6151,7 @@ async fn made_before(
                 }
             }
         }
-        if first.is_private != form.is_private {
+        if (ev["sensitivity"].as_str() == Some("private")) != form.is_private {
             let s = if form.is_private { "private" } else { "normal" };
             patch.insert("sensitivity".into(), s.into());
         }

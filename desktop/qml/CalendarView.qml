@@ -752,6 +752,9 @@ Item {
         // Save compares body and repeat with what this one sent, Codex on
         // #1080.)
         if (op === "schedule" && error && r.updateTaken && form) form.updateTaken()
+        // (Its create refused for sure: nothing made; any other failure may
+        // have made it. Codex on #1080.)
+        if (op === "schedule" && error && !r.renewTransactionId && form) form.saveFailed(!!r.createRefused)
         if (op === "detail" && !error && personalLayer.visible && personalPage && personalPage.event && r.id === personalPage.event.id) personalPage.detail = r
         // (A personal account's answer, saved: the open page's RSVP names it;
         // a failed one leaves the page as it was.)

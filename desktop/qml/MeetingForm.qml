@@ -800,7 +800,7 @@ Item {
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
-        transactionId = ""; firstTry = ""; lastSent = ""
+        transactionId = ""; firstTry = ""; lastSent = ""; mayBeMade = false
         invNotes.reset()
         startSeen = new Date(startAt)
         loading = false
@@ -6471,7 +6471,7 @@ Item {
     /// The service may already have the meeting, but it couldn't be read
     /// back (TASK-1213): its sentence is shown, and the next Save is a new
     /// create, with a new id.
-    function renewTransactionId() { transactionId = newTransactionId(); firstTry = ""; lastSent = "" }
+    function renewTransactionId() { transactionId = newTransactionId(); firstTry = ""; lastSent = ""; mayBeMade = false }
     /// What the last Save of a new meeting sent (TASK-1213).
     property string lastSent: ""
     /// The meeting took the last Save's update, but not all of it was
@@ -6484,6 +6484,18 @@ Item {
         first.bodyHtml = last.bodyHtml
         first.recurrence = last.recurrence
         firstTry = JSON.stringify(first)
+    }
+    /// A Save of this id failed with an outcome that may have made the
+    /// meeting (no answer, or the meeting made and the last change not all
+    /// saved): from then on its first try stays what it compares with.
+    property bool mayBeMade: false
+    /// A Save failed: `refused`, its create had a definite no and made
+    /// nothing. Unless an earlier Save may have made the meeting, the next
+    /// Save is the first try again (its content, not the refused one's, is
+    /// what a meeting it makes is compared with). Codex on #1080.
+    function saveFailed(refused) {
+        if (!refused) mayBeMade = true
+        else if (!mayBeMade) { firstTry = ""; lastSent = "" }
     }
     function newTransactionId() {
         const n = []

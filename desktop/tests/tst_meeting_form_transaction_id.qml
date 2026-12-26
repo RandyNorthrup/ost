@@ -135,6 +135,29 @@ Item {
             verify(scheduled(form).firstTry.bodyHtml.indexOf("Agenda B") >= 0)
         }
 
+        // A definite no to the first Save's create made nothing (Codex on
+        // #1080): the next Save is the first try again, so A refused, then
+        // B with no answer, compares a meeting B may have made with B. Any
+        // other failure may have made it: the first try stays, also through
+        // a definite no after it.
+        function test_a_refused_save_is_no_first_try_unless_one_may_have_made_it() {
+            const form = newForm()
+            form.setBody("<p>Agenda A</p>")
+            scheduled(form)
+            view.actionDone("schedule", JSON.stringify({ createRefused: true }), "We could not schedule this meeting. Please try again.")
+            verify(form.visible, "still open")
+            form.setBody("<p>Agenda B</p>")
+            const second = scheduled(form)
+            verify(second.firstTry.bodyHtml.indexOf("Agenda B") >= 0, "B is the first try now: " + second.firstTry.bodyHtml)
+            view.actionDone("schedule", "", "The connection timed out")
+            form.setBody("<p>Agenda A</p>")
+            const third = scheduled(form)
+            verify(third.firstTry.bodyHtml.indexOf("Agenda B") >= 0, "B kept: it may have made the meeting")
+            view.actionDone("schedule", JSON.stringify({ createRefused: true }), "We could not schedule this meeting. Please try again.")
+            verify(scheduled(form).firstTry.bodyHtml.indexOf("Agenda B") >= 0, "kept through a later no")
+            compare(third.transactionId, second.transactionId, "the same id throughout")
+        }
+
         // "This meeting may already have been scheduled": the form stays
         // open and takes a new id; its next Save is a new create.
         function test_after_may_exist_the_next_save_is_a_new_create() {

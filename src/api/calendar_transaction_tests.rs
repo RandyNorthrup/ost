@@ -603,6 +603,101 @@ async fn a_patch_failing_after_the_update_was_taken_says_so_and_a_body_put_back_
     assert_eq!(patches[1].json(), json!({"categories": ["Red category"]}));
 }
 
+/// Whether a failed Save made nothing for sure (Codex on #1080): a
+/// definite no to the create did, so the form's next Save is its first try
+/// again; an open outcome (a gateway's 504, no answer) and every sentence of
+/// a meeting an earlier try made did not.
+#[tokio::test]
+async fn only_a_definite_no_to_the_create_made_nothing_for_sure() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    server.sequence(
+        "POST",
+        &format!("{MT}/v2.0/me/calendars/default/events"),
+        vec![
+            Reply::json(400, json!({"errorCode": "InvalidRecipients"})),
+            Reply::json(504, json!({})),
+        ],
+    );
+    let e = schedule(&client, &form(), &me()).await.unwrap_err();
+    assert!(create_refused(&e), "a definite no: {e:#}");
+    let e = schedule(&client, &form(), &me()).await.unwrap_err();
+    assert!(!create_refused(&e), "a 504 may have made it: {e:#}");
+    for said in [MAY_EXIST, NOT_ALL_SAVED, SERIES_STAYS] {
+        assert!(!create_refused(&for_the_person(said)), "{said}");
+    }
+    assert!(!create_refused(
+        &for_the_person(NOT_ALL_SAVED).context(UpdateTaken)
+    ));
+}
+
+/// "Does not repeat" chosen after the first try made a series (Codex on
+/// #1080): no request is known that makes a series a single meeting, so
+/// nothing is sent and the form says the series stays, its id kept.
+#[tokio::test]
+async fn a_series_made_already_turned_to_does_not_repeat_says_so_and_sends_nothing() {
+    let server = MockServer::start();
+    let client = web(&server);
+    made_already_with(&server, made_event("IMM-1"));
+    let weekly = json!({"pattern": {"type": "weekly", "interval": 1, "daysOfWeek": ["tuesday"]},
+        "range": {"type": "noEnd", "startDate": "2026-12-01"}});
+    let mut f = form_with_ann();
+    if let Some(first) = f.first_try.as_mut() {
+        first.recurrence = Some(weekly);
+    }
+    f.recurrence = None;
+    f.subject = "Plan B".into();
+    let e = schedule(&client, &f, &me()).await.unwrap_err();
+    assert_eq!(said(&e).as_deref(), Some(SERIES_STAYS));
+    assert!(!may_exist(&e) && !create_refused(&e), "{e:#}");
+    assert!(updates_sent(&server).is_empty(), "nothing sent");
+    assert!(
+        server
+            .requests_to(&format!("{GRAPH}/me/events/IMM-1"))
+            .iter()
+            .all(|r| r.method != "PATCH")
+    );
+}
+
+/// Categories, reminder and Private are compared with the made meeting as
+/// read back, not with the first try (Codex on #1080): a patch that may
+/// have gone through (no answer) left the meeting Red; the person takes Red
+/// off again, and that is sent. A form that matches the meeting sends no
+/// patch.
+#[tokio::test]
+async fn categories_are_compared_with_the_meeting_as_read_back() {
+    let server = MockServer::start();
+    let client = web(&server);
+    let mut ev = made_event("IMM-1");
+    ev["categories"] = json!(["Red category"]);
+    ev["isReminderOn"] = json!(true);
+    ev["reminderMinutesBeforeStart"] = json!(15);
+    ev["sensitivity"] = json!("normal");
+    made_already_with(&server, ev);
+    server.json("PATCH", &format!("{GRAPH}/me/events/IMM-1"), 200, json!({}));
+    let mut f = form_with_ann();
+    f.reminder = Some(15);
+    // (The first try had none; the form has none again.)
+    schedule(&client, &f, &me()).await.unwrap();
+    let patches: Vec<_> = server
+        .requests_to(&format!("{GRAPH}/me/events/IMM-1"))
+        .into_iter()
+        .filter(|r| r.method == "PATCH")
+        .collect();
+    assert_eq!(patches.len(), 1);
+    assert_eq!(patches[0].json(), json!({"categories": []}));
+    // As the meeting has them: no patch.
+    f.categories = vec!["Red category".into()];
+    schedule(&client, &f, &me()).await.unwrap();
+    let patches = server
+        .requests_to(&format!("{GRAPH}/me/events/IMM-1"))
+        .into_iter()
+        .filter(|r| r.method == "PATCH")
+        .count();
+    assert_eq!(patches, 1, "nothing more");
+}
+
 /// A series made already: the read finds one of its occurrences, and what
 /// changed goes to the series (its master), the update and the patch both
 /// (Codex on #1080).
