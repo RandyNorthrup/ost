@@ -2338,21 +2338,41 @@ pub fn thread_picture(thread: &str) -> Option<String> {
 
 pub async fn thread_member_ids(client: &TeamsClient, thread: &str) -> Result<Vec<String>> {
     // (One read shared with the thread's other readers asking meanwhile:
-    // a chat's open asked for it three times at once, TASK-0881.)
-    let v = super::thread_read::thread_view(client, thread).await?;
-    let ids: Vec<String> = v
-        .get("members")
-        .and_then(|m| m.as_array())
-        .into_iter()
-        .flatten()
-        .filter_map(|m| {
-            m.get("id")
-                .and_then(|i| i.as_str())
-                .map(|i| i.to_ascii_lowercase())
-        })
-        .collect();
+    // a chat's open asked for it three times at once, TASK-0881. One asked
+    // before a roster change and answered after it isn't taken: read again,
+    // up to three times; Codex on #980.)
+    let mut tries = 0;
+    let (v, ids) = loop {
+        let changes = roster_changes(thread);
+        let v = super::thread_read::thread_view(client, thread).await?;
+        let ids: Vec<String> = v
+            .get("members")
+            .and_then(|m| m.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|m| {
+                m.get("id")
+                    .and_then(|i| i.as_str())
+                    .map(|i| i.to_ascii_lowercase())
+            })
+            .collect();
+        // (Kept only if no roster change came since it was asked, looked
+        // at under the kept rosters' lock: a forget after that drops it.)
+        if remember_members_unchanged(thread, &ids, changes) {
+            break (v, ids);
+        }
+        tries += 1;
+        tracing::debug!(
+            thread,
+            tries,
+            "chat members read before a roster change: read again"
+        );
+        anyhow::ensure!(
+            tries < 3,
+            "{thread}: its roster kept changing while it was read"
+        );
+    };
     tracing::debug!(thread, members = ids.len(), "chat members read");
-    remember_members(thread, ids.clone());
     note_title_members(thread, &ids);
     // A group chat's own picture (Teams' Change profile picture): its
     // `picture` property names the stored image ("URL@{address}").
@@ -2422,6 +2442,10 @@ fn cfet_thread(thread: &str) -> bool {
         .is_some_and(|(s, _)| s.contains(thread))
 }
 
+/// Set `thread`'s roster as last read, for tests (the chat's own reads
+/// keep theirs through [`remember_members_unchanged`]).
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn remember_members(thread: &str, ids: Vec<String>) {
     KNOWN_MEMBERS
         .lock()
@@ -2479,6 +2503,81 @@ pub fn known_member_ids(thread: &str) -> Option<Vec<String>> {
         .as_ref()?
         .get(thread)
         .cloned()
+}
+
+/// Chats' roster changes seen here (a pushed AddMember or DeleteMember, a
+/// thread update), by chat: a roster read asked before one isn't taken
+/// ([`thread_member_ids`]; Codex on #980).
+static ROSTER_CHANGES: std::sync::Mutex<Option<std::collections::HashMap<String, u64>>> =
+    std::sync::Mutex::new(None);
+
+/// How many roster changes of `thread` were seen here ([`forget_members`]).
+pub fn roster_changes(thread: &str) -> u64 {
+    ROSTER_CHANGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .and_then(|m| m.get(thread).copied())
+        .unwrap_or(0)
+}
+
+/// Keep `ids` as `thread`'s roster unless a roster change was seen since
+/// `changes` ([`roster_changes`]) was taken: compared under the kept
+/// rosters' lock, which [`forget_members`] takes after counting its change,
+/// so a forget either is seen here or drops what was kept (Codex on #980).
+fn remember_members_unchanged(thread: &str, ids: &[String], changes: u64) -> bool {
+    let mut known = KNOWN_MEMBERS.lock().unwrap_or_else(|e| e.into_inner());
+    if roster_changes(thread) != changes {
+        return false;
+    }
+    known
+        .get_or_insert_with(Default::default)
+        .insert(thread.to_string(), ids.to_vec());
+    true
+}
+
+/// Forget a chat's roster as last read: something changed it (a thread
+/// update, someone added or removed), and its next reader reads it again
+/// (TASK-0916), with a request of its own: not one on its way since before
+/// the change, and a read that was isn't taken (Codex on #980); its roster
+/// version too, so no kept roster of the old version counts for it.
+pub fn forget_members(thread: &str) {
+    *ROSTER_CHANGES
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(thread.to_string())
+        .or_default() += 1;
+    super::thread_read::read_afresh_everywhere(thread);
+    if let Some(m) = KNOWN_MEMBERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        m.remove(thread);
+    }
+    if let Some(v) = ROSTER_VERSIONS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        v.remove(thread);
+    }
+}
+
+/// Whether a roster kept with `stamp` (a thread stamp, `version/rosterVersion`)
+/// is the chat's as the chat list last gave it: the same roster version, as
+/// Teams' store keeps a chat's `memberIds` by it. Not known, or none kept:
+/// no (TASK-0917 on TASK-0916).
+pub fn roster_version_is(thread: &str, stamp: &str) -> bool {
+    let kept = stamp.split_once('/').map_or("", |(_, r)| r);
+    !kept.is_empty()
+        && ROSTER_VERSIONS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|r| r.get(thread).cloned())
+            .is_some_and(|v| v.trim_matches('"') == kept)
 }
 
 /// A chat member as Teams lists people (the mention picker, the roster).

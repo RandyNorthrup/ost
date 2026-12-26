@@ -9311,6 +9311,23 @@ fn apply_pushed_to_open(
     Some((changed, newest_ids(timeline)))
 }
 
+/// The open chat's kept timeline without Seen, when a roster push left no
+/// rule (its roster read refused): applying a rule of None changes nothing
+/// shown, so a Seen from before would stay (Codex on #980). Whether it
+/// showed one.
+pub(super) fn take_back_seen(chat_id: &str) -> bool {
+    let mut timelines = server_timelines().lock().unwrap();
+    let Some(timeline) = timelines.get_mut(chat_id) else {
+        return false;
+    };
+    let mut changed = false;
+    for m in timeline.iter_mut().filter(|m| m.mine && m.seen) {
+        m.seen = false;
+        changed = true;
+    }
+    changed
+}
+
 /// `chat_id`'s timeline from a page asked for at `asked`, with the
 /// messages pushed since ([`merge_pushed`]).
 fn with_pushed(
@@ -12502,7 +12519,7 @@ async fn delta_open(
         && !k.thread.is_empty()
         && row_thread.is_some_and(|t| t == k.thread);
     let horizon = async {
-        let members = thread_same.then(|| k.members.clone());
+        let members = thread_same.then(|| (k.members.clone(), k.thread.as_str()));
         timed(
             "req: peer read horizon",
             retry_throttled(|| {
@@ -12609,6 +12626,20 @@ pub(super) fn forget_open_extras(chat_id: &str) {
     open_extras().lock().unwrap().remove(chat_id);
 }
 
+/// Take the chat's Seen back (its roster couldn't be read after a change):
+/// from what its last full read kept for page-only reads, and its kept
+/// horizons, counted, so a read on its way can't bring it back (Codex on
+/// #980). True when horizons were kept.
+pub(super) fn forget_seen(chat_id: &str) -> bool {
+    // The extras stay locked until the count is up: a full read saves its
+    // Seen under this lock checking the count, so it can't slip in between.
+    let mut extras = open_extras().lock().unwrap();
+    if let Some(x) = extras.get_mut(chat_id) {
+        x.seen = None;
+    }
+    api::messages::forget_seen(chat_id)
+}
+
 /// What a chat's open reads, each read's answer or error.
 pub(crate) type OpenReads = (
     anyhow::Result<api::messages::TimelinePage>,
@@ -12658,6 +12689,25 @@ pub(crate) async fn open_reads(client: &TeamsClient, chat_id: &str) -> OpenReads
     )
 }
 
+/// The Seen rule a chat's load applies: from its horizons as kept, with
+/// the read receipts pushed since (the open round's read kept them), else
+/// the round's answer. An open that didn't read them (Teams wouldn't:
+/// receipts off, over 20 members) kept none, so an earlier open's Seen
+/// doesn't come back (TASK-0916). Nor does one taken back after the load
+/// began (`forgets`, [`api::messages::seen_forgets`] then): its own answer
+/// is out of date (Codex on #980).
+fn load_seen_rule(
+    chat_id: &str,
+    read: anyhow::Result<Option<api::messages::SeenRule>>,
+    forgets: u64,
+) -> anyhow::Result<Option<api::messages::SeenRule>> {
+    match api::messages::kept_seen_rule(chat_id) {
+        Some(rule) => Ok(rule),
+        None if api::messages::seen_forgets(chat_id) != forgets => Ok(None),
+        None => read,
+    }
+}
+
 /// A chat's timeline: the newest page, under the older pages already
 /// loaded; with the newest message's ids and whether older ones remain.
 /// `tombstones`: a posts channel keeps everyone's deleted messages (Teams'
@@ -12676,6 +12726,8 @@ async fn load_messages(
     // (Messages pushed after this aren't on the page: kept, with_pushed.)
     let asked = std::time::Instant::now();
     let client = timed("load: client", TeamsClient::new()).await?;
+    // (A Seen taken back from here on isn't brought back by this read.)
+    let forgets = api::messages::seen_forgets(&chat_id);
     // A page-only read (a push the open chat couldn't apply in place,
     // TASK-0849) takes the rest from the chat's last full read.
     let extras = page_only
@@ -12716,7 +12768,7 @@ async fn load_messages(
                     api::messages::peer_read_horizon_among(
                         &client,
                         &chat_id,
-                        Some(k.members.clone()),
+                        Some((k.members.clone(), k.thread.as_str())),
                     )
                 }),
             )
@@ -12736,7 +12788,8 @@ async fn load_messages(
                     OpenExtras {
                         cleared: k.cleared,
                         modality: k.modality.clone(),
-                        seen: *seen,
+                        // (none if it was taken back meanwhile)
+                        seen: (*seen).filter(|_| api::messages::seen_forgets(&chat_id) == forgets),
                         rc: rc.clone(),
                         pinned: k.pinned.clone(),
                         rc_pushes: rc_asked,
@@ -12814,7 +12867,9 @@ async fn load_messages(
                         OpenExtras {
                             cleared: facts.cleared_ms,
                             modality: facts.modality.clone(),
-                            seen: *seen,
+                            // (none if it was taken back meanwhile)
+                            seen: (*seen)
+                                .filter(|_| api::messages::seen_forgets(&chat_id) == forgets),
                             rc: rc.clone(),
                             pinned: pinned.clone(),
                             rc_pushes: rc_asked,
@@ -12881,15 +12936,6 @@ async fn load_messages(
         }
     }
     let (saved, follow, horizons, reminders) = rc.unwrap_or_default();
-    // (Read receipts pushed since the horizons were read moved them.)
-    let horizon = match api::messages::kept_seen_rule(&chat_id) {
-        Some(rule) => Ok(rule),
-        None => horizon,
-    };
-    match horizon {
-        Ok(h) => api::messages::apply_seen(&mut timeline, h),
-        Err(e) => tracing::debug!("read horizons unavailable: {}", short_error(&e)),
-    }
     let pinned = pinned.unwrap_or_default();
     api::messages::apply_following(&mut timeline, &follow);
     api::messages::apply_thread_horizons(&mut timeline, &horizons);
@@ -12987,6 +13033,13 @@ async fn load_messages(
         // the lock apply_pushed_to_open takes, so none is left out.
         let mut timelines = server_timelines().lock().unwrap();
         with_pushed(&chat_id, &mut timeline, asked);
+        // The Seen rule after the load's last wait, as it is kept: a Seen
+        // taken back while its pictures loaded isn't shown again (Codex on
+        // #980).
+        match load_seen_rule(&chat_id, horizon, forgets) {
+            Ok(h) => api::messages::apply_seen(&mut timeline, h),
+            Err(e) => tracing::debug!("read horizons unavailable: {}", short_error(&e)),
+        }
         timelines.insert(chat_id.clone(), timeline.clone());
         // (An open from this run's copy read no messages: its visit takes
         // the time they were last read, or a push still being made ready

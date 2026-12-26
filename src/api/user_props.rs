@@ -62,6 +62,11 @@ struct Kept {
 struct Slot {
     writes: AtomicU64,
     kept: tokio::sync::Mutex<Option<Kept>>,
+    /// Each property as last read or saved here this session, by name
+    /// (string values; one missing is unset or not known yet). Apart from
+    /// the kept answer: a write of any property doesn't forget the others
+    /// (TASK-0916, Codex on #980).
+    known: Mutex<HashMap<String, String>>,
 }
 
 static SLOTS: Mutex<Option<HashMap<String, Arc<Slot>>>> = Mutex::new(None);
@@ -111,8 +116,51 @@ fn keeping() -> bool {
 /// This test's reads keep their answers, as the app's do.
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
-fn keep_in_this_test() {
+pub(crate) fn keep_in_this_test() {
     KEEP_IN_TEST.with(|k| k.set(true));
+}
+
+/// A property saved here (`value` as sent): what it is until the next read.
+pub fn note_saved(client: &TeamsClient, name: &str, value: &str) {
+    slot(client)
+        .known
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(name.to_string(), value.to_string());
+}
+
+/// A property as last read or saved here, however long ago, with no request
+/// (None when it's unset, or before the first read or save). A write of
+/// another property since leaves it as it was.
+pub fn known(client: &TeamsClient, name: &str) -> Option<String> {
+    slot(client)
+        .known
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(name)
+        .cloned()
+}
+
+/// A read's properties as the ones known (`known`). If a write began since
+/// it was asked (`writes`), its answer may be from before that write: it
+/// only fills in the names not known yet (a value saved meanwhile stays),
+/// so a first read under a write still gives receipts that are off (Codex
+/// on #980).
+fn note_read(slot: &Slot, writes: u64, props: &serde_json::Value) {
+    let Some(props) = props.as_object() else {
+        return;
+    };
+    let values = props
+        .iter()
+        .filter_map(|(k, v)| v.as_str().map(|v| (k.clone(), v.to_string())));
+    let mut known = slot.known.lock().unwrap_or_else(|e| e.into_inner());
+    if slot.writes.load(Ordering::SeqCst) == writes {
+        *known = values.collect();
+    } else {
+        for (k, v) in values {
+            known.entry(k).or_insert(v);
+        }
+    }
 }
 
 /// Whether `url` names the user's properties (any of them).
@@ -160,6 +208,9 @@ pub async fn user_properties(client: &TeamsClient) -> Result<Arc<serde_json::Val
         Ok(Arc::new(v))
     }
     .await;
+    if let Ok(v) = &read {
+        note_read(&slot, writes, v);
+    }
     let answer = match &read {
         Ok(v) => Some(Answer::Props(v.clone())),
         Err(e) => e
@@ -288,6 +339,52 @@ mod tests {
         let failed = crate::api::preferences::all_properties(&client).await;
         assert!(failed.is_err());
         assert_eq!(reads(&server), 3);
+    }
+
+    /// Codex on #980: a read answered after a write began fills in only the
+    /// names not known yet: receipts read as off stay off, and a value saved
+    /// meanwhile stays.
+    #[tokio::test]
+    async fn a_first_read_under_a_write_still_gives_the_properties_not_known() {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let entered_tx = Mutex::new(entered_tx);
+        let released = Mutex::new(released);
+        server.on("GET", PROPS, move |_| {
+            let _ = entered_tx.lock().unwrap().send(());
+            let _ = released.lock().unwrap().recv();
+            Reply::json(
+                200,
+                json!({ "readReceiptsEnabled": "false", "messageDensity": "comfy" }),
+            )
+        });
+        let write = async {
+            while entered.try_recv().is_err() {
+                tokio::task::yield_now().await;
+            }
+            // Another property written while the first read is on its way.
+            wrote(
+                &client,
+                &reqwest::Method::PUT,
+                &format!("{PROPS}?name=messageDensity"),
+            );
+            note_saved(&client, "messageDensity", "compact");
+            release.send(()).unwrap();
+        };
+        let ((), read) = tokio::join!(write, user_properties(&client));
+        read.unwrap();
+        assert_eq!(
+            known(&client, "readReceiptsEnabled").as_deref(),
+            Some("false"),
+            "receipts off weren't taken from a read answered under a write"
+        );
+        assert_eq!(
+            known(&client, "messageDensity").as_deref(),
+            Some("compact"),
+            "the value saved meanwhile was overwritten by the older read"
+        );
     }
 
     #[tokio::test]

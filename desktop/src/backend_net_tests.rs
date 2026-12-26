@@ -1133,7 +1133,11 @@ async fn an_open_asks_nothing_answered_as_missing_and_reads_the_conversation_onc
         "GET",
         &format!("{thread}?"),
         200,
-        json!({ "properties": {} }),
+        // (A group of two: Teams reads its read horizons.)
+        json!({
+            "members": [{ "id": format!("8:orgid:{ME_OID}") }, { "id": "8:orgid:bbbb" }],
+            "properties": {}
+        }),
     );
     server.json("GET", &drafts, 404, json!({}));
     let cl = &client;
@@ -1184,6 +1188,750 @@ async fn an_open_asks_nothing_answered_as_missing_and_reads_the_conversation_onc
     assert_eq!(count(&format!("{conv}/rcmetadata?")), 2);
     assert_eq!(count(&format!("{drafts}?")), 2);
     assert_eq!(count(&format!("{thread}/consumptionhorizons")), 2);
+}
+
+/// TASK-0916: a group chat opened before its roster is known asks for its
+/// read horizons together with the roster, not after it: the open's round
+/// (and its messages) waits for neither longer than before. Each answers
+/// after 300 ms; the round takes about that, not twice. Once the roster is
+/// known, a chat over Teams' 20 isn't asked for its read horizons.
+#[tokio::test]
+async fn a_chat_open_doesnt_wait_for_the_roster_to_ask_for_read_horizons() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let chat = "19:open-roster-net0916@thread.v2";
+    let seg = "19%3Aopen-roster-net0916%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    let slow = std::time::Duration::from_millis(300);
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [], "_metadata": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    let mut members = vec![json!({ "id": format!("8:orgid:{ME_OID}") })];
+    members.extend((1..21).map(|i| json!({ "id": format!("8:orgid:m{i}") })));
+    server.on("GET", &format!("{thread}?"), move |_| {
+        std::thread::sleep(slow);
+        Reply::json(200, json!({ "members": members.clone(), "properties": {} }))
+    });
+    server.on("GET", &format!("{thread}/consumptionhorizons"), move |_| {
+        std::thread::sleep(slow);
+        Reply::json(200, json!({ "consumptionhorizons": [] }))
+    });
+    let started = std::time::Instant::now();
+    let (page, state, horizons, rc, pins) = open_reads(&client, chat).await;
+    let took = started.elapsed();
+    assert!(page.is_ok() && state.is_ok() && rc.is_ok() && pins.is_ok());
+    // (21 members: no Seen, as Teams.)
+    assert!(horizons.unwrap().is_none());
+    assert!(
+        took < slow * 2 - std::time::Duration::from_millis(50),
+        "{took:?}"
+    );
+    let asked = |p: &str| server.requests_to(p).len();
+    assert_eq!(asked(&format!("{thread}/consumptionhorizons")), 1);
+    // The next open knows the roster: its read horizons aren't asked for.
+    let (page, ..) = open_reads(&client, chat).await;
+    assert!(page.is_ok());
+    assert_eq!(asked(&format!("{thread}/consumptionhorizons")), 1);
+}
+
+/// The mocks a group chat's open reads (TASK-0916): no messages, three
+/// members (you, a, b) and their read horizons (a read to 300, b to 200).
+fn open_chat_mocks(server: &MockServer, seg: &str, chat: &str) -> String {
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    server.json(
+        "GET",
+        &format!("{conv}/messages"),
+        200,
+        json!({ "messages": [], "_metadata": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}?"),
+        200,
+        json!({ "members": [
+            { "id": format!("8:orgid:{ME_OID}") }, { "id": "8:orgid:a" }, { "id": "8:orgid:b" },
+        ], "properties": {} }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "consumptionhorizons": [
+            { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+            { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+        ]}),
+    );
+    thread
+}
+
+/// TASK-0916: read receipts switched off after a chat's horizons were
+/// read: as Teams (its query answers null from the next open on), the next
+/// open shows no Seen, not the earlier open's, and a pushed receipt brings
+/// none back; switched on again, the next open reads them and receipts move
+/// Seen again. (The chat left open keeps what it shows until then, as
+/// Teams' open query isn't asked again when the setting changes.)
+#[tokio::test]
+async fn an_old_seen_doesnt_outlive_read_receipts_switched_off() {
+    use teams_cli::api::messages::SeenRule;
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:receipts-off-net0916@thread.v2";
+    let thread = open_chat_mocks(&server, "19%3Areceipts-off-net0916%40thread.v2", chat);
+    let horizons_asked = || {
+        server
+            .requests_to(&format!("{thread}/consumptionhorizons"))
+            .len()
+    };
+    let props = format!("{CHAT_SVC}/v1/users/ME/properties");
+    server.json("PUT", &props, 200, json!({}));
+    let receipt = |user: &str, horizon: &str, at: u64| teams_cli::event_hub::Receipt {
+        user: user.to_string(),
+        horizon: horizon.to_string(),
+        visibility_time: Some(at),
+    };
+    let rule = SeenRule {
+        read_to: 200,
+        visible_from: 20,
+    };
+    let open = || async {
+        let (page, _, read, ..) = open_reads(&client, chat).await;
+        assert!(page.is_ok());
+        let forgets = api::messages::seen_forgets(chat);
+        load_seen_rule(chat, read, forgets).unwrap()
+    };
+    assert_eq!(open().await, Some(rule));
+    assert_eq!(horizons_asked(), 1);
+
+    api::messages::set_read_receipts_enabled(&client, false)
+        .await
+        .unwrap();
+    // (Left open: as it was, until the next open.)
+    assert_eq!(api::messages::kept_seen_rule(chat), Some(Some(rule)));
+    assert_eq!(open().await, None);
+    assert_eq!(horizons_asked(), 1);
+    let pushed = chat::prepare_push(chat, vec![], &[receipt("8:orgid:b", "250;2;x", 25)]).await;
+    assert_eq!(pushed.seen, Some(None));
+    assert_eq!(api::messages::kept_seen_rule(chat), None);
+    assert_eq!(horizons_asked(), 1);
+    // The load after that push: still none.
+    assert_eq!(open().await, None);
+
+    api::messages::set_read_receipts_enabled(&client, true)
+        .await
+        .unwrap();
+    assert_eq!(open().await, Some(rule));
+    assert_eq!(horizons_asked(), 2);
+    let pushed = chat::prepare_push(chat, vec![], &[receipt("8:orgid:b", "250;2;x", 25)]).await;
+    assert_eq!(
+        pushed.seen,
+        Some(Some(SeenRule {
+            read_to: 250,
+            visible_from: 25
+        }))
+    );
+}
+
+/// TASK-0916: a pushed AddMember (or DeleteMember), as the push brings
+/// it (ChatPush::parse, chat_events: Codex on #980, the earlier test fed
+/// prepare_push a list the push path never makes), makes the open chat's
+/// Seen follow its new roster: the classifier says so, the page is read
+/// again for the event without waiting for the roster (a read of its own,
+/// which hangs here until the test lets it answer), and once the roster
+/// answers (a fourth member, with no read horizon yet) the Seen rule
+/// follows it. (The 30 s bound only ends a deadlock; it measures nothing.)
+#[tokio::test]
+async fn a_pushed_roster_change_moves_seen_without_holding_the_chat_back() {
+    use teams_cli::api::messages::SeenRule;
+    use teams_cli::event_hub::ChatPush;
+    let server = MockServer::start();
+    server.mint_tokens();
+    let _client = server.sign_in();
+    let chat = "19:push-roster-net0916@thread.v2";
+    let thread = format!("{CHAT_SVC}/v1/threads/19%3Apush-roster-net0916%40thread.v2");
+    let me = format!("8:orgid:{ME_OID}");
+    let three = vec![me.clone(), "8:orgid:a".to_string(), "8:orgid:b".to_string()];
+    api::messages::keep_horizons_for_tests(
+        chat,
+        json!({ "consumptionhorizons": [
+            { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+            { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+        ]}),
+        &me,
+        three.clone(),
+    );
+    let rule = SeenRule {
+        read_to: 200,
+        visible_from: 20,
+    };
+    assert_eq!(api::messages::kept_seen_rule(chat), Some(Some(rule)));
+    // The push: someone added, then a message.
+    let link = format!("https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/{chat}");
+    let at = "2026-12-24T04:34:17.720Z";
+    let event = |kind: &str, resource: serde_json::Value| json!({ "resourceType": kind, "resource": resource });
+    let push = json!({ "eventMessages": [
+        event("NewMessage", json!({ "id": "1797309257720", "messagetype": "ThreadActivity/AddMember",
+            "content": "<addmember><initiator>8:orgid:someone</initiator><target>8:orgid:c</target></addmember>",
+            "conversationLink": link, "originalarrivaltime": at, "composetime": at })),
+        event("NewMessage", json!({ "id": "1797309257721", "messagetype": "RichText/Html",
+            "content": "<p>hello</p>", "imdisplayname": "Pat", "conversationLink": link,
+            "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:pat",
+            "originalarrivaltime": at, "composetime": at })),
+    ]});
+    let events = ChatPush::parse(&push.to_string()).chat_events();
+    let e = events
+        .iter()
+        .find(|e| e.conversation_id == chat)
+        .expect("the chat's events");
+    assert!(
+        e.roster_changed,
+        "the classifier didn't see the roster change: {e:?}"
+    );
+    // The page is read again (the AddMember is an event it shows), and the
+    // Seen rule follows the roster, apart.
+    assert_eq!(
+        chat::open_push(e),
+        chat::OpenPush {
+            full: false,
+            applied: false,
+            page_again: true,
+            roster: true,
+        }
+    );
+    // The roster read hangs until `release` says; `entered` says it's asked.
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let entered_tx = std::sync::Mutex::new(entered_tx);
+    let released = std::sync::Mutex::new(released);
+    let mut four: Vec<_> = three.iter().map(|m| json!({ "id": m })).collect();
+    four.push(json!({ "id": "8:orgid:c" }));
+    server.on("GET", &format!("{thread}?"), move |_| {
+        let _ = entered_tx.lock().unwrap().send(());
+        let _ = released.lock().unwrap().recv();
+        Reply::json(200, json!({ "members": four.clone(), "properties": {} }))
+    });
+    let bound = std::time::Duration::from_secs(30);
+    let waiting = async {
+        while entered.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        // While the roster hangs, Seen is as it was.
+        assert_eq!(api::messages::kept_seen_rule(chat), Some(Some(rule)));
+        release.send(()).unwrap();
+    };
+    let ((), ruled) = tokio::join!(
+        waiting,
+        tokio::time::timeout(bound, chat::roster_after_push(chat))
+    );
+    // The roster answered: a fourth member with no horizon, no Seen.
+    assert!(ruled.unwrap());
+    assert_eq!(api::messages::kept_seen_rule(chat), Some(None));
+    // A push with no one added or removed reads no roster for it.
+    let plain = json!({ "eventMessages": [event("NewMessage", json!({ "id": "1797309257722",
+        "messagetype": "RichText/Html", "content": "<p>again</p>", "imdisplayname": "Pat",
+        "conversationLink": link,
+        "from": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/8:orgid:pat",
+        "originalarrivaltime": at, "composetime": at }))] });
+    let events = ChatPush::parse(&plain.to_string()).chat_events();
+    assert!(!chat::open_push(&events[0]).roster);
+}
+
+/// TASK-0916 (Codex on #980): an open's roster read is on its way when a
+/// pushed AddMember comes. The push's roster read sends a request of its
+/// own, not the open's (which here hangs until after the push's has
+/// answered), and the open's older answer, three members, arriving last,
+/// doesn't become the roster: the open reads it again, and its Seen
+/// follows the four members. (The 30 s bound only ends a deadlock.)
+#[tokio::test]
+async fn a_roster_read_asked_before_a_pushed_roster_change_is_not_taken() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:push-held-roster-net0916@thread.v2";
+    let thread = format!("{CHAT_SVC}/v1/threads/19%3Apush-held-roster-net0916%40thread.v2");
+    let me = format!("8:orgid:{ME_OID}");
+    let three: Vec<_> = [me.as_str(), "8:orgid:a", "8:orgid:b"]
+        .iter()
+        .map(|m| json!({ "id": m }))
+        .collect();
+    let mut four = three.clone();
+    four.push(json!({ "id": "8:orgid:c" }));
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [
+            { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+            { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+        ]}),
+    );
+    // The first roster read (the open's) answers three members, once
+    // `release` says; every later one answers four at once.
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let entered_tx = std::sync::Mutex::new(entered_tx);
+    let released = std::sync::Mutex::new(released);
+    let asked = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = asked.clone();
+    server.on("GET", &format!("{thread}?"), move |_| {
+        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            let _ = entered_tx.lock().unwrap().send(());
+            let _ = released.lock().unwrap().recv();
+            return Reply::json(200, json!({ "members": three.clone(), "properties": {} }));
+        }
+        Reply::json(200, json!({ "members": four.clone(), "properties": {} }))
+    });
+    let bound = std::time::Duration::from_secs(30);
+    let push = async {
+        while entered.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        // The push, while the open's roster read hangs: the roster
+        // forgotten (as on_chat_push does), then read again.
+        teams_cli::api::forget_members(chat);
+        let pushed = tokio::time::timeout(bound, chat::roster_after_push(chat)).await;
+        assert!(
+            pushed.is_ok(),
+            "the push's roster read waited for the open's, asked before the push"
+        );
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        // Only now does the open's older answer come.
+        release.send(()).unwrap();
+    };
+    let ((), open) = tokio::join!(
+        push,
+        tokio::time::timeout(
+            bound,
+            teams_cli::api::messages::peer_read_horizon(&client, chat)
+        )
+    );
+    // Four members, one (c) with no horizon yet: no Seen, as Teams.
+    assert_eq!(open.unwrap().unwrap(), None);
+    assert_eq!(teams_cli::api::messages::kept_seen_rule(chat), Some(None));
+    assert_eq!(
+        teams_cli::api::known_member_ids(chat).map(|m| m.len()),
+        Some(4)
+    );
+    // A roster that can't be read after a change (refused here) drops the
+    // kept horizons: no Seen, never the one the old roster gave.
+    api::messages::keep_horizons_for_tests(
+        chat,
+        json!({ "consumptionhorizons": [
+            { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+            { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+        ]}),
+        &me,
+        vec![me.clone(), "8:orgid:a".to_string(), "8:orgid:b".to_string()],
+    );
+    assert!(matches!(
+        teams_cli::api::messages::kept_seen_rule(chat),
+        Some(Some(_))
+    ));
+    server.on("GET", &format!("{thread}?"), |_| {
+        Reply::json(403, json!({ "message": "refused" }))
+    });
+    teams_cli::api::forget_members(chat);
+    let refused = tokio::time::timeout(bound, chat::roster_after_push(chat)).await;
+    assert!(
+        refused.unwrap(),
+        "the push's refused roster read applied nothing"
+    );
+    assert_eq!(teams_cli::api::messages::kept_seen_rule(chat), None);
+}
+
+/// TASK-0916 (Codex on #980): the open's roster has answered (three
+/// members) and its read horizons are still on their way when a pushed
+/// AddMember comes and the push's roster read answers four. The open's
+/// horizons, answering last, are kept with the four, not the older three.
+#[tokio::test]
+async fn horizons_answered_after_a_pushed_roster_change_keep_the_new_roster() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:push-held-horizons-net0916@thread.v2";
+    let thread = format!("{CHAT_SVC}/v1/threads/19%3Apush-held-horizons-net0916%40thread.v2");
+    let me = format!("8:orgid:{ME_OID}");
+    let three: Vec<_> = [me.as_str(), "8:orgid:a", "8:orgid:b"]
+        .iter()
+        .map(|m| json!({ "id": m }))
+        .collect();
+    let mut four = three.clone();
+    four.push(json!({ "id": "8:orgid:c" }));
+    let asked = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = asked.clone();
+    server.on("GET", &format!("{thread}?"), move |_| {
+        let members = if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            &three
+        } else {
+            &four
+        };
+        Reply::json(200, json!({ "members": members.clone(), "properties": {} }))
+    });
+    // The horizons answer once `release` says.
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let entered_tx = std::sync::Mutex::new(entered_tx);
+    let released = std::sync::Mutex::new(released);
+    server.on("GET", &format!("{thread}/consumptionhorizons"), move |_| {
+        let _ = entered_tx.lock().unwrap().send(());
+        let _ = released.lock().unwrap().recv();
+        Reply::json(
+            200,
+            json!({ "id": chat, "version": "1", "consumptionhorizons": [
+                { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+                { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+            ]}),
+        )
+    });
+    let bound = std::time::Duration::from_secs(30);
+    let push = async {
+        // The open's roster answered (three) and its horizons are asked.
+        while entered.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        while teams_cli::api::known_member_ids(chat).is_none() {
+            tokio::task::yield_now().await;
+        }
+        teams_cli::api::forget_members(chat);
+        let pushed = tokio::time::timeout(bound, chat::roster_after_push(chat)).await;
+        assert!(pushed.is_ok());
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        release.send(()).unwrap();
+    };
+    let ((), open) = tokio::join!(
+        push,
+        tokio::time::timeout(
+            bound,
+            teams_cli::api::messages::peer_read_horizon(&client, chat)
+        )
+    );
+    assert_eq!(open.unwrap().unwrap(), None);
+    assert_eq!(teams_cli::api::messages::kept_seen_rule(chat), Some(None));
+}
+
+/// TASK-0916 (Codex on #980): the open's roster has answered (three
+/// members) and its read horizons are still on their way when a pushed
+/// AddMember comes and the push's roster read is refused, so the Seen is
+/// taken back. The open's horizons, answering last, are kept nowhere and
+/// give no Seen: not the three members' one from before the change.
+#[tokio::test]
+async fn horizons_answered_after_the_seen_was_taken_back_keep_nothing() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:push-held-refused-net0916@thread.v2";
+    let thread = format!("{CHAT_SVC}/v1/threads/19%3Apush-held-refused-net0916%40thread.v2");
+    let me = format!("8:orgid:{ME_OID}");
+    let three: Vec<_> = [me.as_str(), "8:orgid:a", "8:orgid:b"]
+        .iter()
+        .map(|m| json!({ "id": m }))
+        .collect();
+    // The open's roster read answers; the push's is refused.
+    let asked = std::sync::Arc::new(AtomicUsize::new(0));
+    let counted = asked.clone();
+    server.on("GET", &format!("{thread}?"), move |_| {
+        if counted.fetch_add(1, Ordering::SeqCst) == 0 {
+            Reply::json(200, json!({ "members": three.clone(), "properties": {} }))
+        } else {
+            Reply::json(403, json!({ "message": "refused" }))
+        }
+    });
+    // The horizons answer once `release` says.
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let entered_tx = std::sync::Mutex::new(entered_tx);
+    let released = std::sync::Mutex::new(released);
+    server.on("GET", &format!("{thread}/consumptionhorizons"), move |_| {
+        let _ = entered_tx.lock().unwrap().send(());
+        let _ = released
+            .lock()
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(30));
+        Reply::json(
+            200,
+            json!({ "id": chat, "version": "1", "consumptionhorizons": [
+                { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+                { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+            ]}),
+        )
+    });
+    let bound = std::time::Duration::from_secs(30);
+    let push = async {
+        // The open's roster answered (three) and its horizons are asked.
+        let asked_both = async {
+            while entered.try_recv().is_err() {
+                tokio::task::yield_now().await;
+            }
+            while teams_cli::api::known_member_ids(chat).is_none() {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(bound, asked_both)
+            .await
+            .expect("the open asked for the roster and the horizons");
+        teams_cli::api::forget_members(chat);
+        let pushed = tokio::time::timeout(bound, chat::roster_after_push(chat)).await;
+        assert!(pushed.is_ok());
+        assert_eq!(asked.load(Ordering::SeqCst), 2);
+        release.send(()).unwrap();
+    };
+    let ((), open) = tokio::join!(
+        push,
+        tokio::time::timeout(
+            bound,
+            teams_cli::api::messages::peer_read_horizon(&client, chat)
+        )
+    );
+    assert_eq!(
+        open.unwrap().unwrap(),
+        None,
+        "the open's horizons gave the Seen from before the roster change"
+    );
+    assert_eq!(teams_cli::api::messages::kept_seen_rule(chat), None);
+}
+
+/// A page-only read of `chat` (the push's) whose page answers only when
+/// `during` has run: whether my message on it shows Seen. With `picture`
+/// the page answers at once and my message's picture is the one held: the
+/// read's last wait (localize_message).
+async fn seen_after_a_held_page(
+    server: &MockServer,
+    chat: &str,
+    picture: bool,
+    during: impl std::future::Future<Output = ()>,
+) -> bool {
+    let url = api::messages::messages_url(CHAT_SVC, chat, api::messages::PAGE_SIZE, None);
+    let page = url.split_once('?').map(|(p, _)| format!("{p}?")).unwrap();
+    // (Its own picture per chat, never in the picture cache: 404.)
+    let id: String = format!("0-wus-d1-{chat}")
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    let picture_url = format!("https://us-api.asm.skype.com/v1/objects/{id}/views/imgo");
+    let content = if picture {
+        format!(
+            "<p>mine</p><img src=\"{picture_url}\" width=\"240\" height=\"180\" \
+             itemtype=\"http://schema.skype.com/AMSImage\" itemid=\"{id}\">"
+        )
+    } else {
+        "<p>mine</p>".to_string()
+    };
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Arc::new((
+        std::sync::Mutex::new(entered_tx),
+        std::sync::Mutex::new(released),
+    ));
+    let hold = move || {
+        let _ = held.0.lock().unwrap().send(());
+        let _ = held
+            .1
+            .lock()
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(30));
+    };
+    let at = "2026-12-25T22:05:00.000Z";
+    let page_hold = (!picture).then(|| hold.clone());
+    server.on("GET", &page, move |_| {
+        if let Some(hold) = &page_hold {
+            hold();
+        }
+        Reply::json(
+            200,
+            json!({ "messages": [{ "id": "100", "messagetype": "RichText/Html",
+                    "content": content, "imdisplayname": "Me",
+                    "from": format!("{CHAT_SVC}/v1/users/ME/contacts/8:orgid:{ME_OID}"),
+                    "originalarrivaltime": at, "composetime": at }], "_metadata": {} }),
+        )
+    });
+    if picture {
+        server.on("GET", &picture_url, move |_| {
+            hold();
+            Reply::status(404)
+        });
+    }
+    let bound = std::time::Duration::from_secs(30);
+    let held = async {
+        let asked = async {
+            while entered.try_recv().is_err() {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(bound, asked)
+            .await
+            .expect("the held request was asked for");
+        during.await;
+        release.send(()).unwrap();
+    };
+    let ((), loaded) = tokio::join!(
+        held,
+        tokio::time::timeout(bound, load_messages(chat.to_string(), false, true))
+    );
+    let (json, ..) = loaded.expect("the load ended").expect("the load answered");
+    let timeline: Vec<serde_json::Value> = serde_json::from_str(&json).unwrap();
+    let mine = timeline
+        .iter()
+        .find(|m| m["id"] == "100")
+        .expect("my message on the page");
+    assert_eq!(mine["mine"], true, "the page's message isn't mine: {mine}");
+    mine["seen"] == true
+}
+
+/// `chat` as its last full read left it: two others' horizons kept (Seen
+/// up to 200), and the same Seen kept for its page-only reads.
+fn seen_kept_for(chat: &str) {
+    let me = format!("8:orgid:{ME_OID}");
+    api::messages::keep_horizons_for_tests(
+        chat,
+        json!({ "consumptionhorizons": [
+            { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+            { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+        ]}),
+        &me,
+        vec![me.clone(), "8:orgid:a".to_string(), "8:orgid:b".to_string()],
+    );
+    open_extras().lock().unwrap().insert(
+        chat.to_string(),
+        OpenExtras {
+            cleared: None,
+            modality: None,
+            seen: Some(api::messages::SeenRule {
+                read_to: 200,
+                visible_from: 20,
+            }),
+            rc: Default::default(),
+            pinned: Vec::new(),
+        },
+    );
+}
+
+/// TASK-0916 (Codex on #980): a pushed AddMember reads the open chat's page
+/// again and, apart, its roster. The page is held back; the roster read is
+/// refused, so the Seen is taken back; then the page answers. The read's
+/// own Seen, from before, doesn't come back, nor at the next page-only
+/// read. Without the roster push the Seen stays.
+#[tokio::test]
+async fn a_seen_taken_back_while_a_page_is_read_doesnt_come_back() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let _client = server.sign_in();
+    // Without a roster push: the Seen stays.
+    let kept = "19:seen-kept-net0916@thread.v2";
+    seen_kept_for(kept);
+    assert!(
+        seen_after_a_held_page(&server, kept, false, async {}).await,
+        "a page-only read lost the Seen it had"
+    );
+    // The roster read refused while the page is on its way.
+    let chat = "19:seen-taken-net0916@thread.v2";
+    seen_kept_for(chat);
+    server.on(
+        "GET",
+        &format!("{CHAT_SVC}/v1/threads/19%3Aseen-taken-net0916%40thread.v2?"),
+        |_| Reply::json(403, json!({ "message": "refused" })),
+    );
+    let refused = async {
+        assert!(
+            chat::roster_after_push(chat).await,
+            "the refused roster read left the open chat as it was"
+        );
+    };
+    assert!(
+        !seen_after_a_held_page(&server, chat, false, refused).await,
+        "the read's Seen from before the roster push came back"
+    );
+    assert_eq!(api::messages::kept_seen_rule(chat), None);
+    // The next page-only read: still none.
+    assert!(
+        !seen_after_a_held_page(&server, chat, false, async {}).await,
+        "the next page-only read brought the Seen back"
+    );
+}
+
+/// TASK-0916 (Codex on #980): as above, but the page has answered and my
+/// message's picture is still on its way (the read's last wait) when the
+/// refused roster read takes the Seen back: the read shows none. Without
+/// the roster push the Seen stays.
+#[tokio::test]
+async fn a_seen_taken_back_while_a_picture_loads_doesnt_come_back() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let _client = server.sign_in();
+    let kept = "19:seen-kept-picture-net0916@thread.v2";
+    seen_kept_for(kept);
+    assert!(
+        seen_after_a_held_page(&server, kept, true, async {}).await,
+        "a page-only read with a picture lost the Seen it had"
+    );
+    let chat = "19:seen-taken-picture-net0916@thread.v2";
+    seen_kept_for(chat);
+    server.on(
+        "GET",
+        &format!("{CHAT_SVC}/v1/threads/19%3Aseen-taken-picture-net0916%40thread.v2?"),
+        |_| Reply::json(403, json!({ "message": "refused" })),
+    );
+    let refused = async {
+        assert!(chat::roster_after_push(chat).await);
+    };
+    assert!(
+        !seen_after_a_held_page(&server, chat, true, refused).await,
+        "the Seen came back after the picture loaded"
+    );
+    assert_eq!(api::messages::kept_seen_rule(chat), None);
+}
+
+/// TASK-0916 (Codex on #980): a Seen the open chat shows is taken back
+/// when the roster push gives no rule (the refused roster read): the kept
+/// timeline shows none, and says it changed.
+#[test]
+fn a_shown_seen_is_taken_back() {
+    let chat = "19:seen-shown-net0916@thread.v2";
+    let mine = |id: &str, seen: bool| api::messages::MessageView {
+        id: id.into(),
+        mine: true,
+        seen,
+        ..Default::default()
+    };
+    server_timelines()
+        .lock()
+        .unwrap()
+        .insert(chat.into(), vec![mine("10", true), mine("20", false)]);
+    assert!(take_back_seen(chat));
+    let t = server_timelines().lock().unwrap().remove(chat).unwrap();
+    assert!(t.iter().all(|m| !m.seen));
+    assert!(!take_back_seen(chat), "no timeline: nothing shown");
 }
 
 /// A chat's open reads its thread once (TASK-0881, TASK-0849 AC #3): the

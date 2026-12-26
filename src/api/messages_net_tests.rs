@@ -718,6 +718,448 @@ async fn a_member_without_a_horizon_means_no_seen() {
     assert!(peer_read_horizon(&client, &conv).await.is_err());
 }
 
+/// TASK-0916: Teams 26334 reads a chat's read horizons only for a chat of 2
+/// to 20 members, not a 1:1 with a bot, and only with your read receipts
+/// on (its membersConsumptionHorizon resolver); OST asks for no other.
+#[tokio::test]
+async fn read_horizons_are_read_only_where_teams_reads_them() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let horizons = |conv: &str| {
+        format!(
+            "{CHAT}/v1/threads/{}/consumptionhorizons",
+            crate::api::path_segment(conv)
+        )
+    };
+    let members = |n: usize| {
+        let mut m = vec![json!({ "id": me() })];
+        m.extend((1..n).map(|i| json!({ "id": format!("8:orgid:m{i}") })));
+        json!({ "members": m })
+    };
+    let group = |name: &str, n: usize| {
+        let conv = format!("19:{name}@thread.v2");
+        server.json(
+            "GET",
+            &format!("{CHAT}/v1/threads/{}?view", crate::api::path_segment(&conv)),
+            200,
+            members(n),
+        );
+        server.json(
+            "GET",
+            &horizons(&conv),
+            200,
+            json!({ "consumptionhorizons": [] }),
+        );
+        conv
+    };
+    let alone = group("alone-0916", 1);
+    let twenty = group("twenty-0916", 20);
+    let large = group("large-0916", 21);
+    let bot = "19:bot-0916@thread.v2";
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/threads/{}?view", crate::api::path_segment(bot)),
+        200,
+        json!({ "members": [{ "id": me() }, { "id": "28:bot-0916" }] }),
+    );
+    // Rosters not yet known: each is read with the horizons, together (an
+    // open's round no longer for it), and what Teams wouldn't use is dropped.
+    for conv in [&alone, &twenty, &large, &bot.to_string()] {
+        assert_eq!(peer_read_horizon(&client, conv).await.unwrap(), None);
+        assert_eq!(server.requests_to(&horizons(conv)).len(), 1, "{conv}");
+    }
+    assert_eq!(roster_size(&large), Some(21));
+    // Known (as Teams' store knows them): decided at once, and only the chat
+    // of twenty is asked again.
+    for conv in [&alone, &twenty, &large, &bot.to_string()] {
+        assert_eq!(peer_read_horizon(&client, conv).await.unwrap(), None);
+    }
+    assert_eq!(server.requests_to(&horizons(&twenty)).len(), 2);
+    for conv in [&alone, &large, &bot.to_string()] {
+        assert_eq!(server.requests_to(&horizons(conv)).len(), 1, "{conv}");
+    }
+
+    // Read receipts turned off: none is read, the chat of twenty neither.
+    crate::api::user_props::keep_in_this_test();
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/users/ME/properties"),
+        200,
+        json!({ "readReceiptsEnabled": "false" }),
+    );
+    assert!(!read_receipts_enabled(&client).await.unwrap());
+    assert_eq!(peer_read_horizon(&client, &twenty).await.unwrap(), None);
+    assert_eq!(server.requests_to(&horizons(&twenty)).len(), 2);
+    // (And no request to learn it: the preference as last read.)
+    let props = format!("{CHAT}/v1/users/ME/properties");
+    assert_eq!(server.requests_to(&props).len(), 1);
+    // Another property saved here (Codex on #980): receipts are still off,
+    // so still no read of the horizons and no Seen.
+    server.json("PUT", &props, 200, json!({}));
+    client
+        .chat_request(
+            reqwest::Method::PUT,
+            &format!("{props}?name=messageDensity"),
+            &json!({ "messageDensity": "compact" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(peer_read_horizon(&client, &twenty).await.unwrap(), None);
+    assert_eq!(
+        server.requests_to(&horizons(&twenty)).len(),
+        2,
+        "receipts read as on after another property was saved"
+    );
+    // Turned on here: read again, with no read of the preference.
+    set_read_receipts_enabled(&client, true).await.unwrap();
+    peer_read_horizon(&client, &twenty).await.unwrap();
+    assert_eq!(server.requests_to(&horizons(&twenty)).len(), 3);
+    assert_eq!(
+        server
+            .requests_to(&props)
+            .iter()
+            .filter(|r| r.method == "GET")
+            .count(),
+        1
+    );
+}
+
+/// TASK-0916 (Codex on #980): the table of every rule Teams reads no read
+/// horizons by, with the roster known or not and read receipts on, off or
+/// not known yet (Teams takes that as on). A rule that needs no members
+/// sends nothing at all, not even the roster read, so the open waits for
+/// nothing; a members' rule sends nothing once the roster is known, and
+/// with it unknown asks the roster and the horizons together (an open's
+/// one round) and drops the horizons. No row keeps a Seen.
+#[tokio::test]
+async fn no_read_horizons_are_asked_where_teams_reads_none() {
+    #[derive(Clone, Copy, Debug)]
+    enum Receipts {
+        On,
+        Off,
+        NotKnown,
+    }
+    // (chat, members, rule decided without the members, Teams reads them)
+    struct Row {
+        chat: String,
+        members: Vec<String>,
+        whatever_the_members: bool,
+        read: bool,
+    }
+    let other = |i: usize| format!("8:orgid:m{i}");
+    let group = |n: usize| {
+        let mut m = vec![me()];
+        m.extend((1..n).map(other));
+        m
+    };
+    let rows = |tag: &str| {
+        let one_on_one = format!(
+            "19:{}_99999999-0000-0000-0000-0000000009{tag}@unq.gbl.spaces",
+            crate::test_support::ME_OID
+        );
+        vec![
+            ("your notes", "48:notes".to_string(), group(1), true, false),
+            (
+                "a chat being made",
+                "newchat".to_string(),
+                group(2),
+                true,
+                false,
+            ),
+            (
+                "a preview thread",
+                format!("19:tflfed:preview-t{tag}@thread.v2"),
+                group(3),
+                true,
+                false,
+            ),
+            (
+                "a channel",
+                format!("19:ch-t{tag}@thread.tacv2"),
+                group(3),
+                true,
+                false,
+            ),
+            (
+                "a chat of one",
+                format!("19:one-t{tag}@thread.v2"),
+                group(1),
+                false,
+                false,
+            ),
+            (
+                "a 1:1 with a bot",
+                format!("19:bot-t{tag}@thread.v2"),
+                vec![me(), "28:bot-0916".to_string()],
+                false,
+                false,
+            ),
+            (
+                "over 20",
+                format!("19:big-t{tag}@thread.v2"),
+                group(21),
+                false,
+                false,
+            ),
+            (
+                "a group of 20",
+                format!("19:twenty-t{tag}@thread.v2"),
+                group(20),
+                false,
+                true,
+            ),
+            (
+                "a meeting's chat",
+                format!("19:meeting_t{tag}@thread.v2"),
+                group(3),
+                false,
+                true,
+            ),
+            ("a 1:1", one_on_one, Vec::new(), false, true),
+        ]
+        .into_iter()
+        .map(|(name, chat, members, whatever_the_members, read)| {
+            (
+                name,
+                Row {
+                    chat,
+                    members,
+                    whatever_the_members,
+                    read,
+                },
+            )
+        })
+        .collect::<Vec<_>>()
+    };
+    for (i, receipts) in [Receipts::On, Receipts::Off, Receipts::NotKnown]
+        .into_iter()
+        .enumerate()
+    {
+        for (j, roster_known) in [true, false].into_iter().enumerate() {
+            // (Each its own server, so the preference as known is its own.)
+            let server = MockServer::start();
+            let client = server.sign_in();
+            match receipts {
+                Receipts::On => {
+                    crate::api::user_props::note_saved(&client, "readReceiptsEnabled", "true")
+                }
+                Receipts::Off => {
+                    crate::api::user_props::note_saved(&client, "readReceiptsEnabled", "false")
+                }
+                Receipts::NotKnown => {}
+            }
+            let tag = format!("{i}{j}");
+            for (name, row) in rows(&tag) {
+                let thread = format!("{CHAT}/v1/threads/{}", crate::api::path_segment(&row.chat));
+                let horizons = format!("{thread}/consumptionhorizons");
+                let roster = format!("{thread}?view");
+                server.json(
+                    "GET",
+                    &roster,
+                    200,
+                    json!({ "members": row.members.iter().map(|m| json!({ "id": m })).collect::<Vec<_>>() }),
+                );
+                server.json("GET", &horizons, 200, json!({ "consumptionhorizons": [] }));
+                // (The shared ids' rosters aren't kept: other tests use them.)
+                let shared = row.chat == "48:notes" || row.chat == "newchat";
+                if roster_known && !shared {
+                    chat_member_ids(&client, &row.chat).await.unwrap();
+                }
+                let known = row.chat.ends_with("@unq.gbl.spaces") || (roster_known && !shared);
+                let rosters_before = server.requests_to(&roster).len();
+                keep_horizons_for_tests(
+                    &row.chat,
+                    json!({ "consumptionhorizons": [] }),
+                    &me(),
+                    Vec::new(),
+                );
+                let case = format!("{name}, receipts {receipts:?}, roster known {known}");
+
+                assert_eq!(
+                    peer_read_horizon(&client, &row.chat).await.unwrap(),
+                    None,
+                    "{case}"
+                );
+
+                let receipts_on = !matches!(receipts, Receipts::Off);
+                let asked = server.requests_to(&horizons).len();
+                let rosters = server.requests_to(&roster).len() - rosters_before;
+                if row.whatever_the_members {
+                    assert_eq!(asked, 0, "no consumptionhorizons request: {case}");
+                    assert_eq!(rosters, 0, "no roster request: {case}");
+                } else if !receipts_on {
+                    // (A roster not known is read alone in the background,
+                    // for the typing limit: the open doesn't wait for it.)
+                    assert_eq!(asked, 0, "no consumptionhorizons request: {case}");
+                } else if row.read {
+                    assert_eq!(asked, 1, "{case}");
+                } else if known {
+                    assert_eq!(asked, 0, "no consumptionhorizons request: {case}");
+                    assert_eq!(rosters, 0, "{case}");
+                } else {
+                    // (The members decide: asked together, the horizons dropped.)
+                    assert_eq!((asked, rosters), (1, 1), "{case}");
+                }
+                if !(receipts_on && row.read) {
+                    assert_eq!(kept_seen_rule(&row.chat), None, "a Seen kept: {case}");
+                }
+            }
+        }
+    }
+
+    // Refused once ("You don't have access to this"): not asked again.
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let refused = "19:refused-t0916@thread.v2";
+    let thread = format!("{CHAT}/v1/threads/{}", crate::api::path_segment(refused));
+    server.json(
+        "GET",
+        &format!("{thread}?view"),
+        200,
+        json!({ "members": group(3).iter().map(|m| json!({ "id": m })).collect::<Vec<_>>() }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        403,
+        json!({}),
+    );
+    assert_eq!(peer_read_horizon(&client, refused).await.unwrap(), None);
+    let before = server.requests().len();
+    assert_eq!(peer_read_horizon(&client, refused).await.unwrap(), None);
+    assert_eq!(
+        server.requests().len(),
+        before,
+        "no consumptionhorizons request: refused before"
+    );
+}
+
+/// TASK-0916 (coordinator on #980): with read receipts off and the roster
+/// not known, the open reads the roster alone, in the background, for the
+/// typing limit: the open is answered while that read is held back, and
+/// the chat's count is known once it answers. No horizons are asked.
+#[tokio::test]
+async fn receipts_off_reads_the_roster_alone_without_the_open_waiting() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    crate::api::user_props::note_saved(&client, "readReceiptsEnabled", "false");
+    let conv = "19:typing-limit-0916@thread.v2";
+    let thread = format!("{CHAT}/v1/threads/{}", crate::api::path_segment(conv));
+    let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let held = std::sync::Mutex::new((entered_tx, released));
+    let members: Vec<serde_json::Value> = std::iter::once(me())
+        .chain((1..21).map(|i| format!("8:orgid:m{i}")))
+        .map(|m| json!({ "id": m }))
+        .collect();
+    server.on("GET", &format!("{thread}?view"), move |_| {
+        let held = held.lock().unwrap();
+        let _ = held.0.send(());
+        let _ = held.1.recv_timeout(std::time::Duration::from_secs(30));
+        Reply::json(200, json!({ "members": members }))
+    });
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "consumptionhorizons": [] }),
+    );
+
+    let open = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        peer_read_horizon(&client, conv),
+    )
+    .await
+    .expect("the open waited for the roster");
+    assert_eq!(open.unwrap(), None);
+    assert_eq!(
+        roster_size(conv),
+        None,
+        "counted before the roster answered"
+    );
+
+    let bound = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while entered.try_recv().is_err() {
+        assert!(std::time::Instant::now() < bound, "the roster wasn't read");
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    release.send(()).unwrap();
+    while roster_size(conv).is_none() {
+        assert!(
+            std::time::Instant::now() < bound,
+            "the roster's count wasn't noted"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    assert_eq!(roster_size(conv), Some(21));
+    assert!(
+        server
+            .requests_to(&format!("{thread}/consumptionhorizons"))
+            .is_empty()
+    );
+}
+
+/// TASK-0916: a chat's members changing while it is open moves its Seen as
+/// Teams' (299105 `w`, over the current members): a newcomer with no read
+/// horizon yet, or a 21st member, makes it go; the roster as it was brings
+/// it back; a chat whose horizons weren't read is left as it is.
+#[tokio::test]
+async fn seen_follows_the_roster_while_a_chat_is_open() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let conv = "19:roster-0916@thread.v2";
+    let thread = format!("{CHAT}/v1/threads/19%3Aroster-0916%40thread.v2");
+    let three = vec![me(), "8:orgid:a".to_string(), "8:orgid:b".to_string()];
+    server.json(
+        "GET",
+        &format!("{thread}?view"),
+        200,
+        json!({ "members": three.iter().map(|m| json!({ "id": m })).collect::<Vec<_>>() }),
+    );
+    server.json(
+        "GET",
+        &format!("{thread}/consumptionhorizons"),
+        200,
+        json!({ "consumptionhorizons": [
+            { "id": "8:orgid:a", "consumptionhorizon": "300;1;x", "messageVisibilityTime": 10 },
+            { "id": "8:orgid:b", "consumptionhorizon": "200;1;x", "messageVisibilityTime": 20 },
+        ]}),
+    );
+    let rule = SeenRule {
+        read_to: 200,
+        visible_from: 20,
+    };
+    assert_eq!(peer_read_horizon(&client, conv).await.unwrap(), Some(rule));
+    let mut four = three.clone();
+    four.push("8:orgid:c".to_string());
+    assert_eq!(seen_after_roster(conv, four), Some(None));
+    assert_eq!(kept_seen_rule(conv), Some(None));
+    assert_eq!(roster_size(conv), Some(4));
+    assert_eq!(seen_after_roster(conv, three.clone()), Some(Some(rule)));
+    let mut twenty_one = three.clone();
+    twenty_one.extend((3..21).map(|i| format!("8:orgid:m{i}")));
+    assert_eq!(seen_after_roster(conv, twenty_one), Some(None));
+    assert_eq!(
+        seen_after_roster("19:never-read-0916@thread.v2", three),
+        None
+    );
+}
+
+#[test]
+fn teams_reads_no_read_horizons_for_notes_a_new_chat_or_a_preview() {
+    let two = ["8:orgid:a".to_string(), "8:orgid:b".to_string()];
+    assert!(reads_horizons("19:x@thread.v2", &two, true));
+    assert!(!reads_horizons("19:x@thread.v2", &two, false));
+    for id in [
+        "48:notes",
+        "newchat",
+        "19:tflfed:preview-x@thread.v2",
+        "19:c@thread.tacv2",
+    ] {
+        assert!(!reads_horizons(id, &two, true), "{id}");
+    }
+}
+
 #[tokio::test]
 async fn a_threads_modality_and_a_conversations_facts_are_read() {
     let server = MockServer::start();
@@ -1377,4 +1819,161 @@ async fn a_read_back_chats_addmember_is_kept_before_its_pushes_are_taken() {
     // Read for a sign-in that has ended: nothing kept.
     recovered_pushes(late, &[added(late)], &me, session.wrapping_sub(1));
     assert_eq!(unread_chat_ids(&client).await.unwrap(), [chat]);
+}
+
+/// An open from a kept copy gives the chat's members as kept; they go into
+/// the same decision as any others (TASK-0917 on TASK-0916): read receipts
+/// switched off since the copy was kept read nothing (not the roster, not
+/// the horizons) and keep no Seen, the kept horizons dropped with it.
+#[tokio::test]
+async fn kept_members_with_receipts_off_since_read_nothing_and_keep_no_seen() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let conv = "19:kept-0917@thread.v2";
+    let seg = crate::api::path_segment(conv);
+    let horizons = format!("{CHAT}/v1/threads/{seg}/consumptionhorizons");
+    let roster = format!("{CHAT}/v1/threads/{seg}?view");
+    server.json("GET", &horizons, 200, json!({ "consumptionhorizons": [] }));
+    let members: Vec<String> = vec![me(), "8:orgid:k1".into(), "8:orgid:k2".into()];
+    // Kept as an earlier open read them: Ann has read 1700.
+    keep_horizons_for_tests(
+        conv,
+        json!({ "consumptionhorizons": [{ "id": "8:orgid:k1", "consumptionhorizon": "1700;1700;c1700" }] }),
+        &me(),
+        members.clone(),
+    );
+    assert!(kept_seen_rule(conv).is_some());
+    assert_eq!(kept_members(conv).as_deref(), Some(members.as_slice()));
+
+    crate::api::user_props::keep_in_this_test();
+    server.json(
+        "GET",
+        &format!("{CHAT}/v1/users/ME/properties"),
+        200,
+        json!({ "readReceiptsEnabled": "false" }),
+    );
+    assert!(!read_receipts_enabled(&client).await.unwrap());
+
+    crate::api::chat::note_roster_versions([(conv, "7".to_string())]);
+    let seen = peer_read_horizon_among(&client, conv, Some((members, "6/7")))
+        .await
+        .unwrap();
+    assert_eq!(seen, None);
+    assert!(server.requests_to(&horizons).is_empty());
+    assert!(server.requests_to(&roster).is_empty());
+    // No Seen kept past it: a pushed receipt has nothing to move.
+    assert_eq!(kept_seen_rule(conv), None);
+    assert_eq!(kept_members(conv), None);
+    assert_eq!(
+        seen_after_receipt(conv, "8:orgid:k2", "1701;1701;c1701", None),
+        None
+    );
+}
+
+/// What this run knows of a chat's members comes before a kept copy's (which
+/// may be the last run's): kept with 3, grown to 21 since (as a pushed roster
+/// leaves it), an open from the kept copy reads nothing, keeps no Seen and
+/// drops the kept horizons (TASK-0917 on TASK-0916).
+#[tokio::test]
+async fn members_known_now_come_before_the_kept_copys() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let conv = "19:grown-0917@thread.v2";
+    let seg = crate::api::path_segment(conv);
+    let horizons = format!("{CHAT}/v1/threads/{seg}/consumptionhorizons");
+    let roster = format!("{CHAT}/v1/threads/{seg}?view");
+    server.json("GET", &horizons, 200, json!({ "consumptionhorizons": [] }));
+    let kept: Vec<String> = vec![me(), "8:orgid:g1".into(), "8:orgid:g2".into()];
+    keep_horizons_for_tests(
+        conv,
+        json!({ "consumptionhorizons": [{ "id": "8:orgid:g1", "consumptionhorizon": "1700;1700;c1700" }] }),
+        &me(),
+        kept.clone(),
+    );
+    let mut now = vec![me()];
+    now.extend((1..21).map(|i| format!("8:orgid:g{i}")));
+    crate::api::chat::remember_members(conv, now);
+
+    crate::api::chat::note_roster_versions([(conv, "7".to_string())]);
+    let seen = peer_read_horizon_among(&client, conv, Some((kept, "6/7")))
+        .await
+        .unwrap();
+    assert_eq!(seen, None);
+    assert!(server.requests_to(&horizons).is_empty());
+    assert!(server.requests_to(&roster).is_empty());
+    assert_eq!(kept_seen_rule(conv), None);
+    assert_eq!(roster_size(conv), Some(21));
+}
+
+/// A kept copy's members count only while the chat list gives the roster
+/// version they were kept at (as Teams' store keeps a chat's `memberIds` by
+/// it); else the roster is read with the horizons, and Seen goes by it.
+/// `how`: "same", "changed" (the list gave another since), "unknown" (no
+/// list version yet) or "forgotten" (a pushed thread update).
+async fn kept_roster_at(how: &str) -> (usize, usize, Option<Vec<String>>) {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let conv = format!("19:roster-{how}-0917@thread.v2");
+    let seg = crate::api::path_segment(&conv);
+    let horizons = format!("{CHAT}/v1/threads/{seg}/consumptionhorizons");
+    let roster = format!("{CHAT}/v1/threads/{seg}?view");
+    server.json("GET", &horizons, 200, json!({ "consumptionhorizons": [] }));
+    server.json(
+        "GET",
+        &roster,
+        200,
+        json!({ "members": [{ "id": me() }, { "id": "8:orgid:new1" }] }),
+    );
+    let kept: Vec<String> = vec![me(), "8:orgid:old1".into(), "8:orgid:old2".into()];
+    match how {
+        "same" | "forgotten" => {
+            crate::api::chat::note_roster_versions([(conv.as_str(), "7".to_string())])
+        }
+        "changed" => {
+            crate::api::chat::note_roster_versions([(conv.as_str(), "7".to_string())]);
+            crate::api::chat::note_roster_versions([(conv.as_str(), "8".to_string())]);
+        }
+        _ => {}
+    }
+    if how == "forgotten" {
+        crate::api::chat::forget_members(&conv);
+    }
+    peer_read_horizon_among(&client, &conv, Some((kept, "6/7")))
+        .await
+        .unwrap();
+    (
+        server.requests_to(&horizons).len(),
+        server.requests_to(&roster).len(),
+        kept_members(&conv),
+    )
+}
+
+#[tokio::test]
+async fn a_kept_roster_of_the_lists_version_is_used() {
+    let (h, r, members) = kept_roster_at("same").await;
+    assert_eq!((h, r), (1, 0));
+    assert_eq!(members.unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn a_kept_roster_the_list_has_moved_past_is_read_again() {
+    let (h, r, members) = kept_roster_at("changed").await;
+    assert_eq!((h, r), (1, 1));
+    let members = members.unwrap();
+    assert_eq!(members.len(), 2);
+    assert!(members.iter().any(|m| m == "8:orgid:new1"), "{members:?}");
+}
+
+#[tokio::test]
+async fn a_kept_roster_without_a_list_version_is_read_again() {
+    let (h, r, members) = kept_roster_at("unknown").await;
+    assert_eq!((h, r), (1, 1));
+    assert_eq!(members.unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn a_kept_roster_of_a_forgotten_chat_is_read_again() {
+    let (h, r, members) = kept_roster_at("forgotten").await;
+    assert_eq!((h, r), (1, 1));
+    assert_eq!(members.unwrap().len(), 2);
 }
