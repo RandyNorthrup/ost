@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-26T13:12:00Z'
-updated_date: '2026-12-26T18:35:00Z'
+updated_date: '2026-12-26T18:37:00Z'
 labels: []
 dependencies: []
 priority: high
@@ -49,4 +49,7 @@ Built so far (#1073): tools/ci/release_on_main.py <release> <result> <range> [--
 - Against d0ffab049 it exits 1 on five webrtc_video tests only (the 1:1 camera at 30 fps, c78f15cef, listed lost); #1072 brings all five back under the same names, after which the two commits' lines become "replaced".
 
 - 2026-12-26 review round: the five TASK-1029/1031 commits listed lost are back on main since #1062 (49a71cca6, 450ff9c35, 6248314ab, cc79f9c08) and are listed as replaced; a test for the app/test names (TestCallReport.qml is the app) and one for the lost line. v0.6.0..v0.6.8 against d0ffab049 still exits 1 on the five webrtc_video tests only; 2 listed as lost: c43c04bf6, c78f15cef.
+
+- 2026-12-26 Codex round on #1073 (three points, all taken): tests are counted per (kind, name), not per file: a name the result has fewer times than the release is missing, with all of the release's paths and "2 in the release, 1 in the result"; a test moved to another file still counts; a list entry covers the name. Comments (// and /* */) may stand between #[test] and its fn, like attributes. .cpp and .h are app code (desktop/src has no .hpp/.cc, and no vendored folder under src/ or desktop/src). Drills: each fix taken out turns its test red.
+- What the old Rust pattern missed: 3 tests in v0.6.8 and on main (link_gate.rs qml_opens_links_only_through_the_gate, sdp_compress.rs an_oversized_blob_is_refused, twcc.rs sequence_jumps_and_the_arrivals_map_are_bounded). v0.6.8 now has 5516 tests under 5499 (kind, name) pairs (before: 5496 names); main d0ffab049 7747 under 7726. v0.6.0..v0.6.8 against d0ffab049 again: still only the five webrtc_video tests missing; with C++ one commit gains 3 lines (23af33bdd, under the limit), no new commit over it.
 <!-- SECTION:NOTES:END -->

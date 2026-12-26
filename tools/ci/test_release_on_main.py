@@ -139,6 +139,63 @@ class ReleaseOnMain(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn(f"all accounted for; 1 listed as lost: {self.fix[:9]}", out.splitlines()[-1])
 
+    def test_a_name_in_two_files_needs_both(self):
+        """Codex on #1073: two tests of one name are two tests; a test moved to another file counts as there."""
+        self.git("checkout", "-q", "release")
+        self.write("src/other_tests.rs", "#[test]\nfn the_fix_holds() {}\n")
+        self.commit("the same name elsewhere")
+        self.git("tag", "-f", "v1.0.1")
+        self.git("checkout", "-q", "main")
+        self.write("src/moved_tests.rs", "#[test]\nfn the_fix_holds() {}\n")
+        self.commit("main has one of them")
+        self.git("merge", "-q", "-s", "ours", "v1.0.1", "-m", "Merge v1.0.1 into main")
+        self.result = self.git("rev-parse", "HEAD")
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("test the_fix_holds (src/app_tests.rs, src/other_tests.rs; 2 in the release, 1 in the result)"
+                      ": fewer in", out)
+        self.assertEqual(sum(1 for line in out.splitlines() if line.startswith("  MISSING") and " test " in line), 4)
+
+    def test_a_test_moved_to_another_file_is_there(self):
+        self.git("checkout", "-q", "main")
+        self.write("src/moved_tests.rs",
+                   "#[test]\nfn the_fix_holds() {}\n\n#[tokio::test]\nasync fn the_fix_holds_async() {}\n")
+        self.write("desktop/qml/tst_moved.qml", "function test_box_keeps_its_time() {}\n")
+        self.write("desktop/tests/moved.test.mjs", "test('the box keeps its time', () => {})\n")
+        self.commit("main has the release's tests in other files")
+        self.git("merge", "-q", "-s", "ours", "v1.0.1", "-m", "Merge v1.0.1 into main")
+        self.result = self.git("rev-parse", "HEAD")
+        self.write("list.tsv", f"commit\t{self.fix[:9]}\treplaced\tmain_does_it_its_way\n")
+        code, out = self.run_check()
+        self.assertEqual(code, 0, out)
+        self.assertIn("0 names fewer", out)
+
+    def test_rust_tests_after_a_comment_and_cpp_fixes_count(self):
+        """Codex on #1073: a comment between #[test] and its fn, and the app's C++."""
+        self.git("checkout", "-q", "release")
+        self.write("src/more_tests.rs", "#[test]\n// why\n/* and how */\n#[ignore]\nfn after_a_comment() {}\n")
+        self.write("desktop/src/fix.cpp", "\n".join(f"int step_{i} = compute_the_thing({i});" for i in range(6)) + "\n")
+        cpp = self.commit("a C++ fix and a test after a comment")
+        self.git("tag", "-f", "v1.0.1")
+        self.git("checkout", "-q", "main")
+        self.git("merge", "-q", "-s", "ours", "v1.0.1", "-m", "Merge v1.0.1 into main")
+        self.result = self.git("rev-parse", "HEAD")
+        code, out = self.run_check()
+        self.assertEqual(code, 1, out)
+        self.assertIn("test after_a_comment ", out)
+        self.assertIn(f"{cpp[:9]}    6  MISSING: not in the list", out)
+
+    def test_the_rust_pattern_reads_comments_in_linear_time(self):
+        """CodeQL py/redos on #1073: '/*' and '*//*' many times took 4 times as long for every 2 more."""
+        import time
+        text = "#[test]/*" + "*//*" * 5000
+        start = time.monotonic()
+        self.assertIsNone(release_on_main.RUST.search(text))
+        self.assertLess(time.monotonic() - start, 1.0)
+        for comments in ("// why\n", "/* and * how */", "/** x **/", "/* a\n * b */\n#[ignore]\n"):
+            m = release_on_main.RUST.search(f"#[test]\n{comments}\nfn after_it() {{}}\n")
+            self.assertEqual(m.group(1) if m else None, "after_it", comments)
+
     def test_the_list_refuses_a_line_it_cant_read(self):
         self.write("list.tsv", "commit\tabc\tmaybe\twhy\n")
         with self.assertRaises(SystemExit):

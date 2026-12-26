@@ -33,10 +33,12 @@ import subprocess
 import sys
 
 APP_DIRS = ("src/", "desktop/src/", "desktop/qml/")
-APP_EXT = (".rs", ".qml", ".mjs", ".js")
+APP_EXT = (".rs", ".qml", ".mjs", ".js", ".cpp", ".h")
 LIMIT = 5
 RUST = re.compile(
-    r"#\[(?:tokio::)?test(?:\([^)]*\))?\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?"
+    # Between the attribute and the fn: other attributes and comments. A block comment is read one way
+    # only, so a run of "*//*" can't be split many ways (CodeQL py/redos on #1073).
+    r"#\[(?:tokio::)?test(?:\([^)]*\))?\](?:\s|#\[[^\]]*\]|//[^\n]*\n|/\*(?:[^*]|\*(?!/))*\*/)*(?:pub(?:\([^)]*\))?\s+)?"
     r"(?:async\s+)?fn\s+(\w+)"
 )
 QML = re.compile(r"function\s+(test_\w+)\s*\(")
@@ -100,11 +102,11 @@ def is_app(path):
 def test_names(git, ref):
     kinds = {".rs": ("rust", RUST), ".qml": ("qml", QML), ".mjs": ("node", NODE), ".js": ("node", NODE)}
     paths = [f for f in git.files(ref) if os.path.splitext(f)[1] in kinds and not f.startswith("backlog/")]
-    names = {}
+    names = {}  # (kind, name) -> [path], one per test: tests in different files can share a name
     for path, text in git.blobs(ref, paths).items():
         kind, rx = kinds[os.path.splitext(path)[1]]
         for m in rx.finditer(text):
-            names.setdefault(m.group(2) if kind == "node" else m.group(1), (kind, path))
+            names.setdefault((kind, m.group(2) if kind == "node" else m.group(1)), []).append(path)
     return names
 
 
@@ -172,13 +174,19 @@ def main(argv):
     bad = 0
 
     have, want = test_names(git, result), test_names(git, release)
-    missing = sorted(n for n in want if n not in have)
-    print(f"tests: {len(want)} in {release}, {len(have)} in {result}, {len(missing)} not in {result}")
-    for name in missing:
-        kind, path = want[name]
+    # By number, not by file: a (kind, name) the result has fewer times than the release is
+    # missing; a test moved to another file (files get split) still counts.
+    missing = sorted(k for k in want if len(have.get(k, [])) < len(want[k]))
+    count = lambda names: sum(map(len, names.values()))  # noqa: E731
+    print(f"tests: {count(want)} in {release}, {count(have)} in {result}, {len(missing)} names fewer in {result}")
+    for kind, name in missing:
+        n_rel, n_res = len(want[(kind, name)]), len(have.get((kind, name), []))
+        where = ", ".join(sorted(set(want[(kind, name)])))
+        path = f"{where}; {n_rel} in the release, {n_res} in the result" if n_rel > 1 or n_res else where
         entry = tests.get(name)
         if entry is None:
-            print(f"  MISSING {kind} test {name} ({path}): not in {result} and not in the list")
+            gone = "fewer in" if n_res else "not in"
+            print(f"  MISSING {kind} test {name} ({path}): {gone} {result} and not in the list")
             bad += 1
         elif not git.on(entry[0], result) or git.on(entry[0], release):
             print(f"  MISSING {kind} test {name}: the list names {entry[0]}, which isn't main's own commit "
