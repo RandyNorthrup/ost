@@ -165,16 +165,157 @@ async fn a_renewal_ending_after_another_sign_in_gives_the_call_its_own_token() {
     assert_eq!(account_in(&stored), CallKey::of(&b()).account);
 }
 
+const LOGIN: &str = "https://login.microsoftonline.com/";
+
+/// A renewal that fails (Azure AD answering 500) with the call's account
+/// stored: its stored tokens, 200 s left, still go until their real end;
+/// with another account stored, the call's own does. At their end nothing
+/// goes, and the error says which: not renewed, or another account.
+#[tokio::test]
+async fn a_failed_renewal_leaves_the_calls_tokens_until_their_real_end() {
+    let _one = crate::auth::oauth::net_tests::ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    let mut near = a();
+    near.set_skype_token("a-near".into(), Some(200));
+    near.set_ic3_token("a-near-ic3".into(), Some(200));
+    server.sign_in_with(near);
+    server.json("POST", LOGIN, 500, serde_json::json!({}));
+    let key = CallKey::of_store().with_own(own("a-own-near", 200));
+    assert_eq!(key.skype_token().await.as_deref(), Some("a-near"));
+    assert_eq!(key.ic3_token().await.as_deref(), Some("a-near-ic3"));
+    assert!(!server.requests_to(LOGIN).is_empty(), "a renewal was asked");
+    test_config::set(Some(b()));
+    assert_eq!(key.skype_token().await.as_deref(), Some("a-own-near"));
+    assert_eq!(key.ic3_token().await, None);
+
+    // At their real end: nothing.
+    let mut ended = a();
+    ended.set_skype_token("a-ended".into(), Some(0));
+    ended.set_ic3_token("a-ended-ic3".into(), Some(0));
+    server.sign_in_with(ended);
+    let key = CallKey::of_store().with_own(own("a-own-ended", 0));
+    assert_eq!(key.skype_token().await, None);
+    assert_eq!(key.ic3_token().await, None);
+    let e = key.token_or_err().await.unwrap_err().to_string();
+    assert_eq!(e, "The call's sign-in couldn't be renewed: not sent");
+    test_config::set(Some(b()));
+    let e = key.token_or_err().await.unwrap_err().to_string();
+    assert_eq!(
+        e,
+        "The call's sign-in is gone (another account signed in): not sent"
+    );
+}
+
+/// A token minted from the stored sign-in for a call (the recorder's) only
+/// while the store is the call's account, before the mint and after it:
+/// B's sign-in landing during the mint leaves the call without it, and
+/// with B stored nothing is minted.
+#[tokio::test]
+async fn a_token_minted_while_another_account_signs_in_is_not_the_calls() {
+    use std::sync::Mutex;
+    use std::sync::mpsc::channel;
+    let server = MockServer::start();
+    server.sign_in_with(a());
+    let key = CallKey::of_store();
+    let (entered_tx, entered) = channel::<()>();
+    let (release, released) = channel::<()>();
+    let (entered_tx, released) = (Mutex::new(entered_tx), Mutex::new(released));
+    server.on("POST", LOGIN, move |_| {
+        let _ = entered_tx.lock().unwrap().send(());
+        let _ = released
+            .lock()
+            .unwrap()
+            .recv_timeout(std::time::Duration::from_secs(30));
+        Reply::json(
+            200,
+            serde_json::json!({ "access_token": "minted-a", "expires_in": 3600, "token_type": "Bearer" }),
+        )
+    });
+    let bound = std::time::Duration::from_secs(30);
+    let sign_in_b = async {
+        let asked = async {
+            while entered.try_recv().is_err() {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::time::timeout(bound, asked)
+            .await
+            .expect("the mint was asked for");
+        test_config::set(Some(b()));
+        release.send(()).unwrap();
+    };
+    let (minted, ()) = tokio::join!(
+        tokio::time::timeout(
+            bound,
+            key.access_token_for("https://mint-1172-a.example/.default")
+        ),
+        sign_in_b
+    );
+    let e = minted.expect("the mint ended").unwrap_err().to_string();
+    assert!(e.contains("sign-in is gone"), "{e}");
+
+    // B stored from the start: nothing minted.
+    let asked = server.requests_to(LOGIN).len();
+    let e = key
+        .access_token_for("https://mint-1172-b.example/.default")
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("sign-in is gone"), "{e}");
+    assert_eq!(server.requests_to(LOGIN).len(), asked);
+
+    // A stored: minted.
+    test_config::set(Some(a()));
+    release.send(()).unwrap();
+    let t = key
+        .access_token_for("https://mint-1172-c.example/.default")
+        .await
+        .unwrap();
+    assert_eq!(t, "minted-a");
+}
+
+/// The recorder's commands go with the call's own account only: with
+/// another stored, none is sent and no token is minted for it.
+#[tokio::test]
+async fn a_recorder_command_goes_only_while_the_call_is_the_store() {
+    use super::super::recorder::{Command, Meeting, Tracker};
+    let server = MockServer::start();
+    server.sign_in_with(a());
+    let key = CallKey::of_store();
+    test_config::set(Some(b()));
+    let recorder = Tracker::from_join(&serde_json::json!({ "roster": { "participants": {
+        "28:bdd75849-e0a6-4cce-8fc1-d7c0d4da43e5": { "endpoints": { "e1": { "endpointMetadata": {
+            "commandUrl": "https://api.flightproxy.teams.microsoft.com/api/v2/ep/x/v2/oncommand/1",
+        } } } },
+    } } }));
+    assert!(recorder.has_recorder());
+    let e = recorder
+        .command(
+            &crate::auth::token_hosts::http_client(),
+            &key,
+            &serde_json::json!({ "id": "8:orgid:a", "participantId": "p" }),
+            "chain-1",
+            Command::StartCaptions,
+            &Meeting::default(),
+        )
+        .await
+        .unwrap_err();
+    assert!(e.to_string().contains("sign-in is gone"), "{e}");
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+}
+
 /// The calling code reads the stored sign-in's tokens only here, and where
 /// a call or a session begins (and notes its sign-in) or nothing in a call
 /// yet: a source check, so a new request path can't skip the gate.
 #[test]
 fn calls_read_the_stored_tokens_only_through_the_gate() {
-    const READS: [&str; 4] = [
+    // (A token minted from the stored sign-in counts: the gate's own
+    // `key.access_token_for(` is the way, not `oauth`'s.)
+    const READS: [&str; 5] = [
         "get_skype_token()",
         "get_ic3_token()",
         "get_recorder_token()",
         "calling_token(&",
+        "access_token_for(",
     ];
     // (file, function): why it may read the store itself.
     const ALLOWED: [(&str, &str); 8] = [
@@ -190,8 +331,8 @@ fn calls_read_the_stored_tokens_only_through_the_gate() {
         ("outgoing.rs", "keep_conversation"),
         ("outgoing.rs", "resolve_meeting_id"),
         ("outgoing.rs", "start_tagged"),
-        // Media relays, gathered when a call's media starts.
-        ("relays.rs", "credentials"),
+        // A live event's file from its own site (no call).
+        ("live_stream.rs", "fetch_as"),
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/calling");
     let mut found = Vec::new();
@@ -220,7 +361,7 @@ fn calls_read_the_stored_tokens_only_through_the_gate() {
                     in_fn = id;
                 }
             }
-            if READS.iter().any(|r| line.contains(r))
+            if READS.iter().any(|r| reads(line, r))
                 && !line.trim_start().starts_with("//")
                 && !ALLOWED.contains(&(name.as_str(), in_fn.as_str()))
             {
@@ -233,4 +374,87 @@ fn calls_read_the_stored_tokens_only_through_the_gate() {
         "stored tokens read on a call's path outside call_account.rs (TASK-1172):\n{}",
         found.join("\n")
     );
+}
+
+/// Whether `line` reads `read` itself: not a call's key's method of that
+/// name (`key.access_token_for(`, the gate).
+fn reads(line: &str, read: &str) -> bool {
+    line.match_indices(read)
+        .any(|(at, _)| read.starts_with("get_") || !line[..at].ends_with('.'))
+}
+
+/// A renewal a call's request asked for runs to its save even when the
+/// request is dropped meanwhile (gather drops its relay request at
+/// `GATHERING_TIMEOUT`): Azure AD's answer rotates a personal account's
+/// refresh token (the one used is spent), and the new one is kept.
+#[tokio::test]
+async fn a_renewal_runs_to_its_save_when_the_calls_request_is_dropped() {
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+    let _one = crate::auth::oauth::net_tests::ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    let mut lapsed = signed_in_config();
+    lapsed.auth_flow = Some(crate::auth::TEAMS_LIVE_FLOW.into());
+    lapsed.set_identity(AccountIdentity {
+        kind: crate::identity::AccountKind::Personal,
+        mri: "8:live:.cid.abc".into(),
+        object_id: "00000000-0000-0000-0000-000000000abc".into(),
+        tenant_id: None,
+        display_name: None,
+        upn: None,
+    });
+    lapsed.set_skype_token("p-lapsed".into(), Some(0));
+    server.sign_in_with(lapsed);
+    // Azure AD holds its first answer until the request was dropped.
+    let (entered_tx, entered) = channel::<()>();
+    let (release, released) = channel::<()>();
+    let (entered_tx, released) = (Mutex::new(entered_tx), Mutex::new(released));
+    let n = AtomicUsize::new(0);
+    server.on("POST", LOGIN, move |_| {
+        if n.fetch_add(1, Ordering::SeqCst) == 0 {
+            let _ = entered_tx.lock().unwrap().send(());
+            let _ = released
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(30));
+        }
+        Reply::json(
+            200,
+            serde_json::json!({"access_token": "p-at", "refresh_token": "rt-new", "expires_in": 3599}),
+        )
+    });
+    server.json(
+        "POST",
+        "https://teams.live.com/api/auth/v2.0/authz/consumer",
+        200,
+        serde_json::json!({
+            "skypeToken": {"skypetoken": "p-skype", "expiresIn": 28799, "skypeid": "live:.cid.abc"},
+            "regionGtms": {"chatServiceAfd": "https://teams.live.com/api/chatsvc/consumer"},
+        }),
+    );
+    let key = CallKey::of_store();
+    let asked = async {
+        while entered.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+    };
+    // The request gives up while Azure AD holds the renewal: dropped.
+    let ended = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::select! {
+            t = key.skype_token() => Some(t),
+            () = asked => None,
+        }
+    })
+    .await
+    .expect("the renewal was asked for");
+    assert_eq!(ended, None, "the request ended before Azure AD answered");
+    release.send(()).unwrap();
+    let kept = || server.saved_config().and_then(|c| c.get_refresh_token());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while kept().as_deref() != Some("rt-new") && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(kept().as_deref(), Some("rt-new"));
 }

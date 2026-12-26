@@ -13,13 +13,18 @@
 //!   [`Config::shared`]), so a sign-in landing between a check and a read
 //!   can't hand the call another account's token;
 //! - else the call's own token while it is valid;
+//! - as a last resort, when a renewal couldn't be had, the stored token
+//!   (the call's account) and then the call's own, until their real end
+//!   ([`StoredToken::is_live`]: not the 5 minutes' margin a renewal keeps);
 //! - else none, and the request isn't sent.
 //!
 //! Another account's sign-in is never renewed for a call, and an empty
 //! store (signed out) counts as another account. A renewal that began for
 //! the call's account and ends after another account signed in isn't
 //! saved (`oauth`'s session: a sign-in starts a new one) and isn't handed
-//! to the call (the store is read again, with its account, after it).
+//! to the call (the store is read again, with its account, after it). A
+//! renewal runs as a task of its own: a request dropped meanwhile leaves it
+//! running to its save ([`renew_to_the_end`]).
 
 use crate::auth::{StoredToken, TokenStore};
 use crate::config::Config;
@@ -99,11 +104,15 @@ impl CallKey {
         self.store().is_some()
     }
 
-    /// The Skype token the call's request goes with now, without renewing.
-    pub fn skype_token_now(&self) -> Option<String> {
-        self.store()
-            .and_then(|c| usable(c.get_skype_token()))
+    /// The Skype token the call's request goes with now, without renewing:
+    /// the stored one (one read, the call's account), else its own; as a
+    /// last resort, either until its real end.
+    fn skype_token_now(&self) -> Option<String> {
+        let stored = self.store().and_then(|c| c.get_skype_token());
+        usable(stored.clone())
             .or_else(|| usable(self.own.clone()))
+            .or_else(|| live(stored))
+            .or_else(|| live(self.own.clone()))
     }
 
     /// The Skype token the call's request goes with, the stored sign-in
@@ -112,7 +121,7 @@ impl CallKey {
         if self
             .store()
             .is_some_and(|c| usable(c.get_skype_token()).is_none())
-            && let Err(e) = crate::auth::oauth::refresh_expired().await
+            && let Err(e) = renew_to_the_end(crate::auth::oauth::refresh_expired()).await
         {
             tracing::debug!("token renewal for a call request: {e:#}");
         }
@@ -124,7 +133,36 @@ impl CallKey {
     /// [`Self::skype_token`], or why there is none: the request isn't
     /// sent then.
     pub async fn token_or_err(&self) -> Result<String> {
-        self.skype_token().await.ok_or_else(gone)
+        match self.skype_token().await {
+            Some(t) => Ok(t),
+            None => Err(self.not_sent()),
+        }
+    }
+
+    /// Why a call's request has no token and isn't sent: its account's
+    /// sign-in is stored but couldn't be renewed, or another account (or
+    /// none) is signed in.
+    pub fn not_sent(&self) -> anyhow::Error {
+        if self.is_the_store() {
+            anyhow::anyhow!("The call's sign-in couldn't be renewed: not sent")
+        } else {
+            anyhow::anyhow!("The call's sign-in is gone (another account signed in): not sent")
+        }
+    }
+
+    /// A token for `scope` minted from the stored sign-in
+    /// ([`crate::auth::oauth::access_token_for`]) only while the store is
+    /// the call's account, before the mint and after it (a sign-in during
+    /// the mint): the recorder's, for its invitation and its commands.
+    pub async fn access_token_for(&self, scope: &str) -> Result<String> {
+        if !self.is_the_store() {
+            return Err(self.not_sent());
+        }
+        let token = crate::auth::oauth::access_token_for(scope).await?;
+        if !self.is_the_store() {
+            return Err(self.not_sent());
+        }
+        Ok(token)
     }
 
     /// The calling token a call's conversation request goes with (a work
@@ -135,15 +173,16 @@ impl CallKey {
     async fn calling_token(&self) -> Option<(bool, String)> {
         let c = self.store()?;
         if !super::consumer::calling_token_stale(&c) {
-            return calling_token_of(&c);
+            return calling_token_of(&c, usable);
         }
-        if let Err(e) = crate::auth::oauth::refresh().await {
+        if let Err(e) = renew_to_the_end(crate::auth::oauth::refresh()).await {
             tracing::debug!("calling token renewal for a call request: {e:#}");
-            return None;
         }
         // (Read again with its account: another may have signed in
-        // meanwhile.)
-        calling_token_of(&*self.store()?)
+        // meanwhile. A renewal that failed leaves the stored one, until its
+        // real end.)
+        let c = self.store()?;
+        calling_token_of(&c, usable).or_else(|| calling_token_of(&c, live))
     }
 
     /// The authentication headers of a call's conversation request with
@@ -165,6 +204,29 @@ impl CallKey {
             (false, token) => Some(token),
             (true, _) => None,
         }
+    }
+
+    /// The media relays' (TRAP) request for the call: whether the account
+    /// is a personal one, its calling token and a work account's Skype
+    /// token (for a 401 that asks for it), each through the gate; None
+    /// when the call has no calling token from its account.
+    pub(crate) async fn relay_tokens(&self) -> Option<(bool, String, Option<String>)> {
+        let (personal, token) = self.calling_token().await?;
+        let skype = if personal {
+            None
+        } else {
+            self.skype_token().await
+        };
+        Some((personal, token, skype))
+    }
+
+    /// The call's account as a cache key (its object id and tenant), empty
+    /// when it has none.
+    pub(crate) fn account_id(&self) -> String {
+        self.account
+            .as_ref()
+            .map(|a| format!("{}/{}", a.oid, a.tenant.as_deref().unwrap_or_default()))
+            .unwrap_or_default()
     }
 
     /// The store, as one read has it, when it is still this call's
@@ -202,18 +264,39 @@ fn usable(t: Option<StoredToken>) -> Option<String> {
         .map(|t| t.token)
 }
 
-fn calling_token_of(c: &Config) -> Option<(bool, String)> {
+/// A renewal of the stored sign-in run as a task of its own, and awaited: a
+/// call's request dropped meanwhile (gather's timeout, a hang-up) leaves it
+/// running to its save, so a personal account's rotated refresh token (the
+/// one used is spent) isn't lost between Azure AD's answer and the save.
+async fn renew_to_the_end<F>(renewal: F) -> Result<bool>
+where
+    F: std::future::Future<Output = Result<bool>> + Send + 'static,
+{
+    match tokio::spawn(renewal).await {
+        Ok(renewed) => renewed,
+        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+        Err(e) => Err(anyhow::anyhow!("the token renewal was stopped: {e}")),
+    }
+}
+
+/// A token that may still go as a last resort: present, not empty, its
+/// real end not reached.
+fn live(t: Option<StoredToken>) -> Option<String> {
+    t.filter(|t| t.is_live() && !t.token.is_empty())
+        .map(|t| t.token)
+}
+
+fn calling_token_of(
+    c: &Config,
+    may_go: fn(Option<StoredToken>) -> Option<String>,
+) -> Option<(bool, String)> {
     let personal = super::consumer::is_personal_config(c);
     let t = if personal {
         c.get_skype_token()
     } else {
         c.get_ic3_token()
     };
-    usable(t).map(|t| (personal, t))
-}
-
-pub(crate) fn gone() -> anyhow::Error {
-    anyhow::anyhow!("The call's sign-in is gone (another account signed in): not sent")
+    may_go(t).map(|t| (personal, t))
 }
 
 #[cfg(test)]

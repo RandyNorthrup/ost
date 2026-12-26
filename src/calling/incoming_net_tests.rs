@@ -1802,9 +1802,10 @@ async fn a_new_offer_in_a_one_to_one_call_keeps_its_video() {
         controller: None,
     };
     let http = crate::auth::token_hosts::http_client();
-    let (sdp, moved, _, _) = send_reanswer(&http, "test-skype", reanswer(true))
-        .await
-        .unwrap();
+    let (sdp, moved, _, _) =
+        send_reanswer(&http, &Default::default(), "test-skype", reanswer(true))
+            .await
+            .unwrap();
     let (local, _, map) = moved.expect("the media moves");
     assert!(map.is_none());
     let video = cfg!(feature = "video");
@@ -1812,7 +1813,7 @@ async fn a_new_offer_in_a_one_to_one_call_keeps_its_video() {
     assert_eq!(local.camera_on, video);
     assert_eq!(sdp.contains("a=rtpmap:108 H264/90000"), video, "{sdp}");
     // Camera off: the video is still received, ours isn't sent.
-    let (_, moved, _, _) = send_reanswer(&http, "test-skype", reanswer(false))
+    let (_, moved, _, _) = send_reanswer(&http, &Default::default(), "test-skype", reanswer(false))
         .await
         .unwrap();
     let (local, _, _) = moved.unwrap();
@@ -2086,7 +2087,9 @@ async fn a_web_callers_offer_is_answered_and_its_media_connects() {
     let _ep = Endpoint::set();
     server.json("POST", &cc("answer"), 200, json!({}));
     accept_with_leg(&server);
-    let caller = webrtc_audio::LocalAudio::prepare().await.unwrap();
+    let caller = webrtc_audio::LocalAudio::prepare(&Default::default())
+        .await
+        .unwrap();
     let offer = caller.offer_sdp();
     let call = IncomingCall::parse(&legacy(Some(&offer)).to_string()).unwrap();
     let answering = tokio::spawn(async move { auth().answer(call, false, true).await });
@@ -2193,7 +2196,7 @@ async fn an_answer_keeps_a_mute_clicked_while_it_connects() {
     for (n, (microphone_on, start, click)) in cases.into_iter().enumerate() {
         let answer_url = cc(&format!("answer-{n}"));
         server.json("POST", &answer_url, 200, json!({}));
-        let caller = webrtc_audio::LocalAudio::prepare().await.unwrap();
+        let caller = webrtc_audio::LocalAudio::prepare(&Default::default()).await.unwrap();
         let offer = caller.offer_sdp();
         let mut invitation = legacy(Some(&offer));
         invitation["callInvitation"]["links"]["mediaAnswer"] = json!(answer_url);

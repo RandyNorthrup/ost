@@ -2421,14 +2421,20 @@ async fn our_offers_data_line_opens_when_the_answer_takes_it() {
 #[tokio::test]
 async fn the_media_prepared_for_a_call_takes_the_mute_handed_in() {
     let m = Arc::new(AtomicBool::new(false));
-    let local = with_call_mute(m.clone(), LocalAudio::prepare())
+    let local = with_call_mute(m.clone(), LocalAudio::prepare(&Default::default()))
         .await
         .unwrap();
     assert!(
         local.mute.as_ref().is_some_and(|l| Arc::ptr_eq(l, &m)),
         "the media didn't take the call's mute"
     );
-    assert!(LocalAudio::prepare().await.unwrap().mute.is_none());
+    assert!(
+        LocalAudio::prepare(&Default::default())
+            .await
+            .unwrap()
+            .mute
+            .is_none()
+    );
 }
 
 /// A call (A offered: placed, joined, moved, transferred, a consult; B

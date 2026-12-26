@@ -1613,14 +1613,7 @@ impl OutgoingCall {
         );
         Box::pin(async move {
             recorder
-                .command(
-                    &net.http,
-                    &net.token.token_or_err().await?,
-                    &me,
-                    &call_id,
-                    command,
-                    &meeting,
-                )
+                .command(&net.http, &net.token, &me, &call_id, command, &meeting)
                 .await
         })
     }
@@ -3824,12 +3817,9 @@ impl OutgoingCall {
             "controlVideoStreaming": cb("call/controlVideoStreaming/"),
             "csrcInfo": cb("call/csrcInfo/"),
         });
-        let Some(token) = self.key.skype_token_now() else {
-            return Op::fail(super::call_account::gone());
-        };
         super::incoming::answer_renegotiation_op(
             &self.http,
-            &token,
+            &self.key,
             &self.media,
             Some(self.me.clone()),
             Some(controller),
@@ -7085,7 +7075,7 @@ async fn start_tagged(
     } = TargetPlan::of(thread_id, &target, cfg!(feature = "video"));
     let surl = format!("{}/x{call_tag}/", surl.trim_end_matches('/'));
 
-    let mut local = LocalAudio::prepare().await?;
+    let mut local = LocalAudio::prepare(&key).await?;
     // abs-send-time and REMB only for a call to a person (with or without
     // video built in).
     local.one_to_one = matches!(target, Target::Person(..) | Target::PersonWith(..));

@@ -1869,6 +1869,47 @@ async fn a_renegotiation_needs_its_offer_and_our_media() {
     assert!(e.contains("No WebRTC media"), "{e}");
 }
 
+/// A peer's re-offer answered while the call's Skype token is within its
+/// renewal margin (200 s left, the stored one and the call's own): the
+/// sign-in is renewed first and the answer goes with the new token, as a
+/// hold, a resume and our re-offers do (TASK-1172).
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn a_re_offer_near_the_tokens_end_is_answered_with_a_renewed_token() {
+    use super::super::webrtc_audio::session_tests as media;
+    use crate::auth::oauth::net_tests;
+    let _one = net_tests::ONE_AT_A_TIME.lock().await;
+    let server = server();
+    let mut near = signed_in_config();
+    near.set_skype_token("near-skype".into(), Some(200));
+    server.sign_in_with(near);
+    net_tests::token_endpoint(&server, net_tests::WORK_TOKEN);
+    server.json(
+        "POST",
+        "https://teams.microsoft.com/api/authsvc/v1.0/authz",
+        200,
+        json!({"tokens": {"skypeToken": "new-skype", "expiresIn": 86399}}),
+    );
+    let (_da, _db) = (media::give_devices(), media::give_devices());
+    let (la, lb) = (media::local(43, false).await, media::local(44, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (a, _b) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut c = call();
+    c.key = crate::calling::call_account::CallKey::of_store().with_own(
+        crate::auth::StoredToken::new("near-skype".into(), Some(200)),
+    );
+    c.media = Some(a);
+    let event = json!({ "body": { "mediaNegotiation": {
+        "mediaContent": { "blob": answer_sdp, "contentType": "application/sdp" },
+        "links": { "mediaAnswer": leg("mediaAnswer") },
+    } } });
+    let answered = c.answer_renegotiation(&event).await;
+    let sent = server.requests_to(&leg("mediaAnswer"));
+    assert_eq!(sent.len(), 1, "{answered:?}");
+    assert_eq!(sent[0].header("x-skypetoken"), Some("new-skype"));
+}
+
 #[tokio::test]
 async fn an_answer_is_acknowledged_with_an_empty_body() {
     let server = server();

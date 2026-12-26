@@ -422,7 +422,7 @@ fn reoffer_body(
 /// only in the apply steps.
 pub(crate) fn answer_renegotiation_op(
     http: &reqwest::Client,
-    skype_token: &str,
+    key: &super::call_account::CallKey,
     session: &Option<webrtc_audio::WebRtcAudioSession>,
     me: Option<(serde_json::Value, String)>,
     controller: Option<serde_json::Value>,
@@ -430,9 +430,14 @@ pub(crate) fn answer_renegotiation_op(
 ) -> Op<Option<webrtc_audio::WebRtcAudioSession>, bool> {
     match prepare_reanswer(session, me, controller, event) {
         Ok(prepared) => {
-            let (http, token) = (http.clone(), skype_token.to_string());
+            // (The token asked when the answer goes, renewed if it must
+            // be, as hold, resume and re-offers do: TASK-1172.)
+            let (http, key) = (http.clone(), key.clone());
             Op::staged(
-                async move { send_reanswer(&http, &token, prepared).await },
+                async move {
+                    let token = key.token_or_err().await?;
+                    send_reanswer(&http, &key, &token, prepared).await
+                },
                 apply_reanswer,
             )
         }
@@ -539,6 +544,7 @@ type SentReanswer = (String, Option<MovedMedia>, String, Option<String>);
 
 async fn send_reanswer(
     http: &reqwest::Client,
+    key: &super::call_account::CallKey,
     skype_token: &str,
     r: Reanswer,
 ) -> Result<SentReanswer> {
@@ -563,7 +569,7 @@ async fn send_reanswer(
         let map = (meeting || from_mixer)
             .then(|| webrtc_audio::MidMap::for_meeting_offer(&offer))
             .flatten();
-        let mut local = webrtc_audio::LocalAudio::prepare().await?;
+        let mut local = webrtc_audio::LocalAudio::prepare(key).await?;
         match map {
             Some(map) => {
                 let canonical = map.to_ours(&offer);
@@ -1862,7 +1868,7 @@ impl ActiveCall {
             Ok(me) => me,
             Err(e) => return super::call_request::failed(e),
         };
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, key) = (auth.http.clone(), self.key.clone());
         let (recorder, call_id, meeting) = (
             self.recorder.clone(),
             self.call_id().unwrap_or_default(),
@@ -1870,7 +1876,7 @@ impl ActiveCall {
         );
         Box::pin(async move {
             recorder
-                .command(&http, &token, &me, &call_id, command, &meeting)
+                .command(&http, &key, &me, &call_id, command, &meeting)
                 .await
         })
     }
@@ -2572,7 +2578,7 @@ impl ActiveCall {
             .me
             .as_ref()
             .map(|m| (m.json(), m.callback("call/mediaAcknowledgement/")));
-        answer_renegotiation_op(&auth.http, &auth.skype_token, &self.webrtc, me, None, event)
+        answer_renegotiation_op(&auth.http, &self.key, &self.webrtc, me, None, event)
             .map_call(Self::media_mut)
     }
 
@@ -3262,7 +3268,7 @@ async fn answer_webrtc(
     with_video: bool,
     microphone_on: bool,
 ) -> Result<ActiveCall> {
-    let mut local = webrtc_audio::LocalAudio::prepare().await?;
+    let mut local = webrtc_audio::LocalAudio::prepare(key).await?;
     // A peer's offer (a processor's goes to `answer_meeting_offer`).
     local.one_to_one = true;
     // Accept the caller's video whenever it's offered (Teams shows it even
@@ -3388,7 +3394,7 @@ async fn answer_meeting_offer(
     let canonical = map.to_ours(raw);
     let mut parsed =
         webrtc_audio::WebRtcOffer::parse(&canonical).context("Meeting offer without DTLS-SRTP")?;
-    let mut local = webrtc_audio::LocalAudio::prepare().await?;
+    let mut local = webrtc_audio::LocalAudio::prepare(key).await?;
     local.meeting = true;
     local.receive_video = true;
     local.camera_on = cfg!(feature = "video") && with_video;
@@ -4058,10 +4064,7 @@ pub struct CallAuth {
 
 impl CallAuth {
     pub async fn load(key: &super::call_account::CallKey) -> Result<Self> {
-        let skype_token = key
-            .skype_token()
-            .await
-            .ok_or_else(super::call_account::gone)?;
+        let skype_token = key.skype_token().await.ok_or_else(|| key.not_sent())?;
         Ok(Self {
             http: crate::auth::token_hosts::http_client(),
             skype_token,
