@@ -658,3 +658,110 @@ fn a_video_apps_frame_made_before_the_choice_never_comes_back() {
     filter::set_active(false);
     choose(Background::None);
 }
+
+/// The masks the counting stand-in made.
+static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Answers as `Answers` does, after 3 ms, counting its masks.
+struct Counting;
+impl Segment for Counting {
+    fn segment(&self, rgb: &[u8]) -> anyhow::Result<Vec<f32>> {
+        std::thread::sleep(Duration::from_millis(3));
+        MADE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(dark_is_a_person(rgb))
+    }
+}
+fn counting() -> anyhow::Result<Box<dyn Segment>> {
+    Ok(Box::new(Counting))
+}
+
+// Issue #737 (TASK-1183): a benchmark gets the model's time for every
+// mask, not only the newest a frame took.
+#[test]
+fn every_masks_model_time_is_kept_when_asked() {
+    let _g = fresh();
+    choose(Background::Blur(Blur::Standard));
+    MADE.store(0, std::sync::atomic::Ordering::SeqCst);
+    let mut p = Processor::with_segmenter(counting);
+    p.keep_inference_times();
+    run(&mut p, &room(W, H, true), W, H, Duration::from_millis(400));
+    // (The last picture's mask comes in after the last frame: the kept
+    // times are gathered until they match the masks made and stay so for
+    // 50 ms, at most 10 s, rather than after a fixed wait; TASK-1182.)
+    let mut times = Vec::new();
+    let until = Instant::now() + Duration::from_secs(10);
+    let mut settled = (usize::MAX, Instant::now());
+    let made = loop {
+        times.extend(p.take_inference_times());
+        let made = MADE.load(std::sync::atomic::Ordering::SeqCst) as usize;
+        if made != times.len() || made != settled.0 {
+            settled = (made, Instant::now());
+        } else if settled.1.elapsed() >= Duration::from_millis(50) {
+            break made;
+        }
+        if Instant::now() > until {
+            break made;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(made > 1, "{made}");
+    assert_eq!(times.len(), made, "one time per mask");
+    assert!(
+        times.iter().all(|t| *t >= Duration::from_millis(3)),
+        "{times:?}"
+    );
+    assert!(p.take_inference_times().is_empty(), "taken");
+    choose(Background::None);
+}
+
+#[test]
+fn no_model_times_are_kept_unless_asked() {
+    let _g = fresh();
+    choose(Background::Blur(Blur::Standard));
+    let mut p = Processor::with_segmenter(counting);
+    run(&mut p, &room(W, H, true), W, H, Duration::from_millis(100));
+    std::thread::sleep(Duration::from_millis(50));
+    assert!(p.take_inference_times().is_empty());
+    choose(Background::None);
+}
+
+/// While set, the held loader doesn't finish loading.
+static LOAD_HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn loads_when_let_go() -> anyhow::Result<Box<dyn Segment>> {
+    while LOAD_HELD.load(std::sync::atomic::Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    answers()
+}
+
+/// Waits (at most 10 s) until `p`'s model isn't starting any more.
+fn started(p: &Processor) -> bool {
+    let until = Instant::now() + Duration::from_secs(10);
+    while p.model_starting() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    !p.model_starting()
+}
+
+// Codex on #1018: camera_replay waits for a model still loading before it
+// takes the last masks' times.
+#[test]
+fn the_model_is_starting_only_from_its_worker_to_its_load() {
+    let _g = fresh();
+    choose(Background::Blur(Blur::Standard));
+    LOAD_HELD.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut p = Processor::with_segmenter(loads_when_let_go);
+    assert!(!p.model_starting(), "no worker yet");
+    let mut f = room(W, H, true);
+    p.process(W as u32, H as u32, &mut f);
+    assert!(p.model_starting(), "its model is loading");
+    LOAD_HELD.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert!(started(&p), "loaded");
+    // One that never loads is not starting either, once it has failed.
+    let mut dead = Processor::with_segmenter(never_loads);
+    let mut f = room(W, H, true);
+    dead.process(W as u32, H as u32, &mut f);
+    assert!(started(&dead), "failed");
+    choose(Background::None);
+}

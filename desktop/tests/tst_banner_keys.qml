@@ -70,6 +70,23 @@ Item {
             compare(keyCalls().pop(), "false,false", why + ": given back")
         }
 
+        // Another account, or a refused sign-in (accountGone; Codex on #976):
+        // a message's banner goes, a quick reply being written in it too; a
+        // ringing call's stays (calls go on as they are).
+        function test_another_account_takes_the_banners_but_a_calls() {
+            const b = banners()
+            const r = reply(b)
+            verify(r, "the message banner's quick reply")
+            r.text = "half a reply"
+            const ring = toast("bk-call"); ring.kind = "call"; ring.quickReply = false; ring.text = "Calling"
+            b.add(ring)
+            tryVerify(() => b.onScreen.length === 2, 2000, "both banners shown")
+            chatBackend.accountGone()
+            compare(b.onScreen, ["bk-call"], "only the call's stays")
+            verify(!b.toasts["bk-1"], "the message banner is forgotten")
+            verify(!reply(b), "no quick reply left")
+            verify(b.visible, "the call's banner still shows")
+        }
         function test_a_banner_that_comes_up_by_itself_never_asks() {
             const b = banners()
             wait(300)

@@ -175,6 +175,9 @@ unsafe extern "C" {
     /// Close every open popup in every window but those with
     /// `keepOnMasking` set; how many (src/native.cpp; the Qt thread).
     fn ost_close_popups_for_masking() -> core::ffi::c_int;
+    /// Close every open popup but a call window's, the sign-in page's and
+    /// the sign-in's own; how many (src/native.cpp; the Qt thread).
+    fn ost_close_popups_for_account() -> core::ffi::c_int;
     /// Put text (and its HTML form) on the clipboard (src/native.cpp).
     fn ost_set_clipboard(text: *const core::ffi::c_char, html: *const core::ffi::c_char);
     /// Route http(s) links through Backend::open_web_link, and the
@@ -1489,6 +1492,8 @@ use calling_logic::ReofferStep;
 mod chat;
 #[path = "backend_chat_logic.rs"]
 mod chat_logic;
+#[path = "backend_kept_start.rs"]
+mod kept_start;
 use chat::CHAT;
 #[path = "backend_files.rs"]
 mod files;
@@ -1791,6 +1796,13 @@ mod call_end_logic;
 mod call_waiting;
 #[path = "content_share.rs"]
 mod content_share;
+/// Pushes delivered again, announced once (TASK-1135).
+#[path = "delivered.rs"]
+mod delivered;
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+#[path = "delivered_call_tests.rs"]
+mod delivered_call_tests;
 /// A call's callbacks registered again at a new push address (TASK-0914).
 #[path = "links_update.rs"]
 mod links_update;
@@ -1923,6 +1935,85 @@ struct CallSlot {
 
 /// How many calls that rang while busy are remembered.
 const UNANSWERED_WHILE_BUSY: usize = 16;
+
+/// What an incoming call's invitation does (on_call_event).
+#[derive(Debug, PartialEq, Eq)]
+enum Incoming {
+    /// It rings (the slot is free).
+    Rings,
+    /// It rings over the call we're in (call waiting, TASK-0502).
+    Waits,
+    /// The invitation of the call ringing or answered now, delivered
+    /// again: the same call, as before.
+    Again,
+    /// An invitation already announced, delivered again after its call
+    /// (TASK-1135): not announced twice.
+    Repeated,
+    /// A second call while busy that call waiting can't ring (another call
+    /// rings or waits, a consult, a breakout room, the lobby, three held):
+    /// noted as unanswered, as before, and not marked as announced, so the
+    /// same invitation delivered again once the slot is free rings.
+    Busy,
+}
+
+/// What `call` (its invitation's `key`: [`delivered::call_key`]) does
+/// with the slot as it is. The key is marked only where it rings: a free
+/// slot, or call waiting once [`call_waiting::can_ring_over`] says yes. The
+/// caller holds the slot's lock from here through `call_waiting::ring`,
+/// whose own can_wait check then sees the same slot, so a call marked here
+/// rings. A delivery stopped before that lets its redelivery through.
+fn incoming_action(
+    slot: &mut CallSlot,
+    call: &IncomingCall,
+    key: Option<&str>,
+    seen: &mut delivered::Delivered,
+    now: std::time::Instant,
+) -> Incoming {
+    incoming_action_when(slot, call, key, seen, now, call_waiting::can_ring_over)
+}
+
+/// [`incoming_action`] with the call-waiting check given (the tests' stand-in
+/// for a slot state a unit test can't build: a live call, a consult, a
+/// breakout room, the lobby, held calls).
+fn incoming_action_when(
+    slot: &mut CallSlot,
+    call: &IncomingCall,
+    key: Option<&str>,
+    seen: &mut delivered::Delivered,
+    now: std::time::Instant,
+    can_wait: fn(&CallSlot) -> bool,
+) -> Incoming {
+    if slot.busy() {
+        let id = call.call_id();
+        // The ringing (or answered) call's invitation delivered again
+        // is not another call.
+        let again = id
+            .as_ref()
+            .is_some_and(|i| slot.unanswered_while_busy.contains(i) || slot.is_current_call(i));
+        // (Noted as unanswered only for a call that rings over ours, or
+        // one noted before: an ended call's invitation delivered again is
+        // no missed call.)
+        return if again {
+            slot.note_unanswered(id);
+            Incoming::Again
+        } else if seen.announced(key, now) {
+            Incoming::Repeated
+        } else if !can_wait(slot) {
+            slot.note_unanswered(id);
+            Incoming::Busy
+        } else if seen.first_of(key, now) {
+            slot.note_unanswered(id);
+            Incoming::Waits
+        } else {
+            Incoming::Repeated
+        };
+    }
+    if seen.first_of(key, now) {
+        Incoming::Rings
+    } else {
+        Incoming::Repeated
+    }
+}
 
 impl CallSlot {
     /// In a call or meeting, placing or joining one, or one is ringing:
@@ -4302,6 +4393,10 @@ fn dispose_preheat(mut p: Preheat) {
     });
 }
 
+#[path = "prejoin_request.rs"]
+mod prejoin_request;
+use prejoin_request::PrejoinRequest;
+
 /// The pre-join's details `now` with a meeting theme's fetched pictures
 /// (`pictured`), while they still show the meeting the pictures were
 /// fetched for (`first`, the details that went out with its theme): the
@@ -4384,6 +4479,7 @@ async fn preheat_for_prejoin(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     url: String,
     link: outgoing::MeetingLink,
+    request: PrejoinRequest,
 ) {
     use teams_cli::calling::phone_audio::{
         PSTN_CAPABILITIES_TIMEOUT, has_meeting_details, prejoin_fallback, prejoin_pstn,
@@ -4394,11 +4490,7 @@ async fn preheat_for_prejoin(
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
     {
         let mut slot = call_slot().lock().await;
-        if let Some(old) = slot.preheat.take() {
-            old.stop.notify_one();
-            dispose_preheat(old);
-        }
-        slot.preheat = Some(Preheat {
+        let preheat = Preheat {
             url,
             tag: tag.clone(),
             call: None,
@@ -4407,27 +4499,23 @@ async fn preheat_for_prejoin(
             breakout: None,
             joining: false,
             early: Vec::new(),
-        });
-    }
-    let ours = |slot: &CallSlot| slot.preheat.as_ref().is_some_and(|p| p.tag == tag);
-    let publish = |available: bool, how: &'static str| {
-        let tag = tag.clone();
-        let qt = qt.clone();
-        async move {
-            if call_slot()
-                .lock()
-                .await
-                .preheat
-                .as_ref()
-                .is_none_or(|p| p.tag != tag)
-            {
-                return;
-            }
-            tracing::info!(available, how, "pre-join phone audio");
-            let json = serde_json::json!({ "checked": true, "available": available }).to_string();
-            let _ =
-                qt.queue(move |_| calling::set_prejoin_phone_json(QString::from(json.as_str())));
+        };
+        if !request.replace_preheat(&mut slot, Some(preheat)) {
+            return;
         }
+    }
+    let ours = |slot: &CallSlot| {
+        request.is_current() && slot.preheat.as_ref().is_some_and(|p| p.tag == tag)
+    };
+    let publish = async |available: bool, how: &'static str| {
+        if !ours(&*call_slot().lock().await) {
+            return;
+        }
+        tracing::info!(available, how, "pre-join phone audio");
+        let json = serde_json::json!({ "checked": true, "available": available }).to_string();
+        request.queue(&qt, move || {
+            calling::set_prejoin_phone_json(QString::from(json.as_str()));
+        });
     };
     let mut events = teams_cli::event_hub::subscribe();
     // The meeting's checks as they come, from the call's answer and its
@@ -4440,6 +4528,9 @@ async fn preheat_for_prejoin(
         .ok()
         .and_then(|c| c.self_mri())
         .unwrap_or_default();
+    if !request.is_current() {
+        return;
+    }
     tracing::info!("pre-join: preheating the meeting's call");
     let start = outgoing::preheat_meeting(&link, &tag, cancel_rx);
     tokio::pin!(start);
@@ -4461,11 +4552,8 @@ async fn preheat_for_prejoin(
                             // Its title and times, for a pre-join opened
                             // from a link (Teams' pre-join shows them).
                             if let Some(i) = teams_cli::calling::meeting_info::from_join_response(d) {
-                                // (And how many are in it already: Teams'
-                                // auto-mute, TASK-0605.)
-                                // (And who is in it already: Teams' auto-mute
-                                // and the header's participant summary,
-                                // TASK-0605, TASK-0625.)
+                                // People already in the meeting: auto-mute
+                                // and the header's participant summary.
                                 let people = teams_cli::calling::roster::prejoin_people(
                                     &call.joined_roster(),
                                     call.endpoint_id(),
@@ -4513,7 +4601,7 @@ async fn preheat_for_prejoin(
                                 // can't arrive before the details it merges
                                 // into, even when they're cached.)
                                 let first = info.clone();
-                                let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
+                                request.queue(&qt, move || calling::set_prejoin_info_json(QString::from(info.as_str())));
                                 if let Some(t) = theme {
                                     // Its pictures, then merged into the
                                     // details the pre-join shows by then, if
@@ -4532,7 +4620,7 @@ async fn preheat_for_prejoin(
                                                 pictured[k] = crate::video_effects::theme_image(&uri).await.into();
                                             }
                                         }
-                                        let _ = qt.queue(move |_| {
+                                        request.queue(&qt, move || {
                                             let now = calling::prejoin_info_json().to_string();
                                             if let Some(updated) = with_theme_pictures(&now, &first, pictured) {
                                                 calling::set_prejoin_info_json(QString::from(updated.as_str()));
@@ -4548,7 +4636,7 @@ async fn preheat_for_prejoin(
                             checks.merge(&call.join_checks());
                             info_out = true;
                             let info = serde_json::json!({ "checks": checks.to_json() }).to_string();
-                            let _ = qt.queue(move |_| calling::set_prejoin_info_json(QString::from(info.as_str())));
+                            request.queue(&qt, move || calling::set_prejoin_info_json(QString::from(info.as_str())));
                         }
                         // A town hall we present in: Teams' split Join now.
                         let e = call.event();
@@ -4559,7 +4647,7 @@ async fn preheat_for_prejoin(
                         } else {
                             String::new()
                         };
-                        let _ = qt.queue(move |_| calling::set_prejoin_event_json(QString::from(ev.as_str())));
+                        request.queue(&qt, move || calling::set_prejoin_event_json(QString::from(ev.as_str())));
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
                             // What came while it was being placed (the
@@ -4584,6 +4672,7 @@ async fn preheat_for_prejoin(
                         }
                         return;
                     }
+                    Err(_) if !ours(&slot) => return,
                     Err(e) => {
                         tracing::info!("pre-join: preheat failed: {}", short_error(&e));
                         if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {
@@ -4634,7 +4723,7 @@ async fn preheat_for_prejoin(
                 if checks.merge(&update) && info_out {
                     tracing::info!(captcha = checks.captcha, consent = checks.consent, "pre-join: the meeting's checks changed");
                     let now = checks.to_json();
-                    let _ = qt.queue(move |_| {
+                    request.queue(&qt, move || {
                         let info = calling::prejoin_info_json().to_string();
                         let Ok(mut i) = serde_json::from_str::<serde_json::Value>(&info) else { return };
                         i["checks"] = now;
@@ -8875,7 +8964,43 @@ const REQUESTS_STEM: &str = "chat-requests";
 /// The account (its MRI) whose queued sends, drafts and answered chat
 /// requests this profile keeps, recorded beside them (0.6.1).
 const ACCOUNT_STEM: &str = "account";
-const PROFILE_STATE_STEMS: [&str; 4] = [OUTBOX_STEM, DRAFTS_STEM, REQUESTS_STEM, ACCOUNT_STEM];
+/// Scheduled messages' cancels still on their way (TASK-1178).
+pub(crate) const CANCELS_STEM: &str = "scheduled-cancels";
+/// The sign-in's own account (its token's identity, lowercased as my_mri
+/// is), or None while none is known (TASK-1178). Not my_mri: that copy
+/// may lag behind an account change.
+pub(crate) fn signed_in_account() -> Option<String> {
+    teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.self_mri())
+        .filter(|m| !m.is_empty())
+        .map(|m| m.to_ascii_lowercase())
+}
+
+/// The client for one try of a kept cancel (TASK-1178): the stored sign-in
+/// as it is now (its tokens renewed if they lapsed during a long wait),
+/// and only if that same sign-in's own account, read from the client's own
+/// config (so from the same read as its token), is `account`, the
+/// cancel's; else the try is stopped: a cancel never goes with another
+/// account's token, also if that account signs in during the wait.
+pub(crate) async fn cancel_client(account: &str) -> anyhow::Result<TeamsClient> {
+    let client = TeamsClient::new().await?;
+    if !client
+        .self_mri()
+        .is_some_and(|me| crate::scheduled_cancels::same_account(&me, account))
+    {
+        return Err(teams_cli::api::client::user_action::Stopped.into());
+    }
+    Ok(client)
+}
+
+const PROFILE_STATE_STEMS: [&str; 5] = [
+    OUTBOX_STEM,
+    DRAFTS_STEM,
+    REQUESTS_STEM,
+    ACCOUNT_STEM,
+    CANCELS_STEM,
+];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
 /// "Blocked"): Teams keeps them as the chat's `interopconversationstatus`
@@ -9212,6 +9337,23 @@ fn apply_pushed_to_open(
         .flatten();
     api::messages::mark_first_unread(timeline, opened_at);
     Some((changed, newest_ids(timeline)))
+}
+
+/// The open chat's kept timeline without Seen, when a roster push left no
+/// rule (its roster read refused): applying a rule of None changes nothing
+/// shown, so a Seen from before would stay (Codex on #980). Whether it
+/// showed one.
+pub(super) fn take_back_seen(chat_id: &str) -> bool {
+    let mut timelines = server_timelines().lock().unwrap();
+    let Some(timeline) = timelines.get_mut(chat_id) else {
+        return false;
+    };
+    let mut changed = false;
+    for m in timeline.iter_mut().filter(|m| m.mine && m.seen) {
+        m.seen = false;
+        changed = true;
+    }
+    changed
 }
 
 /// `chat_id`'s timeline from a page asked for at `asked`, with the
@@ -10907,6 +11049,9 @@ pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
     outbox().clear();
     // (The edits that weren't saved, kept in memory, TASK-1012.)
     crate::edit_drafts::clear();
+    // (Cancels of its scheduled messages still on their way: never sent
+    // with another sign-in, TASK-1178.)
+    crate::scheduled_cancels::clear();
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }
@@ -11001,6 +11146,7 @@ pub(crate) fn forget_another_accounts_state() {
     }
     tracing::info!("signed in as another account than the kept sends and drafts are: they went");
     outbox().clear();
+    crate::scheduled_cancels::clear();
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }
@@ -11096,32 +11242,21 @@ fn config_self_mri() -> Option<String> {
         .map(|m| m.to_ascii_lowercase())
 }
 
-/// The kept chat list (the published JSON) at `path`, when it is `me`'s.
-fn read_kept_chat_list(path: &std::path::Path, me: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-    let owner = v["me"].as_str()?;
-    if owner.is_empty() || !owner.eq_ignore_ascii_case(me) {
-        return None;
-    }
-    let chats = v["chats"].as_array()?;
-    (!chats.is_empty()).then(|| serde_json::to_string(chats).ok())?
-}
-
-/// Keep `chats_json` (the published list) as `me`'s at `path`.
-fn write_kept_chat_list(path: &std::path::Path, me: &str, chats_json: &str) {
-    let Ok(chats) = serde_json::from_str::<serde_json::Value>(chats_json) else {
-        return;
-    };
-    let body = json!({ "me": me.to_ascii_lowercase(), "chats": chats });
-    if let Err(e) = teams_cli::private_fs::write_private(path, body.to_string().as_bytes()) {
-        tracing::debug!("chat list not kept: {e}");
-    }
-}
-
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod kept_chat_list_tests {
     use super::*;
+
+    /// The kept chat list (the published JSON) at `path`, when it is `me`'s.
+    fn read_kept_chat_list(path: &std::path::Path, me: &str) -> Option<String> {
+        kept_start::chats_of(&kept_start::read(path, me)?)
+    }
+
+    /// Keep `chats_json` (the published list) as `me`'s at `path`.
+    fn write_kept_chat_list(path: &std::path::Path, me: &str, chats_json: &str) {
+        let chats: serde_json::Value = serde_json::from_str(chats_json).unwrap();
+        kept_start::write(path, &kept_start::body(me, &chats, None));
+    }
 
     /// The kept chat list comes back for the same account only, as the
     /// list that was published, and the file is owner-only.
@@ -12065,6 +12200,20 @@ pub(super) fn forget_open_extras(chat_id: &str) {
     open_extras().lock().unwrap().remove(chat_id);
 }
 
+/// Take the chat's Seen back (its roster couldn't be read after a change):
+/// from what its last full read kept for page-only reads, and its kept
+/// horizons, counted, so a read on its way can't bring it back (Codex on
+/// #980). True when horizons were kept.
+pub(super) fn forget_seen(chat_id: &str) -> bool {
+    // The extras stay locked until the count is up: a full read saves its
+    // Seen under this lock checking the count, so it can't slip in between.
+    let mut extras = open_extras().lock().unwrap();
+    if let Some(x) = extras.get_mut(chat_id) {
+        x.seen = None;
+    }
+    api::messages::forget_seen(chat_id)
+}
+
 /// What a chat's open reads, each read's answer or error.
 pub(crate) type OpenReads = (
     anyhow::Result<api::messages::TimelinePage>,
@@ -12114,6 +12263,25 @@ pub(crate) async fn open_reads(client: &TeamsClient, chat_id: &str) -> OpenReads
     )
 }
 
+/// The Seen rule a chat's load applies: from its horizons as kept, with
+/// the read receipts pushed since (the open round's read kept them), else
+/// the round's answer. An open that didn't read them (Teams wouldn't:
+/// receipts off, over 20 members) kept none, so an earlier open's Seen
+/// doesn't come back (TASK-0916). Nor does one taken back after the load
+/// began (`forgets`, [`api::messages::seen_forgets`] then): its own answer
+/// is out of date (Codex on #980).
+fn load_seen_rule(
+    chat_id: &str,
+    read: anyhow::Result<Option<api::messages::SeenRule>>,
+    forgets: u64,
+) -> anyhow::Result<Option<api::messages::SeenRule>> {
+    match api::messages::kept_seen_rule(chat_id) {
+        Some(rule) => Ok(rule),
+        None if api::messages::seen_forgets(chat_id) != forgets => Ok(None),
+        None => read,
+    }
+}
+
 /// A chat's timeline: the newest page, under the older pages already
 /// loaded; with the newest message's ids and whether older ones remain.
 /// `tombstones`: a posts channel keeps everyone's deleted messages (Teams'
@@ -12131,6 +12299,8 @@ async fn load_messages(
     // (Messages pushed after this aren't on the page: kept, with_pushed.)
     let asked = std::time::Instant::now();
     let client = timed("load: client", TeamsClient::new()).await?;
+    // (A Seen taken back from here on isn't brought back by this read.)
+    let forgets = api::messages::seen_forgets(&chat_id);
     // A page-only read (a push the open chat couldn't apply in place,
     // TASK-0849) takes the rest from the chat's last full read.
     let extras = page_only
@@ -12172,7 +12342,8 @@ async fn load_messages(
                     OpenExtras {
                         cleared: facts.cleared_ms,
                         modality: facts.modality.clone(),
-                        seen: *seen,
+                        // (none if it was taken back meanwhile)
+                        seen: (*seen).filter(|_| api::messages::seen_forgets(&chat_id) == forgets),
                         rc: rc.clone(),
                         pinned: pinned.clone(),
                     },
@@ -12227,15 +12398,6 @@ async fn load_messages(
         }
     }
     let (saved, follow, horizons, reminders) = rc.unwrap_or_default();
-    // (Read receipts pushed since the horizons were read moved them.)
-    let horizon = match api::messages::kept_seen_rule(&chat_id) {
-        Some(rule) => Ok(rule),
-        None => horizon,
-    };
-    match horizon {
-        Ok(h) => api::messages::apply_seen(&mut timeline, h),
-        Err(e) => tracing::debug!("read horizons unavailable: {}", short_error(&e)),
-    }
     let pinned = pinned.unwrap_or_default();
     api::messages::apply_following(&mut timeline, &follow);
     api::messages::apply_thread_horizons(&mut timeline, &horizons);
@@ -12331,6 +12493,13 @@ async fn load_messages(
         // the lock apply_pushed_to_open takes, so none is left out.
         let mut timelines = server_timelines().lock().unwrap();
         with_pushed(&chat_id, &mut timeline, asked);
+        // The Seen rule after the load's last wait, as it is kept: a Seen
+        // taken back while its pictures loaded isn't shown again (Codex on
+        // #980).
+        match load_seen_rule(&chat_id, horizon, forgets) {
+            Ok(h) => api::messages::apply_seen(&mut timeline, h),
+            Err(e) => tracing::debug!("read horizons unavailable: {}", short_error(&e)),
+        }
         timelines.insert(chat_id.clone(), timeline.clone());
         kept_pages().lock().unwrap().insert(chat_id.clone(), asked);
     }
@@ -14053,6 +14222,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             calling::set_call_peer_id(QString::from(peer_id.as_str()));
             // The call carries on in the same window: keep the clock.
             calling::set_call_continues(true);
+            // A new call all the same: none of the replaced call's people
+            // (a group call or meeting it had become), TASK-1125.
+            this.as_mut().start_call_roster();
             // Answered at once, with no ringing (Teams accepts a
             // replacement by itself).
             calling::set_call_state(QString::from("ringing"));
@@ -14067,25 +14239,37 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     if let Some(call) = IncomingCall::parse(json) {
         tracing::debug!(payload = %json.chars().take(6000).collect::<String>(), "incoming call payload");
         let mut slot = call_slot().lock().await;
+        let key = delivered::call_key(&user_mri_any_thread(), call.call_id().as_deref(), json);
         // Already ringing, in a call or in a meeting (a placed call or a
         // join): the call we're in keeps its window; the one ringing now
         // rings with Teams' call waiting toast over it (TASK-0502), and
         // Teams' activity feed reports it missed if nobody answers it
-        // (TASK-0481).
-        if slot.busy() {
-            let id = call.call_id();
-            // The ringing (or answered) call's invitation delivered again
-            // is not another call.
-            let again = id
-                .as_ref()
-                .is_some_and(|i| slot.unanswered_while_busy.contains(i) || slot.is_current_call(i));
-            slot.note_unanswered(id);
-            // Teams rings it over the call (call waiting, TASK-0502).
-            if !again {
+        // (TASK-0481). An invitation announced before, delivered again
+        // after its call, rings nothing (TASK-1135).
+        let action = incoming_action(
+            &mut slot,
+            &call,
+            key.as_deref(),
+            &mut delivered::seen(),
+            std::time::Instant::now(),
+        );
+        match action {
+            Incoming::Rings => {}
+            Incoming::Waits => {
+                // Teams rings it over the call (call waiting, TASK-0502).
                 tracing::info!("second incoming call while busy");
                 call_waiting::ring(qt, &mut slot, call);
+                return;
             }
-            return;
+            Incoming::Again => return,
+            Incoming::Busy => {
+                tracing::info!("second incoming call while busy: call waiting can't ring it");
+                return;
+            }
+            Incoming::Repeated => {
+                delivered::note_again("call");
+                return;
+            }
         }
         let peer = call.caller_name();
         let peer_id = call.caller_id().unwrap_or_default();
@@ -14107,7 +14291,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 video,
             ));
         } else {
-            let _ = qt.queue(move |_| {
+            let _ = qt.queue(move |mut this| {
+                // (No earlier call's roster: TASK-1125.)
+                this.as_mut().start_call_roster();
                 calling::set_call_peer(QString::from(peer.as_str()));
                 calling::set_call_peer_id(QString::from(peer_id.as_str()));
                 calling::set_call_toast_json(QString::from(toast.as_str()));
@@ -14171,6 +14357,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             if slot.ringing.as_ref().map(|c| c.call_id()) == Some(call_id) {
                 slot.ringing = None;
                 drop(slot);
+                // (Fully announced and missed: its invitation delivered
+                // again stays remembered, TASK-1135.)
                 tracing::info!("call missed");
                 teams_cli::calling::hid_telephony::push_notification(
                     teams_cli::calling::hid_telephony::AspEvent::MissedCall,
@@ -16911,11 +17099,39 @@ fn seal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
 }
 
 /// Signed in after a sign-out: drafts are written again, and read again
-/// from this account's file.
-fn unseal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
+/// from this account's file. Whether they were sealed.
+fn unseal_drafts(drafts: &mut Option<HashMap<String, Draft>>) -> bool {
     if DRAFTS_SEALED.swap(false, Ordering::SeqCst) {
         *drafts = None;
+        return true;
     }
+    false
+}
+
+/// Whether the drafts are sealed (`seal_drafts`): a box leaving its chat
+/// then keeps, writes and roams nothing, as it belongs to the account
+/// before (Codex on #976: another account's load seals them too).
+fn drafts_sealed() -> bool {
+    DRAFTS_SEALED.load(Ordering::SeqCst)
+}
+
+/// Set while an account's boxes leave their chats under the seal (another
+/// account's load, a sign-out): their options find nothing kept, quietly.
+static LEAVING: AtomicBool = AtomicBool::new(false);
+
+/// `f` with the account's boxes leaving their chats (see [`LEAVING`]).
+fn while_leaving(f: impl FnOnce()) {
+    LEAVING.store(true, Ordering::SeqCst);
+    f();
+    LEAVING.store(false, Ordering::SeqCst);
+}
+
+/// What keep_draft_options answers while sealed: "kept" only for a box
+/// leaving its account's chat. A chat open while still sealed (an account
+/// whose overview came in before it was known: load_overview doesn't need
+/// it) is told its options weren't kept, never left to lose them unsaid.
+fn sealed_options_kept() -> bool {
+    LEAVING.load(Ordering::SeqCst)
 }
 
 /// App settings (theme and the like): $XDG_CONFIG_HOME/ost/desktop.json,
@@ -18270,7 +18486,7 @@ fn picture_state(dir: &std::path::Path, key: &str) -> Option<(std::time::SystemT
     let mut newest = None;
     let mut bytes = 0;
     for ext in PICTURE_FILES {
-        if let Ok(m) = std::fs::metadata(dir.join(format!("{key}.{ext}"))) {
+        if let Ok(m) = photo_fs::metadata(&dir.join(format!("{key}.{ext}"))) {
             bytes += m.len();
             if let Ok(t) = m.modified() {
                 newest = newest.max(Some(t));
@@ -18278,6 +18494,48 @@ fn picture_state(dir: &std::path::Path, key: &str) -> Option<(std::time::SystemT
         }
     }
     newest.map(|t| (t, bytes))
+}
+
+/// The picture cache sweep's file system calls (each directory read and
+/// entry listed, file look and removal), counted in tests so a test can tell a sweep whose
+/// work grows with the cache from one that grows with its square, without
+/// a clock (TASK-0919's timing bounds failed on busy runners). Plain calls
+/// otherwise.
+mod photo_fs {
+    #[cfg(test)]
+    thread_local! {
+        /// This thread's calls so far.
+        pub(super) static CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    fn counted() {
+        #[cfg(test)]
+        CALLS.with(|c| c.set(c.get() + 1));
+    }
+
+    /// The directory's entries, each counted as it is listed (a second
+    /// listing per picture shows).
+    pub(super) fn read_dir(
+        dir: &std::path::Path,
+    ) -> std::io::Result<impl Iterator<Item = std::io::Result<std::fs::DirEntry>>> {
+        counted();
+        Ok(std::fs::read_dir(dir)?.inspect(|_| counted()))
+    }
+
+    pub(super) fn entry_metadata(e: &std::fs::DirEntry) -> std::io::Result<std::fs::Metadata> {
+        counted();
+        e.metadata()
+    }
+
+    pub(super) fn metadata(path: &std::path::Path) -> std::io::Result<std::fs::Metadata> {
+        counted();
+        std::fs::metadata(path)
+    }
+
+    pub(super) fn remove_file(path: &std::path::Path) -> std::io::Result<()> {
+        counted();
+        std::fs::remove_file(path)
+    }
 }
 
 /// Remove a picture's files, under its store lock, if it hasn't been
@@ -18294,7 +18552,7 @@ fn remove_picture_unless_newer(
         return None;
     }
     for ext in PICTURE_FILES {
-        let _ = std::fs::remove_file(dir.join(format!("{key}.{ext}")));
+        let _ = photo_fs::remove_file(&dir.join(format!("{key}.{ext}")));
     }
     Some(bytes)
 }
@@ -18305,13 +18563,15 @@ fn remove_picture_unless_newer(
 /// whole and under its store lock; files that aren't a picture's stay, and
 /// count towards the size. The keys removed.
 fn sweep_photo_cache(dir: &std::path::Path, max_age: std::time::Duration, cap: u64) -> Vec<String> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = photo_fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut pictures: HashMap<String, (std::time::SystemTime, u64)> = HashMap::new();
     let mut total = 0u64;
     for e in entries.flatten() {
-        let Ok(m) = e.metadata() else { continue };
+        let Ok(m) = photo_fs::entry_metadata(&e) else {
+            continue;
+        };
         if !m.is_file() {
             continue;
         }
@@ -18348,9 +18608,18 @@ fn sweep_photo_cache(dir: &std::path::Path, max_age: std::time::Duration, cap: u
 /// show one of the pictures the sweep removed (`keys`): forgotten, so the
 /// next ask fetches them again.
 fn swept_entries(photos: &HashMap<String, Option<String>>, keys: &[String]) -> Vec<String> {
+    swept_entries_with::<std::collections::hash_map::RandomState>(photos, keys)
+}
+
+/// [`swept_entries`] with the key set's hasher `S` (a test counts its
+/// hashes: one per key and one per picture's lookup, no scan).
+fn swept_entries_with<S: std::hash::BuildHasher + Default>(
+    photos: &HashMap<String, Option<String>>,
+    keys: &[String],
+) -> Vec<String> {
     // (Each URL's picture key read once and looked up: a sweep may remove
     // thousands, and this runs on the Qt thread. Codex on #766.)
-    let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
+    let keys: HashSet<&str, S> = keys.iter().map(String::as_str).collect();
     photos
         .iter()
         .filter(|(_, url)| {
@@ -19320,9 +19589,9 @@ mod tests {
         PhotoFetched, PictureNotKept, banner_preview, camera_blocked_text_for,
         camera_privacy_place, channel_keeps_tombstones, chat_muted, is_post_thread,
         listed_chat_name, name_lookup_asked, os_settings_command_in, person_mri, photo_by_id_in,
-        photo_checked_age, photo_store_lock, photo_target, photo_tmp, photo_url, picture_file_key,
-        round_picture, should_notify, store_photo, sweep_photo_cache, sweep_photo_tmps,
-        swept_entries, unique_tmp,
+        photo_checked_age, photo_fs, photo_store_lock, photo_target, photo_tmp, photo_url,
+        picture_file_key, round_picture, should_notify, store_photo, sweep_photo_cache,
+        sweep_photo_tmps, swept_entries, swept_entries_with, unique_tmp,
     };
     use serde_json::json;
     use std::collections::HashMap;
@@ -19760,16 +20029,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 
-    /// The best of `runs` timings of `f` (the least disturbed by a busy
-    /// machine).
-    fn best_of(runs: usize, mut f: impl FnMut() -> std::time::Duration) -> std::time::Duration {
-        (0..runs).map(|_| f()).min().unwrap()
-    }
-
-    /// The sweep's time on a cache of `n` pictures (each a JPEG, its round
-    /// PNG and its check): half old, then the rest over a cap that keeps 30%.
-    fn sweep_time(n: u32) -> std::time::Duration {
-        let dir = sweep_dir(&format!("timing-{n}"));
+    /// The sweep's file system calls (photo_fs) on a cache of `n` pictures
+    /// (each a JPEG, its round PNG and its check): half old, then the rest
+    /// over a cap that keeps 30%.
+    fn sweep_calls(n: u32) -> usize {
+        let dir = sweep_dir(&format!("counted-{n}"));
         for i in 0..n {
             let k = format!("user-{OID}-{i:08x}");
             let age = if i % 2 == 0 { 40 * DAY } else { DAY };
@@ -19777,30 +20041,43 @@ mod tests {
             put(&dir, &format!("{k}.round.png"), 400, age);
             put(&dir, &format!("{k}.checked"), 0, age);
         }
-        let started = std::time::Instant::now();
+        photo_fs::CALLS.with(|c| c.set(0));
         let removed = sweep_photo_cache(&dir, 30 * DAY, 600 * u64::from(n) * 3 / 10);
-        let took = started.elapsed();
+        let calls = photo_fs::CALLS.with(std::cell::Cell::get);
         assert_eq!(
             removed.len() as u32,
             n * 7 / 10,
             "half old, then 20% over the cap"
         );
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
-        took
+        calls
     }
 
-    // The sweep keeps up with a big cache: 5,000 pictures take no more than
-    // 25 times what 500 take (it reads, sorts and removes: about 10 times; a
-    // quadratic step measured 42 times), and a few seconds at most even on a
-    // busy runner. (A one-second bound on 5,000 alone failed on a CI runner
-    // at 1.0128 s; the forgetting test's 15 times failed at 15.6, below.)
+    // The sweep keeps up with a big cache: its work, counted in file system
+    // calls rather than timed (TASK-0919's time bounds failed on busy CI
+    // runners, 27.6 times against 25), is the directory read once, each
+    // file listed and looked at once, and each removed picture's five
+    // possible files (PICTURE_FILES) looked at and removed: 1 + 6n + 10 x
+    // 0.7n, so 5,000 pictures take 10 times the calls of 500, less the one
+    // read. A step that grows with the square (the directory listed again
+    // per picture) is many times that.
     #[test]
-    fn photo_cache_sweep_time_grows_with_the_cache_not_its_square() {
-        let small = best_of(3, || sweep_time(500));
-        let big = best_of(2, || sweep_time(5000));
-        eprintln!("swept 500 pictures in {small:?}, 5000 in {big:?}");
-        assert!(big <= small * 25, "5000: {big:?}, 500: {small:?}");
-        assert!(big < std::time::Duration::from_secs(5), "{big:?}");
+    fn photo_cache_sweep_work_grows_with_the_cache_not_its_square() {
+        let small = sweep_calls(500);
+        let big = sweep_calls(5000);
+        assert_eq!(small, 1 + 6 * 500 + 10 * 350, "500 pictures");
+        assert_eq!(big, 1 + 6 * 5000 + 10 * 3500, "5,000 pictures");
+        // (Every file call of the sweep is counted: none goes past photo_fs.)
+        let src = include_str!("backend.rs");
+        for f in [
+            "fn sweep_photo_cache(",
+            "fn picture_state(",
+            "fn remove_picture_unless_newer(",
+        ] {
+            let body = &src[src.find(f).unwrap()..];
+            let body = &body[..body.find("\n}\n").unwrap()];
+            assert!(!body.contains("std::fs::"), "{f} calls std::fs directly");
+        }
     }
 
     // The Backend forgets the pictures the sweep removed (their avatars ask
@@ -19827,9 +20104,26 @@ mod tests {
         );
     }
 
-    /// The Backend's forgetting time for `n` pictures in memory, 70% of
-    /// them swept.
-    fn forgetting_time(n: u32) -> std::time::Duration {
+    thread_local! {
+        /// The hashes [`Counted`] made on this thread.
+        static HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    /// A key set's hasher that counts its hashes ([`HASHES`]).
+    #[derive(Default)]
+    struct Counted;
+
+    impl std::hash::BuildHasher for Counted {
+        type Hasher = std::collections::hash_map::DefaultHasher;
+        fn build_hasher(&self) -> Self::Hasher {
+            HASHES.with(|h| h.set(h.get() + 1));
+            Self::Hasher::default()
+        }
+    }
+
+    /// The Backend's forgetting for `n` pictures in memory, 70% of them
+    /// swept: the hashes it makes.
+    fn forgetting_hashes(n: u32) -> usize {
         let photos: HashMap<String, Option<String>> = (0..n)
             .map(|i| {
                 (
@@ -19841,28 +20135,22 @@ mod tests {
         let keys: Vec<String> = (0..n * 7 / 10)
             .map(|i| format!("user-{OID}-{i:08x}"))
             .collect();
-        let started = std::time::Instant::now();
-        let gone = swept_entries(&photos, &keys);
-        let took = started.elapsed();
+        HASHES.with(|h| h.set(0));
+        let gone = swept_entries_with::<Counted>(&photos, &keys);
         assert_eq!(gone.len() as u32, n * 7 / 10);
-        took
+        HASHES.with(std::cell::Cell::get)
     }
 
     // The Backend's forgetting is a lookup each, not a scan (Codex on #766:
-    // the scan took about 6 s on the Qt thread): 10,000 pictures take no
-    // more than 30 times what 1,000 take, and well under a second. Linear
-    // work comes to about 10 times, a little more as the bigger set leaves
-    // the cache (15.6 times at 500 and 5,000 on a CI runner failed the
-    // first bound of 15, #817); the old scan takes about 100 times. The
-    // sizes are large enough that the small run's time (a few ms) isn't
-    // mostly the timer's.
+    // the scan took about 6 s on the Qt thread), counted rather than timed
+    // (TASK-0919's time bounds failed on busy CI runners, 40 times against
+    // 30): one hash per swept key (the set) and one per picture shown (its
+    // lookup), so 10,000 pictures take exactly 10 times 1,000's. A scan
+    // makes none.
     #[test]
-    fn photo_cache_forgetting_time_grows_with_the_cache_not_its_square() {
-        let small = best_of(7, || forgetting_time(1000));
-        let big = best_of(7, || forgetting_time(10_000));
-        eprintln!("forgot 700 of 1000 pictures in {small:?}, 7000 of 10000 in {big:?}");
-        assert!(big <= small * 30, "10000: {big:?}, 1000: {small:?}");
-        assert!(big < std::time::Duration::from_secs(1), "{big:?}");
+    fn photo_cache_forgetting_is_a_lookup_each_not_a_scan() {
+        assert_eq!(forgetting_hashes(1000), 700 + 1000);
+        assert_eq!(forgetting_hashes(10_000), 7000 + 10_000);
     }
 
     // A 304 for a picture whose file went (the sweep, while the conditional

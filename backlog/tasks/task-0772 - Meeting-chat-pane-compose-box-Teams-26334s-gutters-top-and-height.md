@@ -3,9 +3,9 @@ id: TASK-0772
 title: 'Meeting chat pane compose box: Teams 26334''s gutters, top and height'
 status: Done
 assignee:
-  - '@claude-meetx'
+  - '@meetx-agent'
 created_date: '2026-12-13T16:58:00Z'
-updated_date: '2026-12-14T06:53:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - calls
   - chat

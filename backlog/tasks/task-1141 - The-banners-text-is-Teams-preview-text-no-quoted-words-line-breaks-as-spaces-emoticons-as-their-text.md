@@ -6,10 +6,12 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-25T08:49:00Z'
+updated_date: '2026-12-25T19:38:00Z'
 labels:
   - notifications
   - parity
 dependencies: []
+priority: medium
 ---
 
 ## Description
@@ -26,3 +28,9 @@ Teams makes a toast's text with its preview text function (module 754913, P(cont
 - [ ] #4 The quote is found with the quote-aware reader that already exists in src/api (from compose's quote work), not a second one
 - [ ] #5 Each rule has a behaviour test, red-drilled
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Backlog collection 2026-12-25: priority set: medium (what every reply's banner says; TASK-1140's banners for messages without text come first).
+<!-- SECTION:NOTES:END -->

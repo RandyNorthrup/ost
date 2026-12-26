@@ -5,9 +5,9 @@ title: >-
   title, an edit
 status: Done
 assignee:
-  - '@claude-coverage'
+  - '@coverage-agent'
 created_date: '2026-12-22T23:24:00Z'
-updated_date: '2026-12-24T07:17:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - messaging
   - bug

@@ -162,17 +162,68 @@ Item {
             compare(pane.tab, "Site", "Space opens it")
         }
 
-        // One Tab stop: Tab leaves the strip; Shift+Tab comes back to the tab
-        // the focus left.
+        // One Tab stop: Tab leaves the strip; Shift+Tab comes back to the
+        // selected tab, not to the one the arrows left (Teams 26334's group
+        // chat header, tabs1150 on testpc1, 2026-12-25).
         function test_the_strip_is_one_tab_stop() {
             tabsOf(["Polls", "Site"])
             enter()
+            const first = focused()
             keyClick(Qt.Key_Right)
-            const left = focused()
+            verify(focused() !== first, "Right moved the focus")
             keyClick(Qt.Key_Tab)
             compare(focused(), "", "Tab leaves the strip")
             keyClick(Qt.Key_Tab, Qt.ShiftModifier)
-            compare(focused(), left, "Shift+Tab back on the tab it left")
+            compare(focused(), first, "Shift+Tab back on the selected tab")
+            compare(pane.tab, "", "nothing selected on the way")
+        }
+
+        // A tab opened from "+N" leaves it: the open tab always shows in the
+        // strip, so Tab back in finds it there, and the arrows go round past
+        // "+N" (Teams 26334 at 1000 px: Recap under "1 more tabs.", which
+        // stays in the arrow order before Add a tab).
+        function test_back_in_on_a_tab_opened_from_plus_n() {
+            const names = ["Alpha tab", "Bravo tab", "Charlie tab", "Delta tab", "Echo tab", "Foxtrot tab", "Golf tab", "Hotel tab"]
+            pane.width = 640
+            tabsOf(names)
+            const more = find("conversationTabOverflow")
+            tryVerify(() => more.visible, 2000, "some tabs are under +N")
+            const hidden = pane.tabNames.filter(n => !tabItem(n).visible)
+            compare(more.Accessible.role, Accessible.PageTab, "+N is a tab of the list, as Teams'")
+            const opened = hidden[hidden.length - 1]
+            pane.tab = opened
+            tryVerify(() => tabItem(opened).visible, 1000, "the open tab shows in the strip")
+            enter()
+            compare(focused(), pane.tabLabelOf(opened), "Tab lands on the open tab")
+            keyClick(Qt.Key_Home)
+            keyClick(Qt.Key_Left)
+            compare(focused(), "Add a tab", "round from the first tab to Add a tab")
+            keyClick(Qt.Key_Left)
+            compare(focused(), more.Accessible.name, "+N before Add a tab")
+            // Tab out from "+N". (With a tab other than the chat open, the
+            // test's pane has nothing else to take the focus, so Tab comes
+            // straight back into the strip: where it lands is what counts.)
+            keyClick(Qt.Key_Tab)
+            compare(strip().current, tabItem(opened), "Tab out makes the open tab the way back in")
+            compare(focused(), pane.tabLabelOf(opened), "back on the open tab, not on +N")
+            compare(pane.tab, opened)
+        }
+
+        // Teams' arrows go round at either end of the strip: Left on the
+        // first tab to Add a tab, Right on Add a tab to the first tab.
+        function test_the_arrows_go_round_at_the_ends_data() {
+            return [{ tag: "chat", channel: false }, { tag: "channel", channel: true }]
+        }
+        function test_the_arrows_go_round_at_the_ends(d) {
+            tabsOf(["Polls", "Site"], d.channel)
+            const first = pane.tabLabel(0)
+            enter()
+            compare(focused(), first)
+            keyClick(Qt.Key_Left)
+            compare(focused(), "Add a tab", "Left on the first tab: round to Add a tab")
+            keyClick(Qt.Key_Right)
+            compare(focused(), first, "Right on Add a tab: round to the first tab")
+            compare(pane.tab, "", "nothing selected by going round")
         }
 
         // A tab that doesn't fit: "+N" in the order, Enter opens its menu,

@@ -39,6 +39,10 @@ icu_normalizer = { version = "2.4", default-features = false, features = ["compi
 # Default_Ignorable_Code_Point (characters drawn as nothing, left out where
 # hidden names are looked for): in the build through icu_normalizer.
 icu_properties = { version = "2.4", default-features = false, features = ["compiled_data"] }
+# Unicode TR39 confusable skeletons (a hidden name written with look-alike
+# letters from another script, TASK-0903): unicode-rs's, which rustc uses
+# for confusable identifiers. MIT or Apache-2.0, as are its dependencies.
+unicode-security = "0.1"
 # Copilot's code-mode plans (OneDrive's knowledge agent): QuickJS, the
 # engine Teams runs them in, in a process of their own that a seccomp
 # filter keeps off files, sockets and exec (src/ka_sandbox.rs).

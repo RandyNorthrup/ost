@@ -3,9 +3,9 @@ id: TASK-1018
 title: 'An invitation''s notes card: Loop''s text inset as in Teams (24 px, not 40)'
 status: In Progress
 assignee:
-  - '@claude'
+  - '@calendar-agent'
 created_date: '2026-12-23T04:52:00Z'
-updated_date: '2026-12-24T05:15:00Z'
+updated_date: '2026-12-25T20:04:00Z'
 labels:
   - calendar
   - parity

@@ -5,9 +5,9 @@ title: >-
   (process-only fontconfig)
 status: In Progress
 assignee:
-  - '@claude'
+  - '@shell-agent'
 created_date: '2026-12-22T07:10:00Z'
-updated_date: '2026-12-22T10:20:00Z'
+updated_date: '2026-12-25T22:15:00Z'
 labels:
   - desktop
   - fonts

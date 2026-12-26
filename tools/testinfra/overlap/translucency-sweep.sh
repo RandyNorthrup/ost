@@ -8,14 +8,14 @@
 # its --rc-commands file:
 #
 #   translucency-sweep.sh --bin <harness ost-desktop> --out <dir> --profile <p>
-#        [--themes light,dark,highContrast] [--scale 1] [--size 1268x758] [--chat <name>]
-#        (the one-on-one chat with that name, else the first one-on-one)
+#        [--themes light,dark,highContrast] [--scale 1] [--size 1268x758] [--chat <id or name>]
+#        (that chat by its id, or the one-on-one with that name, never another; without --chat the first one-on-one)
 #        [--mode full|scroll|views] [--compositor] [--qml <dir>] [--until <epoch s>] [--sandbox <id>]
 #
 # Each run (theme x scale), in this order:
 #  1. the pipe's own check: a test popup (OverlapScan.qml fixture) over the open chat, at alpha
 #     0.85 and opaque: the scan must report the first and not the second, bleed.py likewise;
-#  2. the chat (--chat, a one-on-one whose name is given; else the first): at rest, then every
+#  2. the chat (--chat, a chat's id, or a one-on-one's name; else the first one-on-one): at rest, then every
 #     list on show (messages, chat list) scrolled to 0.25 / 0.5 / 0.75 of its range, each also
 #     9 px further (text straddling each sticky edge), mid-flick both ways and pulled past both
 #     ends where its bounds let a person pull it (overshoot);
@@ -107,7 +107,29 @@ ask() {
   return 1
 }
 scan() { cmd "overlap $1 {}"; sleep "${2:-2}"; }
+# (the text under the test popup: one line each, as the js command takes it)
+undertext_js=$(tr -d '\n' <<'JS'
+(function () { const root = window.contentItem; const R = { x: Math.round(window.width * 0.55), y: Math.round(window.height * 0.3), w: 360, h: 240 };
+ const old = []; for (let i = 0; i < root.children.length; i++) if (root.children[i].objectName === 'overlap-fixture-undertext') old.push(root.children[i]); old.forEach(o => o.destroy());
+ const found = []; const st = [root]; while (st.length) { const it = st.pop(); if (!it || !it.visible || it.opacity <= 0) continue;
+ const kids = it.children || []; for (let i = 0; i < kids.length; i++) st.push(kids[i]);
+ if (it.objectName !== 'overlap-fixture-undertext' && typeof it.text === 'string' && it.text.trim() !== '' && it.font !== undefined && it.width > 0 && it.height > 0) { const p = it.mapToItem(root, 0, 0);
+ if (p.x < R.x + R.w && p.x + it.width > R.x && p.y < R.y + R.h && p.y + it.height > R.y) found.push(String(it).split('(')[0] + ' ' + JSON.stringify(it.text.slice(0, 30)) + ' at ' + Math.round(p.x) + ',' + Math.round(p.y)); } }
+ const t = Qt.createQmlObject('import QtQuick; Text { objectName: "overlap-fixture-undertext"; text: "Text under the test popup (the pipe check)"; font.pixelSize: 14; color: "#202020"; z: 100000 }', root, 'overlap-fixture-undertext');
+ t.x = R.x + 24; t.y = R.y + 110;
+ return { rect: [R.x, R.y, R.w, R.h], chatTexts: found.length, first: found.slice(0, 3), made: 'Text at ' + t.x + ',' + t.y + ' ' + Math.round(t.width) + 'x' + Math.round(t.height) }; })()
+JS
+)
+undertext_rm_js="(function () { const root = window.contentItem; const old = []; for (let i = 0; i < root.children.length; i++) if (root.children[i].objectName === 'overlap-fixture-undertext') old.push(root.children[i]); old.forEach(o => o.destroy()); return { removed: old.length }; })()"
 sscan() { cmd "overlap-scroll $1 $2"; sleep "${3:-2}"; }
+# overlap-transition <what> <name>, then wait for its last scan (<name>-close450) in the log, up to
+# 15 s: a slow first open (2.0 s uncached, 2026-12-25) made a fixed 4 s too short and the next command
+# came before the close, which left the popup open for the next scans. Not seen: noted as skipped.
+trans() {
+  cmd "overlap-transition $1 $2"; local t=0
+  while [ $t -lt 30 ]; do grep -aq "OVERLAP $2-close450 " "$log" 2>/dev/null && { sleep 0.5; return 0; }; sleep 0.5; t=$((t + 1)); done
+  echo "OVERLAP-SKIP $2: close missed (no $2-close450 in 15 s)" >> "$dir/skipped.txt"; return 1
+}
 # every list on show, as "x y w h type" lines
 lists() {
   cmd "overlap-lists"; local want=$n t=0
@@ -237,15 +259,28 @@ run() { # theme
   local id
   # (the name as a JSON string: an apostrophe or a backslash in it stays part of the name)
   local chat_js; chat_js=$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1]))' "$chat")
-  id=$(ask "(chatList.chats.find(c => c.id.endsWith('@unq.gbl.spaces') && c.name === $chat_js) || chatList.chats.find(c => c.id.endsWith('@unq.gbl.spaces')) || {}).id || ''" | tr -d '"')
-  [ -n "$id" ] || { echo "translucency-sweep: $tag: no chat named '$chat'" >&2; status=1; }
+  # (--chat given: that chat by its id, or a one-on-one by its name, and never another one: the
+  #  first one-on-one changes with the account's activity, and what lies under the test popup with it)
+  if [ -n "$chat" ]; then
+    id=$(ask "(chatList.chats.find(c => c.id === $chat_js) || chatList.chats.find(c => c.id.endsWith('@unq.gbl.spaces') && c.name === $chat_js) || {}).id || ''" | tr -d '"')
+  else
+    id=$(ask "(chatList.chats.find(c => c.id.endsWith('@unq.gbl.spaces')) || {}).id || ''" | tr -d '"')
+  fi
+  [ -n "$id" ] || { echo "translucency-sweep: $tag: no chat with the id or name '$chat'" >&2; status=1; }
+  echo "translucency-sweep: $tag: chat $id" >&2
   ask "({ dpr: window.screen ? window.screen.devicePixelRatio : 0, w: window.width, h: window.height, color: String(window.color), flags: window.flags })" > "$dir/window.json"
   view "chat:$id" 7
   # 1. the pipe's own check
+  # A text item under the test popup's rectangle, always (the check can't see a translucent surface
+  # over text where the chat shows none): the texts the chat has there, then one of the sweep's own
+  # (the same rectangle as OverlapScan.fixture: 55 % and 30 % of the window, 360 x 240), removed below.
+  ask "$undertext_js" > "$dir/undertext.json" || echo '{"error":"no answer"}' > "$dir/undertext.json"
+  echo "translucency-sweep: $tag: under the test popup: $(cut -c1-400 "$dir/undertext.json")" >&2
   cmd "overlap-fixture translucent"; sleep 1; scan "fixture-translucent-$tag"
   cmd "overlap-fixture opaque"; sleep 1; scan "fixture-opaque-$tag"
   cmd "overlap-fixture alpha"; sleep 1; scan "fixture-alpha-$tag"
   cmd "overlap-fixture none"; sleep 1
+  echo "translucency-sweep: $tag: the text under the test popup removed: $(ask "$undertext_rm_js" || echo 'no answer')" >&2
   # the made-up hover card (no account), its email row hovered (TASK-0877), in every mode
   cmd "overlap-hovercard fixture"; sleep 3; cmd "overlap-hover email"; sleep 2; scan "fixture-hovercard-email-$tag"
   cmd "overlap-hover 5 $((${size#*x} - 20))"; cmd "overlap-hovercard close"; sleep 1
@@ -266,7 +301,7 @@ run() { # theme
     cmd "overlap-hover 5 $((${size#*x} - 20))"; cmd "overlap-open close"; sleep 1
     # the moments they open and close (scans 40, 120 and 450 ms after each)
     for p in msgmenu rightmenu reactions chatmenu emoji hovercard participants dialog notify; do
-      cmd "overlap-transition $p chat-tr-$p-$tag"; sleep 4
+      trans "$p" "chat-tr-$p-$tag"
     done
   fi
   # a group chat and a channel (full mode: mid-way and past the end; views mode: all the scroll states)

@@ -3,10 +3,11 @@ id: TASK-1024
 title: >-
   A channel post that comes back to its box keeps its subject, headline, banner
   and reply settings
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-23T09:40:00Z'
-updated_date: '2026-12-24T06:05:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - compose
   - reliability
@@ -35,4 +36,8 @@ A channel post (or announcement) that comes back to its box loses everything the
 0.6.4 (review): a post with only its subject, headline, banner, reply setting or other channels and no text was lost when you left the channel (an empty box keeps no draft, and the composer was reset); kept now as a draft of its own on this device, not in Drafts and not roamed (what Teams does with one isn't measured); an untouched composer makes none, and one cleared or closed leaves none. Kept with files attached too. A post with files went without its fields unannounced (files and a clip's message can't carry them, since 0.6.0); Send now says so and sends nothing, the box keeping it all.
 
 Closing sweep 2026-12-24: in v0.6.4 (release/0.6.4), main with the merge-back. #1-#3 by 20b4db2fb, f6e32f513, e44306f54 (desktop/src/backend_net_tests.rs::a_channel_post_that_comes_back_keeps_its_post_fields, ::a_posts_fields_alone_are_kept_when_you_leave_its_channel; desktop/tests/tst_compose_box_returned.qml::test_a_post_comes_back_with_its_composer_fields); #5 by a94e0839a, bc0c186a6 (backend_net_tests.rs::a_post_whose_banner_cant_upload_posts_nothing_and_comes_back). Not proven: #4, the tests check the fields object per path, not each field per path, and no red drill is recorded per field and path.
+
+Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #4 open: fields compared whole-object on the picture and kept-draft paths, per field only in tst_compose_box_returned; the plain scheduled path only echoes its input; the banner-upload failure test checks nothing came back; no red drills recorded.
+
+Backlog collection 2026-12-25 (meetx): not a duplicate of the task for a NEW channel post with files going out with its post fields (OST refuses that mix at Send so far, as this task's notes say); this one is a post that comes BACK to its box keeping its fields. Both stay.
 <!-- SECTION:NOTES:END -->

@@ -106,6 +106,10 @@ Window {
         if (!id) return
         if (isChannel) win.chatApi.openChannelWindow(id); else win.chatApi.openChatWindow(id)
     }
+    // Another account, or a refused sign-in (accountGone): what it shows is
+    // the account before's. The box lets go of its chat first (its 400 ms
+    // save never comes after), then the window closes, as a chat's own.
+    Connections { target: Backends.chat; function onAccountGone() { chat.draftChat = ""; win.close() } }
     onClosing: {
         closeShown()
         if (calendarToken) Backends.calendar.closeCalendarWindow(calendarKey)

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-14T08:19:00Z'
-updated_date: '2026-12-24T06:06:00Z'
+updated_date: '2026-12-26T05:38:00Z'
 labels:
   - parity
   - desktop
@@ -38,4 +38,6 @@ Built so far (#610): an urgent message from someone else schedules up to 10 remi
 - #610 live, 2026-12-15 13:36-13:43 UTC (testpc2; OST main + #610 as test3 under WSLg Wayland, notifycap owning org.freedesktop.Notifications on its session bus; test2 sent the urgent message from OST): notified at t0+1 s ("OST Test 2 sent an urgent message"), again at t0+121 s and t0+242 s; test3 opened the chat in its active window at t0+251 s and no reminder came after (watched to t0+380 s). Teams' own repeats couldn't be watched (no Teams desktop as test3); AC #1 and #2 stay open for that side, AC #3 (Do not disturb, Mute all) for a later check.
 
 Closing sweep 2026-12-24: code on main (9aab4783c, d0ae50e80, c7c88aedc), not proven: #1 Teams desktop's side never watched (OST notified at +121 s and +242 s on 12-15); #2 no Teams side or other-device read; #3 no test or live check under Do not disturb or Mute all. Also: an account switch inside the 20 minutes checks and notifies under the wrong account (backend_chat.rs:14798-14843); notifications only, nothing is sent.
+
+State check 2026-12-26 (main babc5d5f7): no criterion proven, In Progress is right. Code on main (9aab4783c, d0ae50e80, c7c88aedc) and OST's own repeats seen live on 12-15, but each criterion names Teams desktop's side or the notification settings: #1 Teams' repeats never watched, #2 no read on another device or in Teams, #3 no test or live check under Do not disturb or Mute all.
 <!-- SECTION:NOTES:END -->

@@ -472,6 +472,11 @@ Item {
     /// Files can be attached (Teams turns files off in chats with someone
     /// on Teams free: no Attach).
     property bool filesAllowed: true
+    /// The edit of a scheduled message (TASK-1165): no files or clip of its
+    /// own (its edit can't send them: 0.6.0 to 0.6.7 offered Attach files
+    /// and the file silently didn't go), and the message's files stay as
+    /// they are (no remove: the edit carries them over unchanged).
+    property bool scheduledEdit: false
     /// Pictures can be pasted in (in a chat a Teams free user started, work
     /// users can't send photos either; in one they started, they can).
     property bool picturesAllowed: true
@@ -529,6 +534,9 @@ Item {
     /// A reply's kept draft this box took (DraftKeys.takeKept), cleared once
     /// the box is empty again (TASK-1014).
     property string keptDraftKey: ""
+    /// The text that draft had when the box took or kept it (it clears the
+    /// draft only while it is still that, DraftKeys.boxEmptied).
+    property string keptDraftText: ""
     onEmptyChanged: DraftKeys.boxEmptied(Backends.chat, root)
     // Once the text wraps the box stays multiline until it is empty again
     // (Teams 461103 / 458473).
@@ -1252,6 +1260,10 @@ Item {
         // (editExtras() writes importance, removedFiles and files always,
         // and the rest only when set: a key it left out is "none".)
         root.importance = x.importance === "high" || x.importance === "urgent" ? x.importance : ""
+        // A scheduled message's: its time as Done had it (TASK-1001), while
+        // that's still ahead; one passed since keeps the message's own, so
+        // a second Done never sends it at once.
+        if (x.scheduleAt > Date.now()) root.scheduleAt = x.scheduleAt
         const removedFiles = x.removedFiles || []
         root.editFiles = root.editFiles.filter(f => removedFiles.indexOf(f.key) < 0)
         root.editLocalFiles = String(x.files || "").split("\n").filter(l => l && !l.startsWith("cloud:"))
@@ -2723,6 +2735,8 @@ Item {
                                 }
                                 Rectangle {
                                     id: hcFill7
+                                    // (Not on a scheduled message's own files.)
+                                    visible: !(root.scheduledEdit && root.editFiles.some(f => f.key === cc.modelData.key))
                                     x: root.personal ? parent.width - 40 : 274.7 - 0.67; y: root.personal ? 8.3 : 13 - 0.67; width: 32; height: 30; radius: 4
                                     color: ccRemove.hovered ? root.th.menuHover : "transparent"
                                     FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill7, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
@@ -2930,7 +2944,11 @@ Item {
                     // adds a row, as Teams' editor does) and Shift+Tab back.
                     // Elsewhere they leave the message, as Teams' do (Tab to the
                     // toolbar; TASK-0857), and no tab character goes in.
+                    // Ctrl+Tab and Ctrl+Shift+Tab do nothing here, as in Teams'
+                    // box (measured empty, testpc1 2026-12-25): no focus move,
+                    // nothing typed.
                     Keys.onTabPressed: event => {
+                        if (event.modifiers & Qt.ControlModifier) return
                         // (Shift+Tab that comes as Tab with Shift, not Backtab.)
                         if (event.modifiers & Qt.ShiftModifier) { root.backtabInEditor(); return }
                         if (emojiSuggest.opened) { emojiSuggest.pick(); return }
@@ -2943,7 +2961,7 @@ Item {
                         }
                         root.leaveEditor(true)
                     }
-                    Keys.onBacktabPressed: root.backtabInEditor()
+                    Keys.onBacktabPressed: event => { if (!(event.modifiers & Qt.ControlModifier)) root.backtabInEditor() }
                     Keys.onUpPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(-1); else if (slashSuggest.opened) slashSuggest.move(-1); else if (mentionPicker.opened) mentionPicker.move(-1); else event.accepted = false }
                     Keys.onDownPressed: event => { if (emojiSuggest.opened) emojiSuggest.move(1); else if (slashSuggest.opened) slashSuggest.move(1); else if (mentionPicker.opened) mentionPicker.move(1); else event.accepted = false }
                     Keys.onEscapePressed: event => { if (emojiSuggest.opened) root.closeEmoji(); else if (slashSuggest.opened) root.closeSlash(); else if (mentionPicker.opened) mentionPicker.close(); else event.accepted = false }
@@ -3060,7 +3078,7 @@ Item {
         { id: "expand-compose", icon: "format-20", label: (root.formatting ? qsTr("Hide Formatting options") : qsTr("Show Formatting options")) + " (Ctrl+Shift+X)", pressed: root.formatting, hidden: root.personal && !root.textOnly },
         { id: "UnifiedFunPicker", icon: "emoji-20", label: qsTr("Emoji, GIFs and Stickers"), hidden: root.textOnly, pressed: root.funOpen },
         // (Off with no network: Teams' attach menu, 916609.)
-        { id: "FilePicker", icon: "attach-20", label: root.personal ? qsTr("Attach files") : qsTr("Attach files") + " (Alt+Shift+O)", hidden: root.textOnly || !root.filesAllowed, disabled: root.app.networkOffline },
+        { id: "FilePicker", icon: "attach-20", label: root.personal ? qsTr("Attach files") : qsTr("Attach files") + " (Alt+Shift+O)", hidden: root.textOnly || !root.filesAllowed || root.scheduledEdit, disabled: root.app.networkOffline },
         { id: "AttachMedia", icon: "image-20", label: qsTr("Attach media") + " (Alt+Shift+O)", hidden: !root.personal || root.textOnly || root.editing || !root.picturesAllowed },
         // (Also while editing a sent message: Teams' edit box keeps Write
         // with Copilot, its popover over the edit box, measured 2026-11-23.)
@@ -3456,11 +3474,11 @@ Item {
             keptFiles: kept.length,
             // (Files the box doesn't allow aren't sent: a chat with someone
             // on Teams free.)
-            files: root.filesAllowed ? root.editLocalFiles.concat(root.editAttach ? root.editAttach.lines() : []).join("\n") : ""
+            files: root.filesAllowed && !root.scheduledEdit ? root.editLocalFiles.concat(root.editAttach ? root.editAttach.lines() : []).join("\n") : ""
         }
         const l = root.loopForSend()
         if (l) x.loop = JSON.parse(l)
-        if (root.videoClip && root.videoClip.id && root.filesAllowed) x.clip = { id: root.videoClip.id, url: root.videoClip.url, duration: root.videoClip.duration, width: root.videoClip.width, height: root.videoClip.height }
+        if (root.videoClip && root.videoClip.id && root.filesAllowed && !root.scheduledEdit) x.clip = { id: root.videoClip.id, url: root.videoClip.url, duration: root.videoClip.duration, width: root.videoClip.width, height: root.videoClip.height }
         // (The clip as the box holds it, for an edit that isn't saved to
         // bring back whole, TASK-1012; the backend reads only `clip`.)
         if (x.clip) x.clipBox = root.videoClip

@@ -463,6 +463,11 @@ pub struct ChatEvents {
     /// are read with it), a thread update (its topic, members, pins), your
     /// history removed (`properties.clearHistoryTime`).
     pub full: bool,
+    /// Someone was added or removed (`ThreadActivity/AddMember` or
+    /// `DeleteMember`): the chat's Seen follows its new roster, as Teams'
+    /// does (TASK-0916). The event itself is in `unapplied` (its page shows
+    /// it).
+    pub roster_changed: bool,
 }
 
 /// A member's read receipt (`ThreadActivity/MemberConsumptionHorizonUpdate`,
@@ -600,6 +605,12 @@ fn chat_events_in(events: &[Value]) -> Vec<ChatEvents> {
         }
         let message =
             kind.eq_ignore_ascii_case("NewMessage") || kind.eq_ignore_ascii_case("MessageUpdate");
+        if message
+            && (mtype.eq_ignore_ascii_case("ThreadActivity/AddMember")
+                || mtype.eq_ignore_ascii_case("ThreadActivity/DeleteMember"))
+        {
+            out[i].roster_changed = true;
+        }
         if message && mtype.eq_ignore_ascii_case("ThreadActivity/MemberConsumptionHorizonUpdate") {
             match receipt_of(ev) {
                 Some(r) => out[i].receipts.push(r),
@@ -869,6 +880,9 @@ pub struct PushedMessage {
     pub message_id: String,
     /// A channel reply: the post it replies to (its thread).
     pub root_id: Option<String>,
+    /// The message's `version` as pushed (empty when it has none): the
+    /// same message delivered again has the same one (TASK-1135).
+    pub version: String,
 }
 
 /// The MRIs a message mentions, from `properties.mentions` (a JSON array,
@@ -971,6 +985,11 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                 .pointer("/properties/importance")
                 .and_then(|i| i.as_str())
                 .is_some_and(|i| i.eq_ignore_ascii_case("urgent"));
+            let version = match r.get("version") {
+                Some(Value::String(v)) => v.clone(),
+                Some(Value::Number(n)) => n.to_string(),
+                _ => String::new(),
+            };
             Some(PushedMessage {
                 conversation_id,
                 sender_name,
@@ -981,6 +1000,7 @@ fn message_events_in(events: &[Value]) -> Vec<PushedMessage> {
                 urgent,
                 message_id,
                 root_id,
+                version,
             })
         })
         .collect()

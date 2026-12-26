@@ -3,10 +3,11 @@ id: TASK-1034
 title: >-
   A draft from another device keeps this device's post fields, quote, delivery
   option and schedule
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@compose-agent'
 created_date: '2026-12-23T16:52:00Z'
-updated_date: '2026-12-24T03:59:00Z'
+updated_date: '2026-12-25T19:40:00Z'
 labels:
   - compose
   - drafts
@@ -22,7 +23,7 @@ When another device's draft arrives for a chat or channel that has a draft here,
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Teams desktop's behaviour in the same conflict is recorded in the task (options kept, dropped or shown)
+- [x] #1 Teams desktop's behaviour in the same conflict is recorded in the task (options kept, dropped or shown)
 - [ ] #2 "Use this version" keeps the local draft's post fields, quote, delivery option and schedule, or says plainly which it drops, matching Teams where Teams decides
 - [ ] #3 A local draft with post fields and no text takes another device's text and keeps its fields, with no conflict
 - [ ] #4 Tests for each option kept or named, and for the fields-only case; red drills
@@ -37,4 +38,6 @@ Teams' side, live 2026-12-24 03:51-03:56 UTC (testpc1, Teams desktop as OST Test
 - A schedule is kept twice: properties.sendAt (ms, "1798128000000") and draftDetails.clientDraftProperties.scheduledSendTime (ISO). The service keeps properties (mentions, cards, files, links per §18; sendAt not yet seen roamed) and drops draftDetails.
 - Important and a schedule don't mix: setting a schedule put the delivery option back to Standard (the IMPORTANT! label went), and picking Important afterwards didn't take (importance "" in the store, no label).
 - Drafts lists it as "You: Quoted message T1034Q draft", with no schedule mark.
+
+2026-12-25 check: #1 ticked: Teams' side is recorded above (live 2026-12-24 03:51-03:56 UTC, testpc1: roaming is off in this tenant, so Teams shows no other device's draft and no conflict; what its drafts keep). The code is c3fcd51ec (taken_draft keeps quote, schedule, delivery option and post fields), Released in v0.6.5 (#939, merged into main by #960). #2-#4 not ticked yet: the tests and red drills for each option and for the fields-only case are not recorded here.
 <!-- SECTION:NOTES:END -->

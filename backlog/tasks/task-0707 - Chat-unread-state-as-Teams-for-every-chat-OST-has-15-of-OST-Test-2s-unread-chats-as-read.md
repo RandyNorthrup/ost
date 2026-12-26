@@ -4,9 +4,10 @@ title: >-
   Chat unread state as Teams for every chat (OST has 15 of OST Test 2's unread
   chats as read)
 status: In Progress
-assignee: []
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-12T00:47:00Z'
-updated_date: '2026-12-24T06:25:00Z'
+updated_date: '2026-12-25T22:29:00Z'
 labels:
   - parity
   - desktop
@@ -88,4 +89,8 @@ Built so far (live run, 2026-12-18): AC #1 and #2 met. Open: AC #3, OST's Chats 
 
 - Correction (2026-12-18, after reading Teams 26334.1703's own bundles): fresh Teams leaves out those 9 empty chats by its chat list's general check, which lists a chat only if its last message isn't empty ('Item does not have a last message defined or is empty', with exceptions still to confirm), not by enableHidingUnknownEmptyChats, which covers only consumer one-on-ones (ids ending '@oneToOne.skype'). The follow-up task is not listing chats with no last message, as that rule does.
 - (Here the test line's number is written as the reserved example 805-555-0100, digit for digit in each form; the real number stays out of the repository.)
+
+Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #2's evidence on main: e22ccfb14 (messages.rs follows _metadata.backwardLink), tests messages_net_tests::unread_chats_come_from_every_slice and ::a_recovered_chat_past_the_latest_hundred_is_read_back. #3 LIVE: testpc2 OST Test 2 on a main build with --chat-badge-check and Teams desktop 26334, plus fresh Teams web on linuxlt: folded Chats number and the app bar Chat badge (from Activity) in each, counted ids vs Teams' bold rows. Note: the criterion says Teams desktop, which counts 10 chats from local history no service gives; AC #1 was met against fresh Teams by the coordinator's call; #3 needs the same call. The follow-up's re-measure (#767, e0518a698) is still open.
+
+coordinator, 2026-12-25: AC #3's reference is Teams DESKTOP 26334 on testpc2, restarted before the reading, the same as #1. A live check for the next testpc2 slot with Test 2: the folded Chats section's badge and the app bar's Chat badge, read against that Teams and OST main on the same account.
 <!-- SECTION:NOTES:END -->

@@ -6,9 +6,9 @@ title: >-
   reaction
 status: In Progress
 assignee:
-  - '@claude-coverage'
+  - '@compose-agent'
 created_date: '2026-12-22T23:25:00Z'
-updated_date: '2026-12-23T17:56:00Z'
+updated_date: '2026-12-25T20:03:00Z'
 labels:
   - messaging
   - bug
@@ -59,4 +59,6 @@ Built so far (first PR, for main):
 - A reaction from a notification that fails says so; a chat reaction's failure says whether adding or removing failed.
 - Tests: desktop/src/failed_actions_tests.rs (throttled 429 and no network, each red-drilled), the identity-mask tests, tst_rename_failed.qml.
 - Still to do: schedule, edit-scheduled and Forward's note keeping their text (after the compose changes land), and message_action's notice.
+
+Built so far: branch parked/task-1013-forward-schedule (in ~/coding/ost): a forward that doesn't go opens again as left (f68984769, tst_forward_failed.qml), a message that can't be scheduled goes back in its box (6e84faf52, tst_schedule_returned.qml, a net test) and their changelog (a62c18cc8); the rename part is on main (0f619ff19). Missing: a rebase onto today's main, the 429 and no-network tests of #5, drills.
 <!-- SECTION:NOTES:END -->

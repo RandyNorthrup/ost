@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtQuick.Window
+import com.ost.desktop
 
 // A channel post's conversation in a window of its own: Teams' "Open
 // conversation in new window" (measured on winpc, 2026-11-09, in OST Test
@@ -47,6 +48,9 @@ Window {
         pinned: win.pinned
         onTogglePin: win.pinned = !win.pinned
     }
+    // Another account signed in here (Codex on #976): the thread is the
+    // account before's; the window closes, its reply box with it.
+    Connections { target: Backends.chat; function onAccountGone() { win.close() } }
     PostThread {
         id: view
         anchors { top: titleRow.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }

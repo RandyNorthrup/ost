@@ -5773,19 +5773,23 @@ impl MeetingLink {
         let (thread, message) = path.split_once('/')?;
         let thread = crate::text::percent_decode_strict(thread)?;
         let message = crate::text::percent_decode_strict(message.trim_end_matches('/'))?;
-        // A scheduled meeting's chat (`@thread.v2`), or the channel a
-        // channel meeting was started in (`@thread.tacv2`, the meeting
-        // keyed by its post's message id).
-        let body = thread.strip_prefix("19:").and_then(|t| {
-            t.strip_suffix("@thread.v2")
-                .or_else(|| t.strip_suffix("@thread.tacv2"))
-        });
-        let valid_thread = body.is_some_and(|b| {
-            !b.is_empty()
-                && b.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "_-=".contains(c))
-        });
-        if !valid_thread || message.is_empty() || !message.bytes().all(|b| b.is_ascii_digit()) {
+        let (body, kind) = thread.strip_prefix("19:")?.split_once('@')?;
+        if body.is_empty() || message.is_empty() || !message.bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        // Legacy channels share their suffix with chats. Require a channel ID and a real post.
+        let valid = match kind {
+            "thread.v2" | "thread.tacv2" => body
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "_-=".contains(c)),
+            "thread.skype" => {
+                body.len() == 32
+                    && body.bytes().all(|b| b.is_ascii_hexdigit())
+                    && message.bytes().any(|b| b != b'0')
+            }
+            _ => false,
+        };
+        if !valid {
             return None;
         }
         // context={"Tid":"…","Oid":"…"}, percent-encoded.
@@ -7027,6 +7031,9 @@ async fn start_tagged(
     let surl = format!("{}/x{call_tag}/", surl.trim_end_matches('/'));
 
     let mut local = LocalAudio::prepare().await?;
+    // abs-send-time and REMB only for a call to a person (with or without
+    // video built in).
+    local.one_to_one = matches!(target, Target::Person(..) | Target::PersonWith(..));
     let offer = if let (Target::Person(_, video), true) = (&target, cfg!(feature = "video")) {
         local.receive_video = true;
         local.camera_on = *video;
@@ -7316,7 +7323,12 @@ async fn start_tagged(
     }
     // What we keep of our offer for re-answers: without the transport-wide
     // extension when the answer dropped it.
-    let kept_offer = super::webrtc_audio::offer_to_keep(&offer, local.twcc);
+    let kept_offer = super::webrtc_audio::offer_to_keep(
+        &offer,
+        local.twcc,
+        local.abs_id().is_some(),
+        local.remb_on(),
+    );
     // Preheated: held from the first frame (as set_held below). Joined
     // without audio: without it from the first frame (it isn't a hold: a
     // resume mustn't bring it back).
@@ -8174,17 +8186,6 @@ mod tests {
             .is_none()
         );
         assert!(MeetingLink::parse("https://teams.microsoft.com/meet/299487569045?p=x").is_none());
-        // A channel meeting: the channel's thread and the meeting post.
-        let c = MeetingLink::parse("https://teams.microsoft.com/l/meetup-join/19%3aekCPvoD9glVOIeBqbQQXdfV-vTnBPkGFtas97c_IYnA1%40thread.tacv2/1794372973956?context=%7b%22Tid%22%3a%222716d134-5614-4856-a48d-2002edd9a570%22%2c%22Oid%22%3a%224287e791-1b98-4963-8b94-281c50472683%22%7d").unwrap();
-        assert_eq!(
-            c.thread_id,
-            "19:ekCPvoD9glVOIeBqbQQXdfV-vTnBPkGFtas97c_IYnA1@thread.tacv2"
-        );
-        assert_eq!(c.message_id, "1794372973956");
-        assert!(
-            MeetingLink::parse("https://teams.microsoft.com/l/meetup-join/19%3a%40thread.tacv2/1")
-                .is_none()
-        );
     }
 
     #[test]
@@ -8376,6 +8377,10 @@ mod tests {
         assert!(leave_link(r#"{"links":{}}"#).is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "outgoing_link_tests.rs"]
+mod link_tests;
 
 #[cfg(test)]
 #[path = "outgoing_net_tests.rs"]

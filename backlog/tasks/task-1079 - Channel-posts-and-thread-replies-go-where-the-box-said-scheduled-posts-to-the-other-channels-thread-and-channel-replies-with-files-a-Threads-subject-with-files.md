@@ -4,10 +4,11 @@ title: >-
   Channel posts and thread replies go where the box said: scheduled posts to the
   other channels, thread-and-channel replies with files, a Threads subject with
   files
-status: In Progress
-assignee: []
+status: Done
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-24T06:39:00Z'
-updated_date: '2026-12-24T09:09:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - channels
   - compose
@@ -24,10 +25,10 @@ Found in the send-path audit (2026-12-24, at 14861816f; code traces, not yet rep
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 F6: a scheduled post with other channels picked goes to all of them as Teams does it (read in Teams' code), or Send refuses the mix with a word and the box keeps everything
-- [ ] #2 F5: a thread-and-channel reply with files shows in the channel as Teams does it, or Send refuses it with a word and the box keeps everything
-- [ ] #3 F7: a Threads-layout message with a subject and files starts its thread with the subject, or Send refuses it with a word and the box keeps everything; the subject never rides on another message
-- [ ] #4 Tests for each, each with a red drill
+- [x] #1 F6: a scheduled post with other channels picked goes to all of them as Teams does it (read in Teams' code), or Send refuses the mix with a word and the box keeps everything
+- [x] #2 F5: a thread-and-channel reply with files shows in the channel as Teams does it, or Send refuses it with a word and the box keeps everything
+- [x] #3 F7: a Threads-layout message with a subject and files starts its thread with the subject, or Send refuses it with a word and the box keeps everything; the subject never rides on another message
+- [x] #4 Tests for each, each with a red drill
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -38,4 +39,18 @@ Found in the send-path audit (2026-12-24, at 14861816f; code traces, not yet rep
 - F5, a thread reply with files for thread and channel: the files message reaches the thread only (sendThreadFilesHtml takes no channel flag), and Teams' code doesn't settle how it carries files to the channel too, so Send refuses ("Files can't go to the channel too yet...") and the box keeps everything. Test: tst_compose_box_refusal.qml test_a_reply_with_files_for_the_channel_too_is_refused_and_kept, failing before the fix.
 - F7, files with a Threads subject: the files message takes no post fields, so the subject was dropped; Send refuses (filesWithSubject) unless the subject is blank or a clip carries it. Test: tst_compose_send.qml test_files_with_a_threads_subject_are_refused_and_kept, failing before the fix and again in the red drill. A chat's own window has no Threads layout, and a channel window's post box has no files path, so neither can drop a subject.
 - Commits: on the 0.6.5 list 7cfbdc4ff (F6), 830a520fd (F5), 34f580398 (F7) with the formatting commit 3166e60b7; for main and the merge-back aa383e163, 7c3a13587, 8c558bad6 (branch task-1079-channel-posts). QML suite 263 passed, 0 failed.
+
+Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): all four met on main. The commits the notes name (7cfbdc4ff, 830a520fd, 34f580398, 3166e60b7, aa383e163, 7c3a13587, 8c558bad6) are not on main; main has them as d8aba0015 (F6), 35c16fdc4 (F5), 4c5390414 (F7) and ce04fa84c (rustfmt), also on v0.6.5/v0.6.6. #1 F6: ComposeSend.qml channelsSchedule (sendFrom line 155) + ComposeBox.qml otherChannelsPicked hides Schedule + api::scheduled ensure_one_channel; Conversation.qml shows the refusal in the box's banner and the box keeps it; tests tst_compose_send.qml test_a_scheduled_post_for_other_channels_is_refused_and_kept (compare(sender.sendFrom(box), sender.channelsSchedule); compare(chats.calls, []); compare(box.st, st)) and scheduled_net_tests::a_post_for_other_channels_is_never_scheduled (assert!(server.requests_to(DRAFTS).is_empty())). #2 F5: ComposeBox.qml sendAsReply guard; tst_compose_box_refusal.qml test_a_reply_with_files_for_the_channel_too_is_refused_and_kept (returns false, no backend calls, banner text compared, box kept). #3 F7: ComposeSend.qml filesWithSubject (line 154); tst_compose_send.qml test_files_with_a_threads_subject_are_refused_and_kept (no chats calls, so no setNextPost; box kept). #4: tests above; drills as recorded (F6 Rust drill 51538866514 RED with base 51543589087 BASE OK; F6 QML both tests red without the lines; F5 and F7 tests red before the fix).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Channel posts and thread replies go where the box said, or Send refuses with a word and the box keeps everything (0.6.5, on main by merge-back).
+
+- F6: a scheduled channel post can't drop its other channels: Schedule message hides once other channels are picked, Send refuses a post with both (a 0.6.4 draft included) and keeps the box, and api::scheduled refuses before any request (d8aba0015, ce04fa84c).
+- F5: a thread-and-channel reply with files is refused with a word and the box keeps everything (35c16fdc4).
+- F7: files with a Threads subject are refused unless the subject is blank or a clip carries it; the subject never rides on another message (4c5390414).
+
+Tests: tst_compose_send.qml, tst_compose_post_schedule.qml, tst_compose_box_refusal.qml, scheduled_net_tests.rs, each red without its fix.
+<!-- SECTION:FINAL_SUMMARY:END -->

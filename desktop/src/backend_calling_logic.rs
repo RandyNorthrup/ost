@@ -177,6 +177,34 @@ pub(crate) enum LobbyMic {
     /// The call in the lobby mutes (true) or unmutes (false) now, as a
     /// click in the window does, with its checks.
     Set(bool),
+    /// An unmute recording consent holds back (TASK-1157): the call stays
+    /// muted and the switch goes back off. The consent is asked in the
+    /// call's window, which the lobby doesn't have.
+    Held,
+}
+
+/// The lobby switch's `step` (the switch asked `muted`) when the call's
+/// recording consent is required (`consent_required`): an unmute of this
+/// call is held, also one its last ask says it has already (the switch was
+/// on before the consent came and muted the call), all else as it was.
+pub(crate) fn lobby_mic_with_consent(
+    step: LobbyMic,
+    muted: bool,
+    consent_required: bool,
+) -> LobbyMic {
+    match step {
+        LobbyMic::NotThisCall => LobbyMic::NotThisCall,
+        _ if consent_required && !muted => LobbyMic::Held,
+        step => step,
+    }
+}
+
+/// The lobby switch's last ask (`asked`) once recording consent became
+/// required and muted the call (`in_lobby`: the call waits in the lobby):
+/// muted, so a later "on" is an unmute with its checks again, also after
+/// the consent stopped being required (TASK-1157). Else as it was.
+pub(crate) fn lobby_ask_on_consent(asked: Option<bool>, in_lobby: bool) -> Option<bool> {
+    if in_lobby { Some(true) } else { asked }
 }
 
 /// Whether the switch's meeting `switch` is the call's: one of its keys
@@ -251,10 +279,117 @@ pub(crate) fn options_answer(still: bool, apply: bool, failed: bool) -> OptionsA
     }
 }
 
+/// A new call's roster: none of an earlier call's (TASK-1125). A meeting's
+/// roster outlived the meeting into the next call placed or answered: give
+/// control named the person's data source in the meeting instead of the new
+/// call's, and invite refused anyone who had been active in it. Empties
+/// `roster` and returns the window's roster JSON for it.
+pub(super) fn fresh_call_roster(
+    roster: &mut Vec<teams_cli::calling::roster::Participant>,
+) -> &'static str {
+    roster.clear();
+    "[]"
+}
+
+/// Whether inviting `mri` into the call adds nothing: they're among the
+/// invites shown already, or active in the call's roster.
+pub(super) fn invite_adds_nothing(
+    invites: &[Value],
+    roster: &[teams_cli::calling::roster::Participant],
+    mri: &str,
+) -> bool {
+    let here = |m: &str| m.eq_ignore_ascii_case(mri);
+    invites.iter().any(|i| i["id"].as_str().is_some_and(here))
+        || roster.iter().any(|p| p.active && here(&p.id))
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// A call that rings after a meeting: its roster starts empty when it
+    /// rings, and what its pushes say from then on is kept through the
+    /// answer (TASK-1125). A group call is answered by joining its
+    /// conversation, which starts empty again and fills from the join's
+    /// pushes; a room invited into a meeting hears who's there while it
+    /// rings, and the answer adds to that (nothing clears it there).
+    #[test]
+    fn a_rung_calls_roster_starts_when_it_rings_and_outlives_the_answer() {
+        use teams_cli::calling::roster::{apply, roster_delta};
+        let push = |people: serde_json::Value| {
+            roster_delta(
+                &serde_json::json!({"callAgentPath": "conversation/rosterUpdate/",
+                    "body": {"participants": people}})
+                .to_string(),
+            )
+            .unwrap()
+        };
+        let active = serde_json::json!({"state": "active"});
+        let ids = |r: &[teams_cli::calling::roster::Participant]| {
+            let mut v: Vec<String> = r.iter().map(|p| p.id.clone()).collect();
+            v.sort();
+            v
+        };
+        // The meeting just left.
+        let mut window = push(serde_json::json!({
+            "8:orgid:ann": active, "8:orgid:bob": active}));
+        // A group call rings: none of the meeting's people are in it.
+        assert_eq!(fresh_call_roster(&mut window), "[]");
+        assert!(!invite_adds_nothing(&[], &window, "8:orgid:ann"));
+        // Answered: its conversation is joined (empty again), and the
+        // join's pushes say who's there.
+        fresh_call_roster(&mut window);
+        apply(
+            &mut window,
+            push(serde_json::json!({
+            "8:orgid:carl": active, "8:orgid:dan": active})),
+        );
+        assert_eq!(ids(&window), ["8:orgid:carl", "8:orgid:dan"]);
+        assert!(invite_adds_nothing(&[], &window, "8:orgid:carl"));
+        assert!(!invite_adds_nothing(&[], &window, "8:orgid:bob"));
+        // A room's meeting invitation: who's there comes while it rings,
+        // and later pushes (only the changes) add to it.
+        fresh_call_roster(&mut window);
+        apply(
+            &mut window,
+            push(serde_json::json!({"8:orgid:eve": active})),
+        );
+        apply(
+            &mut window,
+            push(serde_json::json!({"8:orgid:fay": active})),
+        );
+        assert_eq!(ids(&window), ["8:orgid:eve", "8:orgid:fay"]);
+    }
+
+    /// Someone active in the last meeting can be invited into the next
+    /// call: its roster starts empty (TASK-1125). Already invited, or active
+    /// in this call's roster: nothing to add.
+    #[test]
+    fn inviting_someone_from_the_last_meeting_isnt_refused() {
+        let ev = serde_json::json!({"callAgentPath": "conversation/rosterUpdate/", "body": {"participants": {
+            "8:orgid:ann": {"state": "active"},
+            "8:orgid:bob": {"state": "inLobby"},
+        }}});
+        let mut roster = teams_cli::calling::roster::roster_delta(&ev.to_string()).unwrap();
+        assert!(
+            invite_adds_nothing(&[], &roster, "8:orgid:ANN"),
+            "active here"
+        );
+        assert!(
+            !invite_adds_nothing(&[], &roster, "8:orgid:bob"),
+            "not active"
+        );
+        assert_eq!(fresh_call_roster(&mut roster), "[]");
+        assert!(roster.is_empty());
+        assert!(!invite_adds_nothing(&[], &roster, "8:orgid:ann"));
+        let invites = [serde_json::json!({"id": "8:orgid:Ann", "name": "Ann"})];
+        assert!(
+            invite_adds_nothing(&invites, &roster, "8:orgid:ann"),
+            "invited already"
+        );
+        assert!(!invite_adds_nothing(&invites, &roster, "8:orgid:carl"));
+    }
 
     #[test]
     fn a_refused_camera_leaves_sharing_alone() {
@@ -517,6 +652,128 @@ mod tests {
         assert!(route.ask && !route.outgoing);
     }
 
+    // TASK-1157: recording consent required while waiting in the lobby
+    // keeps the call muted; the switch's unmute is held (the switch goes
+    // back off), its mute and every other step are as they were.
+    #[test]
+    fn recording_consent_holds_the_lobby_switchs_unmute() {
+        use LobbyMic::{AsIs, Held, NotThisCall, Set};
+        assert_eq!(lobby_mic_with_consent(Set(false), false, true), Held);
+        assert_eq!(lobby_mic_with_consent(Set(false), false, false), Set(false));
+        assert_eq!(lobby_mic_with_consent(Set(true), true, true), Set(true));
+        assert_eq!(lobby_mic_with_consent(AsIs, true, true), AsIs);
+        assert_eq!(lobby_mic_with_consent(AsIs, false, false), AsIs);
+        assert_eq!(
+            lobby_mic_with_consent(NotThisCall, false, true),
+            NotThisCall
+        );
+        // The other order: the switch was turned on (its ask: unmuted), then
+        // the consent came and muted the call. The switch on again is no
+        // AsIs: it is held too.
+        assert_eq!(lobby_mic_with_consent(AsIs, false, true), Held);
+
+        // The backend asks it of every step, with the call's own consent,
+        // and a held unmute sets nothing: no mute_to (whose consent prompt
+        // the lobby has no window for), no "asked" mic.
+        let calling = include_str!("backend_calling.rs");
+        let body = &calling[calling.find("    pub fn lobby_mic(").unwrap()..];
+        let body = &body[..body.find("\n    }\n").unwrap()];
+        let with = body
+            .find("calling_logic::lobby_mic_with_consent(")
+            .expect("lobby_mic asks about consent");
+        let consent = body
+            .find("calling::call_recording_consent_required()")
+            .expect("with the call's consent");
+        let matched = body.find("match step {").unwrap();
+        assert!(with < matched && consent < matched, "{body}");
+        let held = &body[body
+            .find("calling_logic::LobbyMic::Held =>")
+            .expect("a held arm")..];
+        let held = &held[..held.find(",\n").unwrap()];
+        assert!(held.contains("\"held\""), "{held}");
+        assert!(
+            !held.contains("mute_to") && !held.contains("set_lobby_mic_asked"),
+            "{held}"
+        );
+
+        // The window puts the switch back off when the step is held, without
+        // asking again (its own change isn't a click).
+        let main = include_str!("../qml/Main.qml");
+        let f = &main[main.find("    function lobbyMicSwitched(p) {").unwrap()..];
+        let f = &f[..f.find("\n    }\n").unwrap()];
+        assert!(f.contains("step === \"held\""), "{f}");
+        let back = &f[f.find("step === \"held\"").unwrap()..];
+        assert!(
+            back.contains("lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false"),
+            "{f}"
+        );
+
+        // The chain by steps: the switch on (its ask: unmuted), the consent
+        // comes and mutes the call, the consent goes (recording stopped)
+        // while it still waits, the switch on again: an unmute, Set(false),
+        // with its checks; not the old ask's AsIs.
+        let ask = Some(false);
+        let ask = lobby_ask_on_consent(ask, true);
+        assert_eq!(ask, Some(true));
+        let step = lobby_mic_with_consent(
+            lobby_mic_step("lobby", "m", &["m"], ask.unwrap_or(true), false),
+            false,
+            false,
+        );
+        assert_eq!(step, Set(false));
+        // Not in the lobby: its ask is left as it was.
+        assert_eq!(lobby_ask_on_consent(Some(false), false), Some(false));
+        assert_eq!(lobby_ask_on_consent(None, false), None);
+
+        // The backend: when consent becomes required it mutes the call
+        // always (also when the window shows it muted: an unmute may be on
+        // its way; the mute is the newest turn), and the lobby's ask with it.
+        let shows = &calling[calling
+            .find("    pub(super) fn show_recording_consent(")
+            .unwrap()..];
+        let shows = &shows[..shows.find("\n    }\n").unwrap()];
+        let block = &shows[shows
+            .find("if required && !was {")
+            .expect("the consent's mute")..];
+        assert!(block.contains("self.as_mut().mute_to(true);"), "{block}");
+        assert!(!block.contains("if !calling::call_muted()"), "{block}");
+        assert!(
+            block.contains("calling_logic::lobby_ask_on_consent(asked, in_lobby)")
+                && block.contains("set_lobby_mic_asked(ask)"),
+            "{block}"
+        );
+        // An unmute's task asked before that mute is an older turn: it does
+        // nothing when it runs.
+        let backend = include_str!("backend.rs");
+        let mute_to = &calling[calling.find("    fn mute_to(").unwrap()..];
+        let mute_to = &mute_to[..mute_to.find("\n    }\n").unwrap()];
+        assert!(
+            mute_to.contains("let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;")
+                && mute_to
+                    .contains("if !mute_turn_stands(turn, MUTE_TURNS.load(Ordering::SeqCst)) {"),
+            "{mute_to}"
+        );
+        assert!(backend.contains(
+            "fn mute_turn_stands(mine: u64, latest: u64) -> bool {\n    mine == latest\n}"
+        ));
+
+        // The other order: the consent comes while the switch is on. The
+        // backend mutes the call (show_recording_consent); the lobby's switch
+        // of this call goes off with it, which isn't a click.
+        let conn =
+            "function onCallRecordingConsentRequiredChanged() { window.lobbyConsentMutes() }";
+        assert!(main.contains(conn), "the window follows the consent");
+        let f = &main[main.find("    function lobbyConsentMutes() {").unwrap()..];
+        let f = &f[..f.find("\n    }\n").unwrap()];
+        for want in [
+            "window.calls.callRecordingConsentRequired",
+            "window.calls.isLobbyJoin(p.joinUrl)",
+            "lobbyMicTaking = true; p.micOn = false; lobbyMicTaking = false",
+        ] {
+            assert!(f.contains(want), "{want} in {f}");
+        }
+    }
+
     // TASK-1131 told a muted join again at its admission; after the lobby's
     // switch changed the mute, it is told as it is, unmuted too, else the
     // others could keep the join's "muted" (Codex on #979).
@@ -601,9 +858,11 @@ mod tests {
         let switched = &main[main.find("function lobbyMicSwitched(p)").unwrap()..];
         let switched = &switched[..switched.find("\n    }\n").unwrap()];
         assert!(
-            switched.contains(
-                "if (!lobbyMicTaking && window.calls.lobbyMic(p.joinUrl, !p.micOn)) window.muteOnJoin = !p.micOn"
-            ),
+            switched.contains("if (lobbyMicTaking) return"),
+            "{switched}"
+        );
+        assert!(
+            switched.contains("if (step === \"taken\") window.muteOnJoin = !p.micOn"),
             "{switched}"
         );
         // The admission mutes only a call not muted already, so a switch

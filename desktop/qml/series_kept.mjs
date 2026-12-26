@@ -29,16 +29,37 @@ export function keepRead(from, to, start = true) {
 
 const time = d => (d ? d.getTime() : 0);
 
+/// A month's or year's day choice as a key (TASK-1098): "date",
+/// "relative:<place>", or "" (none, or a rule the form can't show).
+export function choiceKey(c) {
+    return c ? (c.by === "relative" ? `relative:${c.place}` : c.by) : "";
+}
+
 /// `made`, the repeat the form made from new values, after `was`: still the
-/// rule as read while its unit and weekdays are, marked with what changed.
+/// rule as read while its unit, weekdays and day choice are (a choice that
+/// only followed a moved start counts as the same), marked with what changed.
 export function marked(was, made) {
     if (was && was.read && made.unit === was.unit
-        && String(made.days.slice().sort()) === String(was.days.slice().sort())) {
+        && String(made.days.slice().sort()) === String(was.days.slice().sort())
+        && (choiceKey(made.choice) === choiceKey(was.choice) || !!(made.choice && made.choice.followed))) {
         keepRead(was, made);
         if (time(made.end) !== time(was.end)) made.rangeSet = true;
         if (made.interval !== was.interval) made.intervalSet = true;
         if (time(made.start) !== time(was.start)) made.startSet = true;
     }
+    return made;
+}
+
+/// `made`, a series as read moved with the Start date (SeriesStart's
+/// afterMove): a month's or year's whose day the form shows (a choice) takes
+/// the new start's day, as the form then shows it and as Teams sends it
+/// (calrel2 2026-12-24: a "fourth Thursday" series moved went as Third for
+/// Dec 18, Last for Dec 31, Fourth for Jan 28), so the move marks a new start
+/// (TASK-1098). A day's or week's keeps its rule and only its range moves
+/// (TASK-1015), and so does a rule the form can't show (no choice): its
+/// rule as read goes, not one the form would guess.
+export function startMoved(made) {
+    if (made && made.read && made.choice && (made.unit === "month" || made.unit === "year")) made.startSet = true;
     return made;
 }
 

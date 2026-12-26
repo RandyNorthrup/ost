@@ -3,9 +3,9 @@ id: TASK-0846
 title: 'Typed backend reads: the Backends registry (CONSTANT pointers), file by file'
 status: In Progress
 assignee:
-  - '@claude'
+  - '@ci-agent'
 created_date: '2026-12-17T00:27:00Z'
-updated_date: '2026-12-17T10:06:00Z'
+updated_date: '2026-12-25T22:15:00Z'
 labels:
   - qml
   - lint
@@ -33,4 +33,6 @@ TASK-0842 measured four ways to read the Rust backends typed. The CONSTANT-point
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far: PR 1 (#695): the Backends registry (desktop/src/backends_registry.rs over the backends' domain slots; no Main.qml change), tools/lint/backend_qmltypes.py describing it (singleton, pointer members, CONSTANT flags), the image and nonce checks knowing Backends.core, and the calls group's 10 files moved (AudioFlyout, AudioSettingsPane, CallsDialPane, RecordingConsent, VideoClipRecorder, VideoEffectsState, MeetingNotesPane, MeetingRecapsView, ChannelMeetingsPane, PaPane; qmllint 218 -> 17). Measured with all 35 files of the first set moved, on winpc against main: view creation pooled over 14 rounds level (moved -0.15 % per round, 95 % -1.9 to +1.6 %; controls -0.31 %), start-up level (qml_ready 580 vs 582 ms, first_frame 949 vs 946 ms), signed-in cold start to the chat list -0.4 % (95 % -2.0 to +1.2 %, 20 alternating each), null check clean, stripped +15,744 bytes, .deb -9,508 bytes. To go: the other three groups of that set (chat 10, files 7, teams 8 files; the moves are ready on task-0846-backends-registry), then the rest of the files.
+
+2026-12-25 (ci, clean-up): local branches task-0846-backends-registry (da31a78bb, 25 files) and backends-constant (4ce602c4f) deleted with their worktrees: superseded on main by e36dc8e58 (144 more files read the backends through the Backends registry); e.g. ChannelWindow.qml, YourTeams.qml and WebApp.qml read Backends.* on main. Shas in the clean-up log.
 <!-- SECTION:NOTES:END -->

@@ -5,9 +5,9 @@ title: >-
   Whiteboard loads, and for good when it fails
 status: In Progress
 assignee:
-  - '@shell'
+  - '@shell-agent'
 created_date: '2026-12-25T12:41:00Z'
-updated_date: '2026-12-25T13:54:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - sharing
   - wayland
@@ -61,4 +61,6 @@ Teams 26334, read from its code (whiteboard-renderer, 648378, 600612; 2026-12-25
 - 226e16901: a failure that reaches the call window once Annotate is already off (its window on its way out) shows no notice and stops nothing; the deferred check is guarded on the window still being there (no TypeError when it is gone).
 - Drills: D1-D16 each red at its own test row (D13 notice kept into a new call, D14 into a new Annotate, D15 no-event path first, D16 notice after Annotate is off); the worktree clean after each. Local: tst_annotation_board_wait 16 and tst_sharing_control_bar 6 pass; quick-check passed on 226e16901. qmllint, qml-tests and harness-tests on GitHub still to run.
 - AC #2's sandbox check uses the harness build of c32961770 (GitHub run 51793258743, sha256 d0d90d3b…, vetted): its legs show the annotation window alone, without the call window, so the later commit does not change them.
+
+AC #2, sandbox reading s1151 (2026-12-25 19:14-19:21 UTC, linuxlt, nested sway, Hyprland and KWin, no account; harness build of c32961770, sha256 d0d90d3b…; control = the build before, a806530b…): 3 presses on the main window's spot and 5 letters, right after the annotation window showed and 65 s later. The fix: the annotation window took 0 presses on all three (sway and Hyprland 3 of 3 reached the main window below, KWin 1 of 3), letters 5 of 5 to the main window, one set_input_region. Control: the annotation window took all 3 presses on all three, no set_input_region. A plain layer surface without OST, its input region empty, passed 3 of 3 presses to the window below on sway and Hyprland and 0 of 3 on nested KWin, so KWin's count is the nested compositor's (a closer look follows). Not ticked: with no account the board failed at once ('annotation board not loaded: failure address'), so both readings were taken after the failure, not while a board loads; the signed-in reading comes with the next linuxlt slot that has an account. Log: ~/.cache/ost-agents/shell-bins/s1151/runner/s1151/run.log.
 <!-- SECTION:NOTES:END -->

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import com.ost.desktop
 import QtQuick.Window
 
 // A personal app in a window of its own: Teams' app bar menu "Open in new
@@ -17,6 +18,9 @@ import QtQuick.Window
 // isMultiWindow).
 Window {
     id: win
+    // Another account, or a refused sign-in (accountGone): the app it shows is the
+    // account before's, so the window closes.
+    Connections { target: Backends.chat; function onAccountGone() { win.close() } }
     /// The window's theme, typed: read it as win.th.<token> (TASK-0666).
     readonly property Theme th: theme
     /// The app: {key, name, appId}.

@@ -5,9 +5,9 @@ title: >-
   into tested call_event_logic.rs functions
 status: In Progress
 assignee:
-  - '@claude-coverage'
+  - '@coverage-agent'
 created_date: '2026-12-21T13:17:00Z'
-updated_date: '2026-12-22T00:40:00Z'
+updated_date: '2026-12-25T22:30:00Z'
 labels:
   - testing
   - openssf
@@ -51,4 +51,7 @@ Groups 1–5 (553 lines) and preheat_for_prejoin (229) are the first PRs; each g
 
 <!-- SECTION:NOTES:BEGIN -->
 Built so far (group 1, call end): on_call_event's call-end decisions moved unchanged into desktop/src/call_end_logic.rs (CallEnd::read, room_ended_to_lobby, moved_out_ended under the same first lock as before, goes_on for the second lock's checks in their order, answered_elsewhere, queue_call_taken_toast, second_call_tag, end_shown), applied by on_call_event; a pure-move commit, then 8 tests, one per decision. Overlap checked against every open PR touching backend.rs (#843, #824, #803, #792, #613, #500: none in the block). Box on 5941ff494: harness-tests 4,776 run, 0 failed (run 50933136145); clippy clean (run on snapshot 7261ad810c).
+
+Figures as of the 2026-12-25 backlog collection. Lines: main's last finished push Coverage run 51814197698 (97b268719). Branches: the nightly 51701773147 (6343f598a). Per-function counts are missed branch outcomes read from that nightly's branch-lcov.info; they replace the counts from run 50944804516 in the description.
+- desktop/src/backend.rs: lines 11,582, 6,453 missed (44.28 %); branches 2,278, 1,556 missed (31.69 %). #4's 600 fewer missed lines count from the base on the day group 2's PR is measured. The waits on #954, #976 and #978 hold: #954 has merged, #976 and #978 are still open.
 <!-- SECTION:NOTES:END -->

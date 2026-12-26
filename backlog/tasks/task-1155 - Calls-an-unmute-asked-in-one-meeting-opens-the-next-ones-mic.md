@@ -1,9 +1,11 @@
 ---
 id: TASK-1155
 title: 'Calls: an unmute asked in one meeting opens the next one''s mic'
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calls-agent'
 created_date: '2026-12-25T14:40:00Z'
+updated_date: '2026-12-25T22:32:00Z'
 labels:
   - calls
 dependencies: []
@@ -26,3 +28,9 @@ An unmute asked of a meeting that has muted us stays pending (CallRust::unmute_p
 - [ ] #5 On main, an answered call's unmute ask (TASK-1149) is keyed by the answered call the same way
 - [ ] #6 Rows for each case, and red drills: the key ignored, the key not set, the spawn without the key
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- 2026-12-25: shipped in v0.6.7 (c6ff2dbe4); reaches main with #996. Criterion #5 (the answered call keyed the same way) is in TASK-1149's 399fef8f5 (answered_key), branch calls-1149-on-mb067, drills ka1-ka7 there. Criteria ticked once #996 is merged and the drills are judged.
+<!-- SECTION:NOTES:END -->

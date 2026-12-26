@@ -298,6 +298,9 @@ jobs:
           rm -rf squashfs-root
         env:
           APPIMAGE_EXTRACT_AND_RUN: "1"
+      # Artifacts: a tag run's keep 7 days (if publishing or the page check fails,
+      # the files are still there); a dry run's 3, read only by that day's checks.
+      # The release's own assets are the lasting copy.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ubuntu
@@ -306,7 +309,7 @@ jobs:
             out/*.AppImage
             out/*.tar.gz
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
 
   bundled-sources:
     # The complete corresponding source of every library the AppImage (and
@@ -349,7 +352,7 @@ jobs:
           name: bundled-sources
           path: out/ost-*-bundled-libraries-source.tar*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
           # Already compressed.
           compression-level: 0
 
@@ -382,7 +385,7 @@ jobs:
         run: |
           d=$RUNNER_TEMP/cyclonedx
           mkdir -p "$d/bin"
-          curl -fsSL --retry 3 -o "$d/cdx.tar.xz" "$CARGO_CYCLONEDX_URL"
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$d/cdx.tar.xz" "$CARGO_CYCLONEDX_URL"
           echo "$CARGO_CYCLONEDX_SHA256  $d/cdx.tar.xz" | sha256sum -c -
           tar -xJf "$d/cdx.tar.xz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-cyclonedx'
           echo "$d/bin" >> "$GITHUB_PATH"
@@ -469,7 +472,7 @@ jobs:
             out/*.cdx.json
             out/*.openvex.json
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
 
   deb:
     # .deb for Debian testing and Ubuntu 26.10, each in its own container
@@ -521,7 +524,7 @@ jobs:
           name: ${{ matrix.name }}
           path: out/*.deb
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
 
   rpm:
     needs: version
@@ -579,7 +582,7 @@ jobs:
           name: ${{ matrix.name }}
           path: out/*.rpm
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
 
   flatpak:
     needs: version
@@ -622,7 +625,7 @@ jobs:
       - if: steps.has.outputs.yes == 'true'
         name: Build the bundle
         run: |
-          curl -fsSL --retry 3 -o /tmp/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o /tmp/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo
           key=$(sed -n 's/^GPGKey=//p' /tmp/flathub.flatpakrepo | tr -d '\n' | sha256sum | cut -d' ' -f1)
           [ "$key" = "$FLATHUB_KEY_SHA256" ] || { echo "::error::Flathub's signing key changed ($key); check it and update FLATHUB_KEY_SHA256"; exit 1; }
           flatpak remote-add --user --if-not-exists flathub /tmp/flathub.flatpakrepo
@@ -644,6 +647,19 @@ jobs:
           cr=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["chromium"]["levels"].get(sys.argv[2], ""))' docs/security/vex/triage.json "$we")
           [ -n "$cr" ] || { echo "::error::QtWebEngine $we (the Flatpak's BaseApp) has no Chromium security level in docs/security/vex/triage.json: add it (wiki.qt.io/QtWebEngine/ChromiumVersions) and refresh the VEX"; exit 1; }
           echo "The Flatpak's QtWebEngine: $we, Chromium security fixes to $cr" >> "$GITHUB_STEP_SUMMARY"
+          # And which build of the BaseApp that was: Flathub ports fixes into
+          # a branch without changing its QtWebEngine version (CVE-2026-125350's
+          # libxslt patch on branch/6.11), so the version alone can't say
+          # whether a bundle has one. Its ostree commit, and the
+          # flathub/io.qt.qtwebengine.BaseApp commit it was built from.
+          bi=$(flatpak info --user "io.qt.qtwebengine.BaseApp//$(sed -n "s/^base-version: '\(.*\)'/\1/p" "$MANIFEST")")
+          field() { printf '%s\n' "$bi" | sed -n "s/^ *$1: *//p" | head -n 1; }
+          if [ -n "$(field Commit)" ]; then
+            echo "The Flatpak's BaseApp: build $(field Commit), $(field Subject) ($(field Date))" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            # Not a reason to stop a release: flatpak info's fields may be named otherwise one day.
+            echo "::warning::flatpak info gave no Commit for the BaseApp, so its build isn't recorded here"
+          fi
           { echo "qtwebengine=$we"; echo "chromium=$cr"; } >> "$GITHUB_OUTPUT"
       - if: steps.has.outputs.yes == 'true'
         name: Licence files in the bundle
@@ -722,7 +738,7 @@ jobs:
           name: flatpak
           path: OST-${{ env.V }}-x86_64.flatpak
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
 
   release:
     needs: [version, ci, fuzz, ubuntu, bundled-sources, sbom, deb, rpm, flatpak]
@@ -905,7 +921,7 @@ jobs:
           name: release-files
           path: dist/*
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
           compression-level: 0
       - id: web
         name: The Chromium security level of each package's QtWebEngine (for the release notes)
@@ -1095,8 +1111,11 @@ jobs:
           deps_at=$(jq -r '.steps[] | select(.name == "Build dependencies") | .started_at' job.json)
           debs_at=$(jq -r '.steps[] | select(.name | startswith("Install the .debs")) | .started_at' job.json)
           [ -n "$job" ] && [ -n "$deps_at" ] && [ -n "$debs_at" ] || { echo "::error::run $run has no ubuntu job with its steps"; exit 1; }
-          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GH_REPO/actions/jobs/$job/logs" \
-            | sed 's/\x1b\[[0-9;]*m//g' > build.log
+          # To a file, not a pipe: a retry can't take back what a failed try
+          # already wrote to a pipe.
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -H "Authorization: Bearer $GH_TOKEN" -o build.raw "https://api.github.com/repos/$GH_REPO/actions/jobs/$job/logs" \
+            || { echo "::error::can't read the log of run $run's ubuntu job"; exit 1; }
+          sed 's/\x1b\[[0-9;]*m//g' build.raw > build.log
           digest=$(awk '/docker pull ubuntu:26.04/ { on = 1 } on && match($0, /Digest: sha256:[0-9a-f]{64}/) { print substr($0, RSTART + 8, RLENGTH - 8); exit }' build.log)
           [ -n "$digest" ] || { echo "::error::run $run's log has no ubuntu:26.04 image digest"; exit 1; }
           {
@@ -1212,7 +1231,7 @@ jobs:
             out/ost-*-bundled-libraries-source.tar*
             out/BUNDLED-LIBRARIES.md
           if-no-files-found: error
-          retention-days: 7
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/') && 7 || 3 }}
           compression-level: 0
 
   backfill-attach:

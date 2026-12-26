@@ -74,6 +74,10 @@ Window {
 
     /// Cast was pressed (the harness's wizard part is over).
     property bool started: false
+    // Another account, or a refused sign-in (accountGone): the wizard lists
+    // the account before's meetings, so it closes; a cast already started
+    // goes on, as calls and meetings do.
+    Connections { target: Backends.chat; function onAccountGone() { if (!win.started) win.close() } }
     function start() {
         step = "rooms"; room = null; meeting = null; content = null; includeSound = false; meetings = []; started = false
         searching = true; searchTimer.restart()

@@ -3,11 +3,11 @@ id: TASK-1135
 title: >-
   A push delivered twice rings a finished call again and repeats message
   notifications
-status: In Progress
+status: Done
 assignee:
-  - '@shell'
+  - '@shell-agent'
 created_date: '2026-12-25T04:45:00Z'
-updated_date: '2026-12-25T07:01:00Z'
+updated_date: '2026-12-26T00:11:00Z'
 labels:
   - calling
   - notifications
@@ -30,10 +30,10 @@ Not affected: the open chat's timeline (newer_versions keeps one version per mes
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 An incoming call invitation delivered again after its call has ended does not ring; one delivered again while it rings or is answered stays one call (as now)
-- [ ] #2 A chat message delivered again shows no second desktop notification, no second in-app card and no second sound, also after the first card has gone
-- [ ] #3 A chat message delivered again during a call shows one chat bubble
-- [ ] #4 Each of these has a behaviour test that delivers the same push twice, red-drilled
+- [x] #1 An incoming call invitation delivered again after its call has ended does not ring; one delivered again while it rings or is answered stays one call (as now)
+- [x] #2 A chat message delivered again shows no second desktop notification, no second in-app card and no second sound, also after the first card has gone
+- [x] #3 A chat message delivered again during a call shows one chat bubble
+- [x] #4 Each of these has a behaviour test that delivers the same push twice, red-drilled
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -55,3 +55,17 @@ Not affected: the open chat's timeline (newer_versions keeps one version per mes
 
 - Codex on #975: a second call that call waiting couldn't ring (another call ringing, a consult, a breakout room, the lobby, three held) was marked as announced and so never rang, not even when its invitation came again on a free slot. It now has its own result (Busy): noted as unanswered as before, and not marked. A waiting call is marked only once can_wait says yes, under the slot lock that call waiting's ring then runs under. Red drills: 12.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+GitHub PR #975. A push delivered twice is announced once. desktop/src/delivered.rs keeps an in-memory record of what was announced: at most 1000 keys for 30 minutes, nothing on disk.
+- A call's key is the account, the call id and a hash of its decoded invitation, without debugContent.ecsEtag and potentialCallNotificationSent.
+- A message's key is the account, chat id, message id and version, so an edit is a new version.
+- A free slot rings only the first delivery. A repeat of an ended call is not noted as missed while busy.
+- A second call over ours is marked only once call waiting can ring it. One it can't ring (Busy) is noted as unanswered and not marked, so it rings when delivered again on a free slot.
+- A call let go here on a failed answer is forgotten and rings again when delivered again. One that rang out stays remembered.
+- The push loop runs the in-call bubble and maybe_notify only on a message's first delivery. Typing still updates on every delivery, and the urgent repeats are unchanged.
+- At 0171fdfc2 all of CI's tests passed on GitHub (run 51746262922: 949, 146, 4359 with 15 ignored, 0, 10; 0 failed), and clippy passed at 1ac0ff527 (run 51746332289).
+- Not run against live Teams, and no real double delivery has been captured, so what the call hash leaves out rests on reading the captured invitations. A push lost for good still shows only its unread mark; whether Teams notifies after trouter.message_loss is open.
+<!-- SECTION:FINAL_SUMMARY:END -->

@@ -3,12 +3,15 @@ id: TASK-1111
 title: >-
   F6 in the calendar moves between its sections, and the compose box is an F6
   section
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-24T16:11:00Z'
 updated_date: '2026-12-26T05:49:00Z'
 labels:
-  - a11y
+  - calendar
+  - accessibility
+  - keyboard
 dependencies: []
 priority: high
 ---
@@ -29,6 +32,13 @@ Found by the TASK-1097 keyboard walk (2026-12-24). In the calendar, F6 and Shift
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
+Task check 2026-12-25 (calendar): the code is on main through #988 (1dad136e4 F6 through the calendar's sections and out again; e89e053e7 changelog; 3e65df624 F6 through an app's own window's sections too, its list the chat's header and compose box), with tst_calendar_sections.qml, tst_core_window_sections.qml and section_cycle's node tests; its red drills no-f6-shortcuts and no-section-step. In Progress, not To Do. The criteria are ticked once a walk of Teams 26334's Work week on testpc2 (test-infra) has confirmed Teams' section order: calorder2 (2026-12-25 19:55 UTC) and its rerun at 20:42 UTC were INVALID (a first-run "Welcome to the new Calendar" dialog held the walks); calorder3 is planned for 21:01-21:17 UTC.
+
+Task check 2026-12-25 (origin/main, read only): status was To Do, but two commits for this task are on main (PR #988): 1dad136e4 (F6 and Shift+F6 are the window's alone; the calendar offers its side pane, toolbar and grid as sections) and 3e65df624 (the calendar's own window, CoreAppWindow, cycles them too). So In Progress. Nothing ticked yet:
+- #1: met in part. tst_calendar_sections.qml and tst_core_window_sections.qml press F6 and Shift+F6 round the calendar's sections, never staying on one (the F6 case red with the calendar's own F6 shortcuts back, per 1dad136e4). Still to show: that the order is Teams' (test-infra's calendar keyboard readings for TASK-1110 #3, 2026-12-25).
+- #2: the compose box has been an F6 section in Main.qml's sections() since c6028bf4e (2026-12-08), after Search, the app bar, the chat list and the conversation header. Teams' place for it is not measured yet (TASK-1097's first walk had no compose box; test-infra's compose2 reading of 2026-12-25 20:36 UTC may give it).
+- #3: the calendar half exists (the two tests above). No test presses F6 in a chat with a compose box: section_cycle.test.mjs uses stand-in sections, and nothing walks Main.qml's chat sections.
+
 2026-12-26 (calendar agent), calorder6 (2026-12-26 05:16 UTC, a Windows test PC, Teams 26334 as OST Test 5, Work week, one event; read by test-infra): from the calendar toolbar ('Go to today') Ctrl+F6 cycles grid → date selector → toolbar, Ctrl+Shift+F6 the reverse, 3 rounds each, no stop repeated. From the app bar's Calendar button Ctrl+F6 first lands on the calendar frame's body (no element), then date selector → toolbar → grid, repeating. Plain F6 and Shift+F6 from the toolbar stay on 'Go to today' for all 8 presses.
 What follows for #1: it is written for F6, but in Teams' calendar Ctrl+F6 does the cycle. Proposed reading: OST cycles on Ctrl+F6 as Teams does (grid → date selector → toolbar, Ctrl+Shift+F6 the reverse). F6 keeps the cycle OST has today, since a key more doesn't harm parity and OST keeps everything reachable by keyboard. The empty stop on the frame's body is Teams' flaw and is not copied.
 Open for a later calendar run: ArrowLeft once, then ArrowRight once in the grid (does either move between days). In calorder6 ArrowRight stayed put on Friday, the Work week's last column.

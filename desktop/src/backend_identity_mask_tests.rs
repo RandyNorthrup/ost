@@ -224,6 +224,32 @@ fn a_quote_back_in_the_box_is_masked_as_its_chat_is() {
     assert_eq!(shown_quote(THREAD, &quote), quote);
 }
 
+/// A kept box's quote back in its box (Conversation's arriveBox, through
+/// ChatBackend.shownQuote) is masked as its chat is now, though it was
+/// kept before the masking began (Codex on #1010); another chat's is as it
+/// is, and what isn't a quote is null.
+#[test]
+fn a_kept_boxs_quote_is_masked_as_its_chat_is_now() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let quote = json!({ "message_id": "1797900000003", "sender_mri": ANN,
+        "sender_name": "Ann Lee", "preview": "Ann Lee's plan" });
+    let kept = quote.to_string();
+    assert_eq!(shown_quote_json(THREAD, &kept), kept, "no masking yet");
+    assert!(set(mask(true, "attendee")));
+    let shown: Value = serde_json::from_str(&shown_quote_json(THREAD, &kept)).unwrap();
+    assert_eq!(shown["message_id"], "1797900000003");
+    assert!(
+        !shown.to_string().contains("Ann Lee"),
+        "her name and the preview that names her: {shown}"
+    );
+    assert_eq!(shown_quote_json("19:other@thread.v2", &kept), kept);
+    assert_eq!(shown_quote_json(THREAD, "null"), "null");
+    assert_eq!(shown_quote_json(THREAD, ""), "null");
+    assert_eq!(shown_quote_json(THREAD, "[1]"), "null");
+    forget();
+}
+
 /// An edit that wasn't saved, back in its edit box (edit_draft_json): its
 /// quote's author as the meeting chat allows now, even when the draft was
 /// kept while it showed more; the rest of the draft as it was kept, the
@@ -266,6 +292,7 @@ fn an_edit_draft_back_in_its_box_shows_its_quote_as_its_chat_allows() {
         importance: "high".into(),
         extras: "{}".into(),
         session: 0,
+        was_at_ms: 0,
     };
     let (other, msg) = ("19:other-edit-mask@thread.v2", "1797900000009");
     crate::edit_drafts::keep(THREAD, msg, back.clone());
@@ -614,9 +641,9 @@ fn kept_masks_are_each_accounts_and_outlast_a_restart() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("meeting-masks.json");
     // No file yet, or one that isn't ours to read: nothing kept.
-    assert!(load_kept(&path, "a").is_empty());
+    assert!(load_kept_known(&path, "a").0.is_empty());
     std::fs::write(&path, b"not json").unwrap();
-    assert!(load_kept(&path, "a").is_empty());
+    assert!(load_kept_known(&path, "a").0.is_empty());
     let _ = std::fs::remove_file(&path);
 
     let ours = HashMap::from([(THREAD.to_ascii_lowercase(), mask(true, "attendee"))]);
@@ -625,9 +652,9 @@ fn kept_masks_are_each_accounts_and_outlast_a_restart() {
     save_kept(&path, "b", &theirs);
     // Read back as a new start would: each account's own, the other's
     // untouched by its save.
-    assert_eq!(load_kept(&path, "a"), ours);
-    assert_eq!(load_kept(&path, "b"), theirs);
-    assert!(load_kept(&path, "c").is_empty());
+    assert_eq!(load_kept_known(&path, "a").0, ours);
+    assert_eq!(load_kept_known(&path, "b").0, theirs);
+    assert!(load_kept_known(&path, "c").0.is_empty());
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -635,6 +662,76 @@ fn kept_masks_are_each_accounts_and_outlast_a_restart() {
         assert_eq!(mode & 0o077, 0, "only the user reads the kept masks");
     }
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The start's masks (TASK-0909, Codex security review on #976): known only
+/// when read for the account from a file that could be read. A missing file,
+/// or one without the account, gets the account's (empty) entry, so the next
+/// start knows them; an unreadable one is left as it is and never known.
+#[test]
+fn the_starts_masks_are_known_only_when_read_for_the_account() {
+    let dir =
+        std::env::temp_dir().join(format!("ost-mask-start-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("meeting-masks.json");
+    let ours = HashMap::from([(THREAD.to_ascii_lowercase(), mask(true, "attendee"))]);
+    // No file: not known; the account's entry is made.
+    assert_eq!(load_kept_known(&path, "a"), (HashMap::new(), false));
+    assert_eq!(load_kept_known(&path, "a"), (HashMap::new(), true));
+    // Another account's file: not known for this one, then known.
+    save_kept(&path, "b", &ours);
+    assert_eq!(load_kept_known(&path, "c"), (HashMap::new(), false));
+    assert_eq!(load_kept_known(&path, "c"), (HashMap::new(), true));
+    assert_eq!(load_kept_known(&path, "b"), (ours.clone(), true));
+    // A file that can't be read: never known, and left as it is.
+    std::fs::write(&path, b"not json").unwrap();
+    assert_eq!(load_kept_known(&path, "b"), (HashMap::new(), false));
+    assert_eq!(load_kept_known(&path, "b"), (HashMap::new(), false));
+    assert_eq!(std::fs::read(&path).unwrap(), b"not json");
+    // The owner taken with them (a start's load_for_start).
+    let _ = std::fs::remove_file(&path);
+    save_kept(&path, "a", &ours);
+    let mut s = State {
+        call: None,
+        kept: HashMap::new(),
+        owner: String::new(),
+        known: false,
+    };
+    own(&mut s, "a".into(), Some(&path));
+    assert!(s.known);
+    assert_eq!(s.kept, ours);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What the next start is kept from is what the views show: a masked
+/// meeting's chat row and feed item without the hidden person's name, and
+/// none of a meeting's while the masks aren't known.
+#[test]
+fn what_is_kept_is_what_the_views_show() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    STATE.lock().unwrap().known = true;
+    let row =
+        json!([{ "id": THREAD, "sender": "Ann Lee", "senderMri": ANN, "preview": "Ann Lee: hi" },
+        { "id": "19:a@thread.v2", "sender": "Cy", "preview": "hi" }])
+        .to_string();
+    let item = json!([{ "id": "1", "thread_id": THREAD, "actor_mri": ANN, "actor_name": "Ann Lee", "title": "Ann Lee", "preview": "Ann Lee replied" }])
+    .to_string();
+    let kept_row = crate::backend::kept_start::as_the_views_show(&row, "id", Some("sender"));
+    let kept_item = crate::backend::kept_start::as_the_views_show(&item, "thread_id", None);
+    for k in [&kept_row, &kept_item] {
+        assert!(!k.contains("Ann Lee") && !k.contains(ANN), "{k}");
+        assert!(k.contains(THREAD), "{k}");
+    }
+    assert!(kept_row.contains("\"Cy\""), "{kept_row}");
+    STATE.lock().unwrap().known = false;
+    let kept_row = crate::backend::kept_start::as_the_views_show(&row, "id", Some("sender"));
+    assert!(
+        !kept_row.contains(THREAD) && kept_row.contains("19:a@thread.v2"),
+        "{kept_row}"
+    );
+    forget();
 }
 
 /// Restoring a held call drops the other call's meeting capabilities
@@ -1096,7 +1193,12 @@ const PEOPLE_SIGNALS: [&str; 10] = [
 ];
 
 /// Signals that name nobody (requests, results, ids, progress).
-const NO_PEOPLE_SIGNALS: [&str; 97] = [
+const NO_PEOPLE_SIGNALS: &[&str] = &[
+    // Another account's load: the account before's windows close (#976).
+    "account_gone",
+    // A refused sign-in: the boxes save before the seal (#976).
+    "boxes_save_due",
+    "drafts_due",
     "activate_requested",
     "activity_item_requested",
     "app_host_reply",
@@ -6027,4 +6129,393 @@ fn a_held_main_meetings_role_change_is_kept_and_never_overwritten() {
         .unwrap()];
     assert!(held.contains("if c.apply_capability(event) {"));
     assert!(include_str!("backend_calling.rs").contains("let view = JoinedView::of(&main);"));
+}
+
+/// TASK-0903: a hidden name written with look-alike letters from another
+/// script (its Unicode TR39 skeleton: a Cyrillic "А" and "е" for the Latin
+/// letters) is found, in text and in HTML; a digit for a letter, ASCII
+/// look-alikes, is out of scope and stays.
+#[test]
+fn a_name_in_look_alike_letters_is_masked() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let mut v = json!([{ "sender_mri": PRESENTER,
+        "text": "Hi \u{410}nn L\u{435}\u{435}, welcome",
+        "html": "<p>Hi <b>\u{410}nn</b> L\u{435}e</p>" }]);
+    current().scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "Hi Attendee, welcome");
+    let html = v[0]["html"].as_str().unwrap();
+    assert!(
+        html.contains("Attendee") && !html.contains("nn") && !html.contains('L'),
+        "{html}"
+    );
+    // Text that only shares letters isn't touched; "4nn L33" is out of scope.
+    let mut v = json!([{ "sender_mri": PRESENTER, "text": "4nn L33 and \u{410}nna" }]);
+    current().scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "4nn L33 and \u{410}nna");
+    assert_eq!(looks("\u{410}nn L\u{435}\u{435}"), looks("Ann Lee"));
+    assert_eq!(looks("Ann"), "ann");
+    forget();
+}
+
+/// TASK-0903: a hidden name with its letters spaced out by one repeated
+/// separator ("A.n.n L.e.e", "A n n L e e", "A-n-n") is found; mixed
+/// separators, and ordinary text with single letters, are left as they are.
+#[test]
+fn a_name_with_its_letters_spaced_out_is_masked() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    for (text, masked) in [
+        ("Hi A.n.n L.e.e!", "Hi Attendee!"),
+        ("Hi A.n.n. L.e.e. there", "Hi Attendee. there"),
+        ("Hi A n n L e e!", "Hi Attendee!"),
+        ("Hi A-n-n L-e-e", "Hi Attendee"),
+        ("Hi A_n_n L_e_e", "Hi Attendee"),
+    ] {
+        let mut v = json!([{ "sender_mri": PRESENTER, "text": text }]);
+        current().scrub(&mut v, false);
+        assert_eq!(v[0]["text"], masked, "{text}");
+    }
+    for kept in ["Hi A.n-n L.e.e", "a b c d", "U.S.A. and A n n", "Ann. Lee"] {
+        let mut v = json!([{ "sender_mri": PRESENTER, "text": kept }]);
+        current().scrub(&mut v, false);
+        assert_eq!(v[0]["text"], kept, "{kept}");
+    }
+    // In HTML too, across tags.
+    let mut v = json!([{ "sender_mri": PRESENTER, "html": "<p>Hi <i>A.n.n</i> L.e.e</p>" }]);
+    current().scrub(&mut v, false);
+    let html = v[0]["html"].as_str().unwrap();
+    assert!(
+        html.contains("Attendee") && !html.contains("L.e.e"),
+        "{html}"
+    );
+    assert!(spaced_letters("A.n.n") && !spaced_letters("A.n") && !spaced_letters("An.n.n"));
+    forget();
+}
+
+/// TASK-0903, Codex: an accented letter (a letter and the mark drawn on
+/// it) spaced out with the others is closed up too; an uppercase look-alike
+/// is read as written ("Ν", a Greek capital, is an "N", though its lower
+/// case looks like a "v"); and a name run together is found only where
+/// separators were closed up within it, not in a word written that way
+/// elsewhere in the message.
+#[test]
+fn spaced_accents_uppercase_look_alikes_and_only_closed_up_runs() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let mut r = roster("attendee");
+    r[1]["name"] = json!("R\u{e9}my Lee");
+    r[2]["name"] = json!("Nick Moss");
+    r[2]["unmasked_name"] = serde_json::Value::Null;
+    set(mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)"));
+    for (text, masked) in [
+        ("Hi R.\u{e9}.m.y L.e.e!", "Hi Attendee!"),
+        ("Hi R \u{e9} m y L e e!", "Hi Attendee!"),
+        ("Hi R.e\u{301}.m.y L.e.e!", "Hi Attendee!"),
+        ("Hi \u{39d}ick Moss", "Hi Attendee"),
+        ("Hi Nick \u{41c}oss", "Hi Attendee"),
+    ] {
+        let mut v = json!([{ "sender_mri": PRESENTER, "text": text }]);
+        current().scrub(&mut v, false);
+        assert_eq!(v[0]["text"], masked, "{text}");
+    }
+    forget();
+    set(mask(true, "attendee"));
+    for kept in ["U.S.A. Annlee", "Annlee", "A.B.C and Annlee there"] {
+        let mut v = json!([{ "sender_mri": PRESENTER, "text": kept }]);
+        current().scrub(&mut v, false);
+        assert_eq!(v[0]["text"], kept, "{kept}");
+    }
+    assert_eq!(looks_cased("\u{39d}ick"), "nick");
+    assert!(looks_alike("Nick", "\u{39d}ick") && looks_alike("Ivan", "\u{406}van"));
+    forget();
+}
+
+/// TASK-0903, Codex: a name with look-alikes of both kinds in it ("Νick
+/// Іvan": a Greek capital nu reads as N as written, a Cyrillic capital І as
+/// i in lower case) is matched letter by letter; and a look-alike elsewhere
+/// in a message doesn't make the full pass mask a name inside an address
+/// or a file name, as the plain pass doesn't.
+#[test]
+fn mixed_look_alikes_match_and_addresses_keep_their_names() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let mut r = roster("attendee");
+    r[1]["name"] = json!("Nick Ivan");
+    set(mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)"));
+    let mut v = json!([{ "sender_mri": PRESENTER, "text": "Hi \u{39d}ick \u{406}van",
+        "html": "<p>Hi <b>\u{39d}ick</b> \u{406}van</p>" }]);
+    current().scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "Hi Attendee");
+    let html = v[0]["html"].as_str().unwrap();
+    assert!(html.contains("Attendee") && !html.contains("ick"), "{html}");
+    forget();
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "Ann", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!([{ "sender_mri": PRESENTER,
+        "text": "See ann@contoso.com, ann_contoso_com and ann.lee in th\u{435} folder, Ann." }]);
+    m.scrub(&mut v, false);
+    assert_eq!(
+        v[0]["text"],
+        "See ann@contoso.com, ann_contoso_com and ann.lee in th\u{435} folder, Attendee."
+    );
+}
+
+/// TASK-0903, Codex: a character whose two readings differ in length (a
+/// Greek capital eta: "h" as written, "n" and a mark in lower case) doesn't
+/// crash the masking: its other reading is looked at only when as long.
+#[test]
+fn readings_of_different_lengths_dont_crash() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let mut v = json!([{ "sender_mri": PRESENTER, "text": "\u{397}ello Ann Lee",
+        "html": "<p>\u{397}\u{399} Ann Lee</p>" }]);
+    current().scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "\u{397}ello Attendee");
+    assert!(v[0]["html"].as_str().unwrap().contains("Attendee"));
+    forget();
+}
+
+/// TASK-0903 (the coordinator, after the Η crash): the masking reads
+/// untrusted text, so it runs over every Unicode scalar value (in runs of
+/// 128, each run once: on its own, inside a name or inside an address, as
+/// text or as HTML, in turn) and over a few thousand random mixtures from a
+/// fixed seed. It never panics and gives back text. (A mask of its own, no
+/// shared state: the runs are split across threads.)
+#[test]
+fn every_scalar_value_and_random_text_mask_without_panicking() {
+    let m = mask(true, "attendee");
+    let scrubbed = |m: &Mask, text: &str, html: bool| {
+        let value = if html {
+            format!("<p>{text}</p>")
+        } else {
+            text.to_string()
+        };
+        let key = if html { "html" } else { "text" };
+        let mut v = json!([{ "sender_mri": PRESENTER, key: value }]);
+        m.scrub(&mut v, false);
+        assert!(v[0][key].is_string(), "{text:?}");
+    };
+    let all: Vec<char> = (0..=0x10_FFFFu32).filter_map(char::from_u32).collect();
+    assert_eq!(all.len(), 0x11_0000 - 0x800);
+    let runs: Vec<String> = all.chunks(128).map(|r| r.iter().collect()).collect();
+    let threads = std::thread::available_parallelism()
+        .map_or(2, |n| n.get())
+        .clamp(1, 8);
+    std::thread::scope(|scope| {
+        for t in 0..threads {
+            let (m, runs, scrubbed) = (&m, &runs, &scrubbed);
+            scope.spawn(move || {
+                for (i, r) in runs.iter().enumerate().skip(t).step_by(threads) {
+                    let text = match i % 3 {
+                        0 => r.clone(),
+                        1 => format!("Hi A{r}nn Lee, Ann L{r}ee, A.n.{r}n L e e"),
+                        _ => format!("ann{r}@contoso.com and ann_{r}.lee/{r}"),
+                    };
+                    scrubbed(m, &text, (i / 3) % 2 == 1);
+                    let _ = spaced_letters(r);
+                }
+            });
+        }
+    });
+    // Random mixtures: names, separators, tags, references, marks, look-
+    // alikes, bidi and invisible characters, and any scalar value.
+    let pieces = [
+        "Ann",
+        "Lee",
+        "ann",
+        " ",
+        ".",
+        "-",
+        "_",
+        "@",
+        "/",
+        "<b>",
+        "</b>",
+        "<p>",
+        "<",
+        ">",
+        "&amp;",
+        "&#x41;",
+        "&#;",
+        "&",
+        "\u{301}",
+        "\u{410}",
+        "\u{435}",
+        "\u{39d}",
+        "\u{397}",
+        "\u{406}",
+        "\u{200b}",
+        "\u{202e}",
+        "\u{2066}",
+        "\u{a0}",
+        "ß",
+        "İ",
+        "ﬁ",
+        "ς",
+        "é",
+        "e\u{301}",
+        "\u{fe0f}",
+        "\u{1f600}",
+    ];
+    let mut seed: u64 = 0x0903_5EED;
+    let mut next = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    };
+    for _ in 0..3000 {
+        let n = (next() % 24) as usize + 1;
+        let mut text = String::new();
+        for _ in 0..n {
+            let r = next();
+            if r % 4 == 0 {
+                if let Some(c) = char::from_u32(((r >> 8) % 0x11_0000) as u32) {
+                    text.push(c);
+                }
+            } else {
+                text.push_str(pieces[((r >> 8) % pieces.len() as u64) as usize]);
+            }
+        }
+        scrubbed(&m, &text, false);
+        scrubbed(&m, &text, true);
+    }
+}
+
+/// How long the masking takes on a typical chat message (about 300
+/// characters naming two hidden people, as text and as HTML) and on a
+/// 200-message history: best of five, in microseconds per call. A timing
+/// to compare builds with (run in release, with --ignored --nocapture);
+/// it asserts nothing about the numbers.
+#[test]
+#[ignore]
+fn masking_time_for_a_message_and_a_history() {
+    let mut r = roster("attendee");
+    r[2]["unmasked_name"] = serde_json::Value::Null;
+    let m = mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)");
+    let plain = "Hi Ann Lee, thanks for the notes from yesterday's review. Bob Ray mentioned that the \
+        budget numbers for the third quarter still need a second look before Friday, so could you \
+        both go over the figures again and send the updated sheet to the team channel when it's ready? \
+        Let me know if anything is unclear.";
+    let html = "<p>Hi <span class=\"mention\">Ann Lee</span>, thanks for the notes from yesterday's \
+        review. <b>Bob Ray</b> mentioned that the budget numbers for the third quarter still need a \
+        second look before Friday, so could you both go over the figures again and send the updated \
+        sheet to the <a href=\"https://contoso.com/x\">team channel</a> when it's ready?</p>";
+    let best = |v: &Value, n: u32| -> f64 {
+        (0..5)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                for _ in 0..n {
+                    let mut w = v.clone();
+                    m.scrub(&mut w, false);
+                    std::hint::black_box(&w);
+                }
+                start.elapsed().as_secs_f64() * 1e6 / f64::from(n)
+            })
+            .fold(f64::INFINITY, f64::min)
+    };
+    // Ordinary non-ASCII text too: accented and Cyrillic.
+    let accented = "Bonjour Ann Lee, merci pour les notes de la r\u{e9}union d'hier. Bob Ray a \
+        mentionn\u{e9} que les chiffres du budget du troisi\u{e8}me trimestre doivent \u{ea}tre \
+        revus avant vendredi, alors pourriez-vous v\u{e9}rifier les montants et envoyer la feuille \
+        mise \u{e0} jour \u{e0} l'\u{e9}quipe d\u{e8}s qu'elle sera pr\u{ea}te ?";
+    let cyrillic = "\u{41f}\u{440}\u{438}\u{432}\u{435}\u{442}, Ann Lee! \u{421}\u{43f}\u{430}\u{441}\u{438}\u{431}\u{43e} \
+        \u{437}\u{430} \u{437}\u{430}\u{43c}\u{435}\u{442}\u{43a}\u{438} \u{441}\u{43e} \u{432}\u{447}\u{435}\u{440}\u{430}\u{448}\u{43d}\u{435}\u{439} \
+        \u{432}\u{441}\u{442}\u{440}\u{435}\u{447}\u{438}. Bob Ray \u{441}\u{43a}\u{430}\u{437}\u{430}\u{43b}, \u{447}\u{442}\u{43e} \
+        \u{446}\u{438}\u{444}\u{440}\u{44b} \u{431}\u{44e}\u{434}\u{436}\u{435}\u{442}\u{430} \u{43d}\u{430} \u{442}\u{440}\u{435}\u{442}\u{438}\u{439} \
+        \u{43a}\u{432}\u{430}\u{440}\u{442}\u{430}\u{43b} \u{43d}\u{443}\u{436}\u{43d}\u{43e} \u{435}\u{449}\u{451} \u{440}\u{430}\u{437} \
+        \u{43f}\u{440}\u{43e}\u{432}\u{435}\u{440}\u{438}\u{442}\u{44c} \u{434}\u{43e} \u{43f}\u{44f}\u{442}\u{43d}\u{438}\u{446}\u{44b}, \
+        \u{43f}\u{43e}\u{436}\u{430}\u{43b}\u{443}\u{439}\u{441}\u{442}\u{430}, \u{43f}\u{435}\u{440}\u{435}\u{43f}\u{440}\u{43e}\u{432}\u{435}\u{440}\u{44c}\u{442}\u{435} \
+        \u{441}\u{443}\u{43c}\u{43c}\u{44b} \u{438} \u{43e}\u{442}\u{43f}\u{440}\u{430}\u{432}\u{44c}\u{442}\u{435} \u{442}\u{430}\u{431}\u{43b}\u{438}\u{446}\u{443} \
+        \u{43a}\u{43e}\u{43c}\u{430}\u{43d}\u{434}\u{435}.";
+    let as_html = |t: &str| format!("<p>{}</p>", t.replacen("Bob Ray", "<b>Bob Ray</b>", 1));
+    let one = |t: &str, html: bool| {
+        if html {
+            json!([{ "sender_mri": PRESENTER, "html": as_html(t), "text": t }])
+        } else {
+            json!([{ "sender_mri": PRESENTER, "text": t }])
+        }
+    };
+    println!(
+        "MASKTIME2 accented_us={:.1} accented_html_us={:.1} cyrillic_us={:.1} cyrillic_html_us={:.1}",
+        best(&one(accented, false), 2000),
+        best(&one(accented, true), 2000),
+        best(&one(cyrillic, false), 2000),
+        best(&one(cyrillic, true), 2000)
+    );
+    let one_plain = json!([{ "sender_mri": PRESENTER, "text": plain }]);
+    let one_html = json!([{ "sender_mri": PRESENTER, "html": html, "text": plain }]);
+    let history: Vec<Value> = (0..200)
+        .map(|i| {
+            if i % 2 == 0 {
+                json!({ "sender_mri": PRESENTER, "text": plain })
+            } else {
+                json!({ "sender_mri": PRESENTER, "html": html, "text": plain })
+            }
+        })
+        .collect();
+    let history = Value::Array(history);
+    println!(
+        "MASKTIME plain_us={:.1} html_us={:.1} history_us={:.0}",
+        best(&one_plain, 2000),
+        best(&one_html, 2000),
+        best(&history, 20)
+    );
+}
+
+/// TASK-0903 (the coordinator): text all in ASCII takes the one-folding
+/// path, and masks as the full pass does. A hidden "Zoë Lee" written "Zoe
+/// Lee" is kept either way (an accent is part of a name, on main too); a
+/// hidden "Νick Moss" (a Greek capital in the name itself) written "Nick
+/// Moss" is masked either way.
+#[test]
+fn the_ascii_path_masks_as_the_full_pass_does() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    let mut r = roster("attendee");
+    r[1]["name"] = json!("Zo\u{eb} Lee");
+    r[2]["name"] = json!("\u{39d}ick Moss");
+    r[2]["unmasked_name"] = serde_json::Value::Null;
+    set(mask_of(true, &r, ME, THREAD, "Attendee", "Attendee (%1)"));
+    let masked = |text: &str, html: bool| -> String {
+        let key = if html { "html" } else { "text" };
+        let value = if html {
+            format!("<p>{text}</p>")
+        } else {
+            text.to_string()
+        };
+        let mut v = json!([{ "sender_mri": PRESENTER, key: value }]);
+        current().scrub(&mut v, false);
+        v[0][key].as_str().unwrap_or_default().to_string()
+    };
+    for html in [false, true] {
+        // ASCII only (the one folding), and with a non-ASCII letter
+        // elsewhere (both foldings): the same outcome.
+        for (ascii, full) in [
+            ("Hi Zoe Lee", "Hi Zoe Lee \u{e9}"),
+            ("Hi Nick Moss", "Hi Nick Moss \u{e9}"),
+        ] {
+            let a = masked(ascii, html);
+            let f = masked(full, html);
+            assert_eq!(
+                a.contains("Attendee"),
+                f.contains("Attendee"),
+                "{ascii}: {a} / {f}"
+            );
+        }
+        assert!(!masked("Hi Zoe Lee", html).contains("Attendee"));
+        assert!(masked("Hi Zo\u{eb} Lee", html).contains("Attendee"));
+        assert!(masked("Hi Nick Moss", html).contains("Attendee"));
+    }
+    forget();
 }

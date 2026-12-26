@@ -152,6 +152,59 @@ fn an_estimate_without_feedback_is_none() {
     assert_eq!(s.estimate(at + SETTLE), Some((est as u64, true)));
 }
 
+/// A REMB holds (a 1:1 sender may follow it below its own rate) once it
+/// has bounded the estimate without rising for REMB_STEADY of our sending
+/// at least REMB_PUSH of it, and only while it bounds it: next to
+/// transport-wide feedback still at its start rate, a higher REMB says
+/// nothing about the link.
+#[test]
+fn a_remb_holds_while_it_bounds_the_estimate_and_doesnt_rise() {
+    let remb = |bps| crate::calling::remb::build(5, bps, &[9]);
+    let secs = |s: f64| Duration::from_secs_f64(s);
+    let t0 = Instant::now();
+    let mut seq = 0u16;
+    // Sending over [from, to): a 1000-byte packet every `every` ms.
+    let mut send = |s: &mut SendSide, from: f64, to: f64, every: u64| {
+        let mut t = secs(from);
+        while t < secs(to) {
+            let mut p = crate::calling::rtp::encode(96, seq, 0, 1, &[0; 988]);
+            seq = seq.wrapping_add(1);
+            s.stamp(&mut p, t0 + t);
+            t += Duration::from_millis(every);
+        }
+    };
+    let mut s = SendSide::with(None, Some(1), true);
+    // 800 kbit/s from a second before the REMB.
+    send(&mut s, 0.0, 1.0, 10);
+    s.on_rtcp(&remb(500_000), t0 + secs(1.0));
+    send(&mut s, 1.0, 4.0, 10);
+    assert!(!s.remb_holds(t0 + secs(1.0) + REMB_STEADY - Duration::from_millis(1)));
+    assert!(s.remb_holds(t0 + secs(4.0)));
+    // A rise past REMB_RISE starts over; one under it doesn't.
+    s.on_rtcp(&remb(540_000), t0 + secs(4.0));
+    assert!(s.remb_holds(t0 + secs(4.0)), "under REMB_RISE");
+    s.on_rtcp(&remb(620_000), t0 + secs(4.0));
+    send(&mut s, 4.0, 7.0, 10);
+    assert!(!s.remb_holds(t0 + secs(4.0) + REMB_STEADY - Duration::from_millis(1)));
+    assert!(s.remb_holds(t0 + secs(7.0)));
+    // Sending under REMB_PUSH of it (400 kbit/s): it doesn't, and 3 s of
+    // pushing again count from the start.
+    send(&mut s, 7.0, 9.0, 20);
+    assert!(!s.remb_holds(t0 + secs(9.0)));
+    send(&mut s, 9.0, 13.0, 10);
+    assert!(!s.remb_holds(t0 + secs(12.0)));
+    assert!(s.remb_holds(t0 + secs(13.0)));
+    // With transport-wide feedback at its start rate (600 kbit/s), a REMB
+    // above it doesn't bound the estimate.
+    let mut s = SendSide::with(Some(3), Some(1), true);
+    s.twcc_heard = true;
+    s.on_rtcp(&remb(700_000), t0);
+    send(&mut s, 0.0, 6.0, 10);
+    assert!(!s.remb_holds(t0 + secs(6.0)));
+    s.on_rtcp(&remb(500_000), t0 + secs(6.0));
+    assert!(s.remb_holds(t0 + secs(6.0)));
+}
+
 /// Four packets sent and reported on, then the same report 10,000 times
 /// more: each packet counts once, for its arrival and its loss alike, and
 /// the estimate doesn't move.
@@ -264,4 +317,459 @@ fn reports_claiming_more_than_was_sent_cost_no_work() {
     PARSED.with(|n| n.set(0));
     s.on_rtcp(&all.repeat(60), at + Duration::from_millis(100));
     assert_eq!(PARSED.with(std::cell::Cell::get), 100);
+}
+
+/// Both on one id: the sequence number goes on, abs-send-time does not
+/// (one id never names two elements).
+#[test]
+fn one_id_for_both_stamps_transport_wide_only() {
+    let mut s = SendSide::with(Some(3), Some(3), true);
+    let mut p = rtp();
+    s.stamp(&mut p, s.epoch + Duration::from_millis(500));
+    assert_eq!(crate::calling::twcc::sequence_number(&p, 3), Some(1));
+    assert_eq!(crate::calling::abs_send_time::read(&p, 3), None);
+    assert_eq!(s.history.len(), 1);
+}
+
+/// abs-send-time alone: stamped on every packet, no sequence history.
+#[test]
+fn abs_send_time_is_stamped_without_transport_wide() {
+    let mut s = SendSide::with(None, Some(1), true);
+    let mut p = rtp();
+    s.stamp(&mut p, s.epoch + Duration::from_millis(500));
+    assert_eq!(
+        crate::calling::abs_send_time::read(&p, 1),
+        Some(1 << 17),
+        "half a second after the epoch"
+    );
+    assert_eq!(super::super::twcc::sequence_number(&p, 3), None);
+    assert!(s.history.is_empty());
+    // The payload is where it was after the extension.
+    assert_eq!(&p[p.len() - 2..], &[0xAA, 0xBB]);
+    // No transport-wide feedback expected: the start rate until a REMB or a
+    // report, and no estimate once SETTLE has passed without either.
+    assert_eq!(s.bps(), START_BPS as u64);
+    let first = s.epoch + Duration::from_millis(500);
+    assert!(s.estimate(first + SETTLE / 2).is_some());
+    assert_eq!(s.estimate(first + SETTLE), None);
+}
+
+/// Both extensions in one header: the sequence number still feeds the
+/// feedback matching, the send time ticks on.
+#[test]
+fn abs_send_time_and_transport_wide_share_one_header() {
+    let mut s = SendSide::with(Some(5), Some(2), false);
+    let epoch = s.epoch;
+    let (mut a, mut b) = (rtp(), rtp());
+    s.stamp(&mut a, epoch + Duration::from_millis(10));
+    s.stamp(&mut b, epoch + Duration::from_millis(20));
+    for (p, n) in [(&a, 1u16), (&b, 2)] {
+        assert_eq!(super::super::twcc::sequence_number(p, 5), Some(n));
+        assert_eq!(p[0] & 0x10, 0x10);
+        assert_eq!(&p[12..14], &[0xBE, 0xDE]);
+    }
+    let (ta, tb) = (
+        crate::calling::abs_send_time::read(&a, 2).unwrap(),
+        crate::calling::abs_send_time::read(&b, 2).unwrap(),
+    );
+    assert!(tb > ta);
+    assert_eq!(s.history.len(), 2);
+}
+
+/// A packet the pacer held is stamped when it goes out, not when it was
+/// queued: the stamp is the time given at the send.
+#[test]
+fn abs_send_time_is_the_time_of_the_stamp() {
+    let mut s = SendSide::with(Some(3), Some(1), true);
+    let epoch = s.epoch;
+    let (mut early, mut late) = (rtp(), rtp());
+    s.stamp(&mut early, epoch + Duration::from_millis(100));
+    s.stamp(&mut late, epoch + Duration::from_millis(300));
+    let read = |p: &[u8]| crate::calling::abs_send_time::read(p, 1).unwrap();
+    // 200 ms apart, in 1/2^18 s.
+    let gap = f64::from(read(&late) - read(&early)) / 262_144.0;
+    assert!((gap - 0.2).abs() < 1e-4, "{gap}");
+}
+
+/// REMB from the peer bounds the estimate (without transport-wide
+/// feedback); it follows each new one, and the last one stands until the
+/// next (no REMB is not "no limit").
+#[test]
+fn the_peers_remb_is_the_estimate() {
+    let mut s = SendSide::with(None, Some(1), true);
+    let t0 = Instant::now();
+    let est = s
+        .on_rtcp(&crate::calling::remb::build(5, 800_000, &[9]), t0)
+        .expect("an estimate");
+    assert!((est - 800_000.0).abs() < 8.0, "{est}");
+    let est = s
+        .on_rtcp(
+            &crate::calling::remb::build(5, 2_000_000, &[9]),
+            t0 + Duration::from_secs(1),
+        )
+        .unwrap();
+    assert!((est - 2_000_000.0).abs() < 16.0);
+    // Never under the floor, nor over the ceiling.
+    let est = s
+        .on_rtcp(
+            &crate::calling::remb::build(5, 1_000, &[9]),
+            t0 + Duration::from_secs(2),
+        )
+        .unwrap();
+    assert_eq!(est, MIN_BPS);
+    let est = s
+        .on_rtcp(
+            &crate::calling::remb::build(5, 40_000_000, &[9]),
+            t0 + Duration::from_secs(3),
+        )
+        .unwrap();
+    assert_eq!(est, MAX_BPS);
+    // The last one still bounds it a minute on: a congested link must not
+    // go back to full rate because the REMBs stopped.
+    assert_eq!(s.estimate_bps(), MAX_BPS);
+    s.on_rtcp(
+        &crate::calling::remb::build(5, 300_000, &[9]),
+        t0 + Duration::from_secs(4),
+    );
+    let late = s.estimate_bps();
+    assert!((late - 300_000.0).abs() < 8.0, "{late}");
+    assert!(s.bps() > 0);
+}
+
+/// With transport-wide feedback too, the lower of the two counts, and a
+/// REMB stays a bound until the next one replaces it.
+#[test]
+fn remb_bounds_the_transport_wide_estimate() {
+    let mut s = SendSide::with(Some(3), Some(1), true);
+    let t0 = Instant::now();
+    // Nothing yet but the start rate.
+    assert_eq!(s.estimate_bps(), START_BPS);
+    // (Transport-wide feedback has come, at the start rate.)
+    s.twcc_heard = true;
+    let est = s
+        .on_rtcp(&crate::calling::remb::build(5, 300_000, &[9]), t0)
+        .unwrap();
+    assert!((est - 300_000.0).abs() < 8.0, "{est}");
+    assert!((s.bps() as f64 - 300_000.0).abs() < 8.0);
+    // A REMB above the transport-wide estimate changes nothing.
+    let est = s
+        .on_rtcp(
+            &crate::calling::remb::build(5, 3_000_000, &[9]),
+            t0 + Duration::from_secs(1),
+        )
+        .unwrap();
+    assert_eq!(est, START_BPS);
+    // No newer one for a long time: the last still bounds it.
+    s.on_rtcp(
+        &crate::calling::remb::build(5, 300_000, &[9]),
+        t0 + Duration::from_secs(2),
+    );
+    let later = s.estimate_bps();
+    assert!((later - 300_000.0).abs() < 8.0, "{later}");
+}
+
+/// Without REMB negotiated, a REMB (or a report) is not an estimate: the
+/// call keeps its own rate.
+#[test]
+fn remb_is_ignored_when_not_negotiated() {
+    let mut s = SendSide::with(None, None, false);
+    assert_eq!(
+        s.on_rtcp(
+            &crate::calling::remb::build(5, 800_000, &[9]),
+            Instant::now()
+        ),
+        None
+    );
+    // ... and with transport-wide feedback only, it leaves that alone.
+    let mut s = SendSide::new(5);
+    assert_eq!(
+        s.on_rtcp(
+            &crate::calling::remb::build(5, 100_000, &[9]),
+            Instant::now()
+        ),
+        None
+    );
+    assert_eq!(s.estimate_bps(), START_BPS);
+}
+
+fn report(fraction: u8) -> Vec<u8> {
+    let mut rr = vec![0x81, 201, 0, 7, 0, 0, 0, 1];
+    rr.extend_from_slice(&9u32.to_be_bytes());
+    rr.push(fraction);
+    rr.extend_from_slice(&[0; 19]);
+    rr
+}
+
+/// The peer's receiver reports, in a call without transport-wide
+/// feedback: heavy loss cuts, a clean link lets it grow back; a report is
+/// feedback even without loss (the start rate, and the call has an
+/// estimate past SETTLE).
+#[test]
+fn loss_in_receiver_reports_caps_the_estimate() {
+    let mut s = SendSide::with(None, Some(1), true);
+    let t0 = Instant::now();
+    assert_eq!(s.on_rtcp(&report(0), t0), Some(START_BPS));
+    // 30 % lost, nothing else known: from the start rate.
+    let est = s.on_rtcp(&report(77), t0 + Duration::from_secs(1)).unwrap();
+    assert!(
+        (est - START_BPS * (1.0 - 0.5 * 77.0 / 256.0)).abs() < 1.0,
+        "{est}"
+    );
+    // With a REMB higher than the cap, the cap holds.
+    let est = s
+        .on_rtcp(
+            &crate::calling::remb::build(5, 3_000_000, &[9]),
+            t0 + Duration::from_secs(2),
+        )
+        .unwrap();
+    assert!(est < START_BPS, "{est}");
+    // A clean link: it grows 5 % a report.
+    let more = s.on_rtcp(&report(0), t0 + Duration::from_secs(3)).unwrap();
+    assert!(more > est);
+    // Reports closer than 900 ms count once.
+    let same = s
+        .on_rtcp(&report(0), t0 + Duration::from_millis(3100))
+        .unwrap();
+    assert_eq!(same, more);
+}
+
+/// A receiver report with a block per `(ssrc, fraction lost)`.
+fn report_of(blocks: &[(u32, u8)]) -> Vec<u8> {
+    let mut rr = vec![
+        0x80 | blocks.len() as u8,
+        201,
+        0,
+        (1 + 6 * blocks.len()) as u8,
+    ];
+    rr.extend_from_slice(&0x77u32.to_be_bytes());
+    for (ssrc, fraction) in blocks {
+        rr.extend_from_slice(&ssrc.to_be_bytes());
+        rr.push(*fraction);
+        rr.extend_from_slice(&[0; 19]);
+    }
+    rr
+}
+
+/// Audio's block (0 % lost) before or after video's (20 %), in one report
+/// or in two within the gate: the video's loss counts, and the blocks of
+/// streams that are not ours don't.
+#[test]
+fn the_worst_loss_on_our_streams_caps_the_estimate() {
+    const AUDIO: u32 = 10;
+    const VIDEO: u32 = 11;
+    let cut = START_BPS * (1.0 - 0.5 * 51.0 / 256.0);
+    let blocks: [&[(u32, u8)]; 2] = [&[(AUDIO, 0), (VIDEO, 51)], &[(VIDEO, 51), (AUDIO, 0)]];
+    for order in blocks {
+        let mut s = SendSide::with(None, Some(1), true);
+        s.set_ssrcs(&[AUDIO, VIDEO]);
+        let est = s.on_rtcp(&report_of(order), Instant::now()).unwrap();
+        assert!((est - cut).abs() < 1.0, "{order:?}: {est}");
+    }
+    // Two reports a little apart (audio's first): the loss from the second
+    // is kept for the cap's next turn.
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[AUDIO, VIDEO]);
+    let t0 = Instant::now();
+    assert_eq!(s.on_rtcp(&report_of(&[(AUDIO, 0)]), t0), Some(START_BPS));
+    s.on_rtcp(&report_of(&[(VIDEO, 51)]), t0 + Duration::from_millis(100));
+    let est = s
+        .on_rtcp(&report_of(&[(AUDIO, 0)]), t0 + Duration::from_secs(1))
+        .unwrap();
+    assert!((est - cut).abs() < 1.0, "{est}");
+    // The other way round: video first.
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[AUDIO, VIDEO]);
+    let est = s.on_rtcp(&report_of(&[(VIDEO, 51)]), t0).unwrap();
+    assert!((est - cut).abs() < 1.0, "{est}");
+    s.on_rtcp(&report_of(&[(AUDIO, 0)]), t0 + Duration::from_millis(100));
+    // A block about someone else's stream (the peer's own video, say).
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[AUDIO, VIDEO]);
+    assert_eq!(s.on_rtcp(&report_of(&[(99, 200)]), t0), None);
+    assert_eq!(s.bps(), START_BPS as u64);
+    let mut p = rtp();
+    s.stamp(&mut p, t0);
+    assert_eq!(s.estimate(t0 + SETTLE), None, "not feedback on our streams");
+}
+
+/// An abs-send-time id the one-byte form can't hold must not take the
+/// transport-wide sequence with it.
+#[test]
+fn transport_wide_is_stamped_when_abs_send_time_does_not_fit() {
+    let mut s = SendSide::with(Some(3), Some(15), true);
+    let epoch = s.epoch;
+    let (mut a, mut b) = (rtp(), rtp());
+    s.stamp(&mut a, epoch + Duration::from_millis(10));
+    s.stamp(&mut b, epoch + Duration::from_millis(20));
+    assert_eq!(super::super::twcc::sequence_number(&a, 3), Some(1));
+    assert_eq!(super::super::twcc::sequence_number(&b, 3), Some(2));
+    assert_eq!(s.history.len(), 2);
+}
+
+/// A packet that can't be stamped (it has extensions already) doesn't use
+/// up a sequence number.
+#[test]
+fn the_sequence_advances_with_stamped_packets_only() {
+    let mut s = SendSide::new(3);
+    let t0 = Instant::now();
+    let mut taken = rtp();
+    taken[0] |= 0x10;
+    s.stamp(&mut taken, t0);
+    let mut p = rtp();
+    s.stamp(&mut p, t0);
+    assert_eq!(super::super::twcc::sequence_number(&p, 3), Some(1));
+}
+
+/// With transport-wide feedback the loss it reports counts, not the
+/// receiver reports' (the same packets, counted twice).
+#[test]
+fn receiver_reports_do_not_cut_a_call_with_transport_wide_feedback() {
+    let mut s = SendSide::with(Some(3), Some(1), true);
+    let t0 = Instant::now();
+    for i in 0..4u64 {
+        let mut p = rtp();
+        s.stamp(&mut p, t0 + Duration::from_millis(i * 10));
+    }
+    let at = t0 + Duration::from_millis(300);
+    let est = s
+        .on_rtcp(&feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]), at)
+        .expect("an estimate");
+    assert_eq!(s.on_rtcp(&report(200), at + Duration::from_secs(1)), None);
+    assert_eq!(s.estimate_bps(), est);
+}
+
+/// A peer that agreed to transport-wide feedback but sends only REMB: the
+/// REMB is the estimate, not the transport-wide start rate it never moves.
+#[test]
+fn silent_twcc_a_remb_alone_is_the_estimate() {
+    let mut s = SendSide::with(Some(3), Some(1), true);
+    let t0 = Instant::now();
+    let mut p = rtp();
+    s.stamp(&mut p, t0);
+    let at = t0 + Duration::from_secs(1);
+    s.on_rtcp(&crate::calling::remb::build(5, 2_000_000, &[9]), at);
+    let (bps, _) = s.estimate(at + SETTLE).expect("the REMB is feedback");
+    assert!((bps as f64 - 2_000_000.0).abs() < 20_000.0, "{bps}");
+}
+
+/// A peer that agreed to transport-wide feedback but sends only receiver
+/// reports: their loss bounds the estimate, and the call has one.
+#[test]
+fn silent_twcc_receiver_reports_bound_the_estimate() {
+    let mut s = SendSide::with(Some(3), Some(1), true);
+    s.set_ssrcs(&[10]);
+    let t0 = Instant::now();
+    let mut p = rtp();
+    s.stamp(&mut p, t0);
+    let at = t0 + Duration::from_secs(1);
+    // 30 % lost on our stream.
+    assert!(
+        s.on_rtcp(&report_of(&[(10, 77)]), at).is_some(),
+        "a report is feedback"
+    );
+    let (bps, _) = s.estimate(at + SETTLE).expect("an estimate");
+    assert!(bps < START_BPS as u64, "{bps}");
+}
+
+/// Transport-wide feedback that starts after a REMB: the estimate goes on
+/// from the REMB's, not from the start rate, and the REMB still bounds it.
+/// The receiver-report cap stops counting then.
+#[test]
+fn transport_wide_feedback_starting_late_takes_up_the_estimate() {
+    let mut s = SendSide::with(Some(3), Some(1), true);
+    s.set_ssrcs(&[10]);
+    let t0 = Instant::now();
+    s.on_rtcp(&crate::calling::remb::build(5, 1_200_000, &[9]), t0);
+    s.on_rtcp(&report_of(&[(10, 77)]), t0 + Duration::from_millis(10));
+    let capped = s.estimate_bps();
+    assert!(capped < 1_200_000.0, "{capped}");
+    for i in 0..4u64 {
+        let mut p = rtp();
+        s.stamp(&mut p, t0 + Duration::from_millis(100 + i * 10));
+    }
+    let at = t0 + Duration::from_millis(400);
+    let est = s
+        .on_rtcp(&feedback(1, 4, &[(1 << 13) | 4], &[40, 40, 40, 40]), at)
+        .expect("an estimate");
+    assert!(est > START_BPS, "not back to the start rate: {est}");
+    assert!(est >= capped * 0.9, "taken up from {capped}: {est}");
+    assert!(est <= 1_200_000.0 + 1.0, "the REMB still bounds it: {est}");
+    // The receiver-report cap no longer counts.
+    let after = s.on_rtcp(&report_of(&[(10, 200)]), at + Duration::from_secs(2));
+    assert_eq!(after, None);
+    assert_eq!(s.estimate_bps(), est);
+}
+
+/// A REMB or a receiver report on one of our streams is the call's first
+/// feedback, as transport-wide feedback is: past SETTLE from the first
+/// packet the call still has an estimate, settled SETTLE after it.
+#[test]
+fn a_remb_or_a_report_is_feedback_for_the_estimate() {
+    let remb = crate::calling::remb::build(5, 800_000, &[9]);
+    let rr = report_of(&[(10, 0)]);
+    for feedback in [&remb, &rr] {
+        let mut s = SendSide::with(None, Some(1), true);
+        s.set_ssrcs(&[10]);
+        let t0 = Instant::now();
+        let mut p = rtp();
+        s.stamp(&mut p, t0);
+        let heard = t0 + Duration::from_secs(1);
+        assert!(s.on_rtcp(feedback, heard).is_some());
+        assert!(matches!(s.estimate(t0 + SETTLE), Some((_, false))));
+        assert!(matches!(s.estimate(heard + SETTLE), Some((_, true))));
+    }
+    // Without either, none past SETTLE.
+    let mut s = SendSide::with(None, Some(1), true);
+    let t0 = Instant::now();
+    let mut p = rtp();
+    s.stamp(&mut p, t0);
+    assert_eq!(s.estimate(t0 + SETTLE), None);
+}
+
+/// A loss cap grown back to the ceiling on a clean link keeps bounding the
+/// estimate there: it never falls back to the start rate.
+#[test]
+fn a_loss_cap_grown_back_stays_at_the_ceiling() {
+    let mut s = SendSide::with(None, Some(1), true);
+    let t0 = Instant::now();
+    let cut = s.on_rtcp(&report(77), t0).unwrap();
+    assert!(cut < START_BPS);
+    let mut last = cut;
+    for i in 1..=60u64 {
+        s.on_rtcp(&report(0), t0 + Duration::from_secs(i));
+        let now = s.estimate_bps();
+        assert!(now >= last, "report {i}: {now} after {last}");
+        last = now;
+    }
+    assert_eq!(last, MAX_BPS);
+}
+
+/// A steady REMB with heavy loss in the peer's reports (Codex's case): the
+/// loss cap under the REMB bounds the estimate, and that measurement holds
+/// as the REMB alone would, so a 1:1 camera follows it down.
+#[test]
+fn a_loss_cap_under_a_steady_remb_holds_too() {
+    let secs = |s: f64| Duration::from_secs_f64(s);
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    let mut seq = 0u16;
+    let mut held = false;
+    for tick in 0..100u64 {
+        let at = t0 + secs(tick as f64 / 10.0);
+        if tick % 10 == 0 {
+            s.on_rtcp(&crate::calling::remb::build(5, 300_000, &[9]), at);
+            // 20 % lost on our stream, each second.
+            s.on_rtcp(&report_of(&[(10, 51)]), at);
+        }
+        // 600 kbit/s: 75 kB a second, ten 750-byte packets each 100 ms.
+        for _ in 0..10 {
+            let mut p = crate::calling::rtp::encode(96, seq, 0, 1, &[0; 738]);
+            seq = seq.wrapping_add(1);
+            s.stamp(&mut p, at);
+        }
+        held |= s.remb_holds(at);
+    }
+    assert!(s.estimate_bps() < 300_000.0, "{}", s.estimate_bps());
+    assert!(held, "the loss-bound estimate is a measurement too");
 }

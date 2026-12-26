@@ -44,6 +44,13 @@ pub(super) struct Held {
 /// calls, docs/parity/calls.md §8).
 pub(super) const MAX_HELD: usize = 3;
 
+/// Whether a second call can ring over the call we're in now
+/// ([`logic::can_wait`]): on_call_event asks it before marking an
+/// invitation as announced (TASK-1135).
+pub(super) fn can_ring_over(slot: &CallSlot) -> bool {
+    can_wait(slot)
+}
+
 /// How many calls are held for waiting ones.
 pub(super) fn held_count(slot: &CallSlot) -> usize {
     usize::from(slot.waiting_held.is_some()) + slot.held_more.len()

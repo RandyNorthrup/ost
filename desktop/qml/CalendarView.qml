@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtCore
 import "calendar_layout.js" as CalLayout
@@ -467,7 +468,8 @@ Item {
     signal calendarAction(string op, string argsJson)
     /// The calendar backend (Main's calendarBackend): its
     /// keptRepeatText(argsJson) gives the form's words for a series' kept
-    /// repeat (TASK-1065).
+    /// repeat (TASK-1065), keptSeriesRule(argsJson) the rule a save sends
+    /// for Outlook's time line (TASK-1159).
     property var keptRepeatSource: null
     /// A channel meeting's "+" (Add a tab): its tabs' home
     /// ("<channel>;messageid=<post>") and its team.
@@ -1222,9 +1224,18 @@ Item {
         return keptRepeatSource ? keptRepeatSource.keptRepeatText(JSON.stringify({
             read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString() })) : ""
     }
+    /// Outlook's time line for a series' kept repeat (TASK-1159): the same
+    /// arguments to the rule a save sends ({pattern, range}, `last` for a
+    /// numbered one), null for none.
+    function keptSeriesRule(kept, r, start) {
+        if (!keptRepeatSource || !keptRepeatSource.keptSeriesRule) return null
+        const t = keptRepeatSource.keptSeriesRule(JSON.stringify({
+            read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString() }))
+        try { return t ? JSON.parse(t) : null } catch (e) { return null }
+    }
     function sentRecurrence(r, start) {
         const pattern = { patternType: r.patternType }
-        for (const k of ["daily", "weekly", "monthly", "yearly"]) if (r[k]) pattern[k] = r[k]
+        for (const k of ["daily", "weekly", "monthly", "yearly", "relativeMonthly", "relativeYearly"]) if (r[k]) pattern[k] = r[k]
         const range = { startDate: root.isoLocal(root.midnight(r.range && r.range.startDate ? r.range.startDate : start)) }
         if (r.range && r.range.endDate) range.endDate = root.isoLocal(root.midnight(r.range.endDate))
         return { pattern: pattern, range: range }
@@ -5686,6 +5697,8 @@ Item {
         Window {
             id: cw
             property string url: ""
+            // Another account (accountGone): the account before's event page closes.
+            Connections { target: Backends.chat; function onAccountGone() { cw.close() } }
             title: qsTr("New event | Calendar")
             width: root.Window.window ? root.Window.window.width : 1280
             height: root.Window.window ? root.Window.window.height : 680
@@ -6282,6 +6295,10 @@ Item {
                 Qt.callLater(() => fw.destroy())
             }
             Connections { target: form; function onClosed() { if (form.poppedOut) fw.close() } }
+            // Another account (accountGone): the account before's event
+            // form closes with its window and goes, not kept in the
+            // calendar (its edits and its Discard question with it).
+            Connections { target: Backends.chat; function onAccountGone() { fw.close(); root.closeForm(); formLoader.active = false } }
         }
     }
     // Make sure the form never covers a calendar it didn't start from.

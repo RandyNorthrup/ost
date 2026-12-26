@@ -1461,9 +1461,11 @@ pub mod qobject {
         /// click in the window would. True when that call is the one in
         /// the lobby: the window then keeps the switch as the join's mic
         /// too (a Rejoin starts with it; the admission mutes only a call
-        /// not muted already, so nothing is toggled twice).
+        /// not muted already, so nothing is toggled twice). "taken" then,
+        /// "held" for an unmute recording consent holds back (the switch
+        /// goes back off; TASK-1157), "" when it isn't that call's.
         #[qinvokable]
-        fn lobby_mic(self: Pin<&mut CallBackend>, join_url: &QString, muted: bool) -> bool;
+        fn lobby_mic(self: Pin<&mut CallBackend>, join_url: &QString, muted: bool) -> QString;
         /// Whether `join_url` names the meeting of the call joined last
         /// (as it was joined, or as its link reads once its chat is
         /// known): the lobby's screen is that call's.
@@ -3986,6 +3988,8 @@ impl qobject::CallBackend {
         // isVideoAllowedByPolicy, TASK-0642.)
         let with_video = with_video && !video_policy_off();
         // Nor an earlier call's meeting capability or compliance recorders.
+        // (Its roster went when it rang, `start_call_roster`: what came for
+        // this call since is kept for the answer.)
         reset_meeting_policy_state();
         // A new call (a transfer's replacement too, in the same window)
         // starts peer to peer: its camera is the "remote" frame.
@@ -4100,6 +4104,7 @@ impl qobject::CallBackend {
             // The meeting's roster from the attach (a room invited into a
             // meeting: what is presented there already).
             let initial_roster = call.initial_roster_event();
+            let answered_id = call.call_id().unwrap_or_default();
             let result = async {
                 let auth = CallAuth::load().await?;
                 teams_cli::calling::webrtc_audio::with_call_mute(
@@ -4243,6 +4248,10 @@ impl qobject::CallBackend {
                         tracing::info!("answer withdrawn: {msg}");
                     } else {
                         tracing::warn!("answer failed: {msg}");
+                        // Not answered, maybe still ringing at the service:
+                        // its invitation delivered again is the person's
+                        // second chance, and rings (TASK-1135).
+                        super::delivered::seen().forget_call(&answered_id);
                     }
                     // A waiting call answered over a call: back to that call.
                     let restored = call_waiting::restore(&qt, &mut *call_slot().lock().await);
@@ -4652,6 +4661,22 @@ impl qobject::CallBackend {
         });
     }
 
+    /// A new call starts with an empty roster, its raised hand with it:
+    /// nothing of an earlier call's (a meeting left just before) is anyone's
+    /// in this one (TASK-1125). Placed: when it's placed, after the meeting
+    /// policy state is reset. Rung: when it rings, not when it's answered
+    /// (a room's meeting says who's there while it rings, kept for the
+    /// answer). A transfer's replacement, answered at once without a ring:
+    /// before its answer. A second call while one runs (call waiting)
+    /// clears it at its answer instead, and the held call's roster is its
+    /// own and comes back with it (`held_roster`).
+    pub(super) fn start_call_roster(mut self: Pin<&mut Self>) {
+        let json = calling_logic::fresh_call_roster(&mut self.as_mut().rust_mut().roster);
+        calling::set_call_roster_json(QString::from(json));
+        self.as_mut().rust_mut().hand_pending = None;
+        self.as_mut().rust_mut().roster_hand = false;
+    }
+
     /// Place a 1:1 call (or an unpark) and show it as Teams does.
     pub(super) fn place_and_show(
         mut self: Pin<&mut Self>,
@@ -4665,8 +4690,9 @@ impl qobject::CallBackend {
             matches!(placement, Placement::Person { video: true, .. }) && !video_policy_off();
         calling::set_call_continues(matches!(placement, Placement::Unpark(_)));
         // (A new call: no earlier call's meeting capability or compliance
-        // recorders.)
+        // recorders, nor its roster.)
         reset_meeting_policy_state();
+        self.as_mut().start_call_roster();
         calling::set_call_voicemail(matches!(placement, Placement::Voicemail));
         calling::set_call_attendant_test(matches!(placement, Placement::Attendant));
         let unnamed = peer.to_string().trim().is_empty();
@@ -6671,8 +6697,19 @@ impl qobject::CallBackend {
             if calling::call_sharing() {
                 self.as_mut().toggle_share();
             }
-            if !calling::call_muted() {
-                self.as_mut().toggle_mute();
+            // Muted also when the window already shows it: an unmute may
+            // still be on its way (its task not yet run, or its window
+            // update not yet shown). This mute is the newest turn, so an
+            // older unmute's task does nothing, and one that already ran
+            // is shut again (TASK-1157).
+            self.as_mut().mute_to(true);
+            // The lobby's switch asks from the mute its last ask left: the
+            // consent's mute is the call's now, so a later "on" is an unmute
+            // with its checks, not the old ask's AsIs (TASK-1157).
+            let (_, asked) = lobby_join();
+            let in_lobby = calling::call_state().to_string() == "lobby";
+            if let Some(ask) = calling_logic::lobby_ask_on_consent(asked, in_lobby) {
+                set_lobby_mic_asked(ask);
             }
         }
         self.as_mut().refresh_recording_notice();
@@ -7769,30 +7806,25 @@ impl qobject::CallBackend {
 
     pub fn check_prejoin_phone(self: Pin<&mut Self>, join_url: &QString) {
         let url = join_url.to_string();
-        // (A new pre-join: nothing answered for another meeting carries over.)
+        let request = PrejoinRequest::new();
         clear_prejoin_answers();
         calling::set_prejoin_phone_json(QString::from(r#"{"checked":false,"available":false}"#));
         calling::set_prejoin_event_json(QString::default());
         calling::set_prejoin_info_json(QString::default());
-        // A meeting started now (Meet now) has nothing to preheat yet.
+        // Like Teams, preheat supported links without sending or playing audio.
+        if let Some(link) = outgoing::MeetingLink::parse_join(&url) {
+            let qt = self.qt_thread();
+            runtime().spawn(preheat_for_prejoin(qt, url, link, request));
+            runtime().spawn(load_dial_plan());
+            return;
+        }
+        request.withdraw_preheat();
         if url.is_empty() {
             calling::set_prejoin_phone_json(QString::from(r#"{"checked":true,"available":false}"#));
             return;
         }
-        // Teams joins the meeting hidden while its pre-join window is open
-        // (its preheat): the meeting's details then say whether it offers
-        // Phone audio. In another call too (ECS enablePreheatWhileCallIsActive,
-        // on for this tenant): the preheated call sends and plays nothing.
-        // A short link (…/meet/<ID>?p=…) is preheated by its meetingData,
-        // as Teams' MeetingData calling intent is.
-        if let Some(link) = outgoing::MeetingLink::parse_join(&url) {
-            let qt = self.qt_thread();
-            runtime().spawn(preheat_for_prejoin(qt, url, link));
-            runtime().spawn(load_dial_plan());
-            return;
-        }
-        // A link OST can't join (not a meetup-join link): the meeting's
-        // invitation in your calendar says whether it has dial-in.
+        calling::set_prejoin_info_json(QString::from(r#"{"alert":"unsupportedLink"}"#));
+        // The calendar invitation may still offer dial-in.
         let event_id = serde_json::from_str::<serde_json::Value>(&calendar::events_json())
             .ok()
             .and_then(|v| {
@@ -7836,8 +7868,7 @@ impl qobject::CallBackend {
             tracing::info!(available = dial.is_some(), "pre-join phone audio checked");
             let json =
                 serde_json::json!({ "checked": true, "available": dial.is_some() }).to_string();
-            let _ =
-                qt.queue(move |_| calling::set_prejoin_phone_json(QString::from(json.as_str())));
+            request.queue(&qt, move || calling::set_prejoin_phone_json(json.into()));
         });
         runtime().spawn(load_dial_plan());
     }
@@ -9441,9 +9472,7 @@ impl qobject::CallBackend {
         let here = |m: &str| m.eq_ignore_ascii_case(&mri);
         // Retry on a row that says why they weren't added: rung again.
         invites.retain(|i| !(i["id"].as_str().is_some_and(here) && i.get("failed").is_some()));
-        if invites.iter().any(|i| i["id"].as_str().is_some_and(here))
-            || self.rust().roster.iter().any(|p| p.active && here(&p.id))
-        {
+        if calling_logic::invite_adds_nothing(&invites, &self.rust().roster, &mri) {
             return;
         }
         invites.push(serde_json::json!({ "id": mri, "name": name }));
@@ -9775,6 +9804,8 @@ impl qobject::CallBackend {
         self.as_mut().rust_mut().presenting_viewing = None;
         self.as_mut().rust_mut().presenting_known.clear();
         self.as_mut().rust_mut().presenting.control = Default::default();
+        // Nothing is shared now (TASK-1127).
+        self.as_mut().rust_mut().presenting.kind = None;
         self.as_mut().content_reset();
         if calling::call_test() && calling::call_test_report().is_empty() {
             let watch = echo_watch()
@@ -10613,7 +10644,7 @@ impl qobject::CallBackend {
         JOIN_MUTED.store(muted, Ordering::SeqCst);
     }
 
-    pub fn lobby_mic(self: Pin<&mut Self>, join_url: &QString, muted: bool) -> bool {
+    pub fn lobby_mic(self: Pin<&mut Self>, join_url: &QString, muted: bool) -> QString {
         // The call started with the join's mic (TASK-1131): a change of the
         // lobby's switch is the call's own now, not something to wait for
         // its admission, which no longer looked (Codex on #979; 0.6.5 set it
@@ -10623,23 +10654,29 @@ impl qobject::CallBackend {
         let (started_as, asked) = lobby_join();
         let now = calling_logic::lobby_key(&self.rust().last_join.0.to_string());
         let current = asked.unwrap_or_else(calling::call_muted);
-        let step = calling_logic::lobby_mic_step(
-            &calling::call_state().to_string(),
-            &switch,
-            &[&started_as, &now],
-            current,
+        let step = calling_logic::lobby_mic_with_consent(
+            calling_logic::lobby_mic_step(
+                &calling::call_state().to_string(),
+                &switch,
+                &[&started_as, &now],
+                current,
+                muted,
+            ),
             muted,
+            calling::call_recording_consent_required(),
         );
         tracing::info!(?step, "lobby mic");
-        match step {
-            calling_logic::LobbyMic::NotThisCall => false,
-            calling_logic::LobbyMic::AsIs => true,
+        QString::from(match step {
+            calling_logic::LobbyMic::NotThisCall => "",
+            calling_logic::LobbyMic::AsIs => "taken",
+            // Recording consent keeps the waiting call muted (TASK-1157).
+            calling_logic::LobbyMic::Held => "held",
             calling_logic::LobbyMic::Set(m) => {
                 set_lobby_mic_asked(m);
                 self.mute_to(m);
-                true
+                "taken"
             }
-        }
+        })
     }
 
     pub fn is_lobby_join(&self, join_url: &QString) -> bool {
@@ -12377,7 +12414,7 @@ pub(crate) async fn room_incoming(
         calling::set_call_meet_now(false);
         calling::set_call_adhoc_meeting(false);
         calling::set_call_group(false);
-        this.as_mut().rust_mut().roster.clear();
+        this.as_mut().start_call_roster();
         this.as_mut().rust_mut().room_auto_exit = auto_exit;
         with_core(|b| b.set_room_meeting_end(QString::from(meeting_end.as_str())));
         // The meeting's chat: its calendar entry (end time) for Teams Rooms'

@@ -47,6 +47,42 @@ extern "C" int ost_close_popups_for_masking() noexcept
     return closed;
 }
 
+/// Whether `o` or what it is declared in says it keeps across an account
+/// change (`keepsAccount`: the sign-in page).
+static bool underKeepsAccount(QObject *o)
+{
+    for (QObject *p = o ? o->parent() : nullptr; p; p = p->parent())
+        if (p->property("keepsAccount").toBool())
+            return true;
+    return false;
+}
+
+/// Another account, or a refused sign-in (Codex on #976): close every open
+/// popup, as what it shows or holds is the account before's; called after
+/// draftsDue, so the boxes have kept their text (no popup holds a box that
+/// draftsDue saves). Not in a window that goes on (a call's,
+/// `keepsAccount`), not under the sign-in page (`keepsAccount`), not one of
+/// the sign-in's own (`keepOnAccountChange`). How many closed. The Qt thread.
+extern "C" int ost_close_popups_for_account() noexcept
+{
+    int closed = 0;
+    const auto windows = QGuiApplication::topLevelWindows();
+    for (QWindow *w : windows) {
+        if (w->property("keepsAccount").toBool())
+            continue;
+        const auto all = w->findChildren<QObject *>();
+        for (QObject *o : all) {
+            if (!o->inherits("QQuickPopup") || !o->property("opened").toBool())
+                continue;
+            if (o->property("keepOnAccountChange").toBool() || underKeepsAccount(o))
+                continue;
+            if (QMetaObject::invokeMethod(o, "close"))
+                ++closed;
+        }
+    }
+    return closed;
+}
+
 extern "C" void ost_set_clipboard(const char *text, const char *html) noexcept
 {
     if (!onGuiThread())

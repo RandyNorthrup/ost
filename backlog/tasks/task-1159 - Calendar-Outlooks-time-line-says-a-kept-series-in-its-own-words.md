@@ -65,6 +65,7 @@ In Outlook's form (an event on your own calendar) the time line under the date r
 - Not measured: "Occurs every day", "Occurs every N days", "Occurs every N weeks on …", weekly on more than one day, and every 2 or more months or years. The last two now say Teams' sentence (summary, the repeat box's) instead of the false "every month"/"every year" head, until a slot reads Outlook's words; tl2's rows have no such series.
 - Tests: tst_calendar_kept_words.qml test_a_monthly_series_by_date_says_its_interval (on day 28; every 2 months on day 28; every 2 years on January 28), 19/19 local in LA and UTC; qmllint clean on both files.
 - Drills (local qml-tests): interval-out (the interval condition removed) red in both interval rows, Actual "Occurs on day 28 of every month from 9:00 AM …" and "Occurs every January 28 from 9:00 AM …"; the old words back red at "on day 28", Actual "Occurs day 28 of every month …".
+<!-- SECTION:NOTES:END -->
 
 Built so far (#1012): kept_series_rule gives the time line the rule a save sends, and MeetingForm.timeLine says a kept series by the week of the month, the form's own monthly series by date and a numbered one's last meeting in the words tl1 read for Teams 26334's form; a series every 2 or more months or years says Teams' repeat-box sentence.
 <!-- SECTION:NOTES:END -->

@@ -5,9 +5,9 @@ title: >-
   title 12 after the picture, Add people with its count 32.9 wide
 status: In Progress
 assignee:
-  - '@claude'
+  - '@compose-agent'
 created_date: '2026-12-12T00:07:00Z'
-updated_date: '2026-12-24T18:40:00Z'
+updated_date: '2026-12-25T22:14:00Z'
 labels:
   - parity
   - desktop

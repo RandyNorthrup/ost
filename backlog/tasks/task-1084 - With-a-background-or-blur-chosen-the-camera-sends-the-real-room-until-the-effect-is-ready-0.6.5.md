@@ -4,9 +4,10 @@ title: >-
   With a background or blur chosen, the camera sends the real room until the
   effect is ready (0.6.5)
 status: Done
-assignee: []
+assignee:
+  - '@meetx-agent'
 created_date: '2026-12-24T07:26:00Z'
-updated_date: '2026-12-25T01:23:00Z'
+updated_date: '2026-12-25T22:31:00Z'
 labels:
   - privacy
   - calling
@@ -79,3 +80,17 @@ On 0.6.5:
 - AC #6: the clip recorder keeps its own ClipMask, which starts at 0 (all background) and stays so without a model, so it is covered already; changing the camera makes a new VideoSender with a new Processor.
 - AC #2: no existing notice fits (Teams has only "Video effects are unavailable while using advanced present layout."), so for 0.6.5 it is the log line; model_failed() is there for a later notice.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+From the moment blur, a picture or an animated background is chosen, no camera frame showing the real room leaves OST (0.6.5, then ported to main: TASK-1084 done be65f3dcb, with the 0.6.5 merge-back 88193514a).
+
+Changes:
+- ost_vfx covers every frame without a mask it can trust: before the first mask, a model that never loads or a worker that stops (one log line, and on main the video effects pane banner), a frameless animation (blur), a picture still loading (its own state), a mask that stops being renewed or is from another camera/size, Green Screen colour picking, a video app result from before the choice, Standout/Reporter without a mask; the avatar decided by the frames device.
+- Every camera path is covered (call, meeting, pre-join into the call, recorded clip with its own ClipMask).
+
+Tests:
+- vfx/src/cover_tests.rs (21 on main), desktop harness video_effects; red drills X, Y, Z, V, W by drill-verdict, the banner node test.
+- Measured on linuxlt with the drawn marker camera: before 19/909 (blur) and 21/909 (picture) frames showed the marker, after 0/909 each.
+<!-- SECTION:FINAL_SUMMARY:END -->
