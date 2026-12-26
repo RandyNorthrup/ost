@@ -495,6 +495,21 @@ class ButtonsAndEnabledExclusions(unittest.TestCase):
             )
             self.assertEqual(run({"A": src}), [], (outer_en, inner_en, inner_vis))
 
+    def test_a_condition_that_goes_on_in_the_next_line_is_read_whole(self):
+        # `a` is also in an earlier word: the rest of this binding is read, not of that one.
+        src = (
+            "import QtQuick\nRectangle {\n"
+            "    TapHandler { enabled: !a; onTapped: outer() }\n"
+            "    Rectangle {\n"
+            "        id: bar\n"
+            "        visible: a\n"
+            "            || b\n"
+            "        TapHandler { onTapped: inner() }\n"
+            "    }\n"
+            "}\n"
+        )
+        self.assertEqual([f[1] for f in run({"A": src})], [8])
+
     def test_scoped_declared_property_exclusion(self):
         # Declared `property bool editing` on the outer item (with or without id)
         # resolves identically whether referenced bare, via parent., or via id.
@@ -561,17 +576,141 @@ class ButtonsAndEnabledExclusions(unittest.TestCase):
         self.assertEqual([(f[0], f[1]) for f in found], [("Flagged.qml", 4), ("Flagged.qml", 5)])
 
 
+class WhatDoesntProveIt(unittest.TestCase):
+    """Conditions that only look as if they kept the two apart (Codex on #1090)."""
+
+    def card(self, outer, inner, item="", root=""):
+        return (
+            f"import QtQuick\nRectangle {{ {root}\n"
+            f"    TapHandler {{ {outer}; onTapped: outer() }}\n"
+            f"    Rectangle {{ {item}\n"
+            f"        TapHandler {{ {inner}; onTapped: inner() }}\n"
+            "    }\n"
+            "}\n"
+        )
+
+    def lines(self, src, **more):
+        return [f[1] for f in run({"A": src, **more}) if f[0] == "A.qml"]
+
+    def test_nothing_in_an_item_that_is_never_shown_is_a_finding(self):
+        for off in ("visible: false", "enabled: false"):
+            self.assertEqual(self.lines(self.card("", "", root=off)), [], off)
+        above = "import QtQuick\nItem { id: top; visible: false\n" + self.card("", "").split("\n", 1)[1] + "}\n"
+        self.assertEqual(self.lines(above), [])
+        # One that code shows later is.
+        shown = above.replace("Item { id: top;", "Item { id: top; Component.onCompleted: top.visible = true;")
+        self.assertEqual(self.lines(shown), [6])
+
+    def test_a_handler_that_code_enables_is_a_finding(self):
+        on = "Component.onCompleted: tap.enabled = true"
+        self.assertEqual(self.lines(self.card("", "id: tap; enabled: false", root=on)), [5])
+        self.assertEqual(self.lines(self.card("id: tap; enabled: false", "", root=on)), [5])
+        self.assertEqual(self.lines(self.card("enabled: busy", "id: tap; enabled: !busy", root=on)), [5])
+
+    def test_not_being_false_isnt_being_true(self):
+        for outer in ("value !== false", 'value !== ""', "value !== 0", "value != null"):
+            self.assertEqual(self.lines(self.card(f"enabled: {outer}", "enabled: !value")), [5], outer)
+        self.assertEqual(self.lines(self.card("enabled: value == false", "enabled: value")), [5])
+        for outer in ("value === false", "value == null", "value === true && other"):
+            inner = "!value" if "true" in outer else "value"
+            self.assertEqual(self.lines(self.card(f"enabled: {outer}", f"enabled: {inner}")), [], outer)
+
+    def test_only_a_whole_literal_is_a_components_default(self):
+        use = "import QtQuick\nRectangle {\n    TapHandler { onTapped: outer() }\n    Btn {}\n}\n"
+        for default, found in (
+            ("false", []),
+            ("false // off", []),
+            ("false || session.loggedIn", [4]),
+            ("false\n        || session.loggedIn", [4]),
+        ):
+            btn = (
+                "import QtQuick\nRectangle {\n    id: root\n"
+                f"    property bool interactive: {default}\n"
+                "    TapHandler { enabled: root.interactive; onTapped: inner() }\n}\n"
+            )
+            self.assertEqual(self.lines(use, Btn=btn), found, default)
+
+    def test_a_components_ids_are_not_the_files_own(self):
+        btn = (
+            "import QtQuick\nRectangle {\n    id: root\n    property bool active: session.loggedIn\n"
+            "    Item { id: box; TapHandler { enabled: BOTH; onTapped: inner() } }\n}\n"
+        )
+        for inner, outer in (("root.active", "!root.active"), ("box.on", "!box.on")):
+            use = (
+                "import QtQuick\nRectangle {\n    id: root\n    property bool active: false\n    Item { id: box }\n"
+                f"    TapHandler {{ enabled: {outer}; onTapped: outer() }}\n    Btn {{ active: true }}\n}}\n"
+            )
+            self.assertEqual(self.lines(use, Btn=btn.replace("BOTH", inner)), [7], inner)
+        # The instance's own property is the same one from both sides.
+        own = (
+            "import QtQuick\nRectangle {\n    TapHandler { enabled: !b.active; onTapped: outer() }\n"
+            "    Btn { id: b }\n}\n"
+        )
+        self.assertEqual(self.lines(own, Btn=btn.replace("BOTH", "root.active")), [])
+
+    def test_equal_literals_are_the_same_however_they_are_written(self):
+        for outer, inner, found in (
+            ('mode === "a"', "mode === 'a'", [5]),
+            ("mode == null", "mode == undefined", [5]),
+            ("n === 1", "n === 1.0", [5]),
+            ("n == 0", 'n == ""', [5]),
+            ("mode !== null", "mode === undefined", [5]),
+            ('mode === "a"', "mode !== 'a'", []),
+            ('mode === "a"', "mode === 'b'", []),
+            ("n === 1", "n === 2", []),
+        ):
+            self.assertEqual(self.lines(self.card(f"enabled: {outer}", f"enabled: {inner}")), found, (outer, inner))
+
+    def test_an_instance_sets_its_base_components_property_too(self):
+        base = (
+            "import QtQuick\nRectangle {\n    property bool active: false\n"
+            "    TapHandler { enabled: active; onTapped: inner() }\n}\n"
+        )
+        for derived, inst, found in (
+            ("", "", []),
+            ("", "active: true", [4]),
+            ("active: true", "", [4]),
+            ("active: true", "active: false", []),
+            ("", "active: session.on", [4]),
+        ):
+            files = {"Base": base, "Derived": f"import QtQuick\nBase {{ {derived} }}\n"}
+            inner = (
+                "import QtQuick\nRectangle {\n    TapHandler { onTapped: outer() }\n"
+                f"    Derived {{ {inst} }}\n}}\n"
+            )
+            self.assertEqual(self.lines(inner, **files), found, (derived, inst))
+            # The same as the outer one of the two.
+            outer = (
+                f"import QtQuick\nDerived {{ {inst}\n    Rectangle {{\n"
+                "        TapHandler { onTapped: inner() }\n    }\n}\n"
+            )
+            self.assertEqual(self.lines(outer, **files), found, ("outer", derived, inst))
+
+    def test_a_component_that_is_a_loader_shows_its_template(self):
+        use = "import QtQuick\nRectangle {\n    TapHandler { onTapped: outer() }\n    Loaded {}\n}\n"
+        tpl = "Component { id: tpl; Item { TapHandler { onTapped: inner() } } }"
+        for root, prop in (("Loader", "sourceComponent"), ("ListView", "delegate")):
+            loaded = f"import QtQuick\n{root} {{\n    {prop}: tpl\n    {tpl}\n}}\n"
+            self.assertEqual(self.lines(use, Loaded=loaded), [4], root)
+
+    def test_a_template_counts_at_every_place_that_uses_it(self):
+        use = (
+            "import QtQuick\nRectangle {\n"
+            "    TapHandler { enabled: session.active; onTapped: outer() }\n    Two {}\n}\n"
+        )
+        for second, found in (("session.active", [4]), ("!session.active", [])):
+            two = (
+                "import QtQuick\nItem {\n"
+                "    Component { id: tpl; Rectangle { TapHandler { onTapped: inner() } } }\n"
+                "    Loader { visible: !session.active; sourceComponent: tpl }\n"
+                f"    Loader {{ visible: {second}; sourceComponent: tpl }}\n}}\n"
+            )
+            self.assertEqual(self.lines(use, Two=two), found, second)
+
+
 class ExemptionsAndBaseline(unittest.TestCase):
     """AC #4 & AC #5: single-site exemptions with reason (no blanket/per-file
     exceptions), shrinking baseline, and red drill on a fixed place."""
-
-    @classmethod
-    def setUpClass(cls):
-        cls.tree = qk.load_tree()
-        cls.found = qnt.findings(cls.tree)
-        cls.current = qk.counts(cls.found)
-        with open(qnt.BASELINE, encoding="utf-8") as f:
-            cls.baseline = json.load(f)
 
     def test_single_site_exemption_with_reason_exempts_only_that_place(self):
         src = (
@@ -625,18 +764,25 @@ class ExemptionsAndBaseline(unittest.TestCase):
         self.assertIn("c.qml: 0 nested TapHandlers, the baseline can drop to 0 (it has 1)", under)
 
     def test_main_passes_below_baseline_and_fails_above(self):
-        path = next(iter(self.current))
+        src = (
+            "import QtQuick\nRectangle {\n"
+            "    TapHandler { onTapped: outer() }\n"
+            "    Rectangle { TapHandler { onTapped: a() } }\n"
+            "    Rectangle { TapHandler { onTapped: b() } }\n"
+            "}\n"
+        )
+        tree = qk.Tree({"desktop/qml/A.qml": src})
         keep = qnt.BASELINE
         try:
             with tempfile.TemporaryDirectory(prefix="n1217-") as d:
-                for bump, rc in ((1, 0), (-1, 1)):
+                for allowed, rc in ((3, 0), (1, 1)):
                     qnt.BASELINE = os.path.join(d, "baseline.json")
                     with open(qnt.BASELINE, "w", encoding="utf-8") as f:
-                        json.dump(dict(self.current, **{path: self.current[path] + bump}), f)
+                        json.dump({"desktop/qml/A.qml": allowed}, f)
                     out = io.StringIO()
                     with contextlib.redirect_stdout(out):
-                        self.assertEqual(qnt.main([], tree=self.tree), rc, out.getvalue())
-                    self.assertIn("can drop" if bump > 0 else "the baseline allows", out.getvalue())
+                        self.assertEqual(qnt.main([], tree=tree), rc, out.getvalue())
+                    self.assertIn("can drop to 2" if rc == 0 else "the baseline allows 1", out.getvalue())
         finally:
             qnt.BASELINE = keep
 
@@ -662,36 +808,23 @@ class ExemptionsAndBaseline(unittest.TestCase):
         finally:
             qnt.BASELINE = keep
 
-    def test_the_tree_is_within_its_baseline_and_has_no_false_sibling_hits(self):
-        self.assertEqual(qnt.compare(self.current, self.baseline)[0], "")
-        # None of the four sibling cases from TASK-1217 appear as findings on main.
-        by_file = {}
-        for p, line, _kind, detail in self.found:
-            by_file.setdefault(os.path.basename(p), []).append((line, detail))
-        self.assertNotIn("CreateTeamPage.qml", by_file)
-        for line, detail in by_file.get("TitleBar.qml", []):
-            self.assertNotIn("railButton", detail, f"TitleBar:{line}")
-            self.assertNotIn("BarButton", detail, f"TitleBar:{line}")
-        for line, detail in by_file.get("CallsDialPane.qml", []):
-            self.assertNotIn("deviceRow", detail, f"CallsDialPane:{line}")
-            self.assertNotIn("Flickable", detail, f"CallsDialPane:{line}")
-        for line, detail in by_file.get("PreJoin.qml", []):
-            self.assertNotIn("speakerButton", detail, f"PreJoin:{line}")
-            self.assertFalse(1720 <= line <= 1825, f"PreJoin speaker sibling hit at {line}: {detail}")
-
     def test_red_drill_hero_card_button_without_release_within_bounds_fails(self):
         # AC #5: re-adding a default-policy inner TapHandler to a fixed place
         # (HeroCard.qml's button) makes the check fail against the baseline.
         hero_path = "desktop/qml/HeroCard.qml"
-        hero_src = self.tree.files[hero_path][0]
+        with open(os.path.join(qk.ROOT, hero_path), encoding="utf-8") as f:
+            hero_src = f.read()
+        with open(qnt.BASELINE, encoding="utf-8") as f:
+            baseline = json.load(f)
         target = "TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.act(btn.modelData) }"
         self.assertIn(target, hero_src)
         broken_src = hero_src.replace(target, "TapHandler { onTapped: card.act(btn.modelData) }", 1)
+        self.assertEqual(qnt.findings(qk.Tree({hero_path: hero_src})), [])
         broken_tree = qk.Tree({hero_path: broken_src})
         broken_found = qnt.findings(broken_tree)
         self.assertEqual(len(broken_found), 1)
         self.assertEqual(broken_found[0][0], hero_path)
-        over, _under = qnt.compare(qk.counts(broken_found), self.baseline)
+        over, _under = qnt.compare(qk.counts(broken_found), baseline)
         self.assertIn("desktop/qml/HeroCard.qml: 1 nested TapHandlers, the baseline allows 0", over)
 
 

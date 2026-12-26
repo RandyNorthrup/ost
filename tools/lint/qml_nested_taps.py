@@ -24,6 +24,11 @@ tools/lint/qml_keyboard.py's parser) up through ancestors:
   acceptedButtons (such as a Qt.RightButton menu), permanently false enabled /
   visible, or enabled / visible conditions that exclude each other.
 
+Where an expression is too hard to judge, the pair is kept and reported: only
+conditions that plainly exclude each other take one out. This is not a QML
+engine, so a pair that can't really be hit may be reported; the exemption
+below is for those.
+
 There are no blanket or per-file exemptions. A single accepted inner site may
 carry a comment on its line, the comment line immediately above it, or inside
 its own body:
@@ -68,7 +73,11 @@ EXEMPT = re.compile(r"//\s*nested-tap:(.*)$", re.M)
 # An empty handler body (`{}`, `() => {}`, `ev => { ; }`, `function() {}`) does not act.
 EMPTY_BODY = re.compile(r"^(?:(?:\([^)]*\)|\w+)\s*=>|function\s*\([^)]*\))?\s*\{\s*;?\s*\}$")
 
-BOOL_PROP = re.compile(r"(?:^|[;{\n])\s*(?:readonly\s+)?property\s+bool\s+(\w+)\s*:\s*(true|false)\b")
+# (The whole default, not the start of `false || x`, also when that goes on in the next line.)
+BOOL_PROP = re.compile(
+    r"(?:^|[;{\n])\s*(?:readonly\s+)?property\s+bool\s+(\w+)\s*:\s*(true|false)"
+    r"[ \t]*(?=[;}]|//|/\*|\n(?!\s*(?:\|\||&&|[?=!<>]))|\Z)"
+)
 ANY_PROP = re.compile(r"(?:^|[;{\n])\s*(?:readonly\s+)?property\s+[\w.<>]+\s+(\w+)\b")
 ID_DECL = re.compile(r"(?:^|[;{\s])id\s*:\s*(\w+)\b")
 LITERAL_RE = re.compile(r"^(?:\"[^\"]*\"|'[^']*'|-?\d+(?:\.\d+)?|true|false|null|undefined)$")
@@ -104,7 +113,9 @@ def read_binding(text, name):
     val = first_stmt(b)
     if val is None:
         return None
-    pos = text.find(b)
+    # (Where this binding is, not where its text first occurs.)
+    m = re.search(r"(?:^|[;{\s])" + re.escape(name) + r"\s*:", text)
+    pos = text.find(b, m.end()) if m else -1
     if pos >= 0:
         rest = text[pos + len(b) :]
         while True:
@@ -275,6 +286,16 @@ def norm_atom(s):
     return re.sub(r"\s+", " ", s)
 
 
+def literal_value(s):
+    """A literal by its value, not its spelling: 'a' is "a", 1.0 is 1."""
+    if s[0] in "\"'":
+        return '"' + s[1:-1] + '"'
+    try:
+        return repr(float(s))
+    except ValueError:
+        return s
+
+
 def extract_facts(exprs):
     """Extract atomic truthiness / equality / numeric facts from required-true
     expressions. Returns None on direct contradiction (constant false)."""
@@ -329,15 +350,16 @@ def extract_facts(exprs):
                 lhs, op, rhs = rhs, FLIP_OP[op], lhs
             if LITERAL_RE.match(rhs):
                 if op in ("===", "=="):
-                    facts.append(("eq", lhs, rhs))
+                    # (A loose == holds for values of other types too: it says less.)
+                    if op == "===" or rhs[0] in "\"'":
+                        facts.append(("eq", lhs, literal_value(rhs)))
                     if rhs == "true":
                         facts.append(("truthy", lhs))
-                    elif rhs in ("false", '""', "''", "0", "null", "undefined"):
+                    elif rhs in ("null", "undefined") or (op == "===" and rhs in ("false", '""', "''", "0")):
                         facts.append(("falsy", lhs))
                 elif op in ("!==", "!="):
-                    facts.append(("neq", lhs, rhs))
-                    if rhs in ("false", '""', "''", "0", "null", "undefined"):
-                        facts.append(("truthy", lhs))
+                    # (Not truthy: `x !== false` holds for null and 0 too.)
+                    facts.append(("neq", lhs, literal_value(rhs)))
                 else:
                     try:
                         num = float(rhs)
@@ -487,6 +509,7 @@ class Analyzer:
         self._scope_props = {}
         self._comp_by_id = {}
         self._file_loaders = {}
+        self._ids = {}
 
     def scope_props(self, path, objs, idx):
         """Declared property names visible in objs[idx]'s lexical chain -> owner canonical_id."""
@@ -591,11 +614,11 @@ class Analyzer:
                 continue
             if sprops is None:
                 sprops = self.scope_props(path, objs, idx)
+            if self.is_mutated(path, oid, prop):
+                continue
             v = qualify_refs(v, pid, sprops)
             sv = simplify_bool(v)
             if sv == "false":
-                if self.is_mutated(path, oid, prop):
-                    continue
                 self._item_conds[k] = ([], True)
                 return [], True
             if sv != "true":
@@ -619,17 +642,41 @@ class Analyzer:
             if base != "TapHandler" or not is_acting_tap(text):
                 continue
             en = read_binding(text, "enabled")
+            if en is not None and self.is_mutated(path, obj_id(h), "enabled"):
+                en = None
             if en is not None:
                 if cid is None:
                     cid = canonical_id(objs, obj_idx)
                 en = qualify_refs(en, cid, self.scope_props(path, objs, ch))
                 sen = simplify_bool(en)
-                if sen == "false" and not self.is_mutated(path, obj_id(h), "enabled"):
+                if sen == "false":
                     continue
                 en = None if sen == "true" else sen
             out.append((ch, h, is_default_policy(text), parse_buttons(text), en))
         self._direct[k] = out
         return out
+
+    def for_instance(self, path, objs, idx, dpath, droot, conds):
+        """`conds` of the component `droot` (in `dpath`) as conditions of its
+        instance objs[idx] in `path`: the component's root is the instance,
+        and its other objects are the instance's own, so an id both files use
+        (`root`) isn't taken for the same object."""
+        if not conds:
+            return []
+        _, dobjs = self.tree.files[dpath]
+        rid = canonical_id(dobjs, self.idx_map[dpath][id(droot)])
+        cid = canonical_id(objs, idx)
+        if dpath not in self._ids:
+            self._ids[dpath] = {obj_id(o) for o in dobjs} - {None}
+        ids = self._ids[dpath]
+
+        def rename(m):
+            t = m.group(1)
+            if t == rid:
+                return cid
+            return f"@{cid.lstrip('@')}_{t.lstrip('@')}" if t.startswith("@") or t in ids else t
+
+        return [re.sub(r"(?<![.\w@])(@?\w+)(?=\.)", rename, c) for c in conds]
 
     def comp_bool_defaults(self, cpath, root_obj):
         """Unmutated literal `property bool name: true|false` defaults on `root_obj`."""
@@ -651,24 +698,21 @@ class Analyzer:
         self._bool_defs[k] = defaults
         return defaults
 
-    def inst_bool_overrides(self, inst_obj, prop_names):
+    def inst_bool_overrides(self, insts, prop_names):
+        """What `insts` (the component's instance; for a base component, the
+        derived roots and then the instance) set the properties to: the
+        outermost wins; None when it isn't a constant."""
         res = {}
-        for name in prop_names:
-            v = read_binding(inst_obj["text"], name)
-            if v is None:
-                continue
-            sv = simplify_bool(v)
-            if sv == "true":
-                res[name] = True
-            elif sv == "false":
-                res[name] = False
-            else:
-                res[name] = None
+        for inst in insts:
+            for name in prop_names:
+                v = read_binding(inst["text"], name)
+                if v is not None:
+                    res[name] = {"true": True, "false": False}.get(simplify_bool(v))
         return res
 
-    def comp_root_taps(self, cpath, root_obj, inst_obj, seen=frozenset()):
+    def comp_root_taps(self, cpath, root_obj, insts, seen=frozenset()):
         """Acting TapHandlers directly on `root_obj` (or its base component's root),
-        with `inst_obj`'s literal boolean property overrides applied."""
+        with `insts`' literal boolean property overrides applied."""
         if self.is_overlay(cpath, root_obj):
             return []
         key = (cpath, id(root_obj))
@@ -683,8 +727,8 @@ class Analyzer:
             return []
         need_bools = any(en is not None for _ch, _h, _def, _btns, en in direct) or has_base
         defaults = self.comp_bool_defaults(cpath, root_obj) if need_bools else {}
-        overrides = self.inst_bool_overrides(inst_obj, defaults.keys()) if (inst_obj is not None and defaults) else {}
-        ckey = (cpath, id(root_obj), tuple(sorted(overrides.items())))
+        overrides = self.inst_bool_overrides(insts, defaults.keys())
+        ckey = (cpath, id(root_obj), tuple(map(id, insts)) if has_base else tuple(sorted(overrides.items())))
         if ckey in self._comp_root_taps:
             return self._comp_root_taps[ckey]
         seen = seen | {key}
@@ -702,10 +746,10 @@ class Analyzer:
                     hconds.append(sen)
             results.append((cpath, h, is_def, btns, hconds))
         if has_base:
-            for tp, th, tdef, tbtns, tconds in self.comp_root_taps(d[0], d[1], root_obj, seen):
+            for tp, th, tdef, tbtns, tconds in self.comp_root_taps(d[0], d[1], (root_obj, *insts), seen):
                 sub_t = []
                 dead = False
-                for c in tconds:
+                for c in self.for_instance(cpath, objs, ridx, d[0], d[1], tconds):
                     sc = simplify_bool(subst_bools(c, rcid, known))
                     if sc == "false":
                         dead = True
@@ -717,9 +761,9 @@ class Analyzer:
         self._comp_root_taps[ckey] = results
         return results
 
-    def comp_taps(self, cpath, root_obj, inst_obj, seen=frozenset()):
+    def comp_taps(self, cpath, root_obj, insts, seen=frozenset()):
         """Acting TapHandlers inside component `root_obj` (root and non-overlay
-        descendants), with `inst_obj`'s literal boolean property overrides applied.
+        descendants), with `insts`' literal boolean property overrides applied.
         Returns [(tap_path, tap_obj, is_default, btns, conds, is_root_tap)]."""
         if self.is_overlay(cpath, root_obj):
             return []
@@ -727,8 +771,10 @@ class Analyzer:
         if key in seen:
             return []
         defaults = self.comp_bool_defaults(cpath, root_obj)
-        overrides = self.inst_bool_overrides(inst_obj, defaults.keys()) if inst_obj is not None else {}
-        ckey = (cpath, id(root_obj), tuple(sorted(overrides.items())))
+        overrides = self.inst_bool_overrides(insts, defaults.keys())
+        d = self.tree.definition(cpath, root_obj["type"])
+        has_base = bool(d and d[1] is not root_obj and not self.is_overlay(d[0], d[1]))
+        ckey = (cpath, id(root_obj), tuple(map(id, insts)) if has_base else tuple(sorted(overrides.items())))
         if ckey in self._comp_taps:
             return self._comp_taps[ckey]
         seen = seen | {key}
@@ -738,10 +784,9 @@ class Analyzer:
         known.update(overrides)
         rcid = canonical_id(objs, ridx)
         by_id = self.comp_by_id(cpath)
-        walked_comps = set()
         results = []
 
-        def walk(idx, depth, conds):
+        def walk(idx, depth, conds, comps=frozenset()):
             o = objs[idx]
             if depth > 0:
                 if o["inline"] or self.is_overlay(cpath, o) or o["type"] == "Component":
@@ -766,25 +811,24 @@ class Analyzer:
                     if sen != "true":
                         hconds.append(sen)
                 results.append((cpath, h, is_def, btns, hconds, depth == 0))
+            # Follow delegate / sourceComponent bindings pointing to a Component in this file.
+            for prop in ("delegate", "sourceComponent"):
+                v = read_binding(o["text"], prop)
+                if v is not None:
+                    for cname in re.findall(r"\b\w+\b", v):
+                        cidx = by_id.get(cname)
+                        if cidx is not None and cidx not in comps:
+                            comp_obj = objs[cidx]
+                            if root_obj["start"] < comp_obj["start"] and comp_obj["end"] < root_obj["end"]:
+                                for cch in comp_obj["children"]:
+                                    walk(cch, depth + 1, conds, comps | {cidx})
             if depth > 0:
-                # Follow delegate / sourceComponent bindings pointing to a Component in this file.
-                for prop in ("delegate", "sourceComponent"):
-                    v = read_binding(o["text"], prop)
-                    if v is not None:
-                        for cname in re.findall(r"\b\w+\b", v):
-                            cidx = by_id.get(cname)
-                            if cidx is not None and cidx not in walked_comps:
-                                comp_obj = objs[cidx]
-                                if root_obj["start"] < comp_obj["start"] and comp_obj["end"] < root_obj["end"]:
-                                    walked_comps.add(cidx)
-                                    for cch in comp_obj["children"]:
-                                        walk(cch, depth + 1, conds)
                 d = self.tree.definition(cpath, o["type"])
                 if d and d[1] is not o and not self.is_overlay(d[0], d[1]):
-                    for tp, th, tdef, tbtns, tconds, _ in self.comp_taps(d[0], d[1], o, seen):
+                    for tp, th, tdef, tbtns, tconds, _ in self.comp_taps(d[0], d[1], (o,), seen):
                         sub_t = []
                         dead = False
-                        for c in tconds:
+                        for c in self.for_instance(cpath, objs, idx, d[0], d[1], tconds):
                             sc = simplify_bool(subst_bools(c, rcid, known))
                             if sc == "false":
                                 dead = True
@@ -796,13 +840,12 @@ class Analyzer:
             for ch in o["children"]:
                 cbase, _ = self.tree.base(cpath, objs[ch])
                 if cbase != "TapHandler":
-                    walk(ch, depth + 1, conds)
+                    walk(ch, depth + 1, conds, comps)
 
         walk(ridx, 0, [])
-        d = self.tree.definition(cpath, root_obj["type"])
-        if d and d[1] is not root_obj and not self.is_overlay(d[0], d[1]):
-            for tp, th, tdef, tbtns, tconds, is_r in self.comp_taps(d[0], d[1], root_obj, seen):
-                results.append((tp, th, tdef, tbtns, tconds, is_r))
+        if has_base:
+            for tp, th, tdef, tbtns, tconds, is_r in self.comp_taps(d[0], d[1], (root_obj, *insts), seen):
+                results.append((tp, th, tdef, tbtns, self.for_instance(cpath, objs, ridx, d[0], d[1], tconds), is_r))
         self._comp_taps[ckey] = results
         return results
 
@@ -820,54 +863,45 @@ class Analyzer:
             res.append((path, h, btns, [en] if en is not None else []))
         d = self.tree.definition(path, o["type"])
         if d and d[1] is not o and not self.is_overlay(d[0], d[1]):
-            cid = canonical_id(objs, idx)
-            _, dobjs = self.tree.files[d[0]]
-            drid = canonical_id(dobjs, self.idx_map[d[0]][id(d[1])])
-            for tp, th, _tdef, tbtns, tconds in self.comp_root_taps(d[0], d[1], o):
-                remapped = (
-                    [re.sub(r"(?<![.\w@])" + re.escape(drid) + r"\.", f"{cid}.", c) for c in tconds]
-                    if tconds
-                    else []
-                )
-                res.append((tp, th, tbtns, remapped))
+            for tp, th, _tdef, tbtns, tconds in self.comp_root_taps(d[0], d[1], (o,)):
+                res.append((tp, th, tbtns, self.for_instance(path, objs, idx, d[0], d[1], tconds)))
         self._outer_taps[k] = res
         return res
 
     def ancestor_outers(self, path, objs, start_idx):
         """Visual ancestors of objs[start_idx] that carry at least one acting
-        TapHandler, nearest first: [(anc_idx, outer_taps, path_conds_below_anc)]."""
-        o = objs[start_idx]
-        if o["inline"]:
+        TapHandler, nearest first: [(anc_idx, outer_taps, path_conds_below_anc)].
+        None of those inside an item that is never shown or enabled."""
+        if objs[start_idx]["inline"]:
             return []
-        collected = []
 
         def walk_up(anc, conds, seen):
+            """The outers from `anc` up; None when no click gets there."""
+            found = []
             while anc is not None:
                 a = objs[anc]
                 if self.is_overlay(path, a):
-                    return
+                    return found
                 if a["type"] == "Component":
-                    key = (path, anc)
-                    if key in seen:
-                        return
-                    uses = self.component_loaders(path, anc)
-                    if uses:
-                        for uidx in uses:
-                            walk_up(uidx, list(conds), (*seen, key))
-                    return
+                    uses = self.component_loaders(path, anc) if (path, anc) not in seen else None
+                    if not uses:
+                        return found
+                    ups = [walk_up(u, list(conds), (*seen, (path, anc))) for u in uses]
+                    live = [u for u in ups if u is not None]
+                    return found + [x for u in live for x in u] if live else None
                 otaps = self.outer_taps_of(path, objs, anc)
                 if otaps:
-                    collected.append((anc, otaps, list(conds)))
+                    found.append((anc, otaps, list(conds)))
                 if a["inline"]:
-                    return
+                    return found
                 aconds, off = self.item_conds(path, objs, anc)
                 if off:
-                    return
+                    return None
                 conds = conds + aconds
                 anc = a["parent"]
+            return found
 
-        walk_up(o["parent"], [], ())
-        return collected
+        return walk_up(objs[start_idx]["parent"], [], ()) or []
 
     def inner_default_taps_of(self, path, objs, idx):
         """Default-policy acting TapHandlers on objs[idx] (direct or from its component)."""
@@ -883,9 +917,9 @@ class Analyzer:
                 res.append(("direct", path, h, btns, oconds + ([en] if en is not None else [])))
         d = self.tree.definition(path, o["type"])
         if d and d[1] is not o and not self.is_overlay(d[0], d[1]):
-            for tp, th, is_def, tbtns, tconds, _is_r in self.comp_taps(d[0], d[1], o):
+            for tp, th, is_def, tbtns, tconds, _is_r in self.comp_taps(d[0], d[1], (o,)):
                 if is_def:
-                    res.append(("comp", tp, th, tbtns, oconds + tconds))
+                    res.append(("comp", tp, th, tbtns, oconds + self.for_instance(path, objs, idx, d[0], d[1], tconds)))
         return res
 
     def run(self):
