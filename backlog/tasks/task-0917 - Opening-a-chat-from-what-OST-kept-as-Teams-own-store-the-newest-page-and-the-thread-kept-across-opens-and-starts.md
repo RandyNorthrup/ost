@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T15:42:00Z'
-updated_date: '2026-12-24T12:52:00Z'
+updated_date: '2026-12-26T06:44:00Z'
 labels:
   - performance
   - 0.6.1
@@ -55,4 +55,6 @@ Teams 26334 opens a chat from its own store: in TASK-0849's re-run it read read 
 Live run 2026-12-24 12:10-12:24 UTC on testpc2 (#824 at 65298a68d, debug build):
 - #2 staleness in OST TEST 908: all six legs shown as expected (message, reaction, member added and removed, renamed and back); each first open after a start read the delta, each open after a push read the page.
 - #4 five chats: OST 33 requests for five cold opens (all from the kept copy by delta), 22 for five warm opens (all kept); Teams desktop opened only two of the five (one read-horizons request an open): three of test1's chats have no row by that name in test2's Teams list. Not yet a complete comparison; next run picks chats both sides list by the same title.
+
+Remove chat history (Codex on #824, at 301e51ee8): a load of the chat that is already running when its history is removed can still write the file once more; the next open then reads the conversation and hides it, and the write count keeps that copy from being used warm.
 <!-- SECTION:NOTES:END -->
