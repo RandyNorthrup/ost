@@ -109,7 +109,7 @@ fn our_hold_ends_the_share_locally_before_its_re_offer() {
     let end = body("async fn end_share_for_hold(");
     let pos = |s: &str| end.find(s).unwrap_or_else(|| panic!("{s}"));
     assert!(pos("call.stop_share()") < pos("set_call_sharing(false)"));
-    assert!(pos("set_call_sharing(false)") < pos("stop_screen()"));
+    assert!(pos("set_call_sharing(false)") < pos("stop_screen_on(queue)"));
     // Only the slot's lock is awaited before it.
     assert_eq!(end[..pos("call.stop_share()")].matches(".await").count(), 1);
     assert!(end[..pos("call.stop_share()")].contains("call_slot().lock().await"));
@@ -128,4 +128,38 @@ fn a_breakout_rooms_main_meeting_ends_our_share_and_camera_before_its_hold() {
     assert!(pos("call.stop_share()") < pos("call.set_held(true)"));
     assert!(pos("call.set_camera(false, None)") < pos("call.set_held(true)"));
     assert!(pos("calling::set_call_sharing(false)") > pos("call.set_held(true)"));
+}
+
+/// TASK-1220: the share's end goes to the call our hold ended it on, found
+/// by its operations' queue wherever it is by then (held, a consult's first
+/// call): never to the call shown when its task gets the lock (a consult's,
+/// a waiting one's, one switched to), whose share it would end.
+#[test]
+fn the_shares_end_goes_to_the_held_call_wherever_it_is() {
+    let src = include_str!("backend.rs");
+    let body = |name: &str| {
+        let at = src.find(name).unwrap_or_else(|| panic!("{name}"));
+        &src[at..at + src[at..].find("\n}\n").unwrap()]
+    };
+    let end = body("async fn end_share_for_hold(");
+    assert!(end.contains("stop_screen_on(queue)"));
+    assert!(!end.contains("stop_screen()"));
+    let on = body("async fn stop_screen_on(");
+    assert_eq!(on.matches("media_by_queue(").count(), 2);
+    assert!(on.contains("media_op_for(queue,"));
+    assert!(on.contains("describe_call(&call)"));
+    // Called by those names, not as the end of another's (the queue's own
+    // call is asked by `offer_media_op(`).
+    let calls = |name: &str| {
+        on.match_indices(name)
+            .any(|(i, _)| !on[..i].ends_with(|c: char| c == '_' || c.is_alphanumeric()))
+    };
+    for shown in [
+        "MediaCall::of(",
+        "shown_media(",
+        "describe_of(",
+        "media_op(",
+    ] {
+        assert!(!calls(shown), "{shown}");
+    }
 }

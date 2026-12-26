@@ -5820,7 +5820,7 @@ async fn forward_video(
         }
         let target = probe_line.as_ref().map_or(0, |l| l.target_bps());
         while let Some(p) = pacer.pop(target, std::time::Instant::now()) {
-            if gate.is_held() {
+            if gate.look_held() {
                 gate.dropped = true;
                 pacer.clear();
                 break;
@@ -5971,6 +5971,14 @@ impl HoldGate {
             }
         }
         self.went_held |= now && !was;
+    }
+
+    /// Looks at the hold ([`Self::look`]) and says whether it's on: a
+    /// hold that ended again before the next look still asks for its
+    /// keyframe.
+    fn look_held(&mut self) -> bool {
+        self.look();
+        self.is_held()
     }
 
     /// Whether the call went on hold since the last time this said so.

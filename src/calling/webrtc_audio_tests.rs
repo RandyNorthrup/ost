@@ -3081,3 +3081,37 @@ async fn a_hold_with_nothing_on_its_way_asks_for_no_keyframe() {
         .unwrap()
         .unwrap();
 }
+
+/// The forwarder's pop loop looks at the hold as every other place does:
+/// a hold it dropped packets in that ends again before the next look still
+/// asks for a keyframe, and nothing goes before it.
+#[cfg(feature = "video")]
+#[test]
+fn a_hold_seen_only_by_the_pop_loop_still_asks_for_its_keyframe() {
+    let (held, key) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let mut gate = HoldGate::new(held.clone(), Some(key.clone()));
+    held.store(true, Ordering::Relaxed);
+    assert!(gate.look_held());
+    gate.dropped = true;
+    held.store(false, Ordering::Relaxed);
+    assert!(
+        !gate.admits(&video_packet(2, 0x41)),
+        "a P slice before the keyframe"
+    );
+    assert!(key.load(Ordering::Relaxed), "a keyframe asked for");
+    assert!(gate.admits(&video_packet(3, 0x65)));
+    // forward_video notes a drop only where it has just looked.
+    let src = include_str!("webrtc_audio.rs");
+    let drops: Vec<_> = src.match_indices("gate.dropped").map(|(i, _)| i).collect();
+    assert_eq!(drops.len(), 2);
+    for i in drops {
+        let before = &src[i.saturating_sub(120)..i];
+        assert!(
+            before.contains("gate.look_held()") || before.contains("gate.turned_held()"),
+            "{before}"
+        );
+    }
+}

@@ -2497,19 +2497,31 @@ async fn media_op_unqueued<T: 'static>(
     prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
 ) -> Option<anyhow::Result<T>> {
     HELD_ANSWER.flush().await;
-    media_op_in_turn(prepare, false).await
+    media_op_in_turn(prepare, None, false).await
+}
+
+/// [`media_op`] for the call whose operations go through `queue`, shown
+/// or not (a held call, a consult's first one): its turn in that queue.
+async fn media_op_for<T: 'static>(
+    queue: OpQueue,
+    prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
+) -> Option<anyhow::Result<T>> {
+    HELD_ANSWER.flush().await;
+    media_op_in_turn(prepare, Some(queue), true).await
 }
 
 /// [`media_op`] without sending a held answer first: that answer itself.
 async fn media_op_now<T: 'static>(
     prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
 ) -> Option<anyhow::Result<T>> {
-    media_op_in_turn(prepare, true).await
+    media_op_in_turn(prepare, None, true).await
 }
 
-/// [`media_op_now`], waiting for the call's queue only when `queued`.
+/// [`media_op_now`] in `queue` (None: the shown call's), waiting for its
+/// turn only when `queued`.
 async fn media_op_in_turn<T: 'static>(
     prepare: impl FnOnce(&mut CallSlot, &OpQueue) -> Option<MediaOp<T>>,
+    queue: Option<OpQueue>,
     queued: bool,
 ) -> Option<anyhow::Result<T>> {
     use teams_cli::calling::call_request::Apply;
@@ -2517,7 +2529,10 @@ async fn media_op_in_turn<T: 'static>(
         Answered(Apply<ActiveCall, T>),
         Placed(Apply<OutgoingCall, T>),
     }
-    let queue = MediaCall::of(&mut *call_slot().lock().await).map(|c| c.queue().clone())?;
+    let queue = match queue {
+        Some(q) => q,
+        None => MediaCall::of(&mut *call_slot().lock().await).map(|c| c.queue().clone())?,
+    };
     let _turn = if queued {
         Some(queue.turn().await)
     } else {
@@ -6546,29 +6561,63 @@ async fn end_share_for_hold(expected: Option<&str>) -> Option<tokio::task::JoinH
         let ended = match MediaCall::of(slot).filter(|c| is_expected(c, expected)) {
             Some(mut call) if call.is_sharing() => {
                 call.stop_share();
-                true
+                Some(call.queue().clone())
             }
-            _ => false,
+            _ => None,
         };
-        if ended {
+        if ended.is_some() {
             slot.share_pending = None;
         }
         ended
     };
-    if !ended {
-        return None;
-    }
+    let queue = ended?;
     tracing::info!("hold: our share ended first");
     // A turn of its own: a share asked before it doesn't show again.
     SHARE_TURNS.fetch_add(1, Ordering::SeqCst);
     if let Some(qt) = call_qt() {
         let _ = qt.queue(|_| calling::set_call_sharing(false));
     }
-    Some(tokio::spawn(async {
-        if let Err(e) = stop_screen().await {
+    Some(tokio::spawn(async move {
+        if let Err(e) = stop_screen_on(queue).await {
             tracing::warn!("hold: share's re-offer: {}", short_error(&e));
         }
     }))
+}
+
+/// Our share's end told to the call whose operations go through `queue`,
+/// wherever it is by then: never to another call (a consult's, a waiting
+/// one's, one switched to), and still to this one when the hold went past
+/// the re-offer and the call isn't shown any more (else the service would
+/// go on believing we share, TASK-1220).
+async fn stop_screen_on(queue: OpQueue) -> anyhow::Result<()> {
+    let describe = {
+        let mut guard = call_slot().lock().await;
+        let mut call = media_by_queue(&mut guard, &queue).context("The call has ended")?;
+        call.stop_share();
+        call.describes_media().then(|| describe_call(&call))
+    };
+    if let Some(describe) = describe {
+        return describe_media(describe).await;
+    }
+    let auth = answered_call_auth().await;
+    media_op_for(queue, |slot, queue| {
+        media_by_queue(slot, queue).map(|mut c| c.offer_media_op(&auth, Reoffer::Share(false)))
+    })
+    .await
+    .context("The call has ended")?
+}
+
+/// [`describe_of`] for `call` itself, shown or not.
+fn describe_call(call: &MediaCall<'_>) -> Describe {
+    match call {
+        MediaCall::Answered(a) => match a.media_descriptions_request() {
+            Some((link, body)) => Describe::Answered(a.key().clone(), link, body),
+            None => Describe::Nothing,
+        },
+        MediaCall::Placed(o) => {
+            Describe::Placed(o.describe_media_request(o.camera_on(), o.is_sharing()))
+        }
+    }
 }
 
 /// Show the consult as it stands in the call window.
