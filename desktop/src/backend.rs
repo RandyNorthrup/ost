@@ -4661,7 +4661,7 @@ async fn preheat_for_prejoin(
                         // later updates name the masking or change the
                         // roster (calling::PrejoinMasking).
                         let mut m = calling::PrejoinMasking::of(&call);
-                        m.apply(&qt);
+                        m.apply(&qt, request.id());
                         masking = Some(m);
                         if let Some(p) = slot.preheat.as_mut() {
                             p.cancel = None;
@@ -4722,7 +4722,7 @@ async fn preheat_for_prejoin(
                 if let Some(m) = masking.as_mut()
                     && m.note(&v, &ev.json)
                 {
-                    m.apply(&qt);
+                    m.apply(&qt, request.id());
                 }
                 if teams_cli::calling::incoming::is_call_end_event(&ev.json) && placed {
                     // The meeting ended it (or we left): nothing to keep.

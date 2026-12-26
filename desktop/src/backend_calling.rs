@@ -1805,7 +1805,8 @@ pub(crate) fn remask_call_views() {
 /// changes. Only when the preheat names you, as an attendee, explicitly: an
 /// organizer or presenter sees names, and a role not yet known (you not in
 /// it, or no role) masks nothing (Codex).
-pub(crate) fn keep_prejoin_mask(thread: &str, post: &str, roster: serde_json::Value) {
+pub(crate) fn keep_prejoin_mask(thread: &str, post: &str, roster: serde_json::Value, request: u64) {
+    identity_mask::prejoin_step_counts(thread, post, request, false);
     let list = roster.as_array().cloned().unwrap_or_default();
     let me = crate::backend::core_user_mri();
     let attendee = list.iter().any(|p| {
@@ -1941,13 +1942,13 @@ impl PrejoinMasking {
     }
 
     /// [`Self::next`] for this account, done on the Qt thread.
-    pub(crate) fn apply(&mut self, qt: &cxx_qt::CxxQtThread<qobject::CallBackend>) {
+    pub(crate) fn apply(&mut self, qt: &cxx_qt::CxxQtThread<qobject::CallBackend>, request: u64) {
         match self.next(&crate::backend::user_mri_any_thread()) {
             Some(PrejoinMaskStep::Keep(t, p, roster)) => {
-                let _ = qt.queue(move |_| keep_prejoin_mask(&t, &p, roster));
+                let _ = qt.queue(move |_| keep_prejoin_mask(&t, &p, roster, request));
             }
             Some(PrejoinMaskStep::Forget(t, p)) => {
-                let _ = qt.queue(move |_| forget_prejoin_mask(&t, &p));
+                let _ = qt.queue(move |_| forget_prejoin_mask(&t, &p, request));
             }
             None => {}
         }
@@ -1957,17 +1958,11 @@ impl PrejoinMasking {
 /// A meeting the pre-join preheated whose capability says it doesn't hide
 /// names (TASK-0901, Codex): the masking kept for that meeting goes (one
 /// that stopped hiding them; only that meeting's, by its `post` in chat
-/// `thread`: identity_mask::unkeep), unless its call's own masking is up,
-/// and every view that names people goes out again without it.
-pub(crate) fn forget_prejoin_mask(thread: &str, post: &str) {
-    let call = identity_mask::current();
-    if call.active
-        && identity_mask::meeting_key(&call.thread, &call.post)
-            == identity_mask::meeting_key(thread, post)
-    {
-        return;
-    }
-    if identity_mask::unkeep(thread, Some(post)) {
+/// `thread`: identity_mask::unkeep), unless its call's own masking is up
+/// or a newer pre-join asked about it (identity_mask::forget_prejoin), and
+/// every view that names people goes out again without it.
+pub(crate) fn forget_prejoin_mask(thread: &str, post: &str, request: u64) {
+    if identity_mask::forget_prejoin(thread, post, request) {
         tracing::info!("pre-join: the meeting no longer hides names; its chat's masking goes");
         crate::backend::republish_people_views();
     }

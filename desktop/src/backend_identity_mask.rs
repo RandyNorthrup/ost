@@ -2715,6 +2715,48 @@ pub(crate) fn unkeep(thread: &str, post: Option<&str>) -> bool {
     true
 }
 
+/// The newest pre-join request (its number) that asked about each meeting
+/// ([`meeting_key`]), the most recently asked last, at most
+/// `PREJOIN_ASKED_KEPT`.
+static PREJOIN_ASKED: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
+const PREJOIN_ASKED_KEPT: usize = 64;
+
+/// Pre-join request `request` heard about the meeting with post `post` in
+/// chat `thread` (TASK-0901): notes it, and says whether its step counts.
+/// A Keep counts from any request (it only hides more); a Forget only from
+/// the newest request that asked about that meeting, so an older answer
+/// ("shows names") coming in after a newer one ("hides") drops nothing.
+pub(crate) fn prejoin_step_counts(thread: &str, post: &str, request: u64, forget: bool) -> bool {
+    let key = meeting_key(thread, post);
+    let mut asked = PREJOIN_ASKED.lock().unwrap_or_else(|e| e.into_inner());
+    let newest = asked.iter().find(|(k, _)| *k == key).map(|&(_, r)| r);
+    if forget && newest.is_some_and(|n| n > request) {
+        return false;
+    }
+    asked.retain(|(k, _)| *k != key);
+    asked.push((key, newest.map_or(request, |n| n.max(request))));
+    if asked.len() > PREJOIN_ASKED_KEPT {
+        asked.remove(0);
+    }
+    true
+}
+
+/// A pre-join's Forget (calling::forget_prejoin_mask): the meeting's kept
+/// masking goes ([`unkeep`]) when the step counts
+/// ([`prejoin_step_counts`]) and the call's own masking isn't that
+/// meeting's. True when something was removed.
+pub(crate) fn forget_prejoin(thread: &str, post: &str, request: u64) -> bool {
+    if !prejoin_step_counts(thread, post, request, true) {
+        tracing::info!("pre-join: an older answer for the meeting, its masking stays");
+        return false;
+    }
+    let call = current();
+    if call.active && meeting_key(&call.thread, &call.post) == meeting_key(thread, post) {
+        return false;
+    }
+    unkeep(thread, Some(post))
+}
+
 /// Whether `id` is one of this session's tokens for a hidden person
 /// (only a masked view has them).
 pub(crate) fn identity_hidden_token(id: &str) -> bool {
@@ -2730,6 +2772,11 @@ pub(crate) fn forget() {
     s.kept.clear();
     s.owner.clear();
     s.bare_before = None;
+    drop(s);
+    PREJOIN_ASKED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clear();
     note_call_post(None);
 }
 

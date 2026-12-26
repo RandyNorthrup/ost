@@ -6194,17 +6194,17 @@ fn a_hidden_name_meetings_chat_is_masked_before_joining() {
     assert!(keep.contains("r.eq_ignore_ascii_case(\"attendee\")"));
     assert!(keep.contains("if !attendee {"));
     let forget_it = body(calling, "pub(crate) fn forget_prejoin_mask(");
-    assert!(forget_it.contains("identity_mask::meeting_key(&call.thread, &call.post)"));
-    assert!(forget_it.contains("if identity_mask::unkeep(thread, Some(post)) {"));
+    assert!(forget_it.contains("if identity_mask::forget_prejoin(thread, post, request) {"));
+    assert!(keep.contains("identity_mask::prejoin_step_counts(thread, post, request, false);"));
     assert!(keep.contains("mask.post = post.to_string();"));
     assert!(keep.contains("if identity_mask::keep_prejoin(mask) {"));
     assert!(keep.contains("crate::backend::republish_people_views();"));
     let apply = body(calling, "pub(crate) fn apply(&mut self, qt:");
-    assert!(apply.contains("keep_prejoin_mask(&t, &p, roster)"));
-    assert!(apply.contains("forget_prejoin_mask(&t, &p)"));
+    assert!(apply.contains("keep_prejoin_mask(&t, &p, roster, request)"));
+    assert!(apply.contains("forget_prejoin_mask(&t, &p, request)"));
     let backend = include_str!("backend.rs");
     assert!(backend.contains("let mut m = calling::PrejoinMasking::of(&call);"));
-    assert!(backend.contains("m.apply(&qt);"));
+    assert!(backend.contains("m.apply(&qt, request.id());"));
     // Each later update of the preheated meeting is looked at again (Codex).
     assert!(backend.contains("&& m.note(&v, &ev.json)"));
     assert!(!mask(true, "presenter").viewer_attendee);
@@ -6289,6 +6289,35 @@ fn a_channel_meeting_that_shows_names_leaves_another_meetings_masking_alone() {
     assert!(keep_prejoin(mask(true, "attendee")));
     assert!(unkeep(THREAD, None));
     assert!(for_chat(THREAD).is_none());
+    forget();
+}
+
+/// The same meeting asked twice (the organizer turned hiding names on in
+/// between, or its pre-join opened twice): the older answer ("shows
+/// names") coming in after the newer one ("hides") leaves it masked; the
+/// newest request's own Forget drops it (TASK-0901). Another meeting is
+/// its own, and the call's own masking for the meeting stands.
+#[test]
+fn an_older_pre_joins_forget_after_a_newer_keep_leaves_the_meeting_masked() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    // Request 2's Keep is in first (the meeting hides names now).
+    assert!(prejoin_step_counts(CHANNEL, POST_A, 2, false));
+    assert!(keep_prejoin(channel_mask(POST_A)));
+    // Request 1's Forget comes in after it: the meeting stays masked.
+    assert!(!forget_prejoin(CHANNEL, POST_A, 1));
+    assert!(state().kept.contains_key(&meeting_key(CHANNEL, POST_A)));
+    // An older Keep still counts (it only hides more).
+    assert!(prejoin_step_counts(CHANNEL, POST_A, 1, false));
+    // Another meeting in the channel is its own: request 1 is its newest.
+    assert!(prejoin_step_counts(CHANNEL, POST_B, 1, true));
+    // The newest request's own Forget drops it.
+    assert!(forget_prejoin(CHANNEL, POST_A, 2));
+    assert!(!state().kept.contains_key(&meeting_key(CHANNEL, POST_A)));
+    // Never over the call's own masking for that meeting.
+    assert!(keep_prejoin(channel_mask(POST_A)));
+    assert!(set(channel_call_without_ann_at(POST_A)));
+    assert!(!forget_prejoin(CHANNEL, POST_A, 3));
     forget();
 }
 
