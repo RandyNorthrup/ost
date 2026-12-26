@@ -273,7 +273,7 @@ Item {
     ToolTip.visible: hover.hovered && tile.kind === "image" && tile.label.length > 0
     ToolTip.delay: 500
     ToolTip.text: tile.label
-    Accessible.role: tile.kind === "showall" || tile.kind === "add" ? Accessible.MenuItem : Accessible.CheckBox
+    Accessible.role: tile.kind === "showall" || tile.kind === "add" ? Accessible.MenuItem : Accessible.RadioButton
     Accessible.name: tile.accessibleName
     Accessible.checkable: !(tile.kind === "showall" || tile.kind === "add")
     Accessible.checked: tile.selected

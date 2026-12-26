@@ -507,9 +507,8 @@ Popup {
                 Text { x: 72.7; y: 39.1; textFormat: Text.PlainText; text: card.modelData[2]; font.family: dlg.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: dlg.th.onFill(card, dlg.th.text) }
                 HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { dlg.isPublic = card.modelData[0]; dlg.page = "form" } }
-                Accessible.role: Accessible.Button
+                Accessible.role: Accessible.RadioButton
                 Accessible.name: card.modelData[1] + ", " + card.modelData[2]
-                Accessible.checkable: true
                 Accessible.checked: chosen
             }
         }

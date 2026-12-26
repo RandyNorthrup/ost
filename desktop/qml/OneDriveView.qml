@@ -1521,7 +1521,7 @@ Item {
                     required property var modelData
                     visible: sh.pillMode !== "menu"
                     name: modelData.label; mode: sh.pillMode
-                    icon: modelData.icon; picked: root.pills.indexOf(modelData.id) >= 0
+                    icon: modelData.icon; picked: root.pills.indexOf(modelData.id) >= 0; toggle: true
                     aria: root.pillAria(modelData.id)
                     onClicked: root.togglePill(modelData.id)
                 }
@@ -1588,6 +1588,9 @@ Item {
         property bool more: false
         property bool chevron: false
         property bool picked: false
+        // A filter a press turns on or off ("All" and More aren't): assistive
+        // tech then hears whether it is on (TASK-1206).
+        property bool toggle: false
         /// "labels", "icons" or "menu" (SpartanHeader.pillMode).
         property string mode: "icons"
         property string aria: name
@@ -1617,7 +1620,7 @@ Item {
         TapHandler { onTapped: pill.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: aria
-        Accessible.checkable: true
+        Accessible.checkable: toggle
         Accessible.checked: picked
     }
     /// A pill's menu (180 wide, 32 tall items: a check at 6, the icon at 30,

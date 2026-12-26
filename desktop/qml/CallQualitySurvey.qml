@@ -129,9 +129,8 @@ Rectangle {
                         }
                         HoverHandler { id: th2; cursorShape: Qt.PointingHandCursor }
                         TapHandler { id: th; onTapped: root.rate(thumbItem.modelData.rating) }
-                        Accessible.role: Accessible.Button
+                        Accessible.role: Accessible.RadioButton
                         Accessible.name: thumbItem.modelData.label
-                        Accessible.checkable: true
                         Accessible.checked: root.rating === thumbItem.modelData.rating
                         Accessible.onPressAction: root.rate(thumbItem.modelData.rating)
                     }

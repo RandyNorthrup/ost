@@ -134,9 +134,8 @@ Popup {
                     }
                     HoverHandler { id: nrh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: pk.load(navRow.modelData[0]) }
-                    Accessible.role: Accessible.Button
+                    Accessible.role: Accessible.RadioButton
                     Accessible.name: modelData[1]
-                    Accessible.checkable: true
                     Accessible.checked: on
                 }
             }

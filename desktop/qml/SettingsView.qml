@@ -5397,9 +5397,8 @@ Rectangle {
                                         Text { id: pillText; anchors.centerIn: parent; textFormat: Text.PlainText; text: ciPill.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(ciPill, ciPill.on ? "#FFFFFF" : root.th.text) }
                                         HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: ciCard.tab = ciPill.modelData.key }
-                                        Accessible.role: Accessible.Button
+                                        Accessible.role: Accessible.RadioButton
                                         Accessible.name: ciPill.modelData.label
-                                        Accessible.checkable: true
                                         Accessible.checked: ciPill.on
                                     }
                                 }

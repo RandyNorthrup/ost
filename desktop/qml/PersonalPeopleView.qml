@@ -503,9 +503,8 @@ Item {
                font.weight: nr.selected ? Font.DemiBold : Font.Normal; color: root.th.onFill(nr, root.th.text) }
         HoverHandler { id: nh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: nr.clicked() }
-        Accessible.role: Accessible.Button
+        Accessible.role: Accessible.RadioButton
         Accessible.name: label
-        Accessible.checkable: true
         Accessible.checked: selected
     }
     component RowTool: Rectangle {
