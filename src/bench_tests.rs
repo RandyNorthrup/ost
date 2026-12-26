@@ -165,3 +165,33 @@ fn a_picture_published_unread_isnt_counted_as_never_published() {
     assert_eq!(p.never_published(), 1, "2 only");
     assert_eq!(p.unread(), 1);
 }
+
+// Codex on #1018: a picture smaller than the blocks carries no number.
+#[test]
+fn the_smallest_picture_with_a_number_is_288_by_16() {
+    assert_eq!(STAMP_MIN, (288, 16));
+    assert!(stamp_fits(288, 16));
+    assert!(stamp_fits(640, 360));
+    assert!(!stamp_fits(287, 360));
+    assert!(!stamp_fits(640, 15));
+}
+
+// Codex on #1018: nothing measured never reads as 0 ms.
+#[test]
+fn no_latency_sample_says_so_rather_than_0_ms() {
+    assert_eq!(
+        latency_text(&[], Duration::from_millis(33)),
+        "no latency measured"
+    );
+    assert_eq!(spread(&mut []), None);
+}
+
+#[test]
+fn latency_samples_give_their_spread_and_the_late_ones() {
+    let us: Vec<u32> = (1..=20).map(|i| i * 2000).collect();
+    assert_eq!(
+        latency_text(&us, Duration::from_micros(33_333)),
+        "latency ms median 22.00 p95 38.00 worst 40.00 | later than 33 ms 4"
+    );
+    assert_eq!(spread(&mut [3.0, 1.0, 2.0]), Some((2.0, 3.0, 3.0)));
+}

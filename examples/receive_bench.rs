@@ -49,7 +49,9 @@ mod bench {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
-    use teams_cli::bench::{Pending, read_picture_number, stamp_picture_number};
+    use teams_cli::bench::{
+        Pending, STAMP_MIN, latency_text, read_picture_number, stamp_fits, stamp_picture_number,
+    };
     use teams_cli::calling::codec::H264Encoder;
     use teams_cli::calling::video::VideoPacketizer;
     use teams_cli::calling::webrtc_video::{VideoPacket, VideoReceiver};
@@ -229,6 +231,15 @@ mod bench {
             // Each picture carries its number in the loop through the
             // encoder and decoder, so its latency is its own access unit's
             // (issue #739).
+            if !stamp_fits(w as usize, h as usize) {
+                // (Codex on #1018: a smaller picture carries no number, so
+                // no picture would be matched.)
+                eprintln!(
+                    "receive_bench: the clip is {w}x{h} here; its pictures carry their number from {}x{} up",
+                    STAMP_MIN.0, STAMP_MIN.1
+                );
+                std::process::exit(2);
+            }
             if frames.len() > usize::from(u16::MAX) + 1 {
                 eprintln!("receive_bench: at most 65536 frames in the clip");
                 std::process::exit(2);
@@ -250,6 +261,11 @@ mod bench {
                 .collect()
         };
         let one_loop = packetize(&aus);
+        if one_loop.is_empty() {
+            // (Nothing to send: every figure would be 0 or not a number.)
+            eprintln!("receive_bench: the input has no pictures");
+            std::process::exit(2);
+        }
         let bytes: usize = one_loop.iter().flatten().map(|p| p.payload.len()).sum();
         let pkts: usize = one_loop.iter().map(Vec::len).sum();
         let kbps_real = bytes as f64 * 8.0 / (one_loop.len() as f64 / 30.0) / 1000.0;
@@ -375,26 +391,12 @@ mod bench {
             drop(pending);
             all.extend(s.lat_us.lock().unwrap().iter());
         }
-        all.sort_unstable();
-        let pct = |p: f64| -> f64 {
-            all.get(((all.len() as f64 * p) as usize).min(all.len().saturating_sub(1)))
-                .copied()
-                .unwrap_or(0) as f64
-                / 1000.0
-        };
-        let late = all
-            .iter()
-            .filter(|&&l| l as u128 > interval.as_micros())
-            .count();
         let fps = total_pub as f64 / streams as f64 / wall;
         println!(
             "{streams} streams, {size}p, {kbps_real:.0} kbps each, {wall:.1} s: \
-             CPU {:.0}% of a core | {fps:.1} fps/stream | latency ms median {:.2} p95 {:.2} worst {:.2} | \
-             not published {} of {total_pushed} | later than 33 ms {late}",
+             CPU {:.0}% of a core | {fps:.1} fps/stream | {} | not published {} of {total_pushed}",
             cpu / wall * 100.0,
-            pct(0.5),
-            pct(0.95),
-            all.last().copied().unwrap_or(0) as f64 / 1000.0,
+            latency_text(&all, interval),
             if numbered {
                 never
             } else {

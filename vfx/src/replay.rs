@@ -59,6 +59,48 @@ impl Figures {
     }
 }
 
+/// How many frames behind the masks were (the median mask age over a
+/// frame's time); None when no frame used a mask, so the replay says so
+/// rather than "0 frames behind" (Codex on #1018).
+pub fn frames_behind(mask_age_ms: &[f64], frame_ms: f64) -> Option<f64> {
+    if mask_age_ms.is_empty() || frame_ms <= 0.0 {
+        return None;
+    }
+    let mut v = mask_age_ms.to_vec();
+    v.sort_by(f64::total_cmp);
+    Some(v[v.len() / 2] / frame_ms)
+}
+
+/// The model's times still to come after a replay's last frame (with
+/// `--fast`, or a model still loading, masks finish after it; Codex on
+/// #1018): `take` polled until `starting` has said no and nothing has come
+/// for `quiet`, at most `max`. While the model is starting the quiet time
+/// doesn't run, so a slow load's first mask isn't missed.
+pub fn last_times(
+    mut starting: impl FnMut() -> bool,
+    mut take: impl FnMut() -> Vec<Duration>,
+    quiet: Duration,
+    max: Duration,
+) -> Vec<Duration> {
+    let until = std::time::Instant::now() + max;
+    let poll = (quiet / 4).min(Duration::from_millis(10));
+    let mut got = Vec::new();
+    let mut last = std::time::Instant::now();
+    loop {
+        // (Asked first: times that came as it stopped starting are taken.)
+        let busy = starting();
+        let more = take();
+        if busy || !more.is_empty() {
+            last = std::time::Instant::now();
+        }
+        got.extend(more);
+        if last.elapsed() >= quiet || std::time::Instant::now() >= until {
+            return got;
+        }
+        std::thread::sleep(poll);
+    }
+}
+
 #[cfg(test)]
 #[path = "replay_tests.rs"]
 mod tests;

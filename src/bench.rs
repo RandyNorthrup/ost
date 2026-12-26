@@ -7,6 +7,7 @@
 //! access unit a published picture came from.
 
 use std::collections::VecDeque;
+use std::time::Duration;
 
 /// camera_bench's options that take a value.
 const WITH_VALUE: [&str; 5] = ["--dump", "--live", "--secs", "--load", "--kbps"];
@@ -52,12 +53,21 @@ const STAMP_SIDE: usize = 16;
 const LIGHT: u8 = 235;
 const DARK: u8 = 16;
 
+/// The smallest picture that carries a number: width, height.
+pub const STAMP_MIN: (usize, usize) = (STAMP_BLOCKS * STAMP_SIDE, STAMP_SIDE);
+
+/// Whether a picture of this size carries a number (Codex on #1018: a
+/// smaller clip got none, and its benchmark matched nothing).
+pub fn stamp_fits(width: usize, height: usize) -> bool {
+    width >= STAMP_MIN.0 && height >= STAMP_MIN.1
+}
+
 /// Writes `n` into a picture's luma (`y`, rows `stride` bytes apart) as a
 /// row of blocks along its top left, so the picture's number comes through
 /// the encoder and decoder (issue #739). A picture narrower than the
 /// blocks (288 pixels) or lower than one (16) is left as it is.
 pub fn stamp_picture_number(y: &mut [u8], stride: usize, width: usize, height: usize, n: u16) {
-    if width < STAMP_BLOCKS * STAMP_SIDE || height < STAMP_SIDE {
+    if !stamp_fits(width, height) {
         return;
     }
     for b in 0..STAMP_BLOCKS {
@@ -77,7 +87,7 @@ pub fn stamp_picture_number(y: &mut [u8], stride: usize, width: usize, height: u
 /// middle; None when the markers aren't there (a picture without one, or
 /// one the decoder only guessed at).
 pub fn read_picture_number(y: &[u8], stride: usize, width: usize, height: usize) -> Option<u16> {
-    if width < STAMP_BLOCKS * STAMP_SIDE || height < STAMP_SIDE {
+    if !stamp_fits(width, height) {
         return None;
     }
     let quarter = STAMP_SIDE / 4;
@@ -97,6 +107,36 @@ pub fn read_picture_number(y: &[u8], stride: usize, width: usize, height: usize)
         return None;
     }
     Some((1..17).fold(0u16, |n, b| n << 1 | u16::from(light(b))))
+}
+
+/// The median, 95th percentile and worst of `v` (sorted here); None when
+/// nothing was measured, so a benchmark says so rather than printing 0 ms
+/// as if it were fast (Codex on #1018).
+pub fn spread(v: &mut [f64]) -> Option<(f64, f64, f64)> {
+    if v.is_empty() {
+        return None;
+    }
+    v.sort_by(f64::total_cmp);
+    let at = |q: f64| v[((v.len() - 1) as f64 * q).round() as usize];
+    Some((at(0.5), at(0.95), v[v.len() - 1]))
+}
+
+/// receive_bench's latency figures from its samples in microseconds: the
+/// median, 95th percentile and worst in ms, and how many were later than
+/// a frame `interval`; or that none was measured.
+pub fn latency_text(samples_us: &[u32], interval: Duration) -> String {
+    let mut ms: Vec<f64> = samples_us.iter().map(|&u| f64::from(u) / 1000.0).collect();
+    let Some((median, p95, worst)) = spread(&mut ms) else {
+        return "no latency measured".into();
+    };
+    let late = samples_us
+        .iter()
+        .filter(|&&u| u128::from(u) > interval.as_micros())
+        .count();
+    format!(
+        "latency ms median {median:.2} p95 {p95:.2} worst {worst:.2} | later than {} ms {late}",
+        interval.as_millis()
+    )
 }
 
 /// The access units pushed and not yet seen published, in push order,

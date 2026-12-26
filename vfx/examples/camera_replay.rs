@@ -210,20 +210,14 @@ fn main() {
         n += 1;
     }
     // (Masks the model finishes after the last frame, with --fast or while
-    // it loads, count too: taken once it's up and none has come for
-    // 300 ms, at most 10 s; Codex on #1018.)
-    let until = Instant::now() + Duration::from_secs(10);
-    let mut quiet = Instant::now();
-    while Instant::now() < until
-        && (p.model_starting() || quiet.elapsed() < Duration::from_millis(300))
-    {
-        std::thread::sleep(Duration::from_millis(10));
-        let more = p.take_inference_times();
-        if !more.is_empty() {
-            quiet = Instant::now();
-            fig.inferences(more);
-        }
-    }
+    // it loads, count too: taken once it's up and none has come for 1 s,
+    // at most 10 s; Codex on #1018.)
+    fig.inferences(replay::last_times(
+        || p.model_starting(),
+        || p.take_inference_times(),
+        Duration::from_secs(1),
+        Duration::from_secs(10),
+    ));
     let ms = period.as_secs_f64() * 1000.0;
     println!(
         "{n} frames; {} took longer than a frame ({ms:.1} ms)",
@@ -235,10 +229,8 @@ fn main() {
     for (name, v) in replay::STEPS.iter().zip(fig.steps.iter_mut()) {
         summary(name, v);
     }
-    let mut age = fig.mask_age;
-    let a = {
-        age.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        age.get(age.len() / 2).copied().unwrap_or(0.0)
-    };
-    println!("the mask is about {:.1} frames behind (median)", a / ms);
+    match replay::frames_behind(&fig.mask_age, ms) {
+        Some(n) => println!("the mask is about {n:.1} frames behind (median)"),
+        None => println!("no frame used a mask"),
+    }
 }
