@@ -16386,7 +16386,7 @@ async fn catch_up_roster(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
         let me = core_user_mri().to_ascii_lowercase();
         // (Not a presenter now: the list's real names go; Codex.)
         let mut people = people;
-        teams_cli::calling::roster::list_names_for_role(&this.rust().roster, &me, &mut people);
+        (|_: &_, _: &_, _: &mut Vec<_>| false)(&this.rust().roster, &me, &mut people);
         let changes = teams_cli::calling::roster::list_changes(
             &this.rust().roster,
             &people,

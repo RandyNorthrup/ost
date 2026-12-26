@@ -1097,9 +1097,9 @@ pub fn drop_unmasked_if_demoted(before: &str, roster: &mut [Participant], me: &s
 /// no word in either, they go. (An attendee's list has no real names:
 /// nothing else goes.) True when any went.
 pub fn list_names_for_role(roster: &[Participant], me: &str, list: &mut [Participant]) -> bool {
-    let role = match role_of(roster, me) {
+    let role = match role_of(list, me) {
         r if !r.is_empty() => r,
-        _ => role_of(list, me),
+        _ => role_of(roster, me),
     };
     if privileged(&role) {
         return false;

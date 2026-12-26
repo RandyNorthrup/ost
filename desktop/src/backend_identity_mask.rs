@@ -1671,7 +1671,7 @@ fn union(mut a: Mask, b: Mask) -> Mask {
     let ids: std::collections::HashSet<&String> = a.people.keys().chain(b.people.keys()).collect();
     let people: HashMap<String, Option<Masked>> = ids
         .into_iter()
-        .map(|id| (id.clone(), stricter(a.hide(id), b.hide(id))))
+        .map(|id| (id.clone(), stricter(a.hide(id), b.people.get(id).cloned().flatten())))
         .collect();
     let named = match (a.active, b.active) {
         (true, false) => a.named.clone(),
@@ -1742,7 +1742,7 @@ fn stricter(x: Option<Masked>, y: Option<Masked>) -> Option<Masked> {
         (
             m.as_ref()
                 .map_or(0, |m| if m.identity_shown { 1 } else { 2 }),
-            std::cmp::Reverse(m.as_ref().map(|m| m.name.clone())),
+            0,
         )
     };
     if rank(&y) > rank(&x) { y } else { x }
