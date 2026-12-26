@@ -103,6 +103,16 @@ Item {
         property int month: root.date.getMonth()
         property bool years: false
         onAboutToShow: { year = root.date.getFullYear(); month = root.date.getMonth(); years = false; cursor = root.date }
+        // The keyboard's day follows the month shown (Next month, a month
+        // picked or Go to today by mouse): the same day number there, else
+        // the month's last day. (Codex on #1043: the next arrow or Enter
+        // acted on a day not shown.) dayKey sets the month before its day.
+        function followMonth() {
+            if (cursor.getFullYear() === year && cursor.getMonth() === month) return
+            cursor = new Date(year, month, Math.min(cursor.getDate(), new Date(year, month + 1, 0).getDate()))
+        }
+        onMonthChanged: followMonth()
+        onYearChanged: followMonth()
         // The keyboard's day (opened from the keyboard): the arrows move it a
         // day or a week, Page Up and Page Down a month; Enter or Space picks
         // it; Esc closes.
@@ -123,7 +133,7 @@ Item {
             } else return
             e.accepted = true
             if (!root.inRange(d)) return
-            cursor = d; year = d.getFullYear(); month = d.getMonth()
+            year = d.getFullYear(); month = d.getMonth(); cursor = d
         }
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
 
@@ -238,7 +248,7 @@ Item {
                         font.family: root.th.font; font.pixelSize: 12
                         color: usable ? root.th.text : root.th.disabled
                         HoverHandler { cursorShape: goToday.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                        TapHandler { enabled: goToday.usable; onTapped: { const t = new Date(); popup.year = t.getFullYear(); popup.month = t.getMonth(); popup.years = false } }
+                        TapHandler { enabled: goToday.usable; onTapped: { const t = new Date(); popup.year = t.getFullYear(); popup.month = t.getMonth(); popup.years = false; popup.cursor = new Date(t.getFullYear(), t.getMonth(), t.getDate()) } }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Go to today")
                     }

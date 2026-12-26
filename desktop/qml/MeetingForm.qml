@@ -1277,18 +1277,29 @@ Item {
     // hidden and the chain is the header's buttons, the tabs, the bar and
     // the pane, so the keyboard gets back to Details. Outlook's page has
     // none of its own.
+    // The stops are ours (tabStop) and those Qt's own Tab reaches
+    // (activeFocusOnTab: the repeat row's, an invitation's Show meeting
+    // info, Shared's list), in the tree's order. With the fields hidden
+    // (another tab, an invitation) the open page's stops come after the
+    // tabs. Qt's Tab out of its own stops lands on pageStart or pageEnd,
+    // which hand it back to the chain.
     function tabChain() {
         if (root.outlookPage) return []
         const all = []
         const walk = it => {
             if (!it || !it.visible) return
-            if (it.tabStop === true && it.enabled && it.width > 0 && it.height > 0) all.push(it)
+            if (it.enabled && it.width > 0 && it.height > 0 && (it.tabStop === true || it.activeFocusOnTab === true)) all.push(it)
             // (var, not let, in a nested function: qmllint, tools/lint/qmllint.py.)
             for (var i = 0; i < it.children.length; i++) walk(it.children[i])
         }
         walk(root)
         const inside = (it, o) => { for (var p = it; p; p = p.parent) if (p === o) return true; return false }
         const part = o => all.filter(it => inside(it, o))
+        if (!fields.visible) {
+            const own = [headerButtons, tabRow, bar, optionsPane]
+            const page = all.filter(it => !own.some(o => inside(it, o)))
+            return part(headerButtons).concat(part(tabRow), page, part(bar), part(optionsPane))
+        }
         const body = part(fields), fmt = part(fmtBar)
         const ordered = body.filter(it => fmt.indexOf(it) < 0)
         const e = ordered.indexOf(editor)
@@ -1309,20 +1320,77 @@ Item {
     /// title, or with another tab open that tab. False when the form has
     /// no chain (Outlook's page).
     function tabStep(by) {
+        const f = root.Window.activeFocusItem
+        // (Not from outside the form: a dialog's menu, its opener in the
+        // dialog. Tab stays Qt's there.)
+        if (!f || !root.treeInside(f, root)) return false
         const c = tabChain()
         if (!c.length) return false
         // (A list that follows a field goes with it.)
         channelPicker.close()
-        const f = root.Window.activeFocusItem
         let at = -1
         for (let i = 0; i < c.length; i++) {
             for (let p = f; p; p = p.parent) if (p === c[i]) { at = i; break }
             if (at >= 0) break
         }
-        const next = at < 0 ? root.chainStart(c) : c[((at + by) % c.length + c.length) % c.length]
+        // (Inside a page's item that isn't a stop: on from its place in
+        // the page; past its ends, the stops either side of the page.)
+        let from = -1
+        const own = [headerButtons, tabRow, bar, optionsPane]
+        if (at < 0 && f !== root && !fields.visible && !own.some(o => root.treeInside(f, o))) {
+            const page = c.filter(x => !own.some(o => root.treeInside(x, o)))
+            if (page.length && by > 0) {
+                const n = page.find(x => root.treeBefore(f, x))
+                from = n ? c.indexOf(n) : (c.indexOf(page[page.length - 1]) + 1) % c.length
+            } else if (page.length) {
+                let n = null
+                for (const x of page) if (root.treeBefore(x, f)) n = x
+                from = n ? c.indexOf(n) : (c.indexOf(page[0]) - 1 + c.length) % c.length
+            }
+        }
+        const next = at >= 0 ? c[((at + by) % c.length + c.length) % c.length] : from >= 0 ? c[from] : root.chainStart(c)
         next.forceActiveFocus(Qt.TabFocusReason)
         root.showStop(next)
         return true
+    }
+    /// Whether `it` is `o` or inside it.
+    function treeInside(it, o) {
+        for (let p = it; p; p = p.parent) if (p === o) return true
+        return false
+    }
+    /// Whether `a` comes before `b` in the form's tree (depth first, as
+    /// Qt's Tab goes): the first parents where they part, in their
+    /// parent's children's order; a parent before what's inside it.
+    function treeBefore(a, b) {
+        // (var, not let, in a nested function: qmllint, tools/lint/qmllint.py.)
+        const up = x => { var l = []; for (var p = x; p; p = p.parent) l.unshift(p); return l }
+        const pa = up(a), pb = up(b)
+        let i = 0
+        while (i < pa.length && i < pb.length && pa[i] === pb[i]) i++
+        if (i === pa.length) return i < pb.length
+        if (i === pb.length || i === 0) return false
+        const kids = pa[i - 1].children
+        for (let k = 0; k < kids.length; k++) {
+            if (kids[k] === pa[i]) return true
+            if (kids[k] === pb[i]) return false
+        }
+        return false
+    }
+    /// Qt's Tab out of the open page's stops (pageStart, pageEnd): on
+    /// along the chain from the page's first (back) or last (on) stop; on
+    /// a page with no chain (Outlook's), on along Qt's.
+    function tabFromPage(by, mark) {
+        const c = tabChain()
+        const page = c.filter(x => x.tabStop !== true && x.activeFocusOnTab === true)
+        if (!c.length || !page.length) {
+            const n = mark.nextItemInFocusChain(by > 0)
+            if (n && n !== pageStart && n !== pageEnd) n.forceActiveFocus(Qt.TabFocusReason)
+            return
+        }
+        const at = c.indexOf(by > 0 ? page[page.length - 1] : page[0])
+        const next = c[((at + by) % c.length + c.length) % c.length]
+        next.forceActiveFocus(Qt.TabFocusReason)
+        root.showStop(next)
     }
     /// Where the chain starts from outside it: the title, else the open
     /// tab's own stop, else its first.
@@ -2238,6 +2306,15 @@ Item {
         onClosed: Qt.callLater(function () { seriesMenu.send = true; seriesMenu.note = "" })
     }
 
+    // Qt's Tab out of the pages' own stops lands here: back to the chain
+    // (tabFromPage). Before the pages, and after them (pageEnd).
+    Item {
+        id: pageStart
+        // (Not on Outlook's page: no chain there, Qt's Tab as it was.)
+        activeFocusOnTab: !root.outlookPage
+        Accessible.ignored: true
+        onActiveFocusChanged: if (activeFocus) root.tabFromPage(-1, pageStart)
+    }
     // ── the fields ──────────────────────────────────────────────────
     Flickable {
         id: scroller
@@ -3882,8 +3959,8 @@ Item {
                 // zone, All day, Recurring; a series' repeat), a white
                 // surface 749 wide at 52 under the time row.
                 OutlookTimePanel {
-                    tabOut: by => root.tabStep(by)
                     id: timePanel
+                    tabOut: by => root.tabStep(by)
                     visible: root.timeOpen && root.outlookEdit
                     x: 52; y: formRows.y + oTimeRow.y + 40 + 4
                     width: parent.width - 64
@@ -4253,6 +4330,13 @@ Item {
         }
     }
 
+    Item {
+        id: pageEnd
+        activeFocusOnTab: !root.outlookPage
+        Accessible.ignored: true
+        onActiveFocusChanged: if (activeFocus) root.tabFromPage(1, pageEnd)
+    }
+
     // ── Options / Tracking pane ─────────────────────────────────────
     Item {
         id: optionsPane
@@ -4339,8 +4423,8 @@ Item {
                     Accessible.name: qsTr("Who can bypass the lobby?", "calendar:kcogvhd7i") + ". " + qsTr("More information") }
             }
             PaneDropdown {
-                tabOut: by => root.tabStep(by)
                 id: lobbyDrop
+                tabOut: by => root.tabStep(by)
                 objectName: "lobbyBypassDropdown"
                 visible: !root.virtualAppointment && root.meetingOptionsOffered
                 value: root.lobbyBypass
@@ -4352,8 +4436,8 @@ Item {
             Item { visible: !root.virtualAppointment && root.meetingOptionsOffered; width: 1; height: 12 }
             Text { visible: root.meetingOptionsOffered; text: qsTr("Record and transcribe automatically"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
             PaneDropdown {
-                tabOut: by => root.tabStep(by)
                 id: recordDrop
+                tabOut: by => root.tabStep(by)
                 objectName: "recordAutoDropdown"
                 visible: root.meetingOptionsOffered
                 value: root.recordAuto
@@ -4950,7 +5034,7 @@ Item {
                     Accessible.name: qsTr("Repeat unit")
                     MenuPopup {
                         id: unitMenu
-                        tabOut: by => root.tabStep(by)
+                        // (No tabOut: in a dialog Tab goes on along Qt's chain.)
                         y: unitBox.height + 2
                         items: [qsTr("Day"), qsTr("Week"), qsTr("Month"), qsTr("Year")].map(l => ({ label: l }))
                         onPicked: i => {
@@ -5421,7 +5505,7 @@ Item {
                 Accessible.name: qsTr("Response")
                 MenuPopup {
                     id: respMenu
-                    tabOut: by => root.tabStep(by)
+                    // (No tabOut: in a dialog Tab goes on along Qt's chain.)
                     y: respBox.height + 2
                     width: 152
                     items: [["Accept", qsTr("Accept")], ["Decline", qsTr("Decline")], ["Tentative", qsTr("Tentative")], ["Follow", qsTr("Follow")]].map(l => ({ label: l[1], checked: rsvpDialog.response === l[0] }))

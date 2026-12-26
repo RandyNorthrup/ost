@@ -49,7 +49,7 @@ Item {
             waitForRendering(form)
         }
         function cleanup() {
-            if (form) { form.targetCalendars = []; form.paneOpen = false; form.tab = "Details" }
+            if (form) { form.targetCalendars = []; form.paneOpen = false; form.tab = "Details"; form.teamsPage = false }
             view.formOpen = false
         }
 
@@ -365,6 +365,133 @@ Item {
             }
         }
 
+        // The top of `it`'s tree (a dialog's popup item, or the window's).
+        function topOf(it) { let p = it; while (p && p.parent) p = p.parent; return p }
+        // An invitation on Teams' page (read only), with a place and a
+        // meeting link.
+        function openInvitation() {
+            form.teamsPage = true
+            form.openEvent({ id: "E1", subject: "Plan", start_utc: "2026-12-31T18:00:00Z", end_utc: "2026-12-31T18:30:00Z", is_organizer: false,
+                             join_url: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_X%40thread.v2/0", organizer: { name: "Ann", address: "a@example.com" } }, false)
+            form.location = "Room 1"
+            waitForRendering(form)
+            verify(form.inviteLayout, "the invitation's layout")
+        }
+        // Tab (or Shift+Tab) round from `start` back to it: each stop's name.
+        function round(start, mods) {
+            start.forceActiveFocus()
+            const seen = []
+            for (let i = 0; i < 60; i++) {
+                keyClick(Qt.Key_Tab, mods)
+                if (focused() === start) break
+                seen.push(named() || String(focused()))
+            }
+            return seen
+        }
+
+        // Codex on #1043, the coordinator's review: a menu in a modal
+        // dialog keeps Tab in the dialog (its opener isn't in the form);
+        // the title stays as it was.
+        function test_a_dialogs_menu_keeps_tab_in_the_dialog() {
+            title().text = "Plan"
+            // The repeat dialog: its number field, the unit's menu.
+            form.pickRepeat(1)
+            let every = null
+            tryVerify(() => { every = everything(form).find(x => x.visible && x.Accessible && x.Accessible.name === "Repeat every" && String(x).indexOf("QQuickTextInput") === 0); return !!every }, 2000, "the repeat dialog")
+            const unitMenu = everything(form).find(x => x.tabOut !== undefined && x.items !== undefined && x.parent && x.parent.Accessible && x.parent.Accessible.name === "Repeat unit")
+            verify(unitMenu, "the unit's menu")
+            for (const mods of [Qt.NoModifier, Qt.ShiftModifier]) {
+                every.forceActiveFocus()
+                unitMenu.open()
+                tryVerify(() => unitMenu.opened, 2000)
+                keyClick(Qt.Key_Tab, mods)
+                tryVerify(() => !unitMenu.opened, 2000)
+                verify(!!focused() && topOf(focused()) === topOf(every), (mods ? "Shift+Tab" : "Tab") + ": the focus in the dialog, on " + named())
+                keyClick(Qt.Key_X)
+                compare(byName("Add title").text, "Plan", "the title as it was")
+            }
+            keyClick(Qt.Key_Escape)
+            // The response note's dialog: its menu.
+            openInvitation()
+            form.openRsvpNoteForTest()
+            let respMenu = null
+            tryVerify(() => { respMenu = everything(form).find(x => x.tabOut !== undefined && x.items !== undefined && x.parent && x.parent.Accessible && x.parent.Accessible.name === "Response" && x.parent.visible); return !!respMenu }, 2000, "the response dialog")
+            const note = everything(topOf(respMenu.parent)).find(x => x.visible && (String(x).indexOf("QQuickTextEdit") === 0 || String(x).indexOf("QQuickTextInput") === 0 || String(x).indexOf("QQuickTextArea") === 0))
+            verify(note, "the dialog's note")
+            const subject = form.event.subject
+            for (const mods of [Qt.NoModifier, Qt.ShiftModifier]) {
+                note.forceActiveFocus()
+                respMenu.open()
+                tryVerify(() => respMenu.opened, 2000)
+                keyClick(Qt.Key_Tab, mods)
+                tryVerify(() => !respMenu.opened, 2000)
+                verify(!!focused() && topOf(focused()) === topOf(note), (mods ? "Shift+Tab" : "Tab") + ": the focus in the dialog, on " + named())
+                keyClick(Qt.Key_Y)
+                compare(byName("Plan") ? "Plan" : form.event.subject, subject, "nothing of the meeting typed over")
+            }
+            form.closeRsvpNoteForTest()
+        }
+
+        // The coordinator's review: with the fields hidden (an invitation)
+        // Tab reaches the page's own stops Qt's Tab took (Show meeting
+        // info) and comes back to the tabs, both ways.
+        function test_an_invitations_own_stops_are_on_the_chain() {
+            openInvitation()
+            const details = byName("Details")
+            verify(details, "the Details tab")
+            const on = round(details, Qt.NoModifier), back = round(details, Qt.ShiftModifier)
+            console.log("invitation, Tab: " + on.join(" > "))
+            console.log("invitation, Shift+Tab: " + back.join(" < "))
+            // (Show or Hide meeting info: the info shows at first.)
+            const info = on.find(n => /^(Show|Hide) meeting info$/.test(n))
+            verify(!!info, "Tab reaches Show/Hide meeting info: " + on.join(" > "))
+            verify(back.indexOf(info) >= 0, "Shift+Tab too: " + back.join(" < "))
+            compare(on.filter(n => n !== "Details"), back.filter(n => n !== "Details").reverse(), "the same stops both ways")
+            // On from inside the page: Tab after Show meeting info is the
+            // page's next stop or the bar, not the tabs.
+            byName(info).forceActiveFocus()
+            keyClick(Qt.Key_Tab)
+            compare(named(), on[on.indexOf(info) + 1], "on from its place")
+        }
+
+        // The coordinator's review: a meeting page with stops of its own
+        // that only Qt's Tab reaches (as Shared's list): both on the chain.
+        function test_a_meeting_pages_own_stops_are_on_the_chain() {
+            openInvitation()
+            const page = everything(form).find(x => x.parent === form && x.z === 10 && String(x).indexOf("QQuickRectangle") === 0)
+            verify(page, "the meeting pages' frame")
+            form.tab = "Attendance"
+            tryVerify(() => page.visible, 2000, "a meeting page open")
+            const standIn = Qt.createQmlObject('import QtQuick; Item { anchors.fill: parent; '
+                + 'Rectangle { y: 40; width: 80; height: 24; activeFocusOnTab: true; Accessible.role: Accessible.Button; Accessible.name: "Stand-in one" } '
+                + 'Rectangle { y: 80; width: 80; height: 24; activeFocusOnTab: true; Accessible.role: Accessible.Button; Accessible.name: "Stand-in two" } }', page)
+            try {
+                waitForRendering(form)
+                // (An invitation offers no Attendance tab: round from Details'.)
+                const tab = byName("Details")
+                verify(tab, "the Details tab")
+                const on = round(tab, Qt.NoModifier), back = round(tab, Qt.ShiftModifier)
+                console.log("meeting page, Tab: " + on.join(" > "))
+                console.log("meeting page, Shift+Tab: " + back.join(" < "))
+                verify(on.indexOf("Stand-in one") >= 0 && on.indexOf("Stand-in two") > on.indexOf("Stand-in one"), "Tab reaches both: " + on.join(" > "))
+                verify(back.indexOf("Stand-in two") >= 0 && back.indexOf("Stand-in one") > back.indexOf("Stand-in two"), "Shift+Tab too: " + back.join(" < "))
+                compare(on, back.slice().reverse(), "the same stops both ways")
+                compare(on[on.indexOf("Stand-in two") + 1], "RSVP", "after the page: the bar")
+                // From inside the page, on an item that isn't a stop: on
+                // from its place (the page's first stop), back to the one
+                // before it (the last before the page), not the tabs' start.
+                standIn.forceActiveFocus()
+                keyClick(Qt.Key_Tab)
+                compare(named(), "Stand-in one", "Tab from the page's own item")
+                standIn.forceActiveFocus()
+                keyClick(Qt.Key_Tab, Qt.ShiftModifier)
+                compare(named(), on[on.indexOf("Stand-in one") - 1], "Shift+Tab from it")
+            } finally {
+                standIn.destroy()
+                form.tab = "Details"
+            }
+        }
+
         // #2: a button turned off while it has the focus takes no more keys
         // (BarButton's and FmtButton's, as FormButton's). A held key's
         // repeats: key_press.test.mjs (QtTest sends no repeats).
@@ -494,6 +621,35 @@ Item {
             keyClick(Qt.Key_Return)
             tryVerify(() => focused() === start, 2000, "back on Start date")
             compare([form.startAt.getFullYear(), form.startAt.getMonth() + 1, form.startAt.getDate(), form.startAt.getHours()], [2027, 1, 8, 10], "Dec 31 + 1 day + 1 week, at 10")
+        }
+
+        // Codex on #1043: the picker opened by keyboard, then moved by
+        // mouse (Next month, a month picked, Go to today): the keyboard's
+        // day follows the month shown, the same day number else the
+        // month's last day; Go to today is today.
+        function test_the_keyboards_day_follows_the_month_shown() {
+            const start = byName("Start date")
+            const inPicker = n => everything(form).find(x => x.visible && x.Accessible && x.Accessible.name === n && x.width > 0)
+            const pickedBy = (move, keys) => {
+                start.forceActiveFocus()
+                keyClick(Qt.Key_Return)
+                tryVerify(() => !within(focused(), start) && !!focused(), 2000, "the picker has the focus")
+                move()
+                for (const k of keys || []) keyClick(k)
+                keyClick(Qt.Key_Return)
+                tryVerify(() => focused() === start, 2000, "back on Start date")
+                return [form.startAt.getFullYear(), form.startAt.getMonth() + 1, form.startAt.getDate()]
+            }
+            // Dec 31: Next month by mouse, Enter: Jan 31.
+            compare(pickedBy(() => mouseClick(inPicker("Go to next month"))), [2027, 1, 31], "Next month: the same day")
+            // Jan 31: Next month, Enter: Feb 28 (the month's last day).
+            compare(pickedBy(() => mouseClick(inPicker("Go to next month"))), [2027, 2, 28], "into February: its last day")
+            // Feb 28: April picked from the months beside, then Right.
+            compare(pickedBy(() => mouseClick(inPicker(Qt.locale().standaloneMonthName(3, Locale.LongFormat))), [Qt.Key_Right]),
+                    [2027, 4, 29], "April picked: the 28th there, then a day on")
+            // Go to today by mouse, Enter: today.
+            const t = new Date()
+            compare(pickedBy(() => mouseClick(inPicker("Go to today"))), [t.getFullYear(), t.getMonth() + 1, t.getDate()], "Go to today: today")
         }
 
         // A time picked from its list with the keyboard alone.
