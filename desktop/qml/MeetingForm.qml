@@ -5787,10 +5787,13 @@ Item {
         const rule = kept ? keptRepeatSource.keptSeriesRule(kept, sentRecurrence(r), startAt) : null
         const keptHead = rule ? outlookKeptHead(rule.pattern || {}) : ""
         if (!keptHead && rule && /^relative/.test((rule.pattern || {}).type || "")) return summary(r)
+        // (Every 2 or more months or years: Outlook's words aren't measured,
+        // so Teams' sentence, the repeat box's; "every month" would be false.)
+        if (!keptHead && (r.unit === "month" || r.unit === "year") && r.interval !== 1) return summary(r)
         const head = keptHead ? keptHead
             : r.unit === "day" ? (r.interval === 1 ? qsTr("Occurs every day") : qsTr("Occurs every %1 days").arg(r.interval))
             : r.unit === "week" ? (r.interval === 1 ? qsTr("Occurs every %1").arg(daysText(r.days)) : qsTr("Occurs every %1 weeks on %2").arg(r.interval).arg(daysText(r.days)))
-            : r.unit === "month" ? qsTr("Occurs day %1 of every month").arg(r.start.getDate())
+            : r.unit === "month" ? qsTr("Occurs on day %1 of every month").arg(r.start.getDate())
             : qsTr("Occurs every %1 %2").arg(monthLabels[r.start.getMonth()]).arg(r.start.getDate())
         const range = keptHead && rule.range ? rule.range : null
         const start = range && graphDay(range.startDate) || r.start
