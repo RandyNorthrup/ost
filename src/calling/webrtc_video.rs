@@ -1895,6 +1895,7 @@ pub const SHARE_PREVIEW: &str = "myshare";
 
 /// The latest screen share's turn: a share's sending thread, exiting after
 /// the next share started, leaves that one's preview alone.
+#[cfg(feature = "screencast")]
 static SHARE_PREVIEW_TURN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// A shared screen: up to 1280x720 at 10 fps, sharper (more bits a
