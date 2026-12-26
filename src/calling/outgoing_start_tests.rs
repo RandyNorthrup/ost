@@ -50,7 +50,7 @@ fn kept(tag: &str, participant: &str) -> KeptConversation {
         meeting_data: None,
         me: json!({ "id": ME }),
         http: crate::auth::token_hosts::http_client(),
-        skype_token: "skype".into(),
+        key: crate::calling::call_account::CallKey::for_tests("skype"),
     }
 }
 
@@ -444,7 +444,7 @@ fn answered_with(
         params: &p,
         call_tag: TAG.into(),
         http: crate::auth::token_hosts::http_client(),
-        skype_token: "skype".into(),
+        key: crate::calling::call_account::CallKey::for_tests("skype"),
         meeting_media,
         preheat,
         links: CallLinks::read(body, true, None),
