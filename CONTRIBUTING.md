@@ -38,6 +38,12 @@ Rust stable (edition 2024), Qt 6.9 or newer, FFmpeg, PipeWire, ALSA, Opus,
 D-Bus, OpenSSL, webrtc-audio-processing, clang, lld, CMake and NASM. CI builds on Ubuntu 26.04 with the packages listed in
 [desktop/packaging/debian/control](desktop/packaging/debian/control)
 (`sudo sh desktop/packaging/build-deb.sh --deps-only` installs them there).
+On another Linux with Docker, such as a cloud session,
+`sh tools/dev/cloud-setup.sh` (as root) sets up a container of that Ubuntu
+with those packages and the linters', and
+`sh tools/dev/cloud-setup.sh run <command>` runs a command in it, in this
+checkout. It isn't a sandbox: the checkout is writable in it, so read a
+stranger's change before you run it there.
 
 ```bash
 cargo build -p ost-desktop                  # the desktop app
