@@ -919,6 +919,14 @@ impl Processor {
             .get_or_insert_with(Vec::new);
     }
 
+    /// Whether the model's worker was started and its model is still
+    /// loading (neither up nor failed): a benchmark waits for its masks
+    /// before taking the last of [`Processor::take_inference_times`].
+    pub fn model_starting(&self) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.to_worker.is_some() && !self.model_up.load(Relaxed) && !self.model_dead.load(Relaxed)
+    }
+
     /// The model's times kept since the last call, in the order its masks
     /// were made; empty unless [`Processor::keep_inference_times`] was
     /// called.

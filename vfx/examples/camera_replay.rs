@@ -209,6 +209,21 @@ fn main() {
         }
         n += 1;
     }
+    // (Masks the model finishes after the last frame, with --fast or while
+    // it loads, count too: taken once it's up and none has come for
+    // 300 ms, at most 10 s; Codex on #1018.)
+    let until = Instant::now() + Duration::from_secs(10);
+    let mut quiet = Instant::now();
+    while Instant::now() < until
+        && (p.model_starting() || quiet.elapsed() < Duration::from_millis(300))
+    {
+        std::thread::sleep(Duration::from_millis(10));
+        let more = p.take_inference_times();
+        if !more.is_empty() {
+            quiet = Instant::now();
+            fig.inferences(more);
+        }
+    }
     let ms = period.as_secs_f64() * 1000.0;
     println!(
         "{n} frames; {} took longer than a frame ({ms:.1} ms)",

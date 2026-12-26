@@ -108,6 +108,7 @@ pub fn read_picture_number(y: &[u8], stride: usize, width: usize, height: usize)
 pub struct Pending<T> {
     waiting: VecDeque<(u64, T)>,
     never: u64,
+    unread: u64,
 }
 
 impl<T> Default for Pending<T> {
@@ -115,6 +116,7 @@ impl<T> Default for Pending<T> {
         Self {
             waiting: VecDeque::new(),
             never: 0,
+            unread: 0,
         }
     }
 }
@@ -147,10 +149,24 @@ impl<T> Pending<T> {
         self.waiting.pop_front().map(|(_, kept)| kept)
     }
 
+    /// A picture was published whose number couldn't be read: its access
+    /// unit stays waiting (which one it was isn't known) and is passed over
+    /// later, but it was published (Codex on #1018), so it isn't counted
+    /// in [`Pending::never_published`].
+    pub fn published_unread(&mut self) {
+        self.unread += 1;
+    }
+
+    /// The pictures published whose number couldn't be read.
+    pub fn unread(&self) -> u64 {
+        self.unread
+    }
+
     /// The access units never published: those passed over, and those
-    /// still waiting (at the end, after the last picture had its time).
+    /// still waiting (at the end, after the last picture had its time),
+    /// less the pictures published unread.
     pub fn never_published(&self) -> u64 {
-        self.never + self.waiting.len() as u64
+        (self.never + self.waiting.len() as u64).saturating_sub(self.unread)
     }
 }
 

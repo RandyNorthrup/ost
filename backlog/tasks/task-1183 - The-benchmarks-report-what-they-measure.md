@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-26T02:59:00Z'
-updated_date: '2026-12-26T04:06:00Z'
+updated_date: '2026-12-26T04:34:00Z'
 labels:
   - performance
   - rust
@@ -33,6 +33,8 @@ Four Codex findings on the benchmark examples are still true on main (GitHub iss
 <!-- SECTION:NOTES:BEGIN -->
 Built so far (#1018): teams_cli::bench (bitrate reading, picture numbers, matching) and ost_vfx::replay (the replay's figures), the worker's opt-in inference times, the three examples on them. Box linuxlt: clippy teams-cli --all-targets with audio,video,screencast and ost-vfx --all-targets green; cargo build --examples (teams-cli audio,video; ost-vfx) green; tests bench:: 10 passed, replay:: and the two kept-times tests 5 passed. Drills, each red at its own assert: d738 (the third argument again) bench_tests.rs:16 Ok(1500) vs Ok(600); d739 (FIFO again) bench_tests.rs:112 'its own, not 1's' Some(100) vs Some(300); d737 (the worker keeps nothing) cover_tests.rs:693 0 vs 29; d755 (steps only with a mask) replay_tests.rs:25 [] vs [3.0, 3.0]. (Clippy with audio,video and no screencast fails on main's SHARE_PREVIEW_TURN, webrtc_video.rs:1898, dead without screencast: not this task's; CI's feature set has screencast.)
 Review fix (coordinator on #1018): the kept-times test waits for the kept times to match the masks made and stay so for 50 ms (at most 10 s), instead of a fixed 200 ms sleep (no new time bound; TASK-1182).
+
+Codex on #1018 (two threads): a picture published with an unreadable number isn't also counted as never published (Pending::published_unread; test a_picture_published_unread_isnt_counted_as_never_published); camera_replay takes the masks finishing after the last frame (--fast, or a model still loading: Processor::model_starting, test the_model_is_starting_only_from_its_worker_to_its_load). Box linuxlt: clippy teams-cli (audio,video,screencast) and ost-vfx green, examples build, tests 11 + 6 passed; drills red at their own asserts: subtraction out, bench_tests.rs:165 2 vs 1; model_starting always false, cover_tests.rs:758 'its model is loading'.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
