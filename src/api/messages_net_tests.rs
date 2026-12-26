@@ -1861,6 +1861,9 @@ async fn kept_members_with_receipts_off_since_read_nothing_and_keep_no_seen() {
     assert_eq!(seen, None);
     assert!(server.requests_to(&horizons).is_empty());
     assert!(server.requests_to(&roster).is_empty());
+    // The typing limit has the kept members' count at once: no roster read
+    // in the background for it.
+    assert_eq!(roster_size(conv), Some(3));
     // No Seen kept past it: a pushed receipt has nothing to move.
     assert_eq!(kept_seen_rule(conv), None);
     assert_eq!(kept_members(conv), None);
