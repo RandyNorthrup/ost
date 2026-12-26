@@ -114,7 +114,7 @@ fn our_devices_go_before_the_first_leave() {
     assert!(answered.find("devices_off_answered(") < answered.find("out.answered.push("));
     // Taken under the slot's lock, then left without it.
     let exit = body(module, "pub(crate) fn end_every_call_at_exit()", "\n}\n");
-    assert!(exit.find("take_every_call(") < exit.find("leave_all(leaving)"));
+    assert!(exit.find("take_every_call(") < exit.find("leave_everything(leaving)"));
     // Each answered call with its own account's token, whoever signed in.
     let all = body(module, "async fn leave_all(", "\n}\n");
     // (Its own key, TASK-1172: one rule for every call request.)
@@ -145,8 +145,8 @@ async fn the_exit_waits_for_its_leaves_at_most_three_seconds() {
     );
     assert!(exit.contains("LEAVES_WITHIN"));
     assert!(
-        exit.find("leaving.is_empty()") < exit.find("leave_all("),
-        "no call: no wait"
+        exit.find("leaving.is_empty() && !busy") < exit.find("leave_everything("),
+        "no call and nothing running: no wait"
     );
 }
 
@@ -199,4 +199,108 @@ fn every_exit_ends_its_calls_at_the_event_loops_return() {
             "{restart} quits the event loop"
         );
     }
+}
+
+/// A call being placed as OST quits: the exit sends its cancel and waits
+/// for the placing task to get it out to the service, within the limit.
+/// (The task here stands in for a placement's: told to go, it sends its
+/// cancel a moment later; the real ones hold the same guard.)
+#[tokio::test]
+async fn an_exit_waits_for_a_placements_cancel_to_reach_the_service() {
+    const CANCEL: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/exit-test/cancel";
+    let server = teams_cli::test_support::MockServer::start();
+    server.json("POST", CANCEL, 200, serde_json::json!({}));
+    let (cancel, told) = tokio::sync::oneshot::channel::<()>();
+    let placing = running();
+    tokio::spawn(async move {
+        let _placing = placing;
+        let _ = told.await;
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        let _ = teams_cli::auth::token_hosts::http_client()
+            .post(CANCEL)
+            .send()
+            .await;
+    });
+    // (As take_every_call sends the cancel it takes.)
+    assert!(cancel.send(()).is_ok());
+    assert!(
+        within(leave_everything(Leaving::default()), LEAVES_WITHIN).await,
+        "within the limit"
+    );
+    assert_eq!(
+        server.requests_to(CANCEL).len(),
+        1,
+        "the cancel reached the service before the exit's wait ended"
+    );
+}
+
+/// What lands in the slot after the exit took it is left too: the slot's
+/// guard takes it out as it is let go, and the exit's wait leaves it.
+#[tokio::test]
+async fn a_call_landing_after_the_exit_took_the_slot_is_left_too() {
+    let backend = include_str!("backend.rs");
+    let guard = body(backend, "impl Drop for CallSlotGuard<'_> {", "\n}\n");
+    let check = guard
+        .find("if call_teardown::leaving() {")
+        .expect("the guard asks");
+    let take = guard
+        .find("call_teardown::take_late(&mut self.0);")
+        .expect("and takes it out");
+    let publish = guard.find("publish_call_ids(").expect("before it's shown");
+    assert!(check < take && take < publish);
+    // The exit says it's leaving under the slot's lock, before it takes
+    // the slot: a task storing a call after that sees it.
+    let module = include_str!("call_teardown.rs");
+    let exit = body(module, "pub(crate) fn end_every_call_at_exit()", "\n}\n");
+    let lock = exit.find("call_slot().lock().await").unwrap();
+    let flag = exit.find("LEAVING.store(true").expect("the flag");
+    let taken = exit.find("take_every_call(&mut guard)").unwrap();
+    assert!(lock < flag && flag < taken);
+    let late_take = body(module, "pub(super) fn take_late(", "\n}\n");
+    assert!(late_take.contains("take_every_call(slot)") && late_take.contains("late().push("));
+    // A late call is left by the exit's wait, which drains what landed.
+    late().push(Leaving::default());
+    assert!(within(leave_what_lands_late(), LEAVES_WITHIN).await);
+    assert!(late().is_empty(), "what landed was left");
+}
+
+/// Every placement and answer is waited for: each task holds the exit's
+/// guard until it has finished, its cancel or hang-up included.
+#[test]
+fn every_placement_and_answer_holds_the_exits_guard() {
+    let calling = include_str!("backend_calling.rs");
+    assert_eq!(
+        calling
+            .matches("let running = call_teardown::running();")
+            .count(),
+        4,
+        "the answer and the three placements"
+    );
+    assert_eq!(calling.matches("let _running = running;").count(), 4);
+    let mut from = 0;
+    while let Some(at) = calling[from..].find("let running = call_teardown::running();") {
+        let at = from + at;
+        let next = &calling[at..];
+        let spawn = next.find("runtime().spawn(async move {").unwrap();
+        let held = next.find("let _running = running;").unwrap();
+        assert!(spawn < held, "moved into its task");
+        assert!(
+            !next[..spawn].contains("\n    }\n"),
+            "spawned right after: {}",
+            &next[..spawn]
+        );
+        from = at + 1;
+    }
+    // Each set where a placement or answer keeps its cancel.
+    assert_eq!(
+        calling.matches("set_cancel_placing(").count(),
+        calling
+            .matches("let running = call_teardown::running();")
+            .count()
+            + calling.matches("set_cancel_placing(retry_tx)").count()
+            + calling
+                .matches("let answering = set_cancel_placing(leave);")
+                .count(),
+        "every task that keeps a cancel holds the guard"
+    );
 }

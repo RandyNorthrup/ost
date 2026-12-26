@@ -6022,6 +6022,11 @@ impl std::ops::DerefMut for CallSlotGuard<'_> {
 impl Drop for CallSlotGuard<'_> {
     fn drop(&mut self) {
         end_share_of_a_gone_call(&mut self.0);
+        // OST leaving: a call stored since the exit took the slot goes to
+        // the exit's leaves, never stays (TASK-1153).
+        if call_teardown::leaving() {
+            call_teardown::take_late(&mut self.0);
+        }
         publish_call_ids(CallIds::of(&self.0));
         // The call shown's post in its chat: what the meeting's masking is
         // kept under (TASK-0901).

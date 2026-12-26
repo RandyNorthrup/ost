@@ -4526,7 +4526,10 @@ impl qobject::CallBackend {
         let start_muted = REPLACEMENT_START_MUTED.load(Ordering::SeqCst);
         let mute = begin_mute(start_muted);
         calling::set_call_muted(start_muted);
+        // An exit waits for this answer, its hang-up included (TASK-1153).
+        let running = call_teardown::running();
         runtime().spawn(async move {
+            let _running = running;
             // A probe of the ringing call's invitation finishes first (the
             // answer reuses it).
             drop(ringing_probe().lock().await);
@@ -5234,7 +5237,11 @@ impl qobject::CallBackend {
         let qt = self.qt_thread();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
         let placing_id = set_cancel_placing(cancel_tx);
+        // An exit waits for this placement: its cancel, or the leave of a
+        // call it connected (TASK-1153).
+        let running = call_teardown::running();
         runtime().spawn(async move {
+            let _running = running;
             let unpark = matches!(placement, Placement::Unpark(_));
             let result = teams_cli::calling::webrtc_audio::with_call_mute(mute.clone(), async {
                 match placement {
@@ -5528,7 +5535,10 @@ impl qobject::CallBackend {
             Some(teams_cli::calling::signaling::GroupCallKind::Join) => "join",
             None => "",
         };
+        // An exit waits for this placement (TASK-1153).
+        let running = call_teardown::running();
         runtime().spawn(async move {
+            let _running = running;
             let result = teams_cli::calling::webrtc_audio::with_call_mute(mute.clone(), async {
                 match kind {
                     _ if test => outgoing::start_test_call(cancel_rx).await,
@@ -6332,7 +6342,10 @@ impl qobject::CallBackend {
             .as_ref()
             .is_some_and(|u| u.breakout_room_json.is_empty());
         let (target_url, target_title) = (join_url.clone(), title.clone());
+        // An exit waits for this join (TASK-1153).
+        let running = call_teardown::running();
         runtime().spawn(async move {
+            let _running = running;
             // Into a room or back (a move, or an organizer's Join over the
             // held main meeting): the call carries the meeting's code, as
             // Teams' do; going back to the main meeting we kept, straight
