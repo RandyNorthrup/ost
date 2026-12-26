@@ -800,6 +800,7 @@ Item {
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
+        transactionId = ""; firstTry = ""
         invNotes.reset()
         startSeen = new Date(startAt)
         loading = false
@@ -808,6 +809,7 @@ Item {
         reset()
         loading = true
         mode = "new"; event = ({}); detail = ({})
+        transactionId = newTransactionId()
         const s = start ? new Date(start) : nextSlot()
         startAt = s; endAt = new Date(s.getTime() + 30 * 60000)
         required = (attendees || []).filter(a => a && a.address).map(a => ({ address: a.address, name: a.name || a.address }))
@@ -1236,7 +1238,8 @@ Item {
             templateId: virtualAppointment ? "firstparty_e514e598-fba6-4e1f-b8b3-138dd3bca748" : "",
             outlook: outlookPage ? outlookDiff : ({}),
             guests: virtualAppointment ? guests.map(g => ({ displayName: g.name.trim(), emailAddress: g.email.trim() })) : [],
-            schedulingEvent: personalMeeting
+            schedulingEvent: personalMeeting,
+            transactionId: mode === "new" ? transactionId : ""
         }
     }
     function primaryAction() {
@@ -6454,6 +6457,26 @@ Item {
     /// A personal account's new meeting, made when its Meeting options
     /// first open (the scheduling service's answer); Save books it.
     property var personalMeeting: null
+    /// A new meeting's TransactionId (TASK-1213), as Teams' form keeps its
+    /// clientOptimisticEventId: made when the form opens, sent unchanged by
+    /// every Save of it, so a Save after one that got no answer can't make
+    /// a second meeting (the service answers ErrorDuplicateTransactionId,
+    /// taken as made). "" for an event that exists.
+    property string transactionId: ""
+    /// What this form's first Save sent (TASK-1213, JSON; CalendarView.qml
+    /// sets it): a meeting that try made and the service finds again is
+    /// compared with what the form holds by it. "" before the first Save,
+    /// and again with a new transactionId.
+    property string firstTry: ""
+    /// The service may already have the meeting, but it couldn't be read
+    /// back (TASK-1213): its sentence is shown, and the next Save is a new
+    /// create, with a new id.
+    function renewTransactionId() { transactionId = newTransactionId(); firstTry = "" }
+    function newTransactionId() {
+        const n = []
+        for (let i = 0; i < 5; i++) n.push(Math.floor(Math.random() * 4294967296))
+        return n.join("-")
+    }
     /// Which draft the personal options' answers are for (a new form
     /// ignores the answers of the one before).
     property int personalDraft: 0

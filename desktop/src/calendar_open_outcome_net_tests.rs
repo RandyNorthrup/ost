@@ -87,7 +87,7 @@ fn shown_as_open(op: &str, args: &Value, status: u16, e: &anyhow::Error) {
     assert_eq!(status_of(op, e), status, "{op}");
     let refused = refused_words(op, args);
     assert!(!refused.is_empty(), "{op} is a calendar write");
-    let (words, open) = failed_write_shown(e, refused);
+    let (words, open) = failed_write_shown(e, refused, false);
     assert!(open, "{op} {status}: '{words}' isn't an open outcome");
     assert_eq!(words, SLOW, "{op} {status}");
 }
@@ -475,4 +475,122 @@ async fn outlooks_other_writes() {
             &format!("CreateAttachmentFromLocalFile: {status}"),
         );
     }
+}
+
+// TASK-1213: a new meeting's create from its form sends the same
+// TransactionId on every Save, so a gateway's 502 or 504 after it says
+// Teams' words ("Please try again"), as a refusal does, and the Save again
+// is answered ErrorDuplicateTransactionId: made, nothing made twice. A
+// create without its form's TransactionId keeps the open outcome's words.
+#[tokio::test]
+async fn a_new_meetings_create_said_again_after_a_gateway_is_made_once() {
+    let teams = "We could not schedule this meeting. Please try again.";
+    for status in GATEWAYS {
+        let server = MockServer::start();
+        server.mint_tokens();
+        let client = server.sign_in();
+        let mut f = form();
+        f.transaction_id = "11-22-33-44-55".into();
+        let args = json!({"form": {"subject": "Plan", "transactionId": f.transaction_id}});
+        server.sequence(
+            "POST",
+            &format!("{MT}/v2.0/me/calendars/default/events"),
+            vec![
+                Reply::status(status),
+                Reply::json(400, json!({"errorCode": "ErrorDuplicateTransactionId"})),
+            ],
+        );
+        server.json(
+            "GET",
+            &format!("{GRAPH}/me/calendarView?"),
+            200,
+            json!({"value": [{"id": "IMM-1", "subject": "Plan", "transactionId": "11-22-33-44-55",
+                "start": {"dateTime": "2026-12-01T18:00:00.0000000", "timeZone": "UTC"},
+                "end": {"dateTime": "2026-12-01T18:30:00.0000000", "timeZone": "UTC"}}]}),
+        );
+        // (The made meeting as Graph reads it for the comparison: the same.)
+        server.json(
+            "GET",
+            &format!("{GRAPH}/me/events/IMM-1?"),
+            200,
+            json!({"subject": "Plan", "isAllDay": false, "type": "singleInstance",
+                "start": {"dateTime": "2026-12-01T18:00:00.0000000", "timeZone": "UTC"},
+                "end": {"dateTime": "2026-12-01T18:30:00.0000000", "timeZone": "UTC"},
+                "location": {"displayName": ""}, "attendees": []}),
+        );
+        let e = cal::schedule(&client, &f, &me()).await.unwrap_err();
+        assert_eq!(status_of("schedule", &e), status);
+        let refused = refused_words("schedule", &args);
+        assert_eq!(refused, teams);
+        let safe = super::calendar_logic::retry_safe("schedule", &args);
+        assert!(safe);
+        let (words, open) = failed_write_shown(&e, refused.clone(), safe);
+        assert!(open, "{status}: logged as open");
+        assert_eq!(words, teams, "{status}");
+        // The Save again: made by the first, read back, not made twice.
+        let made = cal::schedule(&client, &f, &me()).await.unwrap();
+        assert_eq!(made["id"], "IMM-1", "{status}");
+        assert_eq!(made["madeBefore"], true);
+        let sent: Vec<Value> = server
+            .requests_to(&format!("{MT}/v2.0/me/calendars/default/events"))
+            .into_iter()
+            .map(|r| r.json()["calendarEvent"]["TransactionId"].clone())
+            .collect();
+        assert_eq!(sent, vec![json!("11-22-33-44-55"); 2], "{status}");
+        // (Without the form's own: the open outcome's words, as before.)
+        let bare = json!({"form": {"subject": "Plan"}});
+        let (words, _) = failed_write_shown(
+            &e,
+            refused_words("schedule", &bare),
+            super::calendar_logic::retry_safe("schedule", &bare),
+        );
+        assert_eq!(words, SLOW, "{status}");
+    }
+}
+
+// TASK-1213: a meeting the service says was made but that can't be read
+// back may exist: the form says so (and stays open), and its next Save is a
+// new create with a new id, which makes it.
+#[tokio::test]
+async fn a_meeting_that_may_exist_says_so_and_the_next_save_makes_it() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let mut f = form();
+    f.transaction_id = "11-22-33-44-55".into();
+    let args = json!({"form": {"subject": "Plan", "transactionId": f.transaction_id}});
+    server.on(
+        "POST",
+        &format!("{MT}/v2.0/me/calendars/default/events"),
+        |r| {
+            if r.json()["calendarEvent"]["TransactionId"] == "11-22-33-44-55" {
+                Reply::json(400, json!({"errorCode": "ErrorDuplicateTransactionId"}))
+            } else {
+                Reply::json(200, json!({"value": {"objectId": "OBJ-NEW"}}))
+            }
+        },
+    );
+    // (Not found in the calendar.)
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/calendarView?"),
+        200,
+        json!({"value": []}),
+    );
+    let e = cal::schedule(&client, &f, &me()).await.unwrap_err();
+    assert!(cal::may_exist(&e), "{e:#}");
+    let refused = refused_words("schedule", &args);
+    let (words, open) = failed_write_shown(&e, refused, true);
+    assert!(!open);
+    assert_eq!(words, cal::MAY_EXIST);
+    // The form's next Save: a new id (MeetingForm.renewTransactionId).
+    f.transaction_id = "66-77-88-99-10".into();
+    let made = cal::schedule(&client, &f, &me()).await.unwrap();
+    assert_eq!(made["objectId"], "OBJ-NEW");
+    let ids: Vec<Value> = server
+        .requests_to(&format!("{MT}/v2.0/me/calendars/default/events"))
+        .into_iter()
+        .map(|r| r.json()["calendarEvent"]["TransactionId"].clone())
+        .collect();
+    assert_eq!(ids, vec![json!("11-22-33-44-55"), json!("66-77-88-99-10")]);
 }

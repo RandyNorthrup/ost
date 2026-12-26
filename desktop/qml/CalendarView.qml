@@ -745,6 +745,9 @@ Item {
     property string mtTimeZone: ""
     function actionDone(op, result, error) {
         const r = result ? JSON.parse(result) : {}
+        // (The meeting may exist, not read back: the form's next Save is a
+        // new create, TASK-1213.)
+        if (op === "schedule" && error && r.renewTransactionId && form) form.renewTransactionId()
         if (op === "detail" && !error && personalLayer.visible && personalPage && personalPage.event && r.id === personalPage.event.id) personalPage.detail = r
         // (A personal account's answer, saved: the open page's RSVP names it;
         // a failed one leaves the page as it was.)
@@ -6211,6 +6214,8 @@ Item {
                             recurrenceKept: !!f.recurrenceKept, recurrenceRangeSet: !!f.recurrenceRangeSet, recurrenceIntervalSet: !!f.recurrenceIntervalSet,
                             recurrenceStartSet: !!f.recurrenceStartSet,
                             outlook: f.outlook || {}, schedulingEvent: f.schedulingEvent || null,
+                            // (A new meeting's, the same on every Save: TASK-1213.)
+                            transactionId: f.transactionId || "",
                             // A new event's calendar (the form's picker), categories,
                             // reminder and Private.
                             calendarId: f.calendarId || "", categories: f.categories || [],
@@ -6225,8 +6230,14 @@ Item {
                         // its iCalUId and start, as Teams' form sends a team event's.)
                         if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
                                                                                           icalUid: out.channel ? form.event.ical_uid || "" : "", startUtc: form.event.start_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
-                        // (The Options pane's picks, set once it's made: TASK-1091.)
-                        else root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {} }))
+                        else {
+                            // (What the first Save sent, for a meeting that try
+                            // made: TASK-1213.)
+                            if (!form.firstTry) form.firstTry = JSON.stringify(out)
+                            out.firstTry = JSON.parse(form.firstTry)
+                            // (The Options pane's picks, set once it's made: TASK-1091.)
+                            root.calendarAction("schedule", JSON.stringify({ form: out, options: f.meetingOptions || {} }))
+                        }
                     }
                     onCancelMeeting: (note, scope) => {
                         const e = root.withTeam(form.event)

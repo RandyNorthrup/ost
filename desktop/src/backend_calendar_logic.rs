@@ -219,8 +219,9 @@ pub(crate) fn refusal_detail(e: &anyhow::Error) -> String {
 ///   from any service (Outlook's actions, the answers and proposed times
 ///   sent through it, the middle tier, Graph): the caller
 ///   keeps today's words for that ("The connection timed out"), since "try
-///   again" could make a second meeting: OST's create doesn't send the
-///   same TransactionId again, which Teams' does;
+///   again" could make it twice; but a new meeting's create from its form
+///   sends the same TransactionId on every try, as Teams' does (TASK-1213),
+///   so it says Teams' words ([`failed_write_shown`], [`retry_safe`]);
 /// - Teams' overload sentence when the service answered ApplicationThrottled
 ///   (Teams 26334's calendar error map, by the answer's error code, not its
 ///   status);
@@ -259,12 +260,30 @@ pub(crate) fn refusal_words(e: &anyhow::Error, refused: String) -> Option<String
 }
 
 /// The words a failed write shows (refusal_words), and whether its
-/// outcome is open: then today's words for it (open_outcome_words).
-pub(crate) fn failed_write_shown(e: &anyhow::Error, refused: String) -> (String, bool) {
-    match refusal_words(e, refused) {
+/// outcome is open: then today's words for it (open_outcome_words), or,
+/// when trying again can't make it twice (`retry_safe`), the refusal's
+/// (Teams' "We could not schedule this meeting. Please try again.").
+pub(crate) fn failed_write_shown(
+    e: &anyhow::Error,
+    refused: String,
+    retry_safe: bool,
+) -> (String, bool) {
+    match refusal_words(e, refused.clone()) {
         Some(w) => (w, false),
+        None if retry_safe => (refused, true),
         None => (open_outcome_words(e), true),
     }
+}
+
+/// Whether a write can be tried again without making it twice (TASK-1213):
+/// a new meeting's create whose form sends its TransactionId (the same on
+/// every Save of that form); the service answers a repeat
+/// ErrorDuplicateTransactionId, which the create takes as made.
+pub(crate) fn retry_safe(op: &str, args: &Value) -> bool {
+    op == "schedule"
+        && args["form"]["transactionId"]
+            .as_str()
+            .is_some_and(|t| !t.trim().is_empty())
 }
 
 /// An open outcome's words: today's (display_error's), never a status
@@ -870,6 +889,27 @@ mod tests {
         assert_eq!(refusal_words(&e, refused.clone()), Some(refused));
     }
 
+    // TASK-1213: only a new meeting's create whose form sends its
+    // TransactionId can be tried again safely.
+    #[test]
+    fn only_a_create_with_its_forms_transaction_id_is_retry_safe() {
+        let with = json!({"form": {"subject": "Plan", "transactionId": "1-2-3-4-5"}});
+        assert!(retry_safe("schedule", &with));
+        // (No form of its own: a new TransactionId on each call.)
+        assert!(!retry_safe(
+            "schedule",
+            &json!({"form": {"subject": "Plan"}})
+        ));
+        assert!(!retry_safe(
+            "schedule",
+            &json!({"form": {"transactionId": "  "}})
+        ));
+        // (An update, a cancel, an answer: none sends one.)
+        for op in ["update", "cancel", "respond", "forward"] {
+            assert!(!retry_safe(op, &with), "{op}");
+        }
+    }
+
     fn refused_http(status: u16, body: &str) -> anyhow::Error {
         anyhow::Error::new(teams_cli::api::client::HttpError {
             status,
@@ -921,11 +961,11 @@ mod tests {
         // What the screen finally shows for them: no status code, no "try
         // again".
         for (what, e) in [
-            ("timeout", e),
-            ("504", refused_http(504, "")),
-            ("502", refused_http(502, "")),
+            ("timeout", &e),
+            ("504", &refused_http(504, "")),
+            ("502", &refused_http(502, "")),
         ] {
-            let (shown, open) = failed_write_shown(&e, refused.clone());
+            let (shown, open) = failed_write_shown(e, refused.clone(), false);
             assert!(open, "{what}: not open");
             assert!(!shown.is_empty(), "{what}: no words");
             assert!(
@@ -936,6 +976,12 @@ mod tests {
                 !shown.to_lowercase().contains("try again"),
                 "{what}: {shown}"
             );
+            // TASK-1213: a new meeting's create from its form, which sends
+            // the same TransactionId on every Save, says Teams' words: a
+            // Save again can't make a second meeting.
+            let (shown, open) = failed_write_shown(e, refused.clone(), true);
+            assert!(open, "{what}: still logged as open");
+            assert_eq!(shown, refused, "{what}");
         }
         // (Nobody there: nothing was sent.)
         let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();

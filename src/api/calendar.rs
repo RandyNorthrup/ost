@@ -5386,6 +5386,67 @@ pub struct MeetingForm {
     /// [`schedule`]). Not the form's: the backend puts them here.
     #[serde(skip)]
     pub meeting_options: serde_json::Map<String, serde_json::Value>,
+    /// A new meeting's TransactionId (TASK-1213), as Teams' form keeps its
+    /// clientOptimisticEventId: made once when the form opens and sent
+    /// unchanged by every Save of it, so a Save after a create that got no
+    /// answer can't make a second meeting. "" for a caller without a form
+    /// of its own: a new one per create ([`transaction_id`]).
+    pub transaction_id: String,
+    /// What the form's first Save sent (TASK-1213; CalendarView.qml keeps
+    /// it): a meeting made by that try and found again is compared with
+    /// what the form holds now, its body and repeat by this.
+    pub first_try: Option<Box<MeetingForm>>,
+}
+
+/// What a new meeting's form says when the service answered that its
+/// create was made already but OST can't read it back to check it (a
+/// personal account, a channel meeting, not found): it may exist. The form
+/// stays open, and its next Save is a new create (a new TransactionId).
+pub const MAY_EXIST: &str =
+    "This meeting may already have been scheduled. Check your calendar before you try again.";
+
+/// What the form says when the meeting an earlier try made was read back,
+/// but sending what changed since then failed: the meeting exists without
+/// the last change. The form stays open and keeps its TransactionId, so its
+/// next Save reads the meeting back again and sends what still differs.
+pub const NOT_ALL_SAVED: &str =
+    "This meeting was scheduled, but your latest changes weren't saved. Save again to send them.";
+
+/// Whether `e` is [`MAY_EXIST`].
+pub fn may_exist(e: &anyhow::Error) -> bool {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<ForThePerson>())
+        .is_some_and(|p| p.0 == MAY_EXIST)
+}
+
+/// The service's answer to a create whose TransactionId was made already
+/// (Teams 26334's expected calendar error codes): the middle tier's
+/// `errorCode`, Graph's and Outlook's `error.code`.
+pub const DUPLICATE_TRANSACTION: &str = "ErrorDuplicateTransactionId";
+
+/// A new event's TransactionId: the form's ([`MeetingForm::transaction_id`]),
+/// else a new one in the same shape (five numbers joined with "-").
+pub fn transaction_id(form: &MeetingForm) -> String {
+    if !form.transaction_id.trim().is_empty() {
+        return form.transaction_id.trim().to_string();
+    }
+    (0..5)
+        .map(|_| rand_u32().to_string())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+/// Whether `e` is the service saying this create was made already
+/// ([`DUPLICATE_TRANSACTION`]), whatever the status it came with.
+pub fn made_already(e: &anyhow::Error) -> bool {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<crate::api::client::HttpError>())
+        .and_then(|h| serde_json::from_str::<serde_json::Value>(&h.body).ok())
+        .is_some_and(|v| {
+            [&v["errorCode"], &v["error"]["code"]]
+                .into_iter()
+                .any(|c| c.as_str() == Some(DUPLICATE_TRANSACTION))
+        })
 }
 
 /// Teams' Virtual appointment template (Calendar ▸ New ▸ Virtual
@@ -5685,10 +5746,9 @@ fn mt_event_with(
     if let Some(g) = group_mail {
         attendees.push(serde_json::json!({"address": g, "role": "User", "type": "Required"}));
     }
-    let id = (0..5)
-        .map(|_| rand_u32().to_string())
-        .collect::<Vec<_>>()
-        .join("-");
+    // (One per new meeting, the same on every try: TASK-1213. An update
+    // sends none.)
+    let id = transaction_id(form);
     // The middle tier reads the times as wall-clock times in
     // eventTimeZone: the form's as they are, else (a repeating or all-day
     // event) in the system's zone, else in UTC.
@@ -5749,6 +5809,9 @@ fn mt_event_with(
         ev["skypeTeamsData"] = serde_json::json!(
             serde_json::json!({"cid": c.channel_id, "uid": me.mri, "type": 0}).to_string()
         );
+        // (A channel meeting's create can be repeated safely too, TASK-1213:
+        // Teams' create sends its clientOptimisticEventId as TransactionId.)
+        ev["TransactionId"] = serde_json::json!(id);
     } else {
         // A virtual appointment is a meeting with its guests, never an
         // appointment (Teams sends isAppointment false with no attendees).
@@ -5813,16 +5876,22 @@ pub async fn schedule(
         let system = crate::clock::local_zone();
         let moved = on_range_start(form, &system)?;
         let form = &*moved;
-        let body = graph_event_from_form(form, &other_calendar_zone(form, &system))?;
-        let v: serde_json::Value = client
-            .graph_post(
-                &format!("/me/calendars/{}/events", event_path_id(&form.calendar_id)?),
-                &body,
-            )
-            .await?
-            .json()
+        let mut body = graph_event_from_form(form, &other_calendar_zone(form, &system))?;
+        // (Graph's transactionId, by the same rule as the middle tier's:
+        // TASK-1213.)
+        let tid = transaction_id(form);
+        body["transactionId"] = serde_json::json!(tid);
+        let calendar = format!("/me/calendars/{}", event_path_id(&form.calendar_id)?);
+        let made = match client
+            .graph_post(&format!("{calendar}/events"), &body)
             .await
-            .context("Create event reply")?;
+        {
+            Err(e) if made_already(&e) => {
+                return made_before(client, form, &calendar, &tid).await;
+            }
+            made => made?,
+        };
+        let v: serde_json::Value = made.json().await.context("Create event reply")?;
         return Ok(v);
     }
     let (base, token) = crate::api::tabs::middle_tier(client).await?;
@@ -5853,19 +5922,25 @@ pub async fn schedule(
             Ok::<serde_json::Value, anyhow::Error>(serde_json::from_str(&text).unwrap_or_default())
         }
     };
+    // A create the service says was made already (a Save again after one
+    // that got no answer: the same TransactionId, TASK-1213) is done, as
+    // Teams' create takes it: the meeting is read back.
+    let tid_of =
+        |ev: &serde_json::Value| ev["TransactionId"].as_str().unwrap_or_default().to_string();
     if let Some(c) = &form.channel {
         let mail = group_mail(client, &c.team_id).await?;
         let ev = mt_event(form, me, Some(&mail))?;
         let url = format!(
             "{base}/v2.0/groups/smtp:{mail}/calendars/default/events?isOnlineMeeting=true&shouldDecryptData=false"
         );
-        return Ok(post(url, ev)
-            .await?
-            .get("value")
-            .cloned()
-            .unwrap_or_default());
+        return match post(url, ev).await {
+            // (In the team's calendar: the channel's read shows it.)
+            Err(e) if made_already(&e) => Err(for_the_person(MAY_EXIST)),
+            made => Ok(made?.get("value").cloned().unwrap_or_default()),
+        };
     }
     let ev = mt_event(form, me, None)?;
+    let tid = tid_of(&ev);
     let body = if form.online {
         // (Made already when a personal account's Meeting options opened.)
         let sse = match form.scheduling_event.as_ref().filter(|e| e.is_object()) {
@@ -5898,11 +5973,141 @@ pub async fn schedule(
         "{base}/v2.0/me/calendars/default/events?isOnlineMeeting={}&shouldDecryptData=true",
         form.online
     );
-    Ok(post(url, body)
-        .await?
-        .get("value")
+    match post(url, body).await {
+        Err(e) if made_already(&e) => made_before(client, form, "/me", &tid).await,
+        made => Ok(made?.get("value").cloned().unwrap_or_default()),
+    }
+}
+
+/// A create answered [`DUPLICATE_TRANSACTION`] (TASK-1213): the event the
+/// earlier try made, read back from the calendar (`calendar`: `/me` or
+/// `/me/calendars/<id>`) by its transactionId over the form's times, and
+/// marked `madeBefore`. Then it is compared with what the form holds now
+/// (the form may have changed since the try that made it): what differs
+/// goes as an update ([`update_from_form`]; nothing differing, nothing is
+/// sent), categories, reminder and Private changed since the first try as
+/// the event page saves them ([`patch_event`]), and the answer has no
+/// event of its own then, only its Teams link, so the calendar's read shows
+/// it as updated. Not read back (a personal account, not found, the read
+/// failing), or the Teams meeting switch changed since: [`MAY_EXIST`].
+/// Read back, but the update or the patch failing: [`NOT_ALL_SAVED`].
+async fn made_before(
+    client: &TeamsClient,
+    form: &MeetingForm,
+    calendar: &str,
+    tid: &str,
+) -> Result<serde_json::Value> {
+    if client.is_personal() {
+        return Err(for_the_person(MAY_EXIST));
+    }
+    // (Over the times the first try had and the form's now: the try that
+    // made it may have had other times.)
+    let tries = std::iter::once(form).chain(form.first_try.as_deref());
+    let starts: Option<Vec<_>> = tries
+        .clone()
+        .map(|f| crate::clock::parse_instant(&f.start))
+        .collect();
+    let ends: Option<Vec<_>> = tries.map(|f| crate::clock::parse_instant(&f.end)).collect();
+    let utc = |t: jiff::Timestamp| crate::clock::format(t, "%Y-%m-%dT%H:%M:%SZ");
+    let (Some(start), Some(end)) = (
+        starts.and_then(|v| v.into_iter().min()).map(utc),
+        ends.and_then(|v| v.into_iter().max()).map(utc),
+    ) else {
+        return Err(for_the_person(MAY_EXIST));
+    };
+    let path = format!(
+        "{calendar}/calendarView?startDateTime={start}&endDateTime={end}&$top=250\
+         &$select=id,subject,start,end,isAllDay,location,organizer,isOnlineMeeting,onlineMeeting,showAs,bodyPreview,isOrganizer,\
+         iCalUId,type,seriesMasterId,responseStatus,responseRequested,attendees,isCancelled,categories,sensitivity,transactionId"
+    );
+    let mut ev = match calendar_view_get(client, &path).await {
+        Ok(v) => made_with(&v, tid).ok_or_else(|| for_the_person(MAY_EXIST))?,
+        Err(e) => {
+            tracing::warn!("reading back the event made before: {e:#}");
+            return Err(for_the_person(MAY_EXIST));
+        }
+    };
+    let id = ev["id"].as_str().unwrap_or_default().to_string();
+    // (The Teams meeting switch changed since the try that made it: no way
+    // to change that on the made meeting here, so it may be the other kind:
+    // not "made" silently.)
+    if form
+        .first_try
+        .as_ref()
+        .is_some_and(|f| f.online != form.online)
+    {
+        return Err(for_the_person(MAY_EXIST));
+    }
+    // (Its body and repeat as the first try sent them: the made event's
+    // body has Teams' join block added and its repeat Outlook's shape.)
+    let mut now = form.clone();
+    if let Some(first) = &form.first_try {
+        now.body_changed = first.body_html != form.body_html;
+        now.recurrence_changed = first.recurrence != form.recurrence;
+    }
+    now.scope = String::new();
+    now.target_audience = 0;
+    now.recurrence_kept = false;
+    // (The meeting exists; what failed is the last change: the form stays
+    // open, its id kept, and says so rather than "could not schedule".)
+    let not_saved = |e: anyhow::Error| {
+        tracing::warn!("a meeting made already: sending what changed failed ({e:#})");
+        for_the_person(NOT_ALL_SAVED)
+    };
+    let mut updated = update_from_form(client, &id, &now, false)
+        .await
+        .map_err(not_saved)?;
+    // Categories, reminder and Private, which the update doesn't send: as
+    // the event page saves them (patch_event), those changed since the first
+    // try.
+    if let Some(first) = &form.first_try {
+        let mut patch = serde_json::Map::new();
+        if first.categories != form.categories {
+            patch.insert("categories".into(), serde_json::json!(form.categories));
+        }
+        if first.reminder != form.reminder {
+            match form.reminder.filter(|m| *m >= 0) {
+                Some(m) => {
+                    patch.insert("isReminderOn".into(), true.into());
+                    patch.insert("reminderMinutesBeforeStart".into(), m.into());
+                }
+                None => {
+                    patch.insert("isReminderOn".into(), false.into());
+                }
+            }
+        }
+        if first.is_private != form.is_private {
+            let s = if form.is_private { "private" } else { "normal" };
+            patch.insert("sensitivity".into(), s.into());
+        }
+        if !patch.is_empty() {
+            patch_event(client, &id, &serde_json::Value::Object(patch))
+                .await
+                .map_err(not_saved)?;
+            updated = true;
+        }
+    }
+    if updated {
+        let mut answer =
+            serde_json::json!({ "madeBefore": true, "updated": true, "transactionId": tid });
+        if let Some(m) = ev.get("onlineMeeting").filter(|m| m.is_object()) {
+            answer["onlineMeeting"] = m.clone();
+        }
+        return Ok(answer);
+    }
+    ev["madeBefore"] = serde_json::json!(true);
+    // (Read with Graph's immutable id already.)
+    ev["immutableId"] = serde_json::json!(id);
+    Ok(ev)
+}
+
+/// The event of a calendar read (`{value: [...]}`) made with `tid`.
+fn made_with(read: &serde_json::Value, tid: &str) -> Option<serde_json::Value> {
+    read["value"]
+        .as_array()?
+        .iter()
+        .find(|e| !tid.is_empty() && e["transactionId"].as_str() == Some(tid))
         .cloned()
-        .unwrap_or_default())
 }
 
 /// A made event's Teams meeting link: the middle tier's
@@ -6384,6 +6589,19 @@ pub async fn send_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
     if client.is_personal() {
         return personal_event_update(client, id, form).await;
     }
+    update_from_form(client, id, form, true).await.map(|_| ())
+}
+
+/// [`send_event_update`] through Outlook. `always`: the form's Send update
+/// goes even when nothing differs (its attendees get the update then);
+/// else nothing is sent when nothing differs (a meeting made by an earlier
+/// try, TASK-1213), and the answer says whether an update went.
+async fn update_from_form(
+    client: &TeamsClient,
+    id: &str,
+    form: &MeetingForm,
+    always: bool,
+) -> Result<bool> {
     let select = "$select=subject,start,end,isAllDay,location,showAs,attendees,type,seriesMasterId,recurrence,originalStartTimeZone";
     let get = |path_id: String| async move {
         client
@@ -6426,19 +6644,38 @@ pub async fn send_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
         }
     }
     let tz = mailbox_time_zone().await;
-    let body = update_event_request(&ews_id(&path_id), &cur, form, &tz)?;
+    let Some(body) = update_event_request_if(&ews_id(&path_id), &cur, form, &tz, always)? else {
+        return Ok(false);
+    };
     let v = owa_action("UpdateCalendarEvent", &body).await?;
-    owa_confirmed(&v, "update the event")
+    owa_confirmed(&v, "update the event")?;
+    Ok(true)
 }
 
 /// The `UpdateCalendarEvent` request for [`send_event_update`]: the event as
-/// Graph has it (`cur`, times in UTC) against the form.
+/// Graph has it (`cur`, times in UTC) against the form. (The app sends it
+/// through [`update_from_form`]; the tests build it here.)
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
 fn update_event_request(
     ews: &str,
     cur: &serde_json::Value,
     form: &MeetingForm,
     tz: &str,
 ) -> Result<serde_json::Value> {
+    update_event_request_if(ews, cur, form, tz, true)?.context("No update to send")
+}
+
+/// The `UpdateCalendarEvent` request; `always` false: None when nothing differs
+/// (times as instants, the people by address in lower case, the place
+/// without Teams' own, the title trimmed).
+fn update_event_request_if(
+    ews: &str,
+    cur: &serde_json::Value,
+    form: &MeetingForm,
+    tz: &str,
+    always: bool,
+) -> Result<Option<serde_json::Value>> {
     let item_id = serde_json::json!({ "__type": "ItemId:#Exchange", "Id": ews });
     let set = |field: &str, item: serde_json::Value| {
         let mut it = serde_json::json!({ "__type": "CalendarItem:#Exchange" });
@@ -6746,6 +6983,9 @@ fn update_event_request(
         }
     }
     updates.extend(super::event_form::form_updates(&form.outlook));
+    if updates.is_empty() && !always {
+        return Ok(None);
+    }
     if updates.is_empty() {
         // Nothing the form shows changed: send the title again, so the
         // attendees still get the update.
@@ -6755,7 +6995,7 @@ fn update_event_request(
         ));
     }
     body["ItemChange"] = serde_json::json!({ "__type": "ItemChange:#Exchange", "Updates": updates, "ItemId": item_id });
-    Ok(serde_json::json!({
+    Ok(Some(serde_json::json!({
         "__type": "UpdateCalendarEventJsonRequest:#Exchange",
         "Header": {
             "__type": "JsonRequestHeaders:#Exchange",
@@ -6763,7 +7003,7 @@ fn update_event_request(
             "TimeZoneContext": { "__type": "TimeZoneContext:#Exchange", "TimeZoneDefinition": { "__type": "TimeZoneDefinitionType:#Exchange", "Id": tz } }
         },
         "Body": body,
-    }))
+    })))
 }
 
 /// The form's repeat (Teams' `{pattern: {patternType, daily|weekly|monthly|yearly}, range: {startDate, endDate}}`)
@@ -11932,3 +12172,6 @@ mod event_zone_tests;
 #[cfg(test)]
 #[path = "calendar_range_start_tests.rs"]
 mod range_start_tests;
+#[cfg(test)]
+#[path = "calendar_transaction_tests.rs"]
+mod transaction_tests;

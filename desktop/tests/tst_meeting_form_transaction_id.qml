@@ -1,0 +1,127 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+import QtQuick
+import QtTest
+import com.ost.desktop
+import "../qml" as Ost
+
+// A new meeting's TransactionId (TASK-1213): made when the form opens, as
+// Teams' form makes its clientOptimisticEventId, and sent unchanged by every
+// Save of that form through calendarAction("schedule"), a Save after one
+// that failed too; the next new form has its own; an event that exists
+// sends none. Every Save also sends what the first one sent (firstTry), so a
+// meeting that try made is compared with the form; when the service may
+// have the meeting but it couldn't be read back, the form takes a new id
+// and its next Save is a new create. Offscreen (tools/ci/qml-tests.sh).
+Item {
+    id: root
+    width: 1200
+    height: 900
+
+    Ost.Theme { id: theme }
+
+    Backend { id: backend; mockReturns: ({ safeRichHtml: h => h, regionalFormatsJson: "{}" }) }
+    ChatBackend { id: chatBackend }
+    SettingsBackend { id: settingsBackend }
+    FilesBackend { id: filesBackend }
+    AppHostBackend { id: appHostBackend }
+
+    Ost.CalendarView {
+        id: view
+        anchors.fill: parent
+    }
+
+    SignalSpy {
+        id: actions
+        target: view
+        signalName: "calendarAction"
+    }
+
+    TestCase {
+        name: "MeetingFormTransactionId"
+        when: windowShown
+
+        function newForm() {
+            view.newAgentMeeting(null, "Plan", "2027-01-11T09:00:00", 30, "")
+            verify(view.form, "the form")
+            return view.form
+        }
+        // The one schedule a Save sent: its form.
+        function scheduled(form) { return sentWith(form).form }
+        function sentWith(form) {
+            actions.clear()
+            form.primaryAction()
+            const sent = []
+            for (let i = 0; i < actions.count; i++)
+                if (actions.signalArguments[i][0] === "schedule")
+                    sent.push(JSON.parse(actions.signalArguments[i][1]))
+            compare(sent.length, 1, "one schedule")
+            return sent[0]
+        }
+
+        function test_every_save_of_a_form_sends_the_same_id() {
+            const form = newForm()
+            const first = scheduled(form).transactionId
+            verify(/^\d+-\d+-\d+-\d+-\d+$/.test(first), "five numbers joined with -: " + first)
+            // (A Save that got no answer, or was refused: the form stays.)
+            view.actionDone("schedule", "", "We could not schedule this meeting. Please try again.")
+            verify(form.visible, "still open")
+            form.location = "Room 1"
+            compare(scheduled(form).transactionId, first, "saved again: the same id")
+            compare(scheduled(form).transactionId, first, "and again")
+        }
+
+        function test_each_new_form_has_its_own() {
+            const a = scheduled(newForm()).transactionId
+            const b = scheduled(newForm()).transactionId
+            verify(a.length > 0 && b.length > 0, "both have one")
+            verify(a !== b, "a new form, a new id: " + a + " / " + b)
+        }
+
+        function test_an_event_that_exists_sends_none() {
+            const form = newForm()
+            verify(form.transactionId.length > 0, "the new form's")
+            const at = new Date(Date.now() + 2 * 86400000)
+            at.setHours(10, 0, 0, 0)
+            form.openEvent({ id: "tx-1", subject: "Kept", event_type: "singleInstance", start_utc: at.toISOString(),
+                             end_utc: new Date(at.getTime() + 1800000).toISOString(), is_organizer: true,
+                             organizer: "Test", organizer_address: "t@example.com", response: "organizer",
+                             is_cancelled: false, attendees: [] }, true)
+            compare(form.transactionId, "", "cleared when an event opens")
+            compare(form.form(false, 0).transactionId, "", "an update sends none")
+        }
+
+        // Every Save sends the first Save's content: the form changed since
+        // is compared with the meeting that try may have made.
+        function test_every_save_sends_what_the_first_sent() {
+            const form = newForm()
+            const first = scheduled(form)
+            compare(first.firstTry.subject, "Plan", "the first Save's own")
+            verify(first.firstTry.firstTry === undefined, "not nested")
+            view.actionDone("schedule", "", "The connection timed out")
+            form.location = "Room 2"
+            const second = scheduled(form)
+            compare(second.location, "Room 2")
+            compare(second.firstTry.location, "", "still the first Save's content")
+            compare(second.firstTry.transactionId, first.transactionId)
+        }
+
+        // "This meeting may already have been scheduled": the form stays
+        // open and takes a new id; its next Save is a new create.
+        function test_after_may_exist_the_next_save_is_a_new_create() {
+            const form = newForm()
+            const first = scheduled(form)
+            view.actionDone("schedule", JSON.stringify({ renewTransactionId: true }),
+                            "This meeting may already have been scheduled. Check your calendar before you try again.")
+            verify(form.visible, "still open")
+            const next = scheduled(form)
+            verify(/^\d+-\d+-\d+-\d+-\d+$/.test(next.transactionId), next.transactionId)
+            verify(next.transactionId !== first.transactionId, "a new id")
+            compare(next.firstTry.transactionId, next.transactionId, "its own first try")
+            // (Another failure keeps the id.)
+            view.actionDone("schedule", "", "We could not schedule this meeting. Please try again.")
+            compare(scheduled(form).transactionId, next.transactionId)
+        }
+    }
+}
