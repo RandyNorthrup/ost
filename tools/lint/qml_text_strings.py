@@ -236,12 +236,16 @@ def absence(src, offset):
 def lost(test_path, test_src, now, then):
     """([hits], [notices]) for one test file: `now(name)` and `then(name)`
     give a QML file's text in this tree and at the base."""
-    names = sorted(set(QML_NAME.findall(test_src)))
+    lexer = rust_literals if test_path.endswith(".rs") else js_literals
+    literals = list(lexer(test_src))
+    # The QML files a test reads are named in its code's strings (include_str!, readFileSync,
+    # read_to_string), never only in a comment: a doc comment that says "as MeetingForm.qml
+    # sends them" doesn't make the file a reader of MeetingForm.qml (calendar on #994).
+    names = sorted({n for _, text in literals for n in QML_NAME.findall(text)})
     if not names:
         return [], []
-    lexer = rust_literals if test_path.endswith(".rs") else js_literals
     hits, notices = [], []
-    for offset, text in lexer(test_src):
+    for offset, text in literals:
         if len(text) < 8:
             continue
         gone = [n for n in names if text in then(n) and text not in now(n)]

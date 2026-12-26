@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-13T19:04:00Z'
-updated_date: '2026-12-25T22:29:00Z'
+updated_date: '2026-12-26T06:58:00Z'
 labels:
   - calls
   - video-effects
@@ -164,4 +164,8 @@ s1100 (2026-12-25 11:00-11:36 UTC, #2 live, which way round): OST = harness buil
 - Difference: Teams' Decorate preview of the selected result (top of its pane) is MIRRORED (t1-teams.png); OST's Decorate video box shows the selected result UNMIRRORED (o1-styleMyRoomVideo.png). To fix: OST's Decorate preview follows Mirror my video like Teams'.
 - Not taken (need their own short slot): C2/C4 (no background, each direction) and T4 (Teams -> OST): no video reached the other side in time; testpc2 lost the laptop's Wi-Fi path at 11:22 (an access point key renewal).
 - Teams' start background pointed at an earlier Style my room file its list no longer offers; left at None after removing this slot's.
+
+#4 (2026-12-26, meetx, branch task-0778-decorate-preview): built and tested: Decorate shows your camera from when it opens (before joining at once; in a meeting once Start has turned your video off), and every way out ends it as before; the box follows Mirror my video like Teams' (the s1100 difference). The preview stays local: the pane starts it with setCameraPreview (a CameraPreview that only publishes the local "self" frames), never turnOnVideo; tst_video_effects_pane_decorate asserts both, with red drills. Still to read before #4 can be ticked, in Teams 26334 with Decorate open, before joining and in a meeting (in a slot before the trial ends 2027-01-12): what says the camera is on while Decorate's preview shows (a label, the camera button's state or its accessible name), with its string and key, so OST says the same thing in the same place. Not built until read.
+
+Built so far (#1027): #4's preview from when Decorate opens (in a meeting from Start on), kept local, and the box mirrored with Mirror my video; #4 stays open for what says the camera is on (to be read in Teams).
 <!-- SECTION:NOTES:END -->

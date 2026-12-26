@@ -385,7 +385,7 @@ jobs:
         run: |
           d=$RUNNER_TEMP/cyclonedx
           mkdir -p "$d/bin"
-          curl -fsSL --retry 3 -o "$d/cdx.tar.xz" "$CARGO_CYCLONEDX_URL"
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$d/cdx.tar.xz" "$CARGO_CYCLONEDX_URL"
           echo "$CARGO_CYCLONEDX_SHA256  $d/cdx.tar.xz" | sha256sum -c -
           tar -xJf "$d/cdx.tar.xz" -C "$d/bin" --strip-components=1 --wildcards '*/cargo-cyclonedx'
           echo "$d/bin" >> "$GITHUB_PATH"
@@ -625,7 +625,7 @@ jobs:
       - if: steps.has.outputs.yes == 'true'
         name: Build the bundle
         run: |
-          curl -fsSL --retry 3 -o /tmp/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o /tmp/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo
           key=$(sed -n 's/^GPGKey=//p' /tmp/flathub.flatpakrepo | tr -d '\n' | sha256sum | cut -d' ' -f1)
           [ "$key" = "$FLATHUB_KEY_SHA256" ] || { echo "::error::Flathub's signing key changed ($key); check it and update FLATHUB_KEY_SHA256"; exit 1; }
           flatpak remote-add --user --if-not-exists flathub /tmp/flathub.flatpakrepo
@@ -647,6 +647,19 @@ jobs:
           cr=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["chromium"]["levels"].get(sys.argv[2], ""))' docs/security/vex/triage.json "$we")
           [ -n "$cr" ] || { echo "::error::QtWebEngine $we (the Flatpak's BaseApp) has no Chromium security level in docs/security/vex/triage.json: add it (wiki.qt.io/QtWebEngine/ChromiumVersions) and refresh the VEX"; exit 1; }
           echo "The Flatpak's QtWebEngine: $we, Chromium security fixes to $cr" >> "$GITHUB_STEP_SUMMARY"
+          # And which build of the BaseApp that was: Flathub ports fixes into
+          # a branch without changing its QtWebEngine version (CVE-2026-125350's
+          # libxslt patch on branch/6.11), so the version alone can't say
+          # whether a bundle has one. Its ostree commit, and the
+          # flathub/io.qt.qtwebengine.BaseApp commit it was built from.
+          bi=$(flatpak info --user "io.qt.qtwebengine.BaseApp//$(sed -n "s/^base-version: '\(.*\)'/\1/p" "$MANIFEST")")
+          field() { printf '%s\n' "$bi" | sed -n "s/^ *$1: *//p" | head -n 1; }
+          if [ -n "$(field Commit)" ]; then
+            echo "The Flatpak's BaseApp: build $(field Commit), $(field Subject) ($(field Date))" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            # Not a reason to stop a release: flatpak info's fields may be named otherwise one day.
+            echo "::warning::flatpak info gave no Commit for the BaseApp, so its build isn't recorded here"
+          fi
           { echo "qtwebengine=$we"; echo "chromium=$cr"; } >> "$GITHUB_OUTPUT"
       - if: steps.has.outputs.yes == 'true'
         name: Licence files in the bundle
@@ -1098,8 +1111,11 @@ jobs:
           deps_at=$(jq -r '.steps[] | select(.name == "Build dependencies") | .started_at' job.json)
           debs_at=$(jq -r '.steps[] | select(.name | startswith("Install the .debs")) | .started_at' job.json)
           [ -n "$job" ] && [ -n "$deps_at" ] && [ -n "$debs_at" ] || { echo "::error::run $run has no ubuntu job with its steps"; exit 1; }
-          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GH_REPO/actions/jobs/$job/logs" \
-            | sed 's/\x1b\[[0-9;]*m//g' > build.log
+          # To a file, not a pipe: a retry can't take back what a failed try
+          # already wrote to a pipe.
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -H "Authorization: Bearer $GH_TOKEN" -o build.raw "https://api.github.com/repos/$GH_REPO/actions/jobs/$job/logs" \
+            || { echo "::error::can't read the log of run $run's ubuntu job"; exit 1; }
+          sed 's/\x1b\[[0-9;]*m//g' build.raw > build.log
           digest=$(awk '/docker pull ubuntu:26.04/ { on = 1 } on && match($0, /Digest: sha256:[0-9a-f]{64}/) { print substr($0, RSTART + 8, RLENGTH - 8); exit }' build.log)
           [ -n "$digest" ] || { echo "::error::run $run's log has no ubuntu:26.04 image digest"; exit 1; }
           {

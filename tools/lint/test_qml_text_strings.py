@@ -123,6 +123,21 @@ class Lost(unittest.TestCase):
         self.assertEqual(len(notices), 1)
         self.assertIn("still in Main.qml", notices[0])
 
+    def test_a_qml_file_named_only_in_a_comment_is_not_read(self):
+        # calendar on #994: calendar.rs's doc comment named MeetingForm.qml, so its Graph
+        # request strings were checked against the form and 68 of them were "gone".
+        now, then = files({"AdaptiveCard.qml": CARD_NOW}), files({"AdaptiveCard.qml": CARD_THEN})
+        rust = ('/// The card\'s link (as AdaptiveCard.qml sends it)\n'
+                '// and AdaptiveCard.qml again\n/* AdaptiveCard.qml */\n'
+                'let body = "backend.linkHref(String(url))";\n')
+        self.assertEqual(q.lost("calendar.rs", rust, now, then), ([], []))
+        js = ('// as AdaptiveCard.qml sends it\n/* AdaptiveCard.qml */\n'
+              'const body = "backend.linkHref(String(url))";\n')
+        self.assertEqual(q.lost("x.mjs", js, now, then), ([], []))
+        # The same file named in a string is a reader.
+        hits, _ = q.lost("y.rs", rust + 'let card = include_str!("../qml/AdaptiveCard.qml");\n', now, then)
+        self.assertEqual(len(hits), 1)
+
     def test_a_file_naming_no_qml_is_skipped(self):
         src = 'assert!(s.contains("backend.linkHref(String(url))"));'
         self.assertEqual(q.lost("y.rs", src, files({}), files({})), ([], []))

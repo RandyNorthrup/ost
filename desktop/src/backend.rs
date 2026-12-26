@@ -175,6 +175,9 @@ unsafe extern "C" {
     /// Close every open popup in every window but those with
     /// `keepOnMasking` set; how many (src/native.cpp; the Qt thread).
     fn ost_close_popups_for_masking() -> core::ffi::c_int;
+    /// Close every open popup but a call window's, the sign-in page's and
+    /// the sign-in's own; how many (src/native.cpp; the Qt thread).
+    fn ost_close_popups_for_account() -> core::ffi::c_int;
     /// Put text (and its HTML form) on the clipboard (src/native.cpp).
     fn ost_set_clipboard(text: *const core::ffi::c_char, html: *const core::ffi::c_char);
     /// Route http(s) links through Backend::open_web_link, and the
@@ -1489,6 +1492,8 @@ use calling_logic::ReofferStep;
 mod chat;
 #[path = "backend_chat_logic.rs"]
 mod chat_logic;
+#[path = "backend_kept_start.rs"]
+mod kept_start;
 use chat::CHAT;
 #[path = "backend_files.rs"]
 mod files;
@@ -8972,7 +8977,43 @@ const REQUESTS_STEM: &str = "chat-requests";
 /// The account (its MRI) whose queued sends, drafts and answered chat
 /// requests this profile keeps, recorded beside them (0.6.1).
 const ACCOUNT_STEM: &str = "account";
-const PROFILE_STATE_STEMS: [&str; 4] = [OUTBOX_STEM, DRAFTS_STEM, REQUESTS_STEM, ACCOUNT_STEM];
+/// Scheduled messages' cancels still on their way (TASK-1178).
+pub(crate) const CANCELS_STEM: &str = "scheduled-cancels";
+/// The sign-in's own account (its token's identity, lowercased as my_mri
+/// is), or None while none is known (TASK-1178). Not my_mri: that copy
+/// may lag behind an account change.
+pub(crate) fn signed_in_account() -> Option<String> {
+    teams_cli::config::Config::load()
+        .ok()
+        .and_then(|c| c.self_mri())
+        .filter(|m| !m.is_empty())
+        .map(|m| m.to_ascii_lowercase())
+}
+
+/// The client for one try of a kept cancel (TASK-1178): the stored sign-in
+/// as it is now (its tokens renewed if they lapsed during a long wait),
+/// and only if that same sign-in's own account, read from the client's own
+/// config (so from the same read as its token), is `account`, the
+/// cancel's; else the try is stopped: a cancel never goes with another
+/// account's token, also if that account signs in during the wait.
+pub(crate) async fn cancel_client(account: &str) -> anyhow::Result<TeamsClient> {
+    let client = TeamsClient::new().await?;
+    if !client
+        .self_mri()
+        .is_some_and(|me| crate::scheduled_cancels::same_account(&me, account))
+    {
+        return Err(teams_cli::api::client::user_action::Stopped.into());
+    }
+    Ok(client)
+}
+
+const PROFILE_STATE_STEMS: [&str; 5] = [
+    OUTBOX_STEM,
+    DRAFTS_STEM,
+    REQUESTS_STEM,
+    ACCOUNT_STEM,
+    CANCELS_STEM,
+];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
 /// "Blocked"): Teams keeps them as the chat's `interopconversationstatus`
@@ -11033,6 +11074,9 @@ pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
     outbox().clear();
     // (The edits that weren't saved, kept in memory, TASK-1012.)
     crate::edit_drafts::clear();
+    // (Cancels of its scheduled messages still on their way: never sent
+    // with another sign-in, TASK-1178.)
+    crate::scheduled_cancels::clear();
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }
@@ -11127,6 +11171,7 @@ pub(crate) fn forget_another_accounts_state() {
     }
     tracing::info!("signed in as another account than the kept sends and drafts are: they went");
     outbox().clear();
+    crate::scheduled_cancels::clear();
     if let Ok(mut m) = answered_requests().lock() {
         m.clear();
     }
@@ -11222,32 +11267,21 @@ fn config_self_mri() -> Option<String> {
         .map(|m| m.to_ascii_lowercase())
 }
 
-/// The kept chat list (the published JSON) at `path`, when it is `me`'s.
-fn read_kept_chat_list(path: &std::path::Path, me: &str) -> Option<String> {
-    let v: serde_json::Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
-    let owner = v["me"].as_str()?;
-    if owner.is_empty() || !owner.eq_ignore_ascii_case(me) {
-        return None;
-    }
-    let chats = v["chats"].as_array()?;
-    (!chats.is_empty()).then(|| serde_json::to_string(chats).ok())?
-}
-
-/// Keep `chats_json` (the published list) as `me`'s at `path`.
-fn write_kept_chat_list(path: &std::path::Path, me: &str, chats_json: &str) {
-    let Ok(chats) = serde_json::from_str::<serde_json::Value>(chats_json) else {
-        return;
-    };
-    let body = json!({ "me": me.to_ascii_lowercase(), "chats": chats });
-    if let Err(e) = teams_cli::private_fs::write_private(path, body.to_string().as_bytes()) {
-        tracing::debug!("chat list not kept: {e}");
-    }
-}
-
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod kept_chat_list_tests {
     use super::*;
+
+    /// The kept chat list (the published JSON) at `path`, when it is `me`'s.
+    fn read_kept_chat_list(path: &std::path::Path, me: &str) -> Option<String> {
+        kept_start::chats_of(&kept_start::read(path, me)?)
+    }
+
+    /// Keep `chats_json` (the published list) as `me`'s at `path`.
+    fn write_kept_chat_list(path: &std::path::Path, me: &str, chats_json: &str) {
+        let chats: serde_json::Value = serde_json::from_str(chats_json).unwrap();
+        kept_start::write(path, &kept_start::body(me, &chats, None));
+    }
 
     /// The kept chat list comes back for the same account only, as the
     /// list that was published, and the file is owner-only.
@@ -17718,11 +17752,39 @@ fn seal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
 }
 
 /// Signed in after a sign-out: drafts are written again, and read again
-/// from this account's file.
-fn unseal_drafts(drafts: &mut Option<HashMap<String, Draft>>) {
+/// from this account's file. Whether they were sealed.
+fn unseal_drafts(drafts: &mut Option<HashMap<String, Draft>>) -> bool {
     if DRAFTS_SEALED.swap(false, Ordering::SeqCst) {
         *drafts = None;
+        return true;
     }
+    false
+}
+
+/// Whether the drafts are sealed (`seal_drafts`): a box leaving its chat
+/// then keeps, writes and roams nothing, as it belongs to the account
+/// before (Codex on #976: another account's load seals them too).
+fn drafts_sealed() -> bool {
+    DRAFTS_SEALED.load(Ordering::SeqCst)
+}
+
+/// Set while an account's boxes leave their chats under the seal (another
+/// account's load, a sign-out): their options find nothing kept, quietly.
+static LEAVING: AtomicBool = AtomicBool::new(false);
+
+/// `f` with the account's boxes leaving their chats (see [`LEAVING`]).
+fn while_leaving(f: impl FnOnce()) {
+    LEAVING.store(true, Ordering::SeqCst);
+    f();
+    LEAVING.store(false, Ordering::SeqCst);
+}
+
+/// What keep_draft_options answers while sealed: "kept" only for a box
+/// leaving its account's chat. A chat open while still sealed (an account
+/// whose overview came in before it was known: load_overview doesn't need
+/// it) is told its options weren't kept, never left to lose them unsaid.
+fn sealed_options_kept() -> bool {
+    LEAVING.load(Ordering::SeqCst)
 }
 
 /// App settings (theme and the like): $XDG_CONFIG_HOME/ost/desktop.json,

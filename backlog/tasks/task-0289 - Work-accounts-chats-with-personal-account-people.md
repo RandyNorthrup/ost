@@ -1,11 +1,11 @@
 ---
 id: TASK-0289
 title: 'Work accounts: chats with personal-account people'
-status: To Do
+status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-11-25T15:26:00Z'
-updated_date: '2026-12-25T22:14:00Z'
+updated_date: '2026-12-26T05:38:00Z'
 labels:
   - personal-accounts
 dependencies:
@@ -78,6 +78,8 @@ Built so far: everything in PR #68 (merged 2026-11-27): names/pictures via fetch
 - 2026-12-05 (@limits0550): Known limit, blocked outside our control: AC #2 needs Microsoft's people search (externalsearchv3) to return a personal account's address, and the personal test accounts' email discoverability setting doesn't persist, so the search answers []. Documented in CHANGELOG [Unreleased] Known limits and docs/help/get-started/personal-accounts.md (Limits).
 
 Status check (2026-12-25 backlog collection): To Do is kept on purpose. #1 and #3 are built and on main (d06a88220, d597f20b3). #2 waits on a live check: a work user starting a chat by email with a discoverable personal account. Its assignee @tperH no longer runs, and the owners list names nobody, so the task waits for an owner and a slot.
+
+State check 2026-12-26 (main babc5d5f7): In Progress, not To Do: #1 and #3 are built, proven live and on main (PR #68), and the task has an owner (@compose-agent). #2 stays open: blocked outside our control, as the 2026-12-05 note says (Microsoft's people search returns no personal test account's address, their discoverability doesn't persist); it needs a discoverable personal test account, never a real person's.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

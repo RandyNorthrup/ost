@@ -158,6 +158,9 @@ Rectangle {
         sourceComponent: Component {
             Conversation {
                 id: thread
+                // Another account (accountGone): the box lets go of the
+                // account before's thread first; its window closes.
+                Connections { target: Backends.chat; function onAccountGone() { thread.draftChat = "" } }
                 anchors.fill: parent
                 pane: true
                 paneTitle: qsTr("Conversation"); paneTitleSemibold: true; paneTitleX: 20; paneCloseRight: 52

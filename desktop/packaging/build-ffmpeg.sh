@@ -78,7 +78,7 @@ umask 022
 
 T=$W/ffmpeg-$FFMPEG_VERSION.tar.xz
 if [ ! -f "$T" ]; then
-  curl -fsSL --retry 3 -o "$T.part" "$FFMPEG_URL"
+  curl -fsSL --retry 5 --retry-all-errors --connect-timeout 30 -o "$T.part" "$FFMPEG_URL"
   mv "$T.part" "$T"
 fi
 if ! printf '%s  %s\n' "$FFMPEG_SHA256" "$T" | sha256sum -c --quiet -; then

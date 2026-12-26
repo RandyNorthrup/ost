@@ -22,6 +22,16 @@ export function leave(box) {
     return card
 }
 
+/// The box left for another chat: its quote (`quote`, the conversation's),
+/// delivery option and scheduled time, kept with its files and card
+/// (TASK-0978). Its chat's draft keeps them only when it has text: files
+/// and a time with no text came back without the time, and Send sent the
+/// files at once instead of refusing them. null when none is set.
+export function leaveOptions(box, quote) {
+    const o = { quote: quote || null, importance: box.importance || "", scheduleAt: box.scheduleAt > 0 ? box.scheduleAt : 0 }
+    return o.quote || o.importance || o.scheduleAt ? o : null
+}
+
 /// Back in the chat: its app's card into the box (none: as it is).
 export function arrive(box, card) {
     if (card) box.appCard = card

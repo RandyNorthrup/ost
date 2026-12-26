@@ -26,6 +26,9 @@ import com.ost.desktop
 // its own windows there); dragging moves it within the screen.
 Window {
     id: bar
+    // A call's window goes on as it is when the account changes: its popups
+    // stay (ost_close_popups_for_account, Codex on #976).
+    readonly property bool keepsAccount: true
     /// The window's theme, typed: read it as bar.th.<token> (TASK-0666).
     readonly property Theme th: theme
     /// The call window (its state and actions).
@@ -128,6 +131,7 @@ Window {
                 icon: bar.call && !bar.call.hasAudio ? "speaker-mute-20" : bar.call && bar.call.muted ? "nmc-mic-off" : "nmc-mic"
                 label: qsTr("Mic")
                 tip: bar.call && !bar.call.hasAudio ? qsTr("Turn audio on") : bar.call && bar.call.muted ? qsTr("Unmute mic") : qsTr("Mute mic")
+                accessibleName: tip
                 onClicked: bar.call.pressMic(true)
             }
             BarItem {
@@ -135,6 +139,7 @@ Window {
                 icon: bar.call && bar.call.cameraOn ? "nmc-camera" : "nmc-camera-off"
                 label: qsTr("Camera")
                 tip: bar.call && bar.call.cameraOn ? qsTr("Turn camera off") : qsTr("Turn camera on")
+                accessibleName: tip
                 enabled: bar.call ? bar.call.canVideo : false
                 onClicked: bar.call.toggleCamera()
             }
@@ -370,6 +375,9 @@ Window {
         property string icon
         property string label
         property string tip
+        // What a screen reader names it when that isn't the label: Mic and
+        // Camera are named by their action, as on the call bar (TASK-1186).
+        property string accessibleName: ""
         property bool checked: false
         property color iconColor: !enabled ? bi.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : bi.th.pick("#424242", "#D6D6D6", "#FFFFFF")
         property color labelColor: iconColor
@@ -397,8 +405,9 @@ Window {
         ToolTip.visible: biHover.hovered && bi.tip.length > 0
         ToolTip.text: bi.tip
         Accessible.role: Accessible.Button
-        Accessible.name: bi.label
-        Accessible.description: bi.tip
+        Accessible.name: bi.accessibleName.length > 0 ? bi.accessibleName : bi.label
+        // The tip, unless it's already the name (Mic, Camera).
+        Accessible.description: bi.accessibleName.length > 0 && bi.tip === bi.accessibleName ? "" : bi.tip
         Accessible.checked: bi.checked
         Accessible.onPressAction: if (bi.enabled) bi.clicked()
     }
