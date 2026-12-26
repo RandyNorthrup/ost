@@ -93,6 +93,14 @@ Item {
             walk(form)
             return out
         }
+        // A screen reader hears each stop as one: a role, a name, and that
+        // it takes the focus.
+        function heardAsStops(stops) {
+            const unsaid = stops.filter(s => !s.Accessible || !s.Accessible.role || !s.Accessible.name || !s.Accessible.focusable)
+            compare(unsaid.map(x => named(x) + " [role " + (x.Accessible ? x.Accessible.role : "none") + ", name '" + (x.Accessible ? x.Accessible.name : "")
+                               + "', focusable " + (x.Accessible ? x.Accessible.focusable : "?") + ", " + String(x).split("(")[0] + "]"),
+                    [], "every stop has a role, a name and focusable")
+        }
         // Tab (or Shift+Tab) `n` times, each stop's name.
         function walkKeys(mods, n) {
             const out = []
@@ -141,6 +149,7 @@ Item {
             const stops = back.concat([byName("Add title")])
             const missing = operable().filter(it => !stops.some(s => s === it || within(it, s)))
             compare(missing.map(x => named(x) || String(x)), [], "every control the form shows is on the chain")
+            heardAsStops(stops)
         }
 
         // #5: with attendees (their chips and the suggested times), a
@@ -165,6 +174,7 @@ Item {
                      "Type details for this new meeting"], "the chips in their field, the suggested times after the times, the place before the location field")
             const missing = operable().filter(it => !stops.some(s => s === it || within(it, s)))
             compare(missing.map(x => named(x) || String(x)), [], "every control the form shows is on the chain")
+            heardAsStops(stops)
         }
 
         // #2: each stop that isn't a text field shows a focus outline while
@@ -190,6 +200,45 @@ Item {
             const d = [f]
             for (let i = 0; i < d.length && i < 40; i++) for (const k of d[i].children || []) d.push(k)
             return d.find(x => x && x.border !== undefined && x.border.width >= 2 && x.visible && x.color !== undefined && x.color.a === 0) || null
+        }
+
+        // #2: a button turned off while it has the focus takes no more keys
+        // (BarButton's and FmtButton's, as FormButton's). A held key's
+        // repeats: key_press.test.mjs (QtTest sends no repeats).
+        SignalSpy { id: spy; signalName: "clicked" }
+        function test_a_button_turned_off_while_focused_takes_no_more_keys() {
+            const body = byName("Type details for this new meeting")
+            body.forceActiveFocus()
+            keyClick(Qt.Key_A)
+            const undo = byName("Undo typing")
+            verify(undo && undo.enabledState, "Undo on after typing")
+            spy.clear(); spy.target = undo
+            undo.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            compare(spy.count, 1, "Enter undoes")
+            tryVerify(() => !undo.enabledState, 2000, "nothing more to undo: Undo off, still focused")
+            verify(undo.activeFocus, "the focus stays on it")
+            keyClick(Qt.Key_Return); keyClick(Qt.Key_Enter); keyClick(Qt.Key_Space)
+            compare(spy.count, 1, "Undo turned off takes no Enter or Space")
+            // The command bar's (BarButton).
+            const opts = byName("Meeting options")
+            verify(opts && opts.enabledState === true, "Meeting options on")
+            form.paneOpen = false
+            spy.clear(); spy.target = opts
+            try {
+                opts.forceActiveFocus()
+                opts.enabledState = false
+                keyClick(Qt.Key_Return); keyClick(Qt.Key_Space)
+                compare(spy.count, 0, "a bar button turned off takes no Enter or Space")
+                verify(!form.paneOpen, "the pane stays shut")
+                opts.enabledState = true
+                keyClick(Qt.Key_Return)
+                compare(spy.count, 1, "on again, Enter works it")
+            } finally {
+                opts.enabledState = true
+                spy.target = null
+                form.paneOpen = false
+            }
         }
 
         // #2: Space and Enter work them.

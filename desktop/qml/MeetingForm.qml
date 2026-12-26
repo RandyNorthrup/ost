@@ -18,6 +18,7 @@ import "activity_meeting.mjs" as ActivityMeeting
 import "series_kept.mjs" as SeriesKept
 import "new_meeting_options.mjs" as PaneOptions
 import "repeat_choices.mjs" as RepeatChoices
+import "key_press.mjs" as KeyPress
 
 // Teams' own scheduling form ("calv2": New meeting, a channel meeting, the
 // organizer's meeting details) and the attendee's event page, measured in
@@ -1334,7 +1335,7 @@ Item {
     function pressKey(e, act) {
         if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier)) return
         if (e.key !== Qt.Key_Space && e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter) return
-        act()
+        if (KeyPress.acts(e)) act()
         e.accepted = true
     }
     function requestClose() {
@@ -1584,9 +1585,10 @@ Item {
                         }
                     }
                     property bool tabStop: true
-                    Keys.onReturnPressed: tabItem.openIt()
-                    Keys.onEnterPressed: tabItem.openIt()
-                    Keys.onSpacePressed: tabItem.openIt()
+                    Accessible.focusable: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) tabItem.openIt() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) tabItem.openIt() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) tabItem.openIt() }
                     FocusRing {}
                     Accessible.role: Accessible.PageTab
                     Accessible.name: modelData[1]
@@ -1602,6 +1604,7 @@ Item {
                 HoverHandler { id: tabMoreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: tabMoreMenu.open() }
                 property bool tabStop: true
+                Accessible.focusable: true
                 Keys.onPressed: e => root.pressKey(e, () => tabMoreMenu.open())
                 FocusRing {}
                 Accessible.role: Accessible.Button
@@ -1636,6 +1639,7 @@ Item {
                 HoverHandler { id: addTabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.addTabRequested(root.tabHome) }
                 property bool tabStop: true
+                Accessible.focusable: true
                 Keys.onPressed: e => root.pressKey(e, () => root.addTabRequested(root.tabHome))
                 FocusRing {}
                 ToolTip.visible: addTabHover.hovered
@@ -2448,6 +2452,7 @@ Item {
                         HoverHandler { id: noticeX; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.noticeClosed = true }
                         property bool tabStop: true
+                        Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => { root.noticeClosed = true; root.tabStep(1) })
                         FocusRing {}
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Dismiss notice bar")
@@ -2532,6 +2537,7 @@ Item {
                     HoverHandler { id: cpH; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: calPickMenu.open() }
                     property bool tabStop: true
+                    Accessible.focusable: true
                     Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { calPickMenu.open(); e.accepted = true } else root.pressKey(e, () => calPickMenu.open()) }
                     FocusRing {}
                     Accessible.role: Accessible.ComboBox
@@ -2556,6 +2562,8 @@ Item {
                     TextInput {
                         id: titleInput
                         property bool tabStop: true
+                        Accessible.focusable: true
+                        Accessible.role: Accessible.EditableText
                         // (Outlook's form: in its title row, 16 px.)
                         parent: root.outlookEdit ? oTitleSlot : titleBox
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
@@ -2592,6 +2600,8 @@ Item {
                                 TextInput {
                                     id: guestInput
                                     property bool tabStop: true
+                                    Accessible.focusable: true
+                                    Accessible.role: Accessible.EditableText
                                     x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                                     font.family: theme.font; font.pixelSize: 14; color: theme.text; clip: true; selectByMouse: true
                                     text: (root.guests[guestRow.index] || {})[guestBox.modelData[0]] || ""
@@ -2621,6 +2631,7 @@ Item {
                         HoverHandler { id: addGuestHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.guests = root.guests.concat([{ name: "", email: "" }]) }
                         property bool tabStop: true
+                        Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => { root.guests = root.guests.concat([{ name: "", email: "" }]) })
                         FocusRing {}
                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Add additional external guest")
@@ -2664,6 +2675,8 @@ Item {
                             TextInput {
                                 id: peopleInput
                                 property bool tabStop: true
+                                Accessible.focusable: true
+                                Accessible.role: Accessible.EditableText
                                 visible: !root.readOnly && !root.attendeesLocked
                                 width: Math.max(160, reqFlow.width - reqFlow.rowEnd); height: 44
                                 verticalAlignment: TextInput.AlignVCenter
@@ -2731,6 +2744,8 @@ Item {
                             TextInput {
                                 id: optionalInput
                                 property bool tabStop: true
+                                Accessible.focusable: true
+                                Accessible.role: Accessible.EditableText
                                 visible: !root.readOnly && !root.attendeesLocked
                                 width: Math.max(160, optFlow.width - optFlow.rowEnd); height: 44
                                 verticalAlignment: TextInput.AlignVCenter
@@ -2799,6 +2814,8 @@ Item {
                         DatePickerField {
                             id: startDate
                             property bool tabStop: true
+                            Accessible.focusable: true
+                            Accessible.role: Accessible.ComboBox
                             width: 134; height: 32
                             filled: true; format: "M/d/yyyy"
                             date: root.startAt
@@ -2820,6 +2837,8 @@ Item {
                         DatePickerField {
                             id: endDate
                             property bool tabStop: true
+                            Accessible.focusable: true
+                            Accessible.role: Accessible.ComboBox
                             width: 134; height: 32
                             filled: true; format: "M/d/yyyy"
                             date: root.endAt
@@ -2871,9 +2890,10 @@ Item {
                             function take() { root.startAt = sugg.s; root.endAt = sugg.e; root.markDirty() }
                             TapHandler { onTapped: sugg.take() }
                             property bool tabStop: true
-                            Keys.onReturnPressed: sugg.take()
-                            Keys.onEnterPressed: sugg.take()
-                            Keys.onSpacePressed: sugg.take()
+                            Accessible.focusable: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sugg.take() }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sugg.take() }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sugg.take() }
                             FocusRing {}
                             Accessible.role: Accessible.Button
                             Accessible.name: text
@@ -2902,6 +2922,7 @@ Item {
                     HoverHandler { id: repeatHover; enabled: root.repeatEditable; cursorShape: Qt.PointingHandCursor }
                     TapHandler { enabled: root.repeatEditable; onTapped: repeatMenu.open() }
                     property bool tabStop: root.repeatEditable
+                    Accessible.focusable: root.repeatEditable
                     Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { repeatMenu.open(); e.accepted = true } else root.pressKey(e, () => repeatMenu.open()) }
                     FocusRing {}
                     Accessible.role: Accessible.ComboBox
@@ -2941,6 +2962,8 @@ Item {
                     TextInput {
                         id: channelInput
                         property bool tabStop: true
+                        Accessible.focusable: true
+                        Accessible.role: Accessible.EditableText
                         visible: !root.channel
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
@@ -2962,6 +2985,7 @@ Item {
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { root.channel = null; root.markDirty() } }
                         property bool tabStop: true
+                        Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => { root.channel = null; root.markDirty(); channelInput.forceActiveFocus(Qt.TabFocusReason) })
                         FocusRing {}
                         Accessible.role: Accessible.Button
@@ -3054,9 +3078,10 @@ Item {
                                 function removeIt(byKey) { root.removePlaceAt(locChip.index, byKey) }
                                 TapHandler { onTapped: locRemove.removeIt(false) }
                                 property bool tabStop: true
-                                Keys.onReturnPressed: locRemove.removeIt(true)
-                                Keys.onEnterPressed: locRemove.removeIt(true)
-                                Keys.onSpacePressed: locRemove.removeIt(true)
+                                Accessible.focusable: true
+                                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
+                                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
+                                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) locRemove.removeIt(true) }
                                 FocusRing {}
                                 Accessible.role: Accessible.Button
                                 Accessible.name: locChip.modelData.room ? qsTr("Remove %1, availability %2").arg(locChip.modelData.name).arg(root.placeStatus(locChip.modelData)) : qsTr("Remove %1").arg(locChip.modelData.name)
@@ -3073,6 +3098,8 @@ Item {
                     TextInput {
                         id: locationInput
                         property bool tabStop: true
+                        Accessible.focusable: true
+                        Accessible.role: Accessible.EditableText
                         // (Outlook's form: its location field, after
                         // the place.)
                         parent: root.outlookEdit ? oLocSlot : locSlot
@@ -3132,6 +3159,7 @@ Item {
                         HoverHandler { id: poHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.openPersonalOptions() }
                         property bool tabStop: true
+                        Accessible.focusable: true
                         Keys.onPressed: e => root.pressKey(e, () => root.openPersonalOptions())
                         FocusRing {}
                         Accessible.role: Accessible.Button
@@ -3180,6 +3208,7 @@ Item {
                             HoverHandler { id: styleHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: styleMenu.open() }
                             property bool tabStop: true
+                            Accessible.focusable: true
                             Keys.onPressed: e => { if (e.key === Qt.Key_Down && (e.modifiers & Qt.AltModifier)) { styleMenu.open(); e.accepted = true } else root.pressKey(e, () => styleMenu.open()) }
                             FocusRing {}
                             Accessible.role: Accessible.Button
@@ -3208,6 +3237,7 @@ Item {
                     TextEdit {
                         id: editor
                         property bool tabStop: !editor.readOnly
+                        Accessible.focusable: !editor.readOnly
                         // (Tab and Ctrl+Tab type a tab here, as Teams'
                         // meeting body does; Shift+Tab goes back. A chat's
                         // compose box differs on purpose: Ctrl+Tab there
@@ -3296,6 +3326,7 @@ Item {
                     HoverHandler { id: agendaHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.addAgenda() }
                     property bool tabStop: true
+                    Accessible.focusable: true
                     Keys.onPressed: e => root.pressKey(e, () => root.addAgenda())
                     FocusRing {}
                     Accessible.role: Accessible.Button
@@ -4235,6 +4266,7 @@ Item {
             HoverHandler { id: collapseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.togglePane() }
             property bool tabStop: true
+            Accessible.focusable: true
             Keys.onPressed: e => root.pressKey(e, () => root.togglePane())
             FocusRing {}
             Accessible.role: Accessible.Button
@@ -4782,9 +4814,9 @@ Item {
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             focus: true
             keyNavigationEnabled: true
-            Keys.onReturnPressed: timeList.pick(currentIndex)
-            Keys.onEnterPressed: timeList.pick(currentIndex)
-            Keys.onSpacePressed: timeList.pick(currentIndex)
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) timeList.pick(currentIndex) }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) timeList.pick(currentIndex) }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) timeList.pick(currentIndex) }
             delegate: Rectangle {
                 id: tRow
                 required property var modelData
@@ -6942,11 +6974,12 @@ Item {
         // (In a dialog: Tab between them, Enter or Space to press. On the
         // form, a stop of its Tab order: tabChain.)
         property bool tabStop: true
+        Accessible.focusable: true
         property bool tabbable: false
         activeFocusOnTab: tabbable
-        Keys.onReturnPressed: if (enabledState) clicked()
-        Keys.onEnterPressed: if (enabledState) clicked()
-        Keys.onSpacePressed: if (enabledState) clicked()
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
         Rectangle { visible: btn.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: btn.radius + 2; color: "transparent"; border.width: 2; border.color: theme.text }
         Accessible.role: Accessible.Button
         Accessible.name: btn.label
@@ -6984,9 +7017,10 @@ Item {
         HoverHandler { id: bbHover; enabled: bb.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: bb.enabledState; onTapped: bb.clicked() }
         property bool tabStop: bb.enabledState
-        Keys.onReturnPressed: bb.clicked()
-        Keys.onEnterPressed: bb.clicked()
-        Keys.onSpacePressed: bb.clicked()
+        Accessible.focusable: bb.enabledState
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, bb.enabledState)) bb.clicked() }
         Keys.onDownPressed: e => { e.accepted = bb.chevron && !!(e.modifiers & Qt.AltModifier); if (e.accepted) bb.clicked() }
         FocusRing {}
         Accessible.role: Accessible.Button
@@ -7109,9 +7143,10 @@ Item {
         HoverHandler { id: lbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: lb.clicked() }
         property bool tabStop: true
-        Keys.onReturnPressed: lb.clicked()
-        Keys.onEnterPressed: lb.clicked()
-        Keys.onSpacePressed: lb.clicked()
+        Accessible.focusable: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) lb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) lb.clicked() }
         FocusRing {}
         Accessible.role: Accessible.Link
         Accessible.name: lb.label
@@ -7136,9 +7171,10 @@ Item {
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: sw.toggled() }
         property bool tabStop: true
-        Keys.onReturnPressed: sw.toggled()
-        Keys.onEnterPressed: sw.toggled()
-        Keys.onSpacePressed: sw.toggled()
+        Accessible.focusable: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) sw.toggled() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) sw.toggled() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) sw.toggled() }
         FocusRing { radius: 12 }
         Accessible.role: Accessible.CheckBox
         Accessible.name: sw.accessible
@@ -7173,9 +7209,10 @@ Item {
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: fpc.remove() }
                 property bool tabStop: true
-                Keys.onReturnPressed: fpc.remove()
-                Keys.onEnterPressed: fpc.remove()
-                Keys.onSpacePressed: fpc.remove()
+                Accessible.focusable: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) fpc.remove() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) fpc.remove() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) fpc.remove() }
                 FocusRing {}
                 Accessible.role: Accessible.Button
                 Accessible.name: fpc.status ? qsTr("Remove %1, availability %2").arg(fpc.name).arg(fpc.status) : qsTr("Remove %1").arg(fpc.name)
@@ -7216,9 +7253,10 @@ Item {
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: pc.remove() }
             property bool tabStop: true
-            Keys.onReturnPressed: pc.remove()
-            Keys.onEnterPressed: pc.remove()
-            Keys.onSpacePressed: pc.remove()
+            Accessible.focusable: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pc.remove() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pc.remove() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pc.remove() }
             FocusRing {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Remove %1").arg(pc.name)
@@ -7239,6 +7277,7 @@ Item {
         TextInput {
             id: tbInput
             property bool tabStop: true
+            Accessible.focusable: true
             // (Its list on Alt+Down, as a combobox's.)
             Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted) tb.openList(true) }
             x: 12; width: parent.width - 46; anchors.verticalCenter: parent.verticalCenter
@@ -7270,9 +7309,10 @@ Item {
         HoverHandler { id: fbtHover; enabled: fbt.enabledState; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: fbt.enabledState; onTapped: fbt.clicked() }
         property bool tabStop: fbt.enabledState
-        Keys.onReturnPressed: fbt.clicked()
-        Keys.onEnterPressed: fbt.clicked()
-        Keys.onSpacePressed: fbt.clicked()
+        Accessible.focusable: fbt.enabledState
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, fbt.enabledState)) fbt.clicked() }
         FocusRing {}
         ToolTip.visible: fbtHover.hovered
         ToolTip.text: fbt.tip
@@ -7325,9 +7365,10 @@ Item {
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pdMenu.open() }
         property bool tabStop: true
-        Keys.onReturnPressed: pdMenu.open()
-        Keys.onEnterPressed: pdMenu.open()
-        Keys.onSpacePressed: pdMenu.open()
+        Accessible.focusable: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pdMenu.open() }
         Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted) pdMenu.open() }
         FocusRing {}
         Accessible.role: Accessible.ComboBox
