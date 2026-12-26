@@ -4374,13 +4374,9 @@ async fn cc_send_in_call(
     if !super::incoming::is_service_link(url) {
         bail!("{what}: not a Teams service link");
     }
-    // (The call's own account's tokens, or its own Skype token, or
-    // nothing goes: TASK-1172.)
-    let skype_token = key.token_or_err().await?;
-    let skype_token = skype_token.as_str();
     super::call_request::dev_delay(what).await;
     let message_id = uuid::Uuid::new_v4().to_string();
-    let send = |bearer: Option<String>| {
+    let send = |bearer: Option<&str>, skype_token: &str| {
         let mut req = http.request(method.clone(), url).json(body);
         if let Some(chain) = chain_id {
             req = req
@@ -4398,17 +4394,23 @@ async fn cc_send_in_call(
         }
         .send()
     };
+    // (The call's own account's tokens, or its own Skype token, or
+    // nothing goes: TASK-1172. The IC3 token first: a work account's goes
+    // without a live Skype token, which is asked only to send with it,
+    // Codex on #1052.)
     let bearer = key.ic3_token().await;
-    let signed = bearer.is_some();
-    let mut resp = send(bearer)
-        .await
-        .with_context(|| format!("{what} failed to send"))?;
+    let mut resp = match bearer.as_deref() {
+        Some(t) => send(Some(t), ""),
+        None => send(None, &key.token_or_err().await?),
+    }
+    .await
+    .with_context(|| format!("{what} failed to send"))?;
     // A conversation that doesn't take the user's token yet (Teams asks
     // the service's WWW-Authenticate for the token types it takes): the
     // Skype token.
-    if signed && resp.status() == reqwest::StatusCode::UNAUTHORIZED {
+    if bearer.is_some() && resp.status() == reqwest::StatusCode::UNAUTHORIZED {
         tracing::info!("{what}: the call refused the IC3 token, sending the Skype token");
-        resp = send(None)
+        resp = send(None, &key.token_or_err().await?)
             .await
             .with_context(|| format!("{what} failed to send"))?;
     }

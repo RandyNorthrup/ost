@@ -1227,7 +1227,7 @@ pub async fn answer_transfer_request(
     };
     cc_request(
         &auth.http,
-        &auth.skype_token,
+        &auth.skype_token.token,
         reqwest::Method::POST,
         link,
         &body,
@@ -1771,7 +1771,7 @@ impl ActiveCall {
             .context("No participant list for this call")?;
         let me = self.me.as_ref().context("Not in the call's conversation")?;
         let body = serde_json::json!({ "from": me.id, "scope": "call", "scenario": 0 });
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Ok(async move {
             cc_request(
                 &http,
@@ -1904,7 +1904,7 @@ impl ActiveCall {
         from["languageId"] = "en-US".into();
         let body = super::outgoing::merge_body(&from, thread_id, people, |p| me.callback(p));
         tracing::info!(people = people.len(), "merging calls");
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Box::pin(async move {
             cc_request(
                 &http,
@@ -2010,7 +2010,7 @@ impl ActiveCall {
             "inviting people into the call"
         );
         let added = super::outgoing::note_invited(&mut self.invited, people);
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Op::new(
             async move {
                 cc_request(
@@ -2064,7 +2064,7 @@ impl ActiveCall {
             });
             anyhow::Ok((link, body))
         })();
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Box::pin(async move {
             let (link, body) = prepared?;
             cc_request(&http, &token, reqwest::Method::POST, &link, &body, "Remove").await?;
@@ -2086,7 +2086,7 @@ impl ActiveCall {
             });
             anyhow::Ok((link, body))
         })();
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Box::pin(async move {
             let (link, body) = prepared?;
             cc_request(
@@ -2339,7 +2339,7 @@ impl ActiveCall {
         let Some(me) = self.me.clone() else {
             return Op::fail(anyhow::anyhow!("Hold needs a Teams call"));
         };
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         if held {
             let Some(link) = self.hold_link.clone() else {
                 return Op::fail(anyhow::anyhow!("This call can't be put on hold"));
@@ -2399,7 +2399,7 @@ impl ActiveCall {
             "id": me.id, "endpointId": me.endpoint_id,
             "participantId": me.participant_id, "languageId": "en-US",
         });
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Box::pin(async move {
             request_park(&http, &token, &link, &me.id, details, |p| me.callback(p)).await
         })
@@ -2422,7 +2422,7 @@ impl ActiveCall {
             "id": me.id, "endpointId": me.endpoint_id,
             "participantId": me.participant_id, "languageId": "en-US",
         });
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         let (target, how) = (target.to_string(), how.clone());
         Box::pin(async move {
             request_transfer(
@@ -2705,7 +2705,7 @@ impl ActiveCall {
             Ok(p) => p,
             Err(e) => return Op::fail(e),
         };
-        let (http, token) = (auth.http.clone(), auth.skype_token.clone());
+        let (http, token) = (auth.http.clone(), auth.skype_token.token.clone());
         Op::new(
             async move {
                 request_reoffer(
@@ -2752,7 +2752,7 @@ impl ActiveCall {
     pub fn acknowledge_answer_request(&self, auth: &CallAuth, link: &str) -> Request<()> {
         let (http, token, link) = (
             auth.http.clone(),
-            auth.skype_token.clone(),
+            auth.skype_token.token.clone(),
             link.to_string(),
         );
         Box::pin(async move {
@@ -3503,7 +3503,7 @@ pub async fn post_media_descriptions(
 ) -> Result<()> {
     cc_request(
         &auth.http,
-        &auth.skype_token,
+        &auth.skype_token.token,
         reqwest::Method::POST,
         link,
         body,
@@ -4059,16 +4059,29 @@ impl ActiveCall {
 /// call's own while it is valid, else none (an error: nothing is sent).
 pub struct CallAuth {
     http: reqwest::Client,
-    skype_token: String,
+    /// With its expiry: an answered call keeps it as its own token.
+    skype_token: crate::auth::StoredToken,
 }
 
 impl CallAuth {
     pub async fn load(key: &super::call_account::CallKey) -> Result<Self> {
-        let skype_token = key.skype_token().await.ok_or_else(|| key.not_sent())?;
+        let skype_token = key
+            .skype_token_with_end()
+            .await
+            .ok_or_else(|| key.not_sent())?;
         Ok(Self {
             http: crate::auth::token_hosts::http_client(),
             skype_token,
         })
+    }
+
+    /// `call` keeping the token it's answered with as its own: renewed for
+    /// the answer, it outlives a sign-out or another account's sign-in for
+    /// the keep-alive and the hang-up, as the invitation's own token did
+    /// (Codex on #1052).
+    fn answered_with(&self, mut call: IncomingCall) -> IncomingCall {
+        call.key = call.key.with_own(self.skype_token.clone());
+        call
     }
 
     pub async fn answer(
@@ -4077,9 +4090,10 @@ impl CallAuth {
         with_video: bool,
         microphone_on: bool,
     ) -> Result<ActiveCall> {
+        let call = self.answered_with(call);
         answer(
             &self.http,
-            &self.skype_token,
+            &self.skype_token.token,
             call,
             with_video,
             microphone_on,
@@ -4096,9 +4110,10 @@ impl CallAuth {
         microphone_on: bool,
         left: impl std::future::Future,
     ) -> Result<ActiveCall> {
+        let call = self.answered_with(call);
         answer_unless_left(
             &self.http,
-            &self.skype_token,
+            &self.skype_token.token,
             call,
             with_video,
             microphone_on,
@@ -4108,7 +4123,7 @@ impl CallAuth {
     }
 
     pub async fn decline(&self, call: &IncomingCall) -> Result<()> {
-        decline(&self.http, &self.skype_token, call).await
+        decline(&self.http, &self.skype_token.token, call).await
     }
 
     /// For a forked call (Teams web's), fetch the full invitation while it
@@ -4129,7 +4144,7 @@ impl CallAuth {
             return None;
         }
         let v = call.forked.clone()?;
-        let (http, token) = (self.http.clone(), self.skype_token.clone());
+        let (http, token) = (self.http.clone(), self.skype_token.token.clone());
         Some(Box::pin(async move {
             // (Not waited for: a probe is only a head start; answering
             // attaches the call then.)
@@ -4141,7 +4156,7 @@ impl CallAuth {
     }
 
     pub async fn hang_up(&self, call: ActiveCall) -> Result<()> {
-        call.hang_up(&self.http, &self.skype_token).await
+        call.hang_up(&self.http, &self.skype_token.token).await
     }
 }
 

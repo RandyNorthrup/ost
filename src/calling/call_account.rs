@@ -104,21 +104,34 @@ impl CallKey {
         self.store().is_some()
     }
 
-    /// The Skype token the call's request goes with now, without renewing:
-    /// the stored one (one read, the call's account), else its own; as a
-    /// last resort, either until its real end.
+    /// The token alone of [`Self::skype_token_now_with_end`] (tests).
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     fn skype_token_now(&self) -> Option<String> {
+        self.skype_token_now_with_end().map(|t| t.token)
+    }
+
+    /// The Skype token the call's request goes with now, without renewing,
+    /// with its expiry: the stored one (one read, the call's account), else
+    /// its own; as a last resort, either until its real end.
+    fn skype_token_now_with_end(&self) -> Option<StoredToken> {
         let stored = self.store().and_then(|c| c.get_skype_token());
-        usable(stored.clone())
-            .or_else(|| usable(self.own.clone()))
-            .or_else(|| live(stored))
-            .or_else(|| live(self.own.clone()))
+        may_go(stored.clone())
+            .or_else(|| may_go(self.own.clone()))
+            .or_else(|| last_resort(stored))
+            .or_else(|| last_resort(self.own.clone()))
     }
 
     /// The Skype token the call's request goes with, the stored sign-in
     /// renewed first when it's the call's account and its token lapsed or
     /// is missing.
     pub async fn skype_token(&self) -> Option<String> {
+        self.skype_token_with_end().await.map(|t| t.token)
+    }
+
+    /// [`Self::skype_token`] with its expiry: what an answered call keeps
+    /// as its own token ([`Self::with_own`]).
+    pub async fn skype_token_with_end(&self) -> Option<StoredToken> {
         // (A missing one is renewed in full: the background renewal leaves
         // a work sign-in's alone, and a sign-in whose Skype exchange failed
         // stores the other tokens without it; Codex on #1052. Not while the
@@ -144,7 +157,7 @@ impl CallKey {
         }
         // (Read again with its account: another may have signed in
         // meanwhile.)
-        self.skype_token_now()
+        self.skype_token_now_with_end()
     }
 
     /// [`Self::skype_token`], or why there is none: the request isn't
@@ -277,8 +290,12 @@ fn account_in(c: &Config) -> Option<CallAccount> {
 
 /// A token that may go: present, not empty, not expired.
 fn usable(t: Option<StoredToken>) -> Option<String> {
+    may_go(t).map(|t| t.token)
+}
+
+/// [`usable`] with its expiry.
+fn may_go(t: Option<StoredToken>) -> Option<StoredToken> {
     t.filter(|t| !t.is_expired() && !t.token.is_empty())
-        .map(|t| t.token)
 }
 
 /// A renewal of the stored sign-in run as a task of its own, and awaited: a
@@ -299,8 +316,12 @@ where
 /// A token that may still go as a last resort: present, not empty, its
 /// real end not reached.
 fn live(t: Option<StoredToken>) -> Option<String> {
+    last_resort(t).map(|t| t.token)
+}
+
+/// [`live`] with its expiry.
+fn last_resort(t: Option<StoredToken>) -> Option<StoredToken> {
     t.filter(|t| t.is_live() && !t.token.is_empty())
-        .map(|t| t.token)
 }
 
 fn calling_token_of(

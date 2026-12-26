@@ -37,7 +37,7 @@ fn cb(path: &str) -> String {
 fn auth() -> CallAuth {
     CallAuth {
         http: crate::auth::token_hosts::http_client(),
-        skype_token: "test-skype".into(),
+        skype_token: crate::auth::StoredToken::new("test-skype".into(), Some(3600)),
     }
 }
 
@@ -338,6 +338,56 @@ async fn answering_without_media_accepts_as_teams_does() {
         crate::calling::signaling::answer_refused_as_taken(&e),
         "{e:#}"
     );
+}
+
+/// A call answered with a Skype token renewed for the answer keeps that
+/// token as its own: with another account signed in afterwards, its
+/// requests (the keep-alive and the hang-up go with the same key) carry
+/// the renewed token, not the invitation's lapsed one (Codex on #1052).
+#[tokio::test]
+async fn a_call_answered_with_a_renewed_token_keeps_it_as_its_own() {
+    use crate::auth::oauth::net_tests::{ONE_AT_A_TIME, WORK_TOKEN, token_endpoint};
+    let _one = ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    let _ep = Endpoint::set();
+    server.json(
+        "POST",
+        "https://teams.microsoft.com/api/authsvc/v1.0/authz",
+        200,
+        json!({"tokens": {"skypeToken": "renewed-skype", "expiresIn": 86399}}),
+    );
+    token_endpoint(&server, WORK_TOKEN);
+    server.json("POST", &cc("accept"), 200, json!({}));
+    server.json("POST", &cc("end"), 200, json!({}));
+    let mut lapsed = crate::test_support::signed_in_config();
+    lapsed.set_skype_token("lapsed-skype".into(), Some(0));
+    server.sign_in_with(lapsed);
+    // Rung while the stored token had lapsed: its own is that one.
+    let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
+    let a = CallAuth::load(call.key()).await.unwrap();
+    assert_eq!(a.skype_token.token, "renewed-skype");
+    let active = a.answer(call, false, true).await.unwrap();
+    // Another account signs in.
+    let mut other = crate::test_support::signed_in_config();
+    let tenant = other.tenant_id();
+    other.set_identity(crate::identity::AccountIdentity::work(
+        "0000000b-0000-0000-0000-00000000000b",
+        tenant,
+        None,
+        None,
+    ));
+    other.set_skype_token("other-skype".into(), Some(3600));
+    crate::config::test_config::set(Some(other));
+    assert!(!active.key().is_the_store());
+    assert_eq!(
+        active.key().skype_token().await.as_deref(),
+        Some("renewed-skype")
+    );
+    let a = CallAuth::load(active.key()).await.unwrap();
+    a.hang_up(active).await.unwrap();
+    let end = server.requests_to(&cc("end"));
+    assert_eq!(end.len(), 1);
+    assert_eq!(end[0].header("x-skypetoken"), Some("renewed-skype"));
 }
 
 /// A call answered before the push channel has connected (OST just
@@ -1557,7 +1607,7 @@ async fn call_auth_loads_the_stored_skype_token_and_probes_only_forked_calls() {
     let loaded = CallAuth::load(&crate::calling::call_account::CallKey::of_store())
         .await
         .unwrap();
-    assert_eq!(loaded.skype_token, "test-skype");
+    assert_eq!(loaded.skype_token.token, "test-skype");
     let a = auth();
     let mut video = IncomingCall::parse(
         &json!({

@@ -2740,6 +2740,25 @@ async fn a_kept_conversation_is_left_at_its_leave_link_or_its_controllers() {
     only(&server, &l("leaveKept"));
 }
 
+/// A work account whose stored and own Skype tokens have both ended, its
+/// IC3 token good (a sign-in whose Skype exchange failed keeps the IC3
+/// token it got): a conversation request goes with the IC3 token; the Skype
+/// token is asked only to send with it (Codex on #1052).
+#[tokio::test]
+async fn a_conversation_request_goes_with_ic3_while_no_skype_token_is_live() {
+    use crate::auth::oauth::net_tests::ONE_AT_A_TIME;
+    let _one = ONE_AT_A_TIME.lock().await;
+    let server = server();
+    let mut ended = signed_in_config();
+    ended.set_skype_token("ended-skype".into(), Some(0));
+    server.sign_in_with(ended);
+    let mut k = kept(None, &format!("{CONV}?i=1"));
+    k.key = crate::calling::call_account::CallKey::of_store()
+        .with_own(crate::auth::StoredToken::new("ended-own".into(), Some(0)));
+    k.leave().await.unwrap();
+    assert_ic3(&only(&server, &format!("{CONV}/leave?i=1")));
+}
+
 #[tokio::test]
 async fn a_kept_conversation_keeps_its_meeting_data() {
     let _server = server();
