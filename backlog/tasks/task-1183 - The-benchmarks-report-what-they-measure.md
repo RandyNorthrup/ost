@@ -1,11 +1,11 @@
 ---
 id: TASK-1183
 title: The benchmarks report what they measure
-status: In Progress
+status: Done
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-26T02:59:00Z'
-updated_date: '2026-12-26T04:03:00Z'
+updated_date: '2026-12-26T04:06:00Z'
 labels:
   - performance
   - rust
@@ -31,5 +31,18 @@ Four Codex findings on the benchmark examples are still true on main (GitHub iss
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built so far (task-bench-reports, 8db409b72): teams_cli::bench (bitrate reading, picture numbers, matching) and ost_vfx::replay (the replay's figures), the worker's opt-in inference times, the three examples on them. Box linuxlt: clippy teams-cli --all-targets with audio,video,screencast and ost-vfx --all-targets green; cargo build --examples (teams-cli audio,video; ost-vfx) green; tests bench:: 10 passed, replay:: and the two kept-times tests 5 passed. Drills, each red at its own assert: d738 (the third argument again) bench_tests.rs:16 Ok(1500) vs Ok(600); d739 (FIFO again) bench_tests.rs:112 'its own, not 1's' Some(100) vs Some(300); d737 (the worker keeps nothing) cover_tests.rs:693 0 vs 29; d755 (steps only with a mask) replay_tests.rs:25 [] vs [3.0, 3.0]. (Clippy with audio,video and no screencast fails on main's SHARE_PREVIEW_TURN, webrtc_video.rs:1898, dead without screencast: not this task's; CI's feature set has screencast.)
+Built so far (#1018): teams_cli::bench (bitrate reading, picture numbers, matching) and ost_vfx::replay (the replay's figures), the worker's opt-in inference times, the three examples on them. Box linuxlt: clippy teams-cli --all-targets with audio,video,screencast and ost-vfx --all-targets green; cargo build --examples (teams-cli audio,video; ost-vfx) green; tests bench:: 10 passed, replay:: and the two kept-times tests 5 passed. Drills, each red at its own assert: d738 (the third argument again) bench_tests.rs:16 Ok(1500) vs Ok(600); d739 (FIFO again) bench_tests.rs:112 'its own, not 1's' Some(100) vs Some(300); d737 (the worker keeps nothing) cover_tests.rs:693 0 vs 29; d755 (steps only with a mask) replay_tests.rs:25 [] vs [3.0, 3.0]. (Clippy with audio,video and no screencast fails on main's SHARE_PREVIEW_TURN, webrtc_video.rs:1898, dead without screencast: not this task's; CI's feature set has screencast.)
+Review fix (coordinator on #1018): the kept-times test waits for the kept times to match the masks made and stay so for 50 ms (at most 10 s), instead of a fixed 200 ms sleep (no new time bound; TASK-1182).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The benchmark examples report what they measure (#1018; closes #737, #738, #739, #755).
+
+- camera_bench (#738): the bitrate is the one argument that's neither the clip, an MJPEG stream, an option nor its value, wherever it stands, or --kbps; one that can't be read, or two, stops the run instead of measuring 1500.
+- receive_bench (#739): a clip's pictures carry their loop number (18 luma blocks along the top left), read back from each published picture, so each latency is its own access unit's; pictures passed over count as not published. An --h264 stream can't carry numbers: matched in order, and the run says so once a picture was dropped.
+- camera_replay (#755, #737): each frame's steps are gathered with a mask or without; model per mask is every mask's time, kept by the worker while a benchmark asks (Processor::keep_inference_times).
+
+The pure parts are teams_cli::bench and ost_vfx::replay with tests. Tests: bench:: 10, replay:: and the kept-times tests 5, all passing on linuxlt; clippy (teams-cli audio,video,screencast; ost-vfx) and the examples' builds green; drills d737, d738, d739, d755 each red at its own assert. The app does the same work: the worker takes one uncontended lock per mask and keeps nothing unless asked.
+<!-- SECTION:FINAL_SUMMARY:END -->

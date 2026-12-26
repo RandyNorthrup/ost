@@ -685,10 +685,25 @@ fn every_masks_model_time_is_kept_when_asked() {
     let mut p = Processor::with_segmenter(counting);
     p.keep_inference_times();
     run(&mut p, &room(W, H, true), W, H, Duration::from_millis(400));
-    // (The last picture's mask comes in after the last frame.)
-    std::thread::sleep(Duration::from_millis(200));
-    let times = p.take_inference_times();
-    let made = MADE.load(std::sync::atomic::Ordering::SeqCst) as usize;
+    // (The last picture's mask comes in after the last frame: the kept
+    // times are gathered until they match the masks made and stay so for
+    // 50 ms, at most 10 s, rather than after a fixed wait; TASK-1182.)
+    let mut times = Vec::new();
+    let until = Instant::now() + Duration::from_secs(10);
+    let mut settled = (usize::MAX, Instant::now());
+    let made = loop {
+        times.extend(p.take_inference_times());
+        let made = MADE.load(std::sync::atomic::Ordering::SeqCst) as usize;
+        if made != times.len() || made != settled.0 {
+            settled = (made, Instant::now());
+        } else if settled.1.elapsed() >= Duration::from_millis(50) {
+            break made;
+        }
+        if Instant::now() > until {
+            break made;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
     assert!(made > 1, "{made}");
     assert_eq!(times.len(), made, "one time per mask");
     assert!(
