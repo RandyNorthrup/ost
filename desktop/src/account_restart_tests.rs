@@ -365,13 +365,19 @@ fn the_restart_comes_after_the_forgetting_and_before_the_load() {
         let r = &src[src.find(name).unwrap()..];
         &r[..r.find("\n    }\n").unwrap()]
     };
+    // Every refusal goes one way (TASK-1188), which drops: a call we have
+    // keeps its events (passes).
     assert!(
-        fn_body("pub(super) fn refuse_by_policy(")
-            .contains("crate::account_restart::drop_pushes();"),
-        "the policy refusal drops"
+        fn_body("pub(super) fn refused(").contains("crate::account_restart::drop_pushes();"),
+        "a refusal drops"
     );
     assert!(
-        !fn_body("pub(super) fn refuse_second_personal(").contains("drop_pushes"),
+        fn_body("pub(super) fn refuse_by_policy(").contains("self.as_mut().refused(why);"),
+        "the policy refusal is one"
+    );
+    assert!(
+        !fn_body("pub(super) fn refuse_second_personal(").contains(".refused(")
+            && !fn_body("pub(super) fn refuse_second_personal(").contains("drop_pushes"),
         "a second personal account's refusal drops nothing"
     );
     assert_eq!(
@@ -379,11 +385,6 @@ fn the_restart_comes_after_the_forgetting_and_before_the_load() {
             .count(),
         1
     );
-    // An ended session drops nothing: a call keeps its events, as in 0.6.6.
-    let ended = src
-        .find("\"the account's session ended: signing in again\"")
-        .unwrap();
-    assert!(!src[ended..ended + 600].contains("drop_pushes"));
     // The same account back: the outbox is replayed.
     let restart = fn_body("fn restart_for_another_account(");
     let resumed = restart.find("if resumed {").expect("on resuming");
@@ -405,14 +406,14 @@ fn the_restarts_sign_in_screen_says_why() {
     assert!(shield < take, "before any thread");
     let cmd = &main[main.find("fn restart_command(").unwrap()..];
     let cmd = &cmd[..cmd.find("\n}\n").unwrap()];
-    assert!(cmd.contains("if account_restart::restarting() {"));
-    assert!(cmd.contains("cmd.env(account_restart::RESTARTED_ENV, \"1\");"));
+    assert!(cmd.contains("if let Some(restart) = account_restart::decided() {"));
+    assert!(cmd.contains("cmd.env(account_restart::RESTART_ENV, restart.env_value());"));
     let src = include_str!("backend_qobject.rs");
     let start = &src[src.find("    pub fn start(").unwrap()..];
     let start = &start[..start.find("\n    }\n").unwrap()];
     let sign_in = start.rfind("self.as_mut().begin_sign_in();").unwrap();
     let why = start
-        .find("restarted_for_another_account()")
+        .find("crate::account_restart::restarted()")
         .expect("the note");
     assert!(
         sign_in < why,
@@ -534,4 +535,258 @@ fn a_reload_with_another_account_stored_restarts_and_an_unknown_one_keeps_the_re
         assert_eq!(load_begins(first), LoadBegins::Go, "the start's first load");
     }
     fresh();
+}
+
+/// The new process gets codes only, never an account's name or a token:
+/// each reason and window reads back as it went, and anything else (the
+/// old "1", a code made up or cut short) is no restart.
+#[test]
+fn a_restarts_reason_is_codes_only_and_reads_back() {
+    let reasons = [
+        Reason::AnotherAccount,
+        Reason::SessionEnded { personal: false },
+        Reason::SessionEnded { personal: true },
+        Reason::NeedsUser { personal: false },
+        Reason::NeedsUser { personal: true },
+        Reason::PolicyPersonal,
+        Reason::PolicyTenant,
+    ];
+    for reason in reasons {
+        for window in [Window::Shown, Window::Minimised, Window::Hidden] {
+            let r = Restart { reason, window };
+            let v = r.env_value();
+            assert!(
+                v.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b == b'-' || b == b':'),
+                "{v}"
+            );
+            assert_eq!(Restart::from_env_value(&v), Some(r), "{v}");
+        }
+    }
+    let codes: std::collections::HashSet<&str> = reasons.iter().map(|r| r.code()).collect();
+    assert_eq!(codes.len(), reasons.len(), "one code each");
+    for v in [
+        "1",
+        "",
+        "session-ended",
+        "session-ended:",
+        ":shown",
+        "policy:shown",
+        "session-ended:maximised",
+        "Session-Ended:shown",
+        "session-ended:shown:x",
+    ] {
+        assert_eq!(Restart::from_env_value(v), None, "{v}");
+    }
+    // Main.qml's words for the window; anything else is shown.
+    assert_eq!(Window::from_qml("hidden"), Window::Hidden);
+    assert_eq!(Window::from_qml("minimised"), Window::Minimised);
+    assert_eq!(Window::from_qml("shown"), Window::Shown);
+    assert_eq!(Window::from_qml("fullscreen"), Window::Shown);
+}
+
+/// A refusal's restart keeps the first reason and the window as it was
+/// then; another account signing in meanwhile makes it that account's;
+/// the same account back calls it off, and a wait begun before ends (a
+/// later refusal's restart has its own).
+#[test]
+fn a_refusals_restart_keeps_its_reason_and_the_same_account_calls_it_off() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    RESTARTING.store(false, Ordering::SeqCst);
+    *DECIDED.lock().unwrap() = None;
+    assert_eq!(decided(), None);
+    window_is(Window::Hidden);
+    assert!(begin_restart_for(Reason::SessionEnded { personal: false }));
+    let hidden = |reason| {
+        Some(Restart {
+            reason,
+            window: Window::Hidden,
+        })
+    };
+    assert_eq!(decided(), hidden(Reason::SessionEnded { personal: false }));
+    // A second refusal, or another account's restart, finds it under way;
+    // its reason and window stay.
+    window_is(Window::Shown);
+    assert!(!begin_restart_for(Reason::PolicyTenant));
+    assert!(!begin_restart());
+    assert_eq!(decided(), hidden(Reason::SessionEnded { personal: false }));
+    let begun = restart_now();
+    assert!(still_restarting(begun));
+    // Another account signs in while it waits: the new process starts
+    // with that account's sign-in.
+    another_account_meanwhile();
+    assert_eq!(decided(), hidden(Reason::AnotherAccount));
+    // The same account back: called off.
+    cancel_restart();
+    assert!(!restarting());
+    assert_eq!(decided(), None);
+    assert!(!still_restarting(begun));
+    // A later refusal: its own restart, the window as it is now.
+    assert!(begin_restart_for(Reason::NeedsUser { personal: true }));
+    let again = restart_now();
+    assert!(still_restarting(again));
+    assert!(!still_restarting(begun), "the wait before stays ended");
+    assert_eq!(
+        decided(),
+        Some(Restart {
+            reason: Reason::NeedsUser { personal: true },
+            window: Window::Shown,
+        })
+    );
+    RESTARTING.store(false, Ordering::SeqCst);
+    *DECIDED.lock().unwrap() = None;
+}
+
+/// What holds a refusal's restart besides a call: a clip rendering, a
+/// recording saving, a download, as long as they last; a send for 30 s at
+/// most (the outbox keeps what isn't out).
+#[test]
+fn what_holds_a_refusals_restart() {
+    let t0 = Instant::now();
+    let at = |s: u64| t0 + Duration::from_secs(s);
+    assert!(!holds_restart(&[], t0));
+    for kind in [HoldKind::Clip, HoldKind::Recording, HoldKind::Download] {
+        assert!(holds_restart(&[(kind, t0)], at(3600)), "{kind:?}");
+    }
+    assert_eq!(SEND_HOLD_MAX, Duration::from_secs(30));
+    assert!(holds_restart(&[(HoldKind::Send, t0)], at(29)));
+    assert!(!holds_restart(&[(HoldKind::Send, t0)], at(30)));
+    assert!(holds_restart(
+        &[(HoldKind::Send, t0), (HoldKind::Download, t0)],
+        at(31)
+    ));
+}
+
+/// A hold lasts while it lives: each one's drop ends only its own.
+#[test]
+fn a_hold_lasts_while_it_lives() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(!held_now());
+    let a = hold(HoldKind::Download);
+    let b = hold(HoldKind::Clip);
+    assert!(held_now());
+    drop(a);
+    assert!(held_now(), "the clip's still");
+    drop(b);
+    assert!(!held_now());
+    let s = hold(HoldKind::Send);
+    assert!(held_now(), "a send just begun");
+    drop(s);
+    assert!(!held_now());
+}
+
+/// Only an account loaded restarts at a refusal: a refusal before any load
+/// shows the sign-in page in this process.
+#[test]
+fn a_refusal_restarts_only_once_an_account_was_loaded() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    *SHOWN_FOR.lock().unwrap() = None;
+    assert!(!loaded());
+    assert_eq!(load_begins(Some(A_OID)), LoadBegins::Go);
+    assert!(loaded());
+    *SHOWN_FOR.lock().unwrap() = None;
+    // (An account not known counts: something of it was loaded.)
+    assert_eq!(load_begins(None), LoadBegins::Go);
+    assert!(loaded());
+    *SHOWN_FOR.lock().unwrap() = None;
+}
+
+/// Where the refusal's pieces stand in the backend (the Qt side can't run
+/// here): one way for every refusal; the restart only after a load, once;
+/// it waits for a call and what else holds it, drops the refused sign-in's
+/// tokens, then restarts through main's exec; the same account back calls
+/// it off, another account loads nothing meanwhile.
+#[test]
+fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
+    let src = include_str!("backend_qobject.rs");
+    let fn_body = |name: &str| {
+        let r = &src[src.find(name).unwrap_or_else(|| panic!("{name}"))..];
+        &r[..r.find("\n    }\n").unwrap()]
+    };
+    // Every refusal: the ended session, the renewal that needs you (twice),
+    // the policy.
+    assert_eq!(
+        src.matches(".refused(crate::account_restart::Reason::NeedsUser {")
+            .count(),
+        2
+    );
+    assert_eq!(
+        src.matches(".refused(crate::account_restart::Reason::SessionEnded {")
+            .count(),
+        2,
+        "refresh's, and the harness's"
+    );
+    let refused = fn_body("pub(super) fn refused(");
+    let loaded = refused
+        .find("crate::account_restart::loaded()")
+        .expect("asked first");
+    let drop = refused.find("drop_pushes();").expect("the pushes");
+    let views = refused
+        .find("a_refused_accounts_windows_go();")
+        .expect("the views go, drafts sealed");
+    let decided = refused
+        .find("loaded && crate::account_restart::begin_restart_for(reason)")
+        .expect("only after a load, once");
+    let words = refused
+        .find("refusal_words(reason)")
+        .expect("the page says why");
+    let wait = refused
+        .find("self.restart_when_free();")
+        .expect("the restart waits");
+    assert!(loaded < drop && drop < views && views < decided && decided < words && words < wait);
+    assert!(refused[..wait].contains("if restart {"));
+    // The wait: a call, a send, what else holds it; ended by a cancel.
+    let free = fn_body("fn restart_when_free(");
+    let still = free
+        .find("still_restarting(begun)")
+        .expect("ends when called off");
+    let send = free.find("outbox().sending()").expect("a send");
+    let call = free
+        .find("call_slot().lock().await.has_call()")
+        .expect("a call");
+    let held = free.find("held_now()").expect("the rest");
+    let gone = free
+        .find("teams_cli::auth::sign_out()")
+        .expect("the refused sign-in's tokens go");
+    let restart = free.find("RESTART.store(true").expect("the restart");
+    let quit = free.find("quit_application();").expect("main's exec");
+    assert!(still < send && send < call && call < held && held < gone);
+    assert!(gone < restart && restart < quit);
+    assert!(
+        free[..gone].contains("decided.reason != crate::account_restart::Reason::AnotherAccount"),
+        "another account's sign-in, stored meanwhile, stays"
+    );
+    // A sign-in while it waits.
+    let after = fn_body("fn restart_for_another_account(");
+    let go = after.find("AfterSignIn::Go { resumed }").unwrap();
+    let off = after
+        .find("crate::account_restart::cancel_restart();")
+        .expect("the same account: called off");
+    let begin = after
+        .find("if !crate::account_restart::begin_restart() {")
+        .unwrap();
+    let other = after
+        .find("crate::account_restart::another_account_meanwhile();")
+        .expect("another account: the restart stays");
+    assert!(go < off && off < begin && begin < other);
+    assert!(after[other..].find("return true;") < after[other..].find("c.hang_up()"));
+    // The new process: why, and one note for a refusal.
+    let start = fn_body("    pub fn start(");
+    let why = start
+        .find("refusal_words(restart.reason)")
+        .expect("the words");
+    let note = start.find("self.sign_in_note();").expect("the note");
+    assert!(why < note);
+    assert!(start[why..note].contains("!= crate::account_restart::Reason::AnotherAccount"));
+    assert!(
+        start[why..note].contains("restart.window != crate::account_restart::Window::Shown"),
+        "only for a window not seen"
+    );
+    assert_eq!(src.matches("self.sign_in_note();").count(), 1);
+    assert_eq!(
+        src.matches("crate::notify_bus::withdraw_sign_in_note();")
+            .count(),
+        1,
+        "withdrawn once signed in"
+    );
 }

@@ -1180,6 +1180,16 @@ impl Outbox {
         }
     }
 
+    /// Whether a message is being sent now: shown as Sending, its answer
+    /// not in (a refused sign-in's restart waits for it a while, TASK-1188).
+    pub fn sending(&self) -> bool {
+        self.entries
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|o| o.state == SendState::Sending)
+    }
+
     /// The server copies of these messages are in the timeline: drop them.
     pub fn arrived(&self, cmids: &[String]) {
         if cmids.is_empty() {
@@ -2012,6 +2022,25 @@ mod tests {
         let reopened = Outbox::open(Some(path.clone()));
         assert!(reopened.entries.lock().unwrap().is_empty());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Only a message shown as Sending is being sent: one waiting to be
+    /// retried, failed or delivered isn't.
+    #[test]
+    fn only_a_message_shown_as_sending_is_being_sent() {
+        let ob = Outbox::open(None);
+        assert!(!ob.sending());
+        for state in [SendState::Retrying, SendState::Error, SendState::Delivered] {
+            let mut o = queued("19:a", "1");
+            o.state = state;
+            ob.entries.lock().unwrap().push(o);
+            assert!(!ob.sending(), "{state:?}");
+            ob.entries.lock().unwrap().clear();
+        }
+        let mut o = queued("19:a", "1");
+        o.state = SendState::Sending;
+        ob.entries.lock().unwrap().push(o);
+        assert!(ob.sending());
     }
 
     /// An expired message fails (Error, out of the queue) rather than

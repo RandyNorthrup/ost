@@ -34,10 +34,22 @@ Window {
     // (Auto-start OST's entry passes --autostart), OST stays in the tray
     // until you open it, once you're signed in.
     readonly property bool autostarted: Qt.application.arguments.indexOf("--autostart") >= 0
-    property bool startHidden: autostarted && settingsBackend.setting("openInBackground") === "true"
+    // A restart for a refused sign-in (TASK-1188) comes back as the window
+    // was: hidden stays hidden while the tray can bring it back (shown, not
+    // raised, when there is none); minimised starts minimised on X11
+    // (Wayland can't tell, so it was shown); shown is only shown, never
+    // raised or given the focus.
+    readonly property string restartedAs: backend.restartedWindow()
+    readonly property bool onWayland: Qt.platform.pluginName.indexOf("wayland") >= 0
+    property bool startHidden: (autostarted && settingsBackend.setting("openInBackground") === "true") || restartedAs === "hidden"
     visible: !startHidden
-    // (Not signed in yet: the sign-in shows after all.)
-    Timer { interval: 15000; running: window.startHidden; onTriggered: if (!backend.signedIn) { window.startHidden = false; window.showRaised() } }
+    // (Not signed in yet: the sign-in shows after all; not after a refusal's
+    // restart, whose notification says so instead.)
+    Timer { interval: 15000; running: window.startHidden && window.restartedAs !== "hidden"; onTriggered: if (!backend.signedIn) { window.startHidden = false; window.showRaised() } }
+    Connections {
+        target: backend
+        function onTrayMissingChanged() { if (backend.trayMissing && window.restartedAs === "hidden" && !window.visible) { window.startHidden = false; window.show() } }
+    }
     // As Teams titles its window (and so its taskbar button): the app,
     // what's open in it, then the product: "Chat | OST group test | OST",
     // "Chat | OST Test Team | General | OST", "Calendar | OST".
@@ -831,6 +843,8 @@ Window {
     }
     Connections { target: rail; function onCurrentChanged() { idleTrim.restart() } }
     onVisibilityChanged: v => {
+        // (For a refusal's restart: how the window was, TASK-1188.)
+        backend.windowIs(v === Window.Hidden ? "hidden" : v === Window.Minimized && !onWayland ? "minimised" : "shown")
         if (v !== Window.Hidden && v !== Window.Minimized) return
         window.releaseResources()
         gc()
@@ -957,6 +971,8 @@ Window {
     onTaskbarCountChanged: refreshTaskbarBadge()
     Component.onCompleted: {
         refreshTaskbarBadge(); backend.installLinkHandler(); Qt.callLater(applyZoom)
+        backend.windowIs(startHidden ? "hidden" : "shown")
+        if (restartedAs === "minimised" && !onWayland) showMinimized()
         // (The tray from the start, signed in or not: TASK-0839.)
         Qt.callLater(refreshTray)
         if (globalKeysWanted) callBackend.startGlobalShortcuts()

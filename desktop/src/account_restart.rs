@@ -22,7 +22,8 @@
 //! Skype name's `8:<name>`).
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 /// The account the window's views were last loaded for (refresh): None
 /// before the first load; then its object ID, None when it wasn't known.
@@ -32,9 +33,135 @@ static PUSHES_DROPPED: AtomicBool = AtomicBool::new(false);
 /// The restart is under way (once per process).
 static RESTARTING: AtomicBool = AtomicBool::new(false);
 
-/// For the process after the restart: its sign-in screen says why it asks
-/// again (a sign-in kept in memory only is gone).
-pub(crate) const RESTARTED_ENV: &str = "OST_RESTARTED_FOR_ANOTHER_ACCOUNT";
+/// For the process after the restart: why it starts at the sign-in page,
+/// and how the window was ([`Restart::env_value`]): codes only, never an
+/// account's name or a token (TASK-1188 #6).
+pub(crate) const RESTART_ENV: &str = "OST_RESTART_REASON";
+
+/// Why OST restarts into the sign-in page (TASK-1153, TASK-1188).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reason {
+    /// Another account signed in than the one the window was loaded for.
+    AnotherAccount,
+    /// The account's sign-in ended: its refresh token was refused.
+    /// `personal`: a personal account's (Teams words it shorter).
+    SessionEnded { personal: bool },
+    /// A silent renewal needs the person: Microsoft's page asks again.
+    NeedsUser { personal: bool },
+    /// The organization's policy refuses a personal account here.
+    PolicyPersonal,
+    /// The organization's policy refuses this account's organization.
+    PolicyTenant,
+}
+
+impl Reason {
+    const CODES: [(Reason, &'static str); 7] = [
+        (Reason::AnotherAccount, "another-account"),
+        (Reason::SessionEnded { personal: false }, "session-ended"),
+        (
+            Reason::SessionEnded { personal: true },
+            "session-ended-personal",
+        ),
+        (Reason::NeedsUser { personal: false }, "needs-user"),
+        (Reason::NeedsUser { personal: true }, "needs-user-personal"),
+        (Reason::PolicyPersonal, "policy-personal"),
+        (Reason::PolicyTenant, "policy-tenant"),
+    ];
+
+    pub(crate) fn code(self) -> &'static str {
+        Self::CODES
+            .iter()
+            .find(|(r, _)| *r == self)
+            .map(|(_, c)| *c)
+            .unwrap_or("another-account")
+    }
+
+    fn from_code(code: &str) -> Option<Reason> {
+        Self::CODES
+            .iter()
+            .find(|(_, c)| *c == code)
+            .map(|(r, _)| *r)
+    }
+}
+
+/// How the window was when the restart was decided: the new process comes
+/// back the same way, never raised with the focus (TASK-1188 #5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Window {
+    Shown,
+    /// Minimised (X11 says so; Wayland doesn't, and counts as shown).
+    Minimised,
+    /// Closed to the tray.
+    Hidden,
+}
+
+impl Window {
+    const CODES: [(Window, &'static str); 3] = [
+        (Window::Shown, "shown"),
+        (Window::Minimised, "minimised"),
+        (Window::Hidden, "hidden"),
+    ];
+
+    pub(crate) fn code(self) -> &'static str {
+        Self::CODES
+            .iter()
+            .find(|(w, _)| *w == self)
+            .map(|(_, c)| *c)
+            .unwrap_or("shown")
+    }
+
+    fn from_code(code: &str) -> Option<Window> {
+        Self::CODES
+            .iter()
+            .find(|(_, c)| *c == code)
+            .map(|(w, _)| *w)
+    }
+
+    /// Main.qml's word for the window now ("shown", "minimised" or
+    /// "hidden"); anything else is shown.
+    pub(crate) fn from_qml(word: &str) -> Window {
+        Window::from_code(word).unwrap_or(Window::Shown)
+    }
+}
+
+/// A restart's reason and window, as the new process gets them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Restart {
+    pub(crate) reason: Reason,
+    pub(crate) window: Window,
+}
+
+impl Restart {
+    /// [`RESTART_ENV`]'s value: `<reason>:<window>`.
+    pub(crate) fn env_value(self) -> String {
+        format!("{}:{}", self.reason.code(), self.window.code())
+    }
+
+    /// The value read back; None for anything else (an old or a made-up
+    /// one is ignored, and the start is a plain one).
+    pub(crate) fn from_env_value(value: &str) -> Option<Restart> {
+        let (reason, window) = value.split_once(':')?;
+        Some(Restart {
+            reason: Reason::from_code(reason)?,
+            window: Window::from_code(window)?,
+        })
+    }
+}
+
+/// The restart decided in this process (set with RESTARTING).
+static DECIDED: Mutex<Option<Restart>> = Mutex::new(None);
+/// How Main.qml last said the window was (TASK-1188 #5).
+static WINDOW: Mutex<Window> = Mutex::new(Window::Shown);
+
+/// Main.qml: the window is shown, minimised or hidden now.
+pub(crate) fn window_is(window: Window) {
+    *WINDOW.lock().unwrap_or_else(|e| e.into_inner()) = window;
+}
+
+/// The window as last told.
+pub(crate) fn window_now() -> Window {
+    *WINDOW.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// What a load does as it begins ([`load_begins`]).
 #[derive(Debug, PartialEq, Eq)]
@@ -67,6 +194,31 @@ pub(crate) fn load_begins(now: Option<&str>) -> LoadBegins {
     *shown = Some(now);
     LoadBegins::Go
 }
+
+/// The account loaded is a personal one.
+static PERSONAL_SHOWN: AtomicBool = AtomicBool::new(false);
+
+/// A load begins for a personal account or not.
+pub(crate) fn shown_personal(personal: bool) {
+    PERSONAL_SHOWN.store(personal, Ordering::SeqCst);
+}
+
+/// Whether the account loaded last is a personal one.
+pub(crate) fn personal_shown() -> bool {
+    PERSONAL_SHOWN.load(Ordering::SeqCst)
+}
+
+/// Whether anything of an account was loaded in this process: a refusal
+/// then restarts OST (TASK-1188 #3).
+pub(crate) fn loaded() -> bool {
+    SHOWN_FOR
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .is_some()
+}
+
+/// How often a refusal's restart asks whether anything still holds it.
+pub(crate) const RESTART_POLL: Duration = Duration::from_millis(500);
 
 /// Whether a sign-in as `now` restarts OST, the window having last been
 /// loaded for `shown`: unless both are known and the same account.
@@ -108,37 +260,156 @@ pub(crate) fn passes(dropped: bool, is_call: bool, new_call: bool, have_call: bo
     !dropped || (is_call && have_call && !new_call)
 }
 
-/// The first caller of a restart (the next one finds it under way).
+/// The first caller of a restart for another account (the next one finds
+/// it under way).
 pub(crate) fn begin_restart() -> bool {
-    !RESTARTING.swap(true, Ordering::SeqCst)
+    begin_restart_for(Reason::AnotherAccount)
 }
 
-/// main: whether this restart is the one for another account (its exec
-/// gives the new process [`RESTARTED_ENV`]).
+/// The first caller of a restart, for `reason`, the window as it is now
+/// (the next one finds it under way, and its reason stays).
+pub(crate) fn begin_restart_for(reason: Reason) -> bool {
+    if RESTARTING.swap(true, Ordering::SeqCst) {
+        return false;
+    }
+    *DECIDED.lock().unwrap_or_else(|e| e.into_inner()) = Some(Restart {
+        reason,
+        window: window_now(),
+    });
+    true
+}
+
+/// The same account signed in again while a refusal's restart waited for
+/// a call (TASK-1188): it doesn't restart after all.
+pub(crate) fn cancel_restart() {
+    *DECIDED.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    CANCELS.fetch_add(1, Ordering::SeqCst);
+    RESTARTING.store(false, Ordering::SeqCst);
+}
+
+/// Raised at every [`cancel_restart`]: a wait begun before one ends (a
+/// later refusal's restart has its own).
+static CANCELS: AtomicU64 = AtomicU64::new(0);
+
+/// The restart under way now, to ask [`still_restarting`] about later.
+pub(crate) fn restart_now() -> u64 {
+    CANCELS.load(Ordering::SeqCst)
+}
+
+/// Whether the restart `begun` ([`restart_now`] then) is still under way:
+/// not called off since.
+pub(crate) fn still_restarting(begun: u64) -> bool {
+    restarting() && CANCELS.load(Ordering::SeqCst) == begun
+}
+
+/// Another account signed in while a refusal's restart waited: the new
+/// process starts with its sign-in (and says so if it isn't kept).
+pub(crate) fn another_account_meanwhile() {
+    if let Some(r) = DECIDED.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        r.reason = Reason::AnotherAccount;
+    }
+}
+
+/// Whether a restart is under way (its exec gives the new process
+/// [`RESTART_ENV`]).
 pub(crate) fn restarting() -> bool {
     RESTARTING.load(Ordering::SeqCst)
 }
 
-/// This process is that restart (set by [`take_restarted_env`]).
-static RESTARTED: AtomicBool = AtomicBool::new(false);
+/// The restart decided, for the new process's [`RESTART_ENV`].
+pub(crate) fn decided() -> Option<Restart> {
+    restarting()
+        .then(|| *DECIDED.lock().unwrap_or_else(|e| e.into_inner()))
+        .flatten()
+}
 
-/// First thing in `main`, before any thread: [`RESTARTED_ENV`] is taken out
-/// of the environment (nothing OST starts inherits it) and remembered.
+/// What this process is the restart for (set by [`take_restarted_env`]).
+static RESTARTED: Mutex<Option<Restart>> = Mutex::new(None);
+
+/// First thing in `main`, before any thread: [`RESTART_ENV`] is taken out
+/// of the environment (nothing OST starts inherits it) and remembered when
+/// it reads as a restart's.
 pub(crate) fn take_restarted_env() {
-    if std::env::var_os(RESTARTED_ENV).is_some() {
-        // SAFETY: called first thing in `main`, before any thread exists, so
-        // nothing else reads or writes the environment meanwhile.
-        unsafe { std::env::remove_var(RESTARTED_ENV) };
-        RESTARTED.store(true, Ordering::SeqCst);
+    let Some(value) = std::env::var_os(RESTART_ENV) else {
+        return;
+    };
+    // SAFETY: called first thing in `main`, before any thread exists, so
+    // nothing else reads or writes the environment meanwhile.
+    unsafe { std::env::remove_var(RESTART_ENV) };
+    *RESTARTED.lock().unwrap_or_else(|e| e.into_inner()) =
+        value.to_str().and_then(Restart::from_env_value);
+}
+
+/// What this process is the restart for, if it is one.
+pub(crate) fn restarted() -> Option<Restart> {
+    *RESTARTED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// What else holds a refusal's restart, besides a call we have (TASK-1188
+/// #2): something the person started that a restart would cut in half.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HoldKind {
+    /// A clip being rendered.
+    Clip,
+    /// A recording being saved.
+    Recording,
+    /// A download the person asked for.
+    Download,
+    /// A message or a file being sent: held until its answer, at most
+    /// [`SEND_HOLD_MAX`] (the outbox keeps what isn't out).
+    Send,
+}
+
+/// How long a send holds the restart at most.
+pub(crate) const SEND_HOLD_MAX: Duration = Duration::from_secs(30);
+
+static HOLDS: Mutex<Vec<(u64, HoldKind, Instant)>> = Mutex::new(Vec::new());
+static NEXT_HOLD: AtomicU64 = AtomicU64::new(1);
+
+/// One thing holding a refusal's restart, while it lives.
+#[must_use = "the hold ends when this is dropped"]
+pub(crate) struct Hold(u64);
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        HOLDS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|(id, _, _)| *id != self.0);
     }
 }
 
-/// Whether this process is the restart for another account.
-pub(crate) fn restarted_for_another_account() -> bool {
-    RESTARTED.load(Ordering::SeqCst)
+/// `kind` under way from now until the hold is dropped.
+pub(crate) fn hold(kind: HoldKind) -> Hold {
+    let id = NEXT_HOLD.fetch_add(1, Ordering::SeqCst);
+    HOLDS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push((id, kind, Instant::now()));
+    Hold(id)
 }
 
-/// The account's sign-in was refused by the organization's policy.
+/// Whether `holds` (each one's kind and start) hold a restart at `now`:
+/// any but a send, or a send not older than [`SEND_HOLD_MAX`].
+pub(crate) fn holds_restart(holds: &[(HoldKind, Instant)], now: Instant) -> bool {
+    holds.iter().any(|(kind, since)| {
+        *kind != HoldKind::Send || now.saturating_duration_since(*since) < SEND_HOLD_MAX
+    })
+}
+
+/// Whether what is under way now holds a restart.
+pub(crate) fn held_now() -> bool {
+    let holds: Vec<(HoldKind, Instant)> = HOLDS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .map(|(_, k, at)| (*k, *at))
+        .collect();
+    holds_restart(&holds, Instant::now())
+}
+
+/// The account's sign-in was refused (an ended session, a renewal that
+/// needs you, the organization's policy; TASK-1188).
 pub(crate) fn drop_pushes() {
     PUSHES_DROPPED.store(true, Ordering::SeqCst);
 }

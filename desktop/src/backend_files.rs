@@ -275,7 +275,10 @@ impl qobject::FilesBackend {
                 .as_str(),
         ));
         let qt = self.qt_thread();
+        // (A refused sign-in's restart waits for it, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Download);
         runtime().spawn(async move {
+            let _held = held;
             let result = async {
                 let client = TeamsClient::new().await?;
                 let bytes = api::video_clips::playable(&client, &url, None, None).await?;
@@ -799,7 +802,10 @@ impl qobject::FilesBackend {
             PendingSave::Clip(url) => self.as_mut().run_clip_download(url, dir, Some(target)),
             PendingSave::Zip { op, items, name } => {
                 let qt = self.qt_thread();
+                // (A refused sign-in's restart waits for it, TASK-1188.)
+                let held = crate::account_restart::hold(crate::account_restart::HoldKind::Download);
                 runtime().spawn(async move {
+                    let _held = held;
                     let result = async {
                         let saved = api::zip_download::download(&items, &dir, Some(name.as_str())).await?;
                         let p = place_download(saved, Some(&target));
@@ -827,7 +833,10 @@ impl qobject::FilesBackend {
             teams_cli::i18n::tr_id("Downloading...", "files:k9b1qlyvw").as_str(),
         ));
         let qt = self.qt_thread();
+        // (A refused sign-in's restart waits for it, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Download);
         runtime().spawn(async move {
+            let _held = held;
             let started = std::time::Instant::now();
             let result = async {
                 let client = TeamsClient::new().await?;
@@ -1926,7 +1935,10 @@ impl qobject::FilesBackend {
             teams_cli::i18n::tr_id("Downloading...", "files:k9b1qlyvw").as_str(),
         ));
         let qt = self.qt_thread();
+        // (A refused sign-in's restart waits for it, TASK-1188.)
+        let held = crate::account_restart::hold(crate::account_restart::HoldKind::Download);
         runtime().spawn(async move {
+            let _held = held;
             let result = async {
                 let client = TeamsClient::new().await?;
                 let saved = api::files::download(&client, &file, &dir).await?;

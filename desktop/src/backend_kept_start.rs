@@ -1316,7 +1316,11 @@ mod tests {
             r[renewal..at].contains("return;"),
             "a renewal under way returns before the refusal"
         );
-        let refused = &r[at..];
+        let call = r[at..]
+            .find(".refused(crate::account_restart::Reason::SessionEnded {")
+            .expect("the refusal's way (TASK-1188)");
+        assert!(call < r[at..].find("return;").unwrap());
+        let refused = fn_body(src, "pub(super) fn refused(");
         let close = refused
             .find("a_refused_accounts_windows_go();")
             .expect("the refusal closes its windows");
@@ -1358,9 +1362,15 @@ mod tests {
         // (Within refresh, which holds the refusal's answer: a window that
         // ran on past its function would find another one's steps.)
         let r = fn_body(src, "pub fn refresh(");
-        let refused = &r[r
+        let ended = &r[r
             .find("the account's session ended: signing in again")
             .expect("the refusal, in refresh")..];
+        assert!(
+            ended[..ended.find("return;").unwrap()]
+                .contains(".refused(crate::account_restart::Reason::SessionEnded {"),
+            "the refusal's way (TASK-1188)"
+        );
+        let refused = fn_body(src, "pub(super) fn refused(");
         let refused = &refused[..refused
             .find("begin_sign_in();")
             .expect("the refusal signs in again")];

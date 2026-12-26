@@ -340,6 +340,19 @@ impl Notifier {
         gone
     }
 
+    /// One notification: forgotten (its click does nothing), true when it
+    /// was still shown.
+    fn forget(&self, id: u32) -> bool {
+        let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
+        let had = shown.list.iter().any(|(i, _)| *i == id);
+        shown.list.retain(|(i, _)| *i != id);
+        self.pending
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take(id);
+        had
+    }
+
     /// Every notification shown, a call's too: forgotten, their ids
     /// returned (OST quitting: nothing is left to act on a click).
     fn forget_all(&self) -> Vec<u32> {
@@ -460,6 +473,69 @@ pub fn withdraw_now(id: u32) {
     });
 }
 
+/// The note that a refused sign-in needs you (TASK-1188): its id once
+/// shown, and whether it was withdrawn before that.
+#[derive(Default)]
+struct SignInNote {
+    id: Option<u32>,
+    withdrawn: bool,
+}
+
+static SIGN_IN_NOTE: Mutex<SignInNote> = Mutex::new(SignInNote {
+    id: None,
+    withdrawn: false,
+});
+
+/// What becomes of the sign-in note's id when the server gives it: kept
+/// to be withdrawn later, or closed at once when it was withdrawn
+/// meanwhile (true).
+fn sign_in_note_shown(note: &mut SignInNote, id: u32) -> bool {
+    if note.withdrawn {
+        return true;
+    }
+    note.id = Some(id);
+    false
+}
+
+/// The sign-in note withdrawn: its id to close, if it was shown.
+fn sign_in_note_withdrawn(note: &mut SignInNote) -> Option<u32> {
+    note.withdrawn = true;
+    note.id.take()
+}
+
+/// A refused sign-in's note (TASK-1188): shown as [`spawn_show`], and
+/// withdrawn by [`withdraw_sign_in_note`] once somebody has signed in.
+pub fn show_sign_in_note(toast: Toast, on_action: Option<OnAction>) {
+    let shown = desktop().show(toast, on_action);
+    crate::backend::runtime().spawn(async move {
+        match shown.await {
+            Ok(id) => {
+                let close = sign_in_note_shown(
+                    &mut SIGN_IN_NOTE.lock().unwrap_or_else(|e| e.into_inner()),
+                    id,
+                );
+                if close && desktop().forget(id) {
+                    desktop().close(vec![id]).await;
+                }
+            }
+            Err(e) => tracing::warn!("notification failed: {e}"),
+        }
+    });
+}
+
+/// Somebody signed in: the refused sign-in's note goes from the
+/// notification centre (a later one is shown again only by another
+/// refusal's restart).
+pub fn withdraw_sign_in_note() {
+    let id = sign_in_note_withdrawn(&mut SIGN_IN_NOTE.lock().unwrap_or_else(|e| e.into_inner()));
+    if let Some(id) = id
+        && let Some(n) = DESKTOP.get()
+        && n.forget(id)
+    {
+        crate::backend::runtime().spawn(n.close(vec![id]));
+    }
+}
+
 /// Another account, or a refused sign-in (Codex security review on #976):
 /// the desktop's notifications of the account before, but a call's, go
 /// from the notification centre, and their clicks and replies are
@@ -565,6 +641,21 @@ mod tests {
         assert!(p.take(19).is_none());
         assert!(p.take(20).is_some());
         assert!(p.take(MAX_PENDING as u32 + 19).is_some());
+    }
+
+    /// A refused sign-in's note: withdrawn once somebody signs in, also
+    /// when that comes before the server gave its id (then it is closed as
+    /// soon as the id comes); withdrawn twice, nothing more.
+    #[test]
+    fn the_sign_in_note_goes_once_somebody_signs_in_whenever_its_id_came() {
+        let mut note = SignInNote::default();
+        assert!(!sign_in_note_shown(&mut note, 7), "kept to withdraw");
+        assert_eq!(sign_in_note_withdrawn(&mut note), Some(7));
+        assert_eq!(sign_in_note_withdrawn(&mut note), None);
+        let mut early = SignInNote::default();
+        assert_eq!(sign_in_note_withdrawn(&mut early), None);
+        assert!(sign_in_note_shown(&mut early, 9), "closed as it comes");
+        assert_eq!(early.id, None);
     }
 }
 

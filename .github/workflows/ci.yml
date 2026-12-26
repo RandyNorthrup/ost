@@ -813,6 +813,12 @@ jobs:
             echo "::error::the release binary holds the user-namespace check's switch"; exit 1
           fi
           sh tools/ci/userns-fork-test.sh --binary target/release/ost-desktop
+          # The rc command that ends the session as a refused refresh token
+          # does (TASK-1188) lives in HarnessTimers.qml only; its backend
+          # call does nothing without the test-harness feature.
+          if grep -qa 'refusesession' target/release/ost-desktop; then
+            echo "::error::the release binary holds the harness's refusesession command"; exit 1
+          fi
           echo "no harness QML in the release build"
       - name: Compiler cache statistics
         if: ${{ !cancelled() }}

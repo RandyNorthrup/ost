@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T03:19:00Z'
-updated_date: '2026-12-26T10:15:00Z'
+updated_date: '2026-12-26T15:05:00Z'
 labels:
   - accounts
   - start
@@ -26,7 +26,7 @@ Since TASK-1153 another account's sign-in restarts OST, so within one process an
 - [ ] #2 With a call we have (has_call(), the one rule from #1036): the views are emptied at once as today, and the restart comes when the last call has ended; a clip being rendered, a recording being saved and a user's download are waited for the same way, the window showing the sign-in page meanwhile
 - [ ] #3 At most one restart per refusal, and none when nothing was loaded: the new process starts at the sign-in page without loading anything; a test with the refusal still standing sees exactly one restart
 - [ ] #4 Typed text is in the drafts before the restart and comes back only for the same account
-- [ ] #5 A start minimised to the tray shows the window; notifications already shown are closed before the exit
+- [ ] #5 A window shown at the refusal is shown again; a hidden or tray one stays hidden with one notification; notifications already shown are closed before the exit
 - [ ] #6 The policy's reason goes to the new process through the environment or a 0600 file, never the command line, and never holds a token; the restart is #1036's own, no second way
 <!-- AC:END -->
 
@@ -64,4 +64,6 @@ State check 2026-12-26 (main da5220d81): decided (coordinator, 2026-12-26 10:20 
 - The checked-reads work is kept as a patch (~/.cache/ost-agents/compose/t1188/wip-a3873099d.patch, the compose agent's), not a branch.
 - What a restart doesn't cover: the server's subscriptions (presence endpoint, Trouter and call registrations, roster subscriptions) run out there by themselves; the web profile's cookies are the same account's; the kept files on disk are shown only to their own account; the time until the restart (a call's end) keeps today's emptying.
 - Order: after the drafts fix and the tests/teardown PR (its 'end every call' is what #2 waits on); code only once #1036 is on main.
+
+AC #5 reworded (coordinator, 2026-12-26): a window shown at the refusal is shown again, not raised and not given the focus; a hidden or tray one stays hidden while a tray (a StatusNotifierItem host) can bring it back, else it is shown; minimised starts minimised on X11, and counts as shown on Wayland, which can't tell. The new process shows one notification in Teams' words ("Your account needs attention" / "Open Teams for more info.", OST for Teams) for a window not seen (hidden or minimised); a click shows the window, and it is withdrawn once somebody has signed in. Source: Teams 26334's own strings and the way it shows them (a banner for the sign-in request, a notification when interaction is needed), read locally.
 <!-- SECTION:NOTES:END -->

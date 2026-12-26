@@ -499,6 +499,21 @@ pub mod qobject {
         /// Nothing in other builds ("").
         #[qinvokable]
         fn harness_masked_meeting(self: Pin<&mut Backend>) -> QString;
+        /// Test-harness builds (the rc command `refusesession`, TASK-1188):
+        /// the account's sign-in ends as a refused refresh token ends it
+        /// (its tokens go) and OST goes the refusal's way; true when it
+        /// did. Nothing in other builds (false).
+        #[qinvokable]
+        fn harness_refuse_session(self: Pin<&mut Backend>) -> bool;
+        /// Main.qml: the window is "shown", "minimised" or "hidden" now
+        /// (a refusal's restart comes back so, TASK-1188).
+        #[qinvokable]
+        fn window_is(self: &Backend, state: &QString);
+        /// How the window was when the refusal that restarted this process
+        /// came ("shown", "minimised", "hidden"); "" when it isn't such a
+        /// restart (TASK-1188).
+        #[qinvokable]
+        fn restarted_window(self: &Backend) -> QString;
         /// Test-harness builds: the accounts harness's command file
         /// (`OST_ACCOUNTS_CMD`), so a plain launch (one instance per
         /// account, as the switcher needs) can be driven; "" otherwise.
@@ -18889,7 +18904,7 @@ fn allowed_tabs(mut tabs: Vec<api::tabs::Tab>) -> Vec<api::tabs::Tab> {
 
 /// Why the organization's policy refuses the signed-in account (None: it
 /// may be used, or nobody is signed in).
-fn account_policy_refusal() -> Option<String> {
+fn account_policy_refusal() -> Option<crate::account_restart::Reason> {
     let config = teams_cli::config::Config::load().ok()?;
     let me = config.identity()?;
     policy_refusal(
@@ -18899,23 +18914,48 @@ fn account_policy_refusal() -> Option<String> {
     )
 }
 
-/// Why the organization's policy refuses an account (`personal`, or a
-/// work account of `tenant`), as the sign-in screen says it; None when it
-/// may sign in.
+/// Whether the organization's policy refuses an account (`personal`, or a
+/// work account of `tenant`), and why ([`refusal_words`] says it); None
+/// when it may sign in.
 fn policy_refusal(
     policy: &teams_cli::policy::Policy,
     personal: bool,
     tenant: Option<&str>,
-) -> Option<String> {
+) -> Option<crate::account_restart::Reason> {
+    use crate::account_restart::Reason;
     use teams_cli::policy::AccountRefusal;
     match policy.account_allowed(personal, tenant) {
         Ok(()) => None,
-        Err(AccountRefusal::Personal) => Some(tr(
+        Err(AccountRefusal::Personal) => Some(Reason::PolicyPersonal),
+        Err(AccountRefusal::Tenant) => Some(Reason::PolicyTenant),
+    }
+}
+
+/// What the sign-in page says after a refused sign-in (TASK-1188). An
+/// ended session or one that needs you: Teams' words for its sign-in
+/// request banner (a personal account's are shorter), with the "Sign in"
+/// button the page has already.
+pub(crate) fn refusal_words(reason: crate::account_restart::Reason) -> String {
+    use crate::account_restart::Reason;
+    match reason {
+        Reason::SessionEnded { personal: true } | Reason::NeedsUser { personal: true } => {
+            teams_cli::i18n::tr_id("We need you to sign in again.", "auth:kdh3gq0ki")
+        }
+        Reason::SessionEnded { personal: false } | Reason::NeedsUser { personal: false } => {
+            teams_cli::i18n::tr_id(
+                "We need you to sign in again. This could be a request from your IT department or Teams, or the result of a password update.",
+                "auth:k5kew1spf",
+            )
+        }
+        Reason::PolicyPersonal => tr(
             "Your organization doesn't allow personal accounts in this app. Sign in with your work or school account.",
-        )),
-        Err(AccountRefusal::Tenant) => Some(tr(
+        ),
+        Reason::PolicyTenant => tr(
             "Your organization doesn't allow this account in this app. Sign in with an account from your organization.",
-        )),
+        ),
+        Reason::AnotherAccount => tr(
+            "OST restarted to sign in as another account. Without a keyring the sign-in isn't kept: please sign in again.",
+        ),
     }
 }
 
@@ -20788,20 +20828,43 @@ mod settings_cache_tests {
         ))
         .unwrap();
         assert!(
-            policy_refusal(&policy, true, None)
-                .unwrap()
+            refusal_words(policy_refusal(&policy, true, None).unwrap())
                 .contains("personal accounts")
         );
         assert!(
-            policy_refusal(&policy, false, Some("11111111-0000-4000-8000-000000000000"))
-                .unwrap()
-                .contains("account from your organization")
+            refusal_words(
+                policy_refusal(&policy, false, Some("11111111-0000-4000-8000-000000000000"))
+                    .unwrap()
+            )
+            .contains("account from your organization")
         );
         assert_eq!(policy_refusal(&policy, false, Some(ours)), None);
         // No policy: anyone signs in.
         let none = teams_cli::policy::Policy::default();
         assert_eq!(policy_refusal(&none, true, None), None);
         assert_eq!(policy_refusal(&none, false, Some("x")), None);
+    }
+
+    /// What the sign-in page says after a refusal (TASK-1188): Teams'
+    /// banner words for an ended session or one that needs you, a personal
+    /// account's shorter; the policy's own; the restart for another
+    /// account's.
+    #[test]
+    fn a_refusal_says_why_in_teams_words_by_the_accounts_kind() {
+        use crate::account_restart::Reason;
+        let work = "We need you to sign in again. This could be a request from your IT department or Teams, or the result of a password update.";
+        let personal = "We need you to sign in again.";
+        for (reason, words) in [
+            (Reason::SessionEnded { personal: false }, work),
+            (Reason::NeedsUser { personal: false }, work),
+            (Reason::SessionEnded { personal: true }, personal),
+            (Reason::NeedsUser { personal: true }, personal),
+        ] {
+            assert_eq!(refusal_words(reason), words, "{reason:?}");
+        }
+        assert!(refusal_words(Reason::PolicyPersonal).contains("personal accounts"));
+        assert!(refusal_words(Reason::PolicyTenant).contains("account from your organization"));
+        assert!(refusal_words(Reason::AnotherAccount).contains("another account"));
     }
 
     #[test]

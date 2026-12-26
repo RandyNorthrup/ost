@@ -727,7 +727,13 @@ mod qt_env_tests {
             .map(OsString::from)
             .to_vec();
         let start = super::audio_start::Start::for_tests(1);
-        for restarted in [true, false] {
+        // (A refused sign-in's restart, its window hidden: the whole value
+        // goes on, the window part too.)
+        let refused = super::account_restart::Restart {
+            reason: super::account_restart::Reason::NeedsUser { personal: false },
+            window: super::account_restart::Window::Hidden,
+        };
+        for restarted in [Some(refused), None] {
             let cmd = super::audio_restart_command(
                 "/opt/ost/ost".into(),
                 &start_args,
@@ -749,10 +755,14 @@ mod qt_env_tests {
                 envs[OsStr::new("QT_PLUGIN_PATH")],
                 Some(OsStr::new("/usr/lib/qt6/plugins"))
             );
+            let value = restarted.map(|r| r.env_value());
             assert_eq!(
-                envs.get(OsStr::new(super::account_restart::RESTARTED_ENV)),
-                restarted.then_some(&Some(OsStr::new("1"))),
-                "restarted: {restarted}"
+                envs.get(OsStr::new(super::account_restart::RESTART_ENV)),
+                value
+                    .as_ref()
+                    .map(|v| Some(OsStr::new(v.as_str())))
+                    .as_ref(),
+                "restarted: {restarted:?}"
             );
             assert!(!envs.contains_key(OsStr::new(super::audio_start::HANDED_OVER)));
         }
@@ -1419,11 +1429,11 @@ fn first_audio_devices(
                 args
             );
             eprintln!(
-                "audio-start-test: attempt {}, restarted for another account: {}, handed-over variable in environment: {}, account mark in environment: {}",
+                "audio-start-test: attempt {}, account restart: {}, handed-over variable in environment: {}, account mark in environment: {}",
                 start.attempt,
-                if account_restart::restarted_for_another_account() { "yes" } else { "no" },
+                account_restart::restarted().map_or_else(|| "none".to_string(), |r| r.env_value()),
                 if std::env::var_os(audio_start::HANDED_OVER).is_some() { "yes" } else { "no" },
-                if std::env::var_os(account_restart::RESTARTED_ENV).is_some() { "yes" } else { "no" },
+                if std::env::var_os(account_restart::RESTART_ENV).is_some() { "yes" } else { "no" },
             );
             stalls.then(|| std::time::Duration::from_secs(secs.parse().unwrap_or(20)))
         });
@@ -1452,7 +1462,7 @@ fn first_audio_devices(
                 start_args,
                 start,
                 qt_env::kept(),
-                account_restart::restarted_for_another_account(),
+                account_restart::restarted(),
             )
         });
         move || -> std::io::Error {
@@ -1810,10 +1820,12 @@ fn video_filter_in_use(settings: &serde_json::Map<String, serde_json::Value>) ->
 /// What the audio start guard's restart execs (TASK-1202): this start's
 /// own arguments, all of them (its link not opened yet, --autostart kept),
 /// the user's Qt variables put back, the next attempt's marker and the
-/// activation tokens; and, when this start is itself the restart for
-/// another account (`restarted`, TASK-1153), that mark again: it was taken
-/// out of the environment first thing, and the start after would otherwise
-/// not say why it asks for the sign-in again. Nothing else of the account
+/// activation tokens; and, when this start is itself an account's restart
+/// (`restarted`: for another account, TASK-1153, or a refused sign-in,
+/// TASK-1188), its whole value again, the window part too: it was taken out
+/// of the environment first thing, and the start after would otherwise not
+/// say why it asks for the sign-in, nor bring the window back as it was, nor
+/// hold a refusal's restart from restarting again before a load. Nothing else of the account
 /// restart's or of an earlier attempt's: their variables are out of this
 /// process's environment by now.
 fn audio_restart_command(
@@ -1821,13 +1833,13 @@ fn audio_restart_command(
     start_args: &[std::ffi::OsString],
     start: &audio_start::Start,
     kept: &[(&'static str, std::ffi::OsString)],
-    restarted: bool,
+    restarted: Option<account_restart::Restart>,
 ) -> std::process::Command {
     let mut cmd = std::process::Command::new(exe);
     cmd.args(start_args);
     qt_env::restore(&mut cmd, kept);
-    if restarted {
-        cmd.env(account_restart::RESTARTED_ENV, "1");
+    if let Some(restart) = restarted {
+        cmd.env(account_restart::RESTART_ENV, restart.env_value());
     }
     start.restart(cmd)
 }
@@ -1849,9 +1861,11 @@ fn restart_command(
             .filter(|a| Some(a.as_str()) != link && a.as_str() != AUTOSTART_FLAG),
     );
     qt_env::restore(&mut cmd, kept);
-    // The restart for another account (TASK-1153) tells its sign-in screen.
-    if account_restart::restarting() {
-        cmd.env(account_restart::RESTARTED_ENV, "1");
+    // The restart for another account (TASK-1153) or for a refused sign-in
+    // (TASK-1188) tells the new process why, and how the window was: codes
+    // only.
+    if let Some(restart) = account_restart::decided() {
+        cmd.env(account_restart::RESTART_ENV, restart.env_value());
     }
     cmd
 }
