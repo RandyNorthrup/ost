@@ -1798,6 +1798,9 @@ pub struct BackendRust {
     thumbnail_fetching: HashSet<String>,
 }
 
+/// What a breakout rooms action does (breakout_run_at, TASK-0943.11).
+#[path = "breakout_logic.rs"]
+mod breakout_logic;
 /// What a call's end event ends (on_call_event's call end, TASK-0943).
 #[path = "call_end_logic.rs"]
 mod call_end_logic;
@@ -1817,6 +1820,12 @@ mod delivered_call_tests;
 #[cfg_attr(ost_coverage, coverage(off))]
 #[path = "dropped_push_tests.rs"]
 mod dropped_push_tests;
+/// The connected call, answered or placed (MediaCall, TASK-0943.11).
+#[path = "media_call_logic.rs"]
+mod media_call_logic;
+/// What Teams Premium's entry points show (premium_view, TASK-0943.11).
+#[path = "premium_logic.rs"]
+mod premium_logic;
 
 /// A new call (TASK-1153: never for a refused account): an invitation, as
 /// on_call_event rings by, but a transfer replacing ours; or a call on
@@ -2253,11 +2262,7 @@ enum MediaCall<'a> {
 
 impl MediaCall<'_> {
     fn of(slot: &mut CallSlot) -> Option<MediaCall<'_>> {
-        match (slot.active.as_mut(), slot.outgoing.as_mut()) {
-            (Some(c), _) => Some(MediaCall::Answered(c)),
-            (None, Some(c)) => Some(MediaCall::Placed(c)),
-            _ => None,
-        }
+        media_call_logic::shown(slot.active.as_mut(), slot.outgoing.as_mut())
     }
 
     fn queue(&self) -> &OpQueue {
@@ -2271,14 +2276,8 @@ impl MediaCall<'_> {
         auth: &Option<anyhow::Result<CallAuth>>,
         change: Reoffer,
     ) -> MediaOp<()> {
-        let op = match self {
-            MediaCall::Answered(c) => MediaOp::Answered(match loaded_auth(auth) {
-                Ok(auth) => c.offer_media_op(auth, change),
-                Err(e) => Op::fail(e),
-            }),
-            MediaCall::Placed(c) => MediaOp::Placed(c.offer_media_op(change)),
-        };
-        if !op.is_failed() {
+        let op = media_call_logic::reoffer_op(self, auth, change);
+        if media_call_logic::awaits_answer(&op) {
             watch_reoffer(self);
         }
         op
@@ -2289,13 +2288,7 @@ impl MediaCall<'_> {
         auth: &Option<anyhow::Result<CallAuth>>,
         link: &str,
     ) -> Request<()> {
-        match self {
-            MediaCall::Answered(c) => match loaded_auth(auth) {
-                Ok(auth) => c.acknowledge_answer_request(auth, link),
-                Err(e) => teams_cli::calling::call_request::failed(e),
-            },
-            MediaCall::Placed(c) => c.acknowledge_answer_request(link),
-        }
+        media_call_logic::acknowledge(self, auth, link)
     }
 
     fn can_reoffer(&self) -> bool {
@@ -2360,9 +2353,7 @@ impl MediaCall<'_> {
     }
 
     fn set_camera(&mut self, on: bool) -> anyhow::Result<()> {
-        if on {
-            calling::video_allowed_now()?;
-        }
+        media_call_logic::camera_allowed(on, calling::video_allowed_now)?;
         either!(self, c => c.set_camera(on, camera_device()))
     }
 
@@ -3343,61 +3334,22 @@ async fn breakout_run_at(
     let client = TeamsClient::new().await?;
     let main = main.clone();
     let version = version.to_string();
-    let total = args["total"].as_u64().unwrap_or(0) as usize;
-    let str_of = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
+    let total = breakout_logic::total(args);
     let rooms_now = || async { br::list(&client, &main).await };
-    let pick = |rooms: &[br::Room], threads: &serde_json::Value| -> Vec<br::Coords> {
-        let wanted: Vec<String> = threads
-            .as_array()
-            .map(|a| a.iter().map(str_of).collect())
-            .unwrap_or_default();
-        rooms
-            .iter()
-            .filter(|r| wanted.is_empty() || wanted.contains(&r.coords.thread))
-            .map(|r| r.coords.clone())
-            .collect()
-    };
-    let find = |rooms: &[br::Room], thread: &str| {
-        rooms.iter().find(|r| r.coords.thread == thread).cloned()
-    };
     let mut csv_warnings: Vec<String> = Vec::new();
     match action {
         "refresh" => {}
         "create" => {
-            let rooms: Vec<br::NewRoom> = args["rooms"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|r| br::NewRoom {
-                    name: str_of(&r["name"]),
-                    participants: r["participants"].as_array().cloned().unwrap_or_default(),
-                })
-                .collect();
-            if rooms.is_empty() {
-                anyhow::bail!("No rooms to create");
-            }
+            let rooms = breakout_logic::new_rooms(args)?;
             let settings = args.get("settings").map(br::Settings::from_args);
             br::create(&client, &main, &rooms, settings.as_ref(), &version).await?;
         }
         "assign" => {
-            let current = rooms_now().await?;
-            let mut rooms = Vec::new();
-            for r in args["rooms"].as_array().into_iter().flatten() {
-                let mut room = find(&current, &str_of(&r["thread"])).context("No such room")?;
-                if let Some(n) = r["name"].as_str() {
-                    room.name = n.to_string();
-                }
-                room.participants = r["participants"].as_array().cloned().unwrap_or_default();
-                rooms.push(room);
-            }
+            let rooms = breakout_logic::assigned(&rooms_now().await?, args)?;
             br::assign(&client, &main, &rooms, total, &version).await?;
         }
         "open" | "close" => {
-            let current = rooms_now().await?;
-            let rooms = pick(&current, &args["threads"]);
-            if rooms.is_empty() {
-                anyhow::bail!("No rooms");
-            }
+            let rooms = breakout_logic::picked(&rooms_now().await?, &args["threads"])?;
             if action == "open" {
                 br::open(&client, &main, &rooms, total, &version).await?;
             } else {
@@ -3407,16 +3359,17 @@ async fn breakout_run_at(
         "settings" => {
             br::set_settings(&client, &main, &br::Settings::from_args(args), &version).await?;
         }
-        "add" => br::add_room(&client, &main, &str_of(&args["name"]), &[], &version).await?,
+        "add" => {
+            let name = breakout_logic::text(&args["name"]);
+            br::add_room(&client, &main, &name, &[], &version).await?;
+        }
         "rename" => {
-            let mut room =
-                find(&rooms_now().await?, &str_of(&args["thread"])).context("No such room")?;
-            room.name = str_of(&args["name"]);
+            let room = breakout_logic::renamed(&rooms_now().await?, args)?;
             br::update_room(&client, &room, &version).await?;
         }
         "delete" => {
-            let room =
-                find(&rooms_now().await?, &str_of(&args["thread"])).context("No such room")?;
+            let thread = breakout_logic::text(&args["thread"]);
+            let room = breakout_logic::find(&rooms_now().await?, &thread)?;
             br::delete_room(&client, &room.coords, &version).await?;
         }
         "delete_all" => br::delete_all(&client, &main, &rooms_now().await?, &version).await?,
@@ -3431,19 +3384,8 @@ async fn breakout_run_at(
         // matched by email to the meeting's invitees; rooms already made
         // are replaced.
         "import_csv" => {
-            // (A file URL from the dialog, decoded here, review M3a.)
-            let path = crate::link_gate::file_url_to_path(&str_of(&args["path"]));
-            if path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.to_ascii_lowercase())
-                != Some("csv".into())
-            {
-                anyhow::bail!(
-                    "We couldn't import this file. The file type, size, or content isn't supported. Please update the file and try again."
-                );
-            }
-            let text = std::fs::read_to_string(&path).context("We couldn't import this file. The file type, size, or content isn't supported. Please update the file and try again.")?;
+            let path = breakout_logic::csv_file(args)?;
+            let text = std::fs::read_to_string(&path).context(breakout_logic::CSV_REFUSED)?;
             let import = br::parse_csv(&text)?;
             let invitees = api::meeting_options::get(
                 &client,
@@ -3454,47 +3396,11 @@ async fn breakout_run_at(
             )
             .await?
             .invitees;
-            let mut warnings: Vec<&str> = import.warnings.clone();
-            let mut rooms = Vec::new();
-            for (name, emails) in &import.rooms {
-                let mut people = Vec::new();
-                for email in emails {
-                    let found = invitees.iter().find(|i| {
-                        i["upn"]
-                            .as_str()
-                            .or(i["email"].as_str())
-                            .is_some_and(|u| u.eq_ignore_ascii_case(email))
-                    });
-                    match found {
-                        Some(i) if i["mri"].is_string() && i["objectId"].is_string() => people.push(json!({
-                            "upn": email, "mri": i["mri"], "objectId": i["objectId"], "role": "admin",
-                            "tenantId": i.get("tenantId").cloned().unwrap_or(json!(main.tenant)),
-                        })),
-                        _ => {
-                            if !warnings.contains(&"UNMATCHED_PARTICIPANTS") {
-                                warnings.push("UNMATCHED_PARTICIPANTS");
-                            }
-                        }
-                    }
-                }
-                rooms.push(br::NewRoom {
-                    name: name.clone(),
-                    participants: people,
-                });
-            }
+            let (rooms, warnings) = breakout_logic::imported(&import, &invitees, &main.tenant);
             let existing = rooms_now().await?;
             if !existing.is_empty() {
-                br::delete_all(
-                    &client,
-                    &main,
-                    &existing,
-                    &(if version.is_empty() {
-                        String::new()
-                    } else {
-                        br::new_version(version.split('_').next().unwrap_or_default())
-                    }),
-                )
-                .await?;
+                let version = breakout_logic::replaced_version(&version);
+                br::delete_all(&client, &main, &existing, &version).await?;
             }
             br::create(&client, &main, &rooms, None, &version).await?;
             tracing::info!(rooms = rooms.len(), ?warnings, "breakout rooms imported");
@@ -3506,24 +3412,14 @@ async fn breakout_run_at(
                 .into_iter()
                 .map(|r| r.coords.thread)
                 .collect();
-            br::announce(&client, &main, &threads, &str_of(&args["message"])).await?;
+            let message = breakout_logic::text(&args["message"]);
+            br::announce(&client, &main, &threads, &message).await?;
         }
         other => anyhow::bail!("Unknown breakout action {other}"),
     }
     let rooms = rooms_now().await?;
     let settings = br::settings(&client, &main).await.unwrap_or_default();
-    Ok(json!({
-        "rooms": rooms.iter().map(|r| json!({
-            "name": r.name,
-            "thread": r.coords.thread,
-            "join_url": r.join_url,
-            "open": r.open,
-            "participants": r.participants,
-        })).collect::<Vec<_>>(),
-        "settings": settings,
-        "loaded": true,
-        "warnings": csv_warnings,
-    }))
+    Ok(breakout_logic::state(&rooms, &settings, &csv_warnings))
 }
 
 /// What the call window shows of a meeting once it's joined (or resumed).
@@ -7613,14 +7509,6 @@ fn save_premium_marks(user: &str, marks: &api::premium::EntryMarks) {
     }
 }
 
-/// A premium ECS switch that is on unless ECS turns it off (Teams'
-/// defaults for the post-trial page's buttons).
-fn premium_flag(key: &str) -> bool {
-    api::ecs::setting("premium", key)
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true)
-}
-
 /// Teams Premium as Teams' title bar and ··· menu show it, for QML: the
 /// pill ("days" with daysLeft, "get" for Get Premium, or ""), the menu
 /// row ("unlock", "benefits", "get" or ""), benefitsRow (Teams' separate
@@ -7630,35 +7518,22 @@ fn premium_flag(key: &str) -> bool {
 async fn premium_view(
     http: &reqwest::Client,
 ) -> (serde_json::Value, String, api::premium::EntryMarks) {
-    use api::premium::{MenuRow, Pill};
     let client = TeamsClient::new().await.ok();
     let license = match &client {
         Some(c) => api::ecs::license(c).await,
         None => None,
     };
-    let flag = |k: &str| {
-        license
-            .as_ref()
-            .and_then(|l| l.get(k))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-    };
-    let (tp_management, self_assigned) =
-        (flag("isTPManagement"), flag("isTeamsPremiumSelfAssigned"));
+    let license = premium_logic::Licence::read(license.as_ref());
     let user = client
         .as_ref()
         .and_then(|c| c.object_id())
         .unwrap_or_default();
     let policy = api::premium::policy(http).await;
-    let trial = api::premium::trial(http, tp_management || self_assigned).await;
-    if let (Err(e), Err(_)) = (&policy, &trial) {
+    let trial = api::premium::trial(http, license.licensed()).await;
+    if let Some(e) = premium_logic::unreadable(&policy, &trial) {
         tracing::warn!("premium trial: {}", short_error(e));
         let marks = premium_marks(&user);
-        return (
-            json!({ "mode": "none", "error": short_error(e) }),
-            user,
-            marks,
-        );
+        return (premium_logic::not_shown(&short_error(e)), user, marks);
     }
     let trial = trial.ok().flatten();
     let policy = policy.unwrap_or_default();
@@ -7668,28 +7543,18 @@ async fn premium_view(
     if !api::ecs::wait_loaded(std::time::Duration::from_secs(60)).await {
         tracing::warn!("premium: ECS settings didn't load");
         let marks = premium_marks(&user);
-        return (json!({ "mode": "none", "error": "ECS" }), user, marks);
+        return (premium_logic::not_shown("ECS"), user, marks);
     }
-    let ecs: serde_json::Map<String, serde_json::Value> = [
-        "enableTeamsPremiumGlobalEntry",
-        "enableLazyEligibilityCheckGlobalEntry",
-        "enableDtbPolicyCheck",
-        "enableTeamsPremiumPolicyDisabledGlobalEntry",
-        "enableTeamsPremiumLicensedBenefitsGlobal",
-        "premiumTitleBarConfig",
-    ]
-    .iter()
-    .filter_map(|k| Some((k.to_string(), api::ecs::setting("premium", k)?)))
-    .collect();
-    let cfg = api::premium::EntryConfig::from_ecs(&serde_json::Value::Object(ecs));
+    let setting = |k: &str| api::ecs::setting("premium", k);
+    let cfg = api::premium::EntryConfig::from_ecs(&premium_logic::entry_settings(setting));
     let marks = premium_marks(&user);
     let now = jiff::Timestamp::now();
     let tz = jiff::tz::TimeZone::system();
     let e = api::premium::entry(
         trial.as_ref(),
         &policy,
-        tp_management,
-        self_assigned,
+        license.tp_management,
+        license.self_assigned,
         &cfg,
         &marks,
         now,
@@ -7697,43 +7562,7 @@ async fn premium_view(
     );
     let today = now.to_zoned_datetime(tz.clone()).date();
     let days = trial.as_ref().and_then(|t| t.remaining_days(today, &tz));
-    let in_trial = matches!(e.menu, Some(MenuRow::Benefits));
-    let mode = match e.menu {
-        Some(MenuRow::Benefits) => "trial",
-        Some(MenuRow::Unlock) => "offer",
-        Some(MenuRow::Get) => "ended",
-        None => "none",
-    };
-    let v = json!({
-        "pill": match e.pill {
-            Some(Pill::DaysLeft(_)) => "days",
-            Some(Pill::PostTrial) | Some(Pill::PreTrial) => "get",
-            None => "",
-        },
-        "daysLeft": match e.pill { Some(Pill::DaysLeft(d)) => Some(d), _ => days },
-        "menu": match e.menu {
-            Some(MenuRow::Unlock) => "unlock",
-            Some(MenuRow::Benefits) => "benefits",
-            Some(MenuRow::Get) => "get",
-            None => "",
-        },
-        "benefitsRow": e.benefits_row,
-        "mode": mode,
-        "offered": mode == "offer",
-        "inTrial": in_trial,
-        "policy": policy,
-        "endDate": trial.as_ref().and_then(|t| t.end_date.clone()),
-        // The post-trial page's buttons (Teams: Request a license with ECS
-        // enableTeamsPremiumLicenseRequest; Buy now with
-        // enableTeamsPremiumDTBSelfPurchase and a policy that allows
-        // buying, opening teamsPremiumCenterSelfPurchaseLink).
-        "licenseRequest": premium_flag("enableTeamsPremiumLicenseRequest"),
-        "selfPurchase": premium_flag("enableTeamsPremiumDTBSelfPurchase")
-            && api::premium::self_purchase_allowed(&policy),
-        "selfPurchaseLink": api::ecs::setting("premium", "teamsPremiumCenterSelfPurchaseLink")
-            .and_then(|v| v.as_str().map(str::to_string))
-            .unwrap_or_else(|| api::premium::SELF_PURCHASE_LINK.to_string()),
-    });
+    let v = premium_logic::shown(&e, trial.as_ref(), days, &policy, setting);
     (v, user, e.marks)
 }
 
