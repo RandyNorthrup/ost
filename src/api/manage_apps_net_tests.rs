@@ -363,3 +363,106 @@ fn hidden_apps_and_bots_are_left_out() {
         "https://teams.microsoft.com/l/app/a%20b?source=manage-apps-copy-link"
     );
 }
+
+#[tokio::test]
+async fn installed_sorts_apps_with_updates_first() {
+    let server = MockServer::start();
+    let client = sign_in(&server);
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/apps/aggregatedEntitlements"),
+        200,
+        json!({"value": {
+            "userEntitlements": {"a": [
+                {"id": "alpha-1", "state": "Installed", "installedVersion": "2.0"},
+                {"id": "zeta-1", "state": "Installed", "installedVersion": "1.0"},
+                {"id": "auto-1", "state": "Installed", "installedVersion": "1.0"}
+            ]},
+            "definitions": {
+                "alpha-1": {"id": "alpha-1", "name": "Alpha", "version": "2.0"},
+                "zeta-1": {"id": "zeta-1", "name": "Zeta", "version": "2.0"},
+                "auto-1": {"id": "auto-1", "name": "Auto", "version": "2.0"}
+            },
+            "installedDefinitions": {
+                "alpha-1_2.0": {"version": "2.0"},
+                "zeta-1_1.0": {"version": "1.0"},
+                "auto-1_1.0": {"version": "1.0", "appUpgradeInfo": {"canBeContextlessAutoUpgraded": true}}
+            }
+        }}),
+    );
+    server.json(
+        "GET",
+        &format!("{MT}/beta/users/apps/entitlements"),
+        200,
+        json!([]),
+    );
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/joinedTeams"),
+        200,
+        json!({"value": []}),
+    );
+    server.json(
+        "GET",
+        &format!("{MT}/beta/users/apps/usage"),
+        200,
+        json!({}),
+    );
+    let apps = installed(&client, "az").await.unwrap();
+    let ids: Vec<&str> = apps.iter().map(|a| a.id.as_str()).collect();
+    assert_eq!(ids, ["zeta-1", "alpha-1", "auto-1"]);
+    assert!(apps[0].update);
+    assert_eq!(apps[0].update_version, "2.0");
+    assert!(!apps[1].update && apps[1].update_version.is_empty());
+    assert!(!apps[2].update && apps[2].update_version.is_empty());
+}
+
+#[tokio::test]
+async fn available_updates_reads_entitlements_and_fails_cleanly() {
+    let server = MockServer::start();
+    let client = sign_in(&server);
+    let url = format!("{MT}/beta/users/apps/aggregatedEntitlements");
+    let mut payload = json!({"value": {
+        "userEntitlements": {"a": [
+            {"id": "App-B", "state": "Installed", "installedVersion": "1.0"},
+            {"id": "App-A", "state": "InstalledAndFavorited", "installedVersion": "1.2"},
+            {"id": "Gone", "state": "Uninstalled", "installedVersion": "1.0"},
+            {"id": "Auto", "state": "Installed", "installedVersion": "1.0"},
+            {"id": MULTIMODAL_AI_BOT, "state": "Installed", "installedVersion": "1.0"}
+        ]},
+        "definitions": {
+            "App-B": {"version": "2.0"},
+            "App-A": {"version": "1.3"},
+            "Gone": {"version": "2.0"},
+            "Auto": {"version": "2.0"}
+        },
+        "installedDefinitions": {
+            "app-b_1.0": {},
+            "app-a_1.2": {},
+            "gone_1.0": {},
+            "auto_1.0": {"appUpgradeInfo": {"canBeContextlessAutoUpgraded": true}}
+        }
+    }});
+    payload["value"]["definitions"][MULTIMODAL_AI_BOT] = json!({"version": "2.0"});
+    payload["value"]["installedDefinitions"][format!("{MULTIMODAL_AI_BOT}_1.0")] = json!({});
+    server.json("POST", &url, 200, payload);
+    let got = available_updates(&client).await.unwrap();
+    assert_eq!(
+        got,
+        vec![
+            AppUpdate {
+                id: "app-a".into(),
+                version: "1.3".into(),
+            },
+            AppUpdate {
+                id: "app-b".into(),
+                version: "2.0".into(),
+            },
+        ]
+    );
+
+    // Failed read returns Err instead of a fake zero or panic.
+    server.json("POST", &url, 503, json!({}));
+    let e = available_updates(&client).await.unwrap_err();
+    assert!(format!("{e:#}").contains("Your apps"), "{e:#}");
+}

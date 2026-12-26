@@ -16,13 +16,23 @@
 //!   Z-A, apps with an update first;
 //! - each row expands to where the app is: "Personal app" and the teams.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use anyhow::{Context, Result};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::client::TeamsClient;
 use super::tabs;
+
+/// An installed app that has an update available (Teams'
+/// `installedAppsForUser`: `isUpdateAvailable`, `updateCount`; TASK-0722).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct AppUpdate {
+    /// The app's id in lower case.
+    pub id: String,
+    /// The definition's newer version.
+    pub version: String,
+}
 
 /// A team (or your personal scope) an app is installed in.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
@@ -51,6 +61,11 @@ pub struct InstalledApp {
     /// `built` (Built for your org: your org's own app), `shared` (Shared
     /// with you), or `team` (only in your teams).
     pub source: String,
+    /// It has an update (Teams' `isUpdateAvailable`; TASK-0722).
+    pub update: bool,
+    /// The newer definition version when `update` is true; empty otherwise.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub update_version: String,
 }
 
 /// Teams' burnt-in multimodal AI bot (config-prod multiModalAiBotId).
@@ -202,13 +217,41 @@ pub fn merge(
     };
     out.retain(|a| {
         let bot = bot_of(&a.id);
-        !a.id.is_empty()
-            && !hidden.iter().any(|h| {
-                h.eq_ignore_ascii_case(&a.id)
-                    || (!bot.is_empty() && h.to_lowercase().trim_start_matches("28:") == bot)
-            })
+        !a.id.is_empty() && !is_hidden(&a.id, &bot, hidden)
     });
     out
+}
+
+fn bot_id_in(def: &serde_json::Value) -> String {
+    def.pointer("/bots/0/botId")
+        .or_else(|| def.pointer("/bots/0/id"))
+        .and_then(|v| v.as_str())
+        .unwrap_or_default()
+        .to_lowercase()
+}
+
+fn is_hidden(id: &str, bot: &str, hidden: &[String]) -> bool {
+    hidden.iter().any(|h| {
+        h.eq_ignore_ascii_case(id)
+            || (!bot.is_empty() && h.to_lowercase().trim_start_matches("28:") == bot)
+    })
+}
+
+fn hidden_apps() -> Vec<String> {
+    // Teams hides the multimodal AI bot (ECS calling.enableMultiModalAiHideBot,
+    // on; multiModalAiBotId, Teams' default below when ECS leaves it out).
+    let hide = super::ecs::setting("calling", "enableMultiModalAiHideBot")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    if hide {
+        vec![
+            super::ecs::setting("calling", "multiModalAiBotId")
+                .and_then(|v| v.as_str().map(str::to_string))
+                .unwrap_or_else(|| MULTIMODAL_AI_BOT.to_string()),
+        ]
+    } else {
+        Vec::new()
+    }
 }
 
 /// A team's apps from an aggregatedEntitlements answer asked with team
@@ -238,7 +281,8 @@ pub fn team_apps_from(agg: &serde_json::Value, thread: &str) -> Vec<serde_json::
 }
 
 /// Teams' sorts: "Recently used" (the usage order, the rest after in
-/// their own order), "A-Z" or "Z-A" by name.
+/// their own order), "A-Z" or "Z-A" by name, with apps that have an
+/// update first (keeping each group's chosen order).
 pub fn sort(apps: &mut [InstalledApp], how: &str, mru: &[String]) {
     match how {
         "az" => apps.sort_by_key(|a| a.name.to_lowercase()),
@@ -255,10 +299,115 @@ pub fn sort(apps: &mut [InstalledApp], how: &str, mru: &[String]) {
             apps.sort_by_key(|a| pos.get(&a.id.to_lowercase()).copied().unwrap_or(usize::MAX));
         }
     }
+    // Stable sort: updated apps lead, each partition keeps its chosen order.
+    apps.sort_by_key(|a| !a.update);
+}
+
+/// Your apps that have an update, as Teams 26304's `appEntitlementsToApps`
+/// (worker module 89568 `eE`, read on testpc1 2026-12-12, TASK-0722)
+/// marks `isUpdateAvailable`: a personal installed entitlement (in
+/// `PERSONAL_STATES`, not hidden) with an `installedVersion` other than
+/// its definition's non-empty `version`, whose installed definition (keyed
+/// `"{id}_{installedVersion}"`, else by `id`) exists and can't be upgraded
+/// without asking (`appUpgradeInfo.canBeContextlessAutoUpgraded`).
+/// Returns `app_id (lower case) -> definition version`. Teams'
+/// `installedAppsForUser.updateCount` counts these entries.
+pub fn apps_with_updates(agg: &serde_json::Value, hidden: &[String]) -> BTreeMap<String, String> {
+    let defs = &agg["value"]["definitions"];
+    let installed = &agg["value"]["installedDefinitions"];
+    let mut out = BTreeMap::new();
+    for e in agg
+        .pointer("/value/userEntitlements")
+        .and_then(|u| u.as_object())
+        .into_iter()
+        .flat_map(|o| o.values())
+        .filter_map(|l| l.as_array())
+        .flatten()
+    {
+        let Some(id) = e
+            .get("id")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        else {
+            continue;
+        };
+        let Some(state) = e.get("state").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if !PERSONAL_STATES.contains(&state) {
+            continue;
+        }
+        let Some(def) = defs.get(id) else { continue };
+        let bot = bot_id_in(def);
+        if is_hidden(id, &bot, hidden) {
+            continue;
+        }
+        let Some(version) = e
+            .get("installedVersion")
+            .and_then(|v| v.as_str())
+            .filter(|v| !v.is_empty())
+        else {
+            continue;
+        };
+        let Some(def_version) = def
+            .get("version")
+            .and_then(|v| v.as_str())
+            .filter(|v| !v.is_empty())
+        else {
+            continue;
+        };
+        if def_version == version {
+            continue;
+        }
+        let id_lower = id.to_lowercase();
+        let key_lower = format!("{id_lower}_{version}");
+        let key_raw = format!("{id}_{version}");
+        let Some(inst) = installed
+            .get(&key_lower)
+            .or_else(|| installed.get(&key_raw))
+            .or_else(|| installed.get(id))
+            .or_else(|| installed.get(&id_lower))
+        else {
+            continue;
+        };
+        let auto = inst
+            .pointer("/appUpgradeInfo/canBeContextlessAutoUpgraded")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if !auto {
+            out.insert(id_lower, def_version.to_string());
+        }
+    }
+    out
+}
+
+/// Your installed apps that have an update, for the Store's Manage your
+/// apps badge (Teams' `installedAppsForUser`: `isUpdateAvailable`; its
+/// `updateCount` is how many).
+pub async fn available_updates(client: &TeamsClient) -> Result<Vec<AppUpdate>> {
+    let (base, token) = tabs::middle_tier(client).await?;
+    let agg: serde_json::Value = client
+        .http()
+        .post(format!(
+            "{base}/beta/users/apps/aggregatedEntitlements?appbarview=userpinned"
+        ))
+        .bearer_auth(&token)
+        .json(&serde_json::json!([]))
+        .send()
+        .await?
+        .error_for_status()
+        .context("Your apps")?
+        .json()
+        .await?;
+    let hidden = hidden_apps();
+    Ok(apps_with_updates(&agg, &hidden)
+        .into_iter()
+        .map(|(id, version)| AppUpdate { id, version })
+        .collect())
 }
 
 /// Your installed apps for Manage your apps, sorted `how` ("recent",
-/// "az", "za").
+/// "az", "za"), the ones with an update first (as Teams lists them).
 pub async fn installed(client: &TeamsClient, how: &str) -> Result<Vec<InstalledApp>> {
     let (base, token) = tabs::middle_tier(client).await?;
     let agg: serde_json::Value = client
@@ -394,21 +543,18 @@ pub async fn installed(client: &TeamsClient, how: &str) -> Result<Vec<InstalledA
             *apps = team_apps_from(&agg, &place.thread);
         }
     }
-    // Teams hides the multimodal AI bot (ECS calling.enableMultiModalAiHideBot,
-    // on; multiModalAiBotId, Teams' default below when ECS leaves it out).
-    let hide = super::ecs::setting("calling", "enableMultiModalAiHideBot")
-        .and_then(|v| v.as_bool())
-        .unwrap_or(true);
-    let hidden: Vec<String> = if hide {
-        vec![
-            super::ecs::setting("calling", "multiModalAiBotId")
-                .and_then(|v| v.as_str().map(str::to_string))
-                .unwrap_or_else(|| MULTIMODAL_AI_BOT.to_string()),
-        ]
-    } else {
-        Vec::new()
-    };
+    let hidden = hidden_apps();
     let mut apps = merge(&personal, &definitions, &shared, &teams, &hidden);
+    let updates = apps_with_updates(&agg, &hidden);
+    for a in apps.iter_mut() {
+        if a.personal
+            && !a.shared
+            && let Some(ver) = updates.get(&a.id.to_lowercase())
+        {
+            a.update = true;
+            a.update_version = ver.clone();
+        }
+    }
     let mru = super::tab_add::apps_usage(client).await;
     sort(&mut apps, how, &mru);
     Ok(apps)
@@ -553,6 +699,104 @@ mod tests {
         assert_eq!(apps[0]["state"], "Installed");
         assert_eq!(apps[1]["id"], "x");
         assert!(team_apps_from(&agg, "19:other@thread.tacv2").is_empty());
+    }
+
+    #[test]
+    fn updates_as_teams_marks_them() {
+        // Older installedVersion with its installedDefinition; fallback lookup
+        // by bare id; auto-upgraded; up to date; missing installedDefinition;
+        // missing installedVersion; missing/empty definition version; non-
+        // installed states (Uninstalled, InstalledAndPermanent, Featured);
+        // hidden app id and hidden bot id.
+        let agg = serde_json::json!({"value": {
+            "userEntitlements": {"p": [
+                {"id": "Old", "state": "Installed", "installedVersion": "1.0"},
+                {"id": "ById", "state": "AdminPreInstalled", "installedVersion": "1.0"},
+                {"id": "auto", "state": "Installed", "installedVersion": "1.0"},
+                {"id": "same", "state": "Installed", "installedVersion": "2.0"},
+                {"id": "lost", "state": "Installed", "installedVersion": "1.0"},
+                {"id": "none", "state": "Installed"},
+                {"id": "nodefver", "state": "Installed", "installedVersion": "1.0"},
+                {"id": "emptydefver", "state": "Installed", "installedVersion": "1.0"},
+                {"id": "removed", "state": "Uninstalled", "installedVersion": "1.0"},
+                {"id": "perm", "state": "InstalledAndPermanent", "installedVersion": "1.0"},
+                {"id": "feat", "state": "Featured", "installedVersion": "1.0"},
+                {"id": "hidden-id", "state": "Installed", "installedVersion": "1.0"},
+                {"id": "hidden-bot", "state": "Installed", "installedVersion": "1.0"}
+            ]},
+            "definitions": {
+                "Old": {"version": "2.0"},
+                "ById": {"version": "3.1"},
+                "auto": {"version": "2.0"},
+                "same": {"version": "2.0"},
+                "lost": {"version": "2.0"},
+                "none": {"version": "2.0"},
+                "nodefver": {},
+                "emptydefver": {"version": ""},
+                "removed": {"version": "2.0"},
+                "perm": {"version": "2.0"},
+                "feat": {"version": "2.0"},
+                "hidden-id": {"version": "2.0"},
+                "hidden-bot": {"version": "2.0", "bots": [{"botId": "bot-9"}]}
+            },
+            "installedDefinitions": {
+                "old_1.0": {"version": "1.0"},
+                "ById": {"version": "1.0"},
+                "auto_1.0": {"appUpgradeInfo": {"canBeContextlessAutoUpgraded": true}},
+                "same_2.0": {},
+                "none": {},
+                "nodefver_1.0": {},
+                "emptydefver_1.0": {},
+                "removed_1.0": {},
+                "perm_1.0": {},
+                "feat_1.0": {},
+                "hidden-id_1.0": {},
+                "hidden-bot_1.0": {}
+            }
+        }});
+        let got = apps_with_updates(&agg, &["HIDDEN-ID".into(), "28:BOT-9".into()]);
+        assert_eq!(
+            got,
+            BTreeMap::from([
+                ("byid".to_string(), "3.1".to_string()),
+                ("old".to_string(), "2.0".to_string()),
+            ])
+        );
+    }
+
+    #[test]
+    fn sort_puts_updates_first_in_every_order() {
+        let mk = |id: &str, name: &str, update: bool| InstalledApp {
+            id: id.into(),
+            name: name.into(),
+            update,
+            ..Default::default()
+        };
+        let mut apps = vec![
+            mk("a", "Alpha", false),
+            mk("d", "Delta", true),
+            mk("b", "Bravo", true),
+            mk("c", "Charlie", false),
+        ];
+        sort(&mut apps, "az", &[]);
+        assert_eq!(
+            apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["b", "d", "a", "c"]
+        );
+        sort(&mut apps, "za", &[]);
+        assert_eq!(
+            apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["d", "b", "c", "a"]
+        );
+        sort(
+            &mut apps,
+            "recent",
+            &["c".into(), "d".into(), "a".into(), "b".into()],
+        );
+        assert_eq!(
+            apps.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["d", "b", "c", "a"]
+        );
     }
 }
 
