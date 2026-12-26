@@ -5,9 +5,9 @@ title: >-
   for
 status: Done
 assignee:
-  - '@claude-callbar'
+  - '@callbar-agent'
 created_date: '2026-12-25T04:28:00Z'
-updated_date: '2026-12-25T21:16:00Z'
+updated_date: '2026-12-26T00:35:00Z'
 labels:
   - calling
   - meetings
