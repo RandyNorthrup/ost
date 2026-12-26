@@ -1017,9 +1017,11 @@ Rectangle {
     // container, as Teams hosts it (ChannelPageTab, docs/spec/loop-host.md).
     readonly property var webTab: channelTabs.find(t => t.name === tab && t.kind === "ChannelPage") || null
     // New pages this OST added (their pages are made when they open), and
-    // whether the tab being added is one.
+    // the channels one is being added in: the answer names its channel and
+    // may come once another is open (TASK-0961;
+    // tst_conversation_added_tabs.qml).
     property var newPageTabs: []
-    property bool pendingNewPage: false
+    property var newPagesAsked: []
     function openTab(i) { if (i < tabNames.length) tab = i === 0 ? "" : tabNames[i] }
     // A tab picked from "+N": a website tab opens in the browser, as
     // Teams opens it; any other becomes the open tab.
@@ -1046,10 +1048,11 @@ Rectangle {
         else if (key === "existingPage") existingPageDialog.start(root.teamId, root.chatId)
         // New page: Teams adds an "Untitled page" tab at once and opens it;
         // Loop's page container makes the page.
-        else if (key === "newPage") { root.pendingNewPage = true; Backends.appHost.addNewPageTab(root.teamId, root.chatId) }
+        else if (key === "newPage") { root.newPagesAsked = root.newPagesAsked.concat([root.chatId]); Backends.appHost.addNewPageTab(root.teamId, root.chatId) }
     }
     // A tab just added opens, as Teams opens it (not a website tab, which
-    // opens in the browser).
+    // opens in the browser), once the tabs are read again; not when you
+    // come back after opening another chat or channel first.
     property string pendingOpenTab: ""
     onChannelTabsChanged: if (pendingOpenTab) {
         const t = channelTabs.find(x => x.id === pendingOpenTab)
@@ -1789,7 +1792,7 @@ Rectangle {
         tabExpanded = false
         tabConversationTab = null
         openedAt = new Date()
-        tab = ""; finding = false; findMark = { id: "", terms: [] }; seekId = ""; participants.visible = false
+        tab = ""; pendingOpenTab = ""; finding = false; findMark = { id: "", terms: [] }; seekId = ""; participants.visible = false
         channelPosts.heldPost = ""
         // (Teams closes a chat's Copilot when another chat opens.)
         copilotOpen = false; copilotHistoryOpen = false; copilotUnread = 0
@@ -7209,10 +7212,14 @@ Rectangle {
             if (r.op === "rename" && renameDialog.tab && r.tab === renameDialog.tab.id) {
                 if (r.ok) { if (root.tab === renameDialog.tab.name) root.tab = renameField.text.trim(); renameDialog.close() }
                 else { renameDialog.saving = false; renameDialog.failure = qsTr("Unable to save %1 tab configuration.").arg(renameDialog.tab.name) }
-            } else if (r.op === "add" && r.ok && r.conversation === root.chatId && r.tab && root.visible) {
+            } else if (r.op === "add") {
                 // A New page's tab: its page is made when it opens.
-                if (root.pendingNewPage) { root.newPageTabs = root.newPageTabs.concat([r.tab]); root.pendingNewPage = false }
-                root.pendingOpenTab = r.tab
+                const asked = root.newPagesAsked.indexOf(r.conversation)
+                if (asked >= 0) {
+                    root.newPagesAsked = root.newPagesAsked.filter((_, i) => i !== asked)
+                    if (r.ok && r.tab) root.newPageTabs = root.newPageTabs.concat([r.tab])
+                }
+                if (r.ok && r.conversation === root.chatId && r.tab && root.visible) root.pendingOpenTab = r.tab
             } else if (r.op === "remove" && removeDialog.tab && r.tab === removeDialog.tab.id) {
                 if (r.ok) { if (root.tab === removeDialog.tab.name) root.tab = ""; removeDialog.close() }
                 else { removeDialog.removing = false; removeDialog.failure = qsTr("We couldn't remove your tab. Please try later.") }
