@@ -9,10 +9,10 @@
 //! the status bar says to check the chat first.
 
 use super::{
-    FilesText, Returned, UPLOADED_LINE, current_upload, draft_row_name, file_line_names,
-    file_stamp, files_back_draft, files_may_have_gone, files_not_sent_text, is_reply_key,
-    keep_returned_files, named_files, offer_ends, offer_starts, reply_channel, returned_draft,
-    returned_file_lines, returns_text, take_marker, take_returned_files_of,
+    FilesText, Returned, UPLOADED_LINE, box_beside_kept, current_upload, draft_row_name,
+    file_line_names, file_stamp, files_back_draft, files_may_have_gone, files_not_sent_text,
+    is_reply_key, keep_returned_files, named_files, offer_ends, offer_starts, reply_channel,
+    returned_draft, returned_file_lines, returns_text, take_marker, take_returned_files_of,
 };
 use serde_json::json;
 use std::collections::HashMap;
@@ -678,4 +678,159 @@ fn a_second_failure_in_a_row_comes_back_too() {
     assert!(rich.contains("let (taken, _) = self.as_mut().hand_back(&back.chat, &back.draft);"));
     assert!(rich.contains("if taken {\n                return;"));
     assert!(rich.contains("returned_draft(back.draft, old)"));
+}
+
+/// What a box held at a refused sign-in (Codex on #976), as its
+/// draftsDue sends it: text, RichText's HTML, pictures, options, post
+/// fields, and the text the box took from its kept draft.
+fn held(text: &str, took: &str) -> serde_json::Value {
+    json!({ "text": text, "html": format!("<p>{text}</p>"), "media": [], "quote": null,
+            "importance": "", "scheduleAt": 0, "post": null, "took": took })
+}
+
+/// Two boxes with the same key (a post's reply box and its thread's
+/// window), each with its own text: both are kept, the later box's first.
+#[test]
+fn two_boxes_with_one_key_keep_both_texts() {
+    let (first, joined) = box_beside_kept(held("the reply box's", ""), None).expect("kept");
+    assert!(!joined, "nothing was kept before it");
+    assert_eq!(first.text, "the reply box's");
+    let (both, joined) =
+        box_beside_kept(held("the thread window's", ""), Some(first)).expect("kept");
+    assert!(joined, "the first box's kept beside it");
+    assert_eq!(both.text, "the thread window's\nthe reply box's");
+    assert!(
+        both.html.contains("<p>the thread window's</p>")
+            && both.html.contains("<p>the reply box's</p>")
+    );
+}
+
+/// The same text a second time (both boxes show the draft, or the box
+/// saves again), or the text the box took and typed on from: replaced,
+/// never doubled.
+#[test]
+fn the_same_text_is_kept_once() {
+    let (once, _) = box_beside_kept(held("the reply", ""), None).unwrap();
+    let (again, joined) = box_beside_kept(held("the reply", ""), Some(once)).unwrap();
+    assert!(!joined);
+    assert_eq!(again.text, "the reply", "kept once");
+    assert_eq!(again.html, "<p>the reply</p>");
+    let taken = super::Draft {
+        text: "taken".into(),
+        html: "<p>taken</p>".into(),
+        ..Default::default()
+    };
+    let (on, joined) = box_beside_kept(held("taken, and typed on", "taken"), Some(taken)).unwrap();
+    assert!(!joined, "the box's own draft");
+    assert_eq!(on.text, "taken, and typed on");
+}
+
+/// A channel's window's new post where the channel holds a draft of its
+/// own: both, the post's fields with them; a post with only its title is
+/// kept too; a box with nothing in it keeps nothing.
+#[test]
+fn a_new_post_beside_the_channels_draft_and_a_title_alone() {
+    let mut post = held("a new post", "");
+    post["post"] = json!({ "subject": "Plans", "title": "", "theme": "", "image": "", "replyPermission": "", "crossPost": [] });
+    let own = super::Draft {
+        text: "the channel's own".into(),
+        html: "<p>the channel's own</p>".into(),
+        importance: "urgent".into(),
+        schedule_ms: 1_798_561_020_000,
+        ..Default::default()
+    };
+    let (both, joined) = box_beside_kept(post.clone(), Some(own.clone())).unwrap();
+    assert!(joined);
+    assert_eq!(both.text, "a new post\nthe channel's own");
+    assert_eq!(both.post.as_ref().unwrap()["subject"], "Plans");
+    // (The box set no option: the kept draft's stay, its time too.)
+    assert_eq!(both.importance, "urgent");
+    assert_eq!(both.schedule_ms, 1_798_561_020_000);
+    // The box's own option wins over the kept one.
+    let mut high = post.clone();
+    high["importance"] = json!("high");
+    assert_eq!(
+        box_beside_kept(high, Some(own.clone()))
+            .unwrap()
+            .0
+            .importance,
+        "high"
+    );
+    // Its title alone.
+    let mut title = held("", "");
+    title["html"] = json!("");
+    title["post"] = post["post"].clone();
+    let (alone, joined) = box_beside_kept(title.clone(), None).unwrap();
+    assert!(!joined);
+    assert_eq!(alone.text, "");
+    assert_eq!(alone.post.as_ref().unwrap()["subject"], "Plans");
+    let (with, joined) = box_beside_kept(title, Some(own)).unwrap();
+    assert!(joined);
+    assert_eq!(with.text, "the channel's own");
+    assert_eq!(with.post.as_ref().unwrap()["subject"], "Plans");
+    // Nothing in the box.
+    let mut empty = held("", "");
+    empty["html"] = json!("");
+    assert!(box_beside_kept(empty, None).is_none());
+}
+
+/// The box's own draft (it took it, with a time and a quote, and the
+/// person removed both): the box is right about its options as a whole,
+/// neither comes back at the refusal. Another box's title alone stays.
+#[test]
+fn the_boxs_own_draft_takes_its_options_from_the_box() {
+    let taken = super::Draft {
+        text: "taken".into(),
+        html: "<p>taken</p>".into(),
+        quote: Some(api::messages::Quote {
+            message_id: "1797900000001".into(),
+            sender_mri: "8:orgid:a".into(),
+            sender_name: "Ay".into(),
+            preview: "quoted".into(),
+        }),
+        importance: "urgent".into(),
+        schedule_ms: 1_798_561_020_000,
+        ..Default::default()
+    };
+    let (d, joined) = box_beside_kept(held("taken, and typed on", "taken"), Some(taken)).unwrap();
+    assert!(!joined);
+    assert_eq!(
+        (d.quote.is_none(), d.importance.as_str(), d.schedule_ms),
+        (true, "", 0),
+        "neither the time nor the quote comes back"
+    );
+    // A title alone kept by another box: its fields stay.
+    let title = super::Draft {
+        post: Some(json!({ "subject": "Plans" })),
+        ..Default::default()
+    };
+    let (d, _) = box_beside_kept(held("a reply", ""), Some(title)).unwrap();
+    assert_eq!(d.post.as_ref().unwrap()["subject"], "Plans");
+}
+
+/// A box that stays open after its reply was kept beside another's: the
+/// next refusal finds its text in the draft already and leaves it as it
+/// is, whichever came first; each text is there once.
+#[test]
+fn a_second_refusal_keeps_each_text_once() {
+    // The thread's window first, the reply box beside it (it gave up the
+    // key): its text leads.
+    let (first, _) = box_beside_kept(held("the window's", ""), None).unwrap();
+    let (both, joined) = box_beside_kept(held("the reply box's", ""), Some(first)).unwrap();
+    assert!(joined);
+    let (again, joined) = box_beside_kept(held("the reply box's", ""), Some(both.clone())).unwrap();
+    assert!(joined);
+    assert_eq!(again.text, "the reply box's\nthe window's", "once each");
+    assert_eq!(again, both);
+    // The reply box first (it keeps the key, its own text taken), the
+    // window's beside it: its text ends the draft.
+    let (first, _) = box_beside_kept(held("the reply box's", ""), None).unwrap();
+    let (both, _) = box_beside_kept(held("the window's", ""), Some(first)).unwrap();
+    let (again, joined) = box_beside_kept(
+        held("the reply box's", "the reply box's"),
+        Some(both.clone()),
+    )
+    .unwrap();
+    assert!(joined);
+    assert_eq!(again.text, "the window's\nthe reply box's", "once each");
 }

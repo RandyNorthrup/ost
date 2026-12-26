@@ -373,6 +373,15 @@ Item {
         compose.videoClip = null
     }
     Component.onCompleted: { syncReplies(); reopen() }
+    // A refused sign-in, before the drafts are sealed and this view's window
+    // closes (Codex on #976): the reply being written is the same account's,
+    // kept under its post as a reply that couldn't go is, so signing in
+    // again finds it here (reopen's takeKept). A threads channel's thread is
+    // a Conversation, which saves its own.
+    Connections {
+        target: Backends.chat
+        function onDraftsDue() { if (win.openedKey && !win.chatThread) DraftKeys.keepBox(Backends.chat, compose, win.openedKey) }
+    }
     Component.onDestruction: if (openedKey) { const p = openedKey.split(";messageid="); Backends.chat.closeThreadWindow(p[0], p[1]) }
 
     // Test hooks.

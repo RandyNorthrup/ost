@@ -118,6 +118,20 @@ Item {
         if (box.loopSending) box.loopSendingChanged.connect(() => { if (!box.loopSending) box.destroy() })
         else box.destroy()
     }
+    // A refused sign-in, before the drafts are sealed (Codex on #976): each
+    // open reply box's reply is kept under its post (its own channel's: the
+    // box outlasts a switch), so the same account signing in again finds it
+    // when the box opens (openReply's takeKept), in this window or another.
+    Connections {
+        target: root.chatApi
+        ignoreUnknownSignals: true
+        function onDraftsDue() {
+            for (const id in root.replyBoxes) {
+                const box = root.replyBoxes[id]
+                DraftKeys.keepBox(root.chatApi, box, box.channel + ";messageid=" + id)
+            }
+        }
+    }
     /// A card shows its post's box (or lets go of it).
     function placeReplyBox(box, holder) {
         if (!box || box.parent === holder) return
