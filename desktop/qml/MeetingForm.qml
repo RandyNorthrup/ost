@@ -5129,6 +5129,8 @@ Item {
                         validator: IntValidator { bottom: 1; top: 99 }
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                         onTextEdited: if (+text > 0) recDialog.interval = +text
+                        // (A Tab stop, TASK-0857.01.)
+                        activeFocusOnTab: true
                         Accessible.name: qsTr("Repeat every")
                     }
                 }
@@ -5139,6 +5141,16 @@ Item {
                     FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 16; color: theme.textSecondary }
                     TapHandler { onTapped: unitMenu.open() }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
+                    // (By keyboard as by mouse, TASK-0857.01: as Response in
+                    // the RSVP note dialog.)
+                    activeFocusOnTab: true
+                    function openByKey() { unitMenu.open(); unitMenu.focusRing = true }
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) unitBox.openByKey() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) unitBox.openByKey() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) unitBox.openByKey() }
+                    Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) unitBox.openByKey() }
+                    FocusRing {}
+                    Accessible.focusable: true
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: qsTr("Repeat unit")
                     Accessible.description: unitBoxText.text
@@ -5173,13 +5185,21 @@ Item {
                         color: on ? theme.brandFill : dotHover.hovered ? theme.rowHover : "transparent"
                         Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: dayDot.modelData; font.family: theme.font; font.pixelSize: 14; color: theme.onFill(dayDot, dayDot.on ? "white" : theme.textSecondary) }
                         HoverHandler { id: dotHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler {
-                            onTapped: {
-                                const d = recDialog.days.slice(), i = d.indexOf(dayDot.index)
-                                if (i >= 0) { if (d.length > 1) d.splice(i, 1) } else d.push(dayDot.index)
-                                recDialog.days = d.sort()
-                            }
+                        // (The last day on stays on, as by mouse.)
+                        function toggle() {
+                            const d = recDialog.days.slice(), i = d.indexOf(dayDot.index)
+                            if (i >= 0) { if (d.length > 1) d.splice(i, 1) } else d.push(dayDot.index)
+                            recDialog.days = d.sort()
                         }
+                        TapHandler { onTapped: dayDot.toggle() }
+                        // (By keyboard as by mouse, TASK-0857.01: each day a
+                        // Tab stop; Space, Enter or Return switch it.)
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dayDot.toggle() }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dayDot.toggle() }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dayDot.toggle() }
+                        FocusRing { radius: 18 }
+                        Accessible.focusable: true
                         Accessible.role: Accessible.CheckBox
                         Accessible.name: root.dayLabels[index]
                         Accessible.checked: on
@@ -5202,8 +5222,19 @@ Item {
                     Text { id: endText; anchors.centerIn: parent; textFormat: Text.PlainText; text: recDialog.end ? root.fmtDate(recDialog.end) : qsTr("Select date"); font.family: theme.font; font.pixelSize: 14; color: recDialog.end ? theme.text : theme.textSecondary }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: endPicker.openPicker() }
+                    // (By keyboard as by mouse, TASK-0857.01: a Tab stop;
+                    // Enter, Return, Space or Alt+Down open the picker with
+                    // the keyboard in it (arrows, Enter picks, Esc closes and
+                    // the focus is back here).)
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) endPicker.openByKey() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) endPicker.openByKey() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) endPicker.openByKey() }
+                    Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) endPicker.openByKey() }
+                    FocusRing {}
+                    Accessible.focusable: true
                     Accessible.role: Accessible.Button
-                    Accessible.name: qsTr("End date")
+                    Accessible.name: recDialog.end ? qsTr("End date, %1").arg(root.fmtDate(recDialog.end)) : qsTr("End date")
                     DatePickerField {
                         id: endPicker
                         bare: true; width: endBox.width; height: endBox.height
@@ -5212,14 +5243,15 @@ Item {
                         onPicked: d => recDialog.end = d
                     }
                 }
-                LinkButton { visible: !!recDialog.end; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Remove"); bold: true; onClicked: recDialog.end = null }
+                // (Remove, Cancel and Save: Tab stops in the dialog, TASK-0857.01.)
+                LinkButton { visible: !!recDialog.end; anchors.verticalCenter: parent.verticalCenter; label: qsTr("Remove"); bold: true; activeFocusOnTab: true; onClicked: recDialog.end = null }
             }
             Text { x: 112; textFormat: Text.PlainText; text: root.summary(recDialog.kept()); font.family: theme.font; font.pixelSize: 12; color: theme.text }
             Row {
                 anchors.right: parent.right
                 spacing: 8
-                FormButton { label: qsTr("Cancel"); onClicked: recDialog.close() }
-                FormButton { primary: true; label: qsTr("Save"); onClicked: root.saveDialogRepeat() }
+                FormButton { label: qsTr("Cancel"); tabbable: true; onClicked: recDialog.close() }
+                FormButton { primary: true; label: qsTr("Save"); tabbable: true; onClicked: root.saveDialogRepeat() }
             }
         }
     }
@@ -5621,6 +5653,17 @@ Item {
                 FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: respMenu.open() }
+                // (By keyboard as by mouse, TASK-0857.01: a Tab stop; Enter,
+                // Return, Space or Alt+Down open the list with the keyboard
+                // on its first row.)
+                activeFocusOnTab: true
+                function openByKey() { respMenu.open(); respMenu.focusRing = true }
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) respBox.openByKey() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) respBox.openByKey() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) respBox.openByKey() }
+                Keys.onDownPressed: e => { e.accepted = !!(e.modifiers & Qt.AltModifier); if (e.accepted && KeyPress.acts(e)) respBox.openByKey() }
+                FocusRing {}
+                Accessible.focusable: true
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Response")
                 // (None chosen: no value; "Select an option" is its hint.)
@@ -5637,8 +5680,9 @@ Item {
             Row {
                 anchors.right: parent.right
                 spacing: 8
-                FormButton { primary: true; label: qsTr("Confirm"); enabledState: rsvpDialog.response.length > 0; onClicked: { root.answerInvite(rsvpDialog.response, true, rsvpNote.text.trim(), false); rsvpDialog.close() } }
-                FormButton { label: qsTr("Cancel"); onClicked: rsvpDialog.close() }
+                // (Confirm and Cancel: Tab stops in the dialog, TASK-0857.01.)
+                FormButton { primary: true; label: qsTr("Confirm"); tabbable: true; enabledState: rsvpDialog.response.length > 0; onClicked: { root.answerInvite(rsvpDialog.response, true, rsvpNote.text.trim(), false); rsvpDialog.close() } }
+                FormButton { label: qsTr("Cancel"); tabbable: true; onClicked: rsvpDialog.close() }
             }
         }
     }
@@ -7738,6 +7782,11 @@ Item {
                 wrapMode: TextEdit.Wrap
                 font.family: theme.font; font.pixelSize: 14; color: theme.text
                 selectByMouse: true
+                // (By keyboard as by mouse, TASK-0857.01: a Tab stop that
+                // Tab and Shift+Tab leave, no tab character typed.)
+                activeFocusOnTab: true
+                Keys.onTabPressed: e => { const n = nbEdit.nextItemInFocusChain(true); if (n) n.forceActiveFocus(Qt.TabFocusReason); e.accepted = true }
+                Keys.onBacktabPressed: e => { const n = nbEdit.nextItemInFocusChain(false); if (n) n.forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true }
                 Accessible.role: Accessible.EditableText
                 Accessible.name: nb.placeholder
                 Text { visible: !nbEdit.text; textFormat: Text.PlainText; text: nb.placeholder; color: theme.textSecondary; font: nbEdit.font }
