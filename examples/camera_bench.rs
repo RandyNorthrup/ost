@@ -86,16 +86,18 @@ fn main() {
         frames.push(f);
     }
     println!("{} frames of {w}x{h}", frames.len());
+    if frames.is_empty() {
+        // (No frame: no time, bitrate or fingerprint to give.)
+        eprintln!("camera_bench: the clip has no frames");
+        std::process::exit(2);
+    }
 
-    let summary = |name: &str, mut v: Vec<f64>| {
-        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        let at = |q: f64| v[((v.len() - 1) as f64 * q).round() as usize];
-        println!(
-            "{name:>14}: median {:6.2} ms   p95 {:6.2} ms   worst {:6.2} ms",
-            at(0.5),
-            at(0.95),
-            v[v.len() - 1]
-        );
+    // (Nothing measured says so, not 0 ms; Codex on #1018.)
+    let summary = |name: &str, mut v: Vec<f64>| match teams_cli::bench::spread(&mut v) {
+        Some((median, p95, worst)) => {
+            println!("{name:>14}: median {median:6.2} ms   p95 {p95:6.2} ms   worst {worst:6.2} ms")
+        }
+        None => println!("{name:>14}: nothing measured"),
     };
 
     // MJPEG, as the camera sends it.
@@ -134,7 +136,9 @@ fn main() {
             cpu.push(t.elapsed().as_secs_f64() * 1000.0);
         }
         summary("  on the CPU", cpu);
-        println!("  output fingerprint {hash:016x}");
+        if !jpegs.is_empty() {
+            println!("  output fingerprint {hash:016x}");
+        }
     }
 
     // H.264 as a call sends it.
@@ -358,15 +362,11 @@ mod live {
         // The busy threads' CPU is the process's too: counted out by
         // asking the kernel for this run's threads would need /proc; so
         // with --load the CPU figure is left out.
-        let summary = |name: &str, mut v: Vec<f64>| {
-            v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-            let at = |q: f64| v[((v.len() - 1) as f64 * q).round() as usize];
-            println!(
-                "{name:>16}: median {:6.1} ms   p95 {:6.1} ms   worst {:6.1} ms",
-                at(0.5),
-                at(0.95),
-                v[v.len() - 1]
-            );
+        let summary = |name: &str, mut v: Vec<f64>| match teams_cli::bench::spread(&mut v) {
+            Some((median, p95, worst)) => println!(
+                "{name:>16}: median {median:6.1} ms   p95 {p95:6.1} ms   worst {worst:6.1} ms"
+            ),
+            None => println!("{name:>16}: nothing measured"),
         };
         println!("live, {bg}, denoise, 720p, {secs} s, {load} busy threads, {kbps} kbit/s");
         println!(

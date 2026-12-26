@@ -56,3 +56,59 @@ fn every_inference_counts_not_only_the_newest() {
     f.inferences([ms(7)]);
     assert_eq!(f.model, vec![50.0, 5.0, 7.0]);
 }
+
+// Codex on #1018: a model that loads for longer than the quiet time still
+// has its first mask's time counted.
+#[test]
+fn a_slow_loads_first_mask_is_waited_for() {
+    let quiet = ms(40);
+    // Starting for 3 polls (10 ms each) longer than the quiet time; the
+    // first time comes as it stops.
+    let asked = std::cell::Cell::new(0u32);
+    let starting = || {
+        asked.set(asked.get() + 1);
+        asked.get() <= 7
+    };
+    let mut given = false;
+    let take = || {
+        if asked.get() > 7 && !given {
+            given = true;
+            vec![ms(120)]
+        } else {
+            Vec::new()
+        }
+    };
+    let got = last_times(starting, take, quiet, Duration::from_secs(10));
+    assert_eq!(got, vec![ms(120)]);
+}
+
+#[test]
+fn times_that_keep_coming_are_all_taken() {
+    let mut left = vec![vec![ms(3)], vec![ms(4), ms(5)]];
+    let got = last_times(
+        || false,
+        || {
+            if left.is_empty() {
+                Vec::new()
+            } else {
+                left.remove(0)
+            }
+        },
+        ms(40),
+        Duration::from_secs(10),
+    );
+    assert_eq!(got, vec![ms(3), ms(4), ms(5)]);
+}
+
+#[test]
+fn with_nothing_to_come_nothing_is_taken() {
+    let got = last_times(|| false, Vec::new, ms(5), Duration::from_secs(10));
+    assert!(got.is_empty());
+}
+
+// Codex on #1018: no mask used is said so, not "0 frames behind".
+#[test]
+fn with_no_mask_used_no_lag_is_given() {
+    assert_eq!(frames_behind(&[], 33.0), None);
+    assert_eq!(frames_behind(&[66.0, 33.0, 99.0], 33.0), Some(2.0));
+}
