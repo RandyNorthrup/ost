@@ -972,6 +972,33 @@ fn a_stopped_one_to_one_camera_is_sent_again_for_a_second_at_most() {
     assert_eq!(later, 0, "still sending long after the camera stopped");
 }
 
+/// A due fill that finds its sender woke late (busy, or the machine slept)
+/// sends no old picture, and drops it, so no more are due; in time it
+/// sends the last picture. Without a camera picture yet, nothing goes.
+#[test]
+fn a_sender_that_wakes_late_sends_no_old_picture() {
+    let t = Instant::now();
+    let frame = frame_of(30);
+    let mut last = Some(7u8);
+    assert_eq!(
+        fill_take(&mut last, Some(t), t + FILL_FOR + frame, frame),
+        Some(7)
+    );
+    assert_eq!(last, None);
+    let mut last = Some(7u8);
+    assert_eq!(
+        fill_take(&mut last, Some(t), t + FILL_FOR + frame * 2, frame),
+        None
+    );
+    assert_eq!(last, None);
+    let mut last = Some(7u8);
+    assert_eq!(fill_take(&mut last, None, t, frame), None);
+    // And the send loop's due fill goes through it.
+    let src = include_str!("webrtc_video.rs");
+    let send_loop = &src[src.find("fn send_loop(").unwrap()..];
+    assert_eq!(send_loop.matches("match fill_take(").count(), 1);
+}
+
 /// A meeting's camera is sent as it comes, nothing filled in: never more
 /// pictures than it was given, at 10 fps as at 15.
 #[test]

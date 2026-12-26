@@ -1926,6 +1926,19 @@ fn fill_fresh(
     now <= camera + FILL_FOR + frame
 }
 
+/// The picture a due fill sends at `now`: the last one, while it is fresh
+/// by [`fill_fresh`]. A sender that woke too late drops it, so nothing
+/// more is due until the camera gives a new picture.
+fn fill_take<T>(
+    last: &mut Option<T>,
+    camera: Option<std::time::Instant>,
+    now: std::time::Instant,
+    frame: std::time::Duration,
+) -> Option<T> {
+    let l = last.take();
+    l.filter(|_| camera.is_some_and(|c| fill_fresh(c, now, frame)))
+}
+
 /// What you share, as sent: the compact view's share preview (Teams'
 /// SharingPreview in its gallery call monitor).
 pub const SHARE_PREVIEW: &str = "myshare";
@@ -3399,14 +3412,17 @@ fn send_loop(
             Err(mpsc::RecvTimeoutError::Timeout)
                 if fill_at.is_some_and(|at| std::time::Instant::now() >= at) =>
             {
-                let fresh = camera_at
-                    .is_some_and(|c| fill_fresh(c, std::time::Instant::now(), frame_of(fps)));
-                match last.take() {
-                    Some(l) if fresh => {
+                match fill_take(
+                    &mut last,
+                    camera_at,
+                    std::time::Instant::now(),
+                    frame_of(fps),
+                ) {
+                    Some(l) => {
                         again = true;
                         l
                     }
-                    _ => continue,
+                    None => continue,
                 }
             }
             // Nothing new: resend the last picture now and then, if asked.
