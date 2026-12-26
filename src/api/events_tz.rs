@@ -1055,26 +1055,30 @@ pub fn key_for_windows(name: &str) -> Option<&'static str> {
     if special.is_some() {
         return special;
     }
-    let norm = |s: &str| {
-        // ("UTC-11" -> "utcminus11", as Teams' "UtcMinus11".)
-        let s = if s.to_ascii_uppercase().starts_with("UTC") {
-            s.replace('-', "Minus").replace('+', "Plus")
-        } else {
-            s.to_string()
-        };
-        s.replace("Standard Time", "St")
-            .chars()
-            .filter(char::is_ascii_alphanumeric)
-            .collect::<String>()
-            .to_ascii_lowercase()
+    let want = key_form(name);
+    ZONES.iter().find(|z| key_form(z.0) == want).map(|z| z.0)
+}
+
+/// A Windows zone name or a Teams key as the two are compared: "W. Europe
+/// Standard Time" and "WEuropeSt" are both "weuropest".
+fn key_form(s: &str) -> String {
+    // ("UTC-11" -> "utcminus11", as Teams' "UtcMinus11".)
+    let s = if s.to_ascii_uppercase().starts_with("UTC") {
+        s.replace('-', "Minus").replace('+', "Plus")
+    } else {
+        s.to_string()
     };
-    let want = norm(name);
-    ZONES.iter().find(|z| norm(z.0) == want).map(|z| z.0)
+    s.to_ascii_lowercase()
+        .replace("standard time", "st")
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .collect()
 }
 
 /// A zone by any name an event carries for it: IANA ("Europe/Berlin"),
 /// Windows ("W. Europe Standard Time") or Teams' key ("WEuropeSt"). None
-/// for a custom zone or a name nothing knows.
+/// for a custom zone or a name nothing knows, which the log then names once
+/// ([`note_unknown`]): a caller must not read its times in another zone.
 pub fn zone_named(name: &str) -> Option<jiff::tz::TimeZone> {
     let name = name.trim();
     if name.is_empty() {
@@ -1090,12 +1094,60 @@ pub fn zone_named(name: &str) -> Option<jiff::tz::TimeZone> {
         return zone_for_key(k);
     }
     // (A Windows id Teams' list lacks, "British Columbia Standard Time" and
-    // "Alberta Standard Time" among them: the zone Windows means by it.
-    // TASK-1121: such an event's zone read as none.)
-    if let Some(tz) = windows_zone(name.strip_prefix("tzone://Microsoft/").unwrap_or(name)) {
-        return Some(tz);
+    // "Alberta Standard Time" among them, also as a key made the way Teams
+    // makes its others ("AlbertaSt"), should the middle tier name one so:
+    // the zone Windows means by it. TASK-1121: such an event's zone was read
+    // as none.)
+    let bare = name.strip_prefix("tzone://Microsoft/").unwrap_or(name);
+    let form = key_form(bare);
+    let zone = WINDOWS_IDS
+        .iter()
+        .find(|w| w.1.is_some() && key_form(w.0) == form)
+        .and_then(|w| windows_zone(w.0))
+        .or_else(|| iana_zone(name));
+    if zone.is_none() {
+        note_unknown(name);
     }
-    iana_zone(name)
+    zone
+}
+
+/// A zone name nothing knows, in the log once a run, so the next zone
+/// Windows adds is seen there (TASK-1121).
+fn note_unknown(name: &str) {
+    static SEEN: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let shown = loggable(name);
+    let mut seen = SEEN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    // (Names come from other people's events: only so many are kept.)
+    if seen.len() < 64 && seen.insert(shown.clone()) {
+        tracing::warn!("time zone {shown} isn't one OST knows: no times are worked out in it");
+    }
+}
+
+/// A zone's name for the log: as it is when it looks like one, else only its
+/// length (whoever made the event can write anything there).
+fn loggable(name: &str) -> String {
+    let like_a_zone = name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || " ./_+-():".contains(c));
+    if like_a_zone {
+        format!("{name:?}")
+    } else {
+        format!("(a name of {} characters)", name.chars().count())
+    }
+}
+
+/// The Windows id for a service that wants one whatever the zone (the
+/// Meetings search, the attendance report): [`windows_id`], else "UTC",
+/// said in the log.
+pub fn windows_id_or_utc(name: &str) -> &'static str {
+    windows_id(name).unwrap_or_else(|| {
+        tracing::warn!("no Windows time zone for {}: UTC is sent", loggable(name));
+        "UTC"
+    })
 }
 
 /// Windows' time zone ids, the names Graph's dateTimeTimeZone takes, each
@@ -1581,7 +1633,7 @@ mod tests {
         ZONES.iter().any(|z| z.0 == k)
     }
 
-    /// The zones OST named by Windows name before (search::windows_zone)
+    /// The zones OST named by Windows name before (search.rs had a map)
     /// land on the keys Teams' list has: eight of them missed it
     /// ("GMTSt", "W.EuropeSt", "IndiaSt", "AUSEasternSt",
     /// "W.AustraliaSt", "E.SouthAmericaSt", "USMountainSt", "UTC").
@@ -1737,11 +1789,13 @@ mod tests {
         // Every Windows name OST itself sends has a key.
         for iana in [
             "America/Los_Angeles",
+            "America/Vancouver",
+            "America/Edmonton",
             "Europe/Berlin",
             "Asia/Kolkata",
             "Nowhere",
         ] {
-            let w = super::super::search::windows_zone(iana);
+            let w = windows_id_or_utc(iana);
             assert!(key_for_windows(w).is_some(), "{w}");
         }
     }
@@ -1870,6 +1924,65 @@ mod tests {
                 assert_eq!(ours.to_offset(at(month)), want.to_offset(at(month)), "{id}");
             }
         }
+    }
+
+    /// The new zones by every shape a name comes in, and a name nothing
+    /// knows: none, and in the log, without what isn't a zone's name.
+    #[test]
+    fn new_zones_by_key_and_unknown_ones_in_the_log() {
+        let july = jiff::Timestamp::from_second(1_815_652_800).unwrap(); // 2027-07-15
+        for (name, hours) in [
+            ("BritishColumbiaSt", -7),
+            ("british columbia standard time", -7),
+            ("tzone://Microsoft/British Columbia Standard Time", -7),
+            ("AlbertaSt", -6),
+            ("ManitobaSt", -5),
+        ] {
+            let tz = zone_named(name).unwrap_or_else(|| panic!("{name}: unknown"));
+            assert_eq!(tz.to_offset(july).seconds(), hours * 3600, "{name}");
+        }
+        assert_eq!(zone_named("Atlantis Standard Time"), None);
+        assert_eq!(
+            loggable("Atlantis Standard Time"),
+            "\"Atlantis Standard Time\""
+        );
+        assert_eq!(loggable("Ann's\nzone"), "(a name of 10 characters)");
+        assert_eq!(loggable(&"a".repeat(65)), "(a name of 65 characters)");
+    }
+
+    #[derive(Clone, Default)]
+    struct Log(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+    impl std::io::Write for Log {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// A zone nothing knows is in the log at warning level, once however
+    /// often it is read.
+    #[test]
+    fn an_unknown_zone_is_logged_once() {
+        let log = Log::default();
+        let writer = log.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_max_level(tracing::Level::WARN)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            assert_eq!(zone_named("Lemuria Standard Time"), None);
+            assert_eq!(zone_named("Lemuria Standard Time"), None);
+            assert!(zone_named("Alberta Standard Time").is_some());
+        });
+        let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+        assert_eq!(text.lines().count(), 1, "{text}");
+        assert!(text.contains("WARN"), "{text}");
+        assert!(text.contains("Lemuria Standard Time"), "{text}");
     }
 
     #[test]
