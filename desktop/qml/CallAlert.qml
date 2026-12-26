@@ -45,10 +45,13 @@ Item {
     /// #616161) at 12,32 and 256 wide; the action 256 wide, 32 high, 12
     /// under the text; 12 below it.
     property bool floatingLayout: false
-    /// The focus rings show once the keyboard moves the focus (Fluent's
-    /// focus-visible): an alert opened with its action focused shows none
-    /// until Tab or Shift+Tab, and a click hides it again.
-    property bool keyboardNav: false
+    /// Fluent's focus-visible: the action and Dismiss take the focus only
+    /// from the keyboard (Tab) or from focusAction(), so their ring shows
+    /// whenever they have it, except after focusAction() (the alert
+    /// opening with its action focused, as Teams' floating UFD: no ring)
+    /// until Tab or Shift+Tab moves on or the focus goes elsewhere. (Not
+    /// on activeFocus: switching windows and back keeps it quiet.)
+    property bool quietFocus: false
     width: floatingLayout ? 280 : recordingLayout ? 318.7 : 320
     height: floatingLayout ? body.y + body.height + (actionText ? 12 + 32 : 0) + 12
         : Math.max(41.33, body.y + body.height + (actionText ? 8 + 32 : 0) + (recordingLayout ? 11 : 10.67))
@@ -118,11 +121,12 @@ Item {
         Keys.onEnterPressed: root.action()
         Keys.onSpacePressed: root.action()
         Keys.onEscapePressed: root.dismissed()
-        Keys.onPressed: e => { if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) root.keyboardNav = true }
+        Keys.onPressed: e => { if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) root.quietFocus = false }
+        onFocusChanged: if (!focus) root.quietFocus = false
         Accessible.onPressAction: root.action()
         Rectangle {
             objectName: "alertActionRing"
-            visible: actionButton.activeFocus && root.keyboardNav
+            visible: actionButton.activeFocus && !root.quietFocus
             anchors.fill: parent; anchors.margins: -3; radius: 6
             color: "transparent"; border.width: 2; border.color: root.th.text
         }
@@ -148,7 +152,7 @@ Item {
             }
         }
         HoverHandler { id: actionHover; cursorShape: Qt.PointingHandCursor; property bool pressed: actionTap.pressed }
-        TapHandler { id: actionTap; onTapped: { root.keyboardNav = false; root.action() } }
+        TapHandler { id: actionTap; onTapped: root.action() }
         Accessible.role: Accessible.Button
         Accessible.name: root.actionText
     }
@@ -161,17 +165,18 @@ Item {
         color: dismissHover.hovered ? root.th.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textSecondary) }
         HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: { root.keyboardNav = false; root.dismissed() } }
+        TapHandler { onTapped: root.dismissed() }
         activeFocusOnTab: true
         Keys.onReturnPressed: root.dismissed()
         Keys.onEnterPressed: root.dismissed()
         Keys.onSpacePressed: root.dismissed()
         Keys.onEscapePressed: root.dismissed()
-        Keys.onPressed: e => { if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) root.keyboardNav = true }
+        Keys.onPressed: e => { if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) root.quietFocus = false }
+        onFocusChanged: if (!focus) root.quietFocus = false
         Accessible.onPressAction: root.dismissed()
         Rectangle {
             objectName: "alertDismissRing"
-            visible: hcFill1.activeFocus && root.keyboardNav
+            visible: hcFill1.activeFocus && !root.quietFocus
             anchors.fill: parent; anchors.margins: -2; radius: 6
             color: "transparent"; border.width: 2; border.color: root.th.text
         }
@@ -182,5 +187,8 @@ Item {
     Accessible.name: root.title ? root.title + " " + root.text : root.text
     /// Keyboard focus on the action (else Dismiss), as Teams focuses its
     /// alert's primary button.
-    function focusAction() { if (actionButton.visible) actionButton.forceActiveFocus(); else hcFill1.forceActiveFocus() }
+    function focusAction() {
+        if (actionButton.visible) actionButton.forceActiveFocus(); else hcFill1.forceActiveFocus()
+        root.quietFocus = true
+    }
 }

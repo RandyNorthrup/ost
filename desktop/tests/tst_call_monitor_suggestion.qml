@@ -13,9 +13,11 @@ import "../qml" as Ost
 // dismiss glyph 12 from the end at y 6; the text (12/16) at 12,32, 256
 // wide; Hide window 256 wide and 32 high, its label alone and centred, 12
 // under the text, and 12 below it. Opened, Hide window has the focus
-// with no ring: the rings show once the keyboard moves the focus
-// (Fluent's focus-visible). The in-call alerts keep their own layout.
-// Offscreen (tools/ci/qml-tests.sh).
+// with no ring, also after its window is left and come back to: the
+// rings show once the keyboard moves the focus (Fluent's focus-visible).
+// An in-call alert reached with Tab shows its ring on its action, or on
+// Dismiss when that is all it has. The in-call alerts keep their own
+// layout. Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
     width: 400; height: 300
@@ -23,6 +25,20 @@ Item {
 
     Component { id: suggestionComponent; Ost.CallMonitorSuggestion {} }
     Component { id: alertComponent; Ost.CallAlert { text: "An in-call alert"; icon: "stack-20" } }
+    // An in-call alert after something the keyboard reaches first (the
+    // call bar's last button, say), with an action or with Dismiss only.
+    Component {
+        id: tabInComponent
+        Column {
+            property alias before: before
+            property alias alert: alert
+            property alias plain: plain
+            Rectangle { id: before; width: 40; height: 20; activeFocusOnTab: true }
+            Ost.CallAlert { id: alert; text: "Raise your hand?"; actionText: "Raise" }
+            Rectangle { id: between; width: 40; height: 20; activeFocusOnTab: true }
+            Ost.CallAlert { id: plain; text: "Your camera's network is poor." }
+        }
+    }
 
     TestCase {
         name: "CallMonitorSuggestion"
@@ -110,6 +126,41 @@ Item {
             tryVerify(() => action.activeFocus, 2000, "Shift+Tab: the focus on Hide window")
             verify(actionRing.visible, "Shift+Tab: the ring on Hide window")
             verify(!dismissRing.visible, "Shift+Tab: none on Close")
+        }
+
+        function test_tab_into_an_in_call_alert_shows_the_ring() {
+            const c = createTemporaryObject(tabInComponent, top)
+            verify(c)
+            waitForRendering(c)
+            c.before.forceActiveFocus(Qt.TabFocusReason)
+            verify(c.before.activeFocus)
+            keyClick(Qt.Key_Tab)
+            const action = find(c.alert, "alertAction")
+            tryVerify(() => action.activeFocus, 2000, "Tab from before: the focus on the alert's action")
+            verify(find(c.alert, "alertActionRing").visible, "Tab from an item before an in-call alert: ring on its action")
+            // An alert with Dismiss only (hand or camera network alerts).
+            const dismiss = find(c.plain, "alertDismiss")
+            for (let i = 0; i < 4 && !dismiss.activeFocus; i++) keyClick(Qt.Key_Tab)
+            tryVerify(() => dismiss.activeFocus, 2000, "Tab on: the focus on the Dismiss-only alert")
+            verify(find(c.plain, "alertDismissRing").visible, "Tab into a Dismiss-only alert: ring on Dismiss")
+        }
+
+        function test_window_switch_keeps_the_opening_quiet() {
+            const sw = createTemporaryObject(suggestionComponent, top)
+            verify(sw)
+            sw.visible = true
+            const card = sw.cardForTest()
+            waitForRendering(card)
+            const action = find(card, "alertAction"), ring = find(card, "alertActionRing")
+            tryVerify(() => action.activeFocus, 2000, "opened: the focus on Hide window")
+            verify(!ring.visible, "no ring on opening")
+            // Another window active, then the prompt again (the offscreen
+            // platform moves the active window on requestActivate).
+            top.Window.window.requestActivate()
+            tryVerify(() => !action.activeFocus, 2000, "the prompt's window no longer active")
+            sw.requestActivate()
+            tryVerify(() => action.activeFocus, 2000, "the prompt's window active again")
+            verify(!ring.visible, "window deactivated and activated again after opening: still no ring")
         }
 
         function test_in_call_alerts_keep_their_layout() {
