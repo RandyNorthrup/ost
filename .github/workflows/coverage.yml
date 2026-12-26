@@ -18,8 +18,9 @@
 # Branch coverage (OpenSSF gold's test_branch_coverage80) needs nightly
 # Rust (-Zcoverage-options=branch): the branch-coverage job runs the same
 # tests with a dated nightly every night, by hand, and on a pull request
-# that changes this file, and reports branches next to lines. It has no
-# floor yet; docs/testing/coverage.md quotes its figure.
+# that changes this file, and reports branches next to lines. It fails
+# when branch coverage is below COVERAGE_BRANCH_FLOOR;
+# docs/testing/coverage.md quotes its figure.
 name: Coverage
 
 on:
@@ -87,6 +88,11 @@ env:
   # app-code figure with COVERAGE_IGNORE's files left out: raise it as
   # coverage grows, never lower it to pass.
   COVERAGE_FLOOR: "88.9"
+  # The lowest branch coverage (percent, to 0.1) the branch-coverage job
+  # passes with, on the app-code figure with COVERAGE_IGNORE's files left
+  # out: a nightly's figure less 0.1 (TASK-0657.14). Raise it as coverage
+  # grows, never lower it to pass.
+  COVERAGE_BRANCH_FLOOR: "79.4"
   # Files that only run against hardware, a desktop portal, a live service
   # or the Qt thread with a signed-in account, each listed with its size
   # and reason in docs/testing/coverage.md. The run reports the app-code
@@ -323,13 +329,13 @@ jobs:
             echo "::error::The report counted no branches: was the nightly's -Zcoverage-options=branch applied?"
             exit 1
           fi
-          echo "Branch coverage of app code: $bcover ($bmissed of $branches branches missed) with COVERAGE_IGNORE's files left out, $ball with none left out; lines in this build: $lines"
+          echo "Branch coverage of app code: $bcover ($bmissed of $branches branches missed) with COVERAGE_IGNORE's files left out (floor: $COVERAGE_BRANCH_FLOOR%), $ball with none left out; lines in this build: $lines"
           {
             echo "## Rust branch coverage ($BRANCH_TOOLCHAIN)"
             echo
             echo "Branches of app code (tests not counted): **$bcover** ($bmissed of $branches missed) with the files docs/testing/coverage.md lists left out, **$ball** with none left out. Lines in the same build: $lines."
             echo
-            echo "OpenSSF gold's bar (test_branch_coverage80) is 80%; no floor is enforced yet."
+            echo "Floor: $COVERAGE_BRANCH_FLOOR% of branches, on the first figure (OpenSSF gold's bar, test_branch_coverage80, is 80%)."
             echo
             echo '<details><summary>Per file, all app code</summary>'
             echo
@@ -339,7 +345,16 @@ jobs:
             echo
             echo '</details>'
           } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          # The floor, compared in hundredths of a percent.
+          got=$(echo "$bcover" | tr -d '%' | awk '{printf "%d", $1 * 100 + 0.5}')
+          floor=$(echo "$COVERAGE_BRANCH_FLOOR" | awk '{printf "%d", $1 * 100 + 0.5}')
+          if [ "$got" -lt "$floor" ]; then
+            echo "::error::Branch coverage $bcover is below the floor of $COVERAGE_BRANCH_FLOOR%"
+            exit 1
+          fi
+      # (also when the floor fails, to see which files moved)
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-branch
           path: |

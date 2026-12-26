@@ -100,7 +100,12 @@ nothing left out, and the `coverage-branch` artifact has its
 `branch-lcov.info` and per-file summaries. A branch is each way out of a condition (`if`,
 `match` arms, `&&`/`||`) that llvm-cov instruments; a line can be covered
 while one of its branches never runs, so the branch figure sits below the
-line figure. It has no floor yet.
+line figure.
+
+**The branch floor.** The branch-coverage job fails when branch coverage
+(with the files below left out) is below `COVERAGE_BRANCH_FLOOR` in the
+workflow: a nightly's figure less 0.1, to the 0.1 step. As with the line
+floor, raise it as coverage grows and never lower it to make a run pass.
 
 First measured on 2026-12-10, with test code counted (the Coverage run
 48456006372 of PR #366, on main 860e977): **72.02%** of branches with the files below left out (7,104
