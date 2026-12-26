@@ -5,8 +5,9 @@ title: >-
   act on the item, as in Teams' editor
 status: To Do
 assignee:
-  - '@compose-agent'
+  - '@callbar-agent'
 created_date: '2026-12-25T22:25:00Z'
+updated_date: '2026-12-26T05:40:00Z'
 labels:
   - compose
   - rich-text
@@ -32,3 +33,9 @@ Step 2, the keys and the bar: Tab in a list item nests it under the one before, 
 - [ ] #3 The format bar's Increase/Decrease indent act on the item the caret is in, as Teams' do, not on the whole list
 - [ ] #4 Measured against Teams on a test PC (Tab, Shift+Tab, the indent buttons), the readings in the notes
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Handed to callbar 2026-12-26 (coordinator). To Do until TASK-1171 is on main: until then only preparation (reading 1171's branch, the QML tests for #1 and #2, the plan). The keyboard-trap rule stays: Escape then Tab, and F6, always leave the box. compose3 (2026-12-26 06:52 UTC, testpc1) reads Teams' list keys, part of #4.
+<!-- SECTION:NOTES:END -->
