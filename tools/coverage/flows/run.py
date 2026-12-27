@@ -33,6 +33,11 @@ Each flow is a directory with:
                  requests <METHOD> <url prefix> <==|<=|>=> <N>
                                         checked once the app has quit: how many such
                                         requests were sent (TASK-0849: request counts)
+                 after <min> <max> <METHOD> <url prefix> <METHOD> <url prefix>
+                                        checked once the app has quit: the last request
+                                        like the first pair came <min> to <max> seconds
+                                        after the first request like the second pair (a
+                                        read that waits for a throttle's end, say)
                  nolog <regex>          checked once the app has quit: no line of the app's
                                         log matches it
                  phase <name>           the mock services' routes for that phase answer from now
@@ -114,6 +119,7 @@ class Flow:
         self.wanted = []
         self.unwanted = []
         self.counted = []
+        self.spaced = []
         self.unlogged = list(ALWAYS_UNLOGGED)
         self.same = []
         self.pushes = 0
@@ -386,6 +392,9 @@ class Flow:
                     if op not in ("==", "<=", ">="):
                         raise FlowFailed(f"requests: unknown comparison {op!r}")
                     self.counted.append((method, prefix, op, int(n)))
+                elif word == "after":
+                    low, high, method, prefix, other, first = rest.split(" ")
+                    self.spaced.append((float(low), float(high), (method, prefix), (other, first)))
                 elif word == "nolog":
                     self.unlogged.append(rest)
                 elif word == "phase":
@@ -446,6 +455,18 @@ class Flow:
             got = sum(1 for r in sent if r["method"] == method and r["url"].startswith(prefix))
             if not {"==": got == n, "<=": got <= n, ">=": got >= n}[op]:
                 raise FlowFailed(f"requests: {got} {method} {prefix} sent, wanted {op} {n}")
+        for low, high, later, first in self.spaced:
+            a, b = (
+                [r["ms"] for r in sent if r["method"] == method and r["url"].startswith(prefix)]
+                for method, prefix in (later, first)
+            )
+            if not a or not b:
+                raise FlowFailed(f"after: {len(a)} {' '.join(later)} and {len(b)} {' '.join(first)} sent")
+            secs = (a[-1] - b[0]) / 1000
+            if not low <= secs <= high:
+                raise FlowFailed(
+                    f"after: {' '.join(later)} came {secs:.1f}s after {' '.join(first)}, wanted {low:g} to {high:g}"
+                )
         for regex in self.unlogged:
             pat = re.compile(regex)
             hit = next((line for line in self.lines() if pat.search(line)), None)
