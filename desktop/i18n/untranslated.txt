@@ -408,7 +408,6 @@
 "Public Team"		TeamSettingsView.qml:111	
 "Punctuation Conventions"		OutlookEditorSettings.qml:106	
 "Quick Share Failed"		ShareFileDialog.qml:80	
-"React with %1"		NotificationBanners.qml:379	
 "Red heart"		OutlookFormPane.qml:114	
 "Refinements"		OutlookEditorSettings.qml:120	
 "Remind me:"		OutlookEmailReminder.qml:147 OutlookEmailReminder.qml:177	

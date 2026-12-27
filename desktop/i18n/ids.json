@@ -98,6 +98,7 @@
 ["%1 deleted for your organization.", "", "messaging:kbnlthnmq", ["customEmojiName"]],
 ["%1 didn't respond.", "", "x.owacal:hWJ0cc", ["0"]],
 ["%1 direct", "", "x.lpc:#-5fdbhw", ["0"]],
+["%1 emoji", "", "toastNotifications:k94t4rctd", ["emoji"]],
 ["%1 end time %2", "", "calling:kpn8hat", ["day", "slotNumber"]],
 ["%1 ended", "", "channels:k7g3rhf73", ["meetingTitle"]],
 ["%1 file was downloaded.", "calling:kcpihy7is", "calling:kcpihy7is", ["number"]],
