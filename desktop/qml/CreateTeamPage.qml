@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "key_press.mjs" as KeyPress
 
 // Teams' Create team page (Create a team ▸ More create team options;
 // measured on winpc 2026-11-09). It takes the chat list's and the
@@ -28,11 +29,18 @@ import com.ost.desktop
 //   Learn more; with none, Teams' cactus (205 x 166) and "You need to own a
 //   group with fewer than 10000 people to create a team from that group." /
 //   "Please create a group first." (18/25.7 bold).
+// By keyboard (TASK-0857), in reading order (not read in Teams): Back; the
+// three ways as one stop, on the chosen one, Up and Down choosing, as they
+// only show another page; the links; the cards as one stop, the arrows
+// through them. In a template's details Close, each app's fold button and Use
+// this template are a stop each.
 Rectangle {
     id: page
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     property string view: "template"
+    // (With the focus itself, as it opens: Qt would start at the window's top.)
+    Keys.onTabPressed: e => { if (activeFocus) backButton.forceActiveFocus(Qt.TabFocusReason); else e.accepted = false }
     signal back()
     signal teamCreated(string groupId, string threadId)
     color: page.th.surface
@@ -44,6 +52,9 @@ Rectangle {
         view = "template"
         Backends.chat.channelAction("team-templates", "", "", "")
         Backends.chat.channelAction("my-groups", "", "", "")
+        // (It lies over the lists: Tab starts here, not under it.)
+        for (const cards of [templateCards, teamCards, groupCards]) cards.reset()
+        page.forceActiveFocus(Qt.OtherFocusReason)
     }
     Connections {
         target: Backends.chat
@@ -55,48 +66,83 @@ Rectangle {
         }
     }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: page.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
+
     // ---- Left pane ----
     Rectangle {
         id: left
         width: 380; height: parent.height
         color: page.th.pick("#EBEBEB", "#1F1F1F", "#000000")
         Rectangle {
-            id: hcFill1
+            id: backButton
             x: 10; y: 14; width: 32; height: 31.3; radius: 4
             color: backHover.hovered ? page.th.rowHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "chevron-left-20"; size: 20; color: page.th.onFill(hcFill1, page.th.textStrong) }
+            FluentIcon { anchors.centerIn: parent; name: "chevron-left-20"; size: 20; color: page.th.onFill(backButton, page.th.textStrong) }
             HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: page.back() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) page.back() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) page.back() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) page.back() }
+            FocusOutline {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Back to channel list")
+            Accessible.onPressAction: page.back()
         }
         Text { x: 42; y: 18.7; text: qsTr("Create team"); font.family: page.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: page.th.text }
-        Repeater {
-            model: [["template", qsTr("From template")], ["another", qsTr("From another team")], ["group", qsTr("From group")]]
-            Rectangle {
-                id: nav
-                required property var modelData
-                required property int index
-                readonly property bool sel: page.view === modelData[0]
-                y: 60 + index * 42; width: 380; height: 40; radius: 4
-                color: sel ? page.th.hc(page.th.surface, page.th.hcHighlight) : navHover.hovered ? page.th.pick("#F5F5F5", "#292929", "#1AEBFF") : "transparent"
-                Text { x: 40; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: nav.modelData[1]; font.family: page.th.font; font.pixelSize: 14; color: page.th.onFill(nav, nav.sel ? page.th.text : page.th.textStrong) }
-                HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: page.view = nav.modelData[0] }
-                Accessible.role: Accessible.RadioButton
-                Accessible.name: nav.modelData[1]
-                Accessible.checked: sel
+        RovingColumn {
+            id: ways
+            items: [navRep]
+            y: 60; spacing: 2
+            Repeater {
+                id: navRep
+                model: [["template", qsTr("From template")], ["another", qsTr("From another team")], ["group", qsTr("From group")]]
+                Rectangle {
+                    id: nav
+                    required property var modelData
+                    readonly property bool sel: page.view === modelData[0]
+                    width: 380; height: 40; radius: 4
+                    color: sel ? page.th.hc(page.th.surface, page.th.hcHighlight) : navHover.hovered ? page.th.pick("#F5F5F5", "#292929", "#1AEBFF") : "transparent"
+                    Text { x: 40; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: nav.modelData[1]; font.family: page.th.font; font.pixelSize: 14; color: page.th.onFill(nav, nav.sel ? page.th.text : page.th.textStrong) }
+                    HoverHandler { id: navHover; cursorShape: Qt.PointingHandCursor }
+                    TapHandler { onTapped: page.view = nav.modelData[0] }
+                    // (Tab lands on the chosen one.)
+                    readonly property string way: modelData[0]
+                    function land() { if (sel) ways.current = nav }
+                    onSelChanged: land()
+                    Component.onCompleted: land()
+                    onActiveFocusChanged: if (activeFocus) page.view = way
+                    FocusOutline {}
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: nav.modelData[1]
+                    Accessible.checked: sel
+                    Accessible.onPressAction: page.view = nav.modelData[0]
+                }
             }
         }
         Text {
+            id: whatLink
             x: 40; y: 214
             text: qsTr("What's a team?")
             font.family: page.th.font; font.pixelSize: 13; font.underline: true
             color: page.th.brandForeground1
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
+            function follow() { Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
+            TapHandler { onTapped: whatLink.follow() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) whatLink.follow() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) whatLink.follow() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) whatLink.follow() }
+            FocusOutline { anchors.margins: -2 }
             Accessible.role: Accessible.Link
             Accessible.name: text
+            Accessible.onPressAction: whatLink.follow()
         }
     }
 
@@ -108,78 +154,105 @@ Rectangle {
         border.color: page.th.stroke; border.width: 0.67
         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: card.clicked() }
+        /// Tells it from the others when the cards are made anew.
+        property string stopKey: ""
+        FocusOutline {}
         Accessible.role: Accessible.Button
+        Accessible.onPressAction: card.clicked()
     }
 
     // ---- From template ----
-    Flickable {
+    RovingGrid {
+        id: templateCards
         visible: page.view === "template"
         x: left.width; width: parent.width - x; height: parent.height
-        contentHeight: 98 + Math.ceil((page.templates.length + 1) / 2) * 134 + 20
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-        Text { x: 32; y: 20; text: qsTr("Create a team from a template"); font.family: page.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: page.th.text }
-        Text { x: 32; y: 47; text: qsTr("Skip the setup and use a template to get your team engaged quickly."); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
-        Repeater {
-            model: [{ id: "", name: qsTr("From scratch"), category: "", short_description: qsTr("We'll help you create a basic team."), icon: "" }].concat(page.templates)
-            Card {
-                id: tcard
-                required property var modelData
-                required property int index
-                x: 31 + (index % 2) * 274; y: 98 + Math.floor(index / 2) * 134
-                width: 260; height: 120
-                Accessible.name: modelData.name
-                onClicked: modelData.id ? templateDialog.start(modelData) : createDialog.startScratch(true)
-                Image {
-                    x: 12.7; y: 12.7; width: 48; height: 48
-                    source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(tcard.modelData.icon || "../assets/illustrations/team-from-scratch.svg") }
-                    asynchronous: true; sourceSize: Qt.size(96, 96)
-                    fillMode: Image.PreserveAspectFit
+        cols: 2
+        items: [templateRep]
+        Flickable {
+            id: templateView
+            anchors.fill: parent
+            contentHeight: 98 + Math.ceil((page.templates.length + 1) / 2) * 134 + 20
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            FocusFollow { view: templateView }
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            Text { x: 32; y: 20; text: qsTr("Create a team from a template"); font.family: page.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: page.th.text }
+            Text { x: 32; y: 47; text: qsTr("Skip the setup and use a template to get your team engaged quickly."); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
+            Repeater {
+                id: templateRep
+                model: [{ id: "", name: qsTr("From scratch"), category: "", short_description: qsTr("We'll help you create a basic team."), icon: "" }].concat(page.templates)
+                Card {
+                    id: tcard
+                    required property var modelData
+                    required property int index
+                    x: 31 + (index % 2) * 274; y: 98 + Math.floor(index / 2) * 134
+                    width: 260; height: 120
+                    stopKey: modelData.id
+                    Accessible.name: modelData.name
+                    onClicked: modelData.id ? templateDialog.start(modelData, tcard.activeFocus) : createDialog.startScratch(true)
+                    Image {
+                        x: 12.7; y: 12.7; width: 48; height: 48
+                        source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(tcard.modelData.icon || "../assets/illustrations/team-from-scratch.svg") }
+                        asynchronous: true; sourceSize: Qt.size(96, 96)
+                        fillMode: Image.PreserveAspectFit
+                    }
+                    Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.name; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
+                    Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.category; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
+                    Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.short_description; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
                 }
-                Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.name; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
-                Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.category; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
-                Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.short_description; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
             }
         }
     }
 
     // ---- From another team ----
-    Flickable {
+    RovingGrid {
+        id: teamCards
         visible: page.view === "another"
         x: left.width; width: parent.width - x; height: parent.height
-        contentHeight: 196 + Math.ceil(page.ownedTeams.length / Math.max(1, Math.floor((width - 40) / 296))) * 316
-        clip: true
-        boundsBehavior: Flickable.StopAtBounds
-        Text { width: parent.width; y: 80; horizontalAlignment: Text.AlignHCenter; text: qsTr("Which team do you want to use?"); font.family: page.th.font; font.pixelSize: 24; font.weight: Font.Bold; lineHeight: 32; lineHeightMode: Text.FixedHeight; color: page.th.text }
-        Text { width: parent.width; y: 129; horizontalAlignment: Text.AlignHCenter; text: qsTr("Copy apps, settings, and channels over to your new team. Your existing team won't be changed"); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
-        Flow {
-            readonly property int perRow: Math.max(1, Math.min(page.ownedTeams.length, Math.floor((parent.width - 40) / 296)))
-            // Teams' grid sits 12 right of centre.
-            x: (parent.width - (perRow * 280 + (perRow - 1) * 16)) / 2 + 12; y: 196
-            width: perRow * 280 + (perRow - 1) * 16
-            spacing: 16
-            Repeater {
-                model: page.ownedTeams
-                Card {
-                    id: acard
-                    required property var modelData
-                    width: 280; height: 300
-                    Accessible.name: modelData.name
-                    onClicked: createDialog.startClone(modelData)
-                    Avatar {
-                        x: (parent.width - 48) / 2; y: 41; size: 48; square: true; squareRadius: 4
-                        name: acard.modelData.name || ""
-                        initialsText: (acard.modelData.name || "").split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
-                        photoId: "team:" + acard.modelData.id
+        cols: anotherCards.perRow
+        items: [anotherRep]
+        activeFocusOnTab: anotherRep.count > 0 || activeFocus
+        onward: ways
+        Flickable {
+            id: anotherView
+            anchors.fill: parent
+            contentHeight: 196 + Math.ceil(page.ownedTeams.length / Math.max(1, Math.floor((width - 40) / 296))) * 316
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            FocusFollow { view: anotherView }
+            Text { width: parent.width; y: 80; horizontalAlignment: Text.AlignHCenter; text: qsTr("Which team do you want to use?"); font.family: page.th.font; font.pixelSize: 24; font.weight: Font.Bold; lineHeight: 32; lineHeightMode: Text.FixedHeight; color: page.th.text }
+            Text { width: parent.width; y: 129; horizontalAlignment: Text.AlignHCenter; text: qsTr("Copy apps, settings, and channels over to your new team. Your existing team won't be changed"); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
+            Flow {
+                id: anotherCards
+                readonly property int perRow: Math.max(1, Math.min(page.ownedTeams.length, Math.floor((parent.width - 40) / 296)))
+                // Teams' grid sits 12 right of centre.
+                x: (parent.width - (perRow * 280 + (perRow - 1) * 16)) / 2 + 12; y: 196
+                width: perRow * 280 + (perRow - 1) * 16
+                spacing: 16
+                Repeater {
+                    id: anotherRep
+                    model: page.ownedTeams
+                    Card {
+                        id: acard
+                        required property var modelData
+                        width: 280; height: 300
+                        stopKey: modelData.id
+                        Accessible.name: modelData.name
+                        onClicked: createDialog.startClone(modelData)
+                        Avatar {
+                            x: (parent.width - 48) / 2; y: 41; size: 48; square: true; squareRadius: 4
+                            name: acard.modelData.name || ""
+                            initialsText: (acard.modelData.name || "").split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
+                            photoId: "team:" + acard.modelData.id
+                        }
+                        Text { x: 12.7; width: 254.7; y: 109; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.name || ""; font.family: page.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: page.th.text }
+                        Row {
+                            anchors.horizontalCenter: parent.horizontalCenter; y: 161; spacing: 10
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: acard.modelData["public"] ? "globe-20" : "lock-closed-20-filled"; size: 12; color: page.th.text }
+                            Text { text: acard.modelData["public"] ? qsTr("Public") : qsTr("Private"); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
+                        }
+                        Text { x: 12.7; width: 254.7; y: 217; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.description || ""; font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
                     }
-                    Text { x: 12.7; width: 254.7; y: 109; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.name || ""; font.family: page.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: page.th.text }
-                    Row {
-                        anchors.horizontalCenter: parent.horizontalCenter; y: 161; spacing: 10
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: acard.modelData["public"] ? "globe-20" : "lock-closed-20-filled"; size: 12; color: page.th.text }
-                        Text { text: acard.modelData["public"] ? qsTr("Public") : qsTr("Private"); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
-                    }
-                    Text { x: 12.7; width: 254.7; y: 217; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.description || ""; font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
                 }
             }
         }
@@ -194,11 +267,19 @@ Rectangle {
             x: 32; y: 47
             Text { text: qsTr("This will permanently add Teams to your existing Microsoft 365 Group.") + " "; font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
             Text {
+                id: moreLink
                 text: qsTr("Learn more"); font.family: page.th.font; font.pixelSize: 14; font.underline: true; lineHeight: 20; lineHeightMode: Text.FixedHeight
                 color: page.th.brandForeground1
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
+                function follow() { Backends.core.openExternal("https://go.microsoft.com/fwlink/?linkid=2275168") }
+                TapHandler { onTapped: moreLink.follow() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) moreLink.follow() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) moreLink.follow() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) moreLink.follow() }
+                FocusOutline { anchors.margins: -2 }
                 Accessible.role: Accessible.Link; Accessible.name: qsTr("Learn more")
+                Accessible.onPressAction: moreLink.follow()
             }
         }
         Image {
@@ -215,21 +296,29 @@ Rectangle {
             Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: qsTr("Please create a group first."); font.family: page.th.font; font.pixelSize: 18; font.weight: Font.Bold; lineHeight: 25.7; lineHeightMode: Text.FixedHeight; color: page.th.text }
         }
         // Your groups (none in the test tenant; Teams' team cards).
-        Flow {
+        RovingGrid {
+            id: groupCards
             visible: page.groups.length > 0
-            x: 31; y: 98; width: parent.width - 62; spacing: 14
-            Repeater {
-                model: page.groups
-                Card {
-                    id: gcard
-                    required property var modelData
-                    width: 260; height: 120
-                    Accessible.name: modelData.name
-                    onClicked: groupConfirm.start(modelData)
-                    Avatar { x: 12.7; y: 12.7; size: 48; square: true; squareRadius: 4; name: gcard.modelData.name || "" }
-                    Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.name; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: page.th.text }
-                    Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.mail; font.family: page.th.font; font.pixelSize: 12; color: page.th.text }
-                    Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.description; font.family: page.th.font; font.pixelSize: 12; color: page.th.text }
+            x: 31; y: 98; width: parent.width - 62; height: parent.height - y
+            cols: Math.max(1, Math.floor((width + 14) / 274))
+            items: [groupRep]
+            Flow {
+                anchors.fill: parent; spacing: 14
+                Repeater {
+                    id: groupRep
+                    model: page.groups
+                    Card {
+                        id: gcard
+                        required property var modelData
+                        width: 260; height: 120
+                        stopKey: String(modelData.id || modelData.name)
+                        Accessible.name: modelData.name
+                        onClicked: groupConfirm.start(modelData)
+                        Avatar { x: 12.7; y: 12.7; size: 48; square: true; squareRadius: 4; name: gcard.modelData.name || "" }
+                        Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.name; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: page.th.text }
+                        Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.mail; font.family: page.th.font; font.pixelSize: 12; color: page.th.text }
+                        Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.description; font.family: page.th.font; font.pixelSize: 12; color: page.th.text }
+                    }
                 }
             }
         }
@@ -269,7 +358,13 @@ Rectangle {
         property var details: null
         property bool loading: false
         property var folded: ({})
-        function start(t) {
+        /// Opened by keyboard it starts on Close.
+        property bool byKeys: false
+        // (The scope would keep the stop left.)
+        onAboutToShow: contentItem.focus = true
+        onOpened: if (byKeys) hcFill2.forceActiveFocus(Qt.TabFocusReason)
+        function start(t, keys) {
+            byKeys = !!keys
             template = t; details = null; loading = true; folded = ({})
             Backends.chat.channelAction("team-template", "", "", JSON.stringify({ path: t.path }))
             open()
@@ -312,7 +407,13 @@ Rectangle {
             FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: page.th.onFill(hcFill2, page.th.textStrong) }
             HoverHandler { id: tclose; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: templateDialog.close() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) templateDialog.close() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) templateDialog.close() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) templateDialog.close() }
+            FocusOutline {}
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
+            Accessible.onPressAction: templateDialog.close()
         }
         Text {
             y: 40; width: 550.7; wrapMode: Text.Wrap
@@ -330,27 +431,37 @@ Rectangle {
         FluentIcon { visible: !!templateDialog.details; x: 278; y: 105; name: "apps-20-filled"; size: 20; color: page.th.text }
         Text { visible: !!templateDialog.details; x: 305.3; y: 105; textFormat: Text.PlainText; text: qsTr("%1 apps").arg(templateDialog.details ? templateDialog.details.app_ids.length : 0); font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
         Repeater {
-            model: templateDialog.rows
+            // (Their number: folding one would make them all anew, and the
+            // keyboard would lose its button.)
+            model: templateDialog.rows.length
             Item {
                 id: arow
-                required property var modelData
-                x: 0; y: modelData.y; width: 550.7; height: 20
+                required property int index
+                readonly property var row: templateDialog.rows[index] || ({ app: {}, y: 0, items: [], expandable: false })
+                x: 0; y: row.y; width: 550.7; height: 20
                 Rectangle {
                     id: hcFill3
-                    visible: arow.modelData.expandable
+                    visible: arow.row.expandable
                     x: 281.3; width: 24; height: 23.3; radius: 4
                     color: foldHover.hovered ? page.th.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: templateDialog.folded[arow.modelData.app.id] ? "chevron-right-16" : "chevron-down-16"; size: 14; color: page.th.onFill(hcFill3, page.th.textStrong) }
+                    FluentIcon { anchors.centerIn: parent; name: templateDialog.folded[arow.row.app.id] ? "chevron-right-16" : "chevron-down-16"; size: 14; color: page.th.onFill(hcFill3, page.th.textStrong) }
                     HoverHandler { id: foldHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { const f = Object.assign({}, templateDialog.folded); f[arow.modelData.app.id] = !f[arow.modelData.app.id]; templateDialog.folded = f } }
+                    function fold() { const f = Object.assign({}, templateDialog.folded); f[arow.row.app.id] = !f[arow.row.app.id]; templateDialog.folded = f }
+                    TapHandler { onTapped: hcFill3.fold() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill3.fold() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill3.fold() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill3.fold() }
+                    FocusOutline {}
                     Accessible.role: Accessible.Button
-                    Accessible.name: (templateDialog.folded[arow.modelData.app.id] ? qsTr("Show %1 items") : qsTr("Hide %1 items")).arg(arow.modelData.app.name)
+                    Accessible.name: (templateDialog.folded[arow.row.app.id] ? qsTr("Show %1 items") : qsTr("Hide %1 items")).arg(arow.row.app.name || "")
+                    Accessible.onPressAction: hcFill3.fold()
                 }
-                Image { x: 305.3; width: 20; height: 20; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(arow.modelData.app.icon || "") }
+                Image { x: 305.3; width: 20; height: 20; source: { Backends.core.emoticonsVersion; return Backends.core.appPicture(arow.row.app.icon || "") }
                     asynchronous: true; sourceSize: Qt.size(40, 40); fillMode: Image.PreserveAspectFit }
-                Text { x: 339.3; y: arow.modelData.expandable ? 7.4 : 4; textFormat: Text.PlainText; text: arow.modelData.app.name; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
+                Text { x: 339.3; y: arow.row.expandable ? 7.4 : 4; textFormat: Text.PlainText; text: arow.row.app.name || ""; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
                 Repeater {
-                    model: arow.modelData.items
+                    model: arow.row.items
                     Text { required property var modelData; required property int index; x: 339.3; y: 30.7 + index * 24; textFormat: Text.PlainText; text: modelData; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
                 }
             }
@@ -361,15 +472,20 @@ Rectangle {
             color: !templateDialog.details ? page.th.bgDisabled : useHover.hovered ? page.th.brandHover : page.th.brandFill
             Text { anchors.centerIn: parent; text: qsTr("Use this template"); font.family: page.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: page.th.onFill(hcFill4, templateDialog.details ? page.th.textOnBrand : page.th.disabled) }
             HoverHandler { id: useHover; enabled: !!templateDialog.details; cursorShape: Qt.PointingHandCursor }
-            TapHandler {
-                enabled: !!templateDialog.details
-                onTapped: {
-                    const d = templateDialog.details
-                    templateDialog.close()
-                    createDialog.startTemplate({ id: d.id, name: d.name, locale: d.locale, visibility: d.visibility, channels: d.channels, app_ids: d.app_ids })
-                }
+            readonly property bool on: !!templateDialog.details
+            function use() {
+                const d = templateDialog.details
+                templateDialog.close()
+                createDialog.startTemplate({ id: d.id, name: d.name, locale: d.locale, visibility: d.visibility, channels: d.channels, app_ids: d.app_ids })
             }
+            TapHandler { enabled: hcFill4.on; onTapped: hcFill4.use() }
+            activeFocusOnTab: on || activeFocus
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e, hcFill4.on)) hcFill4.use() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e, hcFill4.on)) hcFill4.use() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e, hcFill4.on)) hcFill4.use() }
+            FocusOutline {}
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Use this template")
+            Accessible.onPressAction: if (hcFill4.on) hcFill4.use()
         }
     }
 
