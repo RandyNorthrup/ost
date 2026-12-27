@@ -4,6 +4,7 @@
 // The title bar's history and slash commands (TASK-0632).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { HISTORY_MAX, samePlace, visit, backPlaces, forwardPlaces, SLASH_COMMANDS, slashMatches } from "../qml/title_nav.mjs";
 
 const chat = id => ({ view: "chat", chatId: id, page: "" });
@@ -63,4 +64,20 @@ test("an app still opening becomes the place it opens", () => {
     h = visit(h.stack, h.index, { view: "settings", page: "privacy" });
     assert.deepEqual(h.stack.map(p => p.view + ":" + (p.page || p.chatId)), ["chat:a", "settings:privacy"]);
     assert.equal(h.index, 1);
+});
+
+// Main.qml keeps its history in NavHistory.qml and tells it each change
+// the way tst_nav_history.qml drives it: the app bar's change through
+// appChanged (Chat counts once the chat it opens on is selected: TASK-1241),
+// a chat's change a turn later. No handler records the switch itself.
+test("Main.qml: the app bar's change and a chat's go through NavHistory as its test drives them", () => {
+    const main = readFileSync(new URL("../qml/Main.qml", import.meta.url), "utf8");
+    assert.match(main, /NavHistory \{ id: nav; here: \(\) => window\.navCurrent\(\) \}/);
+    const changed = main.match(/\n {8}onCurrentChanged: \{\n([\s\S]*?)\n {8}\}/);
+    assert.ok(changed, "the app bar's onCurrentChanged");
+    assert.match(changed[1], /^ +nav\.appChanged\(current\)$/m);
+    assert.doesNotMatch(changed[1], /navRecord|nav\.record/);
+    assert.match(main, /function onCurrentChatIdChanged\(\) \{ Qt\.callLater\(window\.navRecord\) \}/);
+    assert.match(main, /function navRecord\(\) \{ nav\.record\(\) \}/);
+    assert.doesNotMatch(main, /\bnavStack = |\bnavIndex = (?!i\b)/, "only NavHistory changes the history (Back and Forward set navIndex = i)");
 });

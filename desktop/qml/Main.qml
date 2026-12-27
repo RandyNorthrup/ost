@@ -1037,9 +1037,10 @@ Window {
     // window history, Teams 26304: at most maxWindowHistoryLength, 10,
     // places — apps, chats, channels and Settings pages; the history menus
     // name them as Teams' HistoryMenuItem* do).
-    property var navStack: []
-    property int navIndex: -1
-    property bool navApplying: false
+    NavHistory { id: nav; here: () => window.navCurrent() }
+    property alias navStack: nav.stack
+    property alias navIndex: nav.index
+    property alias navApplying: nav.applying
     function navCurrent() {
         const e = { view: rail.current, chatId: "", chatName: "", page: "" }
         if (e.view === "chat") { e.chatId = chatBackend.currentChatId; e.chatName = chatBackend.currentChatName; e.tab = conversation.tab || "" }
@@ -1063,13 +1064,7 @@ Window {
     function sectionRoots() { return window.sections().map(x => x[0]) }
     // (section_cycle.mjs: a popup with the keyboard keeps it.)
     function cycleSection(step) { return SectionCycle.cycle(window.sections(), () => window.activeFocusItem, step) }
-    function navRecord() {
-        if (navApplying) return
-        const h = TitleNav.visit(navStack, navIndex, navCurrent())
-        if (h.stack === navStack) return
-        navStack = h.stack
-        navIndex = h.index
-    }
+    function navRecord() { nav.record() }
     function navApply(i) {
         const e = navStack[i]
         if (!e) return
@@ -3308,7 +3303,7 @@ Window {
             window.navRecord()
         }
         onCurrentChanged: {
-            window.navRecord()
+            nav.appChanged(current)
             if (current !== "search") titleBar.leaveResults(false)
             if (current === "calls") callBackend.loadCalls()
             if (current === "activity") chatBackend.markActivityRead()
