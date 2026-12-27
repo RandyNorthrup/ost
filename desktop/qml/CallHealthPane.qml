@@ -5,6 +5,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "focus_onward.mjs" as FocusOnward
+import "focus_scroll.mjs" as FocusScroll
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Teams' Call health pane (More ▸ Settings ▸ Call health; measured on
 // winpc 2026-11-09, behaviour from its calling bundles: scratchpad
@@ -18,6 +22,11 @@ import QtQuick.Controls.Basic
 // - A detail page per card: back, its title, then one tile per metric
 //   (label 12/16 semibold with an ⓘ explaining it, the value 16/22).
 // Values are "--" when there's nothing or the media is off.
+// By keyboard (TASK-0857): Back, Close, a card's help and "View more … data"
+// are a Tab stop each, the page scrolling along; a detail page's metrics are
+// one, Up and Down along their help buttons, whose text shows while they have
+// the focus. A page opened puts the keyboard on Back, and Back on the button
+// that opened it.
 Rectangle {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -31,9 +40,28 @@ Rectangle {
     signal refresh()
     color: root.th.pane
     function pageForTest(p) { page = p }
+    /// The category last open: Back goes to its button.
+    property string lastPage: ""
+    onPageChanged: { if (page !== "") lastPage = page; Qt.callLater(root.leaveHidden) }
+    /// The keyboard was on something that went with its page, or the pane.
+    /// (Hidden items keep the focus.)
+    function leaveHidden() {
+        const f = root.Window.activeFocusItem
+        if (!f || f.visible || !FocusWithin.within(f, root)) return
+        if (!root.visible) FocusOnward.leave(root, f)
+        else if (page !== "") backButton.forceActiveFocus(Qt.OtherFocusReason)
+        else catRep.itemAt(Math.max(0, categories.findIndex(c => c.name === lastPage))).forceActiveFocus(Qt.OtherFocusReason)
+    }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
 
     onHealthChanged: updatedAt = root.th.longTime(new Date())
-    onVisibleChanged: if (visible) { page = ""; refresh() }
+    onVisibleChanged: if (visible) { page = ""; refresh() } else Qt.callLater(root.leaveHidden)
     Timer { interval: 15000; repeat: true; running: root.visible; onTriggered: root.refresh() }
 
     function val(tid) {
@@ -116,13 +144,21 @@ Rectangle {
         property string icon
         property int glyph: 20
         property string tip
+        /// Not in the metrics' group: the arrows reach it there.
+        property bool tabStop: true
         signal clicked()
         width: 32; height: 31.33; radius: 4
         color: ibh.hovered ? root.th.menuHover : "transparent"
         FluentIcon { anchors.centerIn: parent; name: ib.icon; size: ib.glyph; color: root.th.onFill(ib, root.th.textStrong) }
         HoverHandler { id: ibh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
-        ToolTip.visible: ibh.hovered && ib.tip.length > 0
+        activeFocusOnTab: tabStop
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) ib.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) ib.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) ib.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: ib.clicked()
+        ToolTip.visible: (ibh.hovered || ib.activeFocus) && ib.tip.length > 0
         ToolTip.delay: 250
         ToolTip.text: ib.tip
         Accessible.role: Accessible.Button
@@ -134,6 +170,7 @@ Rectangle {
         id: header
         y: 3; width: parent.width; height: 58
         IconButton {
+            id: backButton
             visible: root.page !== ""
             x: 15.67; y: 13.67; height: 30
             icon: "arrow-left-20"; tip: qsTr("Go back to call health root panel")
@@ -166,6 +203,8 @@ Rectangle {
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         readonly property bool overflows: contentHeight > height
         onContentHeightChanged: if (!overflows) contentY = 0
+        readonly property Item focusedItem: Window.activeFocusItem
+        onFocusedItemChanged: FocusScroll.reveal(flick, focusedItem)
 
         // The root page.
         Column {
@@ -195,11 +234,13 @@ Rectangle {
             }
             Item { width: 1; height: 10 }
             Repeater {
+                id: catRep
                 model: root.categories
                 Column {
                     id: cat
                     required property var modelData
                     readonly property bool off: root.categoryOff(modelData)
+                    onActiveFocusChanged: if (activeFocus) hcFill1.forceActiveFocus(Qt.TabFocusReason)
                     width: parent.width
                     Rectangle {
                         width: parent.width
@@ -255,7 +296,14 @@ Rectangle {
                             }
                             FluentIcon { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
                             HoverHandler { id: vmh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { root.page = cat.modelData.name; flick.contentY = 0; root.refresh() } }
+                            function open() { root.page = cat.modelData.name; flick.contentY = 0; root.refresh() }
+                            TapHandler { onTapped: hcFill1.open() }
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill1.open() }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill1.open() }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill1.open() }
+                            FocusOutline {}
+                            Accessible.onPressAction: hcFill1.open()
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("View more %1 data").arg(cat.modelData.title.toLowerCase())
                         }
@@ -266,13 +314,15 @@ Rectangle {
         }
 
         // A category's page: a tile per metric.
-        Column {
+        RovingColumn {
             id: detailPage
+            items: [tileRep]
             visible: root.page !== ""
             x: 16.67; width: flick.overflows ? 313.33 : 319.33
             spacing: 2
             Item { width: 1; height: 2 }
             Repeater {
+                id: tileRep
                 model: root.current ? root.current.detail : []
                 Rectangle {
                     id: tile
@@ -280,6 +330,7 @@ Rectangle {
                     readonly property bool on: root.metricOn(modelData[1])
                     width: parent.width; height: 73.33
                     color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000")
+                    onActiveFocusChanged: if (activeFocus) tileInfo.forceActiveFocus(Qt.TabFocusReason)
                     Text {
                         id: tileTitle
                         x: 10; y: 12; height: 23.33 - 8
@@ -289,6 +340,10 @@ Rectangle {
                         color: root.th.text
                     }
                     IconButton {
+                        id: tileInfo
+                        tabStop: false
+                        // (Whose help: the arrows go from one to the next.)
+                        Accessible.description: tile.Accessible.name
                         x: 10 + tileTitle.implicitWidth; y: 4
                         icon: "info-20"
                         tip: tile.on || !tile.modelData[3] ? tile.modelData[2] : tile.modelData[3]
