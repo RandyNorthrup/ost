@@ -4,7 +4,7 @@
 # pane's error and an app-wide line left from a failure that passes with
 # time. (A 429 here would hold every chat behind the gate for up to 144 s:
 # the throttle itself is the engine tests'.)
-timeout 120
+timeout 240
 rc js backend.statusText = "The connection timed out"
 expect 5 backend.statusText == "The connection timed out"
 rc js chatBackend.selectChat("19:flow671a@thread.v2", "Failing chat")
@@ -16,3 +16,67 @@ rc js chatBackend.selectChat("19:flow671b@thread.v2", "Loading chat")
 expect 60 chatBackend.messagesError == ""
 expect 60 backend.statusText == ""
 request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflow671b%40thread.v2/messages
+# What opening a chat asks of the chat service (TASK-0935, TASK-1099):
+# three chats opened, then again (kept in the run), then once more after a
+# restart (kept on the disk): their page once in all; their thread twice (the
+# chat list reads it for the group's picture at the first start, the first
+# open for its members, pins and tabs); the conversation and the saved marks
+# once in each run, after the messages are on screen the second time; the
+# read horizons on each open, as Teams; the drafts list once in each run.
+expect 30 chatList.chats.filter(c => c.name.startsWith("Flow open")).length == 3
+rc js chatBackend.selectChat("19:flowopena@thread.v2", "Flow open a")
+expect 20 !chatBackend.messagesLoading && JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).join() + JSON.parse(chatBackend.chatMembersJson || "[]").length == "Flow check: open a2"
+sleep 1
+rc js chatBackend.selectChat("19:flowopenb@thread.v2", "Flow open b")
+expect 20 !chatBackend.messagesLoading && JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).join() + JSON.parse(chatBackend.chatMembersJson || "[]").length == "Flow check: open b2"
+sleep 1
+rc js chatBackend.selectChat("19:flowopenc@thread.v2", "Flow open c")
+expect 20 !chatBackend.messagesLoading && JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).join() + JSON.parse(chatBackend.chatMembersJson || "[]").length == "Flow check: open c2"
+sleep 1
+rc js chatBackend.selectChat("19:flowopena@thread.v2", "Flow open a")
+expect 20 !chatBackend.messagesLoading && JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).join() + JSON.parse(chatBackend.chatMembersJson || "[]").length == "Flow check: open a2"
+sleep 1
+rc js chatBackend.selectChat("19:flowopenb@thread.v2", "Flow open b")
+expect 20 !chatBackend.messagesLoading && JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).join() + JSON.parse(chatBackend.chatMembersJson || "[]").length == "Flow check: open b2"
+sleep 1
+rc js chatBackend.selectChat("19:flowopenc@thread.v2", "Flow open c")
+expect 20 !chatBackend.messagesLoading && JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).join() + JSON.parse(chatBackend.chatMembersJson || "[]").length == "Flow check: open c2"
+sleep 1
+# (The copies on the disk.)
+sleep 2
+restart
+expect 40 chatList.chats.filter(c => c.name.startsWith("Flow open")).length == 3
+# (Trouter's first connect reports lost pushes after the start's list read,
+# and nothing kept is trusted until the list is read again: a push that
+# changes another chat's thread has it read.)
+push 20 push-list-changed.json
+wait 30 chat list reloaded
+sleep 1
+rc js chatBackend.selectChat("19:flowopena@thread.v2", "Flow open a")
+expect 20 !chatBackend.messagesLoading && JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).join() + JSON.parse(chatBackend.chatMembersJson || "[]").length == "Flow check: open a2"
+sleep 1
+rc js chatBackend.selectChat("19:flowopenb@thread.v2", "Flow open b")
+expect 20 !chatBackend.messagesLoading && JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).join() + JSON.parse(chatBackend.chatMembersJson || "[]").length == "Flow check: open b2"
+sleep 1
+rc js chatBackend.selectChat("19:flowopenc@thread.v2", "Flow open c")
+expect 20 !chatBackend.messagesLoading && JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).join() + JSON.parse(chatBackend.chatMembersJson || "[]").length == "Flow check: open c2"
+sleep 1
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopena%40thread.v2/messages? == 1
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowopena@thread.v2/messages? == 1
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopena%40thread.v2? == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopena%40thread.v2/consumptionhorizons == 3
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopena%40thread.v2? == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopena%40thread.v2/rcmetadata == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenb%40thread.v2/messages? == 1
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowopenb@thread.v2/messages? == 1
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopenb%40thread.v2? == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopenb%40thread.v2/consumptionhorizons == 3
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenb%40thread.v2? == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenb%40thread.v2/rcmetadata == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenc%40thread.v2/messages? == 1
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19:flowopenc@thread.v2/messages? == 1
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopenc%40thread.v2? == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopenc%40thread.v2/consumptionhorizons == 3
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenc%40thread.v2? == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenc%40thread.v2/rcmetadata == 2
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/drafts == 2

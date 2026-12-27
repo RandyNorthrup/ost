@@ -1,0 +1,15 @@
+{
+  "path": "messaging",
+  "body": {
+    "time": "2026-12-16T19:10:00.0000000Z",
+    "type": "EventMessage",
+    "resourceType": "ThreadUpdate",
+    "resourceLink": "https://amer.ng.msg.teams.microsoft.com/v1/threads/19:flowopenquiet@thread.v2",
+    "resource": {
+      "id": "19:flowopenquiet@thread.v2",
+      "properties": {
+        "topic": "Flow other"
+      }
+    }
+  }
+}
