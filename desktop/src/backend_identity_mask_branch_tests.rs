@@ -1022,6 +1022,69 @@ fn a_file_that_cant_be_read_or_written_unmasks_nothing() {
     assert_eq!(chat_text(MEETING, "Ida Moss"), "Hi Attendee");
 }
 
+/// A work account's identity by its MRI.
+fn work(mri: &str) -> teams_cli::identity::AccountIdentity {
+    teams_cli::identity::AccountIdentity::work(&mri["8:orgid:".len()..], None, None, None)
+}
+
+/// ME taken as the owner when it may be, its kept masks at `path`: the
+/// owner then.
+fn owner_now(path: &std::path::Path) -> String {
+    let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    own(&mut s, canon(ME), Some(path));
+    s.owner.clone()
+}
+
+/// TASK-1293: another account signs in while this run is still the last
+/// one's: nothing writes the last one's masking again once its file went,
+/// and what it hid stays hidden until OST restarts. The same account
+/// keeps its file.
+#[test]
+fn another_account_signing_in_ends_the_last_ones_kept_masking() {
+    let mut alone = alone();
+    let path = alone.on_disk("another");
+    forget();
+    signed_in();
+    assert_eq!(owner_now(&path), canon(ME));
+    another_signs_in(&work(ME), ME);
+    another_signs_in(&work(HAL), "");
+    assert_eq!(state().owner, canon(ME), "the same account, or none yet");
+    assert!(keep_prejoin(attendee(MEETING, &[hidden(IDA, "Ida Moss")])));
+    another_signs_in(&work(HAL), ME);
+    std::fs::remove_file(&path).unwrap();
+    // The views still ask, and a roster still changes.
+    assert_eq!(owner_now(&path), "", "not taken again");
+    assert!(keep_prejoin(attendee(SECOND, &[hidden(RENE, "Rae Voss")])));
+    assert!(flush_kept(None));
+    assert!(!path.exists(), "written again after it went");
+    assert_eq!(chat_text(MEETING, "Ida Moss"), "Hi Attendee");
+    assert_eq!(chat_text(SECOND, "Rae Voss"), "Hi Attendee");
+    // Its own sign-in, later in the same run.
+    signed_in();
+    assert_eq!(owner_now(&path), canon(ME));
+}
+
+/// TASK-1293: what the last account's masking still has to write (a slow
+/// disk) is written before another account's sign-in goes on to its file.
+#[test]
+fn another_account_signing_in_waits_for_the_last_ones_writes() {
+    let mut alone = alone();
+    let path = alone.on_disk("another-waits");
+    forget();
+    signed_in();
+    assert_eq!(owner_now(&path), canon(ME));
+    let held = WRITER_HELD.lock().unwrap_or_else(|e| e.into_inner());
+    assert!(keep_prejoin(attendee(MEETING, &[hidden(IDA, "Ida Moss")])));
+    std::thread::scope(|s| {
+        let sign_in = s.spawn(|| another_signs_in(&work(HAL), ME));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!sign_in.is_finished(), "waits for the write");
+        drop(held);
+    });
+    assert!(read_kept(&path).by_owner[&canon(ME)].contains_key(MEETING));
+    signed_in();
+}
+
 #[test]
 fn writes_for_two_files_wait_apart() {
     let mut alone = alone();

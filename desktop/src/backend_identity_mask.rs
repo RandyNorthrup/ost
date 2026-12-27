@@ -3130,6 +3130,29 @@ pub(crate) fn forget_signed_out(me: &str) {
     forget();
 }
 
+/// `me` signed in while this run is still the account `last`'s (OST
+/// restarts for it, once a call has ended): surely another account, `last`
+/// isn't taken as the owner again and nothing more of its masking is
+/// written; what was asked before is written when this returns, so its
+/// file can go with its others and stays gone (TASK-1293). What the call
+/// and the views hide stays hidden, from memory. (Not told for sure: only
+/// the writes are waited for.)
+pub(crate) fn another_signs_in(me: &teams_cli::identity::AccountIdentity, last: &str) {
+    let same = me.same_account(last);
+    if last.is_empty() || same == Some(true) {
+        return;
+    }
+    if same == Some(false) {
+        let last = canon(last);
+        let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if s.owner == last {
+            s.owner.clear();
+        }
+        *SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()) = last;
+    }
+    flush_kept(Some(std::time::Duration::from_secs(5)));
+}
+
 /// Signed in (an overview read for a sign-in): a sign-out's account may
 /// be taken as the owner again ([`SIGNED_OUT`]).
 pub(crate) fn signed_in() {

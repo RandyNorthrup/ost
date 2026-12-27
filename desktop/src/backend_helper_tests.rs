@@ -2089,6 +2089,16 @@ fn a_sign_out_forgets_the_meetings_masking_before_its_file_goes() {
             < pos("identity_mask::flush_kept(")
     );
     assert!(pos("identity_mask::flush_kept(") < pos("remove_profile_state_files();"));
+    // Another account's sign-in in the same run, too (TASK-1293).
+    let at = src
+        .find("pub(crate) fn forget_another_accounts_state(")
+        .unwrap();
+    let f = &src[at..at + src[at..].find("\n}\n").unwrap()];
+    let pos = |what: &str| f.find(what).unwrap_or_else(|| panic!("no {what} in:\n{f}"));
+    assert!(
+        pos("identity_mask::another_signs_in(&me, &core_user_mri());")
+            < pos("forget_another_accounts_files_in(")
+    );
 }
 
 /// Codex on #870 (security): signing out with a chat open whose box has a

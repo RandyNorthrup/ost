@@ -13393,6 +13393,9 @@ pub(crate) fn forget_another_accounts_state() {
     // (What an earlier run left waiting is read before its file may go:
     // the account before's is told at the next start, TASK-1179.)
     crate::user_actions::open(state_file(USER_ACTIONS_STEM));
+    // (Its meetings' kept masking, as at Sign out: nothing writes the file
+    // again once it went.)
+    identity_mask::another_signs_in(&me, &core_user_mri());
     if !forget_another_accounts_files_in(&dir, profile.as_deref(), &me, &outbox().senders()) {
         return;
     }
