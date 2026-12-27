@@ -5267,7 +5267,12 @@ fn dispose_preheat(slot: &mut CallSlot, mut p: Preheat) {
     let Some(call) = p.call.take() else {
         return;
     };
+    // An exit waits for this leave (TASK-1153): closing the pre-join and
+    // quitting come together. (Counted before the caller lets the call
+    // slot go, so the exit sees the call there or this.)
+    let running = call_teardown::running();
     runtime().spawn(async move {
+        let _running = running;
         match call.leave().await {
             Ok(()) => tracing::info!("left the preheated call"),
             Err(e) => tracing::warn!("leaving the preheated call: {}", short_error(&e)),
@@ -5368,6 +5373,9 @@ async fn preheat_for_prejoin(
     let tag = outgoing::new_call_tag();
     let stop = std::sync::Arc::new(tokio::sync::Notify::new());
     let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+    // An exit waits for this placement (TASK-1153): until its call is in
+    // the slot, where the exit finds it, or its cancel is out.
+    let mut placing = Some(call_teardown::running());
     {
         let mut slot = call_slot().lock().await;
         let preheat = Preheat {
@@ -5579,6 +5587,7 @@ async fn preheat_for_prejoin(
                     }
                 }
                 drop(slot);
+                drop(placing.take());
                 if let Some(available) = phone.settle() {
                     publish(available, "details").await;
                 }
@@ -5685,6 +5694,8 @@ async fn preheat_for_prejoin(
             }
             _ = tokio::time::sleep_until(expires.unwrap_or(opened)), if expires.is_some() => {
                 // Teams leaves its preheated call after a minute.
+                // (Handed over before the slot goes: an exit finds the call
+                // in one place or the other, TASK-1153.)
                 {
                     let mut slot = call_slot().lock().await;
                     if let Some(p) =

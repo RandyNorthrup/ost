@@ -8714,7 +8714,9 @@ call.mute_flag().as_ref(),
                         "join meeting: another call started meanwhile; leaving the preheated call"
                     );
                     let tag = call.call_tag().to_string();
+                    let leaving = call_teardown::running();
                     runtime().spawn(async move {
+                        let _leaving = leaving;
                         call_slot().lock().await.left_tags.push(tag);
                         match call.leave().await {
                             Ok(()) => tracing::info!("left the preheated call"),
@@ -8744,7 +8746,9 @@ call.mute_flag().as_ref(),
         let Some(link) = outgoing::MeetingLink::parse_join(&url) else {
             // (Never left behind: a preheated call that can't be joined
             // is left.)
+            let leaving = call_teardown::running();
             runtime().spawn(async move {
+                let _leaving = leaving;
                 if let Err(e) = call.leave().await {
                     tracing::warn!("leaving the preheated call: {}", short_error(&e));
                 }
@@ -8771,7 +8775,11 @@ call.mute_flag().as_ref(),
         calling::set_call_state(QString::from("connecting"));
         tracing::info!(mic_on, with_audio, "join meeting (preheated)");
         let qt = self.qt_thread();
+        // An exit waits for this join (TASK-1153): its call is in no slot
+        // until the meeting has answered.
+        let joining = call_teardown::running();
         runtime().spawn(async move {
+            let _joining = joining;
             // (The pre-join's answers to the meeting's checks, if any.)
             let answers = take_prejoin_answers();
             let joined = call

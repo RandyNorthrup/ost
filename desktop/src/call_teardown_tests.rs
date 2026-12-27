@@ -5,6 +5,11 @@
 
 use super::*;
 
+/// The tests of the exit's wait, one at a time: what it waits for is
+/// counted once for the process, and one test's guard would hide that
+/// another's is missing.
+static EXIT_WAITS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 fn invitation(id: &str) -> IncomingCall {
     IncomingCall::parse(&format!(
         r#"{{"callNotification":{{"from":{{"id":"8:orgid:caller"}},"links":{{"attach":"https://x/{id}"}}}},"debugContent":{{"callId":"{id}","ecsEtag":"e"}}}}"#
@@ -213,6 +218,7 @@ fn every_exit_ends_its_calls_at_the_event_loops_return() {
 #[tokio::test]
 async fn an_exit_waits_for_a_placements_cancel_to_reach_the_service() {
     const CANCEL: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/exit-test/cancel";
+    let _turn = EXIT_WAITS.lock().await;
     let server = teams_cli::test_support::MockServer::start();
     server.json("POST", CANCEL, 200, serde_json::json!({}));
     let (cancel, told) = tokio::sync::oneshot::channel::<()>();
@@ -243,6 +249,7 @@ async fn an_exit_waits_for_a_placements_cancel_to_reach_the_service() {
 /// guard takes it out as it is let go, and the exit's wait leaves it.
 #[tokio::test]
 async fn a_call_landing_after_the_exit_took_the_slot_is_left_too() {
+    let _turn = EXIT_WAITS.lock().await;
     let backend = include_str!("backend.rs");
     let guard = body(backend, "impl Drop for CallSlotGuard<'_> {", "\n}\n");
     let check = guard
@@ -307,5 +314,76 @@ fn every_placement_and_answer_holds_the_exits_guard() {
                 .matches("let answering = set_cancel_placing(leave);")
                 .count(),
         "every task that keeps a cancel holds the guard"
+    );
+}
+
+/// The pre-join's call is one the exit waits for too (Codex on #1170):
+/// while it is being placed (until it is in the slot or its cancel is
+/// out), while it is left, and while Join now takes it over; and no moment
+/// between, where the exit would find it nowhere.
+#[test]
+fn the_pre_joins_call_holds_the_exits_guard() {
+    let backend = include_str!("backend.rs");
+    let calling = include_str!("backend_calling.rs");
+    // Placed: held from before the slot knows of it, let go once, after
+    // its call was stored and the slot let go.
+    let place = body(backend, "async fn preheat_for_prejoin(", "\n}\n");
+    let at = |s: &str| {
+        assert_eq!(place.matches(s).count(), 1, "{s}");
+        place.find(s).unwrap()
+    };
+    let held = at("let mut placing = Some(call_teardown::running());");
+    assert!(held < at("request.replace_preheat(&mut slot, Some(preheat))"));
+    let gone = at("drop(placing.take());");
+    assert!(at("p.call = Some(call);") < gone);
+    assert!(at("\"leaving the withdrawn preheated call: {}\"") < gone);
+    assert!(place[..gone].trim_end().ends_with("drop(slot);"));
+    // Taken over or left by Join now: each task holds it from its start.
+    let picked = body(
+        calling,
+        "    pub(super) fn join_meeting_picked(",
+        "\n    }\n",
+    );
+    let tasks: Vec<&str> = picked
+        .split("runtime().spawn(async move {")
+        .skip(1)
+        .collect();
+    assert_eq!(tasks.len(), 3, "left twice, joined once");
+    for task in tasks {
+        let first = task.trim_start().lines().next().unwrap_or_default();
+        assert!(
+            ["let _leaving = leaving;", "let _joining = joining;"].contains(&first),
+            "{first}"
+        );
+    }
+    assert_eq!(picked.matches("= call_teardown::running();").count(), 3);
+    // Taken out of the slot to be left: the leave is counted before the
+    // slot is let go.
+    let mut left = 0;
+    for src in [backend, calling] {
+        assert!(!src.contains("lock().await.preheat.take()"));
+        for after in src.split("slot.preheat.take()").skip(1) {
+            let Some(leave) = after.find("dispose_preheat(") else {
+                continue;
+            };
+            assert!(
+                !after[..leave].contains("drop(slot)"),
+                "{}",
+                &after[..leave]
+            );
+            left += 1;
+        }
+    }
+    assert!(left >= 5, "the places that leave it were read: {left}");
+    // Its minute over, it is taken out by prejoin_call_logic's take_expired:
+    // left in the same hold of the slot too (neither let go nor in a block
+    // of its own that ends before the leave).
+    let logic = include_str!("prejoin_call_logic.rs");
+    assert_eq!(logic.matches("preheat.take()").count(), 1);
+    let expired = &place[at("prejoin_call_logic::take_expired(")..];
+    let expired = &expired[..expired.find("dispose_preheat(").unwrap()];
+    assert!(
+        !expired.contains("drop(slot)") && !expired.contains("};"),
+        "{expired}"
     );
 }

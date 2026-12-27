@@ -19,7 +19,8 @@
 //! - Each leave goes with the call's own account's token (its CallKey,
 //!   TASK-1172), whoever signed in since.
 //! - A placement or answer still running is waited for (its cancel, or
-//!   the hang-up of the call it answered), and a call that lands in the
+//!   the hang-up of the call it answered), the pre-join's too, and so is a
+//!   task that leaves the pre-join's call; and a call that lands in the
 //!   slot after the exit took it is taken out again as the slot is let go
 //!   ([`take_late`], from the slot guard's drop) and left too.
 //! - OST quits once every leave is answered and every placement or answer

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-25T13:50:00Z'
-updated_date: '2026-12-27T16:05:00Z'
+updated_date: '2026-12-27T17:50:00Z'
 labels:
   - security
   - accounts
@@ -57,5 +57,7 @@ Built so far (#1051): #4's roaming part: a roamed draft's request goes only with
 
 Built for #2 (2026-12-27): every way out of OST, this restart included, ends at the event loop's return in main.rs, and one step there (desktop/src/call_teardown.rs) ends every call of the process: our devices first, then each leg's leave with its call's own account's token, at most 3 seconds. An invitation is never declined.
 Evidence: desktop/src/call_teardown_tests.rs. CI's whole test set on a branch of the fork: 6106 passed, 0 failed; six faults put in one at a time, each red only in the tests of its rule (the leave by the stored sign-in instead of the call's own, one held call left out, a way out without the step, the devices not first, no wait for a placement's cancel, a real decline). Rebased onto main bed765d0e, cloud run td1153a: the exit's, the restart's and the call slot's 53 tests passed, clippy clean.
-#2 stays open until the live check of 2026-12-27, 18:20 UTC (a call quit, one still ringing, one shown with one held, SIGTERM, each seen from the other side) is read.
+#2 stays open until a live check (a call quit, one still ringing, one shown with one held, SIGTERM, each seen from the other side) is read. The one booked for 2026-12-27, 18:20 UTC was cancelled; it gets a new slot.
+
+Codex on #1170 (2026-12-27), right: the pre-join's call (its preheat) was the one placement that didn't hold the exit's guard. An exit while it was still being placed sent its cancel and didn't wait for it. Now the guard is held from before the preheat is known to the call slot until its call is in the slot or its cancel is out; also by each task that leaves a preheated call (the pre-join closed and OST quit right after) and by Join now's task that takes it over, and each leave is counted before the slot is let go. Tests: call_teardown_tests.rs an_exit_waits_for_the_pre_joins_call_to_be_left (the exit's wait goes on until the leave's task is through) and the_pre_joins_call_holds_the_exits_guard (the source: where each guard is taken and let go).
 <!-- SECTION:NOTES:END -->
