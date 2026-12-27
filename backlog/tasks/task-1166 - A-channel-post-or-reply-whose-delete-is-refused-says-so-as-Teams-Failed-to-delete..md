@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-25T18:51:00Z'
-updated_date: '2026-12-27T02:40:00Z'
+updated_date: '2026-12-27T21:31:00Z'
 labels:
   - channels
   - messaging
@@ -31,6 +31,7 @@ Main only.
 - [x] #2 The same for a reply in a post thread window and for a post in Discover
 - [x] #3 Deleting it again clears the notice; a delete that succeeds shows none
 - [x] #4 A test per view drives a refused delete through delete_failed and reads the notice, and fails if the view stops listening
+- [ ] #5 In the running app, a delete that is really refused shows "Failed to delete." on a channel post and on a grouped reply, and a screen reader says it once
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -60,4 +61,6 @@ All QML tests pass under Qt 6.10.2 without a binding loop, the desktop's Rust te
 
 Built so far: A refused delete of a channel post or reply says "Failed to delete." beside its time in the channel, a thread's window and Discover, and is read out once.
 Open: the live look; the service has to refuse a delete for it.
+
+2026-12-27: #5 is the live look these notes name as open. The tests raise the refusal themselves, so the way from a real refusal to the text is what they don't prove.
 <!-- SECTION:NOTES:END -->
