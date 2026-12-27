@@ -186,12 +186,15 @@ fn the_roster_keeps_ids_and_captions_lose_them() {
 #[test]
 fn whole_words_only_ignoring_case_and_html_escapes() {
     assert_eq!(
-        replace_word("Ann Lee, ANN LEE; Ann Leeds", "Ann Lee", "X"),
+        replace_word_except("Ann Lee, ANN LEE; Ann Leeds", "Ann Lee", "X", &[]),
         "X, X; Ann Leeds"
     );
-    assert_eq!(replace_word("Zoë Ångström!", "zoë ångström", "X"), "X!");
-    assert_eq!(replace_word("", "Ann", "X"), "");
-    assert_eq!(replace_word("Ann", "", "X"), "Ann");
+    assert_eq!(
+        replace_word_except("Zoë Ångström!", "zoë ångström", "X", &[]),
+        "X!"
+    );
+    assert_eq!(replace_word_except("", "Ann", "X", &[]), "");
+    assert_eq!(replace_word_except("Ann", "", "X", &[]), "Ann");
     let m = mask_of(
         true,
         &[json!({ "id": ANN, "name": "Ann O'Lee", "identity_masked": true })],
@@ -9202,4 +9205,176 @@ fn data_channel_events_name_no_hidden_person() {
         );
     }
     forget();
+}
+
+/// Text with a "<" and a ">" that is drawn as plain text (a caption, a
+/// chat list's row) loses a hidden name between them too, and so does a
+/// tag's attribute; an attribute that is an address (a link) stays.
+#[test]
+fn a_hidden_name_between_angle_brackets_goes() {
+    let m = mask(true, "attendee");
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "x <Ann Lee> hi" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "a > b <Ann Lee" },
+        { "id": "19:x@thread.v2", "preview": "see <Ann Lee>" },
+        { "sender": "Pat Presenter", "sender_mri": PRESENTER, "html": "<p title=\"Ann Lee\">hi</p>" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "x <Attendee> hi");
+    assert_eq!(v[1]["text"], "a > b <Attendee");
+    assert_eq!(v[2]["preview"], "see <Attendee>");
+    assert_eq!(v[3]["html"], "<p title=\"Attendee\">hi</p>");
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "Ann", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!({ "html": "<p><a href=\"https://example.com/?who=Ann\">x</a> <span title='Ann'>y</span></p>" });
+    m.scrub(&mut v, false);
+    assert_eq!(
+        v["html"],
+        "<p><a href=\"https://example.com/?who=Ann\">x</a> <span title='Attendee'>y</span></p>"
+    );
+    // A real tag keeps its element name and its attribute names, as the
+    // sanitizer writes them, whoever is called so; the same word typed
+    // with its capital in plain text goes.
+    let m = mask_of(
+        true,
+        &[
+            json!({ "id": ANN, "name": "Li", "identity_masked": true }),
+            json!({ "id": BOB, "name": "Color", "identity_masked": true }),
+        ],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!([
+        { "sender": "Pat", "sender_mri": PRESENTER, "html": "<ul><li>a</li></ul>" },
+        { "sender": "Pat", "sender_mri": PRESENTER, "html": "<p><font color=\"red\" title=\"Color\">x</font></p>" },
+        { "userId": PRESENTER, "name": "Pat", "text": "x <Li> hi" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["html"], "<ul><li>a</li></ul>");
+    assert_eq!(
+        v[1]["html"],
+        "<p><font color=\"red\" title=\"Attendee\">x</font></p>"
+    );
+    assert_eq!(v[2]["text"], "x <Attendee> hi");
+}
+
+/// A hidden name written right beside text in a script with no spaces
+/// between its words (Chinese, Japanese) goes, in plain text and across
+/// markup, and so does a name written in such a script.
+#[test]
+fn a_hidden_name_beside_text_with_no_spaces_goes() {
+    let m = mask(true, "attendee");
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "说Ann Lee来了" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "Ann Leeさん" },
+        { "sender": "Pat Presenter", "sender_mri": PRESENTER, "html": "<p>说<b>Ann</b> <b>Lee</b>来了</p>" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "说Attendee来了");
+    assert_eq!(v[1]["text"], "Attendeeさん");
+    let html = v[2]["html"].as_str().unwrap();
+    assert!(
+        html.contains("Attendee") && !html.contains("Ann") && !html.contains("Lee"),
+        "{html}"
+    );
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "王伟", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!({ "text": "王伟来了" });
+    m.scrub(&mut v, false);
+    assert_eq!(v["text"], "Attendee来了");
+    // A name of one such letter is a word's part beside another of them:
+    // it goes only on its own.
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "明", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat", "text": "明天见" },
+        { "sender": "Pat", "sender_mri": PRESENTER, "html": "<p>明天见</p>" },
+        { "userId": PRESENTER, "name": "Pat", "text": "明, hi" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "明天见");
+    assert_eq!(v[1]["html"], "<p>明天见</p>");
+    assert_eq!(v[2]["text"], "Attendee, hi");
+}
+
+/// A NUL (or another control character, drawn as nothing) beside or
+/// inside a hidden name doesn't keep it: not as the marker a longer shown
+/// name's search used, nor as a split.
+#[test]
+fn a_hidden_name_with_a_control_character_goes() {
+    let m = mask(true, "attendee");
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "\u{0}Ann Lee hi" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "Ann L\u{0}ee hi" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "Ann\u{1} Lee hi" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "\u{0}Attendee hi");
+    assert_eq!(v[1]["text"], "Attendee hi");
+    assert_eq!(v[2]["text"], "Attendee hi");
+    // (A longer shown name is still found where it is, not where a NUL in
+    // the text stands.)
+    assert_eq!(
+        word_spans("\u{0}Pat Presenter and Ann Lee", "Pat Presenter"),
+        [(1, 14)]
+    );
+    let mut v = json!({ "text": "\u{0}Pat Presenter and Ann Lee" });
+    m.scrub(&mut v, false);
+    assert_eq!(v["text"], "\u{0}Pat Presenter and Attendee");
+}
+
+/// A recap's speaker with no object id is a bare name: shown only when the
+/// roster shows it, whether or not OST ever learned it.
+#[test]
+fn a_recap_speaker_with_no_id_is_a_bare_name() {
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let list = json!({ "days": [{ "day": "2026-12-16", "meetings": [
+        { "threadId": THREAD, "subject": "Sync",
+          "speakers": [ { "displayName": "Dee Unknown", "objectId": "", "tenantId": "" },
+                        { "displayName": "Pat Presenter", "objectId": "", "tenantId": "" } ] }
+    ] }] });
+    let out: Value = serde_json::from_str(&recap_meetings(&list.to_string())).unwrap();
+    let m = &out["days"][0]["meetings"][0];
+    assert_eq!(m["speakers"][0]["displayName"], "Attendee");
+    assert_eq!(m["speakers"][1]["displayName"], "Pat Presenter");
+    let row = json!({ "speakers": [ { "displayName": "Dee Unknown", "objectId": "" } ] });
+    let out: Value = serde_json::from_str(&recap_bare_names(THREAD, &row.to_string())).unwrap();
+    assert_eq!(out["speakers"][0]["displayName"], "Attendee");
+    forget();
+}
+
+/// A hidden name written with a run of white space inside it leaves no
+/// blank behind its label.
+#[test]
+fn a_hidden_name_with_two_spaces_leaves_no_blank() {
+    let m = mask(true, "attendee");
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "hello Ann  Lee, welcome" },
+        { "sender": "Pat Presenter", "sender_mri": PRESENTER, "html": "<p>hello Ann  Lee, welcome</p>" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "hello Attendee, welcome");
+    assert_eq!(v[1]["html"], "<p>hello Attendee, welcome</p>");
 }

@@ -203,11 +203,11 @@ fn a_name_drawn_otherwise_goes_and_one_inside_another_letter_stays() {
         ("Hi Sam &fjlig;ord", "Hi Attendee"),
         // After a full stop that begins the text, read either way.
         (".Sam Fjord", ".Attendee"),
-        // (Of two spaces drawn as one, the second is no part of the name.)
-        (".Sam  Fjord", ".Attendee "),
+        // (Two spaces drawn as one go with the name: no blank is left.)
+        (".Sam  Fjord", ".Attendee"),
         // The longer name shown stays, the hidden one after it goes.
-        ("Sam  Fjord Berg, Sam  Fjord", "Sam  Fjord Berg, Attendee "),
-        ("Sam  Fjord, Sam  Fjord Berg", "Attendee , Sam  Fjord Berg"),
+        ("Sam  Fjord Berg, Sam  Fjord", "Sam  Fjord Berg, Attendee"),
+        ("Sam  Fjord, Sam  Fjord Berg", "Attendee, Sam  Fjord Berg"),
         // The sharp s reads as two letters: no name starts inside it.
         ("\u{df}am Fjord", "\u{df}am Fjord"),
         // (A name of characters drawn as nothing takes nothing out.)

@@ -1002,10 +1002,11 @@ impl Text<'_> {
         // separator and a letter, as "A.n.n"; "need a second" isn't one.)
         let mut last = [' '; 5];
         for c in s.chars() {
-            // (ASCII has nothing drawn as nothing, no mark and no
-            // look-alike: only its white space other than a space is odd.)
+            // (ASCII has no mark and no look-alike: only its control
+            // characters are odd, white space other than a space among
+            // them, and NUL and the like, drawn as nothing.)
             if c.is_ascii() {
-                odd = c.is_ascii_whitespace() && c != ' ';
+                odd = c.is_ascii_control();
             } else {
                 odd = invisible(c) || c.is_whitespace() || looks_like_another(c);
                 if !odd && mark(c) {
@@ -1034,7 +1035,48 @@ impl Text<'_> {
         if html || drawn_differently {
             out = across_html(&out, self.names, self.permitted, self.attendee, html);
         }
+        // Text with a "<" and a ">" is read as HTML above, where a name
+        // between them is a tag's and stays; but the same text may be drawn
+        // as plain text (a caption, a chat list's row: "x <Ann Lee> hi").
+        // So the names go from between them too, whatever the field is
+        // drawn as (the strict side: an attribute's value that holds a
+        // hidden name loses it), all but what makes a real tag one: its
+        // element name and attribute names, as the sanitizer writes them (a
+        // hidden "Li" leaves the lists' <li> alone), and a value that is an
+        // address (a link: as addresses elsewhere, operational_value).
+        if html {
+            out = map_tag_text(&out, |t| {
+                let mut done = String::with_capacity(t.len());
+                let mut from = 0;
+                for (a, z) in tag_kept_spans(t).into_iter().chain([(t.len(), t.len())]) {
+                    done.push_str(&self.scrub_tag_piece(&t[from..a]));
+                    done.push_str(&t[a..z]);
+                    from = z;
+                }
+                done
+            });
+        }
         (out != original).then_some(out)
+    }
+
+    /// `piece` (some of a tag's inside, no address in it) without the
+    /// hidden names, read as plain text.
+    fn scrub_tag_piece(&self, piece: &str) -> String {
+        let mut t = piece.to_string();
+        for n in self.names {
+            t = self.replace(&t, n);
+        }
+        // (Read as shown only when it could be drawn otherwise than it is
+        // written: most tags are plain ASCII words.)
+        let plain = t.is_ascii()
+            && !t.contains('&')
+            && !t.contains("  ")
+            && !t.bytes().any(|b| b.is_ascii_control());
+        if plain && !self.odd_names {
+            t
+        } else {
+            across_html(&t, self.names, self.permitted, self.attendee, false)
+        }
     }
 
     /// `html` with each mention (`<span class="mention">` or
@@ -1453,9 +1495,55 @@ fn without_bidi(s: &str) -> Option<String> {
 fn invisible(c: char) -> bool {
     // Every Default_Ignorable_Code_Point (Unicode's: U+2063 INVISIBLE
     // SEPARATOR, bidi controls, variation selectors, tags...), not a list
-    // of the ones found so far (Codex security review).
-    icu_properties::CodePointSetData::new::<icu_properties::props::DefaultIgnorableCodePoint>()
-        .contains(c)
+    // of the ones found so far (Codex security review), and every control
+    // character that isn't white space (NUL and the like: drawn as
+    // nothing, or a sender's way to split a name).
+    (c.is_control() && !c.is_whitespace())
+        || icu_properties::CodePointSetData::new::<icu_properties::props::DefaultIgnorableCodePoint>()
+            .contains(c)
+}
+
+/// Whether `c` joins the letters beside it into one word: a letter or a
+/// digit, and "_", "@", "/" and "\\" (an address or a file name). A letter
+/// of a script written without spaces between its words (Chinese,
+/// Japanese, Korean with its particles, Thai and its neighbours) doesn't:
+/// a name written right beside one is a word of its own there.
+///
+/// A name of one such letter ("明") keeps the edge any letter makes
+/// (`lone`): written beside another of them it is a word's part ("明天"),
+/// not the name.
+fn joins(c: char, lone: bool) -> bool {
+    if matches!(c, '_' | '@' | '/' | '\\') {
+        return true;
+    }
+    c.is_alphanumeric() && (lone || !unspaced(c))
+}
+
+/// Whether `word` (a name, as matched) is one letter of a script written
+/// without spaces: its edges are any letter's (joins).
+fn lone_unspaced(word: &[char]) -> bool {
+    matches!(word, [c] if unspaced(*c))
+}
+
+/// Whether `c` is a letter of a script written without spaces between its
+/// words (joins).
+fn unspaced(c: char) -> bool {
+    use icu_properties::props::Script;
+    !c.is_ascii()
+        && matches!(
+            icu_properties::CodePointMapData::<Script>::new().get(c),
+            Script::Han
+                | Script::Hiragana
+                | Script::Katakana
+                | Script::Hangul
+                | Script::Bopomofo
+                | Script::Yi
+                | Script::Thai
+                | Script::Lao
+                | Script::Khmer
+                | Script::Myanmar
+                | Script::Tibetan
+        )
 }
 
 /// `html` with each of `names` that its shown text holds (tags left out,
@@ -1628,17 +1716,16 @@ fn across_html(
     };
     // A word's edge: not in an address or a file name ("_", "@", "/" and
     // "\\" join, and so does a "." with more of the word beyond it), as the
-    // plain pass reads it (replace_word_except; Codex).
-    let joins = |c: char| c.is_alphanumeric() || matches!(c, '_' | '@' | '/' | '\\');
-    let edge = |text: &[char], k: Option<usize>, step: isize| -> bool {
+    // plain pass reads it (replace_word_except; Codex), [`joins`].
+    let edge = |text: &[char], k: Option<usize>, step: isize, lone: bool| -> bool {
         let Some(c) = k.and_then(|k| text.get(k)) else {
             return true;
         };
         if *c == '.' {
             let beyond = k.unwrap_or_default() as isize + step;
-            return beyond < 0 || text.get(beyond as usize).is_none_or(|d| !joins(*d));
+            return beyond < 0 || text.get(beyond as usize).is_none_or(|d| !joins(*d, lone));
         }
-        !joins(*c)
+        !joins(*c, lone)
     };
     // Matches as spans of `shown`, starting and ending on an owner's edge:
     // in the text as shown, then in it closed up (where a name's words may
@@ -1683,13 +1770,16 @@ fn across_html(
                     {
                         continue;
                     }
+                    // (A name of one letter of a script written without
+                    // spaces: any letter is its edge, joins.)
+                    let lone = lone_unspaced(w);
                     for at in 0..=text.len() - w.len() {
                         let last = at + w.len() - 1;
                         if (0..w.len()).all(|n| text[at + n] == w[n] || alt[at + n] == Some(w[n]))
                             && (at == 0 || owner[at - 1] != owner[at])
                             && (last + 1 == text.len() || owner[last + 1] != owner[last])
-                            && edge(text.as_slice(), at.checked_sub(1), -1)
-                            && edge(text.as_slice(), Some(last + 1), 1)
+                            && edge(text.as_slice(), at.checked_sub(1), -1, lone)
+                            && edge(text.as_slice(), Some(last + 1), 1, lone)
                             && kept.is_none_or(|k| k[last] - k[at] > last - at)
                         {
                             out.push((owner[at].0, owner[last].1));
@@ -1720,13 +1810,17 @@ fn across_html(
         return html.to_string();
     }
     // Source edits, from the end: the name's first run of text takes
-    // `with`, its other runs (between tags) go.
+    // `with`, its other runs (between tags) go. What the shown text left
+    // out between two of its characters with no tag there (a second
+    // space, a character drawn as nothing) goes with the name: "Ann  Lee"
+    // leaves no space behind its label.
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     for (a, z) in cuts {
         let mut runs: Vec<(usize, usize)> = Vec::new();
         for (_, s0, s1) in &shown[a..z] {
             match runs.last_mut() {
                 Some(r) if r.1 == *s0 => r.1 = *s1,
+                Some(r) if r.1 < *s0 && (!tags || !html[r.1..*s0].contains('<')) => r.1 = *s1,
                 _ => runs.push((*s0, *s1)),
             }
         }
@@ -1747,6 +1841,84 @@ fn across_html(
     for (s0, s1, rep) in edits {
         out.replace_range(s0..s1, &rep);
     }
+    out
+}
+
+/// The byte spans of `tag` (a tag's inside) that stay as they are written
+/// when the hidden names go from it, in order and apart: each quoted value
+/// that is an address (address_values), and in a real tag (its inside
+/// begins with "/"? and an element name the sanitizer writes, exactly as
+/// it writes it, lower case, then white space, "/" or the end) that
+/// element name and each attribute name (a word directly before an "="
+/// outside quotes). A "<Li>" typed in a caption, with its capital, is no
+/// tag: its word goes.
+fn tag_kept_spans(tag: &str) -> Vec<(usize, usize)> {
+    let mut spans = address_values(tag);
+    let start = usize::from(tag.starts_with('/'));
+    let name_end = tag[start..]
+        .find(|c: char| c.is_whitespace() || c == '/')
+        .map_or(tag.len(), |e| start + e);
+    let name = &tag[start..name_end];
+    if !teams_cli::html_safe::RICH.tags().contains(&name) {
+        return spans;
+    }
+    spans.push((0, name_end));
+    let mut quote: Option<char> = None;
+    for (i, c) in tag.char_indices().filter(|(i, _)| *i >= name_end) {
+        match quote {
+            Some(q) if c == q => quote = None,
+            Some(_) => {}
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c == '=' => {
+                let w = tag[..i]
+                    .trim_end_matches(|d: char| {
+                        d.is_ascii_alphanumeric() || matches!(d, '-' | '_' | ':')
+                    })
+                    .len();
+                if w < i {
+                    spans.push((w, i));
+                }
+            }
+            None => {}
+        }
+    }
+    spans.sort_unstable();
+    spans
+}
+
+/// The byte spans of the quoted values in `tag` (a tag's inside) that
+/// are addresses, quotes left out, in order.
+fn address_values(tag: &str) -> Vec<(usize, usize)> {
+    let mut spans = Vec::new();
+    let mut i = 0;
+    while let Some(q) = tag[i..].find(['"', '\'']).map(|q| i + q) {
+        let quote = &tag[q..=q];
+        let Some(len) = tag[q + 1..].find(quote) else {
+            break;
+        };
+        let value = &tag[q + 1..q + 1 + len];
+        if operational_value(value) && !value.contains(char::is_whitespace) {
+            spans.push((q + 1, q + 1 + len));
+        }
+        i = q + 2 + len;
+    }
+    spans
+}
+
+/// `html` with `f` applied to what lies between each "<" and its ">" (or
+/// the end, when no ">" comes), the rest as it is: map_html_text's other
+/// half.
+fn map_tag_text(html: &str, f: impl Fn(&str) -> String) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(lt) = rest.find('<') {
+        out.push_str(&rest[..=lt]);
+        rest = &rest[lt + 1..];
+        let gt = rest.find('>').unwrap_or(rest.len());
+        out.push_str(&f(&rest[..gt]));
+        rest = &rest[gt..];
+    }
+    out.push_str(rest);
     out
 }
 
@@ -1800,57 +1972,53 @@ fn html_escape(s: &str) -> String {
         .replace('\'', "&#39;")
 }
 
-/// `text` with each whole-word, case-insensitive occurrence of `word`
-/// replaced by `with`.
-pub(crate) fn replace_word(text: &str, word: &str, with: &str) -> String {
-    replace_word_except(text, word, with, &[])
-}
-
 /// The byte spans of `text` where `word` stands as a whole word, ignoring
-/// case.
+/// case. (Found as replace_word_except finds them, not by a marker
+/// character that the text could hold itself.)
 fn word_spans(text: &str, word: &str) -> Vec<(usize, usize)> {
-    let marked = replace_word(text, word, "\u{0}");
-    let mut spans = Vec::new();
-    let (mut a, mut b) = (0usize, 0usize);
-    let (ta, tb) = (text.as_bytes(), marked.as_bytes());
-    while a < ta.len() && b < tb.len() {
-        if tb[b] == 0 {
-            spans.push((a, a + word.len()));
-            a += word.len();
-            b += 1;
-        } else {
-            a += 1;
-            b += 1;
-        }
-    }
-    spans
+    word_hits(text, word, &[])
 }
 
 /// `text` with each whole-word, case-insensitive occurrence of `word`
 /// replaced by `with`, except where it lies inside one of the `keep` byte
 /// spans.
 fn replace_word_except(text: &str, word: &str, with: &str, keep: &[(usize, usize)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut copied = 0;
+    for (a, z) in word_hits(text, word, keep) {
+        out.push_str(&text[copied..a]);
+        out.push_str(with);
+        copied = z;
+    }
+    out.push_str(&text[copied..]);
+    out
+}
+
+/// The byte spans of `text` where `word` stands as a whole word, ignoring
+/// case, none inside one of the `keep` byte spans, in order and apart.
+fn word_hits(text: &str, word: &str, keep: &[(usize, usize)]) -> Vec<(usize, usize)> {
     let low = |c: char| lower(c).next().unwrap_or(c);
     let t: Vec<(usize, char)> = text.char_indices().collect();
     let w: Vec<char> = word.chars().map(low).collect();
     if w.is_empty() || t.len() < w.len() {
-        return text.to_string();
+        return Vec::new();
     }
     // A word ends at a space or punctuation, not inside an address or a
     // file name: "_", "@", "/" and "\\" join, and so does a "." with more
-    // of the word after it ("ann.lee", "ann_contoso_com", "ann@contoso").
-    let joins = |c: char| c.is_alphanumeric() || matches!(c, '_' | '@' | '/' | '\\');
+    // of the word after it ("ann.lee", "ann_contoso_com", "ann@contoso");
+    // nor does a letter of a script written without spaces, beside a name
+    // that isn't one such letter ([`joins`]).
+    let lone = lone_unspaced(&w);
     let boundary_at = |k: usize, step: isize| -> bool {
         let Some((_, c)) = t.get(k) else { return true };
         if *c == '.' {
             let beyond = k as isize + step;
-            return beyond < 0 || t.get(beyond as usize).is_none_or(|(_, d)| !joins(*d));
+            return beyond < 0 || t.get(beyond as usize).is_none_or(|(_, d)| !joins(*d, lone));
         }
-        !joins(*c)
+        !joins(*c, lone)
     };
-    let mut out = String::with_capacity(text.len());
+    let mut hits = Vec::new();
     let mut i = 0;
-    let mut copied = 0;
     while i + w.len() <= t.len() {
         let start = t[i].0;
         let end = t.get(i + w.len()).map_or(text.len(), |(b, _)| *b);
@@ -1862,16 +2030,13 @@ fn replace_word_except(text: &str, word: &str, with: &str, keep: &[(usize, usize
             && (i == 0 || boundary_at(i - 1, -1))
             && boundary_at(i + w.len(), 1);
         if hit {
-            out.push_str(&text[copied..t[i].0]);
-            out.push_str(with);
-            copied = t.get(i + w.len()).map_or(text.len(), |(b, _)| *b);
+            hits.push((start, end));
             i += w.len();
         } else {
             i += 1;
         }
     }
-    out.push_str(&text[copied..]);
-    out
+    hits
 }
 
 /// How many meetings' masks one chat thread keeps by their post (a
@@ -3017,10 +3182,12 @@ pub(crate) fn recap_bare_names(chat_id: &str, json: &str) -> String {
 /// holds them and their key: a transcript's speakers (recapOpen), the AI
 /// notes' task owners (recapAINotes) and a Meeting Recaps meeting's action
 /// item owners (recap_meetings; Codex).
-const RECAP_BARE_NAMES: [(&str, &str); 3] = [
+const RECAP_BARE_NAMES: [(&str, &str); 4] = [
     ("transcript", "speaker"),
     ("tasks", "owner"),
     ("actionItems", "ownerName"),
+    // (Only a speaker with no object id: one with an id is masked by it.)
+    ("speakers", "displayName"),
 ];
 
 /// `v`'s recap names with no identity (RECAP_BARE_NAMES) as `mask` shows a
@@ -3028,7 +3195,12 @@ const RECAP_BARE_NAMES: [(&str, &str); 3] = [
 fn bare_names_in(mask: &Mask, v: &mut Value) {
     for (list, key) in RECAP_BARE_NAMES {
         if let Some(items) = v.get_mut(list).and_then(Value::as_array_mut) {
-            items.iter_mut().for_each(|e| mask.bare_name(e, key));
+            items
+                .iter_mut()
+                .filter(|e| {
+                    list != "speakers" || e["objectId"].as_str().unwrap_or_default().is_empty()
+                })
+                .for_each(|e| mask.bare_name(e, key));
         }
     }
 }
