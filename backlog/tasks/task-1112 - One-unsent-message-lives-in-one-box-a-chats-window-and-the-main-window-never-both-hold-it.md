@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-24T16:40:00Z'
-updated_date: '2026-12-27T15:42:00Z'
+updated_date: '2026-12-27T18:10:00Z'
 labels:
   - compose
   - drafts
@@ -43,7 +43,11 @@ Known from #976 (2026-12-26, coordinator): at a refused sign-in, boxesSaveDue ha
 
 Decided 2026-12-27 (coordinator): one unsent message lives in one box, also where Teams shows it in two. This goes beyond Teams on purpose: a message sent twice helps nobody.
 
-What Teams 26334 does, measured on testpc1 2026-12-27 05:50 UTC with the chat's window and the main window both open: each box keeps its own message. Text typed in the main window never reached the chat's window, text and a picture from the chat's window never reached the main window (read at 1, 3 and 10 s). The window closed: the main window kept its own; opened again: its text and picture were back. Read in its code: it stores one draft per chat, with nothing of a window in its key, so a box that opens on a chat should show the text of the box that saved last.
+What Teams 26334 does, measured on 2026-12-27 05:50 UTC with the chat's window and the main window both open:
+- While both boxes stay as they are, each keeps its own message: text typed in one, and a picture pasted in the chat's window, didn't show in the other (read at 1, 3 and 10 s). The window closed: the main window kept its own. Opened again: the window's text was back.
+- It stores one draft per chat all the same. Once the main window's box was built anew (a right click on a message in it and Escape came before), it showed the window's text and picture, and its own text was gone; so it stayed while the window was closed and opened again. The box that saved last wins, and the other's message is lost. That is also how its code reads: one draft per chat, with nothing of a window in its key.
+
+Corrected 2026-12-27: until then this note said the window's text and picture never reach the main window. They do, as above; the reading had been taken from the first minute only.
 
 Not measured yet: text typed first and the window opened after, the main window going to another chat and back, a quote, files. They are the next Teams look; its readings go here.
 <!-- SECTION:NOTES:END -->
