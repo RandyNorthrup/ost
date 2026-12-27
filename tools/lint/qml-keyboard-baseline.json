@@ -62,7 +62,6 @@
  "desktop/qml/ChatDetailsPane.qml": 6,
  "desktop/qml/ChatList.qml": 28,
  "desktop/qml/ChatNotesTab.qml": 1,
- "desktop/qml/ChatNotifyFlyout.qml": 2,
  "desktop/qml/ChatSharedTab.qml": 5,
  "desktop/qml/ChildWindowTitleBar.qml": 1,
  "desktop/qml/ClipDrawer.qml": 1,

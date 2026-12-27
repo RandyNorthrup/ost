@@ -17,3 +17,6 @@
 - Keyboard: a call's Call health pane works by keyboard: Tab reaches its
   buttons, Up and Down move along a page's metrics, and each one's help shows
   as the keyboard gets to it (TASK-0857).
+- Keyboard: a group chat's Manage notifications, in the chat header's menu,
+  opens with Right or Enter; Up and Down move along its choices, Enter or
+  Space picks one, and Left or Esc goes back (TASK-0857).
