@@ -27,10 +27,12 @@ pub mod qobject {
         /// main window's).
         #[qproperty(QString, meeting_tabs_json)]
         /// The last tab change's outcome: {op, tab, ok} (its dialog shows
-        /// Teams' failure text, or closes).
+        /// Teams' failure text, or closes). `count` is another one each
+        /// time, so the same outcome again signals too.
         #[qproperty(QString, channel_tab_result)]
         /// A pasted Loop link for Add an existing page: {link, page:
-        /// {name, edited_by, web_url, …}} or {link, error}.
+        /// {name, edited_by, web_url, …}} or {link, error}; `count` as
+        /// above.
         #[qproperty(QString, page_link_json)]
         /// About this tab: {app, about} once loaded.
         #[qproperty(QString, app_about_json)]
@@ -493,11 +495,19 @@ pub(crate) async fn picked_meeting_app(
     Some(result)
 }
 
-/// A pick's outcome as channelTabResult gives it. `pick` counts them: the
-/// same outcome twice is two answers, not one the property keeps. `blocked`:
-/// the organization blocks the app, `error` says so.
+/// An `outcome` a dialog waits for (channelTabResult, pageLinkJson), with a
+/// number of its own: the same failure twice is two answers, and a property
+/// given the text it has doesn't signal, so the dialog would wait on
+/// (TASK-1329).
+fn numbered(mut outcome: serde_json::Value) -> String {
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    outcome["count"] = json!(COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    outcome.to_string()
+}
+
+/// A pick's outcome for channelTabResult. `blocked`: the organization
+/// blocks the app, `error` says so.
 pub(crate) fn meeting_app_outcome(
-    pick: u64,
     chat: &str,
     app: &str,
     name: &str,
@@ -509,7 +519,6 @@ pub(crate) fn meeting_app_outcome(
     };
     json!({
         "op": "meetingApp",
-        "pick": pick,
         "conversation": chat,
         "app": app,
         "name": name,
@@ -2082,10 +2091,9 @@ impl qobject::AppHostBackend {
                     tracing::warn!("tab {op} failed: {e:#}");
                 }
                 let root = result.as_ref().map(|r| r.clone()).unwrap_or_default();
-                let outcome =
-                    json!({ "op": op, "tab": tab, "ok": result.is_ok(), "root": root }).to_string();
-                this.as_mut()
-                    .set_channel_tab_result(QString::from(outcome.as_str()));
+                this.as_mut().tell_tab_outcome(
+                    json!({ "op": op, "tab": tab, "ok": result.is_ok(), "root": root }),
+                );
                 this.as_mut().reload_tabs(&team, &channel);
             });
         });
@@ -2367,7 +2375,6 @@ impl qobject::AppHostBackend {
         app_id: &QString,
         app_name: &QString,
     ) {
-        static PICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let (conv, app, name) = (
             conversation_id.to_string(),
             app_id.to_string(),
@@ -2391,10 +2398,8 @@ impl qobject::AppHostBackend {
                         api::client::error_detail(e, 400)
                     );
                 }
-                let pick = PICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let outcome = meeting_app_outcome(pick, &conv, &app, &name, &result).to_string();
                 this.as_mut()
-                    .set_channel_tab_result(QString::from(outcome.as_str()));
+                    .tell_tab_outcome(meeting_app_outcome(&conv, &app, &name, &result));
                 this.as_mut().reload_tabs("", &conv);
             });
         });
@@ -2736,7 +2741,7 @@ impl qobject::AppHostBackend {
                     Err(e) => json!({ "link": link, "error": short_error(&e) }),
                 };
                 this.as_mut()
-                    .set_page_link_json(QString::from(v.to_string().as_str()));
+                    .set_page_link_json(QString::from(numbered(v).as_str()));
             });
         });
     }
@@ -2762,6 +2767,11 @@ impl qobject::AppHostBackend {
         });
     }
 
+    /// Every outcome of a tab change goes to channelTabResult through here.
+    fn tell_tab_outcome(self: Pin<&mut Self>, outcome: serde_json::Value) {
+        self.set_channel_tab_result(QString::from(numbered(outcome).as_str()));
+    }
+
     /// A tab was added (another app's, a list or a page): the outcome to
     /// channelTabResult as op "add", and the tabs reload.
     pub(super) fn tab_added(
@@ -2773,16 +2783,13 @@ impl qobject::AppHostBackend {
         if let Err(e) = &result {
             tracing::warn!("add tab failed: {e:#}");
         }
-        let outcome = json!({
+        self.as_mut().tell_tab_outcome(json!({
             "op": "add",
             "conversation": conv,
             "tab": result.as_ref().map(|t| t.clone()).unwrap_or_default(),
             "ok": result.is_ok(),
             "error": result.as_ref().err().map(short_error).unwrap_or_default(),
-        })
-        .to_string();
-        self.as_mut()
-            .set_channel_tab_result(QString::from(outcome.as_str()));
+        }));
         self.as_mut().reload_tabs(team, conv);
     }
 
@@ -2811,16 +2818,13 @@ impl qobject::AppHostBackend {
                 if let Err(e) = &result {
                     tracing::warn!("add tab failed: {e:#}");
                 }
-                let outcome = json!({
+                this.as_mut().tell_tab_outcome(json!({
                     "op": "add",
                     "conversation": conv,
                     "tab": result.as_ref().map(|t| t.clone()).unwrap_or_default(),
                     "name": name.trim(),
                     "ok": result.is_ok(),
-                })
-                .to_string();
-                this.as_mut()
-                    .set_channel_tab_result(QString::from(outcome.as_str()));
+                }));
                 this.as_mut().reload_tabs(&team, &conv);
             });
         });
@@ -2881,7 +2885,7 @@ mod tests {
         assert!(answer.is_err());
         assert!(server.requests().is_empty());
         // (Known from a failed add by its outcome: its words are shown.)
-        let said = meeting_app_outcome(1, chat, "a", "A", &answer);
+        let said = meeting_app_outcome(chat, "a", "A", &answer);
         assert_eq!(said["blocked"], true);
         assert_eq!(said["error"], "This app is blocked by your organization.");
         // Picked in another sign-in: nothing sent, nothing said.
@@ -2904,27 +2908,48 @@ mod tests {
 
     #[test]
     fn a_picks_outcome_says_whether_there_is_a_tab_to_open() {
-        let out = |pick, r| meeting_app_outcome(pick, "c", "a", "A", &r);
+        let out = |r| meeting_app_outcome("c", "a", "A", &r);
         assert_eq!(
-            out(1, Ok(AppPick::Tab("t".into()))),
-            json!({"op": "meetingApp", "pick": 1, "conversation": "c", "app": "a", "name": "A",
+            out(Ok(AppPick::Tab("t".into()))),
+            json!({"op": "meetingApp", "conversation": "c", "app": "a", "name": "A",
                    "ok": true, "open": true, "tab": "t", "blocked": false, "error": ""})
         );
         // Taken without an id: it opens all the same.
-        assert_eq!(out(1, Ok(AppPick::Tab(String::new())))["open"], true);
-        let nothing = out(1, Ok(AppPick::Nothing));
+        assert_eq!(out(Ok(AppPick::Tab(String::new())))["open"], true);
+        let nothing = out(Ok(AppPick::Nothing));
         assert_eq!(
             (&nothing["ok"], &nothing["open"]),
             (&json!(true), &json!(false))
         );
-        let failed = || Err(anyhow::anyhow!("no"));
-        let f = out(1, failed());
+        let f = out(Err(anyhow::anyhow!("no")));
         assert_eq!(
             (&f["ok"], &f["open"], &f["blocked"], &f["error"]),
             (&json!(false), &json!(false), &json!(false), &json!("no"))
         );
-        // The same failure again is another answer.
-        assert_ne!(f, out(2, failed()));
+    }
+
+    // Its dialog waits for channelTabResult to change: the same failure
+    // twice left it saving until it was closed (TASK-1329).
+    #[test]
+    fn the_same_failure_twice_is_two_answers() {
+        let failure = json!({"op": "rename", "tab": "t", "ok": false, "root": ""});
+        let (first, second) = (numbered(failure.clone()), numbered(failure.clone()));
+        assert_ne!(first, second);
+        for told in [first, second] {
+            let mut told: serde_json::Value = serde_json::from_str(&told).unwrap();
+            assert!(told.as_object_mut().unwrap().remove("count").is_some());
+            assert_eq!(told, failure);
+        }
+        // Whatever sets the two properties goes through the number.
+        let source = include_str!("backend_app_host.rs");
+        for (set, by) in [
+            (concat!("set_channel_tab_", "result("), "numbered(outcome)"),
+            (concat!("set_page_link_", "json("), "numbered(v)"),
+        ] {
+            let told: Vec<&str> = source.split(set).skip(1).collect();
+            assert_eq!(told.len(), 1, "{set}");
+            assert!(told[0].starts_with(&format!("QString::from({by}")), "{set}");
+        }
     }
 
     #[test]

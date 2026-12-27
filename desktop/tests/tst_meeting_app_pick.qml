@@ -82,7 +82,7 @@ Item {
             appHost.meetingTabsJson = JSON.stringify(Object.assign({ channel: top.chat, kind: "chat", tabs: list }, more || {}))
         }
         function result(appId, tabId, more) {
-            appHost.channelTabResult = JSON.stringify(Object.assign({ op: "meetingApp", pick: ++answers, conversation: top.chat, app: appId, name: "App " + appId, ok: true, open: true, tab: tabId }, more || {}))
+            appHost.channelTabResult = JSON.stringify(Object.assign({ op: "meetingApp", count: ++answers, conversation: top.chat, app: appId, name: "App " + appId, ok: true, open: true, tab: tabId }, more || {}))
         }
         // What is open in the side panel: its tab's id.
         function open() { return w.side === "app" && w.meetingAppTab ? w.meetingAppTab.id : "" }
