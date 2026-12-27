@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 
@@ -144,8 +143,7 @@ Item {
 
     Flickable {
         id: flick
-        readonly property Item focusedItem: Window.activeFocusItem
-        onFocusedItemChanged: FocusScroll.reveal(flick, focusedItem)
+        FocusFollow { view: flick }
         x: 22; y: 74.3; width: parent.width - 44; height: parent.height - y
         contentHeight: sections.implicitHeight + 24
         clip: true

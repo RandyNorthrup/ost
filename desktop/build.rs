@@ -118,6 +118,7 @@ fn main() {
         "qml/MenuPopup.qml",
         "qml/RovingRow.qml",
         "qml/RovingColumn.qml",
+        "qml/FocusFollow.qml",
         "qml/FluentSurface.qml",
         "qml/Emoticon.qml",
         "qml/QuoteCard.qml",

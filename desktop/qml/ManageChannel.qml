@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 
@@ -255,8 +254,7 @@ Rectangle {
         // (Apps and Tags are their own views over it.)
         visible: page.tab !== "apps" && page.tab !== "tags"
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
-        readonly property Item focusedItem: Window.activeFocusItem
-        onFocusedItemChanged: FocusScroll.reveal(flick, focusedItem)
+        FocusFollow { view: flick }
         contentWidth: width
         contentHeight: page.tab === "settings" ? settings.height + 40 : page.tab === "members" ? membersTab.height + 40 : page.tab === "invites" ? invitesTab.height + 40 : analytics.implicitHeight
         clip: true
