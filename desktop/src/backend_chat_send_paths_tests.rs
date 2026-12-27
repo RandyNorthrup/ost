@@ -681,6 +681,7 @@ fn every_send_way_checks_for_a_lost_picture() {
             "rich_text.rs",
             "an_edited_reply_keeps_its_reply_quote_as_sent",
         ),
+        ("rich_text.rs", "blank_lines_come_back_from_every_edit"),
     ];
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut seen = 0;

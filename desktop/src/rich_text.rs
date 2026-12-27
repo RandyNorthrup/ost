@@ -587,6 +587,61 @@ mod tests {
     }
 
     /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    /// A message of yours with blank lines, edited in the box and saved:
+    /// each blank line comes back and goes out again, however often it is
+    /// edited; a table keeps its one empty line after it (TASK-1180) and a
+    /// picture its two from the send, nothing more (TASK-1239).
+    fn blank_lines_come_back_from_every_edit() {
+        use teams_cli::api::messages::{ComposeMedia, message_view, teams_html_with_media};
+        const T: &str = "<table><tbody><tr><td><p>x</p></td></tr></tbody></table>";
+        let picture = ComposeMedia {
+            src: "ost-image:0-wus-d1-abc".into(),
+            kind: "image".into(),
+            id: "0-wus-d1-abc".into(),
+            title: "Sticker image, hi".into(),
+            url: "https://us-api.asm.skype.com/v1/objects/0-wus-d1-abc/views/imgo".into(),
+            width: 240,
+            height: 180,
+            ..Default::default()
+        };
+        let pic = "<p><img src=\"ost-image:0-wus-d1-abc\" width=\"240\" height=\"180\"></p>";
+        // As typed in the box.
+        let shapes = [
+            "<p>alpha</p><p>&nbsp;</p><p>beta</p>".to_string(),
+            "<p>alpha</p><p>&nbsp;</p><p>&nbsp;</p><p>beta</p>".to_string(),
+            "<p>&nbsp;</p><p>alpha</p><p>&nbsp;</p>".to_string(),
+            "<ul><li>alpha</li></ul><p>&nbsp;</p><p>beta</p>".to_string(),
+            format!("<p>alpha</p>{T}<p>&nbsp;</p><p>beta</p>"),
+            format!("<p>&nbsp;</p>{T}<p>&nbsp;</p>"),
+            format!("<p>alpha</p><p>&nbsp;</p>{T}<p>beta</p>"),
+            format!("<p>alpha</p><p>&nbsp;</p>{pic}<p>beta</p>"),
+        ];
+        let mut wrong = Vec::new();
+        for typed in &shapes {
+            let media = if typed.contains("<img") {
+                vec![picture.clone()]
+            } else {
+                Vec::new()
+            };
+            let first = teams_html_with_media(typed, &media).0;
+            let mut sent = first.clone();
+            for round in 1..=3 {
+                let m = serde_json::json!({"id": "1797900000081", "messagetype": "RichText/Html", "content": sent, "from": "https://x/contacts/8:orgid:me", "imdisplayname": "Me"});
+                let v = message_view(&m, "8:orgid:me", "Me").expect("a message");
+                let boxed = edit_html(&v.edit_html);
+                sent = teams_html_with_media(&boxed, &v.edit_media).0;
+                if sent != first {
+                    wrong.push(format!(
+                        "round {round}: {typed}\n   box: {boxed}\n   sent: {sent}\n   first: {first}"
+                    ));
+                    break;
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
     fn a_table_gains_no_empty_line_however_often_it_is_edited() {
         const T: &str = "<table><tbody><tr><td><p>x</p></td></tr></tbody></table>";
         let mut wrong = Vec::new();
@@ -1093,6 +1148,7 @@ mod tests {
         formatting_commands();
         markdown_autoformat();
         a_table_gains_no_empty_line_however_often_it_is_edited();
+        blank_lines_come_back_from_every_edit();
         a_message_put_in_front_leaves_the_typed_text_alone();
         a_quote_stays_a_quote_however_often_it_is_edited();
         an_edited_quote_behaves_as_a_typed_one();

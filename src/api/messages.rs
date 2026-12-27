@@ -3904,7 +3904,8 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
         (sized_lines(&m), p)
     };
     // Pictures stay where they were written (Teams keeps the order).
-    let (head, flow) = split_flow(&unknown_pic_marks_dropped(&marked), &pic_tags, |tag| {
+    let shown = unknown_pic_marks_dropped(&marked);
+    let (head, flow) = split_flow(&shown, &pic_tags, |tag| {
         if is_loop_link(tag) {
             return attr(tag, "href").map(FlowRef::Loop);
         }
@@ -3926,19 +3927,41 @@ fn view_of(m: &serde_json::Value, me: &str, own_name: &str) -> Option<MessageVie
             })
             .map(FlowRef::Pic)
     });
+    // Text with only pictures after it (the flow has nothing else): Teams
+    // shows nothing for the empty line it sends before a GIF, sticker or
+    // AMS picture (not a pasted one, which has none).
+    let gap_before_pictures = flow.is_empty()
+        && first_marked_pic(&shown[head.len()..], &pic_tags)
+            .is_some_and(|tag| !tag.contains("data-inline-image"));
+    let gap_dropped = |t: String| match blank_line_before(&t) {
+        Some(p) if gap_before_pictures => t[..p].trim_end().to_string(),
+        _ => t,
+    };
     let head = if flow.is_empty() && !images.is_empty() {
         // Text with its pictures after it: Teams draws no line for the
         // break that ends its last paragraph.
-        let t = trailing_breaks_dropped(&without_empty_paragraphs(&head));
-        t.trim_end()
-            .strip_suffix("<p>")
-            .map(|s| s.trim_end().to_string())
-            .unwrap_or(t)
+        let t = trailing_breaks_dropped(&empty_lines_kept(&head));
+        gap_dropped(
+            t.trim_end()
+                .strip_suffix("<p>")
+                .map(|s| s.trim_end().to_string())
+                .unwrap_or(t),
+        )
     } else if flow.is_empty() {
-        without_empty_paragraphs(&head)
+        gap_dropped(empty_lines_kept(&head))
     } else {
         flow_text(&head)
     };
+    // (Shown: empty lines as Qt draws them like Teams.)
+    let head = empty_lines_shown(&head);
+    let flow: Vec<FlowPart> = flow
+        .into_iter()
+        .map(|mut p| {
+            p.html = empty_lines_shown(&p.html);
+            p.quote = p.quote.map(|q| empty_lines_shown(&q));
+            p
+        })
+        .collect();
     let (edit_html, edit_media) = if mine && !deleted {
         edit_form(&marked, &pic_tags, &mention_list(&mentions))
     } else {
@@ -4990,10 +5013,20 @@ fn split_flow(
     let mut rest = &marked[first..];
     while let Some(j) = next(rest) {
         let text = flow_text(&rest[..j]);
+        let at_block = |p: &FlowPart| p.quote.is_some() || p.code.is_some();
         if !text.is_empty() {
             flow.push(text_part(text));
         } else if j > 0 && blank_before(&rest[..j], &rest[j..]) {
             flow.push(text_part("<p>&nbsp;</p>".to_string()));
+        } else if flow.last().is_some_and(at_block)
+            && (rest[j..].starts_with("<blockquote>") || rest[j..].starts_with("<pre"))
+            && blank_lines_in(&rest[..j]) > 0
+        {
+            // Empty lines between two quotes or code blocks: Teams draws
+            // each (TASK-1239).
+            flow.push(text_part(
+                "<p>&nbsp;</p>".repeat(blank_lines_in(&rest[..j])),
+            ));
         }
         let at = &rest[j..];
         if at.starts_with("<blockquote>") {
@@ -5005,7 +5038,7 @@ fn split_flow(
             let inner = body.strip_suffix("</blockquote>").unwrap_or(body);
             let inner = without_pic_markers(inner);
             flow.push(FlowPart {
-                quote: Some(without_empty_paragraphs(&inner)),
+                quote: Some(empty_lines_kept(&inner)),
                 ..Default::default()
             });
             rest = &at[end..];
@@ -5064,6 +5097,35 @@ fn split_flow(
         flow.clear();
     }
     (marked[..first].to_string(), flow)
+}
+
+/// How many empty lines (`<p>&nbsp;</p>`) `html` holds.
+fn blank_lines_in(html: &str) -> usize {
+    let mut n = 0;
+    let mut rest = html;
+    while let Some(i) = rest.find("<p>") {
+        rest = &rest[i..];
+        match blank_line_at(rest) {
+            Some(len) => {
+                n += 1;
+                rest = &rest[len..];
+            }
+            None => rest = &rest["<p>".len()..],
+        }
+    }
+    n
+}
+
+/// The picture whose marker (`sanitize_core`'s) `rest` starts with: its
+/// tag in `pics`.
+fn first_marked_pic<'a>(rest: &str, pics: &'a [String]) -> Option<&'a String> {
+    let n = rest
+        .strip_prefix(&format!("<img src=\"{PIC_SRC}"))?
+        .split('"')
+        .next()?
+        .parse::<usize>()
+        .ok()?;
+    pics.get(n)
 }
 
 /// What a picture marker stands for: a picture (its index in `images` +
@@ -5144,6 +5206,9 @@ pub fn edit_form(
         }
     };
     let mut out = String::new();
+    // The GIFs, stickers and AMS pictures, sent each between two empty
+    // lines (their tags' places in `out`).
+    let mut gapped: Vec<(usize, usize)> = Vec::new();
     let mut rest = marked;
     while let Some(i) = rest.find("<img src=\"ost-") {
         out.push_str(&rest[..i]);
@@ -5201,10 +5266,12 @@ pub fn edit_form(
             } else {
                 url.clone()
             };
+            let at = out.len();
             out.push_str(&format!(
                 "<img src=\"{}\" width=\"{w}\" height=\"{h}\">",
                 escape(&shown)
             ));
+            gapped.push((at, out.len()));
             add(ComposeMedia {
                 src: shown,
                 kind: kind.to_string(),
@@ -5249,7 +5316,10 @@ pub fn edit_form(
         }
     }
     out.push_str(rest);
-    (between_tags_trimmed(&without_empty_paragraphs(&out)), media)
+    (
+        between_tags_trimmed(&empty_lines_kept(&picture_gaps_dropped(&out, &gapped))),
+        media,
+    )
 }
 
 /// The message's mentions in order (`itemid`), as (mri, mentionType).
@@ -5570,14 +5640,130 @@ pub fn big_emoticons(html: &str) -> bool {
         .is_empty()
 }
 
-/// The message HTML without the empty paragraphs Teams puts around GIFs,
-/// stickers and pictures (`<p>&nbsp;</p>`), which show as nothing there.
-fn without_empty_paragraphs(html: &str) -> String {
-    let mut out = html.to_string();
-    for empty in ["<p>&nbsp;</p>", "<p>\u{a0}</p>", "<p> </p>", "<p></p>"] {
-        out = out.replace(empty, "");
+/// ASCII white space (not the no-break space an empty line holds).
+fn ascii_ws(c: char) -> bool {
+    c.is_ascii_whitespace()
+}
+
+/// The length of the empty line `html` starts with: a paragraph holding
+/// only a no-break space (`<p>&nbsp;</p>`), as Teams and the box send one.
+fn blank_line_at(html: &str) -> Option<usize> {
+    let t = html.strip_prefix("<p>")?.trim_start_matches(ascii_ws);
+    let t = t
+        .strip_prefix("&nbsp;")
+        .or_else(|| t.strip_prefix('\u{a0}'))?
+        .trim_start_matches(ascii_ws);
+    Some(html.len() - t.strip_prefix("</p>")?.len())
+}
+
+/// The length of the paragraph with nothing in it but white space that
+/// `html` starts with (`<p></p>`, `<p> </p>`): it has no height in Teams.
+fn hollow_paragraph_at(html: &str) -> Option<usize> {
+    let t = html.strip_prefix("<p>")?.trim_start_matches(ascii_ws);
+    Some(html.len() - t.strip_prefix("</p>")?.len())
+}
+
+/// Where the empty line that `html` ends with (white space after it
+/// allowed) starts.
+fn blank_line_before(html: &str) -> Option<usize> {
+    let t = html.trim_end_matches(ascii_ws);
+    let p = t.rfind("<p>")?;
+    (blank_line_at(&t[p..]) == Some(t.len() - p)).then_some(p)
+}
+
+/// A message's empty lines as Teams shows them (TASK-1239): each
+/// `<p>&nbsp;</p>` is a line of its own and stays, as many as there are in
+/// a row, while a paragraph with nothing in it has no height and goes.
+/// HTML of nothing but empty lines shows nothing at all.
+fn empty_lines_kept(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find("<p>") {
+        out.push_str(&rest[..i]);
+        let at = &rest[i..];
+        if let Some(n) = hollow_paragraph_at(at) {
+            rest = &at[n..];
+        } else if let Some(n) = blank_line_at(at) {
+            out.push_str("<p>&nbsp;</p>");
+            rest = &at[n..];
+        } else {
+            out.push_str("<p>");
+            rest = &at["<p>".len()..];
+        }
+    }
+    out.push_str(rest);
+    if out.replace("<p>&nbsp;</p>", "").trim().is_empty() {
+        return String::new();
     }
     out.trim().to_string()
+}
+
+/// `html` without the one empty line Teams sends on each side of a GIF,
+/// sticker or AMS picture ([`compose_media_html`]: they show as nothing in
+/// Teams, and a message saved again gets them anew), `pictures` being the
+/// byte ranges of those pictures' tags in order. An empty line between two
+/// pictures goes once.
+fn picture_gaps_dropped(html: &str, pictures: &[(usize, usize)]) -> String {
+    let mut cut: Vec<(usize, usize)> = Vec::new();
+    for &(start, end) in pictures {
+        if let Some(p) = blank_line_before(&html[..start])
+            && !cut.iter().any(|&(a, _)| a == p)
+        {
+            cut.push((p, p + blank_line_at(&html[p..]).unwrap_or(0)));
+        }
+        let after = &html[end..];
+        let at = end + (after.len() - after.trim_start_matches(ascii_ws).len());
+        if let Some(n) = blank_line_at(&html[at..]) {
+            cut.push((at, at + n));
+        }
+    }
+    cut.sort_unstable();
+    let mut out = String::with_capacity(html.len());
+    let mut from = 0;
+    for (a, b) in cut {
+        if a >= from {
+            out.push_str(&html[from..a]);
+            from = b;
+        }
+    }
+    out.push_str(&html[from..]);
+    out
+}
+
+/// Qt's own empty paragraph: one line tall, as Teams draws `<p>&nbsp;</p>`,
+/// with no character in it, so an empty line copied from a message stays
+/// empty (the no-break space was copied as a space).
+const EMPTY_LINE: &str = "<p style=\"-qt-paragraph-type:empty\"></p>";
+
+/// Shown HTML with its empty lines as [`EMPTY_LINE`], but for the first
+/// thing shown and an empty line right before a table: there Qt draws its
+/// own empty paragraph as two lines and as none, so they keep their
+/// no-break space.
+fn empty_lines_shown(html: &str) -> String {
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(i) = rest.find("<p>") {
+        out.push_str(&rest[..i]);
+        let at = &rest[i..];
+        match blank_line_at(at) {
+            Some(n) => {
+                let first = out.trim_matches(ascii_ws).is_empty();
+                let table = at[n..].trim_start_matches(ascii_ws).starts_with("<table");
+                out.push_str(if first || table {
+                    "<p>&nbsp;</p>"
+                } else {
+                    EMPTY_LINE
+                });
+                rest = &at[n..];
+            }
+            None => {
+                out.push_str("<p>");
+                rest = &at["<p>".len()..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Whether an `<img>` tag is a GIF or sticker from the fun picker, which,
@@ -9254,7 +9440,9 @@ mod quote_tests {
         );
         assert_eq!(
             v.flow[1].html,
-            "<p><span style=\"background-color:#fdd472; color:#b6424c\">red text</span></p>\r\n<p style=\"line-height:34px\"><span style=\"font-size:24px\">large text</span></p>\r\n<p>&nbsp;</p>"
+            format!(
+                "<p><span style=\"background-color:#fdd472; color:#b6424c\">red text</span></p>\r\n<p style=\"line-height:34px\"><span style=\"font-size:24px\">large text</span></p>\r\n{EMPTY_LINE}"
+            )
         );
         // As Teams sent "OST TEST 68": text, then a code block.
         let code = "<p>OST TEST 68 code block:</p>\r\n<p></p>\r\n<p itemtype=\"http://schema.skype.com/CodeBlockEditor\" id=\"x_codeBlockEditor-1b8c\">\r\n&nbsp;</p>\r\n<pre class=\"language-plaintext\" itemid=\"codeBlockEditor-1b8c\"><code>let x = 1;\nlet y = x &lt; 2;</code></pre>";
@@ -10636,7 +10824,7 @@ mod tests {
         let v = view_of(&m(c, "8:orgid:me"), "8:orgid:me", "Me").expect("shows");
         // Teams draws the blank paragraphs around the GIF as empty lines.
         assert!(
-            v.html.contains("Look") && v.html.ends_with("<p>&nbsp;</p>"),
+            v.html.contains("Look") && v.html.ends_with(EMPTY_LINE),
             "{}",
             v.html
         );
@@ -10763,7 +10951,10 @@ mod tests {
             parts,
             [
                 (Some(0), ""),
-                (None, "<p>&nbsp;</p><p>wow</p><p>&nbsp;</p>"),
+                (
+                    None,
+                    format!("<p>&nbsp;</p><p>wow</p>{EMPTY_LINE}").as_str()
+                ),
                 (Some(1), "")
             ]
         );
@@ -12093,3 +12284,7 @@ mod delta_tests {
 #[cfg(test)]
 #[path = "messages_edit_keeps_tests.rs"]
 mod edit_keeps_tests;
+
+#[cfg(test)]
+#[path = "messages_blank_lines_tests.rs"]
+mod blank_lines_tests;
