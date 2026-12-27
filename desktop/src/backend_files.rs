@@ -2059,8 +2059,8 @@ impl qobject::FilesBackend {
                         let client = TeamsClient::new().await?;
                         let targets = args["targets"].as_array().cloned().unwrap_or_default();
                         // (picked_conversation takes a chat over everyone else picked.)
-                        if files_logic::share_targets_refused(&targets) {
-                            anyhow::bail!(tr("A chat or channel can only be shared to by itself"));
+                        if let Some(why) = files_logic::share_targets_refusal(&targets) {
+                            anyhow::bail!(why);
                         }
                         let chat = picked_conversation(&client, &targets, &group_chats).await?;
                         let f = &args["file"];

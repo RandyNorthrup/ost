@@ -106,6 +106,14 @@ pub(crate) fn log_failure(what: &str, e: &anyhow::Error) {
     tracing::warn!("{what}: {}", teams_cli::api::client::log_error(e, 200));
 }
 
+/// Why Share this file's picks aren't shared to, in the dialog's own words
+/// (ShareFileDialog.qml's leftOutLine); None when they can be
+/// ([`share_targets_refused`]).
+pub(crate) fn share_targets_refusal(targets: &[Value]) -> Option<String> {
+    share_targets_refused(targets)
+        .then(|| super::tr("A chat or channel can only be shared to by itself"))
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -203,6 +211,7 @@ mod tests {
         let ann = json!({ "kind": "person", "oid": "a" });
         let ben = json!({ "kind": "person", "oid": "b" });
         let phone = json!({ "kind": "phone", "mri": "4:+15550100" });
+        let other = json!({ "kind": "chat", "id": "19:c@thread.v2" });
         assert!(!share_targets_refused(std::slice::from_ref(&chat)));
         assert!(!share_targets_refused(std::slice::from_ref(&channel)));
         assert!(
@@ -210,12 +219,25 @@ mod tests {
             "people go together"
         );
         assert!(!share_targets_refused(&[]));
+        assert_eq!(
+            share_targets_refusal(&[ann.clone(), ben.clone()]),
+            None,
+            "nothing to say"
+        );
         for picks in [
+            vec![chat.clone(), other],
+            vec![channel.clone(), chat.clone()],
             vec![chat.clone(), channel],
             vec![chat.clone(), ann.clone()],
             vec![ben, chat],
         ] {
             assert!(share_targets_refused(&picks), "{picks:?}");
+            // With a word, before anything goes: the dialog's own.
+            assert_eq!(
+                share_targets_refusal(&picks).as_deref(),
+                Some("A chat or channel can only be shared to by itself"),
+                "{picks:?}"
+            );
         }
     }
 
@@ -250,5 +272,22 @@ mod tests {
         ] {
             assert_eq!(share_roster(&teams, &none), None, "{none}");
         }
+    }
+
+    /// The dialog and the backend refuse a mix in the same words, and the
+    /// backend before it looks for a conversation to send to (TASK-1070).
+    #[test]
+    fn a_refused_mix_says_so_before_anything_is_sent() {
+        let line = "\"A chat or channel can only be shared to by itself\"";
+        let dialog = include_str!("../qml/ShareFileDialog.qml");
+        assert!(dialog.contains(&format!("qsTr({line})")));
+        // (A screen reader hears it: a QML test can't listen for that.)
+        assert!(dialog.contains("contentItem.Accessible.announce(leftOutLine)"));
+        let post = include_str!("backend_files.rs")
+            .split("\"post\" => {")
+            .nth(1)
+            .unwrap_or_default();
+        let at = |s: &str| post.find(s).unwrap_or_else(|| panic!("{s}"));
+        assert!(at("files_logic::share_targets_refusal(&targets)") < at("picked_conversation("));
     }
 }

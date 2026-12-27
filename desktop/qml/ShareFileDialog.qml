@@ -18,6 +18,8 @@ import com.ost.desktop
 //   32 px picture at 12, the name (14/20 #424242, the match bold) and
 //   Teams' second line (12/16 #616161). Picks become white 25.33 px pills
 //   (24 px picture, the name 14 px, a 12 px dismiss).
+// - Under the picker, OST's own line when the search finds something that
+//   can't join the picks (Teams' picker leaves it out without a word).
 // - "Message preview" over a #F5F5F5 box (0.67 #E0E0E0, radius 6, 534.67
 //   x 329.33): "Add a message (optional)" (14/20, padding 10 16 8 12), the
 //   file card (320 x 236 at 13.67, 42.67: a #FAFAFA head 56.67 tall with the
@@ -60,7 +62,10 @@ Popup {
     property var info: null
     property var picked: []
     property string query: ""
-    property var suggestions: []
+    /// What the picker's service found for `query`, and what of it can be
+    /// picked now.
+    property var found: []
+    readonly property var suggestions: found.filter(s => !picked.some(p => same(p, s)) && canPick(s))
     // The link: scope (3 existing access, 0 anyone, 1 organisation, 4 this
     // chat, 2 people you choose), edit, expiry and password.
     property int scope: 3
@@ -88,7 +93,7 @@ Popup {
 
     function openFor(itemRef, name, type, url) {
         item = itemRef; fileName = name || ""; fileType = type || ""; objectUrl = url || ""
-        info = null; picked = []; query = ""; suggestions = []; scope = 3; edit = true; expiration = ""; password = ""
+        info = null; picked = []; query = ""; found = []; scope = 3; edit = true; expiration = ""; password = ""
         noAccess = []; sharing = false; error = ""; spoken = ""; formatting = false
         forgetMembers()
         thumb = Backends.core.fileThumbnail(objectUrl)
@@ -118,7 +123,7 @@ Popup {
                 if (!error && v) root.members = v
             } else if (op === root.memberTag + "grant") root.grantDone(!error)
             else if (op === "sf:info") { if (!error) root.info = v }
-            else if (op === "sf:recipients") { if (v && v.query === root.query.trim()) root.suggestions = v.items.filter(s => !root.picked.some(p => root.same(p, s)) && root.canPick(s)) }
+            else if (op === "sf:recipients") { if (v && v.query === root.query.trim()) root.found = v.items }
             else if (op === "sf:access") { if (v) root.noAccess = v.filter(a => !a.ok).map(a => a.upn.toLowerCase()) }
             else if (op === "sf:copy") {
                 if (error) { root.error = qsTr("Couldn't copy link.", "files:k1c5pr96z") + " " + qsTr("Try again later.", "files:kci7ky0l2"); return }
@@ -158,9 +163,14 @@ Popup {
     // nothing is picked; people add up and go together to their chat.
     readonly property bool single: picked.some(p => p.kind === "chat")
     function canPick(s) { return !single && (s.kind !== "chat" || picked.length === 0) }
+    // What was found can't join the picks: said, or it looks as if there
+    // were no such chat or person (the backend refuses it in the same words).
+    readonly property bool leftOut: found.some(s => !picked.some(p => same(p, s)) && !canPick(s))
+    readonly property string leftOutLine: leftOut ? qsTr("A chat or channel can only be shared to by itself") : ""
+    onLeftOutLineChanged: if (opened && leftOutLine) contentItem.Accessible.announce(leftOutLine)
     function pick(s) {
         if (!canPick(s)) return
-        picked = picked.concat([s]); query = ""; suggestions = []; pickerInput.text = ""
+        picked = picked.concat([s]); query = ""; found = []; pickerInput.text = ""
         pickerInput.forceActiveFocus()
         checkAccess()
         checkMembers()
@@ -334,8 +344,6 @@ Popup {
             }
             TextInput {
                 id: pickerInput
-                // (Nothing more once a chat or channel is picked.)
-                readOnly: root.single
                 width: Math.max(120, pillFlow.width - (root.picked.length ? 140 : 0)); height: root.picked.length ? 25.33 : 21.33
                 verticalAlignment: TextInput.AlignVCenter
                 font.family: root.th.font; font.pixelSize: 14; color: root.th.text
@@ -343,7 +351,7 @@ Popup {
                 onTextChanged: {
                     root.query = text
                     if (text.trim().length) Backends.files.shareAction("sf:recipients", "{}", JSON.stringify({ query: text.trim() }))
-                    else root.suggestions = []
+                    else root.found = []
                 }
                 Keys.onReturnPressed: if (root.suggestions.length) root.pick(root.suggestions[0])
                 Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text && root.picked.length) { root.unpick(root.picked.length - 1); e.accepted = true } }
@@ -354,6 +362,18 @@ Popup {
         }
         Rectangle { visible: pickerInput.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: root.th.brand }
         TapHandler { onTapped: pickerInput.forceActiveFocus() }
+    }
+
+    // (In the gap above "Message preview": nothing moves when it shows.)
+    Text {
+        id: leftOutText
+        objectName: "leftOutLine"
+        visible: !!text
+        x: picker.x; y: picker.y + picker.height + 4; width: picker.width
+        wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText
+        text: root.leftOutLine; font.family: root.th.font; font.pixelSize: 12; color: root.th.text
+        Accessible.role: Accessible.AlertMessage
+        Accessible.name: text
     }
 
     // The message, and the file.
@@ -518,10 +538,11 @@ Popup {
         }
     }
 
-    // The suggestions, over everything under the picker.
+    // The suggestions, over everything under the picker but its line.
     Rectangle {
+        objectName: "suggestionList"
         visible: root.suggestions.length > 0 && pickerInput.activeFocus
-        x: picker.x; y: picker.y + picker.height + 4; width: picker.width
+        x: picker.x; y: picker.y + picker.height + 4 + (leftOutText.visible ? leftOutText.height + 4 : 0); width: picker.width
         height: Math.min(225, root.suggestions.length * 52 + 4)
         radius: 4; color: root.th.surface
         FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: root.th.surface; z: -1 }
