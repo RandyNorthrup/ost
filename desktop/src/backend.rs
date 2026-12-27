@@ -1890,6 +1890,9 @@ mod media_call_logic;
 /// Copilot's execute_plan in OneDrive's knowledge agent (odsp_ka_run, TASK-0943.08).
 #[path = "odsp_ka_logic.rs"]
 mod odsp_ka_logic;
+/// The pre-join's preheated call (preheat_for_prejoin, TASK-0943.07).
+#[path = "prejoin_call_logic.rs"]
+mod prejoin_call_logic;
 /// What Teams Premium's entry points show (premium_view, TASK-0943.11).
 #[path = "premium_logic.rs"]
 mod premium_logic;
@@ -5154,9 +5157,7 @@ async fn preheat_for_prejoin(
     link: outgoing::MeetingLink,
     request: PrejoinRequest,
 ) {
-    use teams_cli::calling::phone_audio::{
-        PSTN_CAPABILITIES_TIMEOUT, has_meeting_details, prejoin_fallback, prejoin_pstn,
-    };
+    use teams_cli::calling::phone_audio::PSTN_CAPABILITIES_TIMEOUT;
     let opened = tokio::time::Instant::now();
     let tag = outgoing::new_call_tag();
     let stop = std::sync::Arc::new(tokio::sync::Notify::new());
@@ -5208,8 +5209,7 @@ async fn preheat_for_prejoin(
     let start = outgoing::preheat_meeting(&link, &tag, cancel_rx);
     tokio::pin!(start);
     let mut placed = false;
-    let mut decided = false;
-    let mut latest: Option<serde_json::Value> = None;
+    let mut phone = prejoin_call_logic::PhoneChoice::default();
     let mut expires: Option<tokio::time::Instant> = None;
     // The meeting's masking as the preheat learns it (TASK-0901): from the
     // join answer, then each update that names the masking or changes the
@@ -5231,7 +5231,7 @@ async fn preheat_for_prejoin(
                     Ok(call) if ours(&slot) => {
                         tracing::info!(in_lobby = call.in_lobby(), "pre-join: the call is preheated");
                         if let Some(d) = call.joined_details() {
-                            latest = Some(d.clone());
+                            phone.answered(d);
                             // Its title and times, for a pre-join opened
                             // from a link (Teams' pre-join shows them).
                             if let Some(i) = teams_cli::calling::meeting_info::from_join_response(d) {
@@ -5377,11 +5377,10 @@ async fn preheat_for_prejoin(
                     }
                 }
                 drop(slot);
-                if !decided && let Some(available) = latest.as_ref().and_then(|d| prejoin_pstn(d, false)) {
-                    decided = true;
+                if let Some(available) = phone.settle() {
                     publish(available, "details").await;
                 }
-                if decided && expires.is_none() {
+                if phone.decided() && expires.is_none() {
                     return;
                 }
             }
@@ -5459,7 +5458,7 @@ async fn preheat_for_prejoin(
                         slot.left_tags.push(tag.clone());
                     }
                     expires = None;
-                    if decided {
+                    if phone.decided() {
                         return;
                     }
                     continue;
@@ -5478,17 +5477,12 @@ async fn preheat_for_prejoin(
                         calling::set_prejoin_info_json(QString::from(i.to_string().as_str()));
                     });
                 }
-                if has_meeting_details(&v) {
-                    latest = Some(v);
-                    if !decided && let Some(available) = latest.as_ref().and_then(|d| prejoin_pstn(d, false)) {
-                        decided = true;
-                        publish(available, "details").await;
-                    }
+                if let Some(available) = phone.updated(v) {
+                    publish(available, "details").await;
                 }
             }
-            _ = tokio::time::sleep_until(fallback_at), if !decided => {
-                decided = true;
-                publish(prejoin_fallback(latest.as_ref()), "fallback").await;
+            _ = tokio::time::sleep_until(fallback_at), if !phone.decided() => {
+                publish(phone.fall_back(), "fallback").await;
                 if placed && expires.is_none() {
                     return;
                 }
@@ -5504,7 +5498,7 @@ async fn preheat_for_prejoin(
                     dispose_preheat(p);
                 }
                 expires = None;
-                if decided {
+                if phone.decided() {
                     return;
                 }
             }
