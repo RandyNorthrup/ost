@@ -957,9 +957,6 @@ pub mod qobject {
         /// order the menus' secondary items alike.
         #[qinvokable]
         fn record_message_action(self: Pin<&mut ChatBackend>, action_id: &QString);
-        /// Reply to a post in the open channel (`root_id` is the post's id).
-        #[qinvokable]
-        fn send_reply(self: Pin<&mut ChatBackend>, root_id: &QString, text: &QString);
         /// Open a channel post's thread in a window of its own (Teams' Open
         /// conversation in new window): its messages load into
         /// thread_windows_json and stay live until it closes.
@@ -12005,45 +12002,6 @@ impl qobject::ChatBackend {
         self.as_mut().picture_told_over(&o.conversation_id);
         let _rt = runtime().enter();
         outbox().submit(o);
-    }
-
-    pub fn send_reply(self: Pin<&mut Self>, root_id: &QString, text: &QString) {
-        let (root, body) = (root_id.to_string(), text.to_string());
-        let channel = self.rust().current_chat_id.to_string();
-        // Replies go to "<channel>;messageid=<post>"; post ids are digits.
-        if body.trim().is_empty()
-            || !self.is_channel_conversation(&channel)
-            || root.is_empty()
-            || !root.bytes().all(|b| b.is_ascii_digit())
-        {
-            return;
-        }
-        self.enqueue(
-            format!("{channel};messageid={root}"),
-            api::outbox::plain_html(&body),
-        );
-    }
-
-    /// Send as Teams does: the message shows at once (Sending) and goes
-    /// through the outbox, which retries and queues it as Teams' send
-    /// pipeline does (docs/spec/send-pipeline.md). A message with no
-    /// compose box behind it: nothing a compose box set goes with it.
-    pub(super) fn enqueue(self: Pin<&mut Self>, conversation: String, content: String) {
-        let timeline = conversation
-            .split(';')
-            .next()
-            .unwrap_or_default()
-            .to_string();
-        let o = new_outgoing(
-            &self.rust().teams_json,
-            &timeline,
-            conversation,
-            content,
-            String::new(),
-            None,
-            String::new(),
-        );
-        self.submit_outgoing(o);
     }
 
     /// A compose box's message to `chat` (`conversation` there), with what

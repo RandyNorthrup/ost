@@ -889,7 +889,8 @@ Rectangle {
                                 // (maxMessageContentSize): refused, the reply stays.
                                 const refused = Backends.chat.sendRefusal("reply", "<p>" + esc + "</p>", "[]", "", "", "")
                                 if (refused) { Backends.core.showToast(refused, "error"); return }
-                                Backends.chat.sendThreadReply(card.item.channel_id, card.item.post_id, "<p>" + esc + "</p>", "[]", card.quote ? JSON.stringify(card.quote) : "", false)
+                                const no = Backends.chat.sendThreadReply(card.item.channel_id, card.item.post_id, "<p>" + esc + "</p>", "[]", card.quote ? JSON.stringify(card.quote) : "", false)
+                                if (no) { Backends.core.showToast(no, "error"); return }
                                 text = ""
                                 card.replying = false
                                 // (Teams then focuses Reply in thread.)

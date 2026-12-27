@@ -37,7 +37,6 @@ Item {
     /// can't be forwarded.").
     property var selection: null
     readonly property bool selecting: !!selection && selection.selecting
-    signal reply(string rootId, string text)
     signal startPost()
     /// The post composer is open (Teams then hides Post in channel).
     property bool posting: false
@@ -414,12 +413,8 @@ Item {
     property var findMark: ({ id: "", terms: [] })
     function markFor(id) { return id && findMark && findMark.id === id ? findMark.terms : [] }
     function headerHeightForTest() { return list.headerItem ? list.headerItem.height : -1 }
-    /// For the test harness: reply to the newest post.
-    function replyToNewestForTest(text) {
-        if (root.posts.length === 0) return false
-        root.reply(root.posts[root.posts.length - 1].id, text)
-        return true
-    }
+    /// For the test harness: the newest post's id, or "".
+    function newestPostForTest() { return root.posts.length ? root.posts[root.posts.length - 1].id : "" }
     // A second's tick for live meetings' times.
     property int clock: 0
     Timer { running: root.visible && root.posts.some(p => p.post && p.post.kind === "call"); interval: 1000; repeat: true; onTriggered: root.clock++ }

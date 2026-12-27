@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 // A send that can't write to its conversation says why, and its box keeps
-// what was typed: a channel window's new post, and files for a chat's Shared
-// tab. (A chat's window: tst_compose_send.qml; a thread's reply:
+// what was typed: a channel window's new post, files for a chat's Shared
+// tab and Discover's reply. A reply nobody typed (a card's button, a
+// suggested action) says it in a toast. (A chat's window: tst_compose_send.qml; a thread's reply:
 // tst_compose_box_refusal.qml.) The tests run the views' own functions
 // (their source, taken from the files) against stand-ins. `node --test
 // desktop/tests/`.
@@ -59,4 +60,43 @@ test("files for a chat's Shared tab that can't go say why and stay picked", () =
         assert.deepEqual(did, want);
         assert.equal(attach.pending.length, left);
     }
+});
+
+test("Discover's reply that can't go says why and stays in its box", () => {
+    const src = qml("DiscoverView.qml");
+    const at = src.indexOf("                            function submit() {\n");
+    assert.ok(at >= 0, "submit not found");
+    const body = src.slice(src.indexOf("{", at) + 1, src.indexOf("\n                            }\n", at));
+    const run = new Function("box", "card", "Backends", "replyHoverArea", `with (box) {${body}}`);
+    for (const [says, text, open, toasts] of [["This wasn't sent.", "my reply", true, [["This wasn't sent.", "error"]]], ["", "", false, []]]) {
+        const shown = [], sent = [];
+        const box = { text: "my reply", get length() { return this.text.length; }, getText(from, to) { return this.text.slice(from, to); } };
+        const card = { th: { esc: t => t }, item: { channel_id: LEGACY, post_id: "17" }, quote: null, replying: true };
+        const chat = { setNextUrlPreview() {}, setNextAppCard() {}, setNextLoop() {}, sendRefusal: () => "", sendThreadReply: (...a) => { sent.push(a); return says; } };
+        run(box, card, { chat, core: { showToast: (...a) => shown.push(a) } }, { forceActiveFocus() {} });
+        assert.deepEqual(sent, [[LEGACY, "17", "<p>my reply</p>", "[]", "", false]]);
+        assert.deepEqual([box.text, card.replying, shown], [text, open, toasts]);
+    }
+});
+
+test("a card's button and a suggested action whose reply can't go say why", () => {
+    const cards = qml("BotCardActions.qml"), main = qml("Main.qml");
+    const part = (src, head) => {
+        const at = src.indexOf(head);
+        assert.ok(at >= 0, `${head} not found`);
+        return src.slice(src.indexOf("{\n", at) + 1, src.indexOf("\n    }\n", at));
+    };
+    for (const [says, want] of [["This wasn't sent.", [["This wasn't sent.", "error"]]], ["", []]]) {
+        const sent = [], shown = [];
+        const chat = { composeTooLarge: () => false, setNextUrlPreview() {}, setNextAppCard() {}, setNextLoop() {}, sendThreadReply: (...a) => { sent.push(a); return says; } };
+        const app = { showToast: (...a) => shown.push(a) };
+        const root = { threadId: LEGACY, chatApi: chat, appApi: app, send: () => assert.fail("not a chat's message") };
+        new Function("root", "threadId", "Body", "text", "postId", "m", part(cards, "    function imBack("))(root, LEGACY, { imBackHtml: t => `<p>${t}</p>` }, "yes", "17", null);
+        assert.deepEqual([sent, shown], [[[LEGACY, "17", "<p>yes</p>", "[]", "", false]], want]);
+        sent.length = shown.length = 0;
+        new Function("chatBackend", "backend", "channel", "root", "html", part(main, "    function replyInThread("))(chat, app, LEGACY, "17", "<p>yes</p>");
+        assert.deepEqual([sent, shown], [[[LEGACY, "17", "<p>yes</p>", "[]", "", false]], want]);
+    }
+    // Main sends a thread's reply through that one function only.
+    assert.equal(main.split("chatBackend.sendThreadReply(").length, 2);
 });

@@ -280,7 +280,6 @@ Window {
         busy: win.messages.length === 0
         host: host
         canOpenFiles: true
-        onReply: (rootId, text) => Backends.chat.sendThreadReply(win.channelId, rootId, win.th.esc(text).replace(/\n/g, "<br>"), "[]", "", false)
         onReact: (id, key, on) => Backends.chat.toggleReaction(id, key, on)
         posting: win.posting
         onStartPost: { win.posting = true; compose.focusSubject() }
