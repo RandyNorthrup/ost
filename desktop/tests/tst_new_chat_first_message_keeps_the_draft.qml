@@ -222,6 +222,32 @@ Item {
             compare(box.videoClip ? box.videoClip.path : "", "")
         }
 
+        // It waited for the box's own clip to go: once that is sent, or
+        // taken out, it's in the box, after what the box held has gone and
+        // ahead of what it still holds.
+        function test_one_that_failed_is_in_the_box_once_your_clip_is_gone_data() {
+            return [{ tag: "sent", text: "see this" }, { tag: "taken out", text: "see this\nkept words" }]
+        }
+        function test_one_that_failed_is_in_the_box_once_your_clip_is_gone(row) {
+            const box = open(top.kept)
+            chatBackend.mockReturns = Object.assign({}, chatBackend.mockReturns, { sendWithClip: true })
+            // (Its HTML is read back into the box here, as RichText does.)
+            box.richForTest().mockReturns = ({ exportHtml: () => "<p>" + box.plainText() + "</p>", importHtml: h => box.setHtml(h) })
+            box.videoClip = { path: "/tmp/own.mp4", id: "own", url: "https://x/own", thumb: "", duration: 3 }
+            conv.adoptAndSend(top.m("see this", { html: "<p>see this</p>", clip: { path: "/tmp/clip.mp4", thumb: "" } }))
+            chatBackend.videoClipUploaded("/tmp/clip.mp4", JSON.stringify({ error: "offline" }))
+            wait(50)
+            compare(box.videoClip.path, "/tmp/own.mp4", "your clip stays")
+            compare(box.plainText(), "kept words", "and your text")
+            if (row.tag === "sent") conv.sendForTest()
+            else box.clipRemoved()
+            tryVerify(() => !!box.videoClip && box.videoClip.path === "/tmp/clip.mp4", 2000, "its clip is in the box")
+            compare(box.videoClip.error, "offline")
+            compare(box.plainText().replace(/\u2029/g, "\n"), row.text)
+            compare(calls("sendWithClip").length, row.tag === "sent" ? 1 : 0, "it doesn't go by itself")
+            compare(calls("sendWithClipTo").length, 0)
+        }
+
         // A chat with nothing kept: as before, its clip waits in the box.
         function test_with_nothing_kept_the_clip_waits_in_the_box() {
             const box = open(null)

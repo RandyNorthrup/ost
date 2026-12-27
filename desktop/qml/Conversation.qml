@@ -1305,6 +1305,10 @@ Rectangle {
         if (m.html || m.media.length) root.returnToBox({ text: m.text, html: m.html, media: m.media, importance: m.importance })
         compose.videoClip = m.clip
     }
+    // Your clip gone, sent or taken out: one that waited for that comes now.
+    // (Later, as the box is emptied after its clip and is without one for a
+    // moment as the chat changes; takeApart looks again.)
+    Connections { target: compose; function onVideoClipChanged() { if (!compose.videoClip) Qt.callLater(root.takeApart) } }
     function sendAfterClipForTest() { return root.sendAfterClip }
     /// The compose box holds nothing you're writing.
     function boxEmpty() {
