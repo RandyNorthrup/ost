@@ -2426,10 +2426,127 @@ fn halve_plane(src: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
     (out, hw, hh)
 }
 
-/// One plane resized, appended to `out`. While it shrinks by half or more
-/// it is halved (2x2 means), so a large step down doesn't alias; a halving
-/// that lands on the size is written straight out (a 1280x720 camera sent
-/// at 640x360: the values bilinear sampling gives there, 18x faster). The
+/// The source pixels one output pixel of a 2 to 4 times smaller side covers:
+/// the first, and the weights of it and those after it out of 256 (their sum
+/// is always 256; one that isn't covered has 0).
+struct BoxSpan<const N: usize> {
+    start: u32,
+    weights: [u8; N],
+}
+
+/// The spans of a side `len` long shrunk to `n` pixels, none over `N` pixels.
+fn box_spans<const N: usize>(len: usize, n: usize) -> Vec<BoxSpan<N>> {
+    (0..n)
+        .map(|i| {
+            // In n-ths of a source pixel, so that the edges are exact.
+            let (from, to) = (i * len, (i + 1) * len);
+            let start = from / n;
+            let mut before = 0;
+            // (Differences of the rounded running sum: no rounding adds up.)
+            let weights = std::array::from_fn(|k| {
+                let covered = ((start + k + 1) * n).min(to) - from;
+                let sum = (covered * 256 + len / 2) / len;
+                let weight = sum - before;
+                before = sum;
+                weight as u8
+            });
+            BoxSpan {
+                start: start as u32,
+                weights,
+            }
+        })
+        .collect()
+}
+
+/// The first `N` source rows of a span in one line of sums (at most
+/// 255 * 256: they fit).
+fn sum_rows<const N: usize>(src: &[u8], w: usize, span: &BoxSpan<5>, line: &mut [u16]) {
+    let rows: [&[u8]; N] = std::array::from_fn(|k| &src[(span.start as usize + k) * w..][..w]);
+    let weights: [u16; N] = std::array::from_fn(|k| span.weights[k] as u16);
+    for (x, sum) in line[..w].iter_mut().enumerate() {
+        *sum = (0..N).map(|k| rows[k][x] as u16 * weights[k]).sum();
+    }
+}
+
+/// The mean of the pixels one output pixel covers in a line of `sum_rows`.
+#[inline(always)]
+fn column_mean<const N: usize>(line: &[u16], start: usize, weights: [u32; N]) -> u8 {
+    let covered = &line[start..start + N];
+    let sum: u32 = (0..N).map(|k| covered[k] as u32 * weights[k]).sum();
+    ((sum + 32768) >> 16) as u8
+}
+
+/// One plane 2 to 4 times smaller: each output pixel the mean of the area it
+/// covers, in one pass (TASK-0895). An output row's source rows are summed
+/// into one line, which the compiler vectorises, and then its columns; four
+/// output rows at a time, so that a column's weights are read and its place
+/// checked once for them (a quarter faster than row by row). `N` is the most
+/// source columns one output pixel covers.
+fn shrink_by_area<const N: usize>(
+    src: &[u8],
+    (w, h): (usize, usize),
+    dst: &mut [u8],
+    (nw, nh): (usize, usize),
+) {
+    let cols = box_spans::<N>(w, nw);
+    // (N more, always 0: the last column's span may end past the row.)
+    let mut lines: [Vec<u16>; 4] = std::array::from_fn(|_| vec![0; w + N]);
+    for (rows, spans) in dst.chunks_mut(4 * nw).zip(box_spans::<5>(h, nh).chunks(4)) {
+        for (line, span) in lines.iter_mut().zip(spans) {
+            match span.weights {
+                [_, _, 0, 0, 0] => sum_rows::<2>(src, w, span, line),
+                [_, _, _, 0, 0] => sum_rows::<3>(src, w, span, line),
+                [_, _, _, _, 0] => sum_rows::<4>(src, w, span, line),
+                _ => sum_rows::<5>(src, w, span, line),
+            }
+        }
+        let [a, b, c, d] = lines.each_ref().map(|line| &line[..w + N]);
+        if spans.len() == 4 {
+            let (to_a, rest) = rows.split_at_mut(nw);
+            let (to_b, rest) = rest.split_at_mut(nw);
+            let (to_c, to_d) = rest.split_at_mut(nw);
+            let to = to_a.iter_mut().zip(to_b).zip(to_c).zip(to_d);
+            for ((((to_a, to_b), to_c), to_d), col) in to.zip(&cols) {
+                let (start, weights) = (col.start as usize, col.weights.map(u32::from));
+                assert!(start <= w);
+                *to_a = column_mean(a, start, weights);
+                *to_b = column_mean(b, start, weights);
+                *to_c = column_mean(c, start, weights);
+                *to_d = column_mean(d, start, weights);
+            }
+        } else {
+            for (row, line) in rows.chunks_exact_mut(nw).zip([a, b, c]) {
+                for (o, col) in row.iter_mut().zip(&cols) {
+                    *o = column_mean(line, col.start as usize, col.weights.map(u32::from));
+                }
+            }
+        }
+    }
+}
+
+/// One plane 2 to 4 times smaller, appended to `out`.
+///
+/// (Never inlined: inside `scale_plane` it slows the bilinear loop there.)
+#[inline(never)]
+fn shrink_plane(src: &[u8], (w, h): (usize, usize), (nw, nh): (usize, usize), out: &mut Vec<u8>) {
+    let start = out.len();
+    out.resize(start + nw * nh, 0);
+    let dst = &mut out[start..];
+    // The most source columns one output column covers.
+    let widest = (0..nw)
+        .map(|x| ((x + 1) * w).div_ceil(nw) - x * w / nw)
+        .max();
+    match widest {
+        Some(2 | 3) => shrink_by_area::<3>(src, (w, h), dst, (nw, nh)),
+        Some(4) => shrink_by_area::<4>(src, (w, h), dst, (nw, nh)),
+        _ => shrink_by_area::<5>(src, (w, h), dst, (nw, nh)),
+    }
+}
+
+/// One plane resized, appended to `out`. A shrink of 2 to 4 times is one pass
+/// of area means, so it doesn't alias; an exact half is 2x2 means (a 1280x720
+/// camera sent at 640x360: the values bilinear sampling gives there, 18x
+/// faster), and a larger shrink is halved until it is under 2 times. The
 /// rest is bilinear: each output column's two source columns and weight
 /// are worked out once, and every row is blended from its two source rows
 /// in 8.8 fixed point, which the compiler vectorises (TASK-0867: 5x faster
@@ -2437,6 +2554,10 @@ fn halve_plane(src: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
 /// camera's frames and the encoder's, every frame, were up to a third of a
 /// core).
 fn scale_plane(src: &[u8], w: usize, h: usize, nw: usize, nh: usize, out: &mut Vec<u8>) {
+    let two_to_four = |len: usize, n: usize| n > 0 && (2 * n..=4 * n).contains(&len);
+    if two_to_four(w, nw) && two_to_four(h, nh) && (w, h) != (2 * nw, 2 * nh) {
+        return shrink_plane(src, (w, h), (nw, nh), out);
+    }
     let start = out.len();
     out.resize(start + nw * nh, 0);
     if nw == 0 || nh == 0 {

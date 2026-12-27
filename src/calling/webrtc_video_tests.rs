@@ -444,6 +444,96 @@ fn an_i420_frame_scales_each_plane_on_its_own() {
     assert!(v.iter().all(|&p| p == 200));
 }
 
+/// The mean of the area each output pixel covers, in floating point.
+fn area_means(src: &[u8], (w, h): (usize, usize), (nw, nh): (usize, usize)) -> Vec<u8> {
+    // A side's source pixels under output pixel `i`, each with its share.
+    let shares = |i: usize, len: usize, n: usize| {
+        let (from, to) = (
+            i as f64 * len as f64 / n as f64,
+            (i + 1) as f64 * len as f64 / n as f64,
+        );
+        (from as usize..(to.ceil() as usize).min(len))
+            .map(|k| {
+                (
+                    k,
+                    (to.min(k as f64 + 1.0) - from.max(k as f64)) / (to - from),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let cols: Vec<_> = (0..nw).map(|x| shares(x, w, nw)).collect();
+    let mut out = Vec::with_capacity(nw * nh);
+    for y in 0..nh {
+        let rows = shares(y, h, nh);
+        for col in &cols {
+            let mut sum = 0.0;
+            for &(r, wy) in &rows {
+                for &(c, wx) in col {
+                    sum += src[r * w + c] as f64 * wy * wx;
+                }
+            }
+            out.push(sum.round() as u8);
+        }
+    }
+    out
+}
+
+/// A shrink of 2 to 4 times doesn't alias (TASK-0895): on the finest detail
+/// there is, no pixel is more than a level off its area's mean. At 1920x1080
+/// to 640x360, halving first and then bilinear sampling were up to 15
+/// (checkerboard), 43 (lines) and 36 (noise) off, bilinear sampling alone 113,
+/// 170 and 114.
+#[test]
+fn a_shrink_of_two_to_four_times_is_the_mean_of_each_area() {
+    for (w, h, nw, nh) in [
+        (1920, 1080, 640, 360),
+        (1280, 720, 400, 226),
+        (2560, 1440, 960, 540),
+        // Both ends of the range, and odd sizes.
+        (200, 201, 100, 100),
+        (400, 400, 100, 100),
+        (301, 171, 101, 57),
+        (7, 5, 3, 2),
+        (3, 3, 1, 1),
+    ] {
+        let pictures: [(&str, fn(usize, usize) -> u8); 4] = [
+            (
+                "checkerboard",
+                |x, y| if (x + y) % 2 == 0 { 0 } else { 255 },
+            ),
+            ("columns", |x, _| if x % 2 == 0 { 0 } else { 255 }),
+            ("rows", |_, y| if y % 2 == 0 { 0 } else { 255 }),
+            ("noise", |x, y| {
+                ((y * 2560 + x).wrapping_mul(2654435761) >> 13) as u8
+            }),
+        ];
+        for (name, pixel) in pictures {
+            let src: Vec<u8> = (0..w * h).map(|i| pixel(i % w, i / w)).collect();
+            let mut out = Vec::new();
+            scale_plane(&src, w, h, nw, nh, &mut out);
+            let want = area_means(&src, (w, h), (nw, nh));
+            assert_eq!(out.len(), want.len());
+            let worst = out.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max();
+            assert!(worst <= Some(1), "{w}x{h} -> {nw}x{nh} {name}: {worst:?}");
+        }
+    }
+}
+
+/// Its weights always sum to one, up to the last column and row: white stays
+/// white at every width and height in the range.
+#[test]
+fn a_shrink_of_two_to_four_times_keeps_white_white() {
+    for n in 1..=64usize {
+        for len in 2 * n..=4 * n {
+            for (w, h, nw, nh) in [(len, 3, n, 1), (3, len, 1, n)] {
+                let mut out = Vec::new();
+                scale_plane(&vec![255u8; w * h], w, h, nw, nh, &mut out);
+                assert_eq!(out, vec![255u8; nw * nh], "{w}x{h} -> {nw}x{nh}");
+            }
+        }
+    }
+}
+
 #[test]
 fn one_to_one_camera_keeps_the_fixed_rate_while_the_estimate_is_at_its_start() {
     let mut cap = EstimateCap::new(true);
