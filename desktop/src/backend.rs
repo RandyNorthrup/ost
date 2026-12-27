@@ -5356,7 +5356,7 @@ async fn preheat_for_prejoin(
                             }
                             p.call = Some(call);
                         }
-                        expires = Some(tokio::time::Instant::now() + PREHEAT_TIMEOUT);
+                        expires = Some(prejoin_call_logic::leave_at(tokio::time::Instant::now()));
                     }
                     prejoin_call_logic::Answer::Withdrawn(call) => {
                         // Cancelled while it was being placed.
@@ -5376,7 +5376,7 @@ async fn preheat_for_prejoin(
                 if let Some(available) = phone.settle() {
                     publish(available, "details").await;
                 }
-                if phone.decided() && expires.is_none() {
+                if prejoin_call_logic::watch_over(placed, phone.decided(), expires) {
                     return;
                 }
             }
@@ -5442,16 +5442,13 @@ async fn preheat_for_prejoin(
                 {
                     m.apply(&qt, request.id());
                 }
-                if teams_cli::calling::incoming::is_call_end_event(&ev.json) && placed {
+                if prejoin_call_logic::ends_it(&ev.json, placed) {
                     // The meeting ended it (or we left): nothing to keep.
                     tracing::info!("pre-join: the preheated call ended");
                     let mut slot = call_slot().lock().await;
-                    if ours(&slot) {
-                        slot.preheat = None;
-                        slot.left_tags.push(tag.clone());
-                    }
+                    prejoin_call_logic::ended(&mut slot, request.is_current(), &tag);
                     expires = None;
-                    if phone.decided() {
+                    if prejoin_call_logic::watch_over(placed, phone.decided(), expires) {
                         return;
                     }
                     continue;
@@ -5476,7 +5473,7 @@ async fn preheat_for_prejoin(
             }
             _ = tokio::time::sleep_until(fallback_at), if !phone.decided() => {
                 publish(phone.fall_back(), "fallback").await;
-                if placed && expires.is_none() {
+                if prejoin_call_logic::watch_over(placed, phone.decided(), expires) {
                     return;
                 }
             }
@@ -5484,14 +5481,14 @@ async fn preheat_for_prejoin(
                 // Teams leaves its preheated call after a minute.
                 let p = {
                     let mut slot = call_slot().lock().await;
-                    if ours(&slot) { slot.preheat.take() } else { None }
+                    prejoin_call_logic::take_expired(&mut slot, request.is_current(), &tag)
                 };
                 if let Some(p) = p {
                     tracing::info!("pre-join: the preheated call timed out");
                     dispose_preheat(p);
                 }
                 expires = None;
-                if phone.decided() {
+                if prejoin_call_logic::watch_over(placed, phone.decided(), expires) {
                     return;
                 }
             }

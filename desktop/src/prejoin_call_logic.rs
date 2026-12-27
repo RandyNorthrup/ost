@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 //! The pre-join's preheated call: what the window is told of Phone audio
-//! and whether the call is still the window's, decided apart from the live
-//! call and the Qt thread (TASK-0943.07). preheat_for_prejoin asks these
-//! and applies what they say.
+//! and when the call is left, decided apart from the live call and the Qt
+//! thread (TASK-0943.07). preheat_for_prejoin asks these and applies what
+//! they say.
 
 use super::*;
 use teams_cli::calling::phone_audio::{has_meeting_details, prejoin_fallback, prejoin_pstn};
@@ -108,6 +108,46 @@ pub(super) fn placing_failed(slot: &mut CallSlot, tag: &str) {
     if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {
         p.cancel = None;
     }
+}
+
+/// When Teams leaves a preheated call nobody joined, placed at `up`.
+pub(super) fn leave_at(up: tokio::time::Instant) -> tokio::time::Instant {
+    up + PREHEAT_TIMEOUT
+}
+
+/// Whether one of its events ends the call: an end that comes while it is
+/// still being placed doesn't (its answer is still to come).
+pub(super) fn ends_it(json: &str, placed: bool) -> bool {
+    teams_cli::calling::incoming::is_call_end_event(json) && placed
+}
+
+/// The meeting ended the call, or we left it: nothing to keep, and its
+/// late events are a call's we left.
+pub(super) fn ended(slot: &mut CallSlot, current: bool, tag: &str) {
+    if is_ours(slot, current, tag) {
+        slot.preheat = None;
+        slot.left_tags.push(tag.to_string());
+    }
+}
+
+/// The call's time is over ([`leave_at`]): taken out of the slot to be
+/// left, if it's still the pre-join's.
+pub(super) fn take_expired(slot: &mut CallSlot, current: bool, tag: &str) -> Option<Preheat> {
+    if is_ours(slot, current, tag) {
+        slot.preheat.take()
+    } else {
+        None
+    }
+}
+
+/// Whether the call needs no more watching: its placing is answered, Phone
+/// audio is decided and no call is up that is to be left (`expires`).
+pub(super) fn watch_over(
+    placed: bool,
+    decided: bool,
+    expires: Option<tokio::time::Instant>,
+) -> bool {
+    placed && decided && expires.is_none()
 }
 
 #[cfg(test)]

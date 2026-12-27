@@ -247,3 +247,88 @@ fn a_call_that_could_not_be_placed_is_not_waited_for() {
     placing_failed(&mut closed, "tag-1");
     assert!(closed.preheat.is_none());
 }
+
+/// Teams keeps a preheated call for a minute from when it is up.
+#[test]
+fn a_preheated_call_is_left_after_a_minute() {
+    let up = tokio::time::Instant::now();
+    assert_eq!(leave_at(up) - up, std::time::Duration::from_secs(60));
+}
+
+/// The call's end counts once it is up; while it is being placed the
+/// answer decides. No other event ends it.
+#[test]
+fn an_end_counts_once_the_call_is_up() {
+    let end = json!({ "callTag": "tag-1", "callAgentPath": "call/end/" }).to_string();
+    assert!(ends_it(&end, true));
+    assert!(!ends_it(&end, false), "still being placed");
+    assert!(!ends_it(&update(&phone_on()).to_string(), true));
+}
+
+/// The ended call is forgotten and its late events are told as a left
+/// call's; a pre-join opened since keeps its own.
+#[test]
+fn the_ended_call_is_forgotten_and_no_other() {
+    let mut slot = slot_with(placing("tag-1"));
+    ended(&mut slot, false, "tag-1");
+    ended(&mut slot, true, "tag-0");
+    assert!(slot.preheat.is_some(), "not the open pre-join's call");
+    assert!(slot.left_tags.is_empty());
+    ended(&mut slot, true, "tag-1");
+    assert!(slot.preheat.is_none());
+    assert_eq!(slot.left_tags, ["tag-1"]);
+    assert!(slot.is_left_call_event(Some("tag-1")));
+}
+
+/// Its minute over, the call is taken to be left; not one Join now took,
+/// nor a newer pre-join's.
+#[test]
+fn only_the_pre_joins_own_call_times_out() {
+    let mut slot = slot_with(placing("tag-1"));
+    assert!(take_expired(&mut slot, false, "tag-1").is_none());
+    assert!(take_expired(&mut slot, true, "tag-0").is_none());
+    assert!(slot.preheat.is_some(), "a newer pre-join's stays");
+    let left = take_expired(&mut slot, true, "tag-1").expect("left");
+    assert_eq!(left.tag, "tag-1");
+    assert!(slot.preheat.is_none());
+    assert!(take_expired(&mut slot, true, "tag-1").is_none(), "joined");
+}
+
+/// The watcher goes on while the call is being placed (dropping it would
+/// leave us in the meeting), while Phone audio is open, and while a call
+/// is up that has to be left.
+#[test]
+fn the_call_is_watched_until_nothing_is_left_to_do() {
+    let up = Some(tokio::time::Instant::now());
+    assert!(watch_over(true, true, None));
+    assert!(!watch_over(false, true, None), "still being placed");
+    assert!(!watch_over(true, false, None), "Phone audio is open");
+    assert!(!watch_over(true, true, up), "the call is up");
+}
+
+/// TASK-0901: every event of the call goes to the masking of hidden names
+/// before its end or its details are looked at, and the call's own masking
+/// is applied before the call is kept for Join now (preheat_for_prejoin's
+/// order, which has no unit seam).
+#[test]
+fn hidden_names_are_masked_before_anything_is_decided() {
+    let src = include_str!("backend.rs");
+    let at = src.find("async fn preheat_for_prejoin(").unwrap();
+    let watcher = &src[at..];
+    let watcher = &watcher[..watcher.find("\n}\n").unwrap()];
+    let mut from = 0;
+    for step in [
+        "Answer::Preheated(call) =>",
+        "feed.placed(m, &user_mri_any_thread());",
+        "m.apply(&qt, request.id());",
+        "p.call = Some(call);",
+        "prejoin_call_logic::own_event(",
+        "if feed.event(v.clone(), &ev.json, &user_mri_any_thread())",
+        "m.apply(&qt, request.id());",
+        "prejoin_call_logic::ends_it(",
+        "phone.updated(v)",
+    ] {
+        let next = watcher[from..].find(step);
+        from += next.unwrap_or_else(|| panic!("not in its place: {step}")) + step.len();
+    }
+}
