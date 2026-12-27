@@ -1502,6 +1502,9 @@ const NO_PEOPLE_SIGNALS: &[&str] = &[
     "call_notes_reply",
     "call_switched",
     "camera_off_for_call_limit",
+    // A chat's new name you typed, or that its people changed, or why not:
+    // its id, no person.
+    "chat_changed_here",
     "chat_left",
     "chat_opened",
     "chat_removed",
@@ -5268,6 +5271,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         "ChatList.qml",
         &["channelMenu.teamName"],
         NotMeeting("a team"),
+    ),
+    (
+        "ChatWindow.qml",
+        &["win.chatName"],
+        NotMeeting("the new name you gave the chat in its window"),
     ),
     (
         "ClipEffectPanels.qml",

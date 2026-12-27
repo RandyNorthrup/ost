@@ -96,7 +96,7 @@ async fn a_rename_that_fails_puts_the_name_back_and_the_typed_one_in_the_box() {
     // back, the line names the name.
     assert!(matches!(
         after_rename(CHAT, None, "New name", CHAT, "Newer name", &r, &cause),
-        RenameAfter::Told { ref line } if line.starts_with("Couldn't rename the chat to \u{201c}New name\u{201d}: ")
+        RenameAfter::Told { ref line, why: None } if line.starts_with("Couldn't rename the chat to \u{201c}New name\u{201d}: ")
     ));
 
     // Another chat open by now: nothing there changes; told by name.
@@ -109,9 +109,12 @@ async fn a_rename_that_fails_puts_the_name_back_and_the_typed_one_in_the_box() {
         &r,
         &cause,
     );
-    let RenameAfter::Told { line } = after else {
+    let RenameAfter::Told { line, why } = after else {
         panic!("{after:?}");
     };
+    // (The chat's own window may have sent it: its box says why.)
+    let why = why.unwrap();
+    assert!(why.starts_with("Couldn't rename the chat: "), "{why}");
     assert!(
         line.starts_with("Couldn't rename the chat to \u{201c}New name\u{201d}: "),
         "{line}"
@@ -314,7 +317,7 @@ async fn two_renames_that_fail_go_back_to_the_name_the_service_has() {
             "{latest:?}"
         );
         assert!(
-            matches!(earlier, RenameAfter::Told { ref line } if line.contains("\u{201c}B\u{201d}")),
+            matches!(earlier, RenameAfter::Told { ref line, why: None } if line.contains("\u{201c}B\u{201d}")),
             "{earlier:?}"
         );
         assert!(t.idle());

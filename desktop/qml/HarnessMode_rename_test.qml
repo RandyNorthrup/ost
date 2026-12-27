@@ -27,7 +27,7 @@ QtObject {
             const id = (Qt.application.arguments.find(a => a.startsWith("--open-chat=")) || "").slice(12)
             const name = (Qt.application.arguments.find(a => a.startsWith("--rename-test=")) || "").slice(14)
             if (chatBackend.currentChatId !== id) { chatBackend.selectChat(id, (chatList.chats.find(c => c.id === id) || { name: "OST rename test" }).name); return }
-            if (step === 0) chatBackend.renameChat(name)
+            if (step === 0) chatBackend.renameChat(id, name)
             else if (step === 2) { const c = JSON.parse(chatBackend.chatsJson || "[]").find(c => c.id === id); console.warn("RENAME-TEST", c ? c.name : "?", chatBackend.currentChatName); Qt.quit() }
             step++
         }

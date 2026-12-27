@@ -21,7 +21,7 @@ Item {
         id: chatBackend
         property string currentChatId: "19:group@thread.v2"
         property var renamed: []
-        function renameChat(t) { renamed = renamed.concat([t]) }
+        function renameChat(chat, t) { renamed = renamed.concat([[chat, t]]) }
         signal renameFailed(string chat, string typed, string why, string named)
     }
     // The pane reads its backends through the Backends registry (TASK-0846).
@@ -45,7 +45,7 @@ Item {
             for (const k of [Qt.Key_P, Qt.Key_N])
                 keyClick(k)
             keyClick(Qt.Key_Return)
-            compare(chatBackend.renamed, ["pn"])
+            compare(chatBackend.renamed, [[root.chat, "pn"]])
             compare(pane.renameBoxForTest().open, false)
             chatBackend.renameFailed("19:other@thread.v2", "pn", "Couldn't rename the chat: No network", "Couldn't rename the chat to \u201cpn\u201d: No network")
             compare(pane.renameBoxForTest().open, false, "another chat's rename")

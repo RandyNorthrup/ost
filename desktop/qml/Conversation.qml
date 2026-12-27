@@ -980,6 +980,9 @@ Rectangle {
         windowMeeting = null; windowMembers = []; namesAsked = 0
         if (!popout) return
         if (isMeetingChat) Backends.core.eventsRequest("chatMeeting", "convmeeting:" + chatId, JSON.stringify({ thread: chatId }))
+        loadWindowMembers()
+    }
+    function loadWindowMembers() {
         if (chatId.indexOf("19:") === 0 && !isChannel) askWindowMembers()
     }
     Connections {
@@ -992,6 +995,20 @@ Rectangle {
             if (v && v.error) { console.warn(meeting ? "meeting unavailable:" : "chat members unavailable:", v.error); return }
             if (meeting) root.windowMeeting = v
             else root.windowMembers = Array.isArray(v) ? v : []
+        }
+    }
+    /// The group's new name, once it has it, for its own window's title.
+    signal renamedHere(string name)
+    // A chat's own window follows what was changed in its chat (the main
+    // window's roster and status line are the open chat's): its people once
+    // they changed, or why they, or its name, couldn't be changed.
+    Connections {
+        target: root.popout ? Backends.chat : null
+        function onChatChangedHere(id, change, value, error) {
+            if (id !== root.chatId) return
+            if (error) compose.showBanner(error, true, 8000)
+            else if (change === "people") root.loadWindowMembers()
+            else if (change === "name") root.renamedHere(value)
         }
     }
     // Teams' Attendance card shows to the meeting's organizer and
@@ -2631,7 +2648,7 @@ Rectangle {
                 // whose box sent the rename, showing that chat, answers
                 // (a pop-out shows another; Codex on #908).
                 property string sentFor: ""
-                function send() { sentFor = root.chatId; Backends.chat.renameChat(nameField.text); close() }
+                function send() { sentFor = root.chatId; Backends.chat.renameChat(root.chatId, nameField.text); close() }
                 property string failedText: ""
                 property string failedWhy: ""
                 property string openedText: ""
@@ -3598,7 +3615,7 @@ Rectangle {
                     else if (k === "meetingDetails") root.openMeetingDetails(root.meeting.join_url, root.meeting.ical_uid, root.meeting.start || "")
                     else if (k === "mute") Backends.chat.setChatMuted(root.chatId, !root.chatMuted)
                     else if (k === "meeting") root.scheduleMeeting()
-                    else if (k === "link") Backends.chat.copyChatLink()
+                    else if (k === "link") Backends.chat.copyLinkOfChat(root.chatId, root.chatName)
                     else if (k === "unread") { const m = root.messages.filter(m => m.kind === "message").pop(); if (m) Backends.chat.markMessageUnread(m.id, m.client_message_id || ""); header.Accessible.announce(qsTr("Chat marked as unread", "chatList:k1kdnps48")) }
                     else if (k === "window") root.openInNewWindow()
                     else if (k === "share") root.shareScreen()
@@ -7560,7 +7577,7 @@ Rectangle {
     }
     AddPeopleDialog {
         id: addPeople
-        onAccepted: (people, days) => Backends.chat.addChatMembers(JSON.stringify(people.map(p => p.mri)), days)
+        onAccepted: (people, days) => Backends.chat.addChatMembers(root.chatId, JSON.stringify(people.map(p => p.mri)), days)
     }
     function addPeopleForTest() { return addPeople }
     // Teams' remove-user-dialog: 600 wide, radius 8; the title 20/28
@@ -7616,7 +7633,7 @@ Rectangle {
         function confirm() {
             const m = member
             close()
-            if (m) Backends.chat.removeChatMember(m.mri)
+            if (m) Backends.chat.removeChatMember(root.chatId, m.mri)
         }
     }
     function memberRemoveDialogForTest() { return memberRemoveDialog }
