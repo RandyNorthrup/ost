@@ -1419,6 +1419,27 @@ mod tests {
         assert_eq!(cat["m:kc"]["other"], "Du, %1, %2%3");
     }
 
+    /// Every text of ids.json writes its arguments as `%1`, `%2`…, as each
+    /// translation has them: one written "{{duration}}" stayed "%1" on
+    /// screen in every language but English.
+    #[test]
+    fn ids_texts_write_their_arguments_as_the_translations_do() {
+        let ids: Vec<IdRow> = serde_json::from_str(crate::i18n::IDS).unwrap();
+        assert!(ids.len() > 5000, "{} rows", ids.len());
+        let odd: Vec<_> = ids
+            .iter()
+            .filter(|r| {
+                r.4.is_none()
+                    && r.3
+                        .iter()
+                        .enumerate()
+                        .any(|(i, _)| !r.0.contains(&format!("%{}", i + 1)))
+            })
+            .map(|r| &r.0)
+            .collect();
+        assert!(odd.is_empty(), "{odd:?}");
+    }
+
     #[test]
     fn catalogue_from_ids() {
         let ids: Vec<IdRow> = serde_json::from_str(r#"[["About OST","","framework:ka",[]],["%1 is typing","","m:kb",["name"]],["%n days","","c:kc",[],{"one":"%n day","other":"%n days"}],["Gone","","x:kd",[]]]"#).unwrap();

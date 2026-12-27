@@ -318,7 +318,7 @@ Column {
                             }
                         }
                         Accessible.role: Accessible.StaticText
-                        Accessible.name: qsTr("Task status {{status}}", "messaging:k1as6clxi").replace("{{status}}", tagRow.children[1].text)
+                        Accessible.name: qsTr("Task status %1", "messaging:k1as6clxi").arg(tagRow.children[1].text)
                     }
                     Text {
                         id: taskLink

@@ -48,13 +48,16 @@ Column {
         for (const k in (params || {})) t = t.split("{{" + k + "}}").join(params[k]).split("{" + k + "}").join(params[k])
         return t
     }
+    /// The agent's own strings name their placeholders; OST's have %1.
+    function stepTitle(step) { return text("reasoning_iteration_title", qsTr("Step %1:", "messaging:k77q4cs63").arg(step), { iterationString: step }) }
     readonly property bool hasDuration: reasoning.duration !== null && reasoning.duration !== undefined
+    readonly property string seconds: String(Math.floor((reasoning.duration || 0) / 1000))
     readonly property string header: active ? text("reasoning_active_state", qsTr("Reasoning", "messaging:k356onxo3"))
-        : hasDuration ? text("reasoning_header", qsTr("Reasoned for {{duration}} seconds", "messaging:kbsi59914"), { duration: String(Math.floor(reasoning.duration / 1000)) })
+        : hasDuration ? text("reasoning_header", qsTr("Reasoned for %1 seconds", "messaging:kbsi59914").arg(seconds), { duration: seconds })
         : text("reasoning_header_no_duration", qsTr("Reasoning Results", "messaging:kch0t590v"))
     readonly property var steps: natural
         ? (reasoning.steps || [])
-        : (reasoning.iterations || []).map(i => ({ title: "<b>" + root.th.esc(text("reasoning_iteration_title", qsTr("Step {{iterationString}}:", "messaging:k77q4cs63"), { iterationString: (i.number + 1) + " (" + i.seconds + "s)" })) + "</b>&nbsp;" + root.th.esc(i.intents), active: i.active, substeps: [], rich: true }))
+        : (reasoning.iterations || []).map(i => ({ title: "<b>" + root.th.esc(stepTitle((i.number + 1) + " (" + i.seconds + "s)")) + "</b>&nbsp;" + root.th.esc(i.intents), active: i.active, substeps: [], rich: true }))
     /// The step being worked on (Teams shows it under the header while
     /// reasoning).
     readonly property string currentStep: { const a = (reasoning.steps || []).filter(s => s.active); return a.length ? a[a.length - 1].title : "" }

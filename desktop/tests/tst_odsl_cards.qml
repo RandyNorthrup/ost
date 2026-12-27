@@ -49,6 +49,15 @@ Item {
             return out
         }
 
+        function names(item, out, seen) {
+            if (!item || seen.has(item) || item.visible === false) return out
+            seen.add(item)
+            if (item instanceof Item && item.Accessible.name !== "") out.push(item.Accessible.name)
+            const d = item instanceof Item ? (item.data || []) : []
+            for (let k = 0; k < d.length; k++) names(d[k], out, seen)
+            return out
+        }
+
         function test_cards_draw_their_rows() {
             failOnWarning(bad)
             const c = createTemporaryObject(cardsC, top)
@@ -58,6 +67,7 @@ Item {
             const t = texts(c, [], new Set())
             verify(t.indexOf("Draft the brief") >= 0 && t.indexOf("Book the room") >= 0, "the plan lists its tasks")
             verify(t.indexOf("Send the invite") >= 0, "the task card lists its task")
+            verify(names(c, [], new Set()).indexOf("Task status Not started") >= 0, "a screen reader is told the task's status")
             verify(t.indexOf("Budget") >= 0 && t.indexOf("Dates") >= 0, "the questions are grouped by topic")
             verify(t.some(x => x.indexOf("2. Who signs?") === 0), "each question is numbered by its own index: " + JSON.stringify(t))
         }
