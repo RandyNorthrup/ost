@@ -672,7 +672,13 @@ async fn nothing_kept_is_trusted_before_the_list_is_read() {
     // (Trouter's first connect reports a loss after every start's read.)
     note_pushes_lost();
     let from = stage.count();
+    let before = sent_since(0);
     let shown = chat.select(M2, "5/7").await;
+    // (Before the messages show: a removed history doesn't show first.)
+    for what in ["conversation", "marks", "thread"] {
+        let asked = |l: &[String]| l.iter().filter(|s| *s == what).count();
+        assert_eq!(asked(&shown.before_shown), asked(&before) + 1, "{what}");
+    }
     let all = [
         "conversation",
         "delta",
