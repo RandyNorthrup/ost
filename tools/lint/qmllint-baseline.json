@@ -893,8 +893,7 @@
    "unqualified": 1
   },
   "desktop/qml/SettingsParts.qml": {
-   "missing-property": 3,
-   "unqualified": 16
+   "unqualified": 14
   },
   "desktop/qml/SettingsView.qml": {
    "unqualified": 52
