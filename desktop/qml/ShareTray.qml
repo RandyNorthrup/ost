@@ -123,7 +123,7 @@ Popup {
                 visible: tray.drill !== ""
                 x: 21; y: 23; width: 20; height: 20; radius: 4
                 color: backHover.hovered ? tray.th.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; size: 20; name: "chevron-left-20"; color: tray.th.text }
+                FluentIcon { anchors.centerIn: parent; size: 20; name: "chevron-left-20"; color: tray.th.onFill(backButton, tray.th.text) }
                 HoverHandler { id: backHover }
                 TapHandler { onTapped: tray.drill = "" }
                 Accessible.role: Accessible.Button
@@ -194,7 +194,7 @@ Popup {
                             color: checked ? tray.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : !usable ? tray.th.pick("#F0F0F0", "#141414", "#000000") : mh.hovered ? tray.th.menuHover : tray.th.surface
                             border.width: 0.67
                             border.color: checked ? tray.th.pick("#BDBDBD", "#666666", "#FFFFFF") : tray.th.pick("#FFFFFF", "#141414", "#000000")
-                            FluentIcon { anchors.centerIn: parent; size: 20; name: mode.modelData.icon + (mode.checked ? "-filled" : ""); color: mode.usable ? tray.th.text : tray.th.disabled }
+                            FluentIcon { anchors.centerIn: parent; size: 20; name: mode.modelData.icon + (mode.checked ? "-filled" : ""); color: mode.usable ? tray.th.onFill(mode, tray.th.text) : tray.th.disabled }
                             HoverHandler { id: mh }
                             TapHandler { enabled: mode.usable; onTapped: tray.pickMode(mode.modelData.key) }
                             ToolTip.visible: mh.hovered
@@ -390,7 +390,7 @@ Popup {
                     x: 64.6; y: cc.modelData.type === "whiteboard" ? 6.7 : 12.7; height: 20; verticalAlignment: Text.AlignVCenter
                     textFormat: Text.PlainText
                     text: cc.modelData.title
-                    font.family: tray.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: tray.th.text
+                    font.family: tray.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: tray.th.onFill(cc, tray.th.text)
                 }
                 Text {
                     x: 64.6; y: cc.modelData.type === "whiteboard" ? 26.7 : 32.7
@@ -398,7 +398,7 @@ Popup {
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     textFormat: Text.PlainText
                     text: cc.modelData.text
-                    font.family: tray.th.font; font.pixelSize: 12; color: tray.th.text
+                    font.family: tray.th.font; font.pixelSize: 12; color: tray.th.onFill(cc, tray.th.text)
                 }
                 HoverHandler { id: ccHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { tray.close(); tray.contentCamera(cc.modelData.type) } }
@@ -451,14 +451,14 @@ Popup {
             width: parent.width - x; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: rb.title
-            font.family: rb.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: rb.th.text
+            font.family: rb.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: rb.th.onFill(rb, rb.th.text)
         }
         Text {
             x: rb.textX; y: 20; height: 16; verticalAlignment: Text.AlignVCenter
             width: parent.width - x; elide: Text.ElideRight
             textFormat: Text.PlainText
             text: rb.subtitle
-            font.family: rb.th.font; font.pixelSize: 12; color: rb.subtitleColor
+            font.family: rb.th.font; font.pixelSize: 12; color: rb.th.onFill(rb, rb.subtitleColor)
         }
         HoverHandler { id: rbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: rb.picked() }
@@ -512,7 +512,7 @@ Popup {
                         width: parent.width - 38; elide: Text.ElideRight
                         textFormat: Text.PlainText
                         text: fr.modelData.name || ""
-                        font.family: os.th.font; font.pixelSize: 14; color: os.th.text
+                        font.family: os.th.font; font.pixelSize: 14; color: os.th.onFill(fr, os.th.text)
                     }
                     HoverHandler { id: frHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: os.picked(fr.modelData) }
@@ -538,12 +538,12 @@ Popup {
             source: br.colour ? "../assets/icons/" + br.icon + ".svg" : ""
             sourceSize: Qt.size(36, 36)
         }
-        FluentIcon { visible: !br.colour; x: 7; y: 5; size: 18; name: br.colour ? "" : br.icon; color: br.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+        FluentIcon { visible: !br.colour; x: 7; y: 5; size: 18; name: br.colour ? "" : br.icon; color: br.th.onFill(br, br.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         Text {
             x: 32; y: 6.7; height: 18.7; verticalAlignment: Text.AlignVCenter
             textFormat: Text.PlainText
             text: br.label
-            font.family: br.th.font; font.pixelSize: 14; color: br.th.pick("#424242", "#D6D6D6", "#FFFFFF")
+            font.family: br.th.font; font.pixelSize: 14; color: br.th.onFill(br, br.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
         }
         HoverHandler { id: brHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: br.picked() }
