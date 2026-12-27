@@ -104,8 +104,10 @@ pub struct OutgoingCall {
     /// shared with each [`LinksUpdate`]. `callbacks` is where new requests'
     /// callbacks go: the live session's, as soon as a newer one registered.
     relinked: std::sync::Arc<std::sync::Mutex<Relinked>>,
-    /// The leg's keep-alive, and its callbacks at a new address (TASK-1042).
+    /// The leg's and the conversation's keep-alives, and the leg's
+    /// callbacks at a new address (TASK-1042, TASK-1043).
     leg: super::call_links::Leg,
+    conversation: super::call_links::Conversation,
     /// The conversation's joinMeetingGroup and leaveMeetingGroup links
     /// (Interpreter's language groups).
     group_links: (Option<String>, Option<String>),
@@ -1473,6 +1475,7 @@ impl OutgoingCall {
         // (Where UpdateConversationLinks registers the callbacks: the
         // meeting's now, not the lobby's.)
         self.notification_link = link("notificationLinks").or(self.notification_link.take());
+        let _ = self.links_update_here();
         self.group_links = (
             link("joinMeetingGroup").or(self.group_links.0.take()),
             link("leaveMeetingGroup").or(self.group_links.1.take()),
@@ -1829,6 +1832,7 @@ impl OutgoingCall {
     /// The call is being ended or left: no update of its links goes any more.
     fn end_links(&self) {
         self.leg.end();
+        self.conversation.end();
     }
 
     /// The same UpdateConversationLinks at the call's callbacks as they
@@ -1852,14 +1856,17 @@ impl OutgoingCall {
             "roster": roster,
             "links": self.registered["links"],
         });
-        Some(LinksUpdate {
+        Some(self.conversation.keep(LinksUpdate {
             link,
             body,
             http: self.http.clone(),
             token: self.skype_token(),
             to: self.callbacks.clone(),
             relinked: self.relinked.clone(),
-        })
+            tag: self.call_tag.clone(),
+            every: Duration::ZERO,
+            keeper: std::sync::Weak::new(),
+        }))
     }
 
     /// Whether a Trouter session newer than the call's callbacks is live:
@@ -4492,7 +4499,8 @@ async fn cc_send_in_call(
             "{what}: HTTP {status}: {}",
             text.chars().take(1500).collect::<String>()
         );
-        bail!("{what} failed: HTTP {status}");
+        let message = format!("{what} failed: HTTP {status}");
+        return Err(signaling::Refused::new(status, message).into());
     }
     tracing::info!("{what}: HTTP {status}");
     Ok(serde_json::from_str(&text).unwrap_or(serde_json::Value::Null))
@@ -4793,12 +4801,17 @@ fn mute_body(
 /// and again as it is after a failure.
 #[derive(Debug, Clone)]
 pub struct LinksUpdate {
-    link: String,
-    body: serde_json::Value,
-    http: reqwest::Client,
-    token: super::call_account::CallKey,
-    to: (String, String),
-    relinked: std::sync::Arc<std::sync::Mutex<Relinked>>,
+    pub(super) link: String,
+    pub(super) body: serde_json::Value,
+    pub(super) http: reqwest::Client,
+    pub(super) token: super::call_account::CallKey,
+    pub(super) to: (String, String),
+    pub(super) relinked: std::sync::Arc<std::sync::Mutex<Relinked>>,
+    pub(super) tag: String,
+    /// Set by its conversation ([`super::call_links::Conversation::keep`]):
+    /// the keep-alive's period, and whose turn it's sent in.
+    pub(super) every: Duration,
+    pub(super) keeper: std::sync::Weak<super::call_links::Keeper<LinksUpdate>>,
 }
 
 /// Where a call's conversation sends its pushes, kept with the call and
@@ -4853,9 +4866,17 @@ impl LinksUpdate {
         &self.body
     }
 
-    /// POSTs it to the conversation's notificationLinks link: the
-    /// conversation's answer (Teams reads it as a conversation response).
+    /// POSTs it to the conversation's notificationLinks link, in the
+    /// conversation's turn (not once the call ended): the conversation's
+    /// answer (Teams reads it as a conversation response).
     pub async fn send(&self) -> Result<serde_json::Value> {
+        match self.keeper.upgrade() {
+            Some(k) => k.send(self).await,
+            None => bail!("not sent: the call ended"),
+        }
+    }
+
+    pub(super) async fn post_now(&self) -> Result<serde_json::Value> {
         cc_post(
             &self.http,
             &self.token,
@@ -6956,6 +6977,7 @@ impl Placed<'_> {
                 params.endpoint_id.to_string(),
             )),
             leg,
+            conversation: Default::default(),
             group_links: (
                 conversation_link(response, "joinMeetingGroup"),
                 conversation_link(response, "leaveMeetingGroup"),
@@ -7334,6 +7356,8 @@ async fn start_tagged(
             created
         }
     };
+    // (Its conversation answered: its keep-alive counts from here.)
+    let joined_at = tokio::time::Instant::now();
     let links = CallLinks::read(&created.response_body, meeting_join, meeting_message_id);
     tracing::info!(members = members.len(), "group call members named");
     tracing::info!("call placed; waiting for the answer");
@@ -7520,7 +7544,7 @@ async fn start_tagged(
         Err(e) => (None, Some(e)),
     };
 
-    let call = Placed {
+    let mut call = Placed {
         response: &created.response_body,
         params: &params,
         call_tag,
@@ -7533,6 +7557,8 @@ async fn start_tagged(
         leg,
     }
     .answered(acceptance, media);
+    let _ = call.links_update_here();
+    call.conversation.start(joined_at);
     // Media that didn't connect (ICE, DTLS or SRTP setup failed): the call
     // is left, not kept connected with no sound either way.
     if let Some(e) = media_failed {

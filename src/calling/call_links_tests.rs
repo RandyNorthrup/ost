@@ -22,6 +22,7 @@ struct Noted {
     takes: Duration,
     sent: Arc<Mutex<Vec<(u64, &'static str)>>>,
     out: Arc<Mutex<(u32, u32)>>,
+    kept: Arc<Mutex<u32>>,
     replies: Arc<Mutex<VecDeque<u16>>>,
     key: CallKey,
 }
@@ -34,6 +35,7 @@ impl Noted {
             takes: Duration::ZERO,
             sent: Default::default(),
             out: Default::default(),
+            kept: Default::default(),
             replies: Arc::new(Mutex::new(replies.iter().copied().collect())),
             key: CallKey::default(),
         }
@@ -83,7 +85,11 @@ impl Kept for Noted {
     }
 
     fn stops(status: Option<u16>) -> bool {
-        leg_gone(status)
+        !may_pass(status)
+    }
+
+    fn kept_alive(&self) {
+        *lock(&self.kept) += 1;
     }
 }
 
@@ -108,14 +114,27 @@ fn the_periods_are_teams() {
     // Never a storm, and never past what a timer takes.
     assert_eq!(leg_period(Some(0)), Duration::from_millis(13_500));
     assert_eq!(leg_period(Some(u64::MAX)), Duration::from_secs(77_760));
+    // 2700 s less 10 to 20 whole percent.
+    assert_eq!(conversation_period(10), Duration::from_secs(2430));
+    assert_eq!(conversation_period(13), Duration::from_secs(2349));
+    assert_eq!(conversation_period(20), Duration::from_secs(2160));
+    let all: BTreeSet<u64> = (0..=255).map(jitter_percent).collect();
+    assert_eq!(all, (10..=20).collect());
+    // Picked once per call: a call's own stays.
+    let c = Conversation::default();
+    assert!((2160..=2430).contains(&c.every.as_secs()));
 }
 
 #[test]
-fn only_a_leg_that_is_gone_stops() {
-    assert!(leg_gone(Some(404)) && leg_gone(Some(410)));
-    for s in [None, Some(401), Some(403), Some(429), Some(503)] {
+fn a_failure_passes_or_is_for_good() {
+    for s in [None, Some(401), Some(408), Some(429), Some(500), Some(503)] {
+        assert!(may_pass(s), "{s:?}");
         assert!(!leg_gone(s), "{s:?}");
     }
+    for s in [400, 403, 404, 410] {
+        assert!(!may_pass(Some(s)), "{s}");
+    }
+    assert!(leg_gone(Some(404)) && leg_gone(Some(410)) && !leg_gone(Some(403)));
 }
 
 #[test]
@@ -136,15 +155,19 @@ async fn each_answer_starts_the_time_anew() {
     secs(250).await;
     // The second counts from the first's answer, not from its start.
     assert_eq!(r.times(), [100, 207]);
+    assert_eq!(*lock(&r.kept), 2);
     // Another request's answer (a move to a new address) counts too.
     k.keeper.send(&r).await.unwrap();
     secs(101).await;
     assert_eq!(r.times(), [100, 207, 250, 357]);
+    // (That one isn't the timer's.)
+    secs(10).await;
+    assert_eq!(*lock(&r.kept), 3);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_failure_that_may_pass_is_tried_at_the_next_time_and_one_for_good_stops() {
-    let r = Noted::new(&[503, 429, 401, 404]);
+    let r = Noted::new(&[503, 429, 401, 403]);
     let k = keeping(&r);
     secs(1000).await;
     assert_eq!(r.times(), [100, 200, 300, 400]);
@@ -530,4 +553,48 @@ async fn a_leg_that_comes_later_is_told_then() {
     leg.at_link(&test_call::leg("callLeg2"), None, &http, &key);
     let kept = leg.keeping.keeper.request().unwrap();
     assert_eq!(kept.every, Duration::from_secs(108));
+}
+
+// --- The conversation -----------------------------------------------------
+
+/// The keep-alive is the whole UpdateConversationLinks (Teams 26334), at the
+/// call's newest address, and the first answered there is noted as a move.
+#[tokio::test]
+async fn the_conversations_keep_alive_is_the_whole_request() {
+    let server = MockServer::start();
+    server.sign_in();
+    let link = test_call::l("notificationLinks");
+    server.sequence(
+        "POST",
+        &link,
+        vec![Reply::json(503, json!({})), Reply::json(200, json!({}))],
+    );
+    let mut c = test_call::call();
+    let session = "https://pub-ent-usea-02-t.trouter.teams.microsoft.com/v4/f/def/";
+    let moved = c.links_update_for(session, "ep-2").expect("an update");
+    // The move failed; the keep-alive takes the callbacks there.
+    assert!(moved.send().await.is_err());
+    assert_eq!(c.relinks(), 0);
+    let keeper = moved.keeper.upgrade().expect("the call's");
+    beat(&keeper).await;
+    let sent = server.requests_to(&link);
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[1].json(), *moved.body());
+    assert!(sent[1].json()["links"]["conversationEnd"].is_string());
+    assert_eq!(c.relinks(), 1);
+    // Refused for good: the link is dropped, and nothing goes there again.
+    server.json("POST", &link, 404, json!({}));
+    beat(&keeper).await;
+    beat(&keeper).await;
+    assert!(c.links_update_here().unwrap().send().await.is_err());
+    assert_eq!(server.requests_to(&link).len(), 3);
+    // Hanging up ends it (this call's leg answers).
+    drop(keeper);
+    server.json("DELETE", &test_call::leg("callLeg"), 200, json!({}));
+    let mut c = test_call::call();
+    let update = c.links_update_for(session, "ep-2").unwrap();
+    let leg = c.leg_update_for(session, "ep-2").unwrap();
+    c.hang_up().await.unwrap();
+    assert!(update.send().await.is_err() && leg.send().await.is_err());
+    assert_eq!(server.requests_to(&link).len(), 3);
 }

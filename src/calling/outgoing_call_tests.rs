@@ -104,6 +104,7 @@ pub fn call() -> OutgoingCall {
             l.at_link(&leg("callLeg"), None, &http, &key);
             l
         },
+        conversation: Default::default(),
         group_links: (Some(l("joinMeetingGroup")), Some(l("leaveMeetingGroup"))),
         interpretation: Default::default(),
         capability: Default::default(),

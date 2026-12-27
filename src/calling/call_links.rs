@@ -9,20 +9,24 @@
 //!   after each answer ([`Leg`]);
 //! - the leg's callbacks at a new push address (TASK-1042, Teams'
 //!   updateKeepAliveUrl): one `callParticipantUpdate` naming them there
-//!   ([`Leg::update_for`]).
+//!   ([`Leg::update_for`]);
+//! - the conversation's keep-alive (TASK-1043): the whole
+//!   UpdateConversationLinks again, 2700 s less 10 to 20% after each of its
+//!   answers ([`Conversation`]).
 //!
-//! The leg has one [`Keeper`]: it knows the link in use,
+//! Leg and conversation each have one [`Keeper`]: it knows the link in use,
 //! sends one request at a time, counts the time to the next from each
 //! answer, and sends nothing once the call has ended.
 
 use super::call_account::CallKey;
+use super::outgoing::LinksUpdate;
 use super::signaling::{Refused, trouter_callback};
 use super::task_guard::AbortOnDrop;
 use anyhow::Result;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::future::Future;
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -32,6 +36,9 @@ pub(crate) type Base = (String, String);
 /// The leg's keep-alive interval when the service names none.
 const DEFAULT_LEG_SECS: u64 = 45;
 
+/// Teams' conversationKeepAliveTimeoutSec.
+const CONVERSATION_SECS: u64 = 2700;
+
 /// How long after an answer the leg's next keep-alive goes: Teams' 0.9 x
 /// `callKeepAliveInterval`. (An interval of nothing would send without a
 /// pause: 15 s at least, as before; a day at most.)
@@ -40,12 +47,29 @@ fn leg_period(interval_secs: Option<u64>) -> Duration {
     Duration::from_millis(secs.clamp(15, 86_400) * 900)
 }
 
+/// How long after an answer the conversation's next keep-alive goes: Teams'
+/// 2700 s less `percent` (10 to 20, picked once per call).
+fn conversation_period(percent: u64) -> Duration {
+    Duration::from_millis(CONVERSATION_SECS * 10 * (100 - percent.clamp(10, 20)))
+}
+
+/// A call's own percentage for [`conversation_period`], from a random byte.
+fn jitter_percent(random: u8) -> u64 {
+    10 + u64::from(random) % 11
+}
+
 /// The status a request was refused with; None when no answer came (or
 /// nothing was sent: no token).
 fn refused_with(e: &anyhow::Error) -> Option<u16> {
     e.chain()
         .find_map(|c| c.downcast_ref::<Refused>())
         .map(|r| r.status.as_u16())
+}
+
+/// Whether a failure may pass (Teams: retryable): no answer, a token to
+/// renew, a timeout, too many requests, or the service's own fault.
+fn may_pass(status: Option<u16>) -> bool {
+    status.is_none_or(|s| matches!(s, 401 | 408 | 429) || s >= 500)
 }
 
 /// Whether the service says the leg is gone: the call ended unheard.
@@ -70,6 +94,8 @@ pub(crate) trait Kept: Clone + Send + Sync + 'static {
     fn stops(status: Option<u16>) -> bool;
     /// It was answered, and its link is still the one in use.
     fn took(&self) {}
+    /// The one the timer sent was answered.
+    fn kept_alive(&self) {}
 }
 
 struct Now<R> {
@@ -211,9 +237,10 @@ impl<R: Kept> Keeper<R> {
         let Some(request) = request else {
             return;
         };
-        if let Err(e) = self.out(&request).await {
+        match self.out(&request).await {
+            Ok(_) => request.kept_alive(),
             // (The message alone: a transport error under it names the URL.)
-            tracing::warn!("calls: keep-alive: {e}");
+            Err(e) => tracing::warn!("calls: keep-alive: {e}"),
         }
     }
 
@@ -562,6 +589,81 @@ impl Leg {
     /// The call is being ended: nothing more is sent.
     pub(crate) fn end(&self) {
         self.keeping.end();
+    }
+}
+
+// --- The conversation -----------------------------------------------------
+
+/// A call's conversation: the keep-alive of its notificationLinks link.
+pub(crate) struct Conversation {
+    keeping: Keeping<LinksUpdate>,
+    every: Duration,
+}
+
+impl Default for Conversation {
+    fn default() -> Self {
+        let random = uuid::Uuid::new_v4().as_bytes()[0];
+        Self {
+            keeping: Default::default(),
+            every: conversation_period(jitter_percent(random)),
+        }
+    }
+}
+
+impl Conversation {
+    /// `update` as this conversation's: sent in its turn, and what its
+    /// keep-alive sends from now on (the whole request, never an empty one).
+    pub(crate) fn keep(&self, mut update: LinksUpdate) -> LinksUpdate {
+        update.every = self.every;
+        update.keeper = Arc::downgrade(&self.keeping.keeper);
+        self.keeping.keeper.keep(update.clone());
+        update
+    }
+
+    /// The keep-alives start, `since` the conversation's first answer (on a
+    /// Tokio runtime).
+    pub(crate) fn start(&mut self, since: Instant) {
+        self.keeping.start(since);
+    }
+
+    /// The conversation is being left: nothing more is sent.
+    pub(crate) fn end(&self) {
+        self.keeping.end();
+    }
+}
+
+static ROSTER_PUSHES: OnceLock<fn(&str) -> u64> = OnceLock::new();
+
+/// How the app counts the roster pushes of a call (by its tag): a
+/// keep-alive that is the first to be answered at a new address (the move
+/// failed) is noted with that count, as a move is.
+pub fn count_roster_pushes_with(count: fn(&str) -> u64) {
+    let _ = ROSTER_PUSHES.set(count);
+}
+
+impl Kept for LinksUpdate {
+    fn url(&self) -> &str {
+        &self.link
+    }
+
+    fn every(&self) -> Duration {
+        self.every
+    }
+
+    fn key(&self) -> &CallKey {
+        &self.token
+    }
+
+    async fn post(&self) -> Result<Value> {
+        self.post_now().await
+    }
+
+    fn stops(status: Option<u16>) -> bool {
+        !may_pass(status)
+    }
+
+    fn kept_alive(&self) {
+        self.answered(ROSTER_PUSHES.get().map_or(0, |count| count(&self.tag)));
     }
 }
 

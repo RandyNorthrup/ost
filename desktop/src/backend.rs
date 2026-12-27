@@ -17504,6 +17504,7 @@ async fn look_at_watched_call(call_id: String, tag: String) -> roster_push_watch
 /// registered from now on has the calls' conversations take their
 /// callbacks there ([`move_call_links`]).
 pub(super) fn start_links_update(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
+    teams_cli::calling::call_links::count_roster_pushes_with(roster_pushes_of);
     runtime().spawn(links_update::follow(
         teams_cli::trouter::endpoint_changes(),
         links_update::nudge(),

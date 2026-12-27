@@ -3885,3 +3885,21 @@ async fn a_moved_leg_is_told_when_the_old_one_wasnt() {
     only(&server, &leg("callLeg2"));
     assert!(server.requests_to(&leg("callLeg")).is_empty());
 }
+
+/// Let in from the lobby: the keep-alive goes to the meeting's conversation.
+#[tokio::test]
+async fn the_keep_alive_follows_the_conversation_out_of_the_lobby() {
+    let server = server();
+    let mut c = call();
+    let lobby = c.links_update_here().expect("an update");
+    let conv2 = format!("{CONV}/meeting2");
+    let mut admitted = admission(&conv2);
+    let there = format!("{conv2}/notificationLinks2/");
+    admitted["links"]["notificationLinks"] = there.clone().into();
+    c.admit_from_lobby(&admitted);
+    assert!(lobby.send().await.is_err());
+    let lobbys = server.requests_to(&l("notificationLinks"));
+    assert!(lobbys.is_empty(), "the lobby's isn't in use now");
+    c.links_update_here().unwrap().send().await.unwrap();
+    only(&server, &there);
+}
