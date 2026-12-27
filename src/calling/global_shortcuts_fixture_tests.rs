@@ -837,14 +837,14 @@ async fn a_dialog_answered_after_assign_opens_no_page_too() {
 }
 
 // The portal restarts while the person has its dialog open: that answer
-// never comes, and the new portal is asked. Assign pressed while there was
-// none opens nothing later.
+// never comes, the keys show as not assigned, and the new portal is asked
+// only when Assign is pressed: no dialog comes up by itself (TASK-1100 #4).
 #[tokio::test]
 #[cfg_attr(
     not(ost_coverage),
     ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
 )]
-async fn a_portal_that_restarts_before_it_answered_is_asked_again() {
+async fn a_portal_that_restarts_during_its_dialog_waits_for_assign() {
     let mut bus = Bus::start().await;
     bus.set_version(2).await;
     bus.set_bind_answer(NEVER, &[]).await;
@@ -852,15 +852,21 @@ async fn a_portal_that_restarts_before_it_answered_is_asked_again() {
     shows("asked", &shown, |s| s.version == 2).await;
     assert_eq!(shown.lock().unwrap().now().state, "asking");
     bus.stop_portal().await;
-    press.send(()).unwrap();
+    shows("not assigned, Assign to ask", &shown, |s| {
+        s.state == "refused" && s.bound().is_empty()
+    })
+    .await;
     bus.start_portal().await;
-    shows("the new portal's keys", &shown, |s| s.bound().len() == 6).await;
+    bus.set_version(2).await;
+    bus.set_bind_answer(0, &[]).await;
+    // Longer than a bind again by itself would take (the pace's first gap).
+    tokio::time::sleep(TEST_PACE.first * 5).await;
+    assert_eq!(bus.sessions().await, 0, "no dialog nobody asked for");
+    assert_eq!(shown.lock().unwrap().now().state, "refused");
+    press.send(()).unwrap();
+    shows("the keys bound by Assign", &shown, |s| s.bound().len() == 6).await;
     presses_decline(&bus, &shown).await;
-    // (The new portal is a version 1, where Assign would have failed.)
-    assert!(
-        !shown.lock().unwrap().states.iter().any(|s| s.assign_failed),
-        "Assign from before opens nothing now"
-    );
+    assert_eq!(bus.configured().await, 0, "bound: no page on top");
     task.abort();
 }
 

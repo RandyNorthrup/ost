@@ -243,6 +243,13 @@ impl CallKeysStatus {
 #[error("BindShortcuts refused (response {0})")]
 struct Refused(u32);
 
+/// The portal went away before it answered (its dialog may have been open):
+/// as a refusal, nothing asks again until the person presses Assign, so no
+/// dialog comes up that nobody asked for (TASK-1100).
+#[derive(Debug, thiserror::Error)]
+#[error("the portal went away before it answered BindShortcuts")]
+struct Unanswered;
+
 /// Name OST to xdg-desktop-portal as [`APP_ID`] (the host app registry).
 /// Unsandboxed (the .deb, the tarball) the portal otherwise guesses the app
 /// from the process's systemd scope, and a desktop that keys permissions by
@@ -340,7 +347,7 @@ async fn run_on(
         );
         if let Err(e) = served.await {
             tracing::info!("global call keys: {e:#}");
-            change(&|s| s.ended(e.is::<Refused>()));
+            change(&|s| s.ended(e.is::<Refused>() || e.is::<Unanswered>()));
         }
         // Only the person asks again.
         while assign.try_recv().is_ok() {}
@@ -352,8 +359,9 @@ async fn run_on(
 }
 
 /// Bind the keys and `report` what the portal says, over its restarts,
-/// until there's no portal or it refuses (an error, a [`Refused`] for the
-/// latter): on `connection` (ashpd's shared session-bus connection when
+/// until there's no portal, it refuses, or it goes away before it answered
+/// (an error; a [`Refused`] or an [`Unanswered`] for the latter two: only a
+/// portal that had bound the keys is asked again by itself): on `connection` (ashpd's shared session-bus connection when
 /// None), waiting at most `back` for a portal that went away, binding again
 /// at `pace`. `asked_for`: the person pressed Assign for it, so when nothing
 /// is assigned still, the desktop's settings open.
@@ -529,12 +537,13 @@ async fn listen(
     };
     tokio::pin!(asking);
     // The person may take their time over the desktop's dialog, and the
-    // portal may go away meanwhile: its answer never comes then.
+    // portal may go away meanwhile: its answer never comes then, and the new
+    // portal is asked only by Assign (its dialog would come up by itself).
     let (session, bound) = loop {
         tokio::select! {
             biased;
             c = owner_changes.next() => if portal_gone(c) {
-                return Ok(connection);
+                return Err(Unanswered.into());
             },
             answer = &mut asking => break answer?,
         }
