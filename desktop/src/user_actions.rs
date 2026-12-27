@@ -39,6 +39,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
+use teams_cli::api::messages::{
+    EditExtras, MessageView, OutMention, Quote, edited_print, shown_print,
+};
 
 /// What a waiting action does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -104,6 +107,26 @@ pub(crate) struct Waiting {
     /// service's clock (None: the message wasn't at hand).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit_time_was: Option<i64>,
+    /// An edit: the print of all the view shows of the message once this
+    /// edit is saved (`edited_print`; None: it can't be told before it's
+    /// sent, as with a file added).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub print: Option<String>,
+    /// An edit: another edit of the same message was waiting, or on its
+    /// way, at the press: that one can have changed the edit time.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub after_edit: bool,
+}
+
+/// An edit as it's pressed: what its box held, and what it sends (as
+/// [`edited_print`] takes it).
+pub(crate) struct Edit<'a> {
+    pub back: crate::edit_drafts::EditBack,
+    pub content: &'a str,
+    pub quote: Option<&'a Quote>,
+    /// None: a plain edit, which keeps the message's quote and people.
+    pub mentions: Option<&'a [OutMention]>,
+    pub extras: &'a EditExtras,
 }
 
 /// A message's piece as the note keeps it (an edit's whole text aside).
@@ -130,18 +153,20 @@ impl Waiting {
             sent: false,
             back: None,
             edit_time_was: None,
+            print: None,
+            after_edit: false,
         }
     }
 
-    /// … an edit: what its box held, and the message's edit time as the
-    /// service gave it (None when the message isn't at hand).
-    pub(crate) fn edit(
-        mut self,
-        back: crate::edit_drafts::EditBack,
-        edit_time_was: Option<i64>,
-    ) -> Self {
-        self.back = Some(back);
-        self.edit_time_was = edit_time_was;
+    /// … an edit of `before`, the message as it is at the press (None: not
+    /// at hand), by the account `me` (its MRI): what its box held, the
+    /// message's edit time as the service gave it, and its print once the
+    /// edit is saved.
+    pub(crate) fn edit(mut self, e: &Edit<'_>, before: Option<&MessageView>, me: &str) -> Self {
+        self.back = Some(e.back.clone());
+        self.edit_time_was = before.map(|m| m.edit_time);
+        self.print =
+            before.and_then(|m| edited_print(m, e.content, e.quote, e.mentions, e.extras, me));
         self
     }
 
@@ -601,9 +626,14 @@ fn save(s: &Store) {
 
 /// An action is pressed: kept in memory until [`end`] (on disk once its
 /// worker [`persist`]s it or marks it sent: never a synced write here, on
-/// the Qt thread).
-pub(crate) fn begin(w: Waiting) -> Token {
+/// the Qt thread). An edit notes whether another of its message is still
+/// here.
+pub(crate) fn begin(mut w: Waiting) -> Token {
     let mut s = lock();
+    w.after_edit = w.kind == Kind::Edit
+        && s.waiting
+            .iter()
+            .any(|(_, o)| o.kind == Kind::Edit && o.chat == w.chat && o.message == w.message);
     s.next += 1;
     let token = Token(s.next);
     s.waiting.push((token.0, w));
@@ -714,10 +744,7 @@ pub(crate) enum Settled {
 }
 
 /// Judge one left action by its message as read now (`None`: no read).
-pub(crate) fn settled(
-    w: &Waiting,
-    read: Option<&teams_cli::api::messages::MessageView>,
-) -> Settled {
+pub(crate) fn settled(w: &Waiting, read: Option<&MessageView>) -> Settled {
     if !w.sent {
         return Settled::NotSaved;
     }
@@ -726,16 +753,20 @@ pub(crate) fn settled(
     };
     let yes = match w.kind {
         // By the service's own clock, never this PC's: its edit time as it
-        // was at the press, unchanged, wasn't saved; changed to our text
-        // (`sent_text`: the view's own reading of what we sent) was;
-        // changed to another text can't be told (an edit since).
+        // was at the press, unchanged, wasn't saved. Changed, it was only
+        // when nothing else can have changed it: no other edit of the
+        // message was under way, and the message reads as this edit leaves
+        // it, not its words alone but its formatting, pictures, people,
+        // quote and files too (its print; one can't always be told before
+        // it's sent). Anything else can't be told, and the text comes back
+        // (Codex on #1155).
         Kind::Edit => {
             let changed = w.edit_time_was.map(|was| m.edit_time != was);
             if changed == Some(false) {
                 return Settled::NotSaved;
             }
-            let plain = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
-            if m.edited && plain(&m.text) == plain(&w.text) {
+            let as_sent = w.print.as_ref().is_some_and(|p| *p == shown_print(m));
+            if m.edited && as_sent && !w.after_edit {
                 return Settled::Saved;
             }
             return Settled::Unknown;
@@ -743,10 +774,9 @@ pub(crate) fn settled(
         Kind::Delete => m.deleted,
         Kind::Undelete => !m.deleted,
         Kind::Reaction => {
-            let mine = m
-                .reactions
-                .iter()
-                .any(|r| r.mine && (r.key == w.key || r.my_key == w.key));
+            // (The exact key, its skin tone too: an earlier press's other
+            // tone isn't this one.)
+            let mine = m.reactions.iter().any(|r| r.mine && r.my_key == w.key);
             mine == w.on
         }
         _ => return Settled::Unknown,
@@ -756,14 +786,6 @@ pub(crate) fn settled(
     } else {
         Settled::NotSaved
     }
-}
-
-/// An edit's text as kept for its judging: what it sends (`content`, the
-/// quote aside) as the view will read it back, by the view's own path,
-/// so a saved edit with a mention, an emoji, a link, a list or a quote
-/// reads as saved (TASK-1179).
-pub(crate) fn sent_text(content: &str) -> String {
-    teams_cli::api::messages::shown_text(content)
 }
 
 /// Whether the next start can read this action's message to judge it.
@@ -866,10 +888,7 @@ pub(crate) fn note_line(not_saved: &[Waiting], unknown: &[Waiting]) -> String {
 /// draft; they're gone from the store and its file; the note's line. In
 /// another session (signed out or in again since): nothing kept, nothing
 /// said (""), and they're left for their account's next start.
-pub(crate) fn told(
-    left: Vec<(Waiting, Option<teams_cli::api::messages::MessageView>)>,
-    session: u64,
-) -> String {
+pub(crate) fn told(left: Vec<(Waiting, Option<MessageView>)>, session: u64) -> String {
     let mut line = String::new();
     teams_cli::auth::save_in_session(session, || {
         let (mut not_saved, mut unknown) = (Vec::new(), Vec::new());

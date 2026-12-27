@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use super::*;
-use teams_cli::api::messages::{MessageView, Reaction};
+use teams_cli::api::messages::Reaction;
 
 fn temp_path() -> PathBuf {
     std::env::temp_dir()
@@ -176,13 +176,13 @@ fn a_left_action_is_judged_by_its_message_when_it_was_sent() {
     w.sent = true;
     assert!(readable(&w));
     assert_eq!(settled(&w, None), Settled::Unknown);
-    // (An edit's own judging, by the service's clock: an_edit_is_judged_by_the_services_clock.)
-    let m = MessageView {
-        edited: true,
-        text: w.text.clone(),
-        ..Default::default()
-    };
-    assert_eq!(settled(&w, Some(&m)), Settled::Saved, "no edit time known");
+    // (An edit's own judging: an_edit_is_judged_by_the_services_clock.)
+    let m = shown("<p>the new words</p>", 4_000);
+    assert_eq!(
+        settled(&w, Some(&m)),
+        Settled::Unknown,
+        "its message wasn't at hand: nothing to tell it by"
+    );
 
     let mut d =
         Waiting::new(Kind::Delete, "19:a@thread.v2", "Team A", "hi", "8:orgid:me").on_message("1");
@@ -207,11 +207,19 @@ fn a_left_action_is_judged_by_its_message_when_it_was_sent() {
     m.reactions.push(Reaction {
         key: "like".into(),
         mine: true,
+        my_key: "like".into(),
         ..Default::default()
     });
     assert_eq!(settled(&r, Some(&m)), Settled::Saved);
     r.on = false;
     assert_eq!(settled(&r, Some(&m)), Settled::NotSaved, "still there");
+    // The same emoticon in another skin tone is an earlier press's: this
+    // one isn't there.
+    r.on = true;
+    m.reactions[0].my_key = "like-tone3".into();
+    assert_eq!(settled(&r, Some(&m)), Settled::NotSaved, "another tone");
+    r.key = "like-tone3".into();
+    assert_eq!(settled(&r, Some(&m)), Settled::Saved, "its own tone");
 
     // A kind with no read: may not have been, once sent.
     let mut p =
@@ -232,6 +240,27 @@ fn a_left_action_is_judged_by_its_message_when_it_was_sent() {
         "{line}"
     );
     assert_eq!(note_line(&[], &[]), "");
+}
+
+/// A message as a read gives it: its `html`, last edited at `edit_time`
+/// (0: never).
+fn shown(html: &str, edit_time: i64) -> MessageView {
+    MessageView {
+        edited: edit_time > 0,
+        edit_time,
+        html: html.into(),
+        ..Default::default()
+    }
+}
+
+/// An edit to `html` pressed while the message's edit time was `was`.
+fn edit_to(html: &str, was: i64) -> Waiting {
+    Waiting {
+        back: Some(box_held()),
+        edit_time_was: Some(was),
+        print: Some(shown_print(&shown(html, 0))),
+        ..edit("8:orgid:me")
+    }
 }
 
 /// The signed-in test account's waiting `kind` in chat "19:a@thread.v2".
@@ -711,10 +740,7 @@ fn an_edit_left_waiting_comes_back_as_its_draft() {
         .unwrap_or_else(|e| e.into_inner());
     let path = temp_path();
     reset_for_test(Some(path.clone()));
-    let w = Waiting::new(Kind::Edit, CHAT, "Team A", "the new words", "8:orgid:me")
-        .on_message(MESSAGE)
-        .edit(box_held(), Some(1_000));
-    mark_sent(begin(w));
+    mark_sent(begin(edit_to("<p>the new words</p>", 1_000)));
     // (The process ends here: the next one has the file alone.)
     reset_for_test(Some(path.clone()));
     crate::edit_drafts::drop_draft(CHAT, MESSAGE);
@@ -722,12 +748,7 @@ fn an_edit_left_waiting_comes_back_as_its_draft() {
     let left = to_tell("8:orgid:me", session).expect("left");
     assert_eq!(left.len(), 1);
     // Its edit time unchanged at the service: not saved.
-    let mut m = MessageView {
-        edited: true,
-        edit_time: 1_000,
-        text: "the old words".into(),
-        ..Default::default()
-    };
+    let m = shown("<p>the old words</p>", 1_000);
     // Read in a sign-in that has ended since: nothing at all.
     let line = told(
         vec![(left[0].clone(), Some(m.clone()))],
@@ -757,12 +778,11 @@ fn an_edit_left_waiting_comes_back_as_its_draft() {
     assert_eq!(to_tell("8:orgid:me", session), None, "once");
     // Saved after all: nothing comes back, nothing said.
     crate::edit_drafts::drop_draft(CHAT, MESSAGE);
-    m.edit_time = 2_000;
-    m.text = "the new words".into();
-    assert_eq!(told(vec![(left[0].clone(), Some(m.clone()))], session), "");
+    let m = shown("<p>the new words</p>", 2_000);
+    assert_eq!(told(vec![(left[0].clone(), Some(m))], session), "");
     assert_eq!(crate::edit_drafts::draft(CHAT, MESSAGE), None);
     // Edited since to another text: can't tell; back too.
-    m.text = "someone's other words".into();
+    let m = shown("<p>other words</p>", 2_000);
     let line = told(vec![(left[0].clone(), Some(m))], session);
     assert!(
         line.contains("may not have been saved: your edit (Team A)"),
@@ -814,37 +834,173 @@ fn left_ones_stay_until_they_are_told() {
 
 // An edit is judged by the service's own clock, never this PC's: the
 // message's edit time as it was at the press, unchanged, wasn't saved;
-// changed to our text was; changed to another can't be told (TASK-1179,
-// coordinator).
+// changed, and the message as the edit leaves it in all the view shows, was;
+// changed to anything else, or with another edit of it under way at the
+// press, can't be told (TASK-1179, coordinator; Codex on #1155).
 #[test]
 fn an_edit_is_judged_by_the_services_clock() {
-    let mut w = Waiting::new(Kind::Edit, CHAT, "Team A", "the new words", "8:orgid:me")
-        .on_message(MESSAGE)
-        .edit(box_held(), Some(1_000));
+    let mut w = edit_to("<p>the <b>new</b> words</p>", 1_000);
     w.sent = true;
     // This PC's clock is two minutes ahead of the service's.
     w.at_ms = 1_000 + 2 * 60_000;
-    let mut m = MessageView {
-        edited: true,
-        edit_time: 4_000,
-        text: "the  new\nwords".into(),
-        ..Default::default()
-    };
+    let as_sent = |edit_time| shown("<p>the <b>new</b> words</p>", edit_time);
     assert_eq!(
-        settled(&w, Some(&m)),
+        settled(&w, Some(&as_sent(4_000))),
         Settled::Saved,
         "saved by the service's clock"
     );
-    m.edit_time = 1_000;
-    assert_eq!(settled(&w, Some(&m)), Settled::NotSaved, "unchanged");
-    m.edit_time = 9_000;
-    m.text = "another text".into();
-    assert_eq!(settled(&w, Some(&m)), Settled::Unknown, "an edit since");
+    assert_eq!(
+        settled(&w, Some(&as_sent(1_000))),
+        Settled::NotSaved,
+        "unchanged"
+    );
+    assert_eq!(
+        settled(&w, Some(&shown("<p>the new words</p>", 4_000))),
+        Settled::Unknown,
+        "the same words, not its formatting"
+    );
+    // Another edit of the message was under way at the press.
+    w.after_edit = true;
+    assert_eq!(settled(&w, Some(&as_sent(4_000))), Settled::Unknown);
+    assert_eq!(settled(&w, Some(&as_sent(1_000))), Settled::NotSaved);
+    w.after_edit = false;
+    // What it leaves couldn't be told before it went (a file added).
+    w.print = None;
+    assert_eq!(settled(&w, Some(&as_sent(4_000))), Settled::Unknown);
     // Never edited before: still never edited, not saved.
     w.edit_time_was = Some(0);
-    m.edited = false;
-    m.edit_time = 0;
-    assert_eq!(settled(&w, Some(&m)), Settled::NotSaved);
+    assert_eq!(settled(&w, Some(&as_sent(0))), Settled::NotSaved);
+}
+
+/// The service takes the edit `r`: its body is the message now, still its
+/// sender's.
+fn save_edit(stored: &Mutex<serde_json::Value>, r: &teams_cli::test_support::Request) {
+    let mut m = stored.lock().unwrap();
+    let from = m["from"].take();
+    *m = r.json();
+    m["from"] = from;
+}
+
+// Two edits of one message pressed in a row, the second only in its
+// formatting: the first is saved, the second gets a 429 and OST quits. The
+// message's edit time has changed and its words are the second's, by the
+// first's doing: the next start says the second may not have been saved, and
+// what was typed comes back as the draft. Each of the two things that tell
+// is enough alone (TASK-1179; Codex on #1155).
+#[tokio::test]
+async fn a_second_edit_isnt_taken_for_saved_by_the_first() {
+    use teams_cli::api;
+    use teams_cli::test_support::{MockServer, Reply};
+    let _one = TEST_LOCK.lock().await;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let me = client.self_mri().unwrap();
+    let stored = std::sync::Arc::new(Mutex::new(serde_json::json!({
+        "id": MESSAGE,
+        "conversationid": CHAT,
+        "messagetype": "RichText/Html",
+        "from": format!("https://x/v1/users/ME/contacts/{me}"),
+        "content": "<p>the old words</p>",
+        "properties": {},
+    })));
+    let read = stored.clone();
+    server.on("GET", CHAT_SERVICE, move |_| {
+        Reply::json(200, read.lock().unwrap().clone())
+    });
+    // (The first edit's request is taken; any after it is throttled.)
+    let (kept, taken) = (stored.clone(), std::sync::atomic::AtomicBool::new(false));
+    server.on("PUT", CHAT_SERVICE, move |r| {
+        if taken.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return Reply::status(429).header("Retry-After", "1");
+        }
+        save_edit(&kept, r);
+        Reply::status(200)
+    });
+    let path = temp_path();
+    reset_for_test(Some(path.clone()));
+    let before = api::messages::read_message(&client, CHAT, MESSAGE)
+        .await
+        .unwrap();
+    let extras = api::messages::EditExtras::default();
+    let pressed = |html: &'static str| {
+        let e = Edit {
+            back: crate::edit_drafts::EditBack {
+                html: html.into(),
+                ..Default::default()
+            },
+            content: html,
+            quote: None,
+            mentions: Some(&[]),
+            extras: &extras,
+        };
+        let account = super::me().unwrap();
+        press(Some(
+            Waiting::new(Kind::Edit, CHAT, "Team A", "", &account)
+                .on_message(MESSAGE)
+                .edit(&e, Some(&before), &me),
+        ))
+    };
+    let (plain, bold) = ("<p>the new words</p>", "<p>the <b>new</b> words</p>");
+    let send = |html: &'static str| {
+        move |c: teams_cli::api::client::TeamsClient| async move {
+            api::messages::edit_message_html(&c, CHAT, MESSAGE, html, None, Some(&[])).await
+        }
+    };
+    let (first, second) = (pressed(plain), pressed(bold));
+    let waits = tokio::sync::Notify::new();
+    let both = async {
+        tokio::join!(
+            run_as(first, send(plain)),
+            run_telling(second, || waits.notify_one(), send(bold))
+        )
+    };
+    // (OST quits while the second waits to go again.)
+    tokio::select! {
+        r = both => panic!("both ended: {r:?}"),
+        () = waits.notified() => {}
+    }
+    reset_for_test(Some(path.clone()));
+    let left = to_tell(&super::me().unwrap(), teams_cli::auth::session()).expect("left");
+    assert_eq!(left.len(), 1, "the first is saved: {left:?}");
+    let w = left[0].clone();
+    assert!(w.sent && w.after_edit, "{w:?}");
+
+    open_gate().await;
+    let m = api::messages::read_message(&client, CHAT, MESSAGE)
+        .await
+        .unwrap();
+    assert_eq!(m.text, api::strip_html(bold), "its words are the second's");
+    assert!(m.edited && Some(m.edit_time) != w.edit_time_was, "{m:?}");
+    assert_eq!(settled(&w, Some(&m)), Settled::Unknown);
+    // By the formatting alone, with no other edit known of.
+    let alone = Waiting {
+        after_edit: false,
+        ..w.clone()
+    };
+    assert_eq!(settled(&alone, Some(&m)), Settled::Unknown, "not bold");
+    // By the other edit alone, should the message look the same.
+    let same = Waiting {
+        print: Some(shown_print(&m)),
+        ..w.clone()
+    };
+    assert_eq!(settled(&same, Some(&m)), Settled::Unknown, "either's doing");
+
+    let _drafts = crate::edit_drafts::TEST_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    crate::edit_drafts::drop_draft(CHAT, MESSAGE);
+    let line = told(vec![(w, Some(m))], teams_cli::auth::session());
+    assert!(
+        line.contains("may not have been saved: your edit (Team A)"),
+        "{line}"
+    );
+    assert_eq!(
+        crate::edit_drafts::draft(CHAT, MESSAGE).map(|d| d.html),
+        Some(bold.to_string()),
+        "what was typed is back"
+    );
+    crate::edit_drafts::drop_draft(CHAT, MESSAGE);
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
 // Nobody signed in when it was pressed: a plain failure ("Not signed
@@ -1172,12 +1328,12 @@ fn telling_reads_nothing_when_nothing_is_left() {
     assert!(!f.contains("take_left("), "{f}");
 }
 
-// An edit's text is judged by the view's own reading of what it sent: a
-// mention with a custom emoji, an emoticon, a link, a list, a quote, inline
-// code and a code block, and a plain edit with lines, each go through the
-// real edit call; the service gives the PUT's own content back, and the
-// read is Saved. The three edit presses keep their text so (TASK-1179,
-// coordinator).
+// An edit is judged by the view's own reading of what it sent: a mention
+// with a custom emoji, an emoticon, a link, a list, a quote, inline code and
+// a code block, and a plain edit with lines, each go through the real edit
+// call; the service gives the PUT's own content back, and the read is
+// Saved, and no other of them is. The three edit presses keep their print
+// so (TASK-1179, coordinator).
 #[tokio::test]
 async fn an_edit_read_back_as_sent_is_saved() {
     use teams_cli::api;
@@ -1187,10 +1343,12 @@ async fn an_edit_read_back_as_sent_is_saved() {
     open_gate().await;
     let server = MockServer::start();
     let client = server.sign_in();
+    let me = client.self_mri().unwrap();
     let stored = std::sync::Arc::new(Mutex::new(serde_json::json!({
         "id": MESSAGE,
         "conversationid": CHAT,
         "messagetype": "RichText/Html",
+        "from": format!("https://x/v1/users/ME/contacts/{me}"),
         "content": "<p>the old words</p>",
         "properties": {},
     })));
@@ -1200,7 +1358,7 @@ async fn an_edit_read_back_as_sent_is_saved() {
     });
     let kept = stored.clone();
     server.on("PUT", CHAT_SERVICE, move |r| {
-        *kept.lock().unwrap() = r.json();
+        save_edit(&kept, r);
         Reply::status(200)
     });
     let media = |kind: &str, id: &str, title: &str, unicode: &str, src: &str| ComposeMedia {
@@ -1264,14 +1422,32 @@ async fn an_edit_read_back_as_sent_is_saved() {
             None,
         ),
     ];
-    let mut differ = Vec::new();
+    // The edit of the message as it is now, its request sent.
+    let pressed = |before: &MessageView,
+                   content: &str,
+                   quote: Option<&Quote>,
+                   mentions: Option<&[OutMention]>,
+                   extras: &EditExtras| {
+        let e = Edit {
+            back: box_held(),
+            content,
+            quote,
+            mentions,
+            extras,
+        };
+        let mut w = edit("8:orgid:me").edit(&e, Some(before), &me);
+        w.sent = true;
+        w
+    };
+    let none = EditExtras::default();
+    let mut left: Vec<Waiting> = Vec::new();
+    let mut before = api::messages::read_message(&client, CHAT, MESSAGE)
+        .await
+        .unwrap();
     for (what, editor, quote) in boxes {
         let (html, mentions) =
             api::messages::teams_html_with_media(editor, &[party.clone(), smile.clone()]);
-        let mut w = Waiting::new(Kind::Edit, CHAT, "Team A", &sent_text(&html), "8:orgid:me")
-            .on_message(MESSAGE);
-        w.sent = true;
-        w.edit_time_was = Some(0);
+        let w = pressed(&before, &html, quote, Some(&mentions), &none);
         api::messages::edit_message_html(&client, CHAT, MESSAGE, &html, quote, Some(&mentions))
             .await
             .unwrap();
@@ -1279,21 +1455,43 @@ async fn an_edit_read_back_as_sent_is_saved() {
             .await
             .unwrap();
         assert_eq!(settled(&w, Some(&m)), Settled::Saved, "{what}: {w:?} {m:?}");
-        if api::strip_html(&html).trim() != m.text {
-            differ.push(what);
+        for other in &left {
+            assert_ne!(
+                settled(other, Some(&m)),
+                Settled::Saved,
+                "{what}: {other:?}"
+            );
         }
+        left.push(w);
+        before = m;
+        // (The next one's edit time is another: the clock's ms.)
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
     }
-    // The plain edit, and the edit box's own call (with its extras).
-    let text = "two\nlines & <b>not bold</b>";
-    let mut w = Waiting::new(
-        Kind::Edit,
+    // The plain edit (of the one with a quote, which it keeps), and the edit
+    // box's own call (with its extras).
+    api::messages::edit_message_html(
+        &client,
         CHAT,
-        "Team A",
-        &sent_text(&api::messages::plain_content(text)),
-        "8:orgid:me",
+        MESSAGE,
+        "<p>mine</p>",
+        Some(&quote),
+        Some(&[]),
     )
-    .on_message(MESSAGE);
-    w.sent = true;
+    .await
+    .unwrap();
+    before = api::messages::read_message(&client, CHAT, MESSAGE)
+        .await
+        .unwrap();
+    assert!(before.quote.is_some());
+    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    let text = "two\nlines & <b>not bold</b>";
+    let w = pressed(
+        &before,
+        &api::messages::plain_content(text),
+        None,
+        None,
+        &none,
+    );
     api::messages::edit_message(&client, CHAT, MESSAGE, text)
         .await
         .unwrap();
@@ -1301,19 +1499,17 @@ async fn an_edit_read_back_as_sent_is_saved() {
         .await
         .unwrap();
     assert_eq!(settled(&w, Some(&m)), Settled::Saved, "plain: {w:?} {m:?}");
+    assert!(m.quote.is_some(), "kept");
+    tokio::time::sleep(std::time::Duration::from_millis(2)).await;
     let (html, mentions) = api::messages::teams_html_with_media(
         "<p>with <a href=\"mention:8:orgid:ann#p1\">Ann</a> and <img src=\"https://e/smile.png\"></p>",
         std::slice::from_ref(&smile),
     );
-    let w = Waiting {
-        sent: true,
-        ..Waiting::new(Kind::Edit, CHAT, "Team A", &sent_text(&html), "8:orgid:me")
-            .on_message(MESSAGE)
-    };
-    let extras = api::messages::EditExtras {
+    let extras = EditExtras {
         importance: Some("high".into()),
         ..Default::default()
     };
+    let w = pressed(&m, &html, None, Some(&mentions), &extras);
     api::messages::edit_message_with(
         &client,
         CHAT,
@@ -1333,18 +1529,37 @@ async fn an_edit_read_back_as_sent_is_saved() {
         Settled::Saved,
         "with extras: {w:?} {m:?}"
     );
-    // (Where the view's text isn't the HTML's stripped text: these.)
-    assert!(!differ.is_empty(), "no kind differs: {differ:?}");
-    // The three edit presses keep the text so.
+    // The three edit presses keep what they send so.
     let chat = include_str!("backend_chat.rs");
-    assert_eq!(
-        chat.matches("crate::user_actions::sent_text(&html)")
-            .count(),
-        2
-    );
-    assert_eq!(
-        chat.matches("crate::user_actions::sent_text(&api::messages::plain_content(&text))")
-            .count(),
-        1
+    for (edit, quote, mentions, extras) in [
+        (
+            "edit_message",
+            "quote: None",
+            "mentions: None",
+            "extras: &Default::default()",
+        ),
+        (
+            "edit_message_rich",
+            "quote: its_quote.as_ref()",
+            "mentions: Some(&people)",
+            "extras: &Default::default()",
+        ),
+        (
+            "edit_message_with",
+            "quote: its_quote.as_ref()",
+            "mentions: Some(&people)",
+            "extras: &changes",
+        ),
+    ] {
+        let f = item(chat, &format!("    pub fn {edit}("), "\n    }\n");
+        let e = item(f, "Some(crate::user_actions::Edit {", "}),");
+        for part in [quote, mentions, extras] {
+            assert!(e.contains(part), "{edit}: {part}: {e}");
+        }
+    }
+    let with = item(chat, "    pub fn edit_message_with(", "\n    }\n");
+    assert!(
+        with.contains("added_files: lines.iter().map(|l| json!(l)).collect(),"),
+        "a file still to upload counts as added: {with}"
     );
 }

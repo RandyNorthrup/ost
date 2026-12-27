@@ -6896,15 +6896,86 @@ pub fn plain_content(text: &str) -> String {
     format!("<p>{}</p>", html_escape(text))
 }
 
-/// The text the view shows for a message of this `content`: what
-/// [`read_message`] reads back as its `text`, by the view's own path (a
-/// quote and a forward taken off, emoticons as their character, custom
-/// emoji as their name, mentions as the name). An edit left waiting is
-/// judged by comparing this of what it sent with the text read
-/// (TASK-1179).
-pub fn shown_text(content: &str) -> String {
-    let m = serde_json::json!({ "messagetype": "RichText/Html", "content": content });
-    view_of(&m, "", "").map(|v| v.text).unwrap_or_default()
+/// The print (SHA-256) of all the view shows of a message that an edit
+/// can change: its text with its formatting, pictures, GIFs and clips
+/// where they're written, the people it mentions, its quote, its files,
+/// its delivery option, and a post's subject and who may reply. Two reads
+/// with one print look the same (TASK-1179).
+pub fn shown_print(m: &MessageView) -> String {
+    use sha2::{Digest, Sha256};
+    let files: Vec<&str> = m.files.iter().map(|f| f.object_url.as_str()).collect();
+    let all = serde_json::json!({
+        "html": m.html,
+        "flow": m.flow,
+        "box": m.edit_html,
+        "box_media": m.edit_media,
+        "images": m.images,
+        "media": m.media,
+        "videos": m.videos,
+        "people": m.mentioned_people,
+        "quote": m.quote,
+        "files": files,
+        "importance": m.importance,
+        "subject": m.subject,
+        "reply_permission": m.reply_permission,
+    });
+    Sha256::digest(all.to_string())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// The [`shown_print`] your message `before` has once an edit of it is
+/// saved, by the view's own path, as [`read_message`] will read it back
+/// signed in as `me`: an edit left waiting is judged by it (TASK-1179).
+/// The edit is as [`edit_message_with`] sends it; with no `mentions` it's
+/// [`edit_message`]'s, which keeps the message's quote and people. None
+/// when what it leaves can't be told before it's sent: files added or
+/// taken out, a Loop component, a clip, a post's other channels.
+pub fn edited_print(
+    before: &MessageView,
+    content: &str,
+    quote: Option<&Quote>,
+    mentions: Option<&[OutMention]>,
+    extras: &EditExtras,
+    me: &str,
+) -> Option<String> {
+    let known = EditExtras {
+        importance: extras.importance.clone(),
+        subject: extras.subject.clone(),
+        reply_permission: extras.reply_permission.clone(),
+        post: extras.post,
+        team_id: extras.team_id.clone(),
+        ..Default::default()
+    };
+    if *extras != known {
+        return None;
+    }
+    let quote = match mentions {
+        Some(_) => quote,
+        None => before.quote.as_ref(),
+    };
+    let m = serde_json::json!({
+        "messagetype": "RichText/Html",
+        "from": format!("/contacts/{me}"),
+        "content": format!("{}{content}", quote.map(quote_html).unwrap_or_default()),
+        "properties": { "mentions": mentions.unwrap_or_default() },
+    });
+    let mut after = view_of(&m, me, "")?;
+    if mentions.is_none() {
+        after.mentioned_people = before.mentioned_people.clone();
+    }
+    after.files = before.files.clone();
+    after.importance = known
+        .importance
+        .unwrap_or_else(|| before.importance.clone());
+    after.subject = known.subject.unwrap_or_else(|| before.subject.clone());
+    // (An empty one isn't sent: the message keeps its own.)
+    after.reply_permission = known
+        .reply_permission
+        .filter(|r| !r.is_empty())
+        .unwrap_or_else(|| before.reply_permission.clone());
+    Some(shown_print(&after))
 }
 
 /// Escape plain text for a message body (line breaks become <br>).
@@ -9885,6 +9956,154 @@ mod quote_tests {
         let b = edit_body(&original, "<p>new</p>", None, 42);
         assert!(b["properties"].get("qtdMsgs").is_none());
         assert_eq!(b["content"], "<p>new</p>");
+    }
+
+    /// An edit's print tells it from any other with the same words: its
+    /// formatting, who it mentions, where a link goes, its quote, its
+    /// delivery option, a post's subject or who may reply; and there is none
+    /// where what the edit leaves can't be told before it's sent (TASK-1179;
+    /// Codex on #1155).
+    #[test]
+    fn an_edits_print_is_of_more_than_its_words() {
+        let before = MessageView {
+            importance: "high".into(),
+            files: super::super::files::parse_files(
+                &serde_json::json!([{ "objectUrl": "https://x/a.txt", "fileName": "a.txt" }]),
+            ),
+            ..Default::default()
+        };
+        assert_eq!(before.files.len(), 1);
+        let none = EditExtras::default();
+        let quote = Quote {
+            message_id: "1794032815852".into(),
+            sender_mri: "8:orgid:r".into(),
+            sender_name: "R".into(),
+            preview: "hi".into(),
+        };
+        let of = |content: &str, q: Option<&Quote>, m: Option<&[OutMention]>, x: &EditExtras| {
+            edited_print(&before, content, q, m, x, "8:orgid:me")
+        };
+        let ann = |mri: &str| {
+            teams_html_with_media(
+                &format!("<p>hi <a href=\"mention:{mri}#p1\">Ann</a></p>"),
+                &[],
+            )
+        };
+        let (to_a, a) = ann("8:orgid:a");
+        let (to_b, b) = ann("8:orgid:b");
+        let plain = of("<p>hi Ann</p>", None, Some(&[]), &none);
+        let with = |x: EditExtras| of("<p>hi Ann</p>", None, Some(&[]), &x);
+        let prints = [
+            plain.clone(),
+            of("<p>hi <b>Ann</b></p>", None, Some(&[]), &none),
+            of("<p>hi <i>Ann</i></p>", None, Some(&[]), &none),
+            of(&to_a, None, Some(&a), &none),
+            of(&to_b, None, Some(&b), &none),
+            of(
+                "<p>hi <a href=\"https://x.example/1\">Ann</a></p>",
+                None,
+                Some(&[]),
+                &none,
+            ),
+            of(
+                "<p>hi <a href=\"https://x.example/2\">Ann</a></p>",
+                None,
+                Some(&[]),
+                &none,
+            ),
+            of("<p>hi Ann</p>", Some(&quote), Some(&[]), &none),
+            with(EditExtras {
+                importance: Some(String::new()),
+                ..Default::default()
+            }),
+            with(EditExtras {
+                subject: Some("Plans".into()),
+                ..Default::default()
+            }),
+            with(EditExtras {
+                reply_permission: Some("AuthorAndOwners".into()),
+                ..Default::default()
+            }),
+        ];
+        for (i, p) in prints.iter().enumerate() {
+            assert!(p.is_some(), "{i}");
+            assert!(!prints[..i].contains(p), "{i} has another's print");
+        }
+        // As the message is, said again: the same.
+        assert_eq!(
+            with(EditExtras {
+                importance: Some("high".into()),
+                reply_permission: Some(String::new()),
+                ..Default::default()
+            }),
+            plain
+        );
+        // A plain edit keeps the message's own quote and people.
+        let quoting = MessageView {
+            quote: Some(quote.clone()),
+            ..before.clone()
+        };
+        let of_quoting = |q, m| edited_print(&quoting, "<p>hi Ann</p>", q, m, &none, "8:orgid:me");
+        assert_eq!(of_quoting(None, None), of_quoting(Some(&quote), Some(&[])));
+        assert_ne!(of_quoting(None, None), of_quoting(None, Some(&[])));
+        // Can't be told before it's sent.
+        let one = || vec!["x".to_string()];
+        for (what, x) in [
+            (
+                "a file added",
+                EditExtras {
+                    added_files: vec![serde_json::json!("/tmp/b.txt")],
+                    ..Default::default()
+                },
+            ),
+            (
+                "a file taken out",
+                EditExtras {
+                    removed_files: one(),
+                    ..Default::default()
+                },
+            ),
+            (
+                "a Loop component",
+                EditExtras {
+                    loop_component: Some(super::super::outbox::LoopEmbed {
+                        component_url: "https://x/:fl:/p/l".into(),
+                        card_client_id: "54be7bb7".into(),
+                    }),
+                    ..Default::default()
+                },
+            ),
+            (
+                "a Loop component taken out",
+                EditExtras {
+                    removed_loops: one(),
+                    ..Default::default()
+                },
+            ),
+            (
+                "a clip",
+                EditExtras {
+                    ams_references: one(),
+                    ..Default::default()
+                },
+            ),
+            (
+                "a clip taken out",
+                EditExtras {
+                    removed_clips: one(),
+                    ..Default::default()
+                },
+            ),
+            (
+                "a post's other channels",
+                EditExtras {
+                    cross_channels: Some(one()),
+                    ..Default::default()
+                },
+            ),
+        ] {
+            assert_eq!(with(x), None, "{what}");
+        }
     }
 
     #[test]

@@ -8335,6 +8335,7 @@ impl qobject::ChatBackend {
             return;
         }
         let at = id.clone();
+        let content = api::messages::plain_content(&text);
         // (Kept as the box's HTML: the text, escaped, its lines as breaks.)
         let back = crate::edit_drafts::EditBack {
             html: text
@@ -8344,13 +8345,16 @@ impl qobject::ChatBackend {
                 .replace('\n', "<br>"),
             ..Default::default()
         };
-        // (As the view will read it back: TASK-1179.)
-        let plain = crate::user_actions::sent_text(&api::messages::plain_content(&text));
         self.message_action_kept(
             &at,
             crate::user_actions::Kind::Edit,
-            Some(back),
-            &plain,
+            Some(crate::user_actions::Edit {
+                back,
+                content: &content,
+                quote: None,
+                mentions: None,
+                extras: &Default::default(),
+            }),
             move |client, chat| {
                 let (id, text) = (id.clone(), text.clone());
                 Box::pin(
@@ -8437,13 +8441,17 @@ impl qobject::ChatBackend {
             media: media_json.to_string(),
             ..Default::default()
         };
-        // (As the view will read it back: TASK-1179.)
-        let plain = crate::user_actions::sent_text(&html);
+        let (sent, its_quote, people) = (html.clone(), quote.clone(), mentions.clone());
         self.message_action_kept(
             &at,
             crate::user_actions::Kind::Edit,
-            Some(back),
-            &plain,
+            Some(crate::user_actions::Edit {
+                back,
+                content: &sent,
+                quote: its_quote.as_ref(),
+                mentions: Some(&people),
+                extras: &Default::default(),
+            }),
             move |client, chat| {
                 let (id, html, quote, mentions) =
                     (id.clone(), html.clone(), quote.clone(), mentions.clone());
@@ -8607,13 +8615,27 @@ impl qobject::ChatBackend {
         // (A file uploaded by a try isn't uploaded again by the next.)
         let uploaded =
             std::sync::Arc::new(tokio::sync::Mutex::new(Vec::<serde_json::Value>::new()));
-        // (As the view will read it back: TASK-1179.)
-        let plain = crate::user_actions::sent_text(&html);
+        let (sent, its_quote, people, changes) = (
+            html.clone(),
+            quote.clone(),
+            mentions.clone(),
+            // (Files still to upload count as added: what they'll be isn't
+            // known yet.)
+            api::messages::EditExtras {
+                added_files: lines.iter().map(|l| json!(l)).collect(),
+                ..extras.clone()
+            },
+        );
         self.message_action_kept(
             &at,
             crate::user_actions::Kind::Edit,
-            Some(back),
-            &plain,
+            Some(crate::user_actions::Edit {
+                back,
+                content: &sent,
+                quote: its_quote.as_ref(),
+                mentions: Some(&people),
+                extras: &changes,
+            }),
             move |client, chat| {
                 let (lines, id, html, quote, mentions) = (
                     lines.clone(),
@@ -8816,7 +8838,7 @@ impl qobject::ChatBackend {
             + Sync
             + 'static,
     {
-        self.message_action_kept(message_id, kind, None, "", act);
+        self.message_action_kept(message_id, kind, None, act);
     }
 
     /// The person's own action `kind` in `chat` (on `message`, "" for the
@@ -8908,14 +8930,11 @@ impl qobject::ChatBackend {
 
     /// [`message_action`](Self::message_action) for an edit: when it fails,
     /// what the edit box held comes back with `edit_not_saved` (TASK-1012).
-    /// `text`: the edit's new text, plain (as a read of the message gives
-    /// it), for the next start to tell a saved edit by (TASK-1179).
     pub(super) fn message_action_kept<F>(
         self: Pin<&mut Self>,
         message_id: &str,
         kind: crate::user_actions::Kind,
-        back: Option<crate::edit_drafts::EditBack>,
-        text: &str,
+        edit: Option<crate::user_actions::Edit<'_>>,
         act: F,
     ) where
         F: Fn(
@@ -8931,25 +8950,26 @@ impl qobject::ChatBackend {
         if chat_id.is_empty() {
             return;
         }
-        // (Kept from the press, an edit with what its box held and the
-        // message's edit time by the service's clock; nobody signed in:
-        // a plain failure, its own failure path runs.)
-        let edit_time_was = self
-            .stored_message(&chat_id, message_id)
-            .map(|m| m.edit_time);
-        let waiting = crate::user_actions::press(
-            self.waiting_of(kind, &chat_id, message_id, text)
-                .map(|w| match &back {
-                    Some(b) => w.edit(b.clone(), edit_time_was),
+        // (Kept from the press, an edit with what its box held and what
+        // the next start tells a saved one by; nobody signed in: a plain
+        // failure, its own failure path runs.)
+        let waiting =
+            crate::user_actions::press(self.waiting_of(kind, &chat_id, message_id, "").map(|w| {
+                match &edit {
+                    Some(e) => w.edit(
+                        e,
+                        self.stored_message(&chat_id, message_id).as_ref(),
+                        &my_mri().unwrap_or_default(),
+                    ),
                     None => w,
-                }),
-        );
+                }
+            }));
         let qt = self.qt_thread();
         let message_id = message_id.to_string();
         // (An edit's sign-in session, taken as it starts.)
-        let back = back.map(|b| crate::edit_drafts::EditBack {
+        let back = edit.map(|e| crate::edit_drafts::EditBack {
             session: teams_cli::auth::session(),
-            ..b
+            ..e.back
         });
         // (A refusal's restart waits for it until its answer is shown, or
         // what was sent is back: SEND_HOLD_MAX into the wait at most,
