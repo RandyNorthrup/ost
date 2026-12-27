@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@finisher-agent'
 created_date: '2026-12-24T07:06:00Z'
-updated_date: '2026-12-27T17:39:00Z'
+updated_date: '2026-12-27T18:27:00Z'
 labels:
   - desktop
   - chat
@@ -90,4 +90,8 @@ Decided with the coordinator (2026-12-24, plan on 0.6.5's send paths): #1's line
 - Known: one whose files were being posted when OST died may have gone already.
 - Open: #2 with a real restart (quit with a first message waiting, start again, the message in its box, nothing sent without a press), signed in.
 - Built so far: #3 to #6 whole, #1 and #2 built and tested; open are a look at the line in the real window (#1) and a real restart, signed in (#2).
+
+- Codex on #1175 found two real losses, both fixed with a third seen while fixing. (1) What you took out of a held message in its box (file, cloud file, clip) was back after the next restart: every change is written now (keepHeldAttachments; what the box couldn't show stays with it, `unshown`). (2) A new chat's first message with files or pictures left held.json when its chat was made, while they were still going up: it's held as it went until they're posted or the outbox has it (goesUp). (3) A text deleted in the box, its file kept, came back after a restart.
+- Tests: four new in tst_held_messages (40 passed; one of them eight cases), nine neighbouring QML files green. 12 QML drills, each red at the predicted test and case; CF8 through an exception in the same line instead of its compare.
+- Known: a first message the service refuses right at Send stays in its box, its text the chat's draft; its files aren't kept across a restart.
 <!-- SECTION:NOTES:END -->
