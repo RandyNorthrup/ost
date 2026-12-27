@@ -98,6 +98,10 @@ pub struct Tab {
     /// ([`AppFlags::side_panel_in`]): a meeting's tab the call window can
     /// open (PlatformTabSection).
     pub meeting_side_panel: bool,
+    /// Its app was set up for it, or it isn't an app's own page at all
+    /// ([`super::tab_add::is_static`] says no): not the tab an app that
+    /// needs no setup opens.
+    pub set_up: bool,
 }
 
 /// What a tab's URLs may be told about where they are, as Teams fills
@@ -891,6 +895,7 @@ fn tabs_from(
         creator: String::new(),
         lie: false,
         meeting_side_panel: false,
+        set_up: false,
     }];
     for t in pinned {
         let id = str_at(t, "/id");
@@ -930,6 +935,7 @@ fn tabs_from(
                 .unwrap_or_default(),
             lie: false,
             meeting_side_panel: false,
+            set_up: !super::tab_add::is_static(t),
             id,
             app_id,
             kind,
@@ -1053,6 +1059,7 @@ fn lie_page(channel_id: &str, taken: &[String]) -> Tab {
         creator: String::new(),
         lie: true,
         meeting_side_panel: false,
+        set_up: false,
     }
 }
 
@@ -1672,6 +1679,7 @@ mod tests {
             creator: String::new(),
             lie: false,
             meeting_side_panel: false,
+            set_up: false,
         };
         let v = conversation_post(
             "19:a@thread.tacv2",
@@ -1854,6 +1862,7 @@ mod tests {
             creator: String::new(),
             lie: false,
             meeting_side_panel: false,
+            set_up: false,
         };
         let (link, html) = copy_link(&tab, "19:ab@thread.tacv2", "g-1", "t-1");
         assert_eq!(

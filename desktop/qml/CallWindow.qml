@@ -1500,7 +1500,9 @@ Window {
         function onChannelTabResultChanged() {
             var r = JSON.parse(win.appHost.channelTabResult || "{}")
             if (r.op !== "meetingApp" || !win.live || !r.conversation || r.conversation !== win.appsThread) return
-            if (!r.ok) win.appBackend.showToast(qsTr("Something went wrong and we couldn't add %1.").arg(r.name), "error")
+            // (Teams' title and text, whatever the reason. An app the
+            // organization blocks was never asked for: OST's own words.)
+            if (!r.ok) win.appBackend.showToast(r.blocked ? r.error : qsTr("Something went wrong") + ". " + qsTr("We couldn't save your tab. Please try again"), "error")
             // (The app picked last opens; another's tab only gets its button.)
             var p = win.pendingAppPick
             if (!p || p.panel.app_id !== r.app) return
@@ -1528,6 +1530,14 @@ Window {
     function withPage(t) {
         var p = t.content_template ? null : staticPages[(t.app_id || "").toLowerCase()]
         return p ? Object.assign({}, t, { content_template: p.content_template, entity_id: t.entity_id || p.entity_id }) : t
+    }
+    /// An app installed in a chat whose own tab is a side panel is never
+    /// set up, one with a setup page neither (Teams 26334, TASK-1092). A
+    /// channel meeting's tabs are added elsewhere (a channel with a legacy
+    /// id too).
+    function needsNoSetup(app) {
+        var mp = (appsTeam ? app.team_panel : app.chat_panel) || {}
+        return !!mp.url && !!app.installed && !!appsThread && !CollabPane.isChannelIn(appsThread.split(";messageid=")[0], appChats.teamsJson)
     }
     /// Open an installed app that needs no setup as Teams does: its tab in
     /// the chat, found or added (the backend's), then its page.
@@ -5348,6 +5358,7 @@ Window {
         p.kind = Qt.binding(() => win.appsTeam ? "channelMeetingPanel" : "meetingPanel")
         p.closed.connect(() => { win.side = "" })
         p.openApp.connect(tab => win.openMeetingApp(tab))
+        p.needsNoSetup = win.needsNoSetup
         p.addApp.connect(app => {
             // The tab that is a meeting side panel: a configurable one is
             // set up first (its own configuration page, not a chat-only
@@ -5356,14 +5367,7 @@ Window {
             // (In this meeting's install scope: a channel meeting's team, else
             // the meeting chat.)
             var mp = (win.appsTeam ? app.team_panel : app.chat_panel) || {}
-            // An app installed in a chat whose own tab is a side panel is
-            // never set up, one with a setup page neither (Teams 26334,
-            // TASK-1092). A channel meeting's tabs are added elsewhere (a
-            // channel with a legacy id too).
-            if (mp.url && app.installed && win.appsThread && !CollabPane.isChannelIn(win.appsThread.split(";messageid=")[0], win.appChats.teamsJson)) {
-                win.openWithoutSetup(app, win.staticPanelTab(app, mp))
-                return
-            }
+            if (win.needsNoSetup(app)) { win.openWithoutSetup(app, win.staticPanelTab(app, mp)); return }
             win.forgetAppPick()
             var setup = mp.config_url || (!mp.url ? app.config_url : "")
             if (setup) {

@@ -335,8 +335,9 @@ pub mod qobject {
         /// tab it has there, or one added as Teams adds it
         /// (api::tab_add::open_app_tab). The outcome goes to
         /// channelTabResult as op "meetingApp" ({conversation, app, name,
-        /// ok, open, tab}: `open` false when there's no tab to open, and
-        /// none to complain of either), and the tabs reload. A second pick
+        /// ok, open, tab, blocked, error}: `open` false when there's no tab
+        /// to open, and none to complain of either; `blocked` when the
+        /// organization blocks the app), and the tabs reload. A second pick
         /// while the first is on its way has no outcome of its own.
         #[qinvokable]
         fn open_meeting_app_tab(
@@ -451,6 +452,18 @@ pub(crate) fn chat_tabs_text(chat: &str, tabs: Vec<api::tabs::Tab>, early: bool)
     v.to_string()
 }
 
+/// A picked app the organization blocks: nothing was sent for it.
+#[derive(Debug)]
+struct AppBlocked;
+
+impl std::fmt::Display for AppBlocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&tr("This app is blocked by your organization."))
+    }
+}
+
+impl std::error::Error for AppBlocked {}
+
 /// A meeting app picked without setup (`open_meeting_app_tab`), under
 /// `policy` and in the sign-in it was picked in. None when there's nothing
 /// to say: the same app is on its way already, or the sign-in changed
@@ -464,9 +477,7 @@ pub(crate) async fn picked_meeting_app(
 ) -> Option<anyhow::Result<api::tab_add::AppPick>> {
     use api::tab_add::AppPick;
     if !policy.app_allowed(app, false) {
-        return Some(Err(anyhow::anyhow!(tr(
-            "This app is blocked by your organization."
-        ))));
+        return Some(Err(AppBlocked.into()));
     }
     if teams_cli::auth::session() != session {
         return None;
@@ -483,7 +494,8 @@ pub(crate) async fn picked_meeting_app(
 }
 
 /// A pick's outcome as channelTabResult gives it. `pick` counts them: the
-/// same outcome twice is two answers, not one the property keeps.
+/// same outcome twice is two answers, not one the property keeps. `blocked`:
+/// the organization blocks the app, `error` says so.
 pub(crate) fn meeting_app_outcome(
     pick: u64,
     chat: &str,
@@ -504,6 +516,7 @@ pub(crate) fn meeting_app_outcome(
         "ok": result.is_ok(),
         "open": tab.is_some(),
         "tab": tab.unwrap_or_default(),
+        "blocked": result.as_ref().is_err_and(|e| e.is::<AppBlocked>()),
         "error": result.as_ref().err().map(short_error).unwrap_or_default(),
     })
 }
@@ -1973,6 +1986,7 @@ impl qobject::AppHostBackend {
             creator: String::new(),
             lie: false,
             meeting_side_panel: false,
+            set_up: false,
         };
         let tenant = teams_cli::config::Config::load()
             .ok()
@@ -2857,6 +2871,10 @@ mod tests {
             .expect("says so");
         assert!(answer.is_err());
         assert!(server.requests().is_empty());
+        // (Known from a failed add by its outcome: its words are shown.)
+        let said = meeting_app_outcome(1, chat, "a", "A", &answer);
+        assert_eq!(said["blocked"], true);
+        assert_eq!(said["error"], "This app is blocked by your organization.");
         // Picked in another sign-in: nothing sent, nothing said.
         let old = session.wrapping_add(1);
         assert!(
@@ -2881,7 +2899,7 @@ mod tests {
         assert_eq!(
             out(1, Ok(AppPick::Tab("t".into()))),
             json!({"op": "meetingApp", "pick": 1, "conversation": "c", "app": "a", "name": "A",
-                   "ok": true, "open": true, "tab": "t", "error": ""})
+                   "ok": true, "open": true, "tab": "t", "blocked": false, "error": ""})
         );
         // Taken without an id: it opens all the same.
         assert_eq!(out(1, Ok(AppPick::Tab(String::new())))["open"], true);
@@ -2893,8 +2911,8 @@ mod tests {
         let failed = || Err(anyhow::anyhow!("no"));
         let f = out(1, failed());
         assert_eq!(
-            (&f["ok"], &f["open"], &f["error"]),
-            (&json!(false), &json!(false), &json!("no"))
+            (&f["ok"], &f["open"], &f["blocked"], &f["error"]),
+            (&json!(false), &json!(false), &json!(false), &json!("no"))
         );
         // The same failure again is another answer.
         assert_ne!(f, out(2, failed()));

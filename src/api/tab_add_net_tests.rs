@@ -1818,9 +1818,9 @@ fn mt_tabs_url(thread: &str) -> String {
     format!("{MT}/beta/chats/{}/tabs", enc(thread))
 }
 
-/// A tab as the middle tier lists it.
+/// A tab added without setup, as the middle tier lists it.
 fn mt_tab(id: &str, app: &str, order: i64) -> Value {
-    json!({"id": id, "appId": app, "order": order, "directive": "extension-tab"})
+    json!({"id": id, "appId": app, "order": order})
 }
 
 fn posts(server: &MockServer) -> Vec<Request> {
@@ -1872,7 +1872,7 @@ async fn a_picked_app_is_added_after_both_kinds_of_tabs_as_teams_adds_it() {
             "POST",
             &url,
             201,
-            json!({"value": {"id": new, "appId": app, "directive": "extension-tab"}}),
+            json!({"value": {"id": new, "appId": app}}),
         );
         let session = crate::auth::session();
         assert_eq!(
@@ -1946,6 +1946,53 @@ async fn a_picked_app_that_has_its_tab_sends_nothing() {
     serve_tabs(&server, own, &[t]);
     assert_eq!(pick(&client, own).await.unwrap(), AppPick::Tab(tab));
     assert!(posts(&server).is_empty());
+}
+
+// Teams looks only at tabs added without setup: beside one that was set up
+// it adds the app's own, once, and opens that one from then on.
+#[tokio::test]
+async fn a_picked_app_whose_tab_was_set_up_gets_its_own_beside_it() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let mut set_up = mt_tab("t-set-up", PICKED, 110000);
+    set_up["directive"] = json!("extension-tab");
+    // In the middle tier, or in the thread.
+    let stored = "19:meeting_picksetup@thread.v2";
+    serve_meeting_chat(&server, stored, &[]);
+    let own = "19:meeting_picksetupown@thread.v2";
+    let mut t = tab_json(&new_tab_id(), "Picked", 110000);
+    t["definitionId"] = json!(PICKED);
+    t["directive"] = json!("extension-tab");
+    serve_meeting_chat(&server, own, &[t]);
+    for (thread, before) in [(stored, vec![set_up]), (own, vec![])] {
+        let url = mt_tabs_url(thread);
+        server.json("GET", &url, 200, json!({ "value": before.clone() }));
+        server.json("POST", &url, 201, json!({"value": {"id": "t-own"}}));
+        assert_eq!(
+            pick(&client, thread).await.unwrap(),
+            AppPick::Tab("t-own".into())
+        );
+        let sent = |s: &MockServer| posts(s).into_iter().filter(|r| r.url == url).count();
+        assert_eq!(sent(&server), 1, "{thread}");
+        // Not listed yet, then listed after the other: nothing more is sent.
+        let listed = [before, vec![mt_tab("t-own", PICKED, 120000)]].concat();
+        for _ in 0..2 {
+            assert_eq!(
+                pick(&client, thread).await.unwrap(),
+                AppPick::Tab("t-own".into())
+            );
+            server.json("GET", &url, 200, json!({ "value": listed.clone() }));
+        }
+        assert_eq!(sent(&server), 1, "{thread}");
+        let tabs = chat_tabs(&client, thread).await.unwrap();
+        let of_app: Vec<_> = tabs.iter().filter(|t| t.app_id == PICKED).collect();
+        assert_eq!(
+            of_app.iter().map(|t| t.set_up).collect::<Vec<_>>(),
+            [true, false],
+            "{thread}"
+        );
+    }
 }
 
 #[tokio::test]

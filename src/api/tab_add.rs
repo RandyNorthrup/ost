@@ -905,10 +905,29 @@ async fn tabs_now(client: &TeamsClient, chat_id: &str) -> Result<Vec<serde_json:
     Ok(merge_chat_tabs(property_tabs(&props), &stored))
 }
 
-/// The id of `app_id`'s first tab among `tabs`.
+/// Whether a tab is an app's own page, added without setup: every tab
+/// whose directive names no other kind, one without a directive too (Teams
+/// 26334, TASK-1092).
+pub fn is_static(tab: &serde_json::Value) -> bool {
+    !matches!(
+        tab.get("directive").and_then(|d| d.as_str()),
+        Some(
+            "extension-tab"
+                | "tab-folder"
+                | "pinned-message-tab"
+                | "webpage-tab"
+                | "files-pin-tab"
+                | "channel-page-tab"
+        )
+    )
+}
+
+/// The id of `app_id`'s first tab among `tabs` that was added without
+/// setup. (One that was set up isn't it: Teams adds the app's own beside
+/// it.)
 fn tab_of(tabs: &[serde_json::Value], app_id: &str) -> Option<String> {
     tabs.iter()
-        .find(|t| str_at(t, "/definitionId").eq_ignore_ascii_case(app_id))
+        .find(|t| is_static(t) && str_at(t, "/definitionId").eq_ignore_ascii_case(app_id))
         .map(|t| str_at(t, "/id"))
 }
 
@@ -972,7 +991,8 @@ async fn added_tab(
 /// A meeting app picked in a call that needs no setup (its own static tab
 /// is a meeting side panel, [`store_content::MeetingPanel`]), as Teams
 /// opens it (Teams 26334, TASK-1092): the tab the app already has in the
-/// chat, with nothing sent; else one added for everyone in the chat,
+/// chat ([`is_static`]: not one that was set up), with nothing sent; else
+/// one added for everyone in the chat,
 /// `POST {mt}/beta/chats/{thread}/tabs` with the app, the order after the
 /// last tab's and its name. A chat's only: Teams adds a channel meeting's
 /// elsewhere.
@@ -1861,6 +1881,7 @@ pub fn tab_from_property(t: &serde_json::Value, ctx: &tabs::TabContext) -> Tab {
         creator: String::new(),
         lie: false,
         meeting_side_panel: false,
+        set_up: !is_static(t),
         id,
         app_id,
         kind,

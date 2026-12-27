@@ -176,7 +176,13 @@ Item {
             result("a", "", { ok: false, open: false, error: "HTTP 403" })
             tabs([])
             compare(open(), "")
-            compare(said(), [["showToast", "Something went wrong and we couldn't add App a.", "error"]])
+            // (Teams' title and text, in the toast's one line.)
+            compare(said(), [["showToast", "Something went wrong. We couldn't save your tab. Please try again", "error"]])
+            // An app the organization blocks was never asked for: its own words.
+            backend.mockCalls = []
+            pane.addApp(app("a", true, false))
+            result("a", "", { ok: false, open: false, blocked: true, error: "Blocked here" })
+            compare(said(), [["showToast", "Blocked here", "error"]])
         }
 
         function test_nothing_opens_once_the_call_is_over_or_another() {
@@ -226,6 +232,38 @@ Item {
                 compare(open(), "static:p")
             }
             compare(calls("openMeetingAppTab").length, 0)
+        }
+
+        // A recent app that was set up in the meeting: one that needs no
+        // setup gets its own tab beside that one, and then opens its own;
+        // one with a setup page only opens the tab there.
+        function test_a_tab_that_was_set_up_isnt_an_apps_own() {
+            const made = (id, appId) => Object.assign(tab(id, appId, "about:blank"), { set_up: true })
+            const recent = [app("a", true, true), app("s", false, true)]
+            tabs([made("t0", "a"), made("t1", "s")])
+            pane.openRecent(recent[1])
+            compare(open(), "t1")
+            compare(setUp(), "")
+            compare(calls("openMeetingAppTab").length, 0)
+            openPane()
+            pane.openRecent(recent[0])
+            compare(calls("openMeetingAppTab"), [["openMeetingAppTab", top.chat, "a", "App a"]])
+            result("a", "t2")
+            tabs([made("t0", "a"), made("t1", "s"), tab("t2", "a", "about:blank")])
+            compare(open(), "t2")
+            openPane()
+            pane.openRecent(recent[0])
+            compare(open(), "t2")
+            compare(calls("openMeetingAppTab").length, 1, "its own tab is there: nothing asked for")
+            // A channel meeting: any tab of the app, as before.
+            const legacy = "19:pick@thread.skype"
+            callBackend.callThreadId = legacy
+            chatBackend.teamsJson = JSON.stringify([{ id: "team", thread_id: "19:team@thread.skype", channels: [{ id: legacy }] }])
+            openPane()
+            tabs([made("t3", "a")], { channel: legacy })
+            pane.openRecent(recent[0])
+            compare(open(), "t3")
+            compare(calls("openMeetingAppTab").length, 1)
         }
 
         // A legacy "@thread.skype" id is a channel's when the teams list has
