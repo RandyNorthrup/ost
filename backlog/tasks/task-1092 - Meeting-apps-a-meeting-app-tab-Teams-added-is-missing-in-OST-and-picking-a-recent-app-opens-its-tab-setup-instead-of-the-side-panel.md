@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-24T10:45:00Z'
-updated_date: '2026-12-25T22:31:00Z'
+updated_date: '2026-12-27T17:01:00Z'
 labels:
   - parity
   - desktop
@@ -31,7 +31,7 @@ Evidence (local): ~/.cache/ost-agents/meetx/mta/o/teams-polls-pane.png, ost-poll
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 OST lists a meeting app tab that Teams added during the meeting (read where Teams reads it) and shows its call bar button
-- [ ] #2 Picking a recent meeting app with no tab yet opens it as Teams does: in the side panel, with the tab added as Teams adds it, and no setup dialog where Teams shows none
+- [ ] #2 In a chat's meeting or call, picking a recent meeting app with no tab yet opens it as Teams does: in the side panel, with the tab added as Teams adds it, and no setup dialog where Teams shows none
 - [ ] #3 Tests for both, each with a red drill
 - [ ] #4 Live check against Teams desktop in a test meeting
 <!-- AC:END -->
@@ -59,4 +59,21 @@ Live, 2026-12-24 18:00–18:39 UTC slot (meetx; Teams desktop 26334 on testpc2 a
 Built so far (#953): the middle tier's tabs read where Teams reads them and merged in Teams' order, removal by the middle tier's DELETE, the thread's tabs shown before the middle tier answers, and late answers dropped per slot (#1, live 2026-12-24). Left for a PR of its own: #2, picking a recent meeting app as Teams does (POST {mt}/beta/chats/{thread}/tabs, GET the tabs, the app's page in the side panel, no setup page).
 
 Settings on a middle-tier tab (2026-12-24, after Codex's review of #953): OST no longer offers it, because saving writes the thread's property and these tabs have none. Whether Teams offers Settings on such a tab was not seen (the live slots captured Polls' menus only in OST). If Teams offers it, saving needs Teams' update call for a middle-tier tab, likely PATCH or PUT {mt}/beta/chats/{thread}/tabs/{id} with the new configuration; that call hasn't been captured. That would be a parity gap for later, not part of #953.
+
+Picking an app without setup (2026-12-27, for the PR with #2 and #3). Criterion 2 is about a chat's meeting or call. A channel meeting keeps what it did before: Teams adds that tab at another address, which OST doesn't use yet.
+
+What Teams 26334 does, read in its code, beside the capture of 2026-12-24:
+- An app one of whose own tabs is a meeting side panel in the chat's scope is never set up, also when it has a setup page.
+- Teams reads the chat's tabs first and opens the app's tab only if it was added without setup. A tab whose directive is extension-tab was set up and isn't looked at: the app gets a second one. This was not seen live.
+- POST {mt}/beta/chats/{thread}/tabs has the app's id, an order after the last tab's and its name. An errorCode in a 2xx is a failure. "duplicateid" and "conflict" show nothing. Any other failure shows "Something went wrong" and "We couldn't save your tab. Please try again".
+
+What OST does now:
+- api::tab_add::open_app_tab does the same, one pick at a time, and only in the sign-in the app was picked in. A tab the service took, or may have taken (a lost answer), is looked for first and never added twice.
+- The page opens after the read that has the tab. If that read fails, or doesn't have the tab yet, the app's own page opens and the call bar's button comes with a later read.
+- An app the organization blocks sends nothing and says so.
+- A meeting in a channel with an old @thread.skype id counts as a channel's.
+
+Tests: tab_add_net_tests.rs (the picked_app and pick tests), backend_app_host.rs (tests), tst_meeting_app_pick.qml with the real call window.
+
+For the live check (#4): which directive the service gives a tab that was added without setup, and what Teams' call bar shows when an app has both kinds of tab.
 <!-- SECTION:NOTES:END -->
