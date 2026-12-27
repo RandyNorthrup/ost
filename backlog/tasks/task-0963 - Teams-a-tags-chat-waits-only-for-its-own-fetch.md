@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T01:12:00Z'
-updated_date: '2026-12-27T01:41:00Z'
+updated_date: '2026-12-27T02:38:00Z'
 labels:
   - teams
   - bug
@@ -41,6 +41,8 @@ AC #1: a failed fetch ends the wait of the chat that asked for it. Each fetch of
 New chat's To line and the tag dialog ask with the tag's id alone, as before; their answers carry no number and the tag view passes them over.
 
 AC #2: desktop/tests/tst_tags_view_chat.qml, 8 tests, 10 cases with the harness's own two. On main's file 3 fail: opening the tag's page after a failed fetch, or after coming back from another team's tags, opens a chat (`[Ana,Bo]` for `[]`), and the page's own answer opens the chat. On the first version 3 fail: the same tag's page failing, Chat with group picked twice, the page's answer first. Without the reset for another team's tags its one test fails.
+
+The backend's half: a_tags_people_name_the_request_they_answer (desktop/src/backend.rs). With the number left out of the answer it fails, and no other test does. The desktop's tests (1199), clippy as CI runs it, the QML lint and all QML tests pass in a container (Qt 6.10.2).
 
 Not checked live in OST.
 <!-- SECTION:NOTES:END -->
