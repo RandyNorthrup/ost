@@ -1565,6 +1565,8 @@ Item {
         const taken = (forwarding ? forwardDialog.people : required.concat(optional)).map(p => (p.address || "").toLowerCase())
         return (people || []).filter(p => p.mail && taken.indexOf(p.mail.toLowerCase()) < 0).slice(0, 8)
     }
+    /// A suggested person for a screen reader: two may share a name.
+    function suggestedName(p) { return p.name + " " + alias(p.mail) }
     function alias(mail) { return "(" + ((mail || "").split("@")[0] || "").toUpperCase() + ")" }
     function availability(mail) { return freeBusy[(mail || "").toLowerCase()] || "" }
     /// A chip's free/busy as Teams' form shows it (its scheduling form's
@@ -2908,6 +2910,8 @@ Item {
                                 clip: true; selectByMouse: true
                                 onTextEdited: { if (text.trim().length >= 2) root.searchPeople(text.trim()); suggest.target = peopleInput; suggest.optionalField = false }
                                 Keys.onReturnPressed: suggest.pickFirst(peopleInput, false)
+                                Keys.onDownPressed: e => e.accepted = suggest.mark.step(1)
+                                Keys.onUpPressed: e => e.accepted = suggest.mark.step(-1)
                                 // (Esc closes the suggestions, not the form.)
                                 Keys.onEscapePressed: e => { e.accepted = suggest.visible; if (suggest.visible) suggest.target = null }
                                 Keys.onEnterPressed: suggest.pickFirst(peopleInput, false)
@@ -2977,6 +2981,8 @@ Item {
                                 clip: true; selectByMouse: true
                                 onTextEdited: { if (text.trim().length >= 2) root.searchPeople(text.trim()); suggest.target = optionalInput; suggest.optionalField = true }
                                 Keys.onReturnPressed: suggest.pickFirst(optionalInput, true)
+                                Keys.onDownPressed: e => e.accepted = suggest.mark.step(1)
+                                Keys.onUpPressed: e => e.accepted = suggest.mark.step(-1)
                                 Keys.onEscapePressed: e => { e.accepted = suggest.visible; if (suggest.visible) suggest.target = null }
                                 Keys.onEnterPressed: suggest.pickFirst(optionalInput, true)
                                 Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text && root.optional.length) { root.optional = root.optional.slice(0, -1); e.accepted = true } }
@@ -3201,6 +3207,8 @@ Item {
                         onTextEdited: channelPicker.show()
                         onActiveFocusChanged: if (activeFocus) channelPicker.show()
                         Keys.onReturnPressed: channelPicker.pickFirst()
+                        Keys.onDownPressed: e => e.accepted = channelPicker.mark.step(1)
+                        Keys.onUpPressed: e => e.accepted = channelPicker.mark.step(-1)
                         // (Esc closes the channel list, not the form.)
                         Keys.onEscapePressed: e => { e.accepted = channelPicker.opened; channelPicker.close() }
                         Keys.onEnterPressed: channelPicker.pickFirst()
@@ -3803,6 +3811,10 @@ Item {
                                 clip: true; selectByMouse: true
                                 onTextEdited: { if (text.trim().length >= 2) root.searchPeople(text.trim()); suggest.target = oPeople; suggest.optionalField = false }
                                 Keys.onReturnPressed: suggest.pickFirst(oPeople, false)
+                                Keys.onDownPressed: e => e.accepted = suggest.mark.step(1)
+                                Keys.onUpPressed: e => e.accepted = suggest.mark.step(-1)
+                                // (Esc closes the suggestions, not the page.)
+                                Keys.onEscapePressed: e => { e.accepted = suggest.visible; if (suggest.visible) suggest.target = null }
                                 Keys.onEnterPressed: suggest.pickFirst(oPeople, false)
                                 Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text && root.required.length) { root.required = root.required.slice(0, -1); e.accepted = true } }
                                 Accessible.name: qsTr("Invite required attendees")
@@ -4888,14 +4900,24 @@ Item {
     // People suggestions (444 wide, 56 tall rows).
     Popup {
         id: suggest
-        property Item target: null
+        property TextInput target: null
         property bool optionalField: false
         // (Not `list`: compiled, a property of that name read as empty.)
         readonly property var hits: target ? root.suggestionsFor(target.text, false) : []
+        readonly property SuggestMark mark: SuggestMark {
+            field: suggest.target; shown: suggest.visible; rows: suggest.hits
+            function keyOf(row) { return row.mail }
+            function nameOf(row) { return root.suggestedName(row) }
+        }
         function add(p) { root.addPerson(p, optionalField) }
+        /// Enter: the marked person, else the address typed.
         function pickFirst(field, opt) {
             const l = root.suggestionsFor(field.text, false)
-            if (l.length) add({ address: l[0].mail, name: l[0].name })
+            if (l.length) {
+                const p = visible && target === field ? mark.take() : l[0]
+                if (!p) return
+                add({ address: p.mail, name: p.name })
+            }
             else if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(field.text.trim())) add({ address: field.text.trim(), name: field.text.trim() })
             else return
             field.text = ""; close()
@@ -4917,7 +4939,7 @@ Item {
                     required property var modelData
                     required property int index
                     width: 444; height: 56
-                    color: sugHover.hovered || index === 0 ? theme.menuHover : "transparent"
+                    color: sugHover.hovered || index === suggest.mark.current ? theme.menuHover : "transparent"
                     Avatar { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 32; name: sugRow.modelData.name; photoId: sugRow.modelData.id || "" }
                     Column {
                         x: 60; anchors.verticalCenter: parent.verticalCenter
@@ -4933,6 +4955,8 @@ Item {
                     }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: sugRow.modelData.name
+                    Accessible.selectable: true
+                    Accessible.selected: index === suggest.mark.current
                 }
             }
         }
@@ -4956,7 +4980,21 @@ Item {
             return out
         }
         function show() { if (!root.channel && !root.existing) open() }
-        function pickFirst() { const r = rows.find(x => !x.header); if (r) pick(r.team, r.channel) }
+        /// The channels, without their teams' rows: what the mark goes over.
+        readonly property var channels: rows.filter(r => !r.header)
+        function keyOf(r) { return (r.team.id || "") + "/" + (r.channel.id || "") }
+        readonly property SuggestMark mark: SuggestMark {
+            field: channelInput; shown: channelPicker.opened; rows: channelPicker.channels
+            function keyOf(row) { return channelPicker.keyOf(row) }
+            function nameOf(row) { return (row.channel.name || "") + ", " + (row.team.name || "") }
+            onCurrentChanged: {
+                const c = channelPicker.channels[current]
+                if (c) channelList.positionViewAtIndex(channelPicker.rows.indexOf(c), ListView.Contain)
+            }
+        }
+        function isMarked(r) { const c = channels[mark.current]; return !!c && !r.header && keyOf(r) === keyOf(c) }
+        /// Enter: the marked channel, else the first.
+        function pickFirst() { const r = opened ? mark.take() : channels[0]; if (r) pick(r.team, r.channel) }
         function pick(t, c) {
             root.channel = { teamId: t.id || "", teamName: t.name || "", channelId: c.id || "", channelName: c.name || "" }
             channelInput.text = ""; root.markDirty(); close()
@@ -4969,6 +5007,7 @@ Item {
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
         background: FluentSurface { depth: 16; radius: 4 }
         contentItem: ListView {
+            id: channelList
             clip: true
             topMargin: 4
             model: channelPicker.rows
@@ -4977,7 +5016,7 @@ Item {
                 id: chRow
                 required property var modelData
                 width: 444; height: modelData.header ? 32 : 28
-                color: chHover.hovered ? theme.menuHover : chRow.modelData.header ? theme.pick("#F5F5F5", "#1F1F1F", "#000000") : "transparent"
+                color: chHover.hovered || channelPicker.isMarked(chRow.modelData) ? theme.menuHover : chRow.modelData.header ? theme.pick("#F5F5F5", "#1F1F1F", "#000000") : "transparent"
                 Row {
                     visible: chRow.modelData.header
                     x: 8; anchors.verticalCenter: parent.verticalCenter
@@ -5005,6 +5044,8 @@ Item {
                 }
                 Accessible.role: chRow.modelData.header ? Accessible.Button : Accessible.ListItem
                 Accessible.name: chRow.modelData.header ? (chRow.modelData.team.name || "") : (chRow.modelData.channel ? chRow.modelData.channel.name : "")
+                Accessible.selectable: !chRow.modelData.header
+                Accessible.selected: channelPicker.isMarked(chRow.modelData)
             }
         }
     }
@@ -5396,12 +5437,19 @@ Item {
                     id: fwdSuggest
                     readonly property var hits: root.suggestionsFor(forwardInput.text, true)
                     function pick(p) { forwardDialog.add({ address: p.mail, name: p.name }); forwardInput.text = ""; forwardInput.forceActiveFocus() }
+                    readonly property SuggestMark mark: SuggestMark {
+                        field: forwardInput; shown: fwdSuggest.visible; rows: fwdSuggest.hits
+                        function keyOf(row) { return row.mail }
+                        function nameOf(row) { return root.suggestedName(row) }
+                    }
+                    /// Esc shut it: until other words are typed.
+                    property string shutFor: ""
                     function pickFirst() {
                         const t = forwardInput.text.trim()
-                        if (hits.length) pick(hits[0])
+                        if (hits.length) { const p = visible ? mark.take() : hits[0]; if (p) pick(p) }
                         else if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) { forwardDialog.add({ address: t, name: t }); forwardInput.text = "" }
                     }
-                    visible: forwardInput.activeFocus && hits.length > 0
+                    visible: forwardInput.activeFocus && hits.length > 0 && (!shutFor || shutFor !== forwardInput.text)
                     y: fwdField.height + 4; width: 444
                     height: hits.length * 56 + 8
                     depth: 16; radius: 4
@@ -5414,7 +5462,7 @@ Item {
                                 required property var modelData
                                 required property int index
                                 width: 444; height: 56
-                                color: fwdRowHover.hovered || index === 0 ? theme.menuHover : "transparent"
+                                color: fwdRowHover.hovered || index === fwdSuggest.mark.current ? theme.menuHover : "transparent"
                                 Avatar { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 32; name: fwdRow.modelData.name; photoId: fwdRow.modelData.id || "" }
                                 Column {
                                     x: 60; anchors.verticalCenter: parent.verticalCenter
@@ -5425,6 +5473,8 @@ Item {
                                 TapHandler { onTapped: fwdSuggest.pick(fwdRow.modelData) }
                                 Accessible.role: Accessible.ListItem
                                 Accessible.name: fwdRow.modelData.name
+                                Accessible.selectable: true
+                                Accessible.selected: index === fwdSuggest.mark.current
                             }
                         }
                     }
@@ -5454,6 +5504,10 @@ Item {
                         clip: true; selectByMouse: true
                         onTextEdited: if (text.trim().length >= 2) root.searchPeople(text.trim())
                         Keys.onReturnPressed: fwdSuggest.pickFirst()
+                        Keys.onDownPressed: e => e.accepted = fwdSuggest.mark.step(1)
+                        Keys.onUpPressed: e => e.accepted = fwdSuggest.mark.step(-1)
+                        // (Esc closes the suggestions, not the dialog.)
+                        Keys.onEscapePressed: e => { e.accepted = fwdSuggest.visible; if (fwdSuggest.visible) fwdSuggest.shutFor = text }
                         Keys.onEnterPressed: fwdSuggest.pickFirst()
                         Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && !text && forwardDialog.people.length) { forwardDialog.people = forwardDialog.people.slice(0, -1); e.accepted = true } }
                         Accessible.name: qsTr("Add people")
@@ -6145,6 +6199,7 @@ Item {
     function submitForTest() { primaryAction() }
     function openForwardForTest() { forwardDialog.openFor() }
     function addForwardForTest(mail, name) { forwardDialog.add({ address: mail, name: name || mail }) }
+    readonly property var suggestMarksForTest: ({ people: suggest.mark, forward: fwdSuggest.mark, channel: channelPicker.mark })
     function typeForwardForTest(t) { forwardInput.forceActiveFocus(); forwardInput.text = t; root.searchPeople(t) }
     function sendForwardForTest(note) { forwardNote.text = note || ""; forwardDialog.send() }
     readonly property var forwardForTest: ({ open: forwardDialog.opened, people: forwardDialog.people, needSomeone: forwardDialog.needSomeone, suggestions: fwdSuggest.visible ? fwdSuggest.hits.map(p => p.name) : [], hits: fwdSuggest.hits.length, shown: fwdSuggest.visible,

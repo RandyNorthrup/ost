@@ -123,6 +123,7 @@ fn main() {
         "qml/RovingGrid.qml",
         "qml/FocusFollow.qml",
         "qml/TextLinks.qml",
+        "qml/SuggestMark.qml",
         "qml/FluentSurface.qml",
         "qml/Emoticon.qml",
         "qml/QuoteCard.qml",
