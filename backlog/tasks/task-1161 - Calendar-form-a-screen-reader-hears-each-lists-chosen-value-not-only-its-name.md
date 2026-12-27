@@ -3,11 +3,11 @@ id: TASK-1161
 title: >-
   Calendar form: a screen reader hears each list's chosen value, not only its
   name
-status: To Do
+status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T16:51:00Z'
-updated_date: '2026-12-26T23:34:00Z'
+updated_date: '2026-12-27T06:56:00Z'
 labels:
   - calendar
   - accessibility
@@ -29,6 +29,14 @@ MeetingForm's lists are Accessible.ComboBox items that give a screen reader only
 - [ ] #4 Checked with Orca or Accessibility Inspector on one platform, or a note why it can't be here
 <!-- AC:END -->
 
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Give every list in MeetingForm and DatePickerField its shown value as its Accessible.description, apart from its name (#1, #2).
+2. A QML test walks the forms' and dialogs' lists and checks the value and that it follows a keyboard change; red drills (#3).
+3. Orca on linuxlt in a private session reads each list reached by Tab (#4, slot s1161).
+<!-- SECTION:PLAN:END -->
+
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
@@ -41,4 +49,6 @@ Done in this PR (2026-12-26):
   - I4 (Response's out) was GREEN before the dialogs' test existed, which showed the gap that test now closes.
 - Seen on the way: Interval's and Unit of time's lists open on their first row, not on the chosen one (Unit of time 'week' opens on 'day'). Not changed here.
 - #4 open: needs OST running with Orca or Accessibility Inspector on a booked box; OST doesn't run on the laptop.
+
+Built so far: #1-#3 in this PR, rebased onto main on 2026-12-27. #4, Orca's reading, is open: its first run on linuxlt (2026-12-27 06:08 UTC) read no list by Tab (the keys went to the calendar's grid), and a second run with the focus proven before every key is booked for Monday 2026-12-28 07:45 UTC.
 <!-- SECTION:NOTES:END -->
