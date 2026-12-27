@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-24T21:57:00Z'
-updated_date: '2026-12-27T19:21:00Z'
+updated_date: '2026-12-27T20:18:00Z'
 labels:
   - bug
   - calendar
@@ -60,4 +60,6 @@ Codex on #1179 (2026-12-27), both held, fixed in one commit:
 - The first meeting was taken to be on range.startDate. Graph's range can start before it ("The first occurrence of the meeting may be this date or later"; a series' own start is its first instance's, MS-OXOCAL PidLidAppointmentStartWhole). A Monday and Tuesday series with its range from Sunday January 3 split a day early and kept 10 meetings instead of 9. The day is the repeat's first one now (first_day), and the save is refused where that is more than a day from the first meeting's date in UTC.
 - Edit series of a channel meeting from a later occurrence: the desktop put the series' own start in place of the occurrence's before the engine compared the form's times with it, so even a new title was refused. The page sends the occurrence's end beside its start, and both go on apart from the series' start (TeamEventRef.opened_start, opened_end). The update is calendar_logic::update_channel_meeting now, outside the Qt glue. The personal and Outlook paths read the opened event themselves and never had this.
 Runs (GitHub, 2026-12-27 18:43-19:19 UTC): clippy green, the 320 calendar tests green. Red drills, each red where written before the run and nowhere else: the range's start date as the first meeting's day (a_range_that_starts_before_the_first_meeting_counts_from_the_meeting, the_first_meetings_day_is_the_repeats_first); the series' start handed on as the opened one (a_new_title_from_a_later_occurrence_keeps_the_series_times, while the engine's own channel test stayed green); the page not sending the occurrence's end (test_edit_series_sends_the_opened_occurrences_times in tst_calendar_kept_words, green on Qt 6.10 and 6.11 without the fault).
+
+Built so far (#1179): #1 to #3, that is one list of Windows zones, a series in a zone OST doesn't know keeping its times on every path, and the search and the attendance report taking their zone from that list. Open: #4, whether Qt's local time in the AppImage and the Flatpak reads the system's zone files or built-in data; it isn't measured yet.
 <!-- SECTION:NOTES:END -->
