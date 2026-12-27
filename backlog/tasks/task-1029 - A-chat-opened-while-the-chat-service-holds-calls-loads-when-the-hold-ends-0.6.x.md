@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-23T13:51:00Z'
-updated_date: '2026-12-25T22:31:00Z'
+updated_date: '2026-12-27T02:41:00Z'
 labels:
   - compose
   - 0.6.4
@@ -24,9 +24,9 @@ On 0.6.3 a chat opened while the chat service throttles (a 429 seconds into a fi
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 The open chat's failed load is asked for again by itself: after a throttle when the hold ends (Retry-After, a little spread), after an error that may pass 5, 15, 30 and 60 s on, then no more
-- [ ] #2 Never for a chat no longer open, never two loads of one chat at once, never after a sign-out or under another sign-in, never for an error waiting won't change (403, 404)
+- [x] #2 Never for a chat no longer open, never two loads of one chat at once, never after a sign-out or under another sign-in, never for an error waiting won't change (403, 404)
 - [x] #3 The status line clears once the load works
-- [ ] #4 Tests: throttled then fine, chat left while waiting, signed out while waiting, 403 not asked again; a red drill
+- [x] #4 Tests: throttled then fine, chat left while waiting, signed out while waiting, 403 not asked again; a red drill
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -41,4 +41,14 @@ Closing sweep 2026-12-24: in v0.6.4 (release/0.6.4), main with the merge-back. #
 Built so far (#972): the pane's spinner while the open chat's read runs or waits in the gate with nothing shown (ChatBackend.messagesLoading, 300 ms before it shows, gone at once when the read ends; a quick chat switch can't clear the new chat's flag: the load's seq guards it), tst_messages_loading.qml. Left: AC #2 (a test for two loads of one chat at once), AC #4 (a recorded red drill for the re-ask tests), and the spinner's look during a real hold (live).
 
 - Seen on main's state, 2026-12-25 02:24 UTC (slot sc2 on testpc2, main be65f3dcb's release harness build, OST Test 2's second fresh sign-in within 25 minutes, --meeting-details-test opening "OST calendar test: created from OST" about 02:24:44-47): the chat service held calls from 02:24:45.45 (7000 ms; the start's older-conversations and 48:mentions reads got 429) and again from 02:24:52.70 (3000 ms). The open chat's own read waited in the gate ("asking again", 4000 ms) and was not lost: "messages loaded ok=true" at 02:24:56.86, about 4 s after the second hold ended, then "marked read"; no status line in the log. While it waited (the harness's picture at about 02:24:53-56, ost-md-header.png) the chat pane was empty with no sign of the wait: no "loading", no status line, the header without its meeting (chatMeetingJson still empty). So #1 holds on main for a read held by the gate; what the window shows during a hold (nothing, for about 10 s here) is open.
+
+Built for #2 and #4 (2026-12-27): desktop/src/messages_loads.rs keeps the list of chats' loads that run. A chat opened again while its last visit's load is on its way is served by it, or read anew after it, never beside it; a load whose chat was left or whose sign-in ended asks nothing more once its wait is over. desktop/src/backend_chat_held_open_tests.rs has 13 tests against the engine's local test server with the clock stepped by hand.
+
+Evidence, cloud run 1029 at a83181b3c: clippy clean with and without the test harness; engine 4731 and desktop 1209 tests passed; QML lint clean.
+#2: opened_left_and_opened_again_in_one_hold_loads_once and opened_again_with_its_request_on_its_way_never_loads_twice_at_once (two at once), a_chat_left_while_waiting_is_never_asked_for, signed_out_while_waiting_nothing_is_asked, another_sign_in_has_its_own_load, forbidden_and_not_found_are_never_asked_again.
+#4: throttled_then_fine_loads_by_itself_once, a_chat_left_while_waiting_is_never_asked_for, signed_out_while_waiting_nothing_is_asked, forbidden_and_not_found_are_never_asked_again. Red drills: 12 single faults in five groups, each group red only in tests of these rules: a running load not found at an opening (two at once), 403 asked again 19 times, a left chat asked for after 20 s, a signed-out one after 20 s, and so on. The spinner's change of chat (tst_messages_loading_switch.qml) has three, each red as predicted.
+
+Known gap: a chat left in the last 2 seconds of a hold is still asked for once, as the engine's gate waits those out itself.
+
+Open: the spinner's look during a real hold (live).
 <!-- SECTION:NOTES:END -->
