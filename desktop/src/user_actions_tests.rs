@@ -830,6 +830,105 @@ async fn a_press_is_kept_before_its_turn() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
+// A first try that waited, for its turn or a hold, goes with the sign-in as
+// it is then: a token renewed during the wait is the one sent, not the one
+// read before it (TASK-1179; Codex on #1155).
+#[tokio::test]
+async fn a_first_try_after_a_wait_takes_the_sign_in_as_it_is_then() {
+    use teams_cli::api;
+    use teams_cli::api::client::chat_gate;
+    use teams_cli::test_support::{MockServer, Reply, signed_in_config};
+    let _one = TEST_LOCK.lock().await;
+    open_gate().await;
+    let server = MockServer::start();
+    server.on("DELETE", CONVERSATIONS, |_| Reply::status(200));
+    let path = temp_path();
+    for wait in ["turn", "hold"] {
+        server.sign_in();
+        reset_for_test(Some(path.clone()));
+        let before = (wait == "turn").then(|| press(Some(kept(Kind::Delete))));
+        let pressed = press(Some(kept(Kind::Delete)));
+        if wait == "hold" {
+            chat_gate::note(
+                &format!("{CONVERSATIONS}{CHAT}"),
+                429,
+                Some(std::time::Duration::from_secs(1)),
+            );
+        }
+        let run = run_as(pressed, |c| async move {
+            api::messages::delete_message(&c, CHAT, "1798000011790").await
+        });
+        let renew = async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            assert_eq!(
+                writes(&server),
+                usize::from(wait == "hold"),
+                "{wait}: not yet"
+            );
+            let mut renewed = signed_in_config();
+            renewed.set_skype_token(format!("renewed-{wait}"), Some(3600));
+            server.sign_in_with(renewed);
+            // (The one before it never runs: its turn passes on.)
+            drop(before);
+        };
+        let (r, ()) = tokio::join!(run, renew);
+        assert!(r.is_ok(), "{wait}: {r:?}");
+        let sent = server.requests_to(CONVERSATIONS);
+        assert_eq!(
+            sent.last().and_then(|r| r.header("authentication")),
+            Some(format!("skypetoken=renewed-{wait}").as_str()),
+            "{wait}"
+        );
+    }
+    open_gate().await;
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+// Your recent reactions' list is replaced whole at the service: two writes
+// never overlap, and an earlier press's list is never written after a later
+// one's (TASK-1179; Codex on #1155).
+#[tokio::test]
+async fn a_recent_list_is_never_replaced_by_an_earlier_one() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let lists = std::sync::Mutex::new(Vec::new());
+    let busy = AtomicBool::new(false);
+    let write = |list: &'static str, ok: bool| {
+        let (lists, busy) = (&lists, &busy);
+        move || async move {
+            assert!(!busy.swap(true, Ordering::SeqCst), "two writes at once");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            busy.store(false, Ordering::SeqCst);
+            anyhow::ensure!(ok, "refused");
+            lists.lock().unwrap().push(list);
+            Ok(())
+        }
+    };
+    let recent = RecentWrites::new();
+    let (a, b, c) = (recent.press(), recent.press(), recent.press());
+    // In their order, at once: one after the other.
+    let (ra, rb) = tokio::join!(
+        recent.write(a, write("a", true)),
+        recent.write(b, write("b", true))
+    );
+    assert!(ra.is_ok() && rb.is_ok());
+    assert_eq!(*lists.lock().unwrap(), ["a", "b"]);
+    // A later one's is refused: the earlier one's still goes.
+    let d = recent.press();
+    assert!(recent.write(d, write("d", false)).await.is_err());
+    assert!(recent.write(c, write("c", true)).await.is_ok());
+    assert_eq!(*lists.lock().unwrap(), ["a", "b", "c"]);
+    // A later one's went first: the earlier one's is left out.
+    let (e, f) = (recent.press(), recent.press());
+    assert!(recent.write(f, write("f", true)).await.is_ok());
+    assert!(recent.write(e, write("e", true)).await.is_ok());
+    assert_eq!(*lists.lock().unwrap(), ["a", "b", "c", "f"]);
+    // The reaction's own write goes through it.
+    let src = include_str!("backend_chat.rs");
+    let toggle = item(src, "pub fn toggle_reaction(", "\n    }\n");
+    assert!(toggle.contains("RECENT.write(n, add).await"));
+    assert_eq!(src.matches("add_recent_reaction(&client").count(), 1);
+}
+
 // Two actions on one message go in the order they were pressed, whatever
 // the service does with their tries: an edit pressed after another lands
 // after it, even when the first's request is the slower (TASK-1179,

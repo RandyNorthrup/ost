@@ -9032,6 +9032,8 @@ impl qobject::ChatBackend {
             .flatten();
         // Adding one moves it to the front of Recent, which roams (Teams'
         // addEmojisInRecent).
+        static RECENT: crate::user_actions::RecentWrites = crate::user_actions::RecentWrites::new();
+        let recent = on.then(|| RECENT.press());
         if on {
             let now: Vec<String> =
                 serde_json::from_str(&core_get(|b| b.recent_reactions_json().to_string()))
@@ -9092,7 +9094,13 @@ impl qobject::ChatBackend {
                 Ok(client) => {
                     // (Saved into Recent as the service has it now: TASK-0883.
                     // The reaction itself stands when that fails.)
-                    if on && let Err(e) = api::emoticons::add_recent_reaction(&client, &key).await {
+                    let add = || async {
+                        api::emoticons::add_recent_reaction(&client, &key).await?;
+                        anyhow::Ok(())
+                    };
+                    if let Some(n) = recent
+                        && let Err(e) = RECENT.write(n, add).await
+                    {
                         tracing::warn!("recent reactions not saved: {}", short_error(&e));
                     }
                     Ok(())

@@ -334,6 +334,47 @@ where
     go(p, || {}, Some(one), act).await
 }
 
+/// The writes of your recent reactions, which roam as one list the service
+/// replaces whole: one at a time, and an earlier press's list never after
+/// a later one's (that one has the earlier reaction in it already).
+/// Reactions to two messages can go in another order than they were
+/// pressed in (one waits its turn), so each press has its number
+/// (TASK-1179; Codex on #1155).
+pub(crate) struct RecentWrites {
+    presses: std::sync::atomic::AtomicU64,
+    written: tokio::sync::Mutex<u64>,
+}
+
+impl RecentWrites {
+    pub(crate) const fn new() -> Self {
+        Self {
+            presses: std::sync::atomic::AtomicU64::new(0),
+            written: tokio::sync::Mutex::const_new(0),
+        }
+    }
+
+    /// A press's number, in the order of the presses.
+    pub(crate) fn press(&self) -> u64 {
+        self.presses
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            + 1
+    }
+
+    /// `write` press `n`'s list, once no other write is under way; nothing
+    /// when a later press's list is written already.
+    pub(crate) async fn write<Fut>(&self, n: u64, write: impl FnOnce() -> Fut) -> anyhow::Result<()>
+    where
+        Fut: std::future::Future<Output = anyhow::Result<()>>,
+    {
+        let mut written = self.written.lock().await;
+        if n > *written {
+            write().await?;
+            *written = n;
+        }
+        Ok(())
+    }
+}
+
 async fn go<T, F, Fut>(
     p: Pressed,
     waits: impl Fn(),
@@ -386,10 +427,14 @@ where
             mine = Some(m.lock().await);
         }
         let _mine = mine;
-        if !chat_gate::remaining(&url).is_zero() {
+        let hold = !chat_gate::remaining(&url).is_zero();
+        if hold {
             waits();
         }
-        let first = Mutex::new(Some(first));
+        // (A first try that waited makes its client then, as every later
+        // one does: the token of the one made before the wait can have
+        // lapsed; Codex on #1155.)
+        let first = Mutex::new((at_once && !hold).then_some(first));
         user_action::run(&url, still, |_| {
             let ready = first.lock().unwrap_or_else(|e| e.into_inner()).take();
             let (account, act, waits) = (&account, &act, &waits);
