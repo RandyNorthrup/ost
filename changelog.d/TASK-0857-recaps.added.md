@@ -4,3 +4,6 @@
 - Keyboard: a recap template's Save as a template dialog works by keyboard:
   Tab goes from the name to Cancel, Save and Close, Enter or Space presses,
   and Esc closes it (TASK-0857).
+- Keyboard: Share recap access works by keyboard: Up and Down go through the
+  people found, Enter adds one, Enter or Space takes one out again, and Tab
+  reaches the check box, Give access and Close (TASK-0857).
