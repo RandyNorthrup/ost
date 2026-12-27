@@ -9067,7 +9067,7 @@ call.mute_flag().as_ref(),
                     }
                 }
                 // (The placed call went while this waited for the slot.)
-                EndMeeting::HangUp(call) => hang_up_answered(call).await,
+                EndMeeting::HangUp(call) => hang_up_answered(*call).await,
                 EndMeeting::Nothing => {}
             }
         });

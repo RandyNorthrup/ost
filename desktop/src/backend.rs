@@ -5883,13 +5883,13 @@ async fn hang_up_answered(call: ActiveCall) {
     }
 }
 
-/// What End meeting ends.
+/// What End meeting ends (boxed: a call is some kilobytes, `Nothing` none).
 enum EndMeeting {
     /// The meeting we placed or joined: ended for everyone.
-    ForEveryone(OutgoingCall),
+    ForEveryone(Box<OutgoingCall>),
     /// A call we answered: there is no End meeting for it, so it's hung up
     /// rather than left going on behind a closed window (Codex on #1131).
-    HangUp(ActiveCall),
+    HangUp(Box<ActiveCall>),
     Nothing,
 }
 
@@ -5897,9 +5897,9 @@ enum EndMeeting {
 /// call we placed or joined first).
 fn end_meeting_takes(slot: &mut CallSlot) -> EndMeeting {
     if let Some(call) = slot.outgoing.take() {
-        EndMeeting::ForEveryone(call)
+        EndMeeting::ForEveryone(Box::new(call))
     } else if let Some(call) = slot.active.take() {
-        EndMeeting::HangUp(call)
+        EndMeeting::HangUp(Box::new(call))
     } else {
         EndMeeting::Nothing
     }
@@ -24563,7 +24563,7 @@ mod call_slot_tests {
             slot.active.is_none(),
             "the answered call stayed in the slot"
         );
-        hang_up_answered(call).await;
+        hang_up_answered(*call).await;
         let ends = server.requests_to(leg);
         assert_eq!(ends.len(), 1, "no hang-up went out");
         assert_eq!(ends[0].method, "DELETE");
