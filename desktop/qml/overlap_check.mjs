@@ -402,6 +402,9 @@ export const ALLOW = Object.freeze([
     // tall, over its own message's text in a conversation.
     { kind: "translucent surface over text", a: /in (Conversation|ChannelPosts|ChatBubble)\b/, test: seeMoreFade,
       reason: "a cut long message's See more fade, as Teams fades it (TASK-0515)" },
+    // (TASK-1219: 11 tab icons of the reaction picker, all whole in the window's picture.)
+    { kind: "picture cut off", cut: "y", test: f => f.state === "top",
+      reason: "a two-state icon (the reaction picker's category tabs) clipped to its top state on purpose" },
     // Only a scrim (a fill in the Overlay itself over nearly the whole window) at the alpha Teams
     // dims with in the scan's theme (SCRIM); any other see-through popup, or a scrim of another
     // alpha (or with no theme given), is still reported.
@@ -423,7 +426,7 @@ const rnd = r => Object.assign({ x: round(r.x), y: round(r.y), w: round(r.w), h:
  *  - "surface without a background over text" / "... over picture": a popup, an item laid over a
  *    list (a later sibling of the list or of one of its ancestors: a header bar, a "new messages"
  *    pill, a fade) or an item in a list over its neighbours (a sticky section header) with no fill
- *    at all where text or a picture under it shows.
+ *    at all where text or a picture under it shows (not one an opaque fill between them hides).
  *  - "surface over a list": such an item laid over a list that has more to show than fits, opaque
  *    or not: what scrolls under it is cut off mid-line (a banner over a Settings page);
  *  - "text drawn past its list": a list that doesn't clip draws its rows past its own edge (as it
@@ -488,7 +491,9 @@ function opacityRules(order, paint, layer, texts, pictures, T, opts, add, name, 
     const bare = (kind, X) => {
         const s = surfaceOf(X, T);
         if (!s || s.box.w < 8 || s.box.h < 8) return;
-        const us = under(X, s.box);
+        // (not what an opaque fill painted before the surface hides there: a list's section in a
+        // popup has the popup's own background under it, not the window's content, TASK-1219)
+        const us = under(X, s.box).filter(C => !hidden(C, X, clipTo(C.r, s.box)));
         note(kind, X, s, us);
         let worst = null, n = 0;
         for (const C of us) {
@@ -574,6 +579,19 @@ export function hoverBarOverHeader(f) {
     const z = f.zoom || 1;
     // (the header line's 12 px text is 16 tall; a message's own lines are 20)
     return !!f.b && Math.abs(f.b.w - 246 * z) <= 2 * z && Math.abs(f.b.h - 32 * z) <= 1 * z && f.a.h <= 17 * z;
+}
+
+/** Whether an image holds two states one over the other, each as tall as it's wide, with only the
+ * top one on show: in a clipping item, at its top left, as wide and exactly twice as tall
+ * (EmojiPanel.qml's CategoryIcon: Teams' 20 x 40 sprite in a 20 x 20 clip, TASK-1219). When an
+ * item further out cuts that clip as well (a list's scroll aside), the icon on show isn't whole:
+ * then it's no such icon. */
+function topOfTwoStates(it) {
+    const p = it.parent;
+    if (!p || !p.clip || isFlick(p) || isFlick(p.parent) || shown(p).cutBy) return false;
+    const a = mapRect(it, 0, 0, it.width, it.height), b = mapRect(p, 0, 0, p.width, p.height);
+    const same = (x, y) => Math.abs(x - y) < 0.1;
+    return same(a.x, b.x) && same(a.y, b.y) && same(a.w, b.w) && same(a.h, 2 * b.h) && same(a.h, 2 * a.w);
 }
 
 /** An overlap no deeper than a negative-spacing row's (or column's) own
@@ -706,7 +724,7 @@ function findOverlapsWith(root, windowWidth, T, limit, opts) {
             const o = cross(P.r, F.r);
             if (o && !(opts.opacity && alphaOver(F.it, clipTo(P.r, F.r)) < 0.99)) add("picture covered", P.it, P.r, F.it, F.r, { overlap: o });
         }
-        if (opts.cuts && P.r.cutBy) add("picture cut off", P.it, P.box, null, null, { by: P.r.cutBy, cut: P.r.cut, shown: [round(P.r.w), round(P.r.h)] });
+        if (opts.cuts && P.r.cutBy) add("picture cut off", P.it, P.box, null, null, Object.assign({ by: P.r.cutBy, cut: P.r.cut, shown: [round(P.r.w), round(P.r.h)] }, topOfTwoStates(P.it) ? { state: "top" } : {}));
         // (what's on show, as for text: a list scrolling a picture out of view
         // hides that part, so it isn't past the window)
         if (winH && P.r.w > 0 && P.r.h > 0 && (P.r.x + P.r.w > windowWidth + 1 || P.r.x < -1 || P.r.y + P.r.h > winH + 1 || P.r.y < -1) && !P.r.side)
