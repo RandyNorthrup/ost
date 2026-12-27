@@ -2894,8 +2894,8 @@ Item {
                     id: peopleBox
                     anchors.fill: parent; anchors.margins: 2
                     leftPadding: 6; background: null
-                    placeholderText: qsTr("Enter a name or email address")
-                    font.family: root.th.font; font.pixelSize: 13
+                    placeholderText: qsTr("Enter a name or email address"); placeholderTextColor: root.th.textSecondary
+                    font.family: root.th.font; font.pixelSize: 13; color: root.th.text
                     onTextEdited: if (text.length) Backends.files.driveFilterPeople(text)
                 }
             }
