@@ -23,3 +23,6 @@
 - Keyboard: a search result's preview works by keyboard: Tab reaches its
   header's buttons before the conversation, Left and Right move along them,
   and closing it goes back to the result (TASK-0857).
+- Keyboard: a meeting's caption settings menu works by keyboard: Up and Down
+  move along it, Enter or Space presses, Right opens the languages and the
+  positions, and Left or Esc goes back (TASK-0857).
