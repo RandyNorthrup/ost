@@ -5,6 +5,12 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "cell_rows.mjs" as CellRows
+import "focus_onward.mjs" as FocusOnward
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
+import "mark_key.mjs" as MarkKey
+import "roving.mjs" as Roving
 
 // Teams' Find in chat / Find in channel pane (measured on winpc
 // 2026-11-10), 360 wide on the right, a 0.67 px line on its left:
@@ -33,6 +39,12 @@ import com.ost.desktop
 //   try another search keyword, or search in another chat."
 // The search is Substrate's (chatBackend.findInChat); a message opens in the
 // conversation with the terms marked.
+// By keyboard (TASK-0857): Close, the keyword box and its Clear, the filters
+// (one Tab stop, Left and Right along the pills and their Clear), the results
+// (another: Up and Down from one to the next, Right to a file's More options;
+// Up from the first and Esc are back in the box, and Down goes from there to
+// the first) and the feedback's two thumbs. A pill turned on or off moves to
+// its place, the keyboard with it; more results coming in leave it on its own.
 Rectangle {
     id: pane
     /// The window's theme, typed (one context lookup for the whole file).
@@ -147,7 +159,45 @@ Rectangle {
         field.text = ""; files = false; dateKey = ""; person = null; attachment = false; mentions = false
         fileType = ""; activeOrder = []; selectedId = ""; generation++
     }
-    function focusField() { field.forceActiveFocus() }
+    /// The keyword box takes the keyboard; back from a message opened by
+    /// keyboard over the pane (a window of its own), its result does.
+    function focusField() {
+        if (jumped && hits.length) CellRows.goTo(hitKeys, Math.min(hitKeys.atIndex, hitKeys.count - 1), 0)
+        else field.forceActiveFocus()
+        jumped = false
+    }
+    property bool jumped: false
+    // (Closed with the keyboard in it: on to what comes after it.)
+    onVisibleChanged: if (!visible && !jumped) Qt.callLater(() => FocusOnward.leave(pane, pane.Window.activeFocusItem))
+
+    // ── the keyboard among the filters ──────────────────────────────
+    // They are made anew, in another order, whenever one is turned on or
+    // off: the keyboard goes back to its pill, or, if that's gone (Messages
+    // and Files have others), to Messages / Files.
+    readonly property Item focusedItem: Window.activeFocusItem
+    property bool keysOnChips: false
+    property Item keysItem: null
+    property string keysChip: ""
+    onFocusedItemChanged: {
+        if (FocusWithin.within(focusedItem, chips)) { keysOnChips = true; keysItem = focusedItem }
+        // (A pill that goes leaves the focus to nothing, or to what holds
+        // the pane.)
+        else if (focusedItem && !FocusWithin.within(pane, focusedItem) && !inPopup()) keysOnChips = false
+        else Qt.callLater(keepKeys)
+    }
+    function inPopup() { return FocusWithin.within(focusedItem, pane.Overlay.overlay) }
+    function keepKeys() {
+        if (!keysOnChips || inPopup() || (keysItem && keysItem.visible)) return
+        const to = (chipRep.itemAt(chipKeys.indexOf(keysChip)) as Chip) || modeChip
+        to.face.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: !!parent && parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: pane.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     onChatIdChanged: reset()
 
     // Times as Teams writes them in the results (contextual search, 252223
@@ -212,6 +262,12 @@ Rectangle {
         color: paHover.hovered ? pane.th.hover : "transparent"
         HoverHandler { id: paHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pa.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pa.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pa.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pa.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: pa.clicked()
         FluentIcon { id: paIcon; anchors.centerIn: parent; size: 20; color: pane.th.onFill(pa, pane.th.textStrong) }
         Accessible.role: Accessible.Button
     }
@@ -254,10 +310,11 @@ Rectangle {
             selectionColor: pane.th.selectionFill; selectedTextColor: pane.th.text
             clip: true
             onTextChanged: typing.restart()
+            activeFocusOnTab: true
             Keys.onReturnPressed: { typing.stop(); pane.run() }
             Keys.onEnterPressed: { typing.stop(); pane.run() }
             Keys.onEscapePressed: pane.closed()
-            Keys.onDownPressed: if (list.count) { list.currentIndex = 0; list.forceActiveFocus() }
+            Keys.onDownPressed: CellRows.goTo(hitKeys, 0, 0)
             Text {
                 visible: !field.text
                 text: qsTr("Enter a search keyword...")
@@ -274,12 +331,20 @@ Rectangle {
             name: "search-20"; size: 20; color: pane.th.textStrong
         }
         Text {
+            id: clearText
             visible: !!field.text
             anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
             text: qsTr("Clear")
             font.family: pane.th.font; font.pixelSize: 14; color: pane.th.brand
             HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { field.text = ""; typing.stop(); pane.run(); field.forceActiveFocus() } }
+            function press() { field.text = ""; typing.stop(); pane.run(); field.forceActiveFocus() }
+            TapHandler { onTapped: clearText.press() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) clearText.press() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) clearText.press() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) clearText.press() }
+            FocusOutline { anchors.margins: -4 }
+            Accessible.onPressAction: clearText.press()
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Clear")
         }
@@ -301,6 +366,11 @@ Rectangle {
         property string name: ""
         signal clicked()
         signal cleared()
+        /// Which filter it is, "" Messages / Files.
+        property string key: ""
+        // keyboard-group: its two stops are items of the RovingRow the pills are in (chips)
+        readonly property alias face: face
+        readonly property alias clearer: clearer
         readonly property bool texted: (wide || !icon) && !!text
         readonly property real textWidth: Math.ceil((mode ? chipMetrics : plainChip).advanceWidth(text))
         // Teams' pills (measured): Messages 54 (wide: icon 10, text 30,
@@ -322,6 +392,11 @@ Rectangle {
             width: chip.labelWidth; height: parent.height
             HoverHandler { id: chipHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: chip.clicked() }
+            onActiveFocusChanged: if (activeFocus) pane.keysChip = chip.key
+            FocusOutline { radius: 12 }
+            Accessible.role: Accessible.Button
+            Accessible.name: chip.name
+            Accessible.onPressAction: chip.clicked()
             // Off (or the mode pill).
             FluentIcon {
                 visible: (!chip.on || chip.mode) && !!chip.icon && (chip.mode || !chip.texted || !chip.chevron)
@@ -357,16 +432,18 @@ Rectangle {
             }
         }
         Item {
+            id: clearer
             visible: chip.on && !chip.mode
             x: chip.labelWidth; width: chip.width - chip.labelWidth; height: parent.height
             HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: chip.cleared() }
+            onActiveFocusChanged: if (activeFocus) pane.keysChip = chip.key
+            FocusOutline {}
+            Accessible.onPressAction: chip.cleared()
             FluentIcon { x: 0; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-20"; size: 12; color: pane.th.onFill(chip, "#FFFFFF") }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Clear")
         }
-        Accessible.role: Accessible.Button
-        Accessible.name: chip.name
     }
 
     readonly property var typeNames: ({ excel: qsTr("Excel"), images: qsTr("Images"), loop: qsTr("Loop"), onenote: qsTr("OneNote"), pdf: qsTr("PDF"), powerpoint: qsTr("PowerPoint"), text: qsTr("Text file"), word: qsTr("Word") })
@@ -401,8 +478,18 @@ Rectangle {
         run()
     }
 
-    Row {
+    RovingRow {
         id: chips
+        // (Each pill's face and its Clear, in the order they lie.)
+        function gather() {
+            const all = [modeChip.face]
+            for (let i = 0; i < chipRep.count; i++) {
+                const c = chipRep.itemAt(i) as Chip
+                if (c) all.push(c.face, c.clearer)
+            }
+            items = all
+        }
+        Component.onCompleted: gather()
         x: 12.7; y: pane.boxY + 44; spacing: 8
         Chip {
             id: modeChip
@@ -410,9 +497,40 @@ Rectangle {
             icon: pane.files ? "document-20" : "chat-bubbles-20"
             text: pane.files ? qsTr("Files") : qsTr("Messages")
             name: pane.files ? qsTr("Files") : qsTr("Messages")
-            onClicked: modeMenu.open()
+            onClicked: { modeMenu.byKeys = face.activeFocus; modeMenu.open() }
             RadioMenu {
                 id: modeMenu
+                // RadioMenu draws its rows for the pointer. Opened by a key
+                // they take the focus here, the outline on them: Up and Down
+                // go round, Enter or Space picks, Esc and Tab close it.
+                property bool byKeys: false
+                property int at: 0
+                focus: byKeys
+                onOpened: if (byKeys) goTo(pane.files ? 1 : 0)
+                onClosed: byKeys = false
+                Component.onCompleted: contentItem.Keys.pressed.connect(modeMenu.keyPressed)
+                function choices(it) {
+                    if (it.Accessible.role === Accessible.RadioButton) return [it]
+                    return Array.from(it.children).reduce((all, c) => all.concat(choices(c)), [])
+                }
+                function goTo(i) {
+                    const row = choices(contentItem)[i]
+                    if (!row) return
+                    at = i
+                    modeRing.parent = row
+                    row.forceActiveFocus(Qt.TabFocusReason)
+                }
+                function keyPressed(e) {
+                    e.accepted = true
+                    if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { if (KeyPress.acts(e)) picked(at) }
+                    else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) close()
+                    else {
+                        const to = Roving.gridStep(e.key, at, items.length, 1)
+                        if (to >= 0) goTo(to)
+                        else e.accepted = false
+                    }
+                }
+                FocusOutline { id: modeRing }
                 y: parent.height + 4
                 items: [{ label: qsTr("Messages"), checked: !pane.files }, { label: qsTr("Files"), checked: pane.files }]
                 onPicked: i => {
@@ -427,10 +545,13 @@ Rectangle {
             }
         }
         Repeater {
+            id: chipRep
             model: pane.chipKeys
+            onItemAdded: Qt.callLater(chips.gather)
             Chip {
                 id: fc
                 required property string modelData
+                key: modelData
                 on: pane.isOn(modelData)
                 wide: pane.wide
                 chevron: modelData !== "attachment" && modelData !== "mentions"
@@ -445,9 +566,9 @@ Rectangle {
                 onClicked: {
                     if (modelData === "attachment") { pane.attachment = !pane.attachment; pane.setActive("attachment", pane.attachment); pane.run() }
                     else if (modelData === "mentions") { pane.mentions = !pane.mentions; pane.setActive("mentions", pane.mentions); pane.run() }
-                    else if (modelData === "date") { datePop.anchorTo(fc); datePop.open() }
+                    else if (modelData === "date") { datePop.anchorTo(fc); datePop.byKeys = face.activeFocus; datePop.open() }
                     else if (modelData === "from") { fromPop.anchorTo(fc); fromPop.open() }
-                    else { typeMenu.x = fc.x + chips.x; typeMenu.open() }
+                    else { const keys = face.activeFocus; typeMenu.x = fc.x + chips.x; typeMenu.open(); typeMenu.focusRing = keys }
                 }
                 onCleared: pane.clear(modelData)
             }
@@ -472,6 +593,12 @@ Rectangle {
     // Clear and Apply.
     Popup {
         id: datePop
+        /// Opened by a key it has the keyboard, by the mouse not.
+        property bool byKeys: false
+        focus: byKeys
+        signal toPresets()
+        onOpened: if (byKeys) toPresets()
+        onClosed: byKeys = false
         function anchorTo(item) { const p = item.mapToItem(pane, 0, 0); x = p.x + item.width - width; y = p.y + item.height }
         width: 254; height: 336.7; padding: 0
         property bool fromSet: false
@@ -492,9 +619,20 @@ Rectangle {
             sourceComponent: Component {
                 Item {
                     width: datePop.availableWidth; height: datePop.availableHeight
-                Column {
+                RovingColumn {
+                    id: presets
+                    items: [presetRep]
+                    Connections {
+                        target: datePop
+                        function onToPresets() {
+                            // (On the choice made, or the first.)
+                            presets.current = presetRep.itemAt(Math.max(0, ["today", "yesterday", "week", "month"].indexOf(pane.dateKey)))
+                            presets.forceActiveFocus(Qt.TabFocusReason)
+                        }
+                    }
                     x: 0.67; y: 6.7; width: parent.width - 1.33
                     Repeater {
+                        id: presetRep
                         model: [{ k: "today", l: qsTr("Today") }, { k: "yesterday", l: qsTr("Yesterday") }, { k: "week", l: qsTr("This week") }, { k: "month", l: qsTr("This month") }]
                         Rectangle {
                             id: hcFill1
@@ -503,8 +641,12 @@ Rectangle {
                             color: dh.hovered ? pane.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : pane.dateKey === modelData.k ? pane.th.pick("#EBEBEB", "#383838", "#000000") : "transparent"
                             Text { x: 16; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData.l; font.family: pane.th.font; font.pixelSize: 14; color: pane.th.onFill(hcFill1, pane.th.text) }
                             HoverHandler { id: dh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { pane.dateKey = parent.modelData.k; pane.setActive("date", true); datePop.close(); pane.run() } }
+                            function press() { pane.dateKey = modelData.k; pane.setActive("date", true); datePop.close(); pane.run() }
+                            TapHandler { onTapped: hcFill1.press() }
+                            FocusOutline {}
+                            Accessible.onPressAction: hcFill1.press()
                             Accessible.role: Accessible.ListItem
+                            Accessible.selected: pane.dateKey === modelData.k
                             Accessible.name: modelData.l
                         }
                     }
@@ -513,6 +655,7 @@ Rectangle {
                 Text { x: 15.7; y: 161.7; text: qsTr("From"); font.family: pane.th.font; font.pixelSize: 12; color: pane.th.text }
                 DatePickerField {
                     x: 15.7; y: 181.7; width: 222.7
+                    activeFocusOnTab: true
                     filled: true; format: "dddd, MMMM d, yyyy"; iconSize: 16; iconRight: 6
                     empty: !datePop.fromSet; placeholder: qsTr("Select a Date")
                     date: datePop.fromDate; maxDate: datePop.toDate
@@ -521,6 +664,7 @@ Rectangle {
                 Text { x: 15.7; y: 225; text: qsTr("To"); font.family: pane.th.font; font.pixelSize: 12; color: pane.th.text }
                 DatePickerField {
                     x: 15.7; y: 245; width: 222.7
+                    activeFocusOnTab: true
                     filled: true; format: "dddd, MMMM d, yyyy"; iconSize: 16; iconRight: 6
                     date: datePop.toDate; minDate: datePop.fromSet ? datePop.fromDate : new Date(1900, 0, 1); maxDate: new Date()
                     onPicked: d => datePop.toDate = d
@@ -532,7 +676,14 @@ Rectangle {
                     color: usable && clh.hovered ? pane.th.hover : "transparent"
                     Text { anchors.centerIn: parent; text: qsTr("Clear"); font.family: pane.th.font; font.pixelSize: 14; color: pane.th.onFill(hcFill2, parent.usable ? pane.th.text : pane.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                     HoverHandler { id: clh; cursorShape: parent.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler { enabled: parent.usable; onTapped: { datePop.fromSet = false; datePop.toDate = new Date(); if (pane.dateKey) { datePop.close(); pane.clear("date") } } }
+                    function press() { datePop.fromSet = false; datePop.toDate = new Date(); if (pane.dateKey) { datePop.close(); pane.clear("date") } }
+                    TapHandler { enabled: parent.usable; onTapped: hcFill2.press() }
+                    activeFocusOnTab: usable || activeFocus
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e, hcFill2.usable)) hcFill2.press() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e, hcFill2.usable)) hcFill2.press() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e, hcFill2.usable)) hcFill2.press() }
+                    FocusOutline {}
+                    Accessible.onPressAction: if (hcFill2.usable) hcFill2.press()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Clear the Selected Date Range")
                 }
@@ -543,10 +694,14 @@ Rectangle {
                     color: usable ? (aph.hovered ? pane.th.brandHover : pane.th.brandFill) : pane.th.pick("#F0F0F0", "#2E2E2E", "#000000")
                     Text { anchors.centerIn: parent; text: qsTr("Apply"); font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.onFill(hcFill3, parent.usable ? "#FFFFFF" : pane.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                     HoverHandler { id: aph; cursorShape: parent.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                    TapHandler {
-                        enabled: parent.usable
-                        onTapped: { pane.customFrom = datePop.fromDate; pane.customTo = datePop.toDate; pane.dateKey = "custom"; pane.setActive("date", true); datePop.close(); pane.run() }
-                    }
+                    function press() { pane.customFrom = datePop.fromDate; pane.customTo = datePop.toDate; pane.dateKey = "custom"; pane.setActive("date", true); datePop.close(); pane.run() }
+                    TapHandler { enabled: parent.usable; onTapped: hcFill3.press() }
+                    activeFocusOnTab: usable || activeFocus
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e, hcFill3.usable)) hcFill3.press() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e, hcFill3.usable)) hcFill3.press() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e, hcFill3.usable)) hcFill3.press() }
+                    FocusOutline {}
+                    Accessible.onPressAction: if (hcFill3.usable) hcFill3.press()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Apply the Selected Date Range")
                 }
@@ -564,6 +719,22 @@ Rectangle {
         // meeting's masking tightens. TASK-0642.)
         property bool keepOnMasking: true
         function anchorTo(item) { const p = item.mapToItem(pane, 0, 0); x = p.x + item.width - width; y = p.y + item.height }
+        focus: true
+        /// The person Up and Down went to, by their MRI ("": none, and Enter
+        /// takes the first who matches what was typed): a channel's answers
+        /// come in after the typing, and Enter takes the one marked
+        /// (mark_key.mjs, TASK-1272).
+        property string marked: ""
+        readonly property int current: MarkKey.at(people, marked, p => p.mri)
+        function mark(i) {
+            if (i < 0 || i >= people.length) return
+            marked = people[i].mri
+            who.Accessible.announce(people[i].name || "")
+        }
+        function takeMarked() {
+            const e = MarkKey.enter(people, marked, p => p.mri, who.text.trim() !== "")
+            if (e) { if (e.take !== undefined) pick(people[e.take]); else mark(e.mark) }
+        }
         width: 254; padding: 0
         height: 66.7 + (people.length ? people.length * 50 + 8 : 0)
         onOpened: { who.text = ""; who.forceActiveFocus() }
@@ -592,8 +763,13 @@ Rectangle {
                 anchors.verticalCenter: parent.verticalCenter
                 font.family: pane.th.font; font.pixelSize: 14; color: pane.th.text
                 clip: true
-                onTextChanged: if (pane.isChannel) peopleTimer.restart()
-                Keys.onReturnPressed: if (fromPop.people.length) fromPop.pick(fromPop.people[0])
+                onTextChanged: { fromPop.marked = ""; if (pane.isChannel) peopleTimer.restart() }
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) fromPop.takeMarked() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) fromPop.takeMarked() }
+                Keys.onDownPressed: fromPop.mark(fromPop.current + 1)
+                Keys.onUpPressed: fromPop.mark(Math.max(0, fromPop.current - 1))
+                Keys.onTabPressed: fromPop.close()
+                Keys.onBacktabPressed: fromPop.close()
                 Keys.onEscapePressed: fromPop.close()
                 Text { visible: !who.text; text: qsTr("Filter by person"); font: who.font; color: pane.th.textSecondary }
                 Accessible.role: Accessible.EditableText
@@ -604,14 +780,16 @@ Rectangle {
         function pick(p) { pane.person = { name: p.name, mail: p.mail, mri: p.mri }; pane.setActive("from", true); close(); pane.run() }
         Column {
             x: 16.7; y: 54; width: 222
+            // keyboard-group: the field above keeps the keyboard; Up and Down mark a row there, Enter takes it
             Repeater {
                 model: fromPop.people
                 Rectangle {
                     id: prow
                     required property var modelData
+                    required property int index
                     readonly property bool me: (modelData.mri || "").toLowerCase() === (Backends.core.userMri || "").toLowerCase()
                     width: 222; height: 50; radius: 4
-                    color: ph.hovered ? pane.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
+                    color: ph.hovered || fromPop.current === index ? pane.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
                     Avatar { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: prow.modelData.name || ""; photoId: prow.modelData.mri || "" }
                     Text {
                         x: 60; y: 7; width: parent.width - 68
@@ -629,6 +807,8 @@ Rectangle {
                     TapHandler { onTapped: fromPop.pick(prow.modelData) }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: (modelData.name || "") + " " + (modelData.mail || "")
+                    Accessible.selected: fromPop.current === index
+                    Accessible.onPressAction: fromPop.pick(prow.modelData)
                 }
             }
         }
@@ -652,9 +832,41 @@ Rectangle {
         ScrollBar.vertical: ScrollBar { id: bar; policy: ScrollBar.AsNeeded }
         readonly property real rowWidth: width - 4 * 2 - (bar.visible && !pane.files ? 14 : 0)
         onContentYChanged: if (contentY + height > contentHeight - 200) pane.more()
-        Keys.onUpPressed: { let i = currentIndex - 1; while (i >= 0 && pane.rows[i].heading) i--; if (i >= 0) currentIndex = i; else field.forceActiveFocus() }
-        Keys.onDownPressed: { let i = currentIndex + 1; while (i < count && pane.rows[i].heading) i++; if (i < count) currentIndex = i }
-        Keys.onReturnPressed: if (currentItem) currentItem.open()
+        // One Tab stop (cell_rows.mjs), its rows the results alone, not the
+        // months' headings.
+        QtObject {
+            id: hitKeys
+            /// The keyboard's result, its place among them, and what it is on
+            /// there.
+            property string at: ""
+            property int atIndex: 0
+            property int col: 0
+            readonly property var places: pane.rows.map((r, i) => r.heading ? -1 : i).filter(i => i >= 0)
+            readonly property int count: places.length
+            function keyOf(i) { const h = pane.rows[places[i]]; return [h.id, h.file_url || h.url, h.time].join("|") }
+            function rowAt(i) {
+                list.forceLayout()
+                // (The current row stays made while it's scrolled away.)
+                list.currentIndex = places[i]
+                // (The first with its month above it.)
+                if (i === 0) list.positionViewAtBeginning()
+                else list.positionViewAtIndex(places[i], ListView.Contain)
+                return list.itemAtIndex(places[i])
+            }
+            function emptied() { field.forceActiveFocus(Qt.OtherFocusReason) }
+        }
+        function settle() { if (CellRows.unsettled(list, focusedItem)) CellRows.settled(hitKeys, hitKeys) }
+        readonly property Item focusedItem: Window.activeFocusItem
+        onFocusedItemChanged: if (CellRows.unsettled(list, focusedItem)) Qt.callLater(list.settle)
+        activeFocusOnTab: count > 0 || activeFocus
+        keyNavigationEnabled: false
+        highlightMoveDuration: 0
+        // keyboard-group: the arrows go through the rows' cells, Enter and Space press one
+        Keys.onPressed: e => {
+            if (CellRows.unsettled(list, focusedItem)) return
+            if (e.key === Qt.Key_Up && hitKeys.atIndex === 0) { field.forceActiveFocus(Qt.BacktabFocusReason); e.accepted = true; return }
+            e.accepted = CellRows.keyPressed(hitKeys, e, focusedItem, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction())
+        }
         Keys.onEscapePressed: field.forceActiveFocus()
         delegate: Item {
             id: hitRow
@@ -669,13 +881,18 @@ Rectangle {
             readonly property bool posted: !heading && !isFile && pane.isChannel && (!modelData.parent_id || modelData.parent_id === modelData.id)
             readonly property bool hasSubject: posted && !!modelData.subject
             readonly property var member: pane.members.find(m => (m.mri || "").toLowerCase() === (modelData.sender_mri || "").toLowerCase()) || null
+            /// What the keyboard stops on.
+            readonly property var cells: heading ? [] : [hcFill4, moreBtn]
             width: list.width
             height: heading ? 17.1 + 16 : isFile ? 54 : 12 + textBlock.y + textBlock.height + 8
             function open() {
                 if (heading) return
                 if (isFile) { Backends.core.openExternal(modelData.url); return }
                 pane.selectedId = modelData.id
+                // (The host may hide the pane for it: focusField.)
+                pane.jumped = list.activeFocus
                 pane.jumpTo(modelData, pane.terms)
+                if (pane.visible) pane.jumped = false
             }
             Text {
                 visible: hitRow.heading
@@ -691,6 +908,12 @@ Rectangle {
                 color: hitRow.picked ? pane.th.pick("#EBEBEB", "#3D3D3D", "#000000") : rowHover.hovered || (list.activeFocus && list.currentIndex === hitRow.index) ? pane.th.pick("#FAFAFA", "#2E2E2E", "#1AEBFF") : "transparent"
                 HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { list.currentIndex = hitRow.index; hitRow.open() } }
+                FocusOutline { radius: 3; z: 1 }
+                Accessible.role: Accessible.ListItem
+                Accessible.name: hitRow.isFile ? qsTr("%1 by %2").arg(hitRow.modelData.file_name || "").arg(hitRow.modelData.sender_name || "")
+                                    : (hitRow.me ? qsTr("You") : hitRow.modelData.sender_name || "") + ", " + pane.when(hitRow.modelData.time) + ", " + (hitRow.modelData.text || "")
+                Accessible.description: qsTr("Press enter to open message, then Escape to return back to the search results")
+                Accessible.onPressAction: hitRow.open()
 
                 // A message.
                 Item {
@@ -768,6 +991,9 @@ Rectangle {
                         FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: pane.th.onFill([moreBtn, hcFill4], pane.th.textStrong) }
                         HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: fileMenu.open() }
+                        FocusOutline {}
+                        // (The menu's own outline shows when a key opened it.)
+                        Accessible.onPressAction: { fileMenu.open(); fileMenu.focusRing = true }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("More options")
                         MenuPopup {
@@ -789,10 +1015,6 @@ Rectangle {
                     }
                 }
             }
-            Accessible.role: heading ? Accessible.Heading : Accessible.ListItem
-            Accessible.name: heading ? modelData.heading : isFile ? qsTr("%1 by %2").arg(modelData.file_name || "").arg(modelData.sender_name || "")
-                                    : (me ? qsTr("You") : modelData.sender_name || "") + ", " + pane.when(modelData.time) + ", " + (modelData.text || "")
-            Accessible.description: qsTr("Press enter to open message, then Escape to return back to the search results")
         }
         footer: Item {
             width: list.width; height: pane.result && pane.result.loading && pane.hits.length ? 40 : 8
@@ -860,20 +1082,26 @@ Rectangle {
             const n = pane.result ? pane.result.total : 0
             return "Find in " + pane.place + (pane.query ? ": \u201c" + pane.query + "\u201d" : "") + " (" + bits.join(", ") + "), " + n + (n === 1 ? " result" : " results")
         }
-        Row {
+        RovingRow {
+            items: [thumbs]
             anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
             spacing: 8
             Text { height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Send feedback"); font.family: pane.th.font; font.pixelSize: 12; color: pane.th.textSecondary }
             Repeater {
+                id: thumbs
                 model: [{ icon: "thumb-like-20", name: qsTr("This was helpful"), kind: "compliment", ink: pane.th.pick("#BDBDBD", "#5C5C5C") },
                         { icon: "thumb-dislike-20", name: qsTr("Didn't help"), kind: "problem"
 , ink: pane.th.textStrong }]
                 Item {
+                    id: thumb
                     required property var modelData
+                    function press() { Backends.core.requestFeedback(modelData.kind, "Find in " + pane.place, feedbackBar.context()) }
                     width: 16; height: 20
                     FluentIcon { y: 2; size: 16; name: parent.modelData.icon; color: thh.hovered ? pane.th.brand : parent.modelData.ink }
                     HoverHandler { id: thh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: Backends.core.requestFeedback(parent.modelData.kind, "Find in " + pane.place, feedbackBar.context()) }
+                    TapHandler { onTapped: thumb.press() }
+                    FocusOutline { anchors.margins: -3 }
+                    Accessible.onPressAction: thumb.press()
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.name
                 }

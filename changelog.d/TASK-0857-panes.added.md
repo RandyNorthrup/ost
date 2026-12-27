@@ -5,3 +5,7 @@
   the meetings, with Up and Down from one to the next and Left and Right
   along their buttons. In the Organizer filter Enter takes the person
   marked, also when the search's answers change the list (TASK-0857).
+- Keyboard: Find in chat's filters, results and feedback work by keyboard:
+  Left and Right go along the filters, Up and Down along the results, and
+  Right reaches a file's More options. In the From filter Enter takes the
+  person marked, also when the list changes meanwhile (TASK-0857).

@@ -5425,8 +5425,8 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
     ),
     (
         "FindPane.qml",
-        &["pane.person"],
-        NotMeeting("a filter you chose"),
+        &["pane.person", "marked"],
+        NotMeeting("a filter you chose, and the person the arrows went to"),
     ),
     (
         "GroupPictureDialog.qml",
