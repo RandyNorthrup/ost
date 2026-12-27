@@ -1519,7 +1519,7 @@ fn find_key<'a>(v: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::V
     }
 }
 
-/// An answered call. Dropping it stops the media; call [`ActiveCall::hang_up`]
+/// An answered call. Dropping it stops the media; call [`ActiveCall::leave`]
 /// to also end the call for the other side.
 pub struct ActiveCall {
     /// It counts as a call to be ended while it is there.
@@ -3235,15 +3235,29 @@ impl ActiveCall {
         }
     }
 
-    /// Stop media and end the call.
-    pub async fn hang_up(mut self, http: &reqwest::Client, skype_token: &str) -> Result<()> {
-        if let Some(a) = self.audio.as_mut() {
+    /// Our microphone, camera and screen stop.
+    async fn stop_media(&mut self) {
+        self.webrtc = None;
+        if let Some(mut a) = self.audio.take() {
             a.stop().await;
         }
-        if let Some(v) = self.video.as_mut() {
+        if let Some(mut v) = self.video.take() {
             v.stop().await;
         }
-        self.webrtc = None;
+    }
+
+    /// Leave the call: our media stops first, then the call is ended with
+    /// the stored sign-in, which may have to be renewed for it.
+    pub async fn leave(mut self) -> Result<()> {
+        self.stop_media().await;
+        let key = self.key.clone();
+        CallAuth::load(&key).await?.hang_up(self).await
+    }
+
+    /// Stop media and end the call. (For a sign-in at hand; [`Self::leave`]
+    /// where one is loaded first.)
+    pub(crate) async fn hang_up(mut self, http: &reqwest::Client, skype_token: &str) -> Result<()> {
+        self.stop_media().await;
         if let Some(k) = self.keep_alive.take() {
             k.end();
         }
@@ -4526,7 +4540,9 @@ impl CallAuth {
         }))
     }
 
-    pub async fn hang_up(&self, call: ActiveCall) -> Result<()> {
+    /// Not for the desktop: loading this first would leave the call's media
+    /// running meanwhile ([`ActiveCall::leave`]).
+    pub(crate) async fn hang_up(&self, call: ActiveCall) -> Result<()> {
         call.hang_up(&self.http, &self.skype_token.token).await
     }
 }

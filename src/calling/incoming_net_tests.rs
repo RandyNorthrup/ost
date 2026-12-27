@@ -2522,6 +2522,11 @@ async fn an_answer_keeps_a_mute_clicked_while_it_connects() {
 /// An answered call whose audio is SDES media (an offer without DTLS),
 /// its mic as the answer left it (`muted`). A peer answers its checks.
 async fn sdes_call(muted: bool) -> ActiveCall {
+    sdes_call_at(muted).await.0
+}
+
+/// [`sdes_call`], and the address its media is sent from.
+async fn sdes_call_at(muted: bool) -> (ActiveCall, std::net::SocketAddr) {
     let creds = |u: &str| ice::IceCredentials {
         ufrag: u.into(),
         pwd: uuid::Uuid::new_v4().simple().to_string(),
@@ -2557,6 +2562,7 @@ async fn sdes_call(muted: bool) -> ActiveCall {
         rport: None,
     };
     let socket = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let from = socket.local_addr().unwrap();
     let media =
         MediaSession::start_with_ice_on(socket, &[candidate], &ours, &theirs, &keys(3), &keys(5))
             .await
@@ -2565,7 +2571,7 @@ async fn sdes_call(muted: bool) -> ActiveCall {
     let mut call = active(notification(legacy(None)), None);
     call.audio = Some(media);
     call.sdes_mic = SdesMic::muted_at_start(muted);
-    call
+    (call, from)
 }
 
 /// Whether the SDES media sends the mic (its one flag, which the send loop
@@ -2689,6 +2695,92 @@ async fn a_webrtc_calls_no_audio_hands_a_shut_mic_to_the_call_after_it() {
              {theirs}, hold counts {hold_counts}): the mic handed on"
         );
     }
+}
+
+// --- Leaving with the sign-in lapsed --------------------------------------
+
+/// Leaves `call` with the Skype token lapsed and its renewal held by the
+/// server: `media_runs` must say no by the time the renewal is out. The
+/// hang-up goes once it's answered, with the new token.
+async fn leaves_with_its_media_stopped_first(
+    server: &MockServer,
+    mut call: ActiveCall,
+    media_runs: impl Fn() -> bool,
+) {
+    use crate::auth::oauth::net_tests::{WORK_TOKEN, token_endpoint};
+    let limit = std::time::Duration::from_secs(10);
+    let mut config = crate::test_support::signed_in_config();
+    config.skype_token = Some(crate::auth::StoredToken {
+        token: "old-skype".into(),
+        expires_at: Some(1),
+    });
+    server.sign_in_with(config);
+    token_endpoint(server, WORK_TOKEN);
+    let (there, mut asked) = tokio::sync::mpsc::unbounded_channel();
+    let (answer, told) = std::sync::mpsc::channel::<()>();
+    let told = std::sync::Mutex::new(told);
+    let authz = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
+    server.on("POST", authz, move |_| {
+        let _ = there.send(());
+        let _ = told.lock().unwrap().recv();
+        let tokens = json!({ "skypeToken": "new-skype", "expiresIn": 86399 });
+        crate::test_support::Reply::json(200, json!({ "tokens": tokens }))
+    });
+    server.json("DELETE", &cc("leg"), 200, json!({}));
+    call.call_leg = Some(cc("leg"));
+    call.key = crate::calling::call_account::CallKey::of_store();
+    assert!(media_runs(), "no media to stop");
+
+    let left = tokio::spawn(call.leave());
+    let renewal = tokio::time::timeout(limit, asked.recv()).await;
+    renewal.expect("the renewal never went").unwrap();
+    assert!(
+        !media_runs(),
+        "our media still ran while the sign-in was renewed"
+    );
+    assert!(server.requests_to(&cc("leg")).is_empty());
+    answer.send(()).unwrap();
+    let left = tokio::time::timeout(limit, left).await;
+    left.expect("the hang-up never ended").unwrap().unwrap();
+    let sent = server.requests_to(&cc("leg"));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].header("x-skypetoken"), Some("new-skype"));
+}
+
+#[tokio::test]
+async fn leaving_an_sdes_call_stops_its_media_before_the_sign_in_is_renewed() {
+    let _one = crate::auth::oauth::net_tests::ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    let (call, from) = sdes_call_at(false).await;
+    // (Its socket is open as long as anything of the media runs.)
+    let runs = || std::net::UdpSocket::bind(from).is_err();
+    leaves_with_its_media_stopped_first(&server, call, runs).await;
+}
+
+#[cfg(feature = "audio")]
+#[tokio::test]
+async fn leaving_a_webrtc_call_stops_its_microphone_before_the_sign_in_is_renewed() {
+    use crate::calling::webrtc_audio::session_tests as media;
+    let _one = crate::auth::oauth::net_tests::ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    // (A session's microphone here is a channel: open while it's read.)
+    let mics = [media::give_devices(), media::give_devices()];
+    let (la, lb) = (media::local(43, false).await, media::local(44, false).await);
+    let offer_sdp = la.offer_sdp();
+    let answer_sdp = lb.answer_sdp(&webrtc_audio::WebRtcOffer::parse(&offer_sdp).unwrap());
+    let (_caller, ours) = media::call(la, lb, &offer_sdp, &answer_sdp).await;
+    let mut call = active(notification(legacy(None)), None);
+    call.webrtc = Some(ours);
+    // (The caller's stays open all through: ours is the second.)
+    let runs = || {
+        mics.iter()
+            .filter(|d| d.mic.send(Vec::new()).is_ok())
+            .count()
+            == 2
+    };
+    leaves_with_its_media_stopped_first(&server, call, runs).await;
+    let open = mics.iter().filter(|d| d.mic.send(Vec::new()).is_ok());
+    assert_eq!(open.count(), 1, "the caller's own microphone");
 }
 
 // --- TASK-1143: an answered call's mute, as the others are told it -----

@@ -6006,19 +6006,30 @@ fn leave_dropped(dropped: Dropped) {
         return;
     }
     runtime().spawn(async move {
-        if let Some(call) = outgoing
-            && let Err(e) = call.hang_up().await
-        {
-            tracing::warn!("leaving the call handed over: {}", short_error(&e));
-        }
-        if let Some(call) = active
-            && let Ok(auth) = CallAuth::load(call.key()).await
-            && let Err(e) = auth.hang_up(call).await
-        {
-            tracing::warn!("leaving the call handed over: {}", short_error(&e));
-        }
+        leave_calls(outgoing, active, "leaving the call handed over").await;
         tracing::info!("left the call handed over");
     });
+}
+
+/// Leave these calls (one, as a rule): each stops its media before it waits
+/// for anything, the other's hang-up included. `what` names it in the log.
+async fn leave_calls(outgoing: Option<OutgoingCall>, active: Option<ActiveCall>, what: &str) {
+    let placed = async {
+        match outgoing {
+            Some(call) => call.hang_up().await,
+            None => Ok(()),
+        }
+    };
+    let answered = async {
+        match active {
+            Some(call) => call.leave().await,
+            None => Ok(()),
+        }
+    };
+    let (placed, answered) = tokio::join!(placed, answered);
+    for e in [placed, answered].into_iter().filter_map(Result::err) {
+        tracing::warn!("{what}: {}", short_error(&e));
+    }
 }
 
 fn call_slot() -> &'static CallSlotLock {
@@ -16536,15 +16547,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             // transferred (consult then transfer), it holds that consult call
             // until we leave it (measured live).
             runtime().spawn(async move {
-                if let Some(old) = replaced.outgoing {
-                    let _ = old.hang_up().await;
-                }
-                if let Some(old) = replaced.active
-                    && let Ok(auth) = CallAuth::load(old.key()).await
-                    && let Err(e) = auth.hang_up(old).await
-                {
-                    tracing::warn!("leaving the replaced call: {}", short_error(&e));
-                }
+                let what = "leaving the replaced call";
+                leave_calls(replaced.outgoing, replaced.active, what).await;
                 tracing::info!("left the call the replacement replaced");
             });
         }

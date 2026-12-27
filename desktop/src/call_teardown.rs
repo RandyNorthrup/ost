@@ -210,11 +210,7 @@ async fn leave_all(leaving: Leaving) {
     }
     for call in leaving.answered {
         leaves.push(Box::pin(async move {
-            // (With the call's own key, TASK-1172: its account's stored
-            // token while that is still signed in, else the call's own.)
-            let key = call.key().clone();
-            let left = async { CallAuth::load(&key).await?.hang_up(call).await }.await;
-            if let Err(e) = left {
+            if let Err(e) = call.leave().await {
                 tracing::warn!("exit: leaving a call: {}", short_error(&e));
             }
         }));

@@ -4585,14 +4585,7 @@ impl qobject::CallBackend {
             let result = match result {
                 Ok(active) if withdrawn => {
                     tracing::info!("left while the call was answered; hanging it up");
-                    let ended = async {
-                        CallAuth::load(&active.key().clone())
-                            .await?
-                            .hang_up(active)
-                            .await
-                    }
-                    .await;
-                    if let Err(e) = ended {
+                    if let Err(e) = active.leave().await {
                         tracing::warn!("hang up failed: {}", short_error(&e));
                     }
                     Err(anyhow::anyhow!("Call cancelled"))
@@ -6789,14 +6782,7 @@ call.mute_flag().as_ref(),
             let Some(call) = active else {
                 return;
             };
-            let result = async {
-                CallAuth::load(&call.key().clone())
-                    .await?
-                    .hang_up(call)
-                    .await
-            }
-            .await;
-            if let Err(e) = result {
+            if let Err(e) = call.leave().await {
                 tracing::warn!("hang up failed: {}", short_error(&e));
             }
         });
@@ -10178,14 +10164,8 @@ call.mute_flag().as_ref(),
                         if silent {
                             tokio::time::sleep(MERGE_LEAVE_DELAY).await;
                         }
-                        if let Some(call) = first_outgoing {
-                            let _ = call.hang_up().await;
-                        }
-                        if let Some(call) = first_active
-                            && let Ok(auth) = CallAuth::load(call.key()).await
-                        {
-                            let _ = auth.hang_up(call).await;
-                        }
+                        let what = "leaving the held call after the merge";
+                        leave_calls(first_outgoing, first_active, what).await;
                         tracing::info!(silent, "left the held call after the merge");
                     });
                     let names = format!("{first_name}, {}", target.name);

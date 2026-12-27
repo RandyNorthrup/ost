@@ -128,11 +128,17 @@ fn our_devices_go_before_the_first_leave() {
     // Taken under the slot's lock, then left without it.
     let exit = body(module, "pub(crate) fn end_every_call_at_exit()", "\n}\n");
     assert!(exit.find("take_every_call(") < exit.find("leave_everything(leaving)"));
-    // Each answered call with its own account's token, whoever signed in.
+    // Each answered call by its own leave, which loads its own account's
+    // token (TASK-1172), whoever signed in: none is loaded here.
     let all = body(module, "async fn leave_all(", "\n}\n");
-    // (Its own key, TASK-1172: one rule for every call request.)
-    assert!(all.contains("let key = call.key().clone();"));
-    assert!(all.contains("CallAuth::load(&key).await?.hang_up(call)"));
+    let answered = &all[all
+        .find("in leaving.answered {")
+        .expect("the answered calls")..];
+    let answered = &answered[..answered
+        .find("in leaving.kept {")
+        .expect("the kept meetings")];
+    assert!(answered.contains("call.leave().await"));
+    assert!(!all.contains("CallAuth::load("));
 }
 
 /// The wait ends once every leave is answered, and at the latest after

@@ -218,17 +218,7 @@ pub(super) fn leave_held(slot: &mut CallSlot, call_id: &str) -> bool {
         active, outgoing, ..
     } = held;
     runtime().spawn(async move {
-        if let Some(call) = outgoing
-            && let Err(e) = call.hang_up().await
-        {
-            tracing::warn!("call waiting: leaving the held call: {}", short_error(&e));
-        }
-        if let Some(call) = active
-            && let Ok(auth) = CallAuth::load(call.key()).await
-            && let Err(e) = auth.hang_up(call).await
-        {
-            tracing::warn!("call waiting: leaving the held call: {}", short_error(&e));
-        }
+        leave_calls(outgoing, active, "call waiting: leaving the held call").await;
     });
     tracing::info!("call waiting: the held call left");
     republish_held(slot);
@@ -484,14 +474,8 @@ fn merged(slot: &mut CallSlot, me: Option<String>, shown: (String, String), call
         active, outgoing, ..
     } = held;
     runtime().spawn(async move {
-        if let Some(call) = outgoing {
-            let _ = call.hang_up().await;
-        }
-        if let Some(call) = active
-            && let Ok(auth) = CallAuth::load(call.key()).await
-        {
-            let _ = auth.hang_up(call).await;
-        }
+        let what = "call waiting: leaving the held call after the merge";
+        leave_calls(outgoing, active, what).await;
         tracing::info!("call waiting: left the held call after the merge");
     });
 }
