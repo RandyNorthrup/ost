@@ -1512,11 +1512,38 @@ fn invisible(c: char) -> bool {
 /// A name of one such letter ("明") keeps the edge any letter makes
 /// (`lone`): written beside another of them it is a word's part ("明天"),
 /// not the name.
-fn joins(c: char, lone: bool) -> bool {
+///
+/// A name with a space in it (`spaced`) can't be part of an address, so
+/// "_", "@", "/" and "\\" (and a "." with more after it) are its edge like
+/// any punctuation: "notes_Ann Lee_old", "Ann Lee.pdf" (an address in a
+/// link stays: address_values, operational_value).
+fn joins(c: char, lone: bool, spaced: bool) -> bool {
     if matches!(c, '_' | '@' | '/' | '\\') {
-        return true;
+        return !spaced;
     }
     c.is_alphanumeric() && (lone || !unspaced(c))
+}
+
+/// Whether the text right before a name (`before`, back to its last white
+/// space) is in an address: it holds a scheme ("https://", "mailto:"...)
+/// that begins it or follows something other than a letter. There a name
+/// with a space keeps the address's edges ("https://x/Ann Lee.png").
+fn in_address(before: impl DoubleEndedIterator<Item = char>) -> bool {
+    let mut token: Vec<char> = before.rev().take_while(|c| !c.is_whitespace()).collect();
+    token.reverse();
+    let token: String = token.into_iter().collect::<String>().to_ascii_lowercase();
+    [
+        "http://", "https://", "file://", "mailto:", "msteams:", "data:",
+    ]
+    .iter()
+    .any(|p| {
+        token.match_indices(p).any(|(at, _)| {
+            token[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| !c.is_alphanumeric())
+        })
+    })
 }
 
 /// Whether `word` (a name, as matched) is one letter of a script written
@@ -1717,15 +1744,18 @@ fn across_html(
     // A word's edge: not in an address or a file name ("_", "@", "/" and
     // "\\" join, and so does a "." with more of the word beyond it), as the
     // plain pass reads it (replace_word_except; Codex), [`joins`].
-    let edge = |text: &[char], k: Option<usize>, step: isize, lone: bool| -> bool {
+    let edge = |text: &[char], k: Option<usize>, step: isize, lone: bool, spaced: bool| -> bool {
         let Some(c) = k.and_then(|k| text.get(k)) else {
             return true;
         };
-        if *c == '.' {
+        if *c == '.' && !spaced {
             let beyond = k.unwrap_or_default() as isize + step;
-            return beyond < 0 || text.get(beyond as usize).is_none_or(|d| !joins(*d, lone));
+            return beyond < 0
+                || text
+                    .get(beyond as usize)
+                    .is_none_or(|d| !joins(*d, lone, spaced));
         }
-        !joins(*c, lone)
+        !joins(*c, lone, spaced)
     };
     // Matches as spans of `shown`, starting and ending on an owner's edge:
     // in the text as shown, then in it closed up (where a name's words may
@@ -1746,6 +1776,8 @@ fn across_html(
             for reading in readings {
                 let w: Vec<char> = reading.chars().collect();
                 let joined: Vec<char> = w.iter().copied().filter(|c| !c.is_whitespace()).collect();
+                // (A name with a space: no address holds it, joins.)
+                let spaced = joined.len() < w.len();
                 let views = [
                     (text, owner, alt, &w, None),
                     (
@@ -1778,8 +1810,13 @@ fn across_html(
                         if (0..w.len()).all(|n| text[at + n] == w[n] || alt[at + n] == Some(w[n]))
                             && (at == 0 || owner[at - 1] != owner[at])
                             && (last + 1 == text.len() || owner[last + 1] != owner[last])
-                            && edge(text.as_slice(), at.checked_sub(1), -1, lone)
-                            && edge(text.as_slice(), Some(last + 1), 1, lone)
+                            && {
+                                // (In an address a name keeps the
+                                // address's edges.)
+                                let spaced = spaced && !in_address(text[..at].iter().copied());
+                                edge(text.as_slice(), at.checked_sub(1), -1, lone, spaced)
+                                    && edge(text.as_slice(), Some(last + 1), 1, lone, spaced)
+                            }
                             && kept.is_none_or(|k| k[last] - k[at] > last - at)
                         {
                             out.push((owner[at].0, owner[last].1));
@@ -2009,13 +2046,16 @@ fn word_hits(text: &str, word: &str, keep: &[(usize, usize)]) -> Vec<(usize, usi
     // nor does a letter of a script written without spaces, beside a name
     // that isn't one such letter ([`joins`]).
     let lone = lone_unspaced(&w);
-    let boundary_at = |k: usize, step: isize| -> bool {
+    let spaced = w.iter().any(|c| c.is_whitespace());
+    let boundary_at = |k: usize, step: isize, spaced: bool| -> bool {
         let Some((_, c)) = t.get(k) else { return true };
-        if *c == '.' {
+        if *c == '.' && !spaced {
             let beyond = k as isize + step;
-            return beyond < 0 || t.get(beyond as usize).is_none_or(|(_, d)| !joins(*d, lone));
+            return beyond < 0
+                || t.get(beyond as usize)
+                    .is_none_or(|(_, d)| !joins(*d, lone, spaced));
         }
-        !joins(*c, lone)
+        !joins(*c, lone, spaced)
     };
     let mut hits = Vec::new();
     let mut i = 0;
@@ -2027,8 +2067,11 @@ fn word_hits(text: &str, word: &str, keep: &[(usize, usize)]) -> Vec<(usize, usi
                 .iter()
                 .zip(&w)
                 .all(|((_, c), d)| low(*c) == *d)
-            && (i == 0 || boundary_at(i - 1, -1))
-            && boundary_at(i + w.len(), 1);
+            && {
+                // (In an address a name keeps the address's edges.)
+                let spaced = spaced && !in_address(text[..start].chars());
+                (i == 0 || boundary_at(i - 1, -1, spaced)) && boundary_at(i + w.len(), 1, spaced)
+            };
         if hit {
             hits.push((start, end));
             i += w.len();

@@ -162,9 +162,11 @@ fn a_hidden_name_goes_as_a_whole_word_and_a_longer_one_stays() {
         // Beside punctuation; at the end of a sentence.
         ("(Ida Moss)", "(Attendee)"),
         ("It was Ida Moss.", "It was Attendee."),
-        // In an address or a file name: not a word of its own.
-        ("notes_Ida Moss_old", "notes_Ida Moss_old"),
-        ("see Ida Moss.pdf", "see Ida Moss.pdf"),
+        // In a file name: a name with a space is no address's part, so it
+        // goes; the longer name shown stays whole there too.
+        ("notes_Ida Moss_old", "notes_Attendee_old"),
+        ("see Ida Moss.pdf", "see Attendee.pdf"),
+        ("see Ida Moss Berg.pdf", "see Ida Moss Berg.pdf"),
     ] {
         assert_eq!(text(&m, written), seen, "{written:?}");
         if written.is_ascii() {

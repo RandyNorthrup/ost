@@ -9378,3 +9378,56 @@ fn a_hidden_name_with_two_spaces_leaves_no_blank() {
     assert_eq!(v[0]["text"], "hello Attendee, welcome");
     assert_eq!(v[1]["html"], "<p>hello Attendee, welcome</p>");
 }
+
+/// A hidden name with a space in it can't be part of an address: in a file
+/// name it goes ("_", "@", "/", "\\" and "." are its edges), also written
+/// with a no-break space; an address in a link, or written with "%20",
+/// stays, and a one-word name in an address stays as before.
+#[test]
+fn a_hidden_name_with_a_space_goes_from_a_file_name() {
+    let m = mask(true, "attendee");
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "see Ann Lee.pdf" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "notes_Ann Lee_old and /Ann Lee/ and Ann Lee@home" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "see Ann\u{a0}Lee.pdf" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "see https://contoso.sharepoint.com/sites/x/Ann%20Lee.pdf" },
+        { "sender": "Pat Presenter", "sender_mri": PRESENTER,
+          "html": "<p><a href=\"https://contoso.sharepoint.com/sites/x/Ann%20Lee.pdf\">Ann Lee.pdf</a></p>" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "see Attendee.pdf");
+    assert_eq!(
+        v[1]["text"],
+        "notes_Attendee_old and /Attendee/ and Attendee@home"
+    );
+    assert_eq!(v[2]["text"], "see Attendee.pdf");
+    assert_eq!(
+        v[3]["text"],
+        "see https://contoso.sharepoint.com/sites/x/Ann%20Lee.pdf"
+    );
+    assert_eq!(
+        v[4]["html"],
+        "<p><a href=\"https://contoso.sharepoint.com/sites/x/Ann%20Lee.pdf\">Attendee.pdf</a></p>"
+    );
+    // Twice in one unbroken file name: both go. An address without a
+    // scheme ("www.") is read as text, on purpose: the name in it goes.
+    let mut v = json!([
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "Ann Lee_Ann Lee.pdf" },
+        { "userId": PRESENTER, "name": "Pat Presenter", "text": "www.contoso.com/Ann Lee.pdf" },
+    ]);
+    m.scrub(&mut v, false);
+    assert_eq!(v[0]["text"], "Attendee_Attendee.pdf");
+    assert_eq!(v[1]["text"], "www.contoso.com/Attendee.pdf");
+    // A one-word name stays in an address as before.
+    let m = mask_of(
+        true,
+        &[json!({ "id": ANN, "name": "Ann", "identity_masked": true })],
+        ME,
+        THREAD,
+        "Attendee",
+        "Attendee (%1)",
+    );
+    let mut v = json!({ "text": "ann.lee, ann@contoso.com, ann_contoso_com" });
+    m.scrub(&mut v, false);
+    assert_eq!(v["text"], "ann.lee, ann@contoso.com, ann_contoso_com");
+}
