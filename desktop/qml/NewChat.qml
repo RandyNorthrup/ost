@@ -6,6 +6,7 @@ import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import "mark_key.mjs" as MarkKey
 
 // Teams' new chat form (measured on Teams web, 2026-11-16; the spec is
 // docs/spec/chat-list-and-header.md §2.4):
@@ -134,7 +135,7 @@ Rectangle {
     function reset() {
         refused = null
         picked = []; awaited = []; naming = false; field.text = ""; nameField.text = ""; compose.clear(); clearAttachments()
-        highlight = -1; suggestOpen = true; field.forceActiveFocus()
+        markedKey = ""; suggestOpen = true; field.forceActiveFocus()
         root.search("")
     }
 
@@ -142,18 +143,18 @@ Rectangle {
         if (p.chat) { root.openChat(p.id, p.name); return }
         // A distribution list or group: its people join the To: line
         // (Teams' chat with a group, allowChatWithGroup).
-        if (p.kind === "dl") { root.askPeople("group-people", "", "", p.id); field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return }
+        if (p.kind === "dl") { root.askPeople("group-people", "", "", p.id); field.text = ""; root.search(""); markedKey = ""; field.forceActiveFocus(); return }
         // A tag: its people join the To: line (Teams' teamTagResults; OST
         // Test 2 picking "OST test tag (OST Test Team)" got OST Test 1).
         if (p.kind === "tag") {
             const t = JSON.parse(root.backendRef.teamsJson || "[]").find(x => x.thread_id === p.team)
             if (t) root.askPeople("tag-members", t.id, t.thread_id, p.id)
-            field.text = ""; root.search(""); highlight = -1; field.forceActiveFocus(); return
+            field.text = ""; root.search(""); markedKey = ""; field.forceActiveFocus(); return
         }
         if (!picked.some(x => x.id === p.id)) picked = picked.concat([{ id: p.id, name: (p.plain_name || p.name), mail: p.guest || p.external ? (p.sub || "") : (p.upn || p.mail || ""), external: p.external === true }])
         field.text = ""
         root.search("")
-        highlight = -1
+        markedKey = ""
         field.forceActiveFocus()
     }
     // Teams bolds what was typed where a word starts with it, in the name
@@ -267,8 +268,27 @@ Rectangle {
     readonly property var suggestions: (field.text.length > 0
         ? (typedItems !== null ? typedItems : root.people.map(p => ({ id: p.id, name: p.name, sub: p.mail || "" })))
         : zeroItems).filter(p => !root.picked.some(x => x.id === p.id))
-    /// The row Up / Down reached (-1: none; Return then takes the first).
-    property int highlight: -1
+    /// The suggestion Up / Down went to, by its kind and id ("": none;
+    /// Return then takes the first). The service's answer replaces the
+    /// interim list after the typing, and Return picks the one marked, not
+    /// whoever took its row (TASK-1272).
+    property string markedKey: ""
+    function keyOf(p) { return (p.kind || (p.chat ? "chat" : "person")) + ":" + p.id }
+    readonly property int highlight: markedKey ? MarkKey.at(suggestions, markedKey, keyOf) : -1
+    function move(step) {
+        if (!suggestions.length) return
+        const i = highlight < 0 ? 0 : Math.max(0, Math.min(suggestions.length - 1, highlight + step))
+        markedKey = keyOf(suggestions[i])
+    }
+    /// Gone from a new answer, Return only marks the first (announced); a
+    /// second Return picks it.
+    function enter() {
+        const e = MarkKey.enter(suggestions, markedKey, keyOf)
+        if (!e) return
+        if (e.take !== undefined) { pick(suggestions[e.take]); return }
+        markedKey = keyOf(suggestions[0])
+        field.Accessible.announce(suggestions[0].plain_name || suggestions[0].name)
+    }
     /// Esc closes the suggestions first; typing or a click shows them again.
     property bool suggestOpen: true
     readonly property bool suggesting: field.activeFocus && suggestOpen && suggestions.length > 0
@@ -367,13 +387,13 @@ Rectangle {
                     color: root.th.text
                     background: Item {}
                     focus: true
-                    onTextEdited: { root.suggestOpen = true; root.highlight = -1; debounce.restart() }
+                    onTextEdited: { root.suggestOpen = true; root.markedKey = ""; debounce.restart() }
                     onActiveFocusChanged: if (activeFocus) root.suggestOpen = true
                     Keys.onEscapePressed: { if (root.suggesting) root.suggestOpen = false; else root.cancelled() }
-                    Keys.onDownPressed: if (root.suggesting) root.highlight = Math.min(root.suggestions.length - 1, root.highlight + 1)
-                    Keys.onUpPressed: if (root.suggesting) root.highlight = Math.max(0, root.highlight - 1)
+                    Keys.onDownPressed: if (root.suggesting) root.move(1)
+                    Keys.onUpPressed: if (root.suggesting) root.move(-1)
                     Keys.onReturnPressed: {
-                        if (root.suggesting) root.pick(root.suggestions[Math.max(0, Math.min(root.highlight, root.suggestions.length - 1))])
+                        if (root.suggesting) root.enter()
                         else if (root.picked.length > 0) compose.focusEditor()
                     }
                     Keys.onPressed: e => {
