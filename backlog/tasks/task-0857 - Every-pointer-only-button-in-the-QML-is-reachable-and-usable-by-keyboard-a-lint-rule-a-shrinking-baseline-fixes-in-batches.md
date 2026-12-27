@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-17T02:42:00Z'
-updated_date: '2026-12-27T02:12:00Z'
+updated_date: '2026-12-27T23:17:00Z'
 labels:
   - qml
   - lint
@@ -85,4 +85,10 @@ Round j (2026-12-27): six files, 57 findings, all out of the baseline: CreateTea
 - Mended with it: Change group picture's Emoji page had only its first category; a renamed channel of a template lost the caret after each letter; Create a team "From scratch" on the page had neither Close nor the question before it is discarded; Create a channel's type list stayed open after its dialog.
 - Not read in Teams yet: every stop order and group here; whether the arrows go on from one emoji section to the next; the Menu key on an emoji; where the focus goes after a pack, category or tab opens, or an item goes; what Esc does in Create a team once something is typed (here it closes without a question, and from the type page too).
 - Still mouse only here: Create a team's Privacy list (Dropdown.qml) and the two links inside View Terms.
+
+Built so far (#1200): round e, part 1 (2026-12-27): five files, 26 findings, all out of the baseline (1714 to 1688): RecapWindow, RecapCard, AudioRecapPlayer, RecapShareDialog, RecapTemplateNameDialog. Each has a test file tst_…_keys.qml. The Meeting Recaps page (MeetingRecapsView, 40 findings) is built and tested too and follows in a PR of its own, as several open PRs change that file.
+- On the recap window's rows of pages the arrows only move, Enter or Space chooses: choosing one loads something or asks Copilot. When what has the keyboard goes, the focus goes to the page's pill, never onto a template card, which asks Copilot at once.
+- In Share recap access the mark stays with the person when more people come in. Opened from a chat's menu, the dialog gives the focus back when it closes: on Qt 6.10 it was on nothing before.
+- Not read in Teams yet: the stop order and the groups here. No screen reader and no right-to-left layout tried, nobody has used it in the running app yet.
+- What was found on the way but isn't a matter of the keyboard has a task of its own, added with the PR.
 <!-- SECTION:NOTES:END -->
