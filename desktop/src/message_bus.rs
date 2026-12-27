@@ -12,22 +12,9 @@
 use std::future::Future;
 use std::time::Duration;
 
-use futures::future::BoxFuture;
 use tokio::time::Instant;
 
-/// Makes a connection to a bus (a test gives its own bus).
-pub(crate) type Connect =
-    Box<dyn Fn() -> BoxFuture<'static, zbus::Result<zbus::Connection>> + Send + Sync>;
-
-/// The system's bus.
-pub(crate) fn system() -> Connect {
-    Box::new(|| Box::pin(zbus::Connection::system()))
-}
-
-/// The user's session bus.
-pub(crate) fn session() -> Connect {
-    Box::new(|| Box::pin(zbus::Connection::session()))
-}
+pub(crate) use teams_cli::message_bus::{Connect, session, system};
 
 /// A connection used now and then, kept in `slot`: the one there while it's
 /// open, else a new one from `connect` (true: what OST serves on it has to

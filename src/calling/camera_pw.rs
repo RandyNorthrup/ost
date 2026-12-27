@@ -21,6 +21,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
+use ashpd::desktop::camera::Camera;
 use pipewire as pw;
 use pw::spa;
 
@@ -28,6 +29,7 @@ use super::camera::YuvFrame;
 use super::camera_mode::{self, Mode};
 use super::camera_node::{NodeInfo, Verdict};
 use super::pixfmt::{self, PixelFormat, Plane};
+use super::portal_bus;
 
 /// A PipeWire object's properties.
 pub type Props = HashMap<String, String>;
@@ -303,23 +305,6 @@ fn note_refused() {
     *LAST_ASKED.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
 }
 
-/// The runtime portal calls run on. It lives as long as OST: the D-Bus
-/// connection ashpd keeps (and shares) runs its tasks on the runtime that
-/// made it, so a runtime dropped after one call would leave the next call
-/// waiting forever.
-fn portal_runtime() -> Result<&'static tokio::runtime::Runtime> {
-    static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
-    if let Some(rt) = RT.get() {
-        return Ok(rt);
-    }
-    let rt = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .thread_name("ost-camera-portal")
-        .enable_all()
-        .build()?;
-    Ok(RT.get_or_init(|| rt))
-}
-
 /// How long a portal call may take (asking for access waits for the
 /// person instead).
 const PORTAL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -330,11 +315,13 @@ fn portal_remote() -> Result<std::os::fd::OwnedFd> {
     if denied() && !ASK_AGAIN.swap(false, Ordering::SeqCst) {
         anyhow::bail!("Camera access was denied");
     }
-    portal_runtime()?.block_on(async {
-        // OST named to the portal first, or KDE's camera portal cancels
-        // an unsandboxed OST's request (TASK-0819).
-        super::global_shortcuts::register_host_app().await;
-        let camera = tokio::time::timeout(PORTAL_TIMEOUT, ashpd::desktop::camera::Camera::new())
+    portal_bus::runtime()?.block_on(async {
+        // (OST is named to the portal on it, or KDE's camera portal cancels
+        // an unsandboxed OST's request, TASK-0819.)
+        let bus = portal_bus::connection()
+            .await
+            .context("The desktop's camera portal isn't available")?;
+        let camera = tokio::time::timeout(PORTAL_TIMEOUT, Camera::with_connection(bus))
             .await
             .context("The desktop's camera portal didn't answer")?
             .context("The desktop's camera portal isn't available")?;

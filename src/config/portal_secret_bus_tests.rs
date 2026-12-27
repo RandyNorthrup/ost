@@ -8,7 +8,7 @@
 //! with `--include-ignored`.
 
 use super::*;
-use crate::calling::global_shortcuts::{APP_ID, fixture_tests::Bus};
+use crate::calling::global_shortcuts::fixture_tests::Bus;
 
 /// The Flatpak reads its sign-in with the Secret portal's secret at every
 /// start, before anything else asks a portal. The screen share, the camera
@@ -55,8 +55,8 @@ fn secret_then_other_portals_child() {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let present = rt.block_on(async {
         let asked = async {
-            ashpd::register_host_app(ashpd::AppID::try_from(APP_ID).unwrap()).await?;
-            ashpd::desktop::camera::Camera::new()
+            let bus = crate::calling::portal_bus::connection().await?;
+            ashpd::desktop::camera::Camera::with_connection(bus)
                 .await?
                 .is_present()
                 .await

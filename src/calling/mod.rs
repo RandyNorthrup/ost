@@ -98,6 +98,8 @@ pub mod recv_bwe;
 pub mod recv_report;
 pub mod relays;
 pub mod remb;
+/// The connection to the desktop's portal.
+pub mod portal_bus;
 #[cfg(feature = "screencast")]
 pub mod remote_input;
 pub mod reoffer_pace;

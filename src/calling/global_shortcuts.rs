@@ -7,8 +7,8 @@
 //! the sharing toolbar, accept or decline a call ringing in, and join a
 //! meeting (or open its chat) from the "meeting started" notification. On
 //! Linux the way to do that is the desktop portal's GlobalShortcuts
-//! interface: [`listen`] registers OST as its app id, opens a session,
-//! binds the keys with Teams' preferred triggers (the desktop may ask the
+//! interface: [`listen`] opens a session (OST is named to the portal
+//! by its connection, [`super::portal_bus`]), binds the keys with Teams' preferred triggers (the desktop may ask the
 //! user once, and the user may change them) and reports each activation.
 //! A desktop binds a key nobody assigned too (KDE, from then on, once its
 //! dialog was closed): only a key with a trigger counts as bound, and
@@ -27,6 +27,8 @@ use futures::StreamExt;
 use futures::future::OptionFuture;
 use std::collections::{BTreeMap, HashMap};
 use tokio::sync::mpsc::UnboundedReceiver;
+
+use super::portal_bus::{self, PORTAL_NAME, PortalBus, REGISTER_TIMEOUT};
 
 /// A call key Teams makes global: the id OST acts on, the portal's
 /// description (shown in the desktop's shortcut settings) and its preferred
@@ -82,15 +84,6 @@ pub const CALL_KEYS: &[CallKey] = &[
         sequence: "Ctrl+Shift+R",
     },
 ];
-
-/// The app id the portal knows OST by (its .desktop file).
-pub const APP_ID: &str = "io.github.RandyNorthrup.ost";
-
-/// How long start-up waits for the portal's host registry to answer.
-const REGISTER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-
-/// The desktop portal's bus name.
-const PORTAL_NAME: &str = "org.freedesktop.portal.Desktop";
 
 /// How long [`serve_on`] waits for a portal that went away to come back before
 /// it asks for it anyway (a portal started on demand only comes back when
@@ -250,44 +243,12 @@ struct Refused(u32);
 #[error("the portal went away before it answered BindShortcuts")]
 struct Unanswered;
 
-/// Name OST to xdg-desktop-portal as [`APP_ID`] (the host app registry).
-/// Unsandboxed (the .deb, the tarball) the portal otherwise guesses the app
-/// from the process's systemd scope, and a desktop that keys permissions by
-/// app (KDE's camera portal) finds none and cancels (TASK-0819).
-///
-/// The registry names a D-Bus connection once, and only before that
-/// connection's first portal call; ashpd makes every request on one shared
-/// connection. So this runs once per process: start-up starts it before any
-/// portal use, and each portal path awaits it before its first request (the
-/// camera, screen sharing, remote input, the call keys), so none can go
-/// first. A refusal (already named, an older portal without the registry)
-/// is logged and otherwise ignored; a Flatpak or Snap is named by its
-/// sandbox, so there is nothing to do.
-pub async fn register_host_app() {
-    static NAMED: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
-    NAMED
-        .get_or_init(|| async {
-            if ashpd::is_sandboxed() {
-                return;
-            }
-            let Ok(id) = ashpd::AppID::try_from(APP_ID) else {
-                return;
-            };
-            match tokio::time::timeout(REGISTER_TIMEOUT, ashpd::register_host_app(id)).await {
-                Ok(Ok(())) => tracing::info!("named to the desktop portal as {APP_ID}"),
-                Ok(Err(e)) => tracing::info!("the desktop portal's host registry: {e}"),
-                Err(_) => tracing::info!("the desktop portal's host registry didn't answer"),
-            }
-        })
-        .await;
-}
-
 /// Keep [`CALL_KEYS`] bound with the portal for as long as OST runs:
 /// `show` gets where they stand each time that changes, `activated` a key's
 /// id each time the desktop reports it pressed. When the portal goes away
 /// (its bus name loses its owner, as when the desktop session restarts it),
-/// none is bound until a portal is back; OST then names itself to it again
-/// and binds the keys anew. With no GlobalShortcuts portal, or when the
+/// or the message bus with it (TASK-1307), none is bound until a portal is
+/// back; OST then names itself to it again and binds the keys anew. With no GlobalShortcuts portal, or when the
 /// desktop refuses (or the person cancels) the binding, the keys stay
 /// application shortcuts.
 ///
@@ -302,7 +263,7 @@ pub async fn run(
 ) {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     run_on(
-        None,
+        portal_bus::portal_bus(),
         PORTAL_BACK,
         REBIND_PACE,
         CallKeysStatus::new(&desktop),
@@ -313,10 +274,10 @@ pub async fn run(
     .await
 }
 
-/// [`run`] on `connection`, as [`serve_on`], from `status`; ends when
+/// [`run`] on `portal`, as [`serve_on`], from `status`; ends when
 /// `assign`'s sender is gone and nothing is bound.
 async fn run_on(
-    connection: Option<zbus::Connection>,
+    portal: PortalBus,
     back: std::time::Duration,
     pace: Pace,
     status: CallKeysStatus,
@@ -337,14 +298,7 @@ async fn run_on(
             Report::Activated(id) => activated(id),
             r => change(&|s| s.heard(&r)),
         };
-        let served = serve_on(
-            connection.clone(),
-            back,
-            pace,
-            &mut assign,
-            asked_for,
-            &report,
-        );
+        let served = serve_on(&portal, back, pace, &mut assign, asked_for, &report);
         if let Err(e) = served.await {
             tracing::info!("global call keys: {e:#}");
             change(&|s| s.ended(e.is::<Refused>() || e.is::<Unanswered>()));
@@ -358,70 +312,48 @@ async fn run_on(
     }
 }
 
-/// Bind the keys and `report` what the portal says, over its restarts,
-/// until there's no portal, it refuses, or it goes away before it answered
-/// (an error; a [`Refused`] or an [`Unanswered`] for the latter two: only a
-/// portal that had bound the keys is asked again by itself): on `connection` (ashpd's shared session-bus connection when
-/// None), waiting at most `back` for a portal that went away, binding again
-/// at `pace`. `asked_for`: the person pressed Assign for it, so when nothing
-/// is assigned still, the desktop's settings open.
+/// Bind the keys and `report` what the portal says, over its restarts and
+/// the message bus's, until there's no portal, it refuses, or it goes away
+/// before it answered (an error; a [`Refused`] or an [`Unanswered`] for the
+/// latter two: only a portal that had bound the keys is asked again by
+/// itself): on `portal`'s connection, waiting at most `back` for a portal
+/// that went away, binding again at `pace`. `asked_for`: the person pressed
+/// Assign for it, so when nothing is assigned still, the desktop's settings
+/// open.
 async fn serve_on(
-    connection: Option<zbus::Connection>,
+    portal: &PortalBus,
     back: std::time::Duration,
     pace: Pace,
     assign: &mut UnboundedReceiver<()>,
     asked_for: bool,
     report: &(impl Fn(Report) + Send + Sync),
 ) -> Result<()> {
-    let mut first = true;
+    let mut connection = portal.get().await.context("the session bus")?;
+    let mut asked_for = asked_for;
     let mut gap = pace.first;
     loop {
         let began = std::time::Instant::now();
-        let asked_for = asked_for && first;
-        let connection = listen(
-            connection.clone(),
-            first,
-            pace.assign,
-            assign,
-            asked_for,
-            report,
-        )
-        .await?;
+        listen(&connection, pace.assign, assign, asked_for, report).await?;
         report(Report::Lost);
+        asked_for = false;
         if began.elapsed() >= pace.most {
             gap = pace.first;
         }
-        tokio::time::sleep(gap).await;
-        gap = (gap * 2).min(pace.most);
-        portal_back(&connection, back).await;
-        first = false;
-    }
-}
-
-/// Name OST to the portal on `connection`: the first time through
-/// [`register_host_app`] (once per process, shared with the other portal
-/// paths), again to a portal that came back after it went away (a new
-/// portal knows no connection).
-async fn name_to_portal(connection: Option<&zbus::Connection>, first: bool) {
-    if first && connection.is_none() {
-        return register_host_app().await;
-    }
-    if ashpd::is_sandboxed() {
-        return;
-    }
-    let Ok(id) = ashpd::AppID::try_from(APP_ID) else {
-        return;
-    };
-    let register = async {
-        match connection {
-            Some(c) => ashpd::register_host_app_with_connection(c.clone(), id).await,
-            None => ashpd::register_host_app(id).await,
+        // Until there is a bus again: it was there, so it's coming back.
+        let bus = loop {
+            tokio::time::sleep(gap).await;
+            gap = (gap * 2).min(pace.most);
+            match portal.get().await {
+                Ok(bus) => break bus,
+                Err(e) => tracing::debug!("global call keys: no session bus: {e}"),
+            }
+        };
+        portal_back(&bus, back).await;
+        if bus.unique_name() == connection.unique_name() && !connection.is_closed() {
+            // Another portal than the one this connection was named to.
+            portal.portal_is_new().await;
         }
-    };
-    match tokio::time::timeout(REGISTER_TIMEOUT, register).await {
-        Ok(Ok(())) => tracing::info!("named to the desktop portal as {APP_ID} again"),
-        Ok(Err(e)) => tracing::info!("the desktop portal's host registry: {e}"),
-        Err(_) => tracing::info!("the desktop portal's host registry didn't answer"),
+        connection = portal.get().await.context("the session bus")?;
     }
 }
 
@@ -478,26 +410,18 @@ async fn bind(
 }
 
 /// One portal's run: bind the keys, report the keys and the presses of
-/// this session's until the portal goes away, then give back the connection
-/// it ran on. Fails as [`serve_on`] does.
+/// this session's until the portal goes away. Fails as [`serve_on`] does.
 async fn listen(
-    connection: Option<zbus::Connection>,
-    first: bool,
+    connection: &zbus::Connection,
     assign_wait: std::time::Duration,
     assign: &mut UnboundedReceiver<()>,
     asked_for: bool,
     report: &(impl Fn(Report) + Send + Sync),
-) -> Result<zbus::Connection> {
-    // OST named to the portal first (TASK-0819); an older portal without
-    // the registry still knows it from its .desktop file.
-    name_to_portal(connection.as_ref(), first).await;
-    let portal = match connection {
-        Some(c) => GlobalShortcuts::with_connection(c).await,
-        None => GlobalShortcuts::new().await,
-    }
-    .context("No GlobalShortcuts portal")?;
-    let connection = portal.connection().clone();
-    let bus = zbus::fdo::DBusProxy::new(&connection)
+) -> Result<()> {
+    let portal = GlobalShortcuts::with_connection(connection.clone())
+        .await
+        .context("No GlobalShortcuts portal")?;
+    let bus = zbus::fdo::DBusProxy::new(connection)
         .await
         .context("the session bus")?;
     // The portal's going away: its name's owner changes (from the one that
@@ -608,7 +532,7 @@ async fn listen(
             },
         }
     }
-    Ok(connection)
+    Ok(())
 }
 
 /// Whether `change`, of the portal's name on the bus, means OST has lost
