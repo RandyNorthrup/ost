@@ -4,9 +4,10 @@ title: >-
   The webinar and town hall form's window: who may see it by policy, saving
   first, the new event's body, a refused sign-in
 status: In Progress
-assignee: []
+assignee:
+  - '@lander2-agent'
 created_date: '2026-12-27T01:54:00Z'
-updated_date: '2026-12-27T18:11:00Z'
+updated_date: '2026-12-27T23:17:00Z'
 labels:
   - calendar
   - events
@@ -43,4 +44,6 @@ TASK-0831 gave the calendar's New ▸ Webinar and Town hall Teams' classic form 
 #3: open. It needs a request captured from Teams' own classic form.
 
 Run on 2026-12-27 on another machine, on this branch's commit: engine 4869 tests, desktop 1478, all 227 QML test files on Qt 6.10.2, both clippy runs, qmllint and all 11 flows, event-window five times more.
+
+Built so far (#1185): who may see a webinar or town hall follows the organization's events policy, in the classic form and in the Events app's. Where the policy lets only invited people in, the classic webinar form takes Your organization, as Teams' own does. Another page of the form asks to save first, and what was typed comes back after a refused sign-in. Open: #3 and #5, which wait for a create request captured from Teams' classic form (planned for 2026-12-28).
 <!-- SECTION:NOTES:END -->
