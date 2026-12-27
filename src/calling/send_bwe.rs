@@ -664,11 +664,15 @@ impl SendSide {
     /// (an encoder over its target) is cut again after CUT_WAIT_MAX, when
     /// what it sends calls for a lower cap.
     ///
-    /// A sender well under the estimate (ALR_RATIO: audio only, a still
-    /// screen) gets the first cut and no more until it sends near the cap:
-    /// loss on a link it barely uses (Wi-Fi losing 12 % whatever goes) is
-    /// not its own, and cutting on would walk the cap down to MIN_BPS for
-    /// a camera turned on later.
+    /// A call sending no video (`video_wants` empty: audio only) and well
+    /// under the estimate (ALR_RATIO) gets the first cut and no more until
+    /// it sends near the cap: loss on a link it barely uses (Wi-Fi losing
+    /// 12 % whatever goes) is not its own, and cutting on would walk the
+    /// cap down to MIN_BPS for a camera turned on later. With video it is
+    /// cut on: the estimate may start at a REMB far over the link, so a
+    /// camera well under it can still be too much (575 kbit/s on a
+    /// 400 kbit/s uplink). A still screen on a lossy link is walked down
+    /// too, as its loss can't be told from its own.
     fn report_loss(&mut self, loss: f64, now: Instant) {
         // Reports come per stream (audio's and video's separately): the
         // worst since the cap last took one counts.
@@ -697,10 +701,11 @@ impl SendSide {
                 .is_some_and(|t| now.saturating_duration_since(t) >= CUT_WAIT_MAX);
             let est = self.estimate_bps();
             let limited = sent < ALR_RATIO * est;
-            let new = if self.report_loss_cap.is_none() {
-                Some(cut(if limited { est } else { est.min(sent) }))
-            } else if taken && !limited {
-                Some(cut(est.min(sent)))
+            let from = if limited { est } else { est.min(sent) };
+            // No video at all (audio only): its loss isn't its own.
+            let not_ours = limited && self.video_wants.is_empty();
+            let new = if self.report_loss_cap.is_none() || (taken && !not_ours) {
+                Some(cut(from))
             } else if waited && !self.cut_taken {
                 // Not followed in time: from what goes, not compounding
                 // (one that just came down waits for the next report).

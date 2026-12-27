@@ -1027,3 +1027,29 @@ fn an_application_limited_sender_gets_one_cut_for_loss_that_is_not_its_own() {
     s.on_rtcp(&report_of(&[(10, 31)]), t0 + secs(22));
     assert!(s.estimate_bps() < cap, "near the cap, cut again");
 }
+
+/// A 1:1 camera held to 575 kbit/s (and 50 of audio) on a 400 kbit/s
+/// uplink, the REMB steady at 4000: far under the estimate, yet too much
+/// for the link. With video wanted, the loss cuts on until it is near the
+/// link, not once (as for audio only).
+#[test]
+fn a_camera_far_under_the_estimate_is_still_cut_down_to_the_link() {
+    const LINK: f64 = 400_000.0;
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.want_video(10, 575);
+    let secs = Duration::from_secs;
+    for at in 1..=60u64 {
+        s.on_rtcp(
+            &crate::calling::remb::build(5, 4_000_000, &[9]),
+            t0 + secs(at) - Duration::from_millis(1),
+        );
+        let kbps = (625_000.0f64).min(s.estimate_bps()) / 1000.0;
+        send_for(&mut s, t0, 10, kbps as u64, secs(at));
+        let loss = (1.0 - LINK / (kbps * 1000.0)).max(0.0);
+        s.on_rtcp(&report_of(&[(10, (loss * 256.0) as u8)]), t0 + secs(at));
+    }
+    let est = s.estimate_bps();
+    assert!(est < 700_000.0, "{est}");
+}
