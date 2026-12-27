@@ -949,7 +949,8 @@ impl qobject::CalendarBackend {
                         if !download && let Some(n) = path.file_name().and_then(|n| n.to_str()) {
                             teams_cli::api::drive::record_copy(&dir, n);
                         }
-                        Ok(json!({ "path": path.display().to_string(), "download": download }))
+                        let editable = crate::link_gate::edited_locally(&s("name"));
+                        Ok(json!({ "path": path.display().to_string(), "download": download, "editable": editable }))
                     }
                     // Tracking's Download as CSV (Outlook's event form): the
                     // rows as a CSV file in Downloads.

@@ -38,6 +38,13 @@ files 1 {work}/cache/ost/accounts/p-flow/pasted/* == ["0600"]
 # being previewed, a report's screenshot, a camera photo, a voicemail.
 rc js calendarBackend.calendarAction("attachmentFile", JSON.stringify({ id: "AAMkflow", attachmentId: "att1", name: "Agenda.pdf", download: false }))
 files 15 {work}/cache/ost/accounts/p-flow/attachments/Agenda.pdf == ["0600"]
+# (A document's says that its app edits it: the form tells the person it's a
+# copy, TASK-0998. A PDF's doesn't.)
+rc watch calendarBackend calendarActionDone
+rc js calendarBackend.calendarAction("attachmentFile", JSON.stringify({ id: "AAMkflow", attachmentId: "att1", name: "Agenda.docx", download: false }))
+wait 15 RC signal calendarBackend.calendarActionDone \["attachmentFile",.*\\"editable\\":true.*Agenda.*,""\]
+rc js calendarBackend.calendarAction("attachmentFile", JSON.stringify({ id: "AAMkflow", attachmentId: "att1", name: "Minutes.pdf", download: false }))
+wait 15 RC signal calendarBackend.calendarActionDone \["attachmentFile",.*\\"editable\\":false.*Minutes.*,""\]
 rc js [backend.feedbackFile(backend.feedbackDir(), "Screenshot 1.png"), backend.capturePath("face-front.jpg")].length
 files 5 {work}/cache/ost/accounts/p-flow/feedback/*/* == ["0600"]
 files 5 {work}/cache/ost/accounts/p-flow/capture/* == ["0600"]

@@ -4691,6 +4691,59 @@ async fn the_open_chats_seen_follows_your_own_switch() {
     assert!(saves < turned && turned < follows, "{body}");
 }
 
+/// TASK-0998 #3: a chat file opened in its desktop app is a copy on this
+/// device, and the toast says so, whether the message brought the file's
+/// item or only its link; one that can't be downloaded opens nothing and
+/// says why.
+#[tokio::test]
+async fn opening_a_document_in_its_app_says_it_is_a_copy() {
+    let home = teams_cli::private_fs::test_home::TestHome::new("open-copy");
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    let link = "https://contoso-my.sharepoint.com/personal/a/Documents/Plan.docx";
+    let content = |id: &str| format!("{GRAPH}/drives/b!d998/items/{id}/content");
+    for id in ["01ITEM", "01LINK"] {
+        server.on("GET", &content(id), move |_| {
+            Reply::bytes(200, "application/octet-stream", id.as_bytes().to_vec())
+        });
+    }
+    server.on("GET", &content("01DENIED"), |_| Reply::text(403, "denied"));
+    server.json(
+        "GET",
+        &format!("{GRAPH}/shares/"),
+        200,
+        json!({ "id": "01LINK", "name": "Plan.docx", "webUrl": link, "file": {},
+                "parentReference": { "driveId": "b!d998" } }),
+    );
+    let item = |id: &str| api::drive::DriveItem {
+        id: id.into(),
+        drive_id: "b!d998".into(),
+        name: "Plan.docx".into(),
+        ..Default::default()
+    };
+    for (item, copy) in [
+        (Some(item("01ITEM")), Some("01ITEM")),
+        (None, Some("01LINK")),
+        (Some(item("01DENIED")), None),
+    ] {
+        let mut opened = None;
+        let (msg, intent) =
+            super::super::files::open_office_copy(link, "Plan.docx", item, |path| {
+                assert!(path.starts_with(home.path()), "{}", path.display());
+                opened = Some(std::fs::read_to_string(path).unwrap());
+            })
+            .await;
+        assert_eq!(opened.as_deref(), copy);
+        if copy.is_some() {
+            let says = "You're editing a copy. Changes you save don't go to Teams.";
+            assert_eq!((msg.as_str(), intent), (says, "success"));
+        } else {
+            assert!(msg.starts_with("Plan.docx didn't open: "), "{msg}");
+            assert_eq!(intent, "error");
+        }
+    }
+}
+
 /// TASK-1177: every reader of the messaging policy goes through the one
 /// that lets the open chat follow it, which tells it only after a change.
 #[test]

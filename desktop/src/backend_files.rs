@@ -1877,35 +1877,13 @@ impl qobject::FilesBackend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
-                let client = TeamsClient::new().await?;
-                let item = match item {
-                    Some(i) => i,
-                    None => api::drive::item_by_url(&client, &url).await?,
-                };
-                // The file the link really names must be an Office file
-                // too (the name checked above is the message's).
-                api::drive::local_copy_if(&client, &item, desktop_office_file).await
-            }
+            let (msg, intent) = open_office_copy(&url, &name, item, |path| {
+                let _ = open_with("xdg-open", path);
+            })
             .await;
-            match result {
-                Ok(path) => {
-                    let _ = open_with("xdg-open", &path);
-                    // (Its app edits a copy on this device: TASK-0998.)
-                    let msg = tr("You're editing a copy. Changes you save don't go to Teams.");
-                    let _ = qt.queue(move |_| {
-                        with_core(|b| b.toast(&msg, "success"));
-                    });
-                }
-                Err(e) => {
-                    let msg = tr("%1 didn't open: %2")
-                        .replace("%1", &name)
-                        .replace("%2", &short_error(&e));
-                    let _ = qt.queue(move |_| {
-                        with_core(|b| b.toast(&msg, "error"));
-                    });
-                }
-            }
+            let _ = qt.queue(move |_| {
+                with_core(|b| b.toast(&msg, intent));
+            });
         });
     }
 
@@ -2116,5 +2094,40 @@ impl qobject::FilesBackend {
             };
             let _ = qt.queue(move |mut this| this.as_mut().share_done(QString::from(op.as_str()), QString::from(value.as_str()), QString::from(error.as_str())));
         });
+    }
+}
+
+/// A chat file's Open in app: a copy of the document on this device, handed
+/// to `open`, and the toast that says so (its text and intent), or why it
+/// didn't open.
+pub(super) async fn open_office_copy(
+    url: &str,
+    name: &str,
+    item: Option<api::drive::DriveItem>,
+    open: impl FnOnce(&std::path::Path),
+) -> (String, &'static str) {
+    let copy = async {
+        let client = TeamsClient::new().await?;
+        let item = match item {
+            Some(i) => i,
+            None => api::drive::item_by_url(&client, url).await?,
+        };
+        // The file the link really names must be an Office file too (the
+        // name the caller checked is the message's).
+        api::drive::local_copy_if(&client, &item, desktop_office_file).await
+    };
+    match copy.await {
+        Ok(path) => {
+            open(&path);
+            // (Its app edits a copy on this device: TASK-0998.)
+            let msg = tr("You're editing a copy. Changes you save don't go to Teams.");
+            (msg, "success")
+        }
+        Err(e) => {
+            let msg = tr("%1 didn't open: %2")
+                .replace("%1", name)
+                .replace("%2", &short_error(&e));
+            (msg, "error")
+        }
     }
 }

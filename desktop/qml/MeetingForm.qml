@@ -6283,7 +6283,12 @@ Item {
             timeSuggestions = error ? [] : (r.suggestions || [])
         } else if (op === "attachFile" && !error && r.id) { attachments = attachments.concat([r]); markDirty() }
         else if (op === "deleteAttachment" && !error) { attachments = attachments.filter(a => a.id !== r.attachmentId); markDirty() }
-        else if (op === "attachmentFile" && !error && r.path) { if (!r.download) backend.openLocalPath(r.path) }
+        else if (op === "attachmentFile" && !error && r.path) {
+            if (r.download) return
+            // (Its app edits a copy on this device, as Open in app's: TASK-0998.)
+            if (r.editable) Backends.core.showToast(qsTr("You're editing a copy. Changes you save don't go to Teams."), "success")
+            backend.openLocalPath(r.path)
+        }
         // (Preview of a kind it won't open, a program or a page: why.)
         else if (op === "attachmentFile" && error) backend.statusText = error
         // (Another meeting's answer, one opened before this: neither its
