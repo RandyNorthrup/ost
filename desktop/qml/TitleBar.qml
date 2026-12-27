@@ -204,7 +204,7 @@ Rectangle {
             else if (p) suggestions.pickScope(p.key)
         }
         else if (op === "pick") root.pick(suggestions.options[Number(arg)])
-        else if (op === "hover") suggestions.current = Number(arg)
+        else if (op === "hover") suggestions.mark(Number(arg))
         else if (op === "action") { const j = arg.indexOf(":"); root.rowAction(suggestions.options[Number(arg.slice(0, j))], arg.slice(j + 1)) }
         else if (op === "tab") { if (box.picker && suggestions.current >= 0) root.pick(suggestions.options[suggestions.current]) }
         else if (op === "enter") root.enter()
@@ -1105,6 +1105,14 @@ Rectangle {
     }
     // Enter: the picked row, else the results (with the filters).
     function enter() {
+        // (The row the arrows went to is gone from a new answer: Enter marks
+        // the first, announced, and acts on nobody; a second Enter acts.)
+        if (suggestions.lost && suggestions.options.length) {
+            suggestions.mark(0)
+            const f = suggestions.options[0]
+            field.Accessible.announce(String(f.plain_name || f.name || f.title || f.desc || ""))
+            return
+        }
         const o = suggestions.current >= 0 ? suggestions.options[suggestions.current] : null
         if (o) { root.pick(o); return }
         root.submitResults()

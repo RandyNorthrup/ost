@@ -4853,7 +4853,7 @@ fn a_tightening_closes_every_popup_through_one_path() {
 
 /// Every QML copy of a person, by file and property, and how it stays as
 /// the meeting allows (every_qml_copy_of_names_is_classified; TASK-0898).
-const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
+const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
     (
         "AddMembersDialog.qml",
         &["channelName", "teamName"],
@@ -5430,8 +5430,8 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
     ),
     (
         "PeoplePane.qml",
-        &["picker.numberAsked", "picker.results"],
-        NotMeeting("the add-people picker's directory search"),
+        &["picker.numberAsked", "picker.results", "markedMri"],
+        NotMeeting("the add-people picker's directory search, and the option the arrows went to"),
     ),
     (
         "PeoplePane.qml",
@@ -5440,8 +5440,8 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
     ),
     (
         "PeopleTagPicker.qml",
-        &["picked"],
-        NotMeeting("the people you pick for a tag"),
+        &["picked", "marked"],
+        NotMeeting("the people you pick for a tag, and the match the arrows went to"),
     ),
     (
         "PeopleView.qml",
@@ -5616,6 +5616,11 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
         "VideoTileMenu.qml",
         &["who"],
         InPopup("a video tile's person"),
+    ),
+    (
+        "VoicemailTransferPicker.qml",
+        &["markedMri"],
+        NotMeeting("the suggestion the arrows went to, from a search of the directory"),
     ),
     (
         "WebAuthDialog.qml",

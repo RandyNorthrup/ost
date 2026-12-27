@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "mark_key.mjs" as MarkKey
 
 // The title bar search's suggestions under the box, as Teams desktop draws
 // them (measured on winpc 2026-11-27, Teams 26304, from its DOM at 1x):
@@ -68,8 +69,24 @@ FluentSurface {
     /// Ask Copilot about the query (a licensed user, two words or more).
     property bool copilot: false
     property real maxHeight: 476
-    /// The keyboard's pick (an index into `options`), -1 for none.
-    property int current: -1
+    /// The keyboard's pick, by its row's kind and id ("": none): a later
+    /// answer for the same text, apps or people loaded late move the rows
+    /// under it, and Enter opens, calls or runs the one marked, not whoever
+    /// took its place (TASK-1272).
+    property string marked: ""
+    /// Its place among the options (-1: none; gone from a new answer, -1
+    /// with `lost`). A picker and go-to mode pick their first row, as Teams.
+    readonly property int current: marked ? MarkKey.at(options, marked, keyOf) : (pickFirst && options.length ? 0 : -1)
+    readonly property bool lost: marked !== "" && current < 0
+    /// A row's key, unique across the kinds in the list (a chat, a person
+    /// and a file can carry the same id).
+    function keyOf(it) {
+        if (!it) return ""
+        const app = it.app ? it.app.id || it.app.name : ""
+        return (it.kind || "") + ":" + String(it.mri || it.thread || it.id || app || it.url || it.key || it.name || it.title || it.query || "")
+    }
+    /// The keyboard on row `i` (-1: none).
+    function mark(i) { marked = i >= 0 && options[i] ? keyOf(options[i]) : "" }
     signal activate(var item)
     signal pickScope(string key)
     signal pickPill(var pill)
@@ -121,7 +138,7 @@ FluentSurface {
     function picked(item) { return root.current >= 0 && !!item && item._i === root.current }
     function move(step) {
         if (!options.length) return
-        current = current < 0 ? (step > 0 ? 0 : options.length - 1) : (current + step + options.length) % options.length
+        mark(current < 0 ? (step > 0 ? 0 : options.length - 1) : (current + step + options.length) % options.length)
     }
     // Keep the keyboard's pick in view.
     onCurrentChanged: if (current >= 0) Qt.callLater(root.showCurrent)
@@ -145,13 +162,11 @@ FluentSurface {
     property string answered: ""
     // (A picker and go-to mode pick their first row, as Teams.)
     readonly property bool pickFirst: mode === "picker" || mode === "goto" || mode === "slash" || mode === "slashperson"
-    onKeyChanged: current = pickFirst ? 0 : -1
-    onModeChanged: current = pickFirst ? 0 : -1
+    onKeyChanged: marked = ""
+    onModeChanged: marked = ""
     onReplyChanged: {
         const q = String((reply || {}).query || "")
-        if (q !== answered) current = pickFirst ? 0 : -1
-        // (options isn't there yet as the reply is set at creation)
-        else if (current >= (options || []).length) current = (options || []).length - 1
+        if (q !== answered) marked = ""
         answered = q
     }
 
