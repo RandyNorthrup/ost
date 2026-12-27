@@ -676,6 +676,35 @@ mod tests {
                 }
             }
         }
+        for shape in QUOTES_SETTLED {
+            let first = [
+                send(&edit_html(shape)),
+                edit_html_undone(shape),
+                draft_html(shape),
+            ];
+            eprintln!(
+                "SETTLED {shape}\n  sent {}\n  undone {}\n  draft {}",
+                first[0], first[1], first[2]
+            );
+            let (mut sent, mut undone, mut drafted) =
+                (first[0].clone(), first[1].clone(), first[2].clone());
+            for round in 2..=3 {
+                sent = send(&edit_html(&sent));
+                undone = edit_html_undone(&undone);
+                drafted = draft_html(&drafted);
+                for (way, got, want) in [
+                    ("sent", &sent, &first[0]),
+                    ("undone", &undone, &first[1]),
+                    ("draft", &drafted, &first[2]),
+                ] {
+                    if got != want || !got.contains(">q<") || !got.contains(">a<") {
+                        wrong.push(format!(
+                            "{way}, round {round}: {shape}\n   -> {got}\n   first {want}"
+                        ));
+                    }
+                }
+            }
+        }
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
 
