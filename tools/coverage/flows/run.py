@@ -24,9 +24,10 @@ Each flow is a directory with:
                                         tools/mock-services/trouter.rs): <file> (in the
                                         flow) is {"path": "messaging", "body": …}; the app
                                         must confirm its delivery (200) within <secs>
-                 request <METHOD> <url prefix> [<text the body has>]
+                 request <METHOD> <url prefix> [<text the body has>[ ... <text>]…]
                                         checked once the app has quit: the mock
-                                        services were sent such a request.
+                                        services were sent such a request (one body with
+                                        all the texts, in any order).
                  norequest <METHOD> <url prefix>
                                         checked once the app has quit: no such request was
                                         sent
@@ -428,8 +429,9 @@ class Flow:
         for want in self.wanted:
             method, prefix = want[0], want[1]
             body = want[2] if len(want) > 2 else None
+            texts = body.split(" ... ") if body else []
             if not any(
-                r["method"] == method and r["url"].startswith(prefix) and (body is None or body in r["body"])
+                r["method"] == method and r["url"].startswith(prefix) and all(t in r["body"] for t in texts)
                 for r in sent
             ):
                 raise FlowFailed(
