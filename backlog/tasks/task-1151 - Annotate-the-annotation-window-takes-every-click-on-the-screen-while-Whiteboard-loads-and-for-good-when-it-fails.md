@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T12:41:00Z'
-updated_date: '2026-12-27T00:29:00Z'
+updated_date: '2026-12-27T01:08:00Z'
 labels:
   - sharing
   - wayland
@@ -70,4 +70,8 @@ AC #2, sandbox reading s1151 (2026-12-25 19:14-19:21 UTC, linuxlt, nested sway, 
 - On a test tree with this and three other finished branches merged: 6098 Rust tests passed, none failed (run 52023746361); all 172 QML test files on Qt 6.10.2 (run 52022686446); CI's qmllint green.
 - Two Rust drills on that tree (runs 52026201984 and 52027902321), each red at the asserts predicted before the run in a_window_taking_every_click_ignores_the_pointer_until_pressed_in and in_click_through_mode_its_toolbar_follows_the_pointer: the keyboard step ignoring that the window covers the screen; keeping "used" when it's deactivated, and ignoring the cover's end.
 - Open: #2 with a signed-in account while a board loads (the sandbox reading above was taken after the failure); #3 and #5 in a real share (the message in the call window and under the sharing bar); whether Whiteboard in annotation mode sends loadingCallback(true).
+
+- 2026-12-27, after the coordinator's review: annotationGaveUp is reset as a NEW Annotate starts, no longer as Annotate goes off. The loader's address (annotationFrameUrl) and the reset hang on the same change of `annotating`, in no promised order. It really happened: with the old line the new test test_a_failed_board_makes_no_second_window counts 2 windows once Annotate is off, 1 expected, so after a failed board the window came back over the whole screen for a moment.
+- That test's drills, each red where predicted: the reset as the board fails (2 windows, 1 expected, while Annotate is still on); no reset at all (1 window, 2 expected, at the next Annotate). tst_annotation_board_wait: 17 passed. So the code isn't as at 226e16901 any more in this one line of CallWindow.qml.
+- Built so far on branch task-1151-annotation-board-r1, one pull request with the annotation window's keyboard part (TASK-1085 #1): all of #1 and #4; #2, #3 and #5 built, open for the live look. To be looked at before a feature release: one real Annotate for longer than a minute, whether Whiteboard says its board is there (else the time limit would close a working board).
 <!-- SECTION:NOTES:END -->

@@ -484,8 +484,11 @@ Window {
     // so (TASK-1151).
     property bool annotationGaveUp: false
     property bool annotationFailedNotice: false
-    // A new Annotate (or a new call, onStateChanged) drops the last one's notice.
-    onAnnotatingChanged: if (annotating) annotationFailedNotice = false; else annotationGaveUp = false
+    // A new Annotate drops the last one's notice (a new call too,
+    // onStateChanged) and may make its window again. Not as Annotate goes
+    // off: annotationFrameUrl may still have its address then, and the
+    // window was made once more over the whole screen.
+    onAnnotatingChanged: if (annotating) { annotationFailedNotice = false; annotationGaveUp = false }
     function annotationBoardFailed() {
         // Annotate already off (its window on its way out): nothing to say.
         if (!annotating) return

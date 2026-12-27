@@ -253,5 +253,35 @@ Item {
             verify(!w.annotationFailedNotice, "no notice once Annotate is off")
             compare(callBackend.mockCalls.filter(m => m[0] === "contentShareStop").length, 0)
         }
+
+        // From the failure until Annotate is off no second window is made
+        // over the screen, not even for a moment as the session's state
+        // changes: the loader's address and the reset hang on the same
+        // change, in no promised order. The next Annotate makes its own.
+        function test_a_failed_board_makes_no_second_window() {
+            const annotate = JSON.stringify({ mine: { content: { type: "annotation" } }, board: { url: "https://example.invalid/board" } })
+            const made = () => backend.mockCalls.filter(m => m[0] === "prepareAnnotationOverlay").length
+            const c = Qt.createComponent(Qt.resolvedUrl("../qml/CallWindow.qml"))
+            compare(c.status, Component.Ready, c.errorString())
+            callBackend.callContentJson = "{}"
+            const w = createTemporaryObject(c, top, {})
+            verify(w)
+            w.sharing = true
+            backend.mockCalls = []
+            callBackend.callContentJson = annotate
+            compare(made(), 1, "Annotate's window is made")
+            const loader = find(w.contentItem, i => i instanceof Loader && i.item && i.item.title === "OST annotation")
+            verify(loader)
+            boardOf(loader.item).hostEvent("loading", JSON.stringify({ success: false, error: "no token" }))
+            compare(made(), 1, "none made as it fails")
+            callBackend.callContentJson = "{}"
+            verify(!w.annotating)
+            wait(50)
+            compare(made(), 1, "none made as Annotate goes off")
+            verify(!loader.active)
+            callBackend.callContentJson = annotate
+            compare(made(), 2, "one for the next Annotate")
+            verify(loader.active && loader.item !== null)
+        }
     }
 }
