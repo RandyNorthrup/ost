@@ -624,14 +624,14 @@ Rectangle {
                     x: 60; y: 6; width: parent.width - 72; elide: Text.ElideRight
                     textFormat: Text.StyledText
                     text: root.boldedPrefix(opt.modelData.name || "", root.query)
-                    font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(opt, root.th.textStrong)
                 }
                 Text {
                     visible: !opt.phone
                     x: 60; y: 27; width: parent.width - 72; elide: Text.ElideRight
                     textFormat: Text.StyledText
                     text: root.boldedPrefix(opt.modelData.detail || "", root.query)
-                    font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(opt, root.th.textSecondary)
                 }
                 // The number row (measured in Teams on the web as ost-test1,
                 // 2026-12-06): the phone picture, the number (14, #424242,
@@ -646,7 +646,7 @@ Rectangle {
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                     text: opt.modelData.name || ""
-                    font.family: root.th.font; font.pixelSize: 14; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(opt, root.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
                 }
                 ExternalBadge { id: numberBadge; visible: opt.phone; x: numberText.x + numberText.width + 4; y: 9.5 }
                 HoverHandler { id: optHover; cursorShape: Qt.PointingHandCursor }
@@ -1050,7 +1050,7 @@ Rectangle {
                 textFormat: Text.PlainText
                 text: qsTr("See more", "calling:k3lp0tjps")
                 font.family: root.th.font; font.pixelSize: 14
-                color: root.th.text
+                color: root.th.onFill(seeMoreItem, root.th.text)
             }
             HoverHandler { id: seeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.drill = seeMoreItem.entry.key }

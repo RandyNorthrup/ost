@@ -88,8 +88,8 @@ Popup {
                     y: buttons.y
                     color: leadHover.hovered ? root.fluentTheme.menuHover : "transparent"
                     Row { id: leadRow; x: 5; anchors.verticalCenter: parent.verticalCenter; spacing: 4
-                        FluentIcon { visible: root.leadingIcon.length > 0; name: root.leadingIcon; size: 16; color: root.fluentTheme.textStrong; anchors.verticalCenter: parent.verticalCenter }
-                        Text { textFormat: Text.PlainText; text: root.leadingText; font.family: root.fluentTheme.font; font.pixelSize: 12; color: root.fluentTheme.text; anchors.verticalCenter: parent.verticalCenter } }
+                        FluentIcon { visible: root.leadingIcon.length > 0; name: root.leadingIcon; size: 16; color: root.fluentTheme.onFill(leadBtn, root.fluentTheme.textStrong); anchors.verticalCenter: parent.verticalCenter }
+                        Text { textFormat: Text.PlainText; text: root.leadingText; font.family: root.fluentTheme.font; font.pixelSize: 12; color: root.fluentTheme.onFill(leadBtn, root.fluentTheme.text); anchors.verticalCenter: parent.verticalCenter } }
                     HoverHandler { id: leadHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.leading() }
                     Accessible.role: Accessible.Button

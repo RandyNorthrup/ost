@@ -152,7 +152,7 @@ Rectangle {
                     lineHeight: 16; lineHeightMode: Text.FixedHeight
                     font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
                     // (High contrast: the calendar's card names its page in yellow.)
-                    color: root.th.pick("#424242", "#D6D6D6", root.calendarCard ? "#FFFF00" : "#FFFFFF")
+                    color: root.th.onFill(nameButton, root.th.pick("#424242", "#D6D6D6", root.calendarCard ? "#FFFF00" : "#FFFFFF"))
                 }
             }
             HoverHandler { id: nameHover; cursorShape: Qt.PointingHandCursor }

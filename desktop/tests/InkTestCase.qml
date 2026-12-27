@@ -21,7 +21,8 @@ TestCase {
         const a = light(one), b = light(other)
         return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
     }
-    /// What is drawn at the place of `it` in `img`, a picture of `all`: its
+    /// What is drawn at the place of `it` in `img`, a picture of `all` (an
+    /// item that lies in the window itself, or the window's own): its
     /// ink against what it lies on.
     function drawn(img, all, it) {
         const p = it.mapToItem(all, 0, 0), seen = {}
@@ -48,7 +49,8 @@ TestCase {
             const p = it.mapToItem(root, it.width / 2, it.height / 2)
             if (!root.contains(p) && it.children.length === 0) return
             if (it.font !== undefined && it.contentItem === undefined && it.text) out.push({ what: it.text, text: true, item: it })
-            else if (it.sourceSize !== undefined && it.name && it.color !== undefined) out.push({ what: "icon " + it.name, text: false, item: it })
+            // (A file type's picture, ft-*, has colours of its own.)
+            else if (it.sourceSize !== undefined && it.name && it.color !== undefined && it.name.indexOf("ft-") !== 0) out.push({ what: "icon " + it.name, text: false, item: it })
             // (A person's picture has colours of its own.)
             if (it.photoId === undefined) for (const c of it.children) go(c)
         }
@@ -58,10 +60,14 @@ TestCase {
     /// What in `root` can't be read, as "what ratio", in one line; the parts
     /// named in `expected` have to be among those measured.
     function faint(root, expected) {
-        const img = grabImage(root), all = parts(root), out = []
+        // (All of the window: grabImage cuts an item out at its own x and y,
+        // which are right only for one that lies in the window itself.)
+        let win = root
+        while (win.parent) win = win.parent
+        const img = grabImage(win), all = parts(root), out = []
         for (const e of expected || []) verify(all.some(p => p.what === e), "\"" + e + "\" shows, among " + all.map(p => p.what).join(", "))
         for (const p of all) {
-            const ratio = drawn(img, root, p.item)
+            const ratio = drawn(img, win, p.item)
             if (ratio < (p.text ? 4.5 : 3)) out.push(p.what + " " + ratio.toFixed(1))
         }
         return out.join(", ")

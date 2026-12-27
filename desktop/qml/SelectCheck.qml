@@ -24,11 +24,12 @@ Item {
     visible: !!selection && selection.selecting && reason !== "none"
     z: 20
     Rectangle {
+        id: hcFill1
         x: root.checkX; y: (root.height - height) / 2
         width: 16; height: 16; radius: 2
         color: root.checked ? root.th.brand : "transparent"
         border.width: 1; border.color: root.checked ? root.th.brand : (root.reason !== "" ? root.th.pick("#E0E0E0", "#3D3D3D", root.th.disabled) : root.th.textSecondary)
-        FluentIcon { visible: root.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: "white" }
+        FluentIcon { visible: root.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(hcFill1, "white") }
     }
     // (A MouseArea, not a TapHandler: it takes the click, so the links,
     // pictures and meeting cards under it don't act while picking.)

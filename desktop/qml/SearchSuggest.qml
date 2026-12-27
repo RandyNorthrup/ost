@@ -205,15 +205,16 @@ FluentSurface {
                    : ["mp4", "mov", "wmv", "avi", "mkv", "webm", "m4v"].indexOf(t) >= 0 ? "video" : "genericfile"
         return "ft-" + kind + "-32"
     }
-    // A meeting's time line: "Now" or "in N minutes" (brand) for one on or
-    // starting within 15 minutes, else "Friday 10:00 AM - 10:30 AM".
-    function eventTime(e) {
+    // A meeting's time line: "Now" or "in N minutes" (in `soon`, the brand
+    // colour) for one on or starting within 15 minutes, else "Friday
+    // 10:00 AM - 10:30 AM".
+    function eventTime(e, soon) {
         const s = new Date(e.start), en = new Date(e.end), now = new Date()
         if (isNaN(s) || isNaN(en)) return ""
-        if (s <= now && en >= now) return "<font color=\"" + root.th.brand + "\">" + qsTr("Now") + "</font>"
+        if (s <= now && en >= now) return "<font color=\"" + soon + "\">" + qsTr("Now") + "</font>"
         const mins = Math.floor((s - now) / 60000)
         if (s > now && mins <= 15)
-            return "<font color=\"" + root.th.brand + "\">" + (mins > 1 ? qsTr("in %1 minutes").arg(mins) : qsTr("in %1 minute").arg(mins)) + "</font>"
+            return "<font color=\"" + soon + "\">" + (mins > 1 ? qsTr("in %1 minutes").arg(mins) : qsTr("in %1 minute").arg(mins)) + "</font>"
         return root.th.esc(qsTr("%1 %2 - %3").arg(root.th.fmtDate(s, "dddd")).arg(root.th.time(s)).arg(root.th.time(en)))
     }
     // A message's date: the time today, else the day (and year before this one).
@@ -274,7 +275,7 @@ FluentSurface {
                         name: pill.modelData.name || ""; photoId: pill.modelData.photo || ""
                         square: !!pill.modelData.square; squareRadius: 2
                     }
-                    FluentIcon { visible: !pill.modelData.photo && !!pill.modelData.icon; x: 4; anchors.verticalCenter: parent.verticalCenter; name: pill.modelData.icon || ""; size: 16 }
+                    FluentIcon { visible: !pill.modelData.photo && !!pill.modelData.icon; x: 4; anchors.verticalCenter: parent.verticalCenter; name: pill.modelData.icon || ""; size: 16; color: root.th.onFill(pill, root.th.icon) }
                     Text {
                         id: pillText
                         x: pill.pic ? 26 : 10.7; anchors.verticalCenter: parent.verticalCenter
@@ -560,8 +561,8 @@ FluentSurface {
                 border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                 Column {
                     anchors.centerIn: parent
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; height: 14; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: new Date(er.it.start).getDate(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; height: 14; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.th.fmtDate(new Date(er.it.start), "MMM"); font.family: root.th.font; font.pixelSize: 10; color: root.th.text }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; height: 14; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: new Date(er.it.start).getDate(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(erf, root.th.text) }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; height: 14; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.th.fmtDate(new Date(er.it.start), "MMM"); font.family: root.th.font; font.pixelSize: 10; color: root.th.onFill(erf, root.th.text) }
                 }
             }
             Column {
@@ -570,11 +571,11 @@ FluentSurface {
                 Row {
                     spacing: 4
                     Text { textFormat: Text.StyledText; text: root.bold(er.it.title); lineHeight: 20; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(erf, root.th.text) }
-                    FluentIcon { visible: !!er.it.recurring; anchors.verticalCenter: parent.verticalCenter; name: "arrow-repeat-all-16"; size: 16; color: root.th.textStrong }
+                    FluentIcon { visible: !!er.it.recurring; anchors.verticalCenter: parent.verticalCenter; name: "arrow-repeat-all-16"; size: 16; color: root.th.onFill(erf, root.th.textStrong) }
                 }
                 Row {
                     spacing: 6
-                    Text { textFormat: Text.StyledText; text: root.eventTime(er.it); lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(erf, root.th.text) }
+                    Text { textFormat: Text.StyledText; text: root.eventTime(er.it, root.th.onFill(erf, root.th.brand)); lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(erf, root.th.text) }
                     Rectangle { visible: !!er.it.who; anchors.verticalCenter: parent.verticalCenter; width: root.th.tableBorder; height: 14; color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF") }
                     Text { textFormat: Text.PlainText; text: er.it.who || ""; lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(erf, root.th.text) }
                 }
@@ -618,19 +619,19 @@ FluentSurface {
                     square: !!mr.it.channel; squareRadius: 2
                     group: !mr.it.channel
                 }
-                Text { visible: !!mr.it.topic; textFormat: Text.StyledText; text: root.bold(mr.it.topic || ""); font.family: root.th.font; font.pixelSize: 11; color: root.th.textSecondary }
+                Text { visible: !!mr.it.topic; textFormat: Text.StyledText; text: root.bold(mr.it.topic || ""); font.family: root.th.font; font.pixelSize: 11; color: root.th.onFill(mrf, root.th.textSecondary) }
                 Rectangle { visible: !!mr.it.topic && !!parent.place; anchors.verticalCenter: parent.verticalCenter; width: root.th.tableBorder; height: 12; color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF") }
-                Text { textFormat: Text.StyledText; text: root.bold(parent.place); font.family: root.th.font; font.pixelSize: 11; color: root.th.textSecondary }
+                Text { textFormat: Text.StyledText; text: root.bold(parent.place); font.family: root.th.font; font.pixelSize: 11; color: root.th.onFill(mrf, root.th.textSecondary) }
             }
             Column {
                 anchors.right: parent.right; anchors.rightMargin: 12; y: 7
                 spacing: 6
-                Text { anchors.right: parent.right; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.messageDate(mr.it.time); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                Text { anchors.right: parent.right; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: root.messageDate(mr.it.time); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(mrf, root.th.textSecondary) }
                 Row {
                     anchors.right: parent.right; spacing: 8
                     Repeater {
                         model: mr.it.icons || []
-                        FluentIcon { required property string modelData; name: root.metaIcons[modelData] || ""; size: 16; color: root.th.textSecondary }
+                        FluentIcon { required property string modelData; name: root.metaIcons[modelData] || ""; size: 16; color: root.th.onFill(mrf, root.th.textSecondary) }
                     }
                 }
             }
@@ -674,12 +675,13 @@ FluentSurface {
             readonly property string rest: (nm.indexOf(" ") > 0 ? nm.slice(nm.indexOf(" ") + 1) : "") + (it.you ? (nm.indexOf(" ") > 0 ? " " : "") + qsTr("(You)", "autosuggest:k9m83y7y2") : "")
             width: 80; height: 84
             Rectangle {
+                id: hcFill1
                 anchors.fill: parent; radius: 4
                 color: pch.hovered || root.picked(pc.it) ? root.th.menuHover : "transparent"
             }
             Avatar { x: 24; y: 4; size: 32; name: pc.nm; photoId: pc.it.mri || "" }
-            Text { x: 0; y: 41; width: 80; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.first; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
-            Text { x: 0; y: 58; width: 80; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.rest; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+            Text { x: 0; y: 41; width: 80; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.first; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill1, root.th.text) }
+            Text { x: 0; y: 58; width: 80; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pc.rest; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill1, root.th.text) }
             HoverHandler { id: pch; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.activate(pc.it) }
             Accessible.role: Accessible.ListItem
@@ -726,13 +728,13 @@ FluentSurface {
             id: tip
             visible: root.mode === "plain" && !root.typed
             width: parent.width; height: visible ? 44 : 0
-            RowFill { it: ({ kind: "tip" }) }
+            RowFill { id: hcFill2; it: ({ kind: "tip" }) }
             GlyphCircle { x: 16; anchors.verticalCenter: parent.verticalCenter; icon: "lightbulb-20" }
             Text {
                 x: 58; anchors.verticalCenter: parent.verticalCenter
                 textFormat: Text.PlainText
                 text: qsTr("Tip: Go right to a chat or channel (%1)").arg("Ctrl+G")
-                font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill2, root.th.text)
             }
             Accessible.role: Accessible.ListItem
             Accessible.name: qsTr("Tip: Go right to a chat or channel (%1)").arg("Ctrl+G")
@@ -740,18 +742,18 @@ FluentSurface {
         Item {
             visible: root.showEnter
             width: parent.width; height: visible ? 32 : 0
-            Rectangle { anchors.fill: parent; color: enterHover.hovered ? root.th.menuHover : "transparent" }
+            Rectangle { id: hcFill3; anchors.fill: parent; color: enterHover.hovered ? root.th.menuHover : "transparent" }
             Row {
                 anchors.centerIn: parent; spacing: 4
                 readonly property var parts: root.enterLabel.split("%1")
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parts[0].trim(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brand }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parts[0].trim(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.brand) }
                 Rectangle {
                     anchors.verticalCenter: parent.verticalCenter
                     width: keyText.implicitWidth + 17.3; height: 20; radius: 2; color: "transparent"
                     border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
-                    Text { id: keyText; anchors.centerIn: parent; text: qsTr("Enter"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.textSecondary }
+                    Text { id: keyText; anchors.centerIn: parent; text: qsTr("Enter"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.textSecondary) }
                 }
-                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (parent.parts[1] || "").trim(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brand }
+                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (parent.parts[1] || "").trim(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, root.th.brand) }
             }
             HoverHandler { id: enterHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.activate({ kind: "enter" }) }
@@ -768,10 +770,11 @@ FluentSurface {
                 Repeater {
                     model: [{ icon: "thumb-like-16", name: qsTr("This was helpful"), kind: "compliment" }, { icon: "thumb-dislike-16", name: qsTr("Didn't help"), kind: "problem" }]
                     Rectangle {
+                        id: hcFill4
                         required property var modelData
                         width: 21.3; height: 21.3; radius: 4
                         color: thh.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; size: 16; name: parent.modelData.icon; color: thh.hovered ? root.th.brand : root.th.textStrong }
+                        FluentIcon { anchors.centerIn: parent; size: 16; name: parent.modelData.icon; color: root.th.onFill(hcFill4, thh.hovered ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: thh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.feedback(parent.modelData.kind) }
                         Accessible.role: Accessible.Button

@@ -72,7 +72,7 @@ Popup {
                             anchors.verticalCenter: parent.verticalCenter
                             width: custText.implicitWidth + 8; height: 18; radius: 4
                             color: "transparent"; border.color: chatNotifyFlyout.th.divider; border.width: 0.67
-                            Text { id: custText; anchors.centerIn: parent; text: qsTr("Customized"); font.family: chatNotifyFlyout.th.font; font.pixelSize: 12; color: chatNotifyFlyout.th.textSecondary }
+                            Text { id: custText; anchors.centerIn: parent; text: qsTr("Customized"); font.family: chatNotifyFlyout.th.font; font.pixelSize: 12; color: chatNotifyFlyout.th.onFill(nChoice, chatNotifyFlyout.th.textSecondary) }
                         }
                     }
                     Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: nChoice.modelData.hint; font.family: chatNotifyFlyout.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: chatNotifyFlyout.th.onFill(nChoice, chatNotifyFlyout.th.textSecondary) }

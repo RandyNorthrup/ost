@@ -222,7 +222,7 @@ Rectangle {
                 id: gear
                 x: parent.width - 32; y: 12.2; width: 32; height: 31.33; radius: 4
                 color: gearHover.hovered ? card.th.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "settings-20"; size: 20; color: card.th.textStrong }
+                FluentIcon { anchors.centerIn: parent; name: "settings-20"; size: 20; color: card.th.onFill(gear, card.th.textStrong) }
                 HoverHandler { id: gearHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: card.settingsRequested() }
                 Accessible.role: Accessible.Button

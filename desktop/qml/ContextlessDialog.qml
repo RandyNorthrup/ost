@@ -445,7 +445,7 @@ Popup {
         FluentIcon {
             visible: pr.off
             x: 418; y: 21
-            name: "info-16-regular"; size: 16; color: root.th.text
+            name: "info-16-regular"; size: 16; color: root.th.onFill(hcRow, root.th.text)
             HoverHandler { id: whyHover }
             ArrowTip { tipText: pr.place.why || ""; visible: whyHover.hovered && pr.off }
             Accessible.role: Accessible.Graphic
@@ -672,9 +672,10 @@ Popup {
     }
     // Close.
     Rectangle {
+        id: hcFill1
         x: parent.width - 88; y: 24; width: 32; height: 32; radius: 4
         color: closeHover.hovered ? root.th.pick("#F5F5F5", "#2E2E2E", "#1AEBFF") : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.icon }
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(hcFill1, root.th.icon) }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.close() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")

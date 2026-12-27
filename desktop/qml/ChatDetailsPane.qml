@@ -334,7 +334,7 @@ Rectangle {
         height: 48; radius: 4
         color: drHover.hovered ? dr.th.menuHover : "transparent"
         Avatar { visible: !dr.icon; x: 11; y: 8; size: 32; name: dr.personName; photoId: dr.person }
-        FluentIcon { visible: !!dr.icon; x: 11; y: 8; name: dr.icon; size: 32 }
+        FluentIcon { visible: !!dr.icon; x: 11; y: 8; name: dr.icon; size: 32; color: dr.th.onFill(dr, dr.th.icon) }
         Text {
             x: 51; y: 6; width: dr.width - 94; height: 20; verticalAlignment: Text.AlignVCenter
             elide: Text.ElideRight; textFormat: Text.PlainText

@@ -760,6 +760,7 @@ Popup {
                 }
                 // A group's heading (Teams' Controls: "Allow all
                 // participants to:", 12/600 #616161, 32 tall, 8 px in).
+                // ink: a heading never lights up (its row isn't `on`)
                 Text {
                     visible: !!row.modelData.heading
                     x: 8; anchors.verticalCenter: parent.verticalCenter
@@ -772,6 +773,7 @@ Popup {
                 }
                 // A group's label (Teams' calendar Filter > Meetings: "I'm the
                 // organizer", 14/400 #242424, 8 px in).
+                // ink: a heading never lights up (its row isn't `on`)
                 Text {
                     visible: !!row.modelData.group
                     x: 8; anchors.verticalCenter: parent.verticalCenter
@@ -916,7 +918,7 @@ Popup {
                         visible: !!row.modelData.zoom
                         anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
-                        ZoomPartButton { id: zoomOutButton; rowIndex: row.index; rowItem: row; part: "out"; icon: "subtract-20"; label: qsTr("Zoom out"); keys: "Ctrl+-" }
+                        ZoomPartButton { id: zoomOutButton; rowIndex: row.index; rowItem: row; part: "out"; icon: "subtract-20"; label: qsTr("Zoom out"); keys: "Ctrl+-" } // ink: a zoom row doesn't light up
                         Text {
                             anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText
@@ -926,8 +928,8 @@ Popup {
                             Accessible.role: Accessible.StaticText
                             Accessible.name: qsTr("Zoom %1%").arg(row.modelData.percent || 100)
                         }
-                        ZoomPartButton { id: zoomInButton; rowIndex: row.index; rowItem: row; part: "in"; icon: "add-20"; label: qsTr("Zoom in"); keys: "Ctrl+=" }
-                        ZoomPartButton { id: zoomResetButton; rowIndex: row.index; rowItem: row; part: "reset"; icon: "page-fit-20"; label: qsTr("Reset zoom"); keys: "Ctrl+0" }
+                        ZoomPartButton { id: zoomInButton; rowIndex: row.index; rowItem: row; part: "in"; icon: "add-20"; label: qsTr("Zoom in"); keys: "Ctrl+=" } // ink: a zoom row doesn't light up
+                        ZoomPartButton { id: zoomResetButton; rowIndex: row.index; rowItem: row; part: "reset"; icon: "page-fit-20"; label: qsTr("Reset zoom"); keys: "Ctrl+0" } // ink: a zoom row doesn't light up
                     }
                     Text {
                         id: rowLabel

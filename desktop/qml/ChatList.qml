@@ -2614,7 +2614,7 @@ Rectangle {
                     photoId: sr.modelData.type === "chat" ? (sr.modelData.chat.peerMri || "") : sr.modelData.type === "community" ? "" : "team:" + sr.modelData.team.id
                     group: sr.modelData.type === "chat" && sr.modelData.chat.isGroup === true && !sr.modelData.chat.peerMri
                 }
-                Text { x: 48; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: sr.itemName; font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text }
+                Text { x: 48; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: sr.itemName; font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(sr, root.th.text) }
                 HoverHandler { id: srHover; cursorShape: Qt.PointingHandCursor }
                 // (Opened by its own name: a channel's shown title can be its
                 // team's, or carry the team.)
@@ -3072,7 +3072,7 @@ Rectangle {
                                         anchors.verticalCenter: parent.verticalCenter
                                         width: custText.implicitWidth + 8; height: 18; radius: 4
                                         color: "transparent"; border.color: root.th.divider; border.width: 0.67
-                                        Text { id: custText; anchors.centerIn: parent; text: qsTr("Customized"); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                                        Text { id: custText; anchors.centerIn: parent; text: qsTr("Customized"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(nChoice, root.th.textSecondary) }
                                     }
                                 }
                                 Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: nChoice.modelData.hint; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(nChoice, root.th.textSecondary) }

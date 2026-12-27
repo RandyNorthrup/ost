@@ -1090,7 +1090,7 @@ Item {
                 visible: root.loopAllowed && !root.loop && !root.editing && root.scheduleAt === 0
                 width: parent.width; height: 32; radius: 4
                 color: collabHover.hovered ? root.th.menuHover : "transparent"
-                FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "loop-page-20"; size: 20 }
+                FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "loop-page-20"; size: 20; color: root.th.onFill(hcFillCollab, root.th.icon) }
                 Text { x: 34; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Make this collaborative"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFillCollab, root.th.textStrong) }
                 HoverHandler { id: collabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { const r = codeMenu.region; codeMenu.close(); if (r) root.makeCollaborative(r) } }
@@ -1657,14 +1657,14 @@ Item {
                     x: 48; y: 6; height: 19; width: parent.width - x - 8
                     elide: Text.ElideRight; textFormat: Text.StyledText
                     text: root.gotoBold(grow.title, gotoField.text)
-                    font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                    font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(grow, root.th.text)
                 }
                 Text {
                     x: 48; y: 23; height: 17; width: parent.width - x - 8
                     visible: !!grow.modelData.sub
                     elide: Text.ElideRight; textFormat: Text.PlainText
                     text: grow.modelData.sub || ""
-                    font.family: root.th.font; font.pixelSize: 12; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
+                    font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(grow, root.th.pick("#424242", "#D6D6D6", "#FFFFFF"))
                 }
                 HoverHandler { id: growHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.pickGoto(grow.index) }
@@ -1790,7 +1790,7 @@ Item {
                     width: sbLabel.implicitWidth + 16; height: 24; radius: 4
                     color: sbHover.hovered ? root.th.menuHover : "transparent"
                     border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
-                    Text { id: sbLabel; anchors.centerIn: parent; textFormat: Text.PlainText; text: sbBtn.modelData.label; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
+                    Text { id: sbLabel; anchors.centerIn: parent; textFormat: Text.PlainText; text: sbBtn.modelData.label; font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(sbBtn, root.th.text) }
                     HoverHandler { id: sbHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: Backends.core.openExternal(sbBtn.modelData.key === "manage" ? "https://onedrive.live.com/?gologin=true" : "https://aka.ms/GetMoreStorage") }
                     Accessible.role: Accessible.Button
@@ -1839,7 +1839,7 @@ Item {
             width: reshareLabel.implicitWidth + 18; height: 24; radius: 4
             color: reshareHover.hovered ? root.th.menuHover : root.th.pick("#FFFFFF", "#292929", "#000000")
             border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
-            Text { id: reshareLabel; anchors.centerIn: parent; text: qsTr("Reshare older file instead"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.text }
+            Text { id: reshareLabel; anchors.centerIn: parent; text: qsTr("Reshare older file instead"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.th.onFill(reshareBtn, root.th.text) }
             HoverHandler { id: reshareHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.reshareRequested() }
             Accessible.role: Accessible.Button
@@ -2368,9 +2368,10 @@ Item {
                 Accessible.name: qsTr("Type a chat or channel")
             }
             Rectangle {
+                id: hcFill17
                 x: 289; y: 6; width: 32; height: 20; radius: 4
                 color: gotoXHover.hovered ? root.th.menuHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill17, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                 HoverHandler { id: gotoXHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.closeGoto() }
                 Accessible.role: Accessible.Button
@@ -4046,11 +4047,12 @@ Item {
                                 font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
                             }
                             Rectangle {
+                                id: hcFill18
                                 x: 280.8; y: 6; width: 39.2; height: 24; radius: 4
                                 color: addHover.hovered ? root.th.menuHover : root.th.surface
                                 border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
                                 opacity: root.addingApp === sug.modelData.id ? 0.5 : 1
-                                Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+                                Text { anchors.centerIn: parent; text: qsTr("Add"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill18, root.th.text) }
                                 HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: root.addSuggestedApp(sug.modelData, plusFlyout.anchorItem) }
                                 Accessible.role: Accessible.Button
@@ -4101,6 +4103,7 @@ Item {
                 }
                 // Get more apps: Teams' app store.
                 Rectangle {
+                    id: hcFill19
                     visible: !plusFlyout.plain
                     anchors { right: parent.right; rightMargin: 16; bottom: parent.bottom; bottomMargin: 16 }
                     width: 144.8; height: 32; radius: 4
@@ -4108,8 +4111,8 @@ Item {
                     border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 0.67
                     Row {
                         anchors.centerIn: parent; spacing: 6
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "add-square-20"; size: 20; color: root.th.text }
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Get more apps"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "add-square-20"; size: 20; color: root.th.onFill(hcFill19, root.th.text) }
+                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Get more apps"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill19, root.th.text) }
                     }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { plusFlyout.close(); root.getMoreAppsRequested() } }
@@ -4779,10 +4782,11 @@ Item {
                     }
                     // A tag: the tag icon on a 32 px lavender circle.
                     Rectangle {
+                        id: hcFill20
                         visible: prow.modelData.kind === "tag" && !prow.modelData.owners
                         x: 19.6; y: 7.6; width: 32; height: 32; radius: 16
                         color: root.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
-                        FluentIcon { anchors.centerIn: parent; name: "tag-20"; size: 20; color: root.th.pick("#444791", "#C5CBFA", "#FFFFFF") }
+                        FluentIcon { anchors.centerIn: parent; name: "tag-20"; size: 20; color: root.th.onFill(hcFill20, root.th.pick("#444791", "#C5CBFA", "#FFFFFF")) }
                     }
                     // Team Owners: Teams' braces icon (20, NeutralForeground3)
                     // on a 32 px NeutralBackground4 circle (winpc 2026-12-01).

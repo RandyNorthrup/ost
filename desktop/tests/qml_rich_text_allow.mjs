@@ -233,7 +233,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "SearchSuggest.qml", id: "6afa324eef", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pr.kind === "pcs" ? qsTr("%1 in all results").arg("<b>" + root.th.esc(pr
   { file: "SearchSuggest.qml", id: "1c79e2e587", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // pr.kind === "person" || (pr.kind === "chat" && root.mode === "goto") ?
   { file: "SearchSuggest.qml", id: "b7f32de664", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(er.it.title)
-  { file: "SearchSuggest.qml", id: "bb9982ef35", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.eventTime(er.it)
+  { file: "SearchSuggest.qml", id: "93f67d8f3b", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.eventTime(er.it, root.th.onFill(erf, root.th.brand))
   { file: "SearchSuggest.qml", id: "1677e1b433", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.th.esc(mr.it.prefix) + root.bold(String(mr.it.title || "").replace(
   { file: "SearchSuggest.qml", id: "8586d5c39d", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(mr.it.topic || "")
   { file: "SearchSuggest.qml", id: "42f62f1931", why: "search highlight: the helper escapes the text, then adds its own <b>/<span>" }, // root.bold(parent.place)

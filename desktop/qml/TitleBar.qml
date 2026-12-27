@@ -1602,7 +1602,7 @@ Rectangle {
             textFormat: Text.PlainText
             text: root.orgName
             font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: root.th.textStrong
+            color: root.th.onFill(profile, root.th.textStrong)
         }
         Avatar {
             id: avatar

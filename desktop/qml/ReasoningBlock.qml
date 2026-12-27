@@ -196,6 +196,7 @@ Column {
                                     }
                                     // A workflow's trigger step: its setup message.
                                     Rectangle {
+                                        id: hcFill1
                                         visible: !!stepItem.modelData.link
                                         width: Math.min(parent.width, setupRow.implicitWidth + 24); height: 32
                                         radius: 4
@@ -211,7 +212,7 @@ Column {
                                                 text: root.text("reasoning_message_link", qsTr("View workflow setup message", "messaging:k4jkg2njx"))
                                                 elide: Text.ElideRight
                                                 font.family: root.th.font; font.pixelSize: 14
-                                                color: root.th.text
+                                                color: root.th.onFill(hcFill1, root.th.text)
                                             }
                                         }
                                         HoverHandler { id: setupHover; cursorShape: Qt.PointingHandCursor }

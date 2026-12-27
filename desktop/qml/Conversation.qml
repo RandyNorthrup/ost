@@ -3084,7 +3084,7 @@ Rectangle {
                             textFormat: Text.PlainText
                             text: "+" + joinButton.hidden
                             font.family: root.th.font; font.pixelSize: 14
-                            color: root.th.textSecondary
+                            color: root.th.onFill(liveRoster, root.th.textSecondary)
                         }
                     }
                     HoverHandler { id: rosterPillHover; cursorShape: Qt.PointingHandCursor }
@@ -5769,11 +5769,12 @@ Rectangle {
                 readonly property bool checked: root.selectedIds.indexOf(msg.modelData.id) >= 0
                 visible: root.selecting && reason !== "none"
                 Rectangle {
+                    id: hcFill6
                     x: root.gutL + 4; y: (parent.height - 2 - height) / 2
                     width: 16; height: 16; radius: 2
                     color: selectLayer.checked ? root.th.brand : "transparent"
                     border.width: 1; border.color: selectLayer.checked ? root.th.brand : (selectLayer.reason !== "" ? root.th.disabled : root.th.textSecondary)
-                    FluentIcon { visible: selectLayer.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: "white" }
+                    FluentIcon { visible: selectLayer.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.onFill(hcFill6, "white") }
                 }
                 HoverHandler { id: selectHover; cursorShape: selectLayer.reason === "" || selectLayer.checked ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 TapHandler { onTapped: root.toggleSelected(msg.modelData) }
@@ -7395,7 +7396,7 @@ Rectangle {
                         x: 198.2; anchors.verticalCenter: parent.verticalCenter
                         width: 32; height: 32; radius: 4
                         color: "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: removeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: removeHover.hovered ? root.th.brand : root.th.textStrong }
+                        FluentIcon { anchors.centerIn: parent; name: removeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: root.th.onFill(prow, removeHover.hovered ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
                         // (Teams keeps the People list open behind the
                         // confirmation, Teams web 2026-12-09.)

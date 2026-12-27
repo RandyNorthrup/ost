@@ -26,6 +26,7 @@ AbstractButton {
     Keys.onReturnPressed: cb.clicked()
     Keys.onEnterPressed: cb.clicked()
     background: Rectangle {
+        id: hcFill1
         radius: 4
         color: cb.hovered && cb.hoverFill ? cb.th.rowHover : "transparent"
         Rectangle {
@@ -36,7 +37,7 @@ AbstractButton {
         }
     }
     contentItem: Item {
-        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: cb.glyph }
+        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: cb.th.onFill(hcFill1, cb.glyph) }
     }
     HoverHandler { cursorShape: Qt.PointingHandCursor }
     Accessible.role: Accessible.Button

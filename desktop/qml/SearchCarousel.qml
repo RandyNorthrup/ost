@@ -69,7 +69,7 @@ Item {
             Keys.onReturnPressed: go()
             Keys.onEnterPressed: go()
             Keys.onSpacePressed: go()
-            FluentIcon { anchors.centerIn: parent; size: 16; name: chev.modelData.icon; color: !chev.can ? cr.th.disabled : cr.th.highContrast ? "#FFFFFF" : cr.th.brand }
+            FluentIcon { anchors.centerIn: parent; size: 16; name: chev.modelData.icon; color: cr.th.onFill(chev, !chev.can ? cr.th.disabled : cr.th.highContrast ? "#FFFFFF" : cr.th.brand) }
             KeyRing { visible: chev.activeFocus; radius: 6; ringColor: cr.ring }
             HoverHandler { id: chh; enabled: chev.can; cursorShape: Qt.PointingHandCursor }
             TapHandler { enabled: chev.can; onTapped: chev.go() }
