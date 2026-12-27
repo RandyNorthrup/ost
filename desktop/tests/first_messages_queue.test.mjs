@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const MAIN = readFileSync(new URL("../qml/Main.qml", import.meta.url), "utf8");
-const FN = MAIN.match(/^    function sendFirstMessages\(json\) \{\n[\s\S]*?^    \}$/m);
+const FN = MAIN.match(/^ {4}function sendFirstMessages\(json\) \{\n[\s\S]*?^ {4}\}$/m);
 
 // What went at once and what waits, for `texts` sent into chat "c" whose
 // queue is `waiting`, with a box that takes a message or not.
