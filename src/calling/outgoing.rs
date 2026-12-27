@@ -4824,7 +4824,7 @@ pub(crate) struct Relinked {
     /// last took our callbacks at (the join's, then each answer's).
     at: (String, String),
     /// Where they were last asked to go (the call's `callbacks`).
-    asked: (String, String),
+    pub(super) asked: (String, String),
     /// How many times the conversation took them at a new address.
     count: u64,
     /// The call's roster pushes counted when it last did: any after that
@@ -4899,7 +4899,7 @@ fn rebase_callback(url: &str, from: &(String, String), to: &(String, String)) ->
 }
 
 /// Every callback URL of ours at `from` in `v`, built again at `to`.
-fn rebase_callbacks(
+pub(super) fn rebase_callbacks(
     v: &serde_json::Value,
     from: &(String, String),
     to: &(String, String),
@@ -6111,6 +6111,8 @@ pub struct KeptConversation {
     http: reqwest::Client,
     /// The sign-in it was kept under (TASK-1172).
     key: super::call_account::CallKey,
+    /// Its keep-alive, and its callbacks at a new push address.
+    links: super::call_links::JoinedLinks,
 }
 
 impl KeptConversation {
@@ -6125,6 +6127,21 @@ impl KeptConversation {
         &self.tag
     }
 
+    /// UpdateConversationLinks for the Trouter session (`surl`, `epid`), as
+    /// [`OutgoingCall::links_update_for`].
+    pub fn links_update_for(&mut self, surl: &str, epid: &str) -> Option<LinksUpdate> {
+        let live = super::incoming::callback_base(surl, epid, Some(&self.tag));
+        self.links.update_for(&live, &self.http, &self.key)
+    }
+
+    /// Whether it is still to be told of the live Trouter session.
+    pub fn links_behind_live_session(&self) -> bool {
+        crate::trouter::current_endpoint().is_some_and(|(s, e)| {
+            let live = super::incoming::callback_base(&s, &e, Some(&self.tag));
+            self.links.behind(&live)
+        })
+    }
+
     /// Keep what the conversation's update says (its `meetingData`).
     pub fn note_event(&mut self, json: &str) {
         if let Some(md) = signaling::meeting_data_of(json, Some(&self.tag)) {
@@ -6134,6 +6151,7 @@ impl KeptConversation {
 
     /// Leave the conversation (`POST links.leave`).
     pub async fn leave(self) -> Result<()> {
+        self.links.end();
         let link = self.leave_link.clone().unwrap_or_else(|| {
             let (path, query) = self
                 .controller
@@ -6200,7 +6218,7 @@ pub async fn keep_conversation(
     };
     let http = crate::auth::token_hosts::http_client();
     let organizer = link.organizer_id.as_deref().zip(link.tenant_id.as_deref());
-    let (controller, leave_link) = signaling::join_conversation_without_call(
+    let (controller, leave_link, answer) = signaling::join_conversation_without_call(
         &http,
         conversation_url,
         &params,
@@ -6216,6 +6234,13 @@ pub async fn keep_conversation(
         "participantId": participant_id,
         "languageId": "en-US",
     });
+    let joined = super::call_links::Joined::new(
+        (surl.clone(), endpoint_id.clone()),
+        me.clone(),
+        Default::default(),
+    );
+    let link_there = conversation_link(&answer.to_string(), "notificationLinks");
+    let links = super::call_links::JoinedLinks::start(Some(joined), link_there, &tag, &http, &key);
     Ok(KeptConversation {
         join_url: join_url.to_string(),
         link: link.clone(),
@@ -6227,6 +6252,7 @@ pub async fn keep_conversation(
         meeting_data: None,
         http,
         key,
+        links,
     })
 }
 

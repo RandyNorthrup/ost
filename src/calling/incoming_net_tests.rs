@@ -74,6 +74,7 @@ fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
         notification: n,
         call_leg: None,
         keep_alive: None,
+        links: Default::default(),
         audio: None,
         sdes_mic: Default::default(),
         webrtc: None,
@@ -2069,32 +2070,174 @@ async fn a_media_change_needs_the_conversation_a_renegotiation_link_and_media() 
     assert!(server.requests().is_empty());
 }
 
-// --- The leg at a new push address (TASK-1042) ----------------------------
+// --- The call's links at a new push address (TASK-1041, TASK-1042) --------
+
+/// A newer Trouter session than the call's.
+const NEW_SESSION: &str = "https://pub-ent-uswe-02-t.trouter.teams.microsoft.com/v4/f/def/";
+
+/// `me`'s callback at that session, under the call's tag.
+fn moved_cb(tag: &str, path: &str) -> String {
+    signaling::trouter_callback(&format!("{NEW_SESSION}x{tag}/"), "ep-2", path)
+}
+
+/// A forked call attached and answered over the server, with its leg and,
+/// when `conversation`, its conversation's notificationLinks link.
+async fn answered(server: &MockServer, conversation: bool) -> ActiveCall {
+    server.sign_in();
+    let mut links = json!({ "updateEndpointMetadata": cc("meta") });
+    if conversation {
+        links["notificationLinks"] = cc("notify").into();
+    }
+    let attach = json!({
+        "callInvitation": { "links": { "acceptance": cc("accept") } },
+        "additionalActionResponses": [{ "output": { "links": links } }],
+    });
+    let ack = json!({ "callAcceptanceAcknowledgement": {
+        "links": { "callLeg": cc("leg") }, "callKeepAliveInterval": 600,
+    } });
+    server.json("POST", &cc("attach"), 200, attach);
+    server.json("POST", &cc("accept"), 200, ack);
+    server.json("POST", &cc("notify"), 200, json!({}));
+    server.json("POST", &cc("leg"), 200, json!({}));
+    let mut call = IncomingCall::parse(&forked().to_string()).unwrap();
+    let a = auth();
+    a.probe_video(&mut call).await;
+    a.answer(call, false, true).await.unwrap()
+}
 
 #[tokio::test]
-async fn an_answered_calls_leg_moves_to_a_new_address_and_follows_a_retarget() {
-    let _server = MockServer::start();
-    let mut call = active(notification(legacy(None)), Some(me()));
-    let session = "https://pub-ent-uswe-02-t.trouter.teams.microsoft.com/v4/f/def/";
-    call.me.as_ref().unwrap().callback("call/end/");
-    // No leg yet: told as soon as one comes.
-    assert!(call.leg_update_for(session, "ep-2").is_none());
-    let moved = json!({ "callAgentPath": "call/mediaAcknowledgement/",
-        "body": { "links": { "callLeg": cc("leg") } } });
-    assert!(call.retarget(&moved.to_string()));
-    assert_eq!(call.call_leg, Some(cc("leg")));
-    crate::trouter::test_endpoint::set(Some((session.into(), "ep-2".into())));
-    assert!(call.leg_behind_live_session());
-    let update = call.leg_update_for(session, "ep-2").expect("an update");
-    assert!(!call.leg_behind_live_session());
-    crate::trouter::test_endpoint::set(None);
-    let end = signaling::trouter_callback(session, "ep-2", "call/end/");
+async fn an_answered_calls_links_move_to_a_new_address_as_a_placed_ones() {
+    let server = MockServer::start();
+    let _ep = Endpoint::set();
+    let mut call = answered(&server, true).await;
+    let tag = call.call_tag().unwrap().to_string();
+    assert!(!call.links_behind_live_session());
+    let same = call.links_updates_for(SURL, "ep-1");
+    assert!(same.0.is_none() && same.1.is_none());
+
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), "ep-2".into())));
+    assert!(call.links_behind_live_session());
+    let (conversation, leg) = call.links_updates_for(NEW_SESSION, "ep-2");
+    conversation
+        .expect("the conversation's")
+        .send()
+        .await
+        .unwrap();
+    leg.expect("the leg's").send().await.unwrap();
+    // The conversation: the join the attach made, at the new address, our
+    // participant the one that joined.
+    let attached = server.requests_to(&cc("attach"))[0].json();
+    let join = &attached["additionalActions"][0]["input"];
+    let told = server.requests_to(&cc("notify"))[0].json();
+    assert_eq!(told["participants"]["from"], join["participants"]["from"]);
+    assert_eq!(told["participants"]["from"]["endpointId"], "ep-1");
+    assert_eq!(told["roster"]["type"], "Delta");
     assert_eq!(
-        update.body()["callParticipantUpdate"]["links"],
-        json!({ "end": end })
+        told["roster"]["rosterUpdate"],
+        moved_cb(&tag, "conversation/rosterUpdate/")
     );
-    // Still the endpoint that joined.
+    let joined = join["conversationRequest"]["links"].as_object().unwrap();
+    let links = told["links"].as_object().unwrap();
+    assert!(links.keys().eq(joined.keys()), "{links:?}");
+    for (name, url) in links {
+        assert_eq!(url, &moved_cb(&tag, &format!("conversation/{name}/")));
+    }
+    // The leg: what the attach and the acceptance gave, and no more.
+    let told = server.requests_to(&cc("leg"))[0].json();
+    let links = told["callParticipantUpdate"]["links"].as_object().unwrap();
+    let mut keys: Vec<_> = links.keys().map(String::as_str).collect();
+    keys.sort();
+    assert_eq!(
+        keys,
+        [
+            "balanceUpdate",
+            "controlVideoStreaming",
+            "end",
+            "mediaRenegotiation",
+            "replacement",
+            "retargetCompletion",
+            "transfer"
+        ]
+    );
+    assert_eq!(links["end"], moved_cb(&tag, "call/end/"));
+
+    // Once per address; the call's new requests name it, and it's still
+    // the endpoint that joined.
+    assert!(!call.links_behind_live_session());
+    let again = call.links_updates_for(NEW_SESSION, "ep-2");
+    assert!(again.0.is_none() && again.1.is_none());
+    let me = call.me.as_ref().unwrap();
+    assert_eq!(me.callback("call/end/"), moved_cb(&tag, "call/end/"));
     assert_eq!(call.endpoint_id(), Some("ep-1"));
+}
+
+#[tokio::test]
+async fn an_answered_call_without_a_conversation_link_moves_its_leg_alone() {
+    let server = MockServer::start();
+    let _ep = Endpoint::set();
+    let mut call = answered(&server, false).await;
+    let (conversation, leg) = call.links_updates_for(NEW_SESSION, "ep-2");
+    assert!(conversation.is_none() && leg.is_some());
+    // Hung up before it went: nothing goes, and the leg only gets its end.
+    server.json("DELETE", &cc("leg"), 200, json!({}));
+    auth().hang_up(call).await.unwrap();
+    assert!(leg.unwrap().send().await.is_err());
+    let sent = server.requests_to(&cc("leg"));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].method, "DELETE");
+}
+
+/// The address changes between the attach (as it rings) and the answer: the
+/// call lands with callbacks at the older one, and they are moved.
+#[tokio::test]
+async fn a_call_attached_before_the_address_changed_is_moved_once_answered() {
+    let server = MockServer::start();
+    let _ep = Endpoint::set();
+    let first = answered(&server, true).await;
+    drop(first);
+    let a = auth();
+    let mut ringing = IncomingCall::parse(&forked().to_string()).unwrap();
+    a.probe_video(&mut ringing).await;
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), "ep-2".into())));
+    let mut call = a.answer(ringing, false, true).await.unwrap();
+    assert!(call.links_behind_live_session());
+    let (conversation, leg) = call.links_updates_for(NEW_SESSION, "ep-2");
+    let body = conversation.expect("the conversation's").body().to_string();
+    assert!(!body.contains(SURL), "{body}");
+    let leg = leg.expect("the leg's");
+    assert!(leg.body()["callParticipantUpdate"]["links"]["end"].is_string());
+    assert!(!call.links_behind_live_session());
+}
+
+#[tokio::test]
+async fn an_answered_calls_leg_follows_a_retarget_of_its_own() {
+    let server = MockServer::start();
+    let _ep = Endpoint::set();
+    let mut call = answered(&server, true).await;
+    let moved = |tag: Option<&str>, leg: serde_json::Value| {
+        json!({ "callAgentPath": "call/mediaAcknowledgement/", "callTag": tag,
+            "body": { "links": { "callLeg": leg } } })
+        .to_string()
+    };
+    let tag = call.call_tag().unwrap().to_string();
+    // Another call's, and a plain acknowledgement: the leg stays.
+    assert!(!call.retarget(&moved(Some("0123456789ab"), cc("leg2").into())));
+    assert!(!call.retarget(&moved(Some(&tag), serde_json::Value::Null)));
+    assert_eq!(call.call_leg, Some(cc("leg")));
+    assert!(call.retarget(&moved(Some(&tag), cc("leg2").into())));
+    assert_eq!(call.call_leg, Some(cc("leg2")));
+    let (_, leg) = call.links_updates_for(NEW_SESSION, "ep-2");
+    server.json("POST", &cc("leg2"), 200, json!({}));
+    leg.unwrap().send().await.unwrap();
+    assert_eq!(server.requests_to(&cc("leg2")).len(), 1);
+    // An acceptance that gave no leg: told as soon as one comes.
+    let mut call = active(notification(legacy(None)), Some(me()));
+    let none = call.links_updates_for(NEW_SESSION, "ep-2");
+    assert!(none.0.is_none() && none.1.is_none());
+    assert!(call.retarget(&moved(None, cc("leg3").into())));
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), "ep-2".into())));
+    assert!(call.links_behind_live_session());
+    assert!(call.links_updates_for(NEW_SESSION, "ep-2").1.is_some());
 }
 
 // --- Answering a WebRTC offer (TASK-0657.06) ---------------------------

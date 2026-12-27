@@ -51,6 +51,7 @@ fn kept(tag: &str, participant: &str) -> KeptConversation {
         me: json!({ "id": ME }),
         http: crate::auth::token_hosts::http_client(),
         key: crate::calling::call_account::CallKey::for_tests("skype"),
+        links: Default::default(),
     }
 }
 

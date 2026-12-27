@@ -2785,6 +2785,7 @@ fn kept(leave_link: Option<String>, controller: &str) -> KeptConversation {
         me: me(),
         http: crate::auth::token_hosts::http_client(),
         key: crate::calling::call_account::CallKey::for_tests("test-skype"),
+        links: Default::default(),
     }
 }
 

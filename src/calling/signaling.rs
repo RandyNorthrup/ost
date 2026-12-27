@@ -1436,7 +1436,7 @@ pub async fn join_conversation_without_call(
     params: &ConversationCallParams<'_>,
     meeting_message_id: &str,
     organizer: Option<(&str, &str)>,
-) -> Result<(String, Option<String>)> {
+) -> Result<(String, Option<String>, serde_json::Value)> {
     let opts = CreateOptions {
         group_chat: true,
         meeting_message_id: Some(meeting_message_id),
@@ -1460,9 +1460,7 @@ pub async fn join_conversation_without_call(
         as_attendee: false,
         answers: None,
     };
-    join_conversation_with(http, conversation_url, params, &opts, None)
-        .await
-        .map(|(c, l, _)| (c, l))
+    join_conversation_with(http, conversation_url, params, &opts, None).await
 }
 
 /// The conversation-only join, by thread or (Teams' Join with an ID,

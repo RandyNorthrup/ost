@@ -2,17 +2,20 @@
 // SPDX-License-Identifier: MIT
 
 //! Which of OST's calls are told of a new push address beyond the placed
-//! calls' conversations (`move_call_links`): each call's leg (TASK-1042).
-//! Taken out of the call slot in one look and sent without it, with
-//! [`links_update`]'s one retry.
+//! calls' conversations (`move_call_links`): each call's leg (TASK-1042),
+//! an answered call's conversation (TASK-1041) and a main meeting's kept
+//! without a call while we're in a breakout room. Taken out of the call slot
+//! in one look and sent without it, with [`links_update`]'s one retry.
 
 use super::*;
 use teams_cli::calling::call_links::LegUpdate;
+use teams_cli::calling::outgoing::LinksUpdate;
 
 /// What one call has to be told.
 struct Move {
     /// Its callback tag ("" for an answered call without one).
     tag: String,
+    conversation: Option<LinksUpdate>,
     leg: Option<LegUpdate>,
 }
 
@@ -41,22 +44,30 @@ pub(super) fn behind(slot: &CallSlot) -> bool {
             .active
             .iter()
             .chain(call_waiting::held_calls(slot).filter_map(|h| h.answered()))
-            .any(|c| c.leg_behind_live_session())
+            .any(|c| c.links_behind_live_session())
+        || slot
+            .kept_main
+            .as_ref()
+            .is_some_and(|k| k.links_behind_live_session())
 }
 
 /// What the slot's calls are to be told of the address (`surl`, `epid`),
-/// each once per address.
+/// each once per address. (A placed call's conversation isn't here: the one
+/// shown and the main meeting held are `move_call_links`'s own, another's
+/// is moved as it's shown again, with its roster read.)
 pub(super) fn take(slot: &mut CallSlot, surl: &str, epid: &str) -> Moves {
     let mut moves: Vec<Move> = placed(slot)
         .map(|c| Move {
             tag: c.call_tag().to_string(),
+            conversation: None,
             leg: c.leg_update_for(surl, epid),
         })
         .collect();
     let mut answered = |c: &mut ActiveCall| {
-        let leg = c.leg_update_for(surl, epid);
+        let (conversation, leg) = c.links_updates_for(surl, epid);
         moves.push(Move {
             tag: c.call_tag().unwrap_or_default().to_string(),
+            conversation,
             leg,
         });
     };
@@ -64,7 +75,14 @@ pub(super) fn take(slot: &mut CallSlot, surl: &str, epid: &str) -> Moves {
     call_waiting::held_calls_mut(slot)
         .filter_map(|h| h.answered_mut())
         .for_each(&mut answered);
-    moves.retain(|m| m.leg.is_some());
+    if let Some(k) = slot.kept_main.as_mut() {
+        moves.push(Move {
+            tag: k.call_tag().to_string(),
+            conversation: k.links_update_for(surl, epid),
+            leg: None,
+        });
+    }
+    moves.retain(|m| m.conversation.is_some() || m.leg.is_some());
     Moves(moves)
 }
 
@@ -76,7 +94,7 @@ impl Moves {
         }
     }
 
-    /// All that are left.
+    /// All that are left, each call's conversation before its leg.
     pub(super) async fn send_rest(self, wanted: impl Fn() -> bool) {
         for m in self.0 {
             m.send(&wanted).await;
@@ -99,6 +117,11 @@ impl Move {
         };
         // (Not begun once the address changed again: the newer one's turn
         // comes next, and it tells each call once.)
+        if let Some(u) = self.conversation.as_ref().filter(|_| wanted()) {
+            let answered = || u.answered(roster_pushes_of(&self.tag));
+            let sent = links_update::send_recorded(|| u.send(), wanted, answered).await;
+            told("the conversation", sent);
+        }
         if let Some(u) = self.leg.as_ref().filter(|_| wanted()) {
             told(
                 "the leg",

@@ -266,6 +266,10 @@ pub struct CallNotification {
     /// a join's response has them.
     #[serde(skip)]
     pub conversation: Option<serde_json::Value>,
+    /// That join as it was sent: our participant and the callbacks it
+    /// registered, for UpdateConversationLinks (TASK-1041).
+    #[serde(skip)]
+    pub joined: Option<call_links::Joined>,
 }
 
 /// Simple call lifecycle state.

@@ -328,7 +328,7 @@ struct LocalParticipant {
     /// call's ([`super::outgoing::new_call_tag`]).
     call_tag: Option<String>,
     /// The endpoint id its callbacks go under once they moved to a newer
-    /// Trouter session (TASK-1042): `endpoint_id` stays the one that joined.
+    /// Trouter session (TASK-1041): `endpoint_id` stays the one that joined.
     callback_epid: Option<String>,
     /// The call callbacks given so far.
     given: super::call_links::Given,
@@ -1421,6 +1421,11 @@ async fn attach(
     {
         links.end = str_at(forked, "/callNotification/links/reject");
     }
+    notification.joined = Some(super::call_links::Joined::new(
+        me.base(),
+        me.json(),
+        me.given.clone(),
+    ));
     // The conversation join's answer describes the meeting (its type and
     // schedule), as a join's does.
     notification.meeting_details = find_key(&reply, "meetingDetails")
@@ -1473,6 +1478,8 @@ pub struct ActiveCall {
     /// and hang-up.
     call_leg: Option<String>,
     keep_alive: Option<super::call_links::Leg>,
+    /// Its conversation's keep-alive and callbacks (TASK-1041, TASK-1043).
+    links: super::call_links::JoinedLinks,
     audio: Option<MediaSession>,
     /// The SDES media's mic: what mutes it, kept apart (see [`SdesMic`]).
     sdes_mic: SdesMic,
@@ -1579,6 +1586,18 @@ impl ActiveCall {
         if let Some(c) = &self.notification.conversation {
             self.recorder = super::recorder::Tracker::from_join(c);
         }
+        self
+    }
+
+    /// Its conversation kept alive, once it's answered.
+    fn with_links(mut self, http: &reqwest::Client) -> Self {
+        self.links = super::call_links::JoinedLinks::start(
+            self.notification.joined.take(),
+            self.conversation_link("notificationLinks"),
+            self.call_tag().unwrap_or_default(),
+            http,
+            &self.key,
+        );
         self
     }
 
@@ -1708,6 +1727,7 @@ impl ActiveCall {
             notification,
             call_leg: None,
             keep_alive: None,
+            links: Default::default(),
             audio: None,
             sdes_mic: Default::default(),
             webrtc: None,
@@ -2271,29 +2291,41 @@ impl ActiveCall {
         self.me.as_ref()?.call_tag.as_deref()
     }
 
-    /// The request that has its leg take the call's callbacks at the Trouter
-    /// session (`surl`, `epid`), as a placed call's does (TASK-1042). The
-    /// call's new requests name that address from here on.
-    pub fn leg_update_for(
+    /// The requests that have its conversation and its leg take the call's
+    /// callbacks at the Trouter session (`surl`, `epid`), as a placed call's
+    /// do ([`super::outgoing::OutgoingCall::links_update_for`]): each once
+    /// per address, none without its link (TASK-1041, TASK-1042). The call's
+    /// new requests name that address from here on.
+    pub fn links_updates_for(
         &mut self,
         surl: &str,
         epid: &str,
-    ) -> Option<super::call_links::LegUpdate> {
+    ) -> (
+        Option<super::outgoing::LinksUpdate>,
+        Option<super::call_links::LegUpdate>,
+    ) {
         self.leg();
-        let me = self.me.as_mut()?;
+        let Some(me) = self.me.as_mut() else {
+            return (None, None);
+        };
         let live = callback_base(surl, epid, me.call_tag.as_deref());
         me.trouter_surl = live.0.clone();
         me.callback_epid = Some(live.1.clone());
-        self.keep_alive.as_ref()?.update_for(&live)
+        let http = crate::auth::token_hosts::http_client();
+        (
+            self.links.update_for(&live, &http, &self.key),
+            self.keep_alive.as_ref().and_then(|l| l.update_for(&live)),
+        )
     }
 
-    /// Whether its leg is still to be told of the live Trouter session.
-    pub fn leg_behind_live_session(&self) -> bool {
+    /// Whether its conversation or its leg is still to be told of the live
+    /// Trouter session.
+    pub fn links_behind_live_session(&self) -> bool {
         let (Some(me), Some((surl, epid))) = (&self.me, crate::trouter::current_endpoint()) else {
             return false;
         };
         let live = callback_base(&surl, &epid, me.call_tag.as_deref());
-        self.keep_alive.as_ref().is_some_and(|l| l.behind(&live))
+        self.links.behind(&live) || self.keep_alive.as_ref().is_some_and(|l| l.behind(&live))
     }
 
     /// The service moved this call to another leg
@@ -2968,6 +3000,7 @@ impl ActiveCall {
         if let Some(k) = self.keep_alive.take() {
             k.end();
         }
+        self.links.end();
         // On the leg the acceptance gave (every answer is Teams' callAcceptance
         // now, TASK-0661), else on the invitation's end link.
         if let Some(url) = self.call_leg.clone() {
@@ -3263,6 +3296,7 @@ pub async fn answer_unless_left(
         notification,
         call_leg: leg.url,
         keep_alive,
+        links: Default::default(),
         audio,
         sdes_mic: SdesMic::muted_at_start(!microphone_on),
         webrtc: None,
@@ -3394,6 +3428,7 @@ async fn answer_webrtc(
         notification,
         call_leg: leg.url,
         keep_alive,
+        links: Default::default(),
         audio: None,
         sdes_mic: Default::default(),
         webrtc,
@@ -3432,7 +3467,7 @@ async fn end_if_media_failed(
     skype_token: &str,
 ) -> Result<ActiveCall> {
     let Some(e) = failed else {
-        return Ok(call);
+        return Ok(call.with_links(http));
     };
     tracing::warn!("call media failed, hanging up: {e:#}");
     if let Err(h) = call.hang_up(http, skype_token).await {
@@ -3535,6 +3570,7 @@ async fn answer_meeting_offer(
         notification,
         call_leg: leg.url,
         keep_alive,
+        links: Default::default(),
         audio: None,
         sdes_mic: Default::default(),
         webrtc,
@@ -3604,8 +3640,14 @@ async fn accept_with_keep_alive(
     // task is the call's from here: dropped with the answer (cancelled
     // while the media connects) or the call, it stops.
     let keep_alive = leg.url.as_ref().map(|url| {
+        // (The callbacks may be at two addresses, the attach's and a newer
+        // session's: they count as at the older one, and are moved.)
         let given = me.map(|m| m.given.clone()).unwrap_or_default();
-        let at = me.map(LocalParticipant::base).unwrap_or_default();
+        let mut at = me.map(LocalParticipant::base).unwrap_or_default();
+        if let Some(j) = &notification.joined {
+            given.add(&j.given);
+            at = j.at.clone();
+        }
         let mut kept = super::call_links::Leg::new(at, given);
         kept.at_link(url, leg.keep_alive_secs, http, key);
         kept.start();
@@ -3697,7 +3739,7 @@ fn tagged_surl(surl: &str, tag: &str) -> String {
 
 /// A call's callback base at the Trouter session (`surl`, `epid`), under
 /// its tag when it has one.
-fn callback_base(surl: &str, epid: &str, tag: Option<&str>) -> (String, String) {
+pub(super) fn callback_base(surl: &str, epid: &str, tag: Option<&str>) -> (String, String) {
     let surl = tag.map_or_else(|| surl.to_string(), |t| tagged_surl(surl, t));
     (surl, epid.to_string())
 }

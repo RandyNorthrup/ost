@@ -12,14 +12,16 @@
 //!   ([`Leg::update_for`]);
 //! - the conversation's keep-alive (TASK-1043): the whole
 //!   UpdateConversationLinks again, 2700 s less 10 to 20% after each of its
-//!   answers ([`Conversation`]).
+//!   answers ([`Conversation`]);
+//! - an answered call's conversation at a new push address (TASK-1041):
+//!   the callbacks its attach registered ([`JoinedLinks`]).
 //!
 //! Leg and conversation each have one [`Keeper`]: it knows the link in use,
 //! sends one request at a time, counts the time to the next from each
 //! answer, and sends nothing once the call has ended.
 
 use super::call_account::CallKey;
-use super::outgoing::LinksUpdate;
+use super::outgoing::{LinksUpdate, Relinked};
 use super::signaling::{Refused, trouter_callback};
 use super::task_guard::AbortOnDrop;
 use anyhow::Result;
@@ -376,6 +378,14 @@ impl Given {
         given
     }
 
+    /// Those given with `other` too.
+    pub(crate) fn add(&self, other: &Self) {
+        if !Arc::ptr_eq(&self.0, &other.0) {
+            let theirs = lock(&other.0).clone();
+            lock(&self.0).extend(theirs);
+        }
+    }
+
     /// Teams' `callParticipantUpdate` with these callbacks at `to`.
     fn body(&self, to: &Base) -> Value {
         let given = lock(&self.0);
@@ -664,6 +674,129 @@ impl Kept for LinksUpdate {
 
     fn kept_alive(&self) {
         self.answered(ROSTER_PUSHES.get().map_or(0, |count| count(&self.tag)));
+    }
+}
+
+/// A conversation joined with a request of its own: as a call was attached
+/// to (an answered call's), or a main meeting's kept without a call while
+/// we're in a breakout room.
+#[derive(Debug, Clone)]
+pub struct Joined {
+    pub(crate) at: Base,
+    /// Our participant.
+    pub(crate) from: Value,
+    /// The callbacks: `roster` and `links`.
+    pub(crate) registered: Value,
+    pub(crate) since: Instant,
+    /// The call callbacks given with it.
+    pub(crate) given: Given,
+}
+
+impl Joined {
+    /// Joined now as `from`, with the callbacks such a join registers.
+    pub(crate) fn new(at: Base, from: Value, given: Given) -> Self {
+        let cb = |name: &str| trouter_callback(&at.0, &at.1, &format!("conversation/{name}/"));
+        let links: serde_json::Map<_, _> = [
+            "conversationEnd",
+            "conversationUpdate",
+            "localParticipantUpdate",
+            "addParticipantSuccess",
+            "addParticipantFailure",
+            "receiveMessage",
+        ]
+        .into_iter()
+        .map(|n| (n.to_string(), Value::String(cb(n))))
+        .collect();
+        let registered = json!({
+            "roster": { "type": "Delta", "rosterUpdate": cb("rosterUpdate") },
+            "links": links,
+        });
+        Self {
+            at,
+            from,
+            registered,
+            since: Instant::now(),
+            given,
+        }
+    }
+}
+
+/// Such a conversation: told of each new push address once, as
+/// a placed call's is, and kept alive.
+#[derive(Default)]
+pub(crate) struct JoinedLinks {
+    joined: Option<Joined>,
+    link: String,
+    tag: String,
+    relinked: Arc<Mutex<Relinked>>,
+    conversation: Conversation,
+}
+
+impl JoinedLinks {
+    /// The conversation `joined`, whose answer gave the notificationLinks
+    /// link `link`; without either only the call's leg is moved. (On a Tokio
+    /// runtime: its keep-alives start.)
+    pub(crate) fn start(
+        joined: Option<Joined>,
+        link: Option<String>,
+        tag: &str,
+        http: &reqwest::Client,
+        key: &CallKey,
+    ) -> Self {
+        let mut links = Self {
+            joined: joined.filter(|_| link.is_some()),
+            link: link.unwrap_or_default(),
+            tag: tag.to_string(),
+            ..Self::default()
+        };
+        if let Some(j) = &links.joined {
+            links.relinked = Relinked::at(j.at.clone());
+            let _ = links.update(http, key);
+            links.conversation.start(j.since);
+        }
+        links
+    }
+
+    pub(crate) fn behind(&self, live: &Base) -> bool {
+        self.joined.as_ref().is_some_and(|j| j.at != *live)
+    }
+
+    /// UpdateConversationLinks with the callbacks at `live`; None when they
+    /// were asked there already.
+    pub(crate) fn update_for(
+        &mut self,
+        live: &Base,
+        http: &reqwest::Client,
+        key: &CallKey,
+    ) -> Option<LinksUpdate> {
+        let joined = self.joined.as_mut().filter(|j| j.at != *live)?;
+        joined.registered = super::outgoing::rebase_callbacks(&joined.registered, &joined.at, live);
+        joined.at = live.clone();
+        lock(&self.relinked).asked = live.clone();
+        self.update(http, key)
+    }
+
+    fn update(&self, http: &reqwest::Client, key: &CallKey) -> Option<LinksUpdate> {
+        let j = self.joined.as_ref()?;
+        Some(self.conversation.keep(LinksUpdate {
+            link: self.link.clone(),
+            body: json!({
+                "participants": { "from": j.from },
+                "roster": j.registered["roster"],
+                "links": j.registered["links"],
+            }),
+            http: http.clone(),
+            token: key.clone(),
+            to: j.at.clone(),
+            relinked: self.relinked.clone(),
+            tag: self.tag.clone(),
+            every: Duration::ZERO,
+            keeper: Weak::new(),
+        }))
+    }
+
+    pub(crate) fn end(&self) {
+        self.conversation.end();
     }
 }
 
