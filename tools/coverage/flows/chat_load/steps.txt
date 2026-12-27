@@ -22,9 +22,11 @@ request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19
 # three chats opened, then again (kept in the run), then once more after a
 # restart (kept on the disk): their page once in all; their thread twice (the
 # chat list reads it for the group's picture at the first start, the first
-# open for its members, pins and tabs); the conversation and the saved marks
-# once in each run, after the messages are on screen the second time; the
-# read horizons on each open, as Teams; the drafts list once in each run.
+# open for its members, pins and tabs); each group's picture once, though the
+# list asks for it ahead of its rows and each row asks too; the conversation
+# and the saved marks once in each run, after the messages are on screen the
+# second time; the read horizons on each open, as Teams; the drafts list once
+# in each run.
 expect 30 chatList.chats.filter(c => c.name.startsWith("Flow open")).length == 3
 rc js chatBackend.selectChat("19:flowopena@thread.v2", "Flow open a")
 expect 20 !chatBackend.messagesLoading && JSON.parse(chatBackend.messagesJson || "[]").map(m => m.text).join() + JSON.parse(chatBackend.chatMembersJson || "[]").length == "Flow check: open a2"
@@ -82,3 +84,4 @@ requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowopenc%4
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenc%40thread.v2? == 2
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowopenc%40thread.v2/rcmetadata == 2
 requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/drafts == 2
+requests GET https://teams.microsoft.com/api/mt/amer/beta/users/11111111-2222-3333-4444-555555555555/mergedProfilePicturev2? == 3

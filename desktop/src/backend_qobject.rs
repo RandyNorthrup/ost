@@ -9,8 +9,9 @@
 //! tested.
 
 use super::backend_qobject_logic::{
-    bump_chat_picture_gen, chat_fetch_landed, chat_fetch_start, chat_picture_note, remembered_url,
-    sign_in_page_address, with_picture_mark,
+    bump_chat_picture_gen, chat_fetch_landed, chat_fetch_start, chat_picture_note,
+    forget_photo_downloads, photo_on_its_way, remembered_url, sign_in_page_address,
+    with_picture_mark,
 };
 use super::*;
 
@@ -3673,6 +3674,13 @@ impl qobject::Backend {
         {
             return;
         }
+        // (The list's prefetch too: its own read of the thread, the first
+        // one, would drop it, and the row's avatar fetch it again.)
+        if let Some((owner, oid)) = photo_target(&format!("chat:{chat}"), None)
+            && photo_on_its_way(teams_cli::auth::session(), &photo_key(owner, &oid, ""))
+        {
+            return;
+        }
         let Some(note) = chat_picture_note(chat) else {
             return;
         };
@@ -3686,6 +3694,9 @@ impl qobject::Backend {
     pub(super) fn forget_photos(mut self: Pin<&mut Self>, id: &str) {
         if let Some(chat) = id.strip_prefix("chat:") {
             bump_chat_picture_gen(chat);
+        }
+        if let Some((owner, oid)) = photo_target(id, None) {
+            forget_photo_downloads(&photo_key(owner, &oid, ""));
         }
         let prefix = format!("{id}\u{1f}");
         self.as_mut()
@@ -3921,8 +3932,11 @@ impl qobject::Backend {
             // (A group chat's picture dropped while this one is on its way
             // makes it stale: see the generation when it lands.)
             let started = chat_fetch_start(owner, &oid);
+            // (Asked for here, not in the task: a download on its way that
+            // ended before the task ran would be made again.)
+            let fetch = fetch_photo(owner, &oid, &name, &key);
             runtime().spawn(async move {
-                let result = fetch_photo(owner, &oid, &name, &key).await;
+                let result = fetch.await;
                 let _ = qt.queue(move |mut this| {
                     this.as_mut().rust_mut().photo_fetching.remove(&id_key);
                     if !chat_fetch_landed(started.as_ref(), &key, result.is_ok()) {

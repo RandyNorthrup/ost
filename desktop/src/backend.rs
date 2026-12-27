@@ -21240,11 +21240,20 @@ pub(crate) fn prefetch_photos(people: Vec<(String, String)>) {
         let n = wanted.len();
         let done = futures::stream::iter(wanted)
             .map(|(owner, oid, name, key)| async move {
+                // (Its avatar fetched it while this one waited its turn.)
+                if photo_from_disk(&key).1 {
+                    return true;
+                }
                 // (A group chat's picture dropped meanwhile: this one goes,
                 // as an avatar's own fetch's would.)
                 let started = backend_qobject_logic::chat_fetch_start(owner, &oid);
-                let ok = fetch_photo(owner, &oid, &name, &key).await.is_ok();
-                backend_qobject_logic::chat_fetch_landed(started.as_ref(), &key, ok) && ok
+                // (Held until it has landed: it is on its way until then,
+                // for check_chat_picture.)
+                let fetch = fetch_photo(owner, &oid, &name, &key);
+                let ok = fetch.clone().await.is_ok();
+                let landed = backend_qobject_logic::chat_fetch_landed(started.as_ref(), &key, ok);
+                drop(fetch);
+                landed && ok
             })
             .buffer_unordered(4)
             .filter(|ok| std::future::ready(*ok))
@@ -21404,7 +21413,7 @@ fn photo_by_id_in(dir: &std::path::Path, prefix: &str) -> Option<std::path::Path
 }
 
 /// What a picture download did to the cache.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PhotoFetched {
     /// The picture's URL, or None when the account has none.
     pub url: Option<String>,
@@ -21413,10 +21422,28 @@ pub(crate) struct PhotoFetched {
     pub changed: bool,
 }
 
+/// A picture's download into the cache ([`download_photo`]), the one on its
+/// way when there is one ([`backend_qobject_logic::photo_download`]).
+fn fetch_photo(
+    owner: api::directory::PhotoOwner,
+    oid: &str,
+    name: &str,
+    key: &str,
+) -> backend_qobject_logic::PhotoDownload {
+    let (oid, name, file) = (oid.to_string(), name.to_string(), key.to_string());
+    backend_qobject_logic::photo_download(teams_cli::auth::session(), key, move || {
+        Box::pin(async move {
+            download_photo(owner, &oid, &name, &file)
+                .await
+                .map_err(std::sync::Arc::new)
+        })
+    })
+}
+
 /// Download a picture into the cache (asked with the kept copy's ETag, if
 /// any): a new or changed picture is written with its ETag, an unchanged
 /// one is only marked checked (`<key>.checked`), so its file and URL stay.
-async fn fetch_photo(
+async fn download_photo(
     owner: api::directory::PhotoOwner,
     oid: &str,
     name: &str,
@@ -21724,7 +21751,7 @@ fn unique_tmp(path: &std::path::Path, ext: &str) -> std::path::PathBuf {
 }
 
 /// A 304 for a picture whose file is gone (removed while the conditional
-/// request was on the way): [`fetch_photo`] asks again without the ETag.
+/// request was on the way): [`download_photo`] asks again without the ETag.
 #[derive(Debug)]
 struct PictureNotKept;
 impl std::fmt::Display for PictureNotKept {
@@ -21734,7 +21761,7 @@ impl std::fmt::Display for PictureNotKept {
 }
 impl std::error::Error for PictureNotKept {}
 
-/// [`fetch_photo`]'s cache side, for a picture as the service answered.
+/// [`download_photo`]'s cache side, for a picture as the service answered.
 fn store_photo(
     dir: &std::path::Path,
     key: &str,

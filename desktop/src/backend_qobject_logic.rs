@@ -4,7 +4,9 @@
 //! The core Backend's pure helpers, apart from its Qt glue
 //! (backend_qobject.rs), so they're measured and unit-tested.
 
-use super::{photo_dir, photo_store_lock};
+use super::{PhotoFetched, photo_dir, photo_store_lock};
+use futures::FutureExt;
+use futures::future::{BoxFuture, Shared, WeakShared};
 use std::collections::HashMap;
 use teams_cli::api;
 
@@ -135,6 +137,177 @@ pub(crate) fn chat_picture_note(chat: &str) -> Option<std::path::PathBuf> {
         (h ^ b as u32).wrapping_mul(0x01000193)
     });
     Some(photo_dir()?.join(format!("chat-{h:08x}.pic")))
+}
+
+/// A picture's download, waited for by everyone who asked for the picture
+/// while it was on its way; its error is everyone's too.
+pub(crate) type PhotoDownload = Shared<PhotoDownloading>;
+type PhotoDownloading = BoxFuture<'static, Result<PhotoFetched, std::sync::Arc<anyhow::Error>>>;
+
+/// Downloads by sign-in session and the picture's name in the cache
+/// (photo_key), each for as long as someone holds it.
+type PhotoDownloads = HashMap<(u64, String), WeakShared<PhotoDownloading>>;
+
+/// The downloads on their way.
+static PHOTO_DOWNLOADS: std::sync::Mutex<Option<PhotoDownloads>> = std::sync::Mutex::new(None);
+
+/// The download of the picture `key` that is on its way in this sign-in
+/// session, else the one `start` makes. (A start's prefetch and the row's
+/// avatar ask for the same picture: each asked the service, a group's for
+/// its chat's thread as well.)
+pub(crate) fn photo_download(
+    session: u64,
+    key: &str,
+    start: impl FnOnce() -> PhotoDownloading,
+) -> PhotoDownload {
+    let mut downloads = PHOTO_DOWNLOADS.lock().unwrap_or_else(|e| e.into_inner());
+    let downloads = downloads.get_or_insert_with(Default::default);
+    downloads.retain(|_, d| d.upgrade().is_some());
+    let at = (session, key.to_string());
+    if let Some(on_its_way) = downloads.get(&at).and_then(WeakShared::upgrade) {
+        return on_its_way;
+    }
+    let download = start().shared();
+    if let Some(weak) = download.downgrade() {
+        downloads.insert(at, weak);
+    }
+    download
+}
+
+/// Whether two pictures' names in the cache are of the same person, chat or
+/// team (`<owner>-<id>-<name hash>`), whatever name each was asked with.
+fn same_owner(a: &str, b: &str) -> bool {
+    a.rsplit_once('-').map(|(owner, _)| owner) == b.rsplit_once('-').map(|(owner, _)| owner)
+}
+
+/// Whether a download of `key`'s owner's picture is on its way in this
+/// sign-in session, or hasn't landed yet.
+pub(crate) fn photo_on_its_way(session: u64, key: &str) -> bool {
+    PHOTO_DOWNLOADS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .is_some_and(|m| {
+            m.iter()
+                .any(|((s, k), d)| *s == session && same_owner(k, key) && d.upgrade().is_some())
+        })
+}
+
+/// `key`'s owner's picture was dropped: whoever asks from now on doesn't
+/// join a download that may bring the old one.
+pub(crate) fn forget_photo_downloads(key: &str) {
+    if let Some(m) = PHOTO_DOWNLOADS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        m.retain(|(_, k), _| !same_owner(k, key));
+    }
+}
+
+// One picture asked for by several at once is downloaded once; the picture
+// of another sign-in, or one dropped meanwhile, isn't taken for it.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod photo_download_tests {
+    use super::*;
+    use futures::channel::oneshot;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    fn picture(url: &str) -> PhotoFetched {
+        PhotoFetched {
+            url: Some(url.to_string()),
+            changed: true,
+        }
+    }
+
+    /// A download that ends when the sender says how, counted as it starts.
+    fn asked(
+        started: &Arc<AtomicUsize>,
+    ) -> (
+        oneshot::Sender<anyhow::Result<PhotoFetched>>,
+        impl FnOnce() -> PhotoDownloading + use<>,
+    ) {
+        let (end, ends) = oneshot::channel();
+        let started = started.clone();
+        (end, move || {
+            started.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async move { ends.await.expect("ended").map_err(Arc::new) })
+        })
+    }
+
+    #[test]
+    fn a_picture_on_its_way_is_joined_until_it_has_landed() {
+        let started = Arc::new(AtomicUsize::new(0));
+        let key = "chat-joined-00000001";
+        let (end, first) = asked(&started);
+        let prefetch = photo_download(1, key, first);
+        let (_unused, second) = asked(&started);
+        let avatar = photo_download(1, key, second);
+        assert_eq!(started.load(Ordering::SeqCst), 1);
+        assert!(photo_on_its_way(1, "chat-joined-00000002"), "any name");
+        assert!(!photo_on_its_way(2, key), "another sign-in's");
+        assert!(!photo_on_its_way(1, "chat-other-00000001"));
+        end.send(Ok(picture("a"))).unwrap();
+        assert_eq!(
+            futures::executor::block_on(avatar).unwrap(),
+            picture("a"),
+            "whoever joined can wait alone"
+        );
+        // (Not landed yet: the prefetch still holds it.)
+        assert!(photo_on_its_way(1, key));
+        assert_eq!(futures::executor::block_on(prefetch).unwrap(), picture("a"));
+        assert!(!photo_on_its_way(1, key));
+        let (_end, third) = asked(&started);
+        let _later = photo_download(1, key, third);
+        assert_eq!(started.load(Ordering::SeqCst), 2, "asked for again");
+    }
+
+    #[test]
+    fn a_failed_download_fails_for_everyone_and_the_next_ask_tries_again() {
+        let started = Arc::new(AtomicUsize::new(0));
+        let key = "chat-failed-00000001";
+        let (end, first) = asked(&started);
+        let a = photo_download(1, key, first);
+        let (_unused, second) = asked(&started);
+        let b = photo_download(1, key, second);
+        assert_eq!(started.load(Ordering::SeqCst), 1);
+        end.send(Err(anyhow::anyhow!("no answer"))).unwrap();
+        for d in [a, b] {
+            let e = futures::executor::block_on(d).unwrap_err();
+            assert_eq!(e.to_string(), "no answer");
+        }
+        let (_end, third) = asked(&started);
+        let _again = photo_download(1, key, third);
+        assert_eq!(started.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn another_sign_in_or_a_dropped_picture_downloads_its_own() {
+        let started = Arc::new(AtomicUsize::new(0));
+        let (key, other) = ("chat-dropped-00000001", "chat-kept-00000001");
+        let (_a, first) = asked(&started);
+        let _old = photo_download(1, key, first);
+        let (_b, second) = asked(&started);
+        let _theirs = photo_download(2, key, second);
+        assert_eq!(started.load(Ordering::SeqCst), 2, "another sign-in");
+        let (_c, third) = asked(&started);
+        let _other = photo_download(1, other, third);
+        // The chat's picture is dropped, asked with whatever name.
+        forget_photo_downloads("chat-dropped-00000002");
+        assert!(!photo_on_its_way(1, key) && !photo_on_its_way(2, key));
+        assert!(photo_on_its_way(1, other), "another chat's goes on");
+        let (end, fourth) = asked(&started);
+        let new = photo_download(1, key, fourth);
+        assert_eq!(started.load(Ordering::SeqCst), 4, "not the old one");
+        let (_e, fifth) = asked(&started);
+        let joined = photo_download(1, key, fifth);
+        assert_eq!(started.load(Ordering::SeqCst), 4, "the new one is joined");
+        end.send(Ok(picture("new"))).unwrap();
+        drop(new);
+        assert_eq!(futures::executor::block_on(joined).unwrap(), picture("new"));
+    }
 }
 
 // A group chat's picture fetched while the chat's picture was dropped (an
