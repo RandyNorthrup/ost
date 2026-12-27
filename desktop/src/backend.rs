@@ -1930,6 +1930,9 @@ mod call_end_logic;
 /// (on_call_event, TASK-0943.06).
 #[path = "call_handover_logic.rs"]
 mod call_handover_logic;
+/// Per-second call stats, muted speech and network strength decisions (spawn_call_stats_logger, TASK-0943.09).
+#[path = "call_stats_logic.rs"]
+mod call_stats_logic;
 /// A second call while in a call (TASK-0502).
 #[path = "call_waiting.rs"]
 mod call_waiting;
@@ -8053,102 +8056,79 @@ fn spawn_call_park_check(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>)
 fn spawn_call_stats_logger(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     spawn_call_park_check(qt.clone());
     runtime().spawn(async move {
-        let mut tick = 0u64;
-        let mut muted_speech = teams_cli::calling::muted_speech::Detector::new();
+        let mut state = call_stats_logic::CallStatsState::new();
         // Call health's 15 s window starts with the call.
         *health_sampler().lock().unwrap_or_else(|e| e.into_inner()) =
             teams_cli::calling::call_health::Sampler::new();
-        let mut speaking_muted = false;
-        // Your network strength as told to the meeting (TASK-0646).
-        let mut nsi_report = teams_cli::calling::network_quality::Reporter::default();
         loop {
             tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            tick += 1;
+            let now_ms = teams_cli::clock::now_ms();
             health_sampler()
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
-                .sample(
-                    &teams_cli::calling::call_health::current(),
-                    teams_cli::clock::now_ms(),
-                );
-            // Talking with the mic off (Teams checks with each stats poll).
-            let muted = {
+                .sample(&teams_cli::calling::call_health::current(), now_ms);
+            let snap = {
                 let slot = call_slot().lock().await;
-                match (slot.active.as_ref(), slot.outgoing.as_ref()) {
-                    (Some(call), _) => Some(call.is_muted()),
-                    (None, Some(call)) => Some(call.is_muted() || call.is_server_muted()),
-                    (None, None) => None,
+                call_stats_logic::CallSnapshot {
+                    active: slot
+                        .active
+                        .as_ref()
+                        .map(|c| (c.is_muted(), c.network_strength())),
+                    outgoing: slot.outgoing.as_ref().map(|c| {
+                        (
+                            c.is_muted(),
+                            c.is_server_muted(),
+                            c.network_strength(),
+                            calling::ROSTER_PEOPLE.load(std::sync::atomic::Ordering::Relaxed),
+                        )
+                    }),
                 }
             };
-            if let Some(muted) = muted {
-                let signal = teams_cli::calling::audio::take_mic_signal();
-                let strength = {
-                    let slot = call_slot().lock().await;
-                    slot.outgoing.as_ref().map(|c| c.network_strength())
-                };
-                if let (Some(w), Some(strength)) = (
-                    echo_watch()
+            let action = state.step(
+                &snap,
+                now_ms,
+                teams_cli::calling::audio::take_mic_signal,
+                teams_cli::calling::audio::mic_recent_level,
+                |muted, signal, strength| {
+                    if let Some(w) = echo_watch()
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
-                        .as_mut(),
-                    strength,
-                ) {
-                    w.second(muted, signal, strength);
-                    w.devices(&teams_cli::calling::device_health::devices());
-                }
-                let now = muted_speech.report(muted, teams_cli::calling::audio::mic_recent_level());
-                if now != speaking_muted {
-                    speaking_muted = now;
-                    tracing::info!(speaking_muted = now, "speaking while muted");
-                    let _ = qt.queue(move |_| calling::set_call_speaking_while_muted(now));
-                }
-            }
-            // Teams' network strength (your name tag's bars), each second.
-            let strength = {
-                let slot = call_slot().lock().await;
-                if let Some(call) = slot.active.as_ref() {
-                    Some(call.network_strength())
-                } else {
-                    slot.outgoing.as_ref().map(|c| c.network_strength())
-                }
-            };
-            let Some(strength) = strength else {
-                if speaking_muted {
-                    let _ = qt.queue(|_| calling::set_call_speaking_while_muted(false));
-                }
-                return;
-            };
-            let name = strength.name();
-            let _ = qt.queue(move |_| {
-                if calling::call_network_strength().to_string() != name {
-                    calling::set_call_network_strength(QString::from(name));
-                }
-            });
-            // A meeting's others see your bars from what you tell it
-            // (Teams' reportToRemote: changes, at most every 10 s).
-            let people = {
-                let slot = call_slot().lock().await;
-                slot.outgoing
-                    .as_ref()
-                    .map(|_| calling::ROSTER_PEOPLE.load(std::sync::atomic::Ordering::Relaxed))
-            };
-            match people {
-                Some(people) => {
-                    if let Some(level) =
-                        nsi_report.due(strength, teams_cli::clock::now_ms(), people)
+                        .as_mut()
                     {
-                        tokio::spawn(async move {
-                            if let Some(Err(e)) =
-                                outgoing_op(|call| call.network_state_op(level)).await
-                            {
-                                tracing::debug!("network strength not told: {}", short_error(&e));
-                            }
-                        });
+                        call_stats_logic::record_echo_tick(
+                            w,
+                            muted,
+                            signal,
+                            strength,
+                            &teams_cli::calling::device_health::devices(),
+                        );
                     }
+                },
+            );
+            if let Some(now) = action.speaking_muted {
+                if action.keep_running {
+                    tracing::info!(speaking_muted = now, "speaking while muted");
                 }
-                None => nsi_report = Default::default(),
+                let _ = qt.queue(move |_| calling::set_call_speaking_while_muted(now));
             }
-            if !tick.is_multiple_of(5) {
+            if !action.keep_running {
+                return;
+            }
+            if let Some(name) = action.strength_name {
+                let _ = qt.queue(move |_| {
+                    if calling::call_network_strength().to_string() != name {
+                        calling::set_call_network_strength(QString::from(name));
+                    }
+                });
+            }
+            if let Some(level) = action.report_level {
+                tokio::spawn(async move {
+                    if let Some(Err(e)) = outgoing_op(|call| call.network_state_op(level)).await {
+                        tracing::debug!("network strength not told: {}", short_error(&e));
+                    }
+                });
+            }
+            if !action.log_audio {
                 continue;
             }
             let slot = call_slot().lock().await;
