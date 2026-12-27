@@ -127,7 +127,17 @@ Popup {
         pendScope = scope; pendEdit = edit; pendExpiration = expiry || ""; pendPassword = pass || ""
         view = "settings"
     }
+    /// In front of what this dialog asks ("od12:3:info": this dialog's third
+    /// opening): several of them hear every answer, and one can come when
+    /// another file shows (TASK-1339). The core reads what follows the last ":".
+    readonly property string tag: "od" + Math.floor(Math.random() * 1e9) + ":"
+    property int opening: 0
+    /// The first opening in a row on this same file.
+    property int fileSince: 0
+    function request(op, args, about) { Backends.files.shareAction(tag + opening + ":" + op, JSON.stringify(about || item), JSON.stringify(args)) }
     function openFor(itemRef, name, type) {
+        opening++
+        if (JSON.stringify(itemRef) !== JSON.stringify(item)) fileSince = opening
         chatMode = false; sheetMode = false; filesLook = false; pickerError = false
         hiddenScopes = []
         item = itemRef; fileName = name || ""; fileType = type || ""
@@ -136,7 +146,7 @@ Popup {
         open()
         load()
     }
-    function load() { Backends.files.shareAction("info", JSON.stringify(item), "{}") }
+    function load() { request("info", {}) }
     /// The person's role on its way ({login, role}), null when none is.
     property var roleSent: null
     /// Changes who has access ("role", "unlink", "stop"): what was refused
@@ -144,7 +154,7 @@ Popup {
     function change(op, args) {
         error = ""
         if (op === "role") roleSent = args
-        Backends.files.shareAction(op, JSON.stringify(item), JSON.stringify(args))
+        request(op, args)
     }
     /// What was refused, for a screen reader: said once it shows (ErrorText).
     signal announced(string text)
@@ -152,8 +162,14 @@ Popup {
     onLinkErrorChanged: if (linkError) announced(linkError)
     Connections {
         target: Backends.files
-        function onShareDone(op, result, error) {
-            if (!root.opened) return
+        function onShareDone(answer, result, error) {
+            if (!root.opened || !answer.startsWith(root.tag)) return
+            const rest = answer.slice(root.tag.length), op = rest.slice(rest.indexOf(":") + 1), turn = parseInt(rest)
+            if (turn !== root.opening) {
+                // (Changed on this same file before it was closed and opened again: read again, or the old list stays.)
+                if (turn >= root.fileSince && !error && op !== "info" && op !== "people") root.load()
+                return
+            }
             const v = result ? JSON.parse(result) : null
             if (op === "info") {
                 if (error) { root.error = error; return }
@@ -219,13 +235,13 @@ Popup {
             copied = linkSentence(3, false, false)
             return
         }
-        Backends.files.shareAction("link", JSON.stringify(item), JSON.stringify({ scope: linkScope, edit: linkEdit, expiration: expiration, password: password }))
+        request("link", { scope: linkScope, edit: linkEdit, expiration: expiration, password: password })
     }
     function send() {
         if (!picked.length || sending) return
         error = ""; sending = true
         invited = picked.map(p => p.DisplayText); invitedEdit = sendEdit
-        Backends.files.shareAction("send", JSON.stringify(item), JSON.stringify({ people: picked, edit: sendEdit, message: message }))
+        request("send", { people: picked, edit: sendEdit, message: message })
     }
     function pick(p) {
         picked = picked.concat([p]); query = ""; suggestions = []
@@ -359,7 +375,7 @@ Popup {
                             clip: true
                             onTextChanged: {
                                 root.query = text
-                                if (text.trim().length) Backends.files.shareAction("people", JSON.stringify({ site: root.item ? root.item.site : "" }), JSON.stringify({ query: text.trim() }))
+                                if (text.trim().length) root.askPeople(text.trim())
                                 else root.suggestions = []
                             }
                             Keys.onReturnPressed: if (root.suggestions.length) root.pick(root.suggestions[0])
@@ -446,7 +462,7 @@ Popup {
                             HoverHandler { id: sdh; cursorShape: Qt.PointingHandCursor }
                             // The directory search is the same people search, with
                             // what is typed.
-                            TapHandler { onTapped: Backends.files.shareAction("people", JSON.stringify({ site: root.item ? root.item.site : "" }), JSON.stringify({ query: root.query.trim() })) }
+                            TapHandler { onTapped: root.askPeople(root.query.trim()) }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Search directory")
                         }
@@ -995,7 +1011,7 @@ Popup {
                     onAsked: question => root.ask = question
                     onChanged: link => {
                         root.linkBusy = true; root.linkError = ""; root.error = ""
-                        Backends.files.shareAction(root.linkTurn + ":relink", JSON.stringify(root.item), JSON.stringify(link))
+                        root.request(root.linkTurn + ":relink", link)
                     }
                 }
 
@@ -1190,10 +1206,11 @@ Popup {
     /// Link settings' "People you choose": a person picked from the
     /// suggestions under its box.
     function pickInline(p) { picked = picked.concat([p]); query = ""; suggestions = [] }
+    function askPeople(q) { request("people", { query: q }, { site: item ? item.site : "" }) }
     /// People matching what is typed (SharePoint's people picker).
     function findPeople(text) {
         query = text
-        if (text.trim().length) Backends.files.shareAction("people", JSON.stringify({ site: item ? item.site : "" }), JSON.stringify({ query: text.trim() }))
+        if (text.trim().length) askPeople(text.trim())
         else suggestions = []
     }
     /// A link's gear (More link options): that link's own settings.

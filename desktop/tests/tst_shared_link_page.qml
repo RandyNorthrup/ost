@@ -21,6 +21,7 @@ Item {
     Component.onCompleted: { Backends.core = backend; Backends.files = filesBackend }
 
     Ost.OneDriveShare { id: dlg }
+    Ost.OneDriveShare { id: other }
     SignalSpy { id: heard; target: dlg; signalName: "announced" }
 
     TestCase {
@@ -40,9 +41,20 @@ Item {
                 links: [link("secret", { kind: 6, edit: true, role: 2, expiration: ends, requires_password: true, password_by: "OST Test 1" }),
                     link("people", { kind: 6, scope: 2 }), link("company", { kind: 2, scope: 1 }), link("noload", { kind: 6, role: 7, expiration: ends })] }
         }
-        function done(op, value, error) { filesBackend.shareDone(op, value === undefined ? "" : JSON.stringify(value), error || "") }
+        /// The core's answer: to `op` of the opening that shows, or to an op as it was sent.
+        function done(op, value, error) { filesBackend.shareDone(op.startsWith(dlg.tag) ? op : dlg.tag + dlg.opening + ":" + op, value === undefined ? "" : JSON.stringify(value), error || "") }
+        /// The last `op` asked for, as it was sent.
+        function asked(op) { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && c[1].endsWith(":" + op)).pop()[1] }
+        /// Closed, and opened on the file `name`, whose own people and links are read.
+        function openNext(name) {
+            dlg.close()
+            tryVerify(() => !dlg.visible)
+            dlg.openManage({ site: "s", list: "l", item: name }, name + ".pdf", "pdf")
+            tryVerify(() => dlg.opened)
+        }
         /// What was asked of the service, but for reading the file's sharing.
-        function sent() { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && c[1] !== "info").map(c => [c[1].split(":").pop(), JSON.parse(c[3])]) }
+        function sent() { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && !c[1].endsWith(":info")).map(c => [c[1].split(":").pop(), JSON.parse(c[3])]) }
+        function readings() { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && c[1].endsWith(":info")).length }
         /// The last change sent, by the name its answer comes back with.
         function change() { return filesBackend.mockCalls.filter(c => c[0] === "shareAction" && /relink$/.test(c[1])).pop()[1] }
 
@@ -136,7 +148,7 @@ Item {
             filesBackend.mockCalls = []
             done(op)
             compare(dlg.view, "manage")
-            compare(filesBackend.mockCalls.filter(c => c[1] === "info").length, 1, "the links are read again")
+            compare(readings(), 1, "the links are read again")
         }
 
         function test_a_link_that_cant_be_downloaded_stays_so() {
@@ -203,7 +215,7 @@ Item {
             done(first, undefined, data.error)
             compare([dlg.view, page.link.share_id, page.expiration, page.busy], ["link", "noload", "", false], "still open, with what was chosen")
             verify(!shows("link-error"), "nothing was said against this one")
-            compare(filesBackend.mockCalls.filter(c => c[1] === "info").length, data.error ? 0 : 1, "the links are read again")
+            compare(readings(), data.error ? 0 : 1, "the links are read again")
             press(part("link-apply"))
             answer("Change")
             compare(sent()[0][1].share_id, "noload")
@@ -318,6 +330,70 @@ Item {
             answer("Remove")
             compare(dlg.view, "manage")
             refused("role", "manage-error")
+        }
+
+        // An answer for the file shown before (TASK-1339).
+        function test_a_late_reading_is_not_the_next_files() {
+            dlg.load()
+            const late = asked("info")
+            openNext("b")
+            const own = asked("info")
+            done(late, info())
+            compare(dlg.info, null, "still nothing read of this one")
+            done(own, Object.assign(info(), { people: [{ name: "Ann", login: "ann", role: 1, direct: true }], links: [] }))
+            compare(dlg.info.people.map(p => p.name), ["Ann"], "its own answer")
+            done(late, info())
+            compare(dlg.info.people.map(p => p.name), ["Ann"], "a late one afterwards")
+        }
+        function test_a_late_change_is_not_the_next_files_data() {
+            return [{ tag: "role", error: "" }, { tag: "role", error: "No" }, { tag: "unlink", error: "No" }, { tag: "stop", error: "No" }, { tag: "send", error: "No" }, { tag: "send", error: "" }, { tag: "link", error: "" }]
+                .map(r => ({ tag: r.tag + (r.error ? " refused" : " done"), op: r.tag, error: r.error }))
+        }
+        function test_a_late_change_is_not_the_next_files(data) {
+            dlg.change(data.op, {})
+            const late = asked(data.op)
+            openNext("b")
+            done("info", info())
+            filesBackend.mockCalls = []; backend.mockCalls = []
+            heard.clear()
+            done(late, data.op === "link" ? { url: "https://files.example.test/late" } : undefined, data.error)
+            compare([dlg.view, dlg.error, heard.count, dlg.copied], ["manage", "", 0, ""], "nothing said, nothing opened")
+            compare([readings(), backend.mockCalls.filter(c => c[0] === "copyText").length], [0, 0], "nothing read or copied")
+        }
+        function test_a_late_refusal_of_a_link_is_not_the_next_files() {
+            gear(0)
+            press(part("link-expiration-clear"))
+            press(part("link-apply"))
+            answer("Change")
+            const late = change()
+            openNext("b")
+            done("info", info())
+            dlg.tab = "links"
+            const page = pageOf(0)
+            press(part("link-expiration-clear"))
+            done(late, undefined, "Links must end sooner")
+            compare([dlg.view, dlg.error, page.error, page.expiration], ["link", "", "", ""], "its page stays as it was")
+        }
+        // Another of these dialogs asks as this one does: its answers aren't for this.
+        function test_another_dialogs_answer() {
+            openNext("b")
+            // (Opened as often as this one: only its name tells them apart.)
+            other.opening = dlg.opening
+            other.load()
+            const its = asked("info")
+            verify(!its.startsWith(dlg.tag) && its.endsWith(":" + dlg.opening + ":info"), its)
+            filesBackend.shareDone(its, JSON.stringify(info()), "")
+            compare(dlg.info, null)
+        }
+        // On the same file, a change that went through late is read again.
+        function test_a_late_change_to_the_same_file_is_read() {
+            dlg.change("role", { login: "bob", role: 2 })
+            const late = asked("role")
+            openNext("i")
+            done("info", info())
+            filesBackend.mockCalls = []
+            done(late)
+            compare([readings(), dlg.error, dlg.view], [1, "", "manage"])
         }
 
         function test_the_same_link_again_while_its_change_is_on_its_way() {
