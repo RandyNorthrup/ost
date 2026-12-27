@@ -396,7 +396,7 @@ pub async fn fetch_entries(client: &TeamsClient) -> Result<(Vec<Value>, String)>
         sharing::get_with(&path, &[("accept", "application/json")])
             .await
             .unwrap_or_else(|e| {
-                tracing::debug!("Shared with you: {e:#}");
+                tracing::debug!("Shared with you: {}", super::client::log_error(&e, 200));
                 Value::Null
             })
     };
@@ -420,7 +420,7 @@ pub async fn collaborator_ids(personal: &str) -> Vec<String> {
     {
         Ok(v) => parse_collaborator_ids(&v),
         Err(e) => {
-            tracing::warn!("Collaborators: {e:#}");
+            tracing::warn!("Collaborators: {}", super::client::log_error(&e, 200));
             Vec::new()
         }
     }

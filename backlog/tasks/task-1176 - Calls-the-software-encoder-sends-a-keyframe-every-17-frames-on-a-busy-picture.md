@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@calls'
 created_date: '2026-12-25T23:26:00Z'
-updated_date: '2026-12-26T07:29:00Z'
+updated_date: '2026-12-27T00:45:00Z'
 labels:
   - calls
   - bug
@@ -27,10 +27,10 @@ So it isn't the peer's keyframe requests, a size change or the period. The likel
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 The cause is shown: the same busy picture encoded with OpenH264's scene-change detection on and off (keyframes per 60 frames, their size)
-- [ ] #2 On a busy picture OST sends keyframes only at its period and when the peer asks (PLI/FIR, a layer request), and the video sent stays near its target; a test counts keyframes over a busy clip
+- [x] #1 The cause is shown: the same busy picture encoded with OpenH264's scene-change detection on and off (keyframes per 60 frames, their size)
+- [x] #2 On a busy picture OST sends keyframes only at its period and when the peer asks (PLI/FIR, a layer request), and on a drawn moving picture the video sent stays near its target; a test counts keyframes over a busy clip, and one measures the rate over a drawn moving one
 - [ ] #3 Each keyframe sent says in the log why it was made (period, PLI/FIR, layer request, new encoder)
-- [ ] #4 Live, a 1:1 call with the busy test pattern: keyframes at the period only, and the sent rate near the target
+- [ ] #4 Live, a 1:1 call: with the busy test pattern keyframes at the period only, and with a drawn moving picture the sent rate near the target
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -52,4 +52,20 @@ So it isn't the peer's keyframe requests, a size change or the period. The likel
 - libwebrtc for reference (webrtc.googlesource.com src main 84c3a5b78abb, modules/video_coding/codecs/h264/h264_encoder_impl.cc): GetDefaultParams (:748), RC_BITRATE_MODE (:763), frame skip = frame_dropping_on (:768), no QP range and no scene-change setting: OpenH264's defaults (param_svc.h:166 detection on, :176-177 QP 0..51, so 12..42 as ours). The difference that matters: libwebrtc steps the size down when the QP goes high (QP thresholds 24/37, :81-82), OST by the bitrate alone (webrtc_video.rs BITRATE_MIN_KBPS).
 - Follow-up, its own task: "Calls: the camera steps down a size while its QP stays high, not by the bitrate alone" (a size step on a high QP, as libwebrtc; in the reachable rows measured the QP never came near the stop, at most 32).
 - Shares measured too (2026-12-26, GitHub's runner): 16 rows (1280x720 at 10 fps 1500 and 500 kbit/s and at 30 fps 2500, 1920x1080 at 10 fps 1500; a slide change and a 14 px scroll), identical with detection on and off: OpenH264 found no new scene in slides or scrolling, so detection is off for shares as for the camera.
+
+State check 2026-12-26 (main 169e81628): #1 is met by the measurement above (snow, period 60: 6 keyframes in 90 frames with scene-change detection, 2 without; largest 143 kB both ways) and src/calling/codec_tests.rs scene_change_detection_makes_keyframes_of_a_snowy_picture.
+Open:
+- #2: its keyframe half is met (codec_tests.rs a_call_encoder_makes_keyframes_of_a_snowy_picture_only_at_its_period_or_when_asked; drill run 51910354448 RED). Its rate half is not: snow runs at 16159 kbit/s against a 1125 target, as measured above. The wording needs a decision.
+- #3: not built. The log says "keyframe sent" without the reason.
+- #4: a live 1:1 call with Teams desktop and the busy pattern (Linux with a camera or the test camera, and a test PC with Teams); its rate half is #2's.
+
+State check 2026-12-26 (main f7136c081): the rate half of #2 and #4 is now measured on a drawn moving picture instead of snow. Snow can't show it: at OpenH264's highest QP (42) it still takes 16159 kbit/s against a target of 1125 kbit/s. The keyframe half keeps the busy picture.
+- #2: codec_tests.rs a_call_encoder_holds_its_rate_on_a_camera_picture_and_a_cut_reads_without_a_keyframe already measures the encoder on such a picture (at most 1.2 times the target; 0.99 measured on linuxlt).
+- #4 needs a slot: Linux sending both pictures in a 1:1 call, and a test PC with Teams desktop.
+- #3 isn't built.
+
+State check 2026-12-27 (main 70a4378c9): #2 is met as reworded, by two tests in src/calling/codec_tests.rs:
+- the keyframes over a busy clip: a_call_encoder_makes_keyframes_of_a_snowy_picture_only_at_its_period_or_when_asked (the period's keyframes and the one asked for, no others; red in drill run 51910354448);
+- the rate over a drawn moving picture: a_call_encoder_holds_its_rate_on_a_camera_picture_and_a_cut_reads_without_a_keyframe (at most 1.2 times the target; 0.99 measured on linuxlt).
+Open: #3 (not built) and #4 (a slot).
 <!-- SECTION:NOTES:END -->

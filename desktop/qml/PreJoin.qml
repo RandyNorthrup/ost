@@ -1505,7 +1505,8 @@ Window {
             }
             // Teams' quick picker (video-effects-quick-picker): "Backgrounds"
             // (12 px) over a row of 74 x 42 tiles in 82 x 50 cells from 10
-            // in (None, the blur tile, Teams' first four backgrounds),
+            // in (None, the blur tile, Decorate, then Teams' backgrounds: 6
+            // columns from a 500 px picker, else 4, TASK-1048),
             // "Filters" and its row (None, Teams' quick-picker filters) and
             // "More video effects" (12 px, brand) at the end; with the
             // camera off, "To enable video effects, turn on camera".
@@ -1637,8 +1638,7 @@ Window {
                             }
                         }
                         // Teams' Style my room entry, after Blur (TASK-0778);
-                        // the row keeps its six places until Teams' own
-                        // quick picker with the tile is measured.
+                        // it takes one of the row's columns (TASK-1048).
                         Cell {
                             visible: win.fx.showStyleMyRoom
                             EffectTile {
@@ -1649,7 +1649,9 @@ Window {
                             }
                         }
                         Repeater {
-                            model: win.fx.quickImages(win.fx.showStyleMyRoom ? 3 : 4)
+                            // (As many as the picker's width leaves after
+                            // None, blur and Decorate: Teams' rule, TASK-1048.)
+                            model: win.fx.prejoinImages(picker.width, !win.narrow)
                             Cell {
                                 required property var modelData
                                 EffectTile {
@@ -1682,7 +1684,8 @@ Window {
                             }
                         }
                         Repeater {
-                            model: win.fx.quickFilters
+                            // (None and as many as the row's columns leave.)
+                            model: win.fx.quickFilters.slice(0, Math.max(0, win.fx.prejoinColumns(picker.width, !win.narrow) - 1))
                             Cell {
                                 required property var modelData
                                 EffectTile {

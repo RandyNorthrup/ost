@@ -517,7 +517,7 @@ Rectangle {
                             color: root.th.onFill(hcFill3, root.th.text)
                         }
                         HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: hcFill3.modelData === qsTr("Call") ? root.callBack(it.modelData) : root.chatWith(it.modelData) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: hcFill3.modelData === qsTr("Call") ? root.callBack(it.modelData) : root.chatWith(it.modelData) }
                         Accessible.role: Accessible.Button
                         Accessible.name: hcFill3.modelData
                     }

@@ -3,8 +3,9 @@ id: TASK-1103
 title: A message in one chat doesn't read the whole chat list again
 status: To Do
 assignee:
-  - '@compose-agent'
+  - '@coverage-agent'
 created_date: '2026-12-24T14:55:00Z'
+updated_date: '2026-12-27T15:43:00Z'
 labels:
   - performance
   - parity
@@ -31,3 +32,21 @@ Teams desktop updates the one conversation a push names and doesn't read the lis
 - [ ] #3 Teams desktop's behaviour for the same push is read and written down (requests seen on winpc), and OST matches it
 - [ ] #4 main is checked for the same reads; the fix goes where they happen
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Live capture 2026-12-26 17:05-17:11 UTC (@coverage-agent's slot runner s1103cap, linuxlt, OST as OST Test 3 in the three-member fixture chat; OST's own send and delete, ids from OST's answers, both proven gone after): after an own DELETE, OST reads the whole chat list every time; after an own SEND, only when a second Conversation push says Later.
+- A1 (send): pushes Message (list_read None), Conversation (None), Conversation (Later); whole list read +4.4 s (321 chats, 9 pages), reloaded.
+- B1 (delete): one Thread push (Later); whole list read +4.8 s (321 chats, 9 pages), reloaded.
+- A2 (send): Message and Conversation, both None; no list read.
+- B2 (delete): one Thread push (Later); whole list read +7.6 s (321 chats, 9 pages), reloaded.
+- No push lines for other chats in any leg. The idle baseline wasn't proven (the runner opened the chat after it). What Teams desktop does on the same actions is the next capture (winpc).
+
+Teams desktop, live capture 2026-12-27 15:27-15:33 UTC (@coverage-agent's slot runner s1103td, winpc, Teams 26334.1708.5530.6563 as OST Test 1, the three-member fixture chat open, every chat-service and CSA request of its pages and workers counted for 60 s after each action): Teams reads no chat list after its own send or delete.
+- Idle for 60 s: no request.
+- Own send (A1 and A2, the same): two POSTs to that chat's messages, the send itself (201) and one more 0.3 s and 0.2 s after it (201; its body wasn't recorded, so what it is isn't known); no list read, no other chat.
+- Own delete (B1 and B2, the same): only the DELETE itself (200); nothing after it. About 1 s before it, as the message's menu opened, one GET of that chat's consumption horizons.
+- Both messages read deleted in Teams after two restarts.
+- Not measured: the push frames. The watch heard none in that run, because it took only sockets it had seen being opened and Teams had opened its push socket before. The counts above don't depend on it. What Teams does when somebody else sends or deletes is the next capture (s1103cd, 2026-12-28 02:20 UTC), with that repaired.
+<!-- SECTION:NOTES:END -->

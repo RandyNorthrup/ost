@@ -2022,6 +2022,9 @@ pub struct ChatRust {
     pub(super) returned_files: HashMap<String, (u64, Vec<String>)>,
     /// The next message's pasted pictures' BlurHash (hash, AMS id).
     pub(super) next_blur_hash: Vec<(String, String)>,
+    /// What the status line says of a picture that didn't go, until its
+    /// chat's message has.
+    pub(super) picture_told: Option<PictureTold>,
     /// The next channel post's subject, headline and banner colour.
     pub(super) next_post: Option<NextPost>,
     pub(super) last_typing_sent: Option<std::time::Instant>,
@@ -2590,6 +2593,37 @@ pub(super) fn compose_loss(
     None
 }
 
+/// Why an edit isn't saved: its box's HTML shows a picture that no item of
+/// its pictures names, which the message would lose unsaid. Send's own
+/// check and words ([`compose_loss`]); None when it can be saved. (Its
+/// quote is rebuilt from the stored message, never read from the box.)
+pub(super) fn edit_picture_lost(
+    html: &str,
+    media: &[api::messages::ComposeMedia],
+) -> Option<String> {
+    compose_loss(html, false, media, "")
+}
+
+/// What the box of an edit that is refused held, for its message's edit
+/// draft: as edit_message_with keeps one the service refused.
+pub(super) fn refused_edit_back(
+    html: String,
+    quote: &Option<api::messages::Quote>,
+    media: String,
+    extras: &str,
+) -> crate::edit_drafts::EditBack {
+    let x: serde_json::Value = serde_json::from_str(extras).unwrap_or_default();
+    crate::edit_drafts::EditBack {
+        html,
+        quote: crate::edit_drafts::kept_quote(quote),
+        media,
+        importance: x["importance"].as_str().unwrap_or_default().to_string(),
+        extras: extras.to_string(),
+        session: teams_cli::auth::session(),
+        ..Default::default()
+    }
+}
+
 /// Whether a chat's draft is done once a message sent from it goes after
 /// its pictures uploaded: only the draft it had at Send (`at_send`, its
 /// time), never one written since (`now`) (0.6.1; a clip's message too,
@@ -2632,10 +2666,47 @@ pub(super) fn unreadable_picture(media: &[api::messages::ComposeMedia]) -> Optio
             let path = crate::link_gate::file_url_to_path_string(&m.path);
             match std::fs::metadata(&path) {
                 Ok(md) if md.is_file() => None,
-                Ok(_) => Some(tr("It isn't a file.")),
-                Err(e) => Some(short_error(&anyhow::Error::from(e))),
+                // (Never the file error's own words: TASK-1023.)
+                _ => Some(picture_lost_text()),
             }
         })
+}
+
+/// What the status line says of a picture that didn't upload (`e`, where
+/// the upload was at `stage`): one sentence, never the error's own text or
+/// an address (TASK-1023). The service or the connection failed: which, in
+/// the words every refused action uses (short_error). Its file can't be
+/// read: Send's words for a picture that can't go. Anything else has no
+/// words for a person, and it says only that the picture didn't go; the
+/// log has the stage and code. (Teams has no string for these: tr.)
+pub(super) fn picture_not_sent_text(stage: &str, e: &anyhow::Error) -> String {
+    let known = e.chain().any(|c| {
+        c.downcast_ref::<api::client::HttpError>().is_some()
+            || c.downcast_ref::<reqwest::Error>().is_some()
+    });
+    if known {
+        let told = tr("Couldn't send the picture: %1").replace("%1", &short_error(e));
+        return format!("{}.", told.trim_end().trim_end_matches('.'));
+    }
+    if stage == "read" {
+        return picture_lost_text();
+    }
+    tr("Couldn't send the picture.")
+}
+
+/// What the status line said of a picture that didn't go, and of which
+/// chat's (or channel's) message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct PictureTold {
+    pub(super) chat: String,
+    pub(super) text: String,
+}
+
+/// Whether a message gone to `conversation` ends what was `told`: its
+/// chat's (a reply's, its channel's), and the status line (`shown`) still
+/// says it. Never another chat's, nor a status shown since.
+pub(super) fn picture_told_ends(told: &PictureTold, conversation: &str, shown: &str) -> bool {
+    told.chat == reply_channel(conversation) && told.text == shown
 }
 
 /// What the status line and a refused Send say of a picture that wouldn't
@@ -2945,6 +3016,9 @@ pub(super) async fn upload_banner(
         .await?;
     img.src = format!("{base}/v1/objects/{id}/views/imgpsh_fullsize");
     img.id = id;
+    // (Its file here goes once the post has: TASK-0996.)
+    let file = img.path.clone();
+    o.local_files.push(file);
     Ok(())
 }
 
@@ -3254,9 +3328,13 @@ pub(super) fn uploaded_picture_files(media: &[api::messages::ComposeMedia]) -> V
 /// named from anywhere else is the person's own file, never ours to delete
 /// (0.6.5's live check, 2026-12-24: a picture file outside it went with its
 /// first message, and the next message's picture was lost).
+/// One a draft or a message in the outbox still names stays.
 pub(super) fn remove_picture_files(media: &[api::messages::ComposeMedia]) {
     for f in uploaded_picture_files(media) {
-        let _ = teams_cli::private_fs::remove_account_file(std::path::Path::new(&f));
+        let f = std::path::Path::new(&f);
+        if !state_names(&[DRAFTS_STEM, OUTBOX_STEM], f) {
+            let _ = teams_cli::private_fs::remove_account_file(f);
+        }
     }
 }
 
@@ -6210,8 +6288,7 @@ impl qobject::ChatBackend {
     ) -> bool {
         let clip: serde_json::Value =
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // Its pasted pictures and captioned stickers go to the media store
         // first, as a rich message's (0.6.4 sent them as empty pictures):
         // then the clip message goes with them; if they can't, or it's
@@ -8278,7 +8355,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn edit_message_rich(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         message_id: &QString,
         editor_html: &QString,
         quote_json: &QString,
@@ -8287,8 +8364,12 @@ impl qobject::ChatBackend {
         let id = message_id.to_string();
         // The emoticons, custom emoji and pictures in the box go out in
         // Teams' own form (the edit form gave them back; the picker adds).
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
+        if let Some(why) = edit_picture_lost(&editor_html.to_string(), &media) {
+            self.as_mut()
+                .refuse_edit(&id, why, editor_html, quote_json, media_json, "");
+            return;
+        }
         let (html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         if html.trim().is_empty() {
@@ -8321,7 +8402,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn edit_message_with(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         message_id: &QString,
         editor_html: &QString,
         quote_json: &QString,
@@ -8341,8 +8422,13 @@ impl qobject::ChatBackend {
                 })
                 .unwrap_or_default()
         };
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
+        if let Some(why) = edit_picture_lost(&editor_html.to_string(), &media) {
+            let extras = extras_json.to_string();
+            self.as_mut()
+                .refuse_edit(&id, why, editor_html, quote_json, media_json, &extras);
+            return;
+        }
         let (mut html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         // (In the chat the edited message shows in: a pop-out's too; Codex.)
@@ -8588,6 +8674,58 @@ impl qobject::ChatBackend {
             + 'static,
     {
         self.message_action_kept(message_id, None, act);
+    }
+
+    /// An edit of `message_id` (edit_message_rich's or edit_message_with's)
+    /// not saved, for `why`: what its box held kept as the message's edit
+    /// draft ([`Self::edit_refused`]).
+    fn refuse_edit(
+        self: Pin<&mut Self>,
+        message_id: &str,
+        why: String,
+        editor_html: &QString,
+        quote_json: &QString,
+        media_json: &QString,
+        extras: &str,
+    ) {
+        let chat = self.chat_of(message_id);
+        let quote = self.quote_from_view(&chat, quote_json);
+        let back = refused_edit_back(
+            editor_html.to_string(),
+            &quote,
+            media_json.to_string(),
+            extras,
+        );
+        self.edit_refused(chat, message_id.to_string(), back, why);
+    }
+
+    /// An edit that isn't sent at all (`why`, on the status line): kept
+    /// for its message's edit box and the person told where to find it, as
+    /// one the service refused is. After the box let go of it, never
+    /// before: queued. (Done asked first, send_refusal, and keeps the box
+    /// open with the same words; this is the edit ways' own check.)
+    fn edit_refused(
+        self: Pin<&mut Self>,
+        chat: String,
+        message_id: String,
+        back: crate::edit_drafts::EditBack,
+        why: String,
+    ) {
+        let _ = self.qt_thread().queue(move |this| {
+            core_status(QString::from(why.as_str()));
+            // (Kept only where its message is: an edit with no chat to go
+            // to would not have gone either, and its draft would be found
+            // by none.)
+            let refused = Err(anyhow::anyhow!("a picture would be lost"));
+            let tell =
+                !chat.is_empty() && crate::edit_drafts::settle(&chat, &message_id, back, &refused);
+            if tell {
+                this.edit_not_saved(
+                    QString::from(chat.as_str()),
+                    QString::from(message_id.as_str()),
+                );
+            }
+        });
     }
 
     /// [`message_action`](Self::message_action) for an edit: when it fails,
@@ -9893,8 +10031,14 @@ impl qobject::ChatBackend {
 
     pub fn paste_clipboard_image(&self, dir: &QString) -> QString {
         let dir = std::path::PathBuf::from(dir.to_string());
-        let n = std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0) + 1;
-        let path = dir.join(format!("Pasted image {n}.png"));
+        // (Owner-only first, as paste_compose_picture: TASK-0996.)
+        let path = match crate::account_files::new_pasted_image_in(&dir) {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!("paste picture: {e}");
+                return QString::default();
+            }
+        };
         let Ok(c) = std::ffi::CString::new(path.display().to_string()) else {
             return QString::default();
         };
@@ -9902,6 +10046,7 @@ impl qobject::ChatBackend {
         if unsafe { ost_save_clipboard_image(c.as_ptr()) } {
             QString::from(path.display().to_string().as_str())
         } else {
+            let _ = teams_cli::private_fs::remove_file_inside(&dir, &path);
             QString::default()
         }
     }
@@ -10215,12 +10360,14 @@ impl qobject::ChatBackend {
         let Ok(at_ms) = send_at_ms.to_string().parse::<i64>() else {
             return;
         };
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
+        // (A picture the box shows that wouldn't go: refused below, once
+        // where the edit is kept is known.)
+        let lost = edit_picture_lost(&editor_html.to_string(), &media);
         let (html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         let chat_id = self.rust().current_chat_id.to_string();
-        if html.trim().is_empty() {
+        if html.trim().is_empty() && lost.is_none() {
             return;
         }
         let mentions = if mentions.is_empty() {
@@ -10317,6 +10464,10 @@ impl qobject::ChatBackend {
             kept_importance,
         );
         let went_to = o.conversation_id.clone();
+        if let Some(why) = lost {
+            self.edit_refused(went_to, row, back, why);
+            return;
+        }
         let qt = self.qt_thread();
         // (A refusal's restart waits for it until its answer is shown, or
         // what was sent is back: SEND_HOLD_MAX into the wait at most,
@@ -10403,7 +10554,10 @@ impl qobject::ChatBackend {
                 // (Ends once this has run.)
                 let _held = held;
                 match result {
-                    Ok(_) => this.as_mut().load_scheduled(),
+                    Ok(_) => {
+                        this.as_mut().picture_told_over(&o.conversation_id);
+                        this.as_mut().load_scheduled();
+                    }
                     Err(e) => {
                         tracing::warn!("schedule failed: {}", short_error(&e));
                         let kept = back.is_some_and(|b| this.as_mut().give_back(b));
@@ -10874,8 +11028,7 @@ impl qobject::ChatBackend {
         if !is_chat_id(&chat) {
             return;
         }
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         let box_media: Vec<serde_json::Value> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         let quote = self.quote_from_view(&chat, quote_json);
@@ -10919,8 +11072,7 @@ impl qobject::ChatBackend {
         if !is_chat_id(&chat) {
             return;
         }
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // (Its formatting, mentions, pictures and quote, and the window's
         // own delivery option, set just before: 0.6.4 sent its text only.
         // The quote rebuilt from the stored message, TASK-0642.)
@@ -11006,8 +11158,7 @@ impl qobject::ChatBackend {
         if !self.is_channel_conversation(&channel) {
             return;
         }
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // (A picture the box shows that wouldn't go, or a quote that can't
         // be read: not sent. Its box asked first, send_refusal, and kept it.)
         if let Some(why) = compose_loss(
@@ -11047,8 +11198,9 @@ impl qobject::ChatBackend {
             .channel_post_outgoing(&channel, html, mentions, quote);
         // (The clip's recording, as Teams lists it with the message.)
         o.ams_references.extend(clip_id);
-        // (Its clip's files go once it has: TASK-0995.)
+        // (Its clip's and pictures' files go once it has: TASK-0995/0996.)
         o.local_files = clip_files;
+        o.local_files.extend(uploaded_picture_files(&media));
         self.submit_outgoing(o);
     }
 
@@ -11137,8 +11289,7 @@ impl qobject::ChatBackend {
         quote_json: &QString,
         also_channel: bool,
     ) {
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // The link preview and app card set for this reply, kept with it:
         // another send could change them while its pictures upload.
         let reply = ThreadReply {
@@ -11198,8 +11349,7 @@ impl qobject::ChatBackend {
         let Some((html, id)) = clip_message_html(&clip) else {
             return;
         };
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         let reply = ThreadReply {
             channel: channel_id.to_string(),
             root: root_id.to_string(),
@@ -11320,6 +11470,7 @@ impl qobject::ChatBackend {
             self.schedule_outgoing(o, ms, back);
             return;
         }
+        self.as_mut().picture_told_over(&o.conversation_id);
         let _rt = runtime().enter();
         outbox().submit(o);
     }
@@ -12442,11 +12593,14 @@ impl qobject::ChatBackend {
     /// with its subject, headline, banner, reply setting, text, pictures
     /// and time (TASK-1024; before, it was lost).
     pub(super) fn submit_outgoing_back(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         o: api::outbox::Outgoing,
         back: Option<RichBack>,
     ) {
+        // (With a banner picture to upload, the picture's sentence ends
+        // once that is up: below.)
         if !needs_banner_upload(&o) {
+            self.as_mut().picture_told_over(&o.conversation_id);
             let _rt = runtime().enter();
             outbox().submit(o);
             return;
@@ -12468,6 +12622,7 @@ impl qobject::ChatBackend {
                 let _held = held;
                 match result {
                     Ok(()) => {
+                        this.as_mut().picture_told_over(&o.conversation_id);
                         let _rt = runtime().enter();
                         outbox().submit(o);
                     }
@@ -13761,8 +13916,7 @@ impl qobject::ChatBackend {
         schedule_ms: &QString,
         clip_json: &QString,
     ) -> QString {
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // (Measured as it would be sent: rebuilt from the stored message by
         // its id, TASK-0642.)
         let quote = self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json);
@@ -13790,8 +13944,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn compose_too_large(&self, editor_html: &QString, media_json: &QString) -> bool {
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         let (html, _) = api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         html.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE
     }
@@ -16064,8 +16217,7 @@ impl qobject::ChatBackend {
         media_json: &QString,
     ) {
         let chat_id = self.rust().current_chat_id.to_string();
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // (What the box set goes with this message, its quote too, and with
         // no other: 0.6.1, a quote left set went with the next quick reply.)
         let (quote, importance) = self.as_mut().rust_mut().take_files_compose();
@@ -16200,8 +16352,7 @@ impl qobject::ChatBackend {
         {
             return;
         }
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // (Its delivery option, set just before, waits with it through the
         // pictures' upload.)
         let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
@@ -16604,8 +16755,9 @@ impl qobject::ChatBackend {
         // when a picture can't upload (after the box let go of it). Send
         // asked first (send_refusal); this is every way's own check.
         if api::messages::lost_pictures(html, &media) > 0 {
-            let _ = qt.queue(move |this| {
+            let _ = qt.queue(move |mut this| {
                 core_status(QString::from(picture_lost_text().as_str()));
+                this.as_mut().picture_told(&chat_id, picture_lost_text());
                 failed(this);
             });
             return true;
@@ -16616,12 +16768,9 @@ impl qobject::ChatBackend {
         // A picture whose file is gone (removed since it was pasted): the
         // message is back whole with why, before anything goes.
         if let Some(why) = unreadable_picture(&media) {
-            let _ = qt.queue(move |this| {
-                core_status(QString::from(
-                    tr("Couldn't send the picture: %1")
-                        .replace("%1", &why)
-                        .as_str(),
-                ));
+            let _ = qt.queue(move |mut this| {
+                core_status(QString::from(why.as_str()));
+                this.as_mut().picture_told(&chat_id, why);
                 failed(this);
             });
             return true;
@@ -16693,17 +16842,44 @@ impl qobject::ChatBackend {
                             code = %picture_upload_failure_code(&e),
                             "picture upload failed"
                         );
-                        core_status(QString::from(
-                            tr("Couldn't send the picture: %1")
-                                .replace("%1", &short_error(&e))
-                                .as_str(),
-                        ));
+                        // (Signed out or in again meanwhile: the message goes
+                        // back to no box, and the next account isn't told.)
+                        if session == teams_cli::auth::session() {
+                            let why = picture_not_sent_text(stage, &e);
+                            core_status(QString::from(why.as_str()));
+                            this.as_mut().picture_told(&chat_id, why);
+                        }
                         failed(this);
                     }
                 }
             });
         });
         true
+    }
+
+    /// The status line says `text` of a picture in `chat`'s message: gone
+    /// once a message goes there ([`Self::picture_told_over`]).
+    fn picture_told(mut self: Pin<&mut Self>, chat: &str, text: String) {
+        self.as_mut().rust_mut().picture_told = Some(PictureTold {
+            chat: reply_channel(chat).to_string(),
+            text,
+        });
+    }
+
+    /// A message has gone to `conversation` (to the outbox, which shows how
+    /// it does from there, or to Teams' scheduled drafts): what the status
+    /// line said of a picture there is over (TASK-1023; it stayed up).
+    pub(super) fn picture_told_over(mut self: Pin<&mut Self>, conversation: &str) {
+        let shown = core_get(|b| b.status_text().to_string());
+        let over = self
+            .rust()
+            .picture_told
+            .as_ref()
+            .is_some_and(|t| picture_told_ends(t, conversation, &shown));
+        if over {
+            self.as_mut().rust_mut().picture_told = None;
+            core_status(QString::default());
+        }
     }
 
     /// The pictures we drew or pasted, once uploaded and their message
@@ -16713,8 +16889,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn send_rich_media(mut self: Pin<&mut Self>, editor_html: &QString, media_json: &QString) {
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // Where it goes and what its box set: as at Send, carried through
         // the pictures' upload (0.6.1).
         let box_media: Vec<serde_json::Value> =
@@ -16794,9 +16969,10 @@ impl qobject::ChatBackend {
             return;
         }
         if back.loop_as_link {
-            core_status(QString::from(tr(
-                "Couldn't send the picture. Your Loop component is in the message as a link.",
-            )));
+            let why =
+                tr("Couldn't send the picture. Your Loop component is in the message as a link.");
+            core_status(QString::from(why.as_str()));
+            self.as_mut().picture_told(&back.chat, why);
         }
         say_app_card_lost(&back.draft);
         // (Offered to the boxes when its chat is shown in the main window,
@@ -17778,11 +17954,29 @@ mod picture_prefetch_tests {
 #[path = "backend_chat_clip_tests.rs"]
 mod clip_tests;
 #[cfg(test)]
+#[path = "backend_chat_edit_pictures_tests.rs"]
+mod edit_pictures_tests;
+#[cfg(test)]
 #[path = "backend_chat_files_back_tests.rs"]
 mod files_back_tests;
+#[cfg(test)]
+#[path = "backend_chat_picture_list_tests.rs"]
+mod picture_list_tests;
+#[cfg(test)]
+#[path = "backend_chat_picture_room_tests.rs"]
+mod picture_room_tests;
+#[cfg(test)]
+#[path = "backend_chat_picture_status_tests.rs"]
+mod picture_status_tests;
 #[cfg(test)]
 #[path = "backend_chat_refusal_tests.rs"]
 mod refusal_tests;
 #[cfg(test)]
 #[path = "backend_chat_send_paths_tests.rs"]
 mod send_paths_tests;
+#[cfg(test)]
+#[path = "backend_chat_sent_files_tests.rs"]
+mod sent_files_tests;
+#[cfg(test)]
+#[path = "backend_chat_sent_pictures_tests.rs"]
+mod sent_pictures_tests;

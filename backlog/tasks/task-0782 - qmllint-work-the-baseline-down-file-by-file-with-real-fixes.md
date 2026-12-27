@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-13T20:11:00Z'
-updated_date: '2026-12-27T04:28:00Z'
+updated_date: '2026-12-27T06:07:00Z'
 labels:
   - qml
   - lint
@@ -66,5 +66,9 @@ Progress (2026-12-14):
 
 2026-12-25 (ci, clean-up): worktrees ost-lintdebt, -5, -6 and -8 removed (clean). Waiting work parked as local branches: parked/lint-debt-1 (4a7191eda: AgendaTimerRow pill delegate as an inline component, RecapWindow notes header as LoopPage, SharingControlBar typed theme) and parked/lint-debt-6 (d956fa707: TranscriptPane, CaptionsWindow, TeamActionDialog typed theme); all six files are still in main's qmllint baseline. lint-debt-5 (a subset of -6) and lint-debt-8 (on main as 7ba8756ce) were deleted; shas in the clean-up log.
 
+Built so far (#1083): Main.qml from 847 to 674 findings: typed holders, `as` casts to the real types and qualified reads, no suppression and no bracket indexing. All 14 casts were reached in a second mocked run with 58 checks of their effect, and harness-tests ran 6,094 tests without a failure. Main.qml's second part (#1110), `pragma ComponentBehavior: Bound`, took the rest: it has no finding left and is out of the baseline. Still to come: the start-up time of both parts, compared in the app with a real sign-in.
+
 Part 1 of the medium files (2026-12-27; written with Gemini Neon, reviewed and corrected with Claude): 25 files, 378 -> 60 findings, no baseline entry raised. 17 new QML test files; 85 of the 91 delegates and Loader contents of these files are now made by a test. Not made by one: CallsView's Copilot button of a call's details, CoreAppWindow's Activity, Calls, OneDrive and Events in windows of their own, PostThread's hover bar. The first test that makes CallsView found a binding loop of main's in the voicemail transcript, fixed in a commit of its own. The QML tests have no qmldir, so Mri, Presence and IconCache are no singletons there (a later task). The binary's size wasn't measured.
+
+Built so far (#1119): part 1 of the medium files, 25 files from 378 to 60 findings by CI's qmllint 6.10.2, no baseline entry raised, with 17 new QML test files; the details are in that PR's own note, Part 1 of the medium files. Still to come: part 2 (PreJoin.qml and the files with 2 to 6 findings), and the size of the binary with part 1, which wasn't measured.
 <!-- SECTION:NOTES:END -->

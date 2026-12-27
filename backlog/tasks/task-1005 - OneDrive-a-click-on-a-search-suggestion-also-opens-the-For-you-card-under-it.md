@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-22T17:07:00Z'
-updated_date: '2026-12-27T01:31:00Z'
+updated_date: '2026-12-27T03:10:00Z'
 labels:
   - desktop
   - onedrive
@@ -46,7 +46,7 @@ Not part of this: opening a .loop or .mp4 file result from search outside OST. T
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built on task-1005-suggest-clicks: SearchSuggest.qml has one background that keeps clicks, right-clicks, hover and the wheel from what lies under the dropdown, and each row and button takes its own press. Written with Gemini Neon, reviewed and completed here.
+Built so far (#1102): SearchSuggest.qml has one background that keeps clicks, right-clicks, hover and the wheel from what lies under the dropdown, and each row and button takes its own press. Written with Gemini Neon, reviewed and completed here.
 
 Evidence (Claude cloud machine, Qt 6.10.2, 2026-12-27, at 908029691):
 - #1 and #2: tst_search_suggest_click_through.qml, 11 tests green: click, tap, right-click, hover and wheel over OneDrive's For you cards and Home, the chat list and a chat, and Enter on a picked suggestion. Right-click, hover and wheel are each tried with the dropdown closed too, where they reach what is there. All 171 QML test files green, QML lint clean.

@@ -35,9 +35,15 @@ pub mod qobject {
         /// The current call can carry our video, and whether the camera is on.
         #[qproperty(bool, call_can_video)]
         #[qproperty(bool, call_camera_on)]
-        /// The global call keys the desktop bound: a JSON list of ids ("[]"
-        /// once the portal went away or refused them; "" before binding).
+        /// The global call keys that work now: a JSON list of the ids somebody
+        /// assigned a key to ("[]" while the portal hasn't answered, went away
+        /// or refused them; "" before binding).
         #[qproperty(QString, global_shortcuts_bound)]
+        /// Where they stand with the desktop, for the shortcuts list
+        /// (TASK-1100, global_shortcuts::CallKeysStatus): {state: "asking",
+        /// "bound", "refused" or "none", version, keys: {id: key},
+        /// assign_failed, kde}; "" before binding.
+        #[qproperty(QString, global_shortcuts_json)]
         /// The camera is being turned on (Teams' "Turning on camera…").
         #[qproperty(bool, call_camera_pending)]
         /// Another app has the camera (Teams' "in use by another app" reason,
@@ -633,6 +639,12 @@ pub mod qobject {
         /// and comes back gets them bound again (none bound meanwhile).
         #[qinvokable]
         fn start_global_shortcuts(self: Pin<&mut CallBackend>);
+        /// Assign in the shortcuts list: the desktop's own page for the
+        /// global call keys (its portal's version 2 on; after a refusal it's
+        /// asked again first). What comes of it goes to
+        /// global_shortcuts_json.
+        #[qinvokable]
+        fn assign_global_shortcuts(self: Pin<&mut CallBackend>);
         /// Settings ▸ Recognition: your profiles and consent, into
         /// recognition_json.
         #[qinvokable]
@@ -1734,6 +1746,10 @@ pub(crate) fn set_call_roster_json(v: QString) {
     *raw(&RAW_ROSTER) = v.to_string();
     remask_call_views();
 }
+
+/// Assign, to the run of the global call keys (once it's started).
+static ASSIGN_CALL_KEYS: std::sync::OnceLock<tokio::sync::mpsc::UnboundedSender<()>> =
+    std::sync::OnceLock::new();
 
 /// The call's views that name people, as the backend made them (before
 /// the meeting's masking): what they're masked from again when the
@@ -2975,6 +2991,7 @@ pub struct CallRust {
     call_camera_busy: bool,
     call_camera_on: bool,
     global_shortcuts_bound: QString,
+    global_shortcuts_json: QString,
     call_roster_json: QString,
     call_video_json: QString,
     call_speaker_mri: QString,
@@ -3616,8 +3633,7 @@ impl qobject::CallBackend {
                 let path = music_dir().context("No cache directory")?.join(&name);
                 if !path.exists() {
                     let bytes = api::video_clips::fetch_music(&url).await?;
-                    std::fs::create_dir_all(path.parent().unwrap())?;
-                    std::fs::write(&path, bytes)?;
+                    teams_cli::private_fs::write_private(&path, &bytes)?;
                 }
                 anyhow::Ok(format!("file://{}", path.display()))
             }
@@ -3997,7 +4013,6 @@ impl qobject::CallBackend {
     }
 
     pub fn start_global_shortcuts(self: Pin<&mut Self>) {
-        static STARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         // A test build binds them only when asked (OST_GLOBAL_SHORTCUTS=1),
         // so harness runs don't make the desktop ask about them.
         if cfg!(feature = "test-harness")
@@ -4005,48 +4020,37 @@ impl qobject::CallBackend {
         {
             return;
         }
-        if STARTED.swap(true, Ordering::SeqCst) {
+        let (press, assign) = tokio::sync::mpsc::unbounded_channel();
+        if ASSIGN_CALL_KEYS.set(press).is_err() {
             return;
         }
         let qt = self.qt_thread();
-        runtime().spawn(async move {
-            let bound_qt = qt.clone();
-            let lost_qt = qt.clone();
-            let lost_qt_end = qt.clone();
-            let result = teams_cli::calling::global_shortcuts::serve(
-                move |ids| {
-                    tracing::info!(?ids, "global call keys bound");
-                    let text = serde_json::to_string(&ids).unwrap_or_default();
-                    let _ = bound_qt.queue(move |mut this| {
-                        this.as_mut()
-                            .set_global_shortcuts_bound(QString::from(text.as_str()));
-                    });
-                },
-                move |id| {
-                    tracing::info!(%id, "global call key");
-                    let _ = qt.queue(move |mut this| {
-                        this.as_mut().global_shortcut(QString::from(id.as_str()));
-                    });
-                },
-                // The portal went away: none bound until it's back.
-                move || {
-                    let _ = lost_qt.queue(move |mut this| {
-                        this.as_mut()
-                            .set_global_shortcuts_bound(QString::from("[]"));
-                    });
-                },
-            )
-            .await;
-            if let Err(e) = result {
-                // No portal (or none came back), or the binding refused:
-                // the keys stay application shortcuts.
-                tracing::info!("global call keys: {e:#}");
-                let _ = lost_qt_end.queue(move |mut this| {
+        let shown_qt = qt.clone();
+        runtime().spawn(teams_cli::calling::global_shortcuts::run(
+            assign,
+            move |status| {
+                let bound = serde_json::to_string(&status.bound()).unwrap_or_default();
+                let json = serde_json::to_string(status).unwrap_or_default();
+                let _ = shown_qt.queue(move |mut this| {
                     this.as_mut()
-                        .set_global_shortcuts_bound(QString::from("[]"));
+                        .set_global_shortcuts_bound(QString::from(bound.as_str()));
+                    this.as_mut()
+                        .set_global_shortcuts_json(QString::from(json.as_str()));
                 });
-            }
-        });
+            },
+            move |id| {
+                tracing::info!(%id, "global call key");
+                let _ = qt.queue(move |mut this| {
+                    this.as_mut().global_shortcut(QString::from(id.as_str()));
+                });
+            },
+        ));
+    }
+
+    pub fn assign_global_shortcuts(self: Pin<&mut Self>) {
+        if let Some(press) = ASSIGN_CALL_KEYS.get() {
+            let _ = press.send(());
+        }
     }
 
     pub fn audio_test_meter(self: Pin<&mut Self>, on: bool) {

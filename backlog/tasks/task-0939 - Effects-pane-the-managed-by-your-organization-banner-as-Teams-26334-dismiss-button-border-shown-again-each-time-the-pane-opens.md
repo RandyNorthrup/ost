@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude'
 created_date: '2026-12-21T09:54:00Z'
-updated_date: '2026-12-22T02:48:00Z'
+updated_date: '2026-12-27T01:35:00Z'
 labels:
   - calls
   - video-effects
@@ -51,4 +51,9 @@ Seen side by side on 2026-12-21 (TASK-0721 s52, Teams 26334.1703.5459.7547, ost-
   - High contrast: #000000, the border #FFFFFF, icon, text and dismiss #FFFFFF.
 - Found in s61: the pane's holder was bound to the banner's own `visible`, which is false while the holder is hidden, so the banner never showed in OST. With that forced on by RC for the look, it matched Teams in Light and High contrast. In Dark, OST's background was #141414 against Teams' #1F1F1F.
 - Fixed: PolicyBanner has `shown` (text and not dismissed), which the holder binds to, and Dark is #1F1F1F. The test holds the banner the way the pane does (red-drilled: with `shown` following `visible`, three cases fail); 7/7 pass.
+
+- 2026-12-27 00:00 UTC, the Dark look from main 86446d216 (debug build with test-harness, macmini VM, offscreen grab at scale 1; theme Dark; the pre-join's effects pane open, unsigned, the policy set to mandatory Blur by RC; banner 323 x 72 at 937,135). Picture: ~/.cache/ost-agents/callbar/t0939/dark/dark-86446d216-macmini.png on the laptop.
+  - Match: background #1F1F1F (all 448 px sampled at x+3..10), border #666666 (the top and bottom rows, 263 px each), text #FFFFFF (brightest pixel, 133 px).
+  - Below the expected colour at scale 1: the icon peaks at #A7A7A7 (expected #ADADAD) and the dismiss glyph at #C8C8C8 (expected #D6D6D6), 4 px each. The colours bound live are #ADADAD (textSecondary) and #D6D6D6 (textStrong), so this is likely the thin glyph strokes' anti-aliasing, not a wrong colour.
+- Open: #1 stays open until the icon and dismiss colours are confirmed in a grab at 4x (where the strokes are solid), or read off s61's Teams picture at the same scale.
 <!-- SECTION:NOTES:END -->

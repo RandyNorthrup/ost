@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T03:08:00Z'
-updated_date: '2026-12-26T13:25:00Z'
+updated_date: '2026-12-26T15:14:00Z'
 labels:
   - calls
   - accessibility
@@ -45,4 +45,6 @@ Built so far (#1023, open, approved): The Sharing control bar's Mic and Camera a
 Ticked 2026-12-26 with this evidence. #2: tst_call_bar_names.qml (on main) asserts the chevrons keep "Open video options" and "Open audio options" (test_camera_named_by_its_action, test_mic_named_by_its_action); in #1019's CI (run 51896929159, QML unit tests) all CallBarNames tests passed, 136 QML test files passed. Red drill 2026-12-26 on main babc5d5f7: both chevron labels renamed ("Video options", "Audio options") fail exactly those two tests, by name ("the chevron keeps its name"). #3: the same file, 6/6, with the red drill by name noted above (the name back to the label fails 3 tests by name). #1 stays open until Teams' names for camera on, turning on, mic unmuted and no audio are read (cb1226v, 2026-12-26 13:05 UTC).
 
 Teams 26334's camera half of #1, read live 2026-12-26 13:09 UTC on testpc2 (OST Test 5 in a 1:1 call; slot cb1226v, leg N, out/N-1..N-7 json): camera off: video-button "Turn camera on", tip "Turn camera on (Ctrl+Shift+O)"; pressed: still "Turn camera on" and disabled at 8 ms, then "Turn camera off" (tip "Turn camera off (Ctrl+Shift+O)") at 140 ms; no aria-pressed in any state; the chevrons stay "Open video options" and "Open audio options". OST differs while the camera turns on: CallWindow's camera button names it "Turn camera off" at once (on = cameraOn || cameraPending) and stays enabled; to change under #1. The mic half wasn't read: testpc2 had no microphone (its virtual cable was off), so the mic button stayed "Unmute mic", disabled, tip "No Device Selected"; it is read again in the next slot. #1 stays open.
+
+Built so far (#1064): while the camera is turning on, its bar button keeps "Turn camera on" (Teams 26334 read it "Turn camera on" and disabled at 8 ms after the press, cb1226v leg N) instead of "Turn camera off"; tst_call_bar_names asserts it and that the button is not usable then (red on the old line: Actual "Turn camera off"). Still open for #1: the mic half (muted, unmuted, pressed, hovered) and "no audio" after the Meet now pre-join's Don't use audio, both read live in Teams in the next call-bar slot.
 <!-- SECTION:NOTES:END -->

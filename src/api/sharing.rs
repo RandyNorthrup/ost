@@ -192,6 +192,8 @@ pub struct Refusal {
     status: Option<reqwest::StatusCode>,
     code: Option<String>,
     words: String,
+    /// Shown as its words alone, without "SharePoint 409: " before them.
+    bare: bool,
 }
 
 impl Refusal {
@@ -203,6 +205,32 @@ impl Refusal {
             status: Some(status),
             code: error_code(&v),
             words: answer.chars().take(200).collect(),
+            bare: false,
+        }
+    }
+
+    /// From an answer that says 200 and has the refusal in it; `code` is
+    /// OST's to choose or a number, never a sentence.
+    pub(crate) fn in_answer(code: Option<String>, words: &str) -> Self {
+        Self {
+            status: None,
+            code,
+            words: words.to_string(),
+            bare: true,
+        }
+    }
+
+    pub(crate) fn words(&self) -> &str {
+        &self.words
+    }
+
+    /// The same refusal, shown as `words` alone. The log still gets its
+    /// status and code.
+    pub(crate) fn saying(self, words: String) -> Self {
+        Self {
+            words,
+            bare: true,
+            ..self
         }
     }
 
@@ -221,18 +249,31 @@ impl Refusal {
 impl std::fmt::Display for Refusal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.status {
-            Some(status) => write!(f, "SharePoint {status}: {}", self.words),
-            None => f.write_str(&self.words),
+            Some(status) if !self.bare => write!(f, "SharePoint {status}: {}", self.words),
+            _ => f.write_str(&self.words),
         }
     }
 }
 
 impl std::error::Error for Refusal {}
 
+/// A failed request of this module's, shown in SharePoint's own words
+/// alone, as Teams shows them under a file's name. Another failure stays as
+/// it is.
+pub(crate) fn in_its_words(e: anyhow::Error) -> anyhow::Error {
+    match e.downcast::<Refusal>() {
+        Ok(r) => {
+            let words = r.words.clone();
+            r.saying(words).into()
+        }
+        Err(e) => e,
+    }
+}
+
 /// The error code in SharePoint's answer: `accessDenied` (its v2.x API), or
 /// `-2147024891, System.UnauthorizedAccessException` (REST). Anything of
 /// another shape isn't taken for a code.
-fn error_code(answer: &Value) -> Option<String> {
+pub(crate) fn error_code(answer: &Value) -> Option<String> {
     let code = ["error", "odata.error"]
         .iter()
         .find_map(|k| answer[*k]["code"].as_str())?;
@@ -432,12 +473,8 @@ pub async fn send(item: &ItemRef, people: &[Value], edit: bool, message: &str) -
     .await?;
     let d = reply.get("d").unwrap_or(&reply);
     if let Some(err) = d["ErrorMessage"].as_str().filter(|e| !e.is_empty()) {
-        return Err(Refusal {
-            status: None,
-            code: d["StatusCode"].as_i64().map(|c| c.to_string()),
-            words: err.to_string(),
-        }
-        .into());
+        let code = d["StatusCode"].as_i64().map(|c| c.to_string());
+        return Err(Refusal::in_answer(code, err).into());
     }
     Ok(())
 }

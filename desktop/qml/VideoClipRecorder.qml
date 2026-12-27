@@ -88,13 +88,27 @@ Popup {
     function cacheFile(name) {
         return Backends.core.recorderFile(name)
     }
+    /// The pictures taken while recording that go, but `keep` and those a
+    /// part still shows (TASK-0973): one every two seconds, they would
+    /// otherwise wait on disk for a later start.
+    function removeShots(gone, keep) {
+        const shown = [].concat(...segments.map(sg => sg.shots || []))
+        for (const f of new Set(gone)) {
+            if (f === keep || shown.indexOf(f) >= 0) continue
+            Backends.core.removeRecorderFile(f)
+            // (Never a clip's picture once it's gone.)
+            if (f === "file://" + thumbPath) thumbPath = ""
+        }
+    }
     function reset() {
         if (stage === "recording" || stage === "paused") { discardOnStop = true; engineStop() }
         screen.active = false
         player.stop()
         player.source = ""
+        const taken = shots.concat(...segments.map(sg => sg.shots || []))
         for (const sg of segments) Backends.core.removeRecorderFile(sg.path)
         segments = []
+        removeShots(taken, "")
         selected = -1
         playhead = 0
         music = null
@@ -113,10 +127,8 @@ Popup {
     /// back only after the recorder is gone, and the frames taken.
     function discard() {
         const live = stage === "recording" || stage === "paused" ? recordingFile : ""
-        const frameFiles = shots.concat(...segments.map(sg => sg.shots || []))
         reset()
         if (live) Backends.core.removeRecorderFile(live)
-        for (const f of frameFiles) Backends.core.removeRecorderFile(f)
         close()
     }
     function openFor(chat) {
@@ -148,7 +160,8 @@ Popup {
         // Everything records what the picture shows (with its backdrop,
         // effects and drawings), as Stream records its canvas; so pausing
         // keeps sound and picture together.
-        if (!frames.start(file)) { console.warn("RECORDER couldn't start"); return }
+        // (Its file is made before it's written, owner-only: gone if nothing is.)
+        if (!frames.start(file)) { console.warn("RECORDER couldn't start"); Backends.core.removeRecorderFile(file); return }
         recordingFile = file
         framesReady = false
         stage = "recording"
@@ -178,6 +191,8 @@ Popup {
         if (discardOnStop) {
             discardOnStop = false
             Backends.core.removeRecorderFile(path)
+            removeShots(shots, "")
+            shots = []
             // Record again: straight into a new recording.
             if (stage === "recording" || stage === "paused") startRecording()
             return
@@ -270,8 +285,9 @@ Popup {
         const list = segments.filter((_, k) => k !== selected)
         // A recording no part uses any more goes.
         if (!list.some(x => x.path === gone.path)) Backends.core.removeRecorderFile(gone.path)
-        if (list.length === 0) { segments = []; player.stop(); player.source = ""; selected = -1; stage = "setup"; return }
         segments = list
+        removeShots(gone.shots || [], "")
+        if (list.length === 0) { shots = []; player.stop(); player.source = ""; selected = -1; stage = "setup"; return }
         selected = Math.min(selected, list.length - 1)
         seekTimeline(segStartAt(selected))
     }
@@ -308,12 +324,14 @@ Popup {
     property var shots: []
     function grabFrame(first) {
         const file = cacheFile("frame-" + Date.now() + "-" + shots.length + ".jpg")
-        canvas.grabToImage(r => {
-            if (r.saveToFile(file)) {
-                rec.shots = rec.shots.concat(["file://" + file])
-                if (first || !rec.thumbPath) rec.thumbPath = file
-            }
-        }, Qt.size(1280, 720))
+        canvas.grabToImage(r => rec.frameSaved(file, first, r.saveToFile(file)), Qt.size(1280, 720))
+    }
+    /// A picture taken while recording is on disk (`saved`): the
+    /// recording's, unless that was thrown away meanwhile.
+    function frameSaved(file, first, saved) {
+        if (!saved || stage === "setup") { Backends.core.removeRecorderFile(file); return }
+        shots = shots.concat(["file://" + file])
+        if (first || !thumbPath) thumbPath = file
     }
     Timer {
         id: frameTimer
@@ -1407,8 +1425,12 @@ Popup {
         const spec = editSpec()
         const first = segments[0].shots && segments[0].shots.length ? segments[0].shots[0] : (thumbPath ? "file://" + thumbPath : "")
         const clip = { path: untouched ? segments[0].path : "", spec: untouched ? null : spec, thumb: first, width: untouched ? (clipW || 1280) : 1280, height: untouched ? (clipH || 720) : 720, duration: Math.round(total) }
-        // The parts' recordings now belong to the compose box.
+        // The parts' recordings and the clip's picture now belong to the
+        // compose box; its other pictures go.
+        const taken = shots.concat(...segments.map(sg => sg.shots || []))
         segments = []
+        removeShots(taken, first)
+        shots = []
         finished(clip)
         stage = "setup"
         close()

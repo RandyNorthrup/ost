@@ -1262,17 +1262,25 @@ Item {
     /// The form's words for a series' kept repeat (MeetingForm's
     /// keptRepeatSource): the rule `kept` read, the form's recurrence `r`
     /// as its save sends it, the series' `start`; "" for none (TASK-1065).
+    /// With `kept.count` and `kept.original_start` (this and all following
+    /// events from the occurrence that first started then, UTC): the number
+    /// of meetings the save sends ("0": none would be left), "" for none
+    /// (TASK-1039).
     function keptRepeatText(kept, r, start) {
         return keptRepeatSource ? keptRepeatSource.keptRepeatText(JSON.stringify({
-            read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString() })) : ""
+            read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString(),
+            original_start: kept.original_start || null, all_day: !!kept.all_day, count: !!kept.count,
+            middle_tier: !!kept.middle_tier })) : ""
     }
     /// Outlook's time line for a series' kept repeat (TASK-1159): the same
     /// arguments to the rule a save sends ({pattern, range}, `last` for a
-    /// numbered one), null for none.
+    /// numbered one; the meetings left with `kept.original_start`), null
+    /// for none.
     function keptSeriesRule(kept, r, start) {
         if (!keptRepeatSource || !keptRepeatSource.keptSeriesRule) return null
         const t = keptRepeatSource.keptSeriesRule(JSON.stringify({
-            read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString() }))
+            read: kept.read, marks: kept.marks, recurrence: root.sentRecurrence(r, start), start: start.toISOString(),
+            original_start: kept.original_start || null, all_day: !!kept.all_day }))
         try { return t ? JSON.parse(t) : null } catch (e) { return null }
     }
     function sentRecurrence(r, start) {
@@ -6245,7 +6253,7 @@ Item {
                         // (A channel meeting's update goes to its team's calendar by
                         // its iCalUId and start, as Teams' form sends a team event's.)
                         if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
-                                                                                          icalUid: out.channel ? form.event.ical_uid || "" : "", startUtc: form.event.start_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
+                                                                                          icalUid: form.savePath === "middleTier" ? form.event.ical_uid : "", startUtc: form.event.start_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
                         else {
                             // (What the first Save sent, for a meeting that try
                             // made: TASK-1213.)

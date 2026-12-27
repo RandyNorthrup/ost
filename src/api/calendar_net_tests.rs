@@ -3476,7 +3476,8 @@ async fn this_and_following_with_its_start_moved_sends_the_masters_own_rule() {
         "RelativeMonthlyRecurrence"
     );
     assert_eq!(rec["RecurrencePattern"]["DayOfWeekIndex"], "First");
-    assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 12);
+    // (The 11 left of 12 from the occurrence's day: TASK-1039.)
+    assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 11);
     assert_eq!(rec["RecurrenceRange"]["StartDate"], "2027-02-08");
 }
 

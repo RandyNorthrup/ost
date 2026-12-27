@@ -3,11 +3,11 @@ id: TASK-0976
 title: >-
   Calendar Meet now: Start meeting after Get a link to share joins that meeting,
   not a new one
-status: In Progress
+status: Done
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-22T08:02:00Z'
-updated_date: '2026-12-25T22:30:00Z'
+updated_date: '2026-12-26T23:40:00Z'
 labels:
   - desktop
   - calendar
@@ -35,9 +35,9 @@ What Teams does (26334, bundle 61988 module 340559; 648378):
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 After Get a link to share, Start meeting joins the meeting whose link is shown (no second meeting is made), named as Teams names it
-- [ ] #2 Start meeting without a link makes exactly one meeting, and a second press while it is being made makes none
-- [ ] #3 Closing the panel and opening it again starts without a link, as Teams does
+- [x] #1 After Get a link to share, Start meeting joins the meeting whose link is shown (no second meeting is made), named as Teams names it
+- [x] #2 Start meeting without a link makes exactly one meeting, and a second press while it is being made makes none
+- [x] #3 Closing the panel and opening it again starts without a link, as Teams does
 - [x] #4 The Meet now chat update no longer fails with HTTP 404 on a just-made meeting, or the cause is shown to be separate and tracked
 - [x] #5 Tests: Start after a link joins the same meeting; Start without a link makes one meeting; a red drill shows the tests fail on the old behaviour
 <!-- AC:END -->
@@ -83,4 +83,16 @@ After d099afb4b (the QML changed after e7917d465):
 - qml6 offscreen (Qt 6.11.2) loads meet_now.js as a .pragma library, and start, answer and getLink return what the node tests expect.
 - qmllint on CalendarView.qml: 0 above the baseline.
 - ESLint isn't installed on the laptop; CI's Lint job runs it.
+
+State check 2026-12-26 (main 169e81628): the live check of 2026-12-24, not recorded here until now (harness build of main, OST on linuxlt as Test 2 and Test 3; meetx's slots mta and mta2), and the tests on main:
+- #1: live at 17:30-17:31 UTC: Get a link, Start: the call is in the link's chat, one meeting made, Test 3 joining by the link is in the same call. Test: meet_now.test.mjs "Get a link, then Start: one meeting made, and Start joins it" (a name typed later doesn't rename it, as Teams).
+- #2: live at 10:26 UTC: the second press was refused, OST logged one meetNow action and one chat has the name. (The run itself printed NOT PASSED, "meetings made 2": its list of chat ids was cut at 600 characters, so one new chat counted twice; mta2 reads the list whole.) Tests: meet_now.test.mjs, Start without a link and Start while busy.
+- #3: live at 10:28 UTC: closed and opened again, the panel has no link; Teams desktop's reopened panel offers Get a link to share again too. The node test's own model covers the rest.
+Nothing is open.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Calendar > Meet now: after Get a link to share, Start meeting joins the meeting whose link is shown instead of making a second one; without a link it makes exactly one, and a second press while it is being made does nothing. Reopening the panel starts without a link, as in Teams. The chat of a just-made meeting is asked for again on a 404. Tests: meet_now.test.mjs and calendar_net_tests; checked live on 2026-12-24.
+<!-- SECTION:FINAL_SUMMARY:END -->

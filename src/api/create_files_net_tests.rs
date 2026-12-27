@@ -188,3 +188,34 @@ async fn text_files_and_links_are_added_to_the_folder() {
             .is_err()
     );
 }
+
+/// What SharePoint says about a name names the file. Whoever typed it reads
+/// that; the log gets the status and error code.
+#[tokio::test]
+async fn a_new_file_that_is_refused_is_logged_without_its_name() {
+    const WORDS: &str = "Avery Example made Quarter plan.docx already.";
+    let host = "ostd-create-words.sharepoint.com";
+    let server = MockServer::start();
+    let _client = server.sign_in();
+    mint(&server);
+    server.json(
+        "POST",
+        &format!("https://{host}/"),
+        400,
+        json!({"error": {"code": "-2130575257, Microsoft.SharePoint.SPException",
+            "message": {"lang": "en-US", "value": WORDS}}}),
+    );
+    let at = folder(host, "U1", "C");
+    let made = create_document(&at, "word", "Quarter plan").await;
+    let added = add_file(&at, "Quarter plan.txt", Vec::new()).await;
+    for e in [made.unwrap_err(), added.unwrap_err()] {
+        assert_eq!(e.to_string(), WORDS);
+        let logged = "SharePoint 400 Bad Request: -2130575257, Microsoft.SharePoint.SPException";
+        assert_eq!(crate::api::client::log_error(&e, 400), logged);
+        assert_eq!(crate::api::client::error_detail(&e, 400), logged);
+    }
+    // An answer without words of its own.
+    server.json("POST", &format!("https://{host}/"), 502, json!({}));
+    let e = add_file(&at, "x.txt", Vec::new()).await.unwrap_err();
+    assert_eq!(e.to_string(), "The file wasn't created (HTTP 502)");
+}

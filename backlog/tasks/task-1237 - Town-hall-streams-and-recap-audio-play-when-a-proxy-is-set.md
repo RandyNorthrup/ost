@@ -2,9 +2,10 @@
 id: TASK-1237
 title: Town hall streams and recap audio play when a proxy is set
 status: In Progress
-assignee: []
+assignee:
+  - '@claude'
 created_date: '2026-12-27T01:01:00Z'
-updated_date: '2026-12-27T02:27:00Z'
+updated_date: '2026-12-27T03:59:00Z'
 labels: []
 dependencies: []
 priority: medium
@@ -36,6 +37,8 @@ AC #3: it_is_set_before_any_thread: main sets it before its first other step.
 AC #4, cloud run 2026-12-27 on 445c4292f: with the list never set the playback test is red at "the proxy was asked: [GET http://127.0.0.1:36487/picture]"; without the upper-case list, without the http_proxy condition and without the call in main, each one's own test is red and no other.
 
 Same run: 6,154 tests passed, 0 failed, and again with a proxy in the environment, which was asked 0 times; both clippy runs clean.
+
+Built so far (#1107): main names 127.0.0.1 in OST's own no_proxy when http_proxy is set, before any thread starts and with the user's exceptions kept, so the player reads OST's own server without the proxy. Open: #1, the look in the running app with a proxy set.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

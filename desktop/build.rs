@@ -737,6 +737,7 @@ fn main() {
             }
             cc.file("src/webengine.cpp");
             cc.file("src/native.cpp");
+            cc.file("src/a11ypress.cpp");
             cc.file("src/netguard.cpp");
             cc.file("src/i18n.cpp");
             cc.file("src/richtext.cpp");
@@ -754,6 +755,7 @@ fn main() {
     };
     println!("cargo::rerun-if-changed=src/webengine.cpp");
     println!("cargo::rerun-if-changed=src/native.cpp");
+    println!("cargo::rerun-if-changed=src/a11ypress.cpp");
     println!("cargo::rerun-if-changed=src/netguard.cpp");
     println!("cargo::rerun-if-changed=src/i18n.cpp");
     println!("cargo::rerun-if-changed=src/richtext.cpp");

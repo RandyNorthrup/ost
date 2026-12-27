@@ -77,6 +77,12 @@ pub struct CalendarEvent {
     /// team as its organizer; Teams' page shows you and edits it).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub group_address: String,
+    /// An occurrence's or exception's original start (Graph's
+    /// `originalStart`, UTC, as Graph gives it): where this and all
+    /// following events split its series, even once it was moved
+    /// (TASK-1039).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub original_start_utc: String,
 }
 
 /// One invitee and their answer.
@@ -143,7 +149,7 @@ pub async fn calendar_view(
     let path = format!(
         "/me/calendarView?startDateTime={start}&endDateTime={end}&$top=250&$orderby=start/dateTime\
          &$select=id,subject,start,end,isAllDay,location,organizer,isOnlineMeeting,onlineMeeting,showAs,bodyPreview,isOrganizer,\
-         iCalUId,type,seriesMasterId,responseStatus,responseRequested,attendees,isCancelled,categories,sensitivity,allowNewTimeProposals,isDraft\
+         iCalUId,type,seriesMasterId,originalStart,responseStatus,responseRequested,attendees,isCancelled,categories,sensitivity,allowNewTimeProposals,isDraft\
          &$expand={}",
         super::tabs::encode_uri_component(&format!(
             "singleValueExtendedProperties($filter=id eq '{}')",
@@ -1752,7 +1758,7 @@ pub async fn calendar_view_of(
     let path = format!(
         "{base}?startDateTime={start}&endDateTime={end}&$top=250&$orderby=start/dateTime\
          &$select=id,subject,start,end,isAllDay,location,organizer,isOnlineMeeting,onlineMeeting,showAs,bodyPreview,isOrganizer,\
-         iCalUId,type,seriesMasterId,responseStatus,responseRequested,attendees,isCancelled,categories,sensitivity,allowNewTimeProposals,isDraft"
+         iCalUId,type,seriesMasterId,originalStart,responseStatus,responseRequested,attendees,isCancelled,categories,sensitivity,allowNewTimeProposals,isDraft"
     );
     let v = calendar_view_get(client, &path).await?;
     let mut events = parse_events(&v);
@@ -2313,6 +2319,7 @@ fn parse_events(v: &serde_json::Value) -> Vec<CalendarEvent> {
                 ical_uid: s(e, "/iCalUId"),
                 event_type: s(e, "/type"),
                 series_master_id: s(e, "/seriesMasterId"),
+                original_start_utc: s(e, "/originalStart"),
                 // Follow is Outlook's Tentative with attendance Follow: free, and
                 // the subject marked "Following: ".
                 response: match s(e, "/responseStatus/response") {
@@ -6950,7 +6957,7 @@ async fn update_from_form(
         ""
     };
     let select = &format!(
-        "$select=subject,start,end,isAllDay,location,showAs,organizer,attendees,type,seriesMasterId,recurrence,originalStartTimeZone{text}"
+        "$select=subject,start,end,isAllDay,location,showAs,organizer,attendees,type,seriesMasterId,recurrence,originalStartTimeZone,originalStart{text}"
     );
     let get = |path_id: String| async move {
         client
@@ -7069,19 +7076,22 @@ fn update_event_request_if(
     // that a summer occurrence's time of day is the series' winter one too
     // and a subject-only edit leaves the times be.
     let series = cs("/type") == "seriesMaster";
+    // ("UTC" is also what an unread mailbox zone falls back to: then the
+    // system's zone.)
+    let series_zone = || {
+        let mailbox = if tz == "UTC" { "" } else { tz };
+        [
+            cs("/recurrence/range/recurrenceTimeZone"),
+            cs("/originalStartTimeZone"),
+            mailbox,
+        ]
+        .iter()
+        .find_map(|n| super::events_tz::zone_named(n))
+        .unwrap_or_else(crate::clock::local_zone)
+    };
     let (start, end, same_time) = match utc(cs("/start/dateTime")).zip(utc(cs("/end/dateTime"))) {
         Some((s0, e0)) if series => {
-            // ("UTC" is also what an unread mailbox zone falls back to: then
-            // the system's zone.)
-            let mailbox = if tz == "UTC" { "" } else { tz };
-            let zone = [
-                cs("/recurrence/range/recurrenceTimeZone"),
-                cs("/originalStartTimeZone"),
-                mailbox,
-            ]
-            .iter()
-            .find_map(|n| super::events_tz::zone_named(n))
-            .unwrap_or_else(crate::clock::local_zone);
+            let zone = series_zone();
             let length = end.duration_since(&start);
             match on_series_day(&start, &end, s0, &zone) {
                 Some((s, e)) => {
@@ -7142,6 +7152,27 @@ fn update_event_request_if(
         if following {
             r["RecurrenceRange"]["StartDate"] =
                 crate::clock::format(start.date(), "%Y-%m-%d").into();
+            // (A series' number of meetings, kept: the number left from
+            // this occurrence's own day, so the two series still make the
+            // number read, as Exchange's own split keeps it; TASK-1039.)
+            if form.recurrence_kept && r["RecurrenceRange"]["__typename"] == "NumberedRecurrence" {
+                let split = Some(cs("/originalStart"))
+                    .filter(|o| !o.is_empty())
+                    .map(str::to_string)
+                    .or_else(|| {
+                        let s = cs("/start/dateTime");
+                        (!s.is_empty()).then(|| format!("{}Z", s.split('.').next().unwrap_or(s)))
+                    })
+                    .and_then(|o| split_day(&o, all_day, &series_zone()));
+                let left = split
+                    .zip(cur.get("recurrence"))
+                    .and_then(|(split, read)| numbered_left(read, split, start.date()))
+                    .ok_or_else(|| for_the_person(KEPT_REPEAT_REFUSED))?;
+                if left == 0 {
+                    return Err(for_the_person(KEPT_COUNT_GONE));
+                }
+                r["RecurrenceRange"]["NumberOfOccurrences"] = left.into();
+            }
         }
         updates.push(set("Recurrence", serde_json::json!({ "Recurrence": r })));
     }
@@ -7568,6 +7599,11 @@ fn answer_start(body: &str, n: usize) -> String {
 /// was read: nothing is sent, and the form stays open with this.
 pub const KEPT_REPEAT_REFUSED: &str = "OST can't make this change and keep the series' repeat as it is. Choose a different kind of repeat here, or make the change in Outlook. Nothing was sent.";
 
+/// This and all following events of a series with a number of meetings,
+/// its Start date moved past the series' last meeting (TASK-1039): none of
+/// its meetings would be left, so nothing is sent.
+pub const KEPT_COUNT_GONE: &str = "The series' last meeting is before this Start date, so none of its meetings would be left. Choose an earlier date, or a different kind of repeat here. Nothing was sent.";
+
 /// A series' repeat as Graph read it (`{pattern: {type, interval, daysOfWeek,
 /// index, month, dayOfMonth, firstDayOfWeek}, range: {type, numberOfOccurrences,
 /// …}}`), kept while its count, dates or end change (TASK-1065): Outlook's
@@ -7866,6 +7902,94 @@ fn numbered_relative_last(rule: &serde_json::Value) -> Option<jiff::civil::Date>
     None
 }
 
+/// The form's words for a kept repeat that a channel meeting's save sends
+/// through the middle tier (`team_event_changes`; TASK-1038): Teams'
+/// sentence for the rule `mt_kept_pattern` and `mt_kept_range` make of the
+/// same inputs as [`kept_repeat_text`], not for Outlook's. The two differ
+/// where Outlook refuses and the middle tier doesn't (a series every two
+/// years with its Until moved: Outlook keeps nothing, the middle tier sends
+/// the new end). Where the middle tier refuses, the rule as read.
+pub fn kept_repeat_text_mt(
+    read: &serde_json::Value,
+    form: &serde_json::Value,
+    [interval_set, range_set, start_set]: [bool; 3],
+    start: jiff::Timestamp,
+    tz: &jiff::tz::TimeZone,
+) -> Option<String> {
+    let form_range = form.get("range").cloned().unwrap_or_default();
+    let sent = read
+        .get("pattern")
+        .zip(read.get("range"))
+        .zip(form.get("pattern"))
+        .and_then(|((pattern, range), form_pattern)| {
+            let pattern = mt_kept_pattern(pattern, form_pattern, interval_set, start_set).ok()?;
+            Some(serde_json::json!({
+                "pattern": pattern,
+                "range": mt_range_as_graph(mt_kept_range(range, &form_range, range_set)),
+            }))
+        });
+    crate::calling::meeting_info::recurrence_text(sent.as_ref().unwrap_or(read), start, tz)
+}
+
+/// A range `mt_kept_range` gave back, in Graph's words: the form's own (a
+/// set or removed end) has no kind, so an end date makes it endDate and
+/// none noEnd; its dates as dates.
+fn mt_range_as_graph(mut r: serde_json::Value) -> serde_json::Value {
+    let date = |v: &serde_json::Value| v.as_str().and_then(|d| d.get(..10)).map(str::to_string);
+    for k in ["startDate", "endDate"] {
+        if let Some(d) = r.get(k).and_then(date) {
+            r[k] = d.into();
+        }
+    }
+    if r.get("type").and_then(|t| t.as_str()).is_none() {
+        r["type"] = if r.get("endDate").and_then(date).is_some() {
+            "endDate"
+        } else {
+            "noEnd"
+        }
+        .into();
+    }
+    r
+}
+
+/// This and all following events of a kept repeat from the occurrence
+/// that first started at `original_start` (UTC; `all_day`, it is all-day;
+/// its day found as the save finds it, in the series' zone or else `tz`;
+/// TASK-1039): for a series with a number of meetings, the number left
+/// that a save sends (0: none would be left, and the save sends
+/// nothing); None for a series without a number.
+pub fn kept_count_left(
+    read: &serde_json::Value,
+    form: &serde_json::Value,
+    marks: [bool; 3],
+    original_start: &str,
+    all_day: bool,
+    tz: &jiff::tz::TimeZone,
+) -> Option<u64> {
+    let kept = kept_ews(read, form, marks)?;
+    // (The day the save splits at: split_day in the series' own zone, as
+    // update_event_request finds it; `tz` without one.)
+    let zone = read
+        .pointer("/range/recurrenceTimeZone")
+        .and_then(|z| z.as_str())
+        .and_then(super::events_tz::zone_named)
+        .unwrap_or_else(|| tz.clone());
+    let split = split_day(original_start, all_day, &zone)?;
+    if kept
+        .pointer("/RecurrenceRange/__typename")
+        .and_then(|t| t.as_str())
+        != Some("NumberedRecurrence")
+    {
+        return None;
+    }
+    let from = form
+        .pointer("/range/startDate")
+        .and_then(|d| d.as_str())
+        .and_then(|d| d.get(..10))
+        .and_then(|d| crate::clock::parse_date(d, "%Y-%m-%d"))?;
+    numbered_left(read, split, from)
+}
+
 /// Outlook's `RecurrenceType` (as `ews_kept_recurrence` makes it) back in
 /// Graph's words (`{pattern, range}`), for meeting_info's sentences.
 fn ews_as_graph(r: &serde_json::Value) -> Option<serde_json::Value> {
@@ -8131,6 +8255,160 @@ fn mt_new_pattern(
     Ok(
         serde_json::json!({"patternType": 5, "yearly": {"dayOfTheMonth": day, "month": y.get("month").cloned()}}),
     )
+}
+
+/// The first `count` days a series' repeat as Graph read it (`{pattern,
+/// range}`) falls on, from its range's start (TASK-1039), as Exchange
+/// counts them: a day of the month a month hasn't falls on its last day,
+/// and a weekly series counts its weeks from the week its range starts in,
+/// each week from its first day of the week. None for a pattern it can't
+/// read; fewer where 100 years don't hold `count`.
+fn series_days(read: &serde_json::Value, count: usize) -> Option<Vec<jiff::civil::Date>> {
+    use jiff::civil::Date;
+    const NAMES: [&str; 7] = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ];
+    let p = read.get("pattern")?;
+    let start = read.pointer("/range/startDate")?.as_str()?.get(..10)?;
+    let start = crate::clock::parse_date(start, "%Y-%m-%d")?;
+    let n = |k: &str| p.get(k).and_then(|x| x.as_i64());
+    let interval = n("interval").filter(|i| *i > 0).unwrap_or(1);
+    let weekday = |name: &str| {
+        NAMES
+            .iter()
+            .position(|d| d.eq_ignore_ascii_case(name))
+            .and_then(|i| i8::try_from(i).ok())
+    };
+    let days: Vec<i8> = p
+        .get("daysOfWeek")
+        .and_then(|d| d.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|d| d.as_str().and_then(weekday))
+        .collect();
+    let on_day = |d: Date| days.contains(&d.weekday().to_monday_zero_offset());
+    let since = |d: Date| d.since(start).ok().map(|s| i64::from(s.get_days()));
+    let months = |d: Date| {
+        (i64::from(d.year()) - i64::from(start.year())) * 12 + i64::from(d.month())
+            - i64::from(start.month())
+    };
+    let years = |d: Date| i64::from(d.year()) - i64::from(start.year());
+    // (Day N of the month, or its last day where it has fewer.)
+    let day_n = |d: Date, k: i64| i64::from(d.day()) == k.min(i64::from(d.days_in_month()));
+    // (The first to the fourth, or the last, of the month's days named.)
+    let index = p
+        .get("index")
+        .and_then(|i| i.as_str())
+        .unwrap_or("first")
+        .to_ascii_lowercase();
+    let place = |d: Date| {
+        let named: Vec<i8> = (1..=d.days_in_month())
+            .filter(|k| on_day(jiff::civil::date(d.year(), d.month(), *k)))
+            .collect();
+        let at = match index.as_str() {
+            "second" => named.get(1),
+            "third" => named.get(2),
+            "fourth" => named.get(3),
+            "last" => named.last(),
+            _ => named.first(),
+        };
+        at == Some(&d.day())
+    };
+    let first_day = weekday(
+        p.get("firstDayOfWeek")
+            .and_then(|f| f.as_str())
+            .unwrap_or("sunday"),
+    )
+    .unwrap_or(6);
+    let into_week =
+        |d: Date| i64::from((d.weekday().to_monday_zero_offset() - first_day).rem_euclid(7));
+    let ty = p.get("type")?.as_str()?.to_ascii_lowercase();
+    let month = n("month").filter(|m| (1..=12).contains(m));
+    let day_of_month = n("dayOfMonth").filter(|d| (1..=31).contains(d));
+    let on: Box<dyn Fn(Date) -> bool + '_> = match ty.as_str() {
+        "daily" => Box::new(|d| since(d).is_some_and(|k| k % interval == 0)),
+        "weekly" if !days.is_empty() => Box::new(|d| {
+            on_day(d)
+                && since(d)
+                    .is_some_and(|k| ((k - into_week(d) + into_week(start)) / 7) % interval == 0)
+        }),
+        "absolutemonthly" => {
+            let k = day_of_month?;
+            Box::new(move |d| months(d) % interval == 0 && day_n(d, k))
+        }
+        "relativemonthly" if !days.is_empty() => {
+            Box::new(|d| months(d) % interval == 0 && place(d))
+        }
+        "absoluteyearly" => {
+            let (m, k) = (month?, day_of_month?);
+            Box::new(move |d| i64::from(d.month()) == m && day_n(d, k) && years(d) % interval == 0)
+        }
+        "relativeyearly" if !days.is_empty() => {
+            let m = month?;
+            Box::new(move |d| i64::from(d.month()) == m && place(d) && years(d) % interval == 0)
+        }
+        _ => return None,
+    };
+    let mut out = Vec::new();
+    let mut d = start;
+    for _ in 0..(366 * 100) {
+        if out.len() >= count {
+            break;
+        }
+        if on(d) {
+            out.push(d);
+        }
+        d = d.tomorrow().ok()?;
+    }
+    Some(out)
+}
+
+/// The day an occurrence splits its series for this and all following
+/// events (TASK-1039): its original start (`at`, UTC) in the series'
+/// `zone`; an all-day one's at 00:00 UTC is that date itself (in a zone
+/// west of UTC it would be the day before, and a daily or weekly series
+/// would get one meeting too many), as the form reads an all-day date.
+fn split_day(at: &str, all_day: bool, zone: &jiff::tz::TimeZone) -> Option<jiff::civil::Date> {
+    let t = at.parse::<jiff::Timestamp>().ok()?;
+    let utc = t.to_zoned_datetime(jiff::tz::TimeZone::UTC);
+    if all_day && utc.time() == jiff::civil::Time::midnight() {
+        return Some(utc.date());
+    }
+    Some(t.to_zoned_datetime(zone.clone()).date())
+}
+
+/// This and all following events of a series with a number of meetings
+/// (`read`, Graph's recurrence; TASK-1039): the number left once those
+/// before `split` (the occurrence's own day) are taken off, so that the
+/// series ended before it and the new one still make the number read (as
+/// Exchange's own split of the series does, cal61 and T1 D1); 0 when the
+/// new start (`from`) is after the series' last meeting. None where its
+/// days can't be told.
+fn numbered_left(
+    read: &serde_json::Value,
+    split: jiff::civil::Date,
+    from: jiff::civil::Date,
+) -> Option<u64> {
+    let count = read
+        .pointer("/range/numberOfOccurrences")
+        .and_then(|c| c.as_u64())
+        .filter(|c| *c > 0)?;
+    let days = series_days(read, usize::try_from(count).ok()?)?;
+    if days.len() as u64 != count {
+        return None;
+    }
+    let before = days.iter().filter(|d| **d < split).count() as u64;
+    Some(if from > *days.last()? {
+        0
+    } else {
+        count.saturating_sub(before)
+    })
 }
 
 /// The middle tier's pattern as read, kept (TASK-1065): as it was, with the
@@ -12559,6 +12837,9 @@ mod other_calendar_tests;
 #[cfg(test)]
 #[path = "calendar_cal52_pin_tests.rs"]
 mod cal52_pin_tests;
+#[cfg(test)]
+#[path = "calendar_count_left_tests.rs"]
+mod count_left_tests;
 #[cfg(test)]
 #[path = "calendar_event_zone_tests.rs"]
 mod event_zone_tests;

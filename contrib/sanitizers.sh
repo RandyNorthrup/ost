@@ -18,8 +18,9 @@
 # -Zsanitizer=address and a std rebuilt to match (-Zbuild-std); then a
 # test-harness ost-desktop built the same way runs its offscreen checks of
 # the C++ glue: the video tiles (--video-item-test, left to right and right
-# to left; src/videonode.cpp) and the glue's QML items (--glue-test;
-# src/richtext.cpp, src/webengine.cpp). Every C and C++ file the build compiles,
+# to left; src/videonode.cpp), the glue's QML items (--glue-test;
+# src/richtext.cpp, src/webengine.cpp) and a screen reader's press
+# (--a11y-press-test; src/a11ypress.cpp). Every C and C++ file the build compiles,
 # the desktop's Qt glue (desktop/src/*.cpp, cxx and cxx-qt's bridges) and
 # the WebRTC audio-processing bridge (src/calling/native/apm.cpp) among
 # them, is compiled by clang with -fsanitize=address,undefined. Qt and the
@@ -74,7 +75,7 @@ asan)
   scratch=$(mktemp -d)
   trap 'rm -rf "$scratch"' EXIT
   mkdir -m 700 "$scratch/run"
-  for check in "--video-item-test=$scratch/video" "--video-item-test=$scratch/video-rtl --video-item-test-rtl" --glue-test; do
+  for check in "--video-item-test=$scratch/video" "--video-item-test=$scratch/video-rtl --video-item-test-rtl" --glue-test --a11y-press-test; do
     # shellcheck disable=SC2086  # $check is the flags, split on purpose
     env HOME="$scratch" XDG_RUNTIME_DIR="$scratch/run" XDG_CONFIG_HOME="$scratch/config" XDG_STATE_HOME="$scratch/state" \
       XDG_CACHE_HOME="$scratch/cache" XDG_DATA_HOME="$scratch/data" BROWSER=/bin/true QT_QUICK_BACKEND=software \

@@ -1316,7 +1316,7 @@ Item {
                 if (!op.startsWith(root.tag) || !copyLink.target) return
                 const kind = op.slice(root.tag.length)
                 const v = result ? JSON.parse(result) : null
-                if (error) { copyLink.busy = false; root.notice("error", qsTr("The link wasn't created"), error); return }
+                if (error) { copyLink.busy = false; root.notice("error", qsTr("Couldn't copy link.", "files:k1c5pr96z"), qsTr("Try again later.", "files:kci7ky0l2")); return }
                 if (kind === "info") {
                     copyLink.info = v
                     copyLink.make(v.default_existing ? 3 : v.default_scope, !!v.default_edit, "", "", [])
@@ -2220,7 +2220,7 @@ Item {
                                     }
                                 }
                                 HoverHandler { id: loch; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: pk.openLocation(frow.modelData) }
+                                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: pk.openLocation(frow.modelData) }
                                 ToolTip.visible: loch.hovered; ToolTip.delay: 500; ToolTip.text: (frow.modelData.location || []).join("/")
                                 Accessible.role: Accessible.Link
                                 Accessible.name: (frow.modelData.location || [])[0] || ""

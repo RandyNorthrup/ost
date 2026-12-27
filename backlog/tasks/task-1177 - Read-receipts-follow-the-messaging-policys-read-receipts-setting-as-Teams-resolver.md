@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T23:49:00Z'
-updated_date: '2026-12-27T04:55:00Z'
+updated_date: '2026-12-27T06:43:00Z'
 labels:
   - chat
   - read-receipts
@@ -50,6 +50,8 @@ AC #3 open: the live look at Settings' switch under each value with a test accou
 AC #4: nine drills on run 1177, each red at its predicted tests ("None" read as UserPreference; "Everyone" reading the own switch; the during-read and kept checks off; readers' early return off; a change never told; take_changed always false; with_lies without hiding; the settings reading the policy directly).
 
 Not covered by a test: load_messages' second hide_seen_as_policy, and follow_receipts_policy's Qt part (show_readers' blanking).
+
+Built so far (#1124): #1, #2 and #4 (the messaging policy's read receipts setting read and kept per account; None hides Seen and asks no read horizons, Everyone shows them in a chat that qualifies; nine red drills). Open: #3, the live look at Settings' read receipts switch under each value with a test account.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

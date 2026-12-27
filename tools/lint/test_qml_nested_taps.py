@@ -661,6 +661,30 @@ class WhatDoesntProveIt(unittest.TestCase):
         ):
             self.assertEqual(self.lines(self.card(f"enabled: {outer}", f"enabled: {inner}")), found, (outer, inner))
 
+    def test_an_or_says_nothing_about_its_last_and(self):
+        for outer, inner, found in (
+            ("!s.allowed", "s.active || s.ready && s.allowed", [5]),
+            ("!s.allowed", "s.ready && s.allowed || s.active", [5]),
+            ("s.active || s.ready && s.allowed", "!s.allowed", [5]),
+            ("!s.allowed", "(s.active || s.ready) && s.allowed", []),
+            ("s.active || s.ready", "!(s.active || s.ready && s.allowed)", [5]),
+            ("s.active", "!(s.active || s.ready && s.allowed)", []),
+        ):
+            self.assertEqual(self.lines(self.card(f"enabled: {outer}", f"enabled: {inner}")), found, (outer, inner))
+
+    def test_a_conditional_expression_says_nothing_for_sure(self):
+        for outer, inner, found in (
+            ("!s.allowed", "s.ready ? s.active : s.open && s.allowed", [5]),
+            ("!s.allowed", "s.ready && s.allowed ? s.active : s.open", [5]),
+            ("s.open", "s.ready ? s.active : s.open && false", [5]),
+            ("s.ready ? s.active : s.open || true", "s.open", [5]),
+            ("!s.allowed", "(s.ready ? s.active : s.open) && s.allowed", []),
+            ("!s.ready", "!(s.ready?s.active:s.open)", [5]),
+            ("!s.allowed", "s.ready?.open && s.allowed", []),
+            ('s.name === "a?b"', 's.name !== "a?b"', []),
+        ):
+            self.assertEqual(self.lines(self.card(f"enabled: {outer}", f"enabled: {inner}")), found, (outer, inner))
+
     def test_an_instance_sets_its_base_components_property_too(self):
         base = (
             "import QtQuick\nRectangle {\n    property bool active: false\n"

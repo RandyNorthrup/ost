@@ -4185,7 +4185,7 @@ async fn a_post_whose_banner_cant_upload_posts_nothing_and_comes_back() {
     assert!(upload < submit, "posted only after the upload");
     // (Posted at once only when it has no banner picture to upload.)
     assert!(body.contains(
-        "if !needs_banner_upload(&o) {\n            let _rt = runtime().enter();\n            outbox().submit(o);\n            return;\n        }"
+        "if !needs_banner_upload(&o) {\n            self.as_mut().picture_told_over(&o.conversation_id);\n            let _rt = runtime().enter();\n            outbox().submit(o);\n            return;\n        }"
     ));
     let err = body.find("Err(e) => {").unwrap();
     assert!(body[err..].contains("back.is_some_and(|b| this.as_mut().give_back(b))"));

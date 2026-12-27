@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@calls-agent'
 created_date: '2026-12-22T21:00:00Z'
-updated_date: '2026-12-26T20:41:00Z'
+updated_date: '2026-12-26T21:59:00Z'
 labels:
   - performance
   - desktop
@@ -25,7 +25,7 @@ First find out why each one refuses. A wrong token audience or a missing header 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 Why CSA and chatsvcagg answer 401 to OST is known (token audience, scopes, headers or tenant), recorded with the requests and answers (no tokens)
-- [x] #2 Tests: the same list, order and unread counts as before, with the remembered endpoint answering, refusing and failing
+- [x] #2 Tests: the same list, order and unread counts as before, with the chat service answering and failing (no remembered endpoint: dropped on 2026-12-23 with the former #2 and #3)
 - [x] #3 Start-to-list measured before and after with the TASK-0944 phase marks: 12 alternating rounds, medians
 <!-- AC:END -->
 
@@ -52,10 +52,14 @@ Acceptance criteria (the coordinator, 2026-12-23): the former #2 and #3 dropped.
 Record for the PR (2026-12-25, rebased onto main 9c03fecf9 unchanged, range-diff "="): #2's test is the_chat_list_as_teams_lists_it (chat_net_tests.rs; case 1: the chat service failing gives its error, and CSA and the aggregator aren't asked even though they would answer; case 2: asked first and alone, pageSize as asked). Its drills (CSA asked before the chat service; pageSize not the one asked) run before the PR; the final summary follows the PR's CI. Changelog: changelog.d/TASK-1010.changed.md.
 
 Rebased onto main 147b9ce3d (2026-12-26): main's newer blocks of the_chat_list_as_teams_lists_it (block 6, blocks 10-14 and hold_list) mocked and counted CSA for the list; they now serve the chat service's list (SVC_LIST) in the chat-list commit. Clippy clean and the full tests green on this head (6068 run, 0 failed); both drills red as written (CSA asked before the chat service: case 1; pageSize not the one asked: case 2).
+
+Checked on main 07b85002e (calls agent, 2026-12-26): #2 still named the remembered endpoint, dropped on 2026-12-23 with the former #2 and #3; it now says what was tested (the chat service answering and failing), the same evidence as above. Not recorded before: the review finding on the PR that the coverage flows still served the list from CSA. The flows chat, chat-cold, chat-empty, chat_push_apply and files now serve the chat service's list (their routes.json, 7 entries with the away and made phases); the Coverage run on head 6ef252513 (52006792064) passed all 8 flows.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
 
 <!-- SECTION:FINAL_SUMMARY:BEGIN -->
 The start's chat list is read from the chat service alone: CSA and the aggregator, which the probe showed have no conversations list for any credential OST holds (401 to the Skype token, 404 to their own AAD token), are no longer asked first. One request instead of three, the same for personal and work accounts. Tests: the_chat_list_as_teams_lists_it serves the chat service's list; case 1 shows neither CSA nor the aggregator is asked even when they would answer, case 2 that the chat service is asked first and alone with the page size asked; both drills red. Measured on linuxlt (12 ABBA rounds): the list read 2759 -> 1870 ms median from start, shown 3366 -> 2716 ms.
+
+The coverage flows (chat, chat-cold, chat-empty, chat_push_apply, files) serve the chat service's list too; Coverage passed all 8 flows.
 <!-- SECTION:FINAL_SUMMARY:END -->

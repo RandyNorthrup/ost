@@ -1,11 +1,11 @@
 ---
 id: TASK-1142
 title: 'Calls: a 1:1 call doesn''t wait on the chat''s member list'
-status: To Do
+status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-25T12:04:00Z'
-updated_date: '2026-12-25T22:32:00Z'
+updated_date: '2026-12-26T23:41:00Z'
 labels:
   - calls
 dependencies: []
@@ -24,10 +24,21 @@ Also: inviting someone into a meeting's call (or a channel's) read that chat fir
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A call from a 1:1 chat whose id is 19:<oid>_<oid>@unq.gbl.spaces takes the callee from the id (the oid that isn't the signed-in user's) and makes no chat-service read before it rings
+- [x] #1 A call from a 1:1 chat whose id is 19:<oid>_<oid>@unq.gbl.spaces takes the callee from the id (the oid that isn't the signed-in user's) and makes no chat-service read before it rings
 - [ ] #2 A group chat or any other id still reads the members as now, and a failed read still ends the call with the reason shown
-- [ ] #3 A net test with the chat service answering 429 shows the 1:1 call's callee found without a read
-- [ ] #4 A test shows an id that names the signed-in user twice, or not at all, isn't taken as a 1:1 callee
-- [ ] #5 A test shows a chat known as a bot's, or with known members naming someone else (a 28: member), isn't taken from its id
-- [ ] #6 A net test shows an invite into a meeting's chat, a breakout room's or a channel makes no chat read, also while the chat service answers 429
+- [x] #3 A net test with the chat service answering 429 shows the 1:1 call's callee found without a read
+- [x] #4 A test shows an id that names the signed-in user twice, or not at all, isn't taken as a 1:1 callee
+- [x] #5 A test shows a chat known as a bot's, or with known members naming someone else (a 28: member), isn't taken from its id
+- [x] #6 A net test shows an invite into a meeting's chat, a breakout room's or a channel makes no chat read, also while the chat service answers 429
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+State check 2026-12-26 (main 169e81628): on main through #982.
+- #1, #3: src/calling/outgoing_net_tests.rs a_1to1_chat_id_names_the_callee_while_the_chat_service_throttles (429, no request made).
+- #4: src/calling/outgoing.rs a_1to1_id_names_exactly_one_other_person_or_no_callee.
+- #5: src/calling/outgoing.rs a_bots_chat_or_other_known_members_give_no_callee_from_the_id.
+- #6: src/api/msgactions_net_tests.rs a_call_invitee_to_a_meeting_or_channel_reads_no_chat (429, no request made).
+Open: #2. A group's members are still read, but no test shows a failed read ending the call with the reason. Needs a small net test, no slot.
+<!-- SECTION:NOTES:END -->

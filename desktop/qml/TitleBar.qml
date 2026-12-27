@@ -2072,7 +2072,7 @@ Rectangle {
                                         color: editHover.hovered ? root.th.menuHover : "transparent"
                                         FluentIcon { anchors.centerIn: parent; name: "edit-20"; size: 16; color: root.th.onFill(hcFill3, root.th.textSecondary) }
                                         HoverHandler { id: editHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: flyoutBody.showPage("note") }
+                                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: flyoutBody.showPage("note") }
                                         Accessible.role: Accessible.Button; Accessible.name: qsTr("Set status message")
                                     }
                                     Rectangle {

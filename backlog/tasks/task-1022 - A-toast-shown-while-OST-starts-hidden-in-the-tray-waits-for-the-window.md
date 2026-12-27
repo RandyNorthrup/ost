@@ -1,11 +1,11 @@
 ---
 id: TASK-1022
 title: A toast shown while OST starts hidden in the tray waits for the window
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-23T06:56:00Z'
-updated_date: '2026-12-27T00:14:00Z'
+updated_date: '2026-12-27T14:56:00Z'
 labels:
   - compose
   - notifications
@@ -21,8 +21,8 @@ When OST starts hidden in the tray (Start with the computer, or a restart), a to
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 A toast shown while OST starts hidden in the tray starts its time only once the window is first shown
-- [ ] #2 Toasts shown while the window is visible keep their current durations
+- [x] #1 A toast shown while OST starts hidden in the tray starts its time only once the window is first shown
+- [x] #2 Toasts shown while the window is visible keep their current durations
 - [x] #3 A QML test fails if a hidden window's toast times out before the window is shown, with its red drill
 <!-- AC:END -->
 
@@ -56,4 +56,15 @@ When OST starts hidden in the tray (Start with the computer, or a restart), a to
   B. Window visible: end A's OST by its recorded pid, write the notice again, start the same way without `--autostart`. Shot at 8 s: the toast is there. Shot at 22 s: gone. That is #2 for a toast with its own time; the usual 5 s and an error's 2 s go through the same call and aren't seen here.
   C. End OST by its pid, `sandbox.sh stop t1022`, remove W.
   If the start is slow (the window later than about 3 s after the start in B), move every time by as much.
+
+Live look, 2026-12-27 09:32-09:34 UTC on linuxlt (the steps above, in a headless sway of its own, no account; in every start the notice file was gone 1.0 s after the start, so the toast had been raised):
+- #1, hidden in the tray (main 70a4378c9 merged with #1088's head): at 10 s OST had no window; the window came at 16.5 s; the toast "Documents you edited after opening them in their app were moved to /tmp/toast-1022." is there at 22 s and gone at 35 s.
+- The comparison, a build of main without #1088, started the same way: the window at 16.5 s, and at 22 s no toast.
+- #2, started with its window visible (the build with #1088): the window at 1.6 s, the toast there at 8 s and gone at 22 s, as its 15 s say. The usual 5 s and an error's 2 s go through the same call and weren't looked at here.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A toast raised while OST starts hidden in the tray now waits: its time starts when the window is first shown, so its message can be read (#1088). Toasts raised later, or with the window visible, keep their times. A QML test with red drills covers the timer; the start from the tray and the visible start were looked at live on linuxlt.
+<!-- SECTION:FINAL_SUMMARY:END -->

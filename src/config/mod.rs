@@ -126,6 +126,10 @@ const KEYRING_ACCOUNT: &str = "teams-tokens";
 /// A second account's profile (`OST_PROFILE=name`): its own config folder
 /// and keyring entry, so two accounts can be signed in side by side.
 pub fn profile() -> Option<String> {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(p) = crate::private_fs::test_home::profile() {
+        return p;
+    }
     std::env::var("OST_PROFILE")
         .ok()
         .map(|p| p.trim().to_string())

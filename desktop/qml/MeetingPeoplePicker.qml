@@ -114,7 +114,7 @@ Item {
                         color: root.th.onFill(tag, root.disabled ? root.th.disabled : root.th.textStrong)
                     }
                     HoverHandler { id: tagH; enabled: !root.disabled; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { enabled: !root.disabled; onTapped: root.unpick(tag.index) }
+                    TapHandler { enabled: !root.disabled; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.unpick(tag.index) }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Remove %1").arg(root.nameOf(modelData))
                 }

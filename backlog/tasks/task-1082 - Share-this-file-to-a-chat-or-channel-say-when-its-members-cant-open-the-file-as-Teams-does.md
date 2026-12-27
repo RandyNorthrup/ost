@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-24T06:57:00Z'
-updated_date: '2026-12-27T01:52:00Z'
+updated_date: '2026-12-27T05:50:00Z'
 labels:
   - parity
   - desktop
@@ -96,4 +96,6 @@ Assumed, to be read live (for the slot of #2, with the five points above):
 Known limits, on purpose: with more than 100 members the rest aren't checked, and only the line after Give access says so; people Graph can't look up are left out.
 
 A request SharePoint refuses is logged as its status and error code only (sharing.rs Refusal, client.rs log_error); its own words go to the dialogs. Tests with planted names: share_members a_refusal_leaves_sharepoints_words_out_of_the_log, files_logic a_failed_share_is_logged_without_sharepoints_words.
+
+Built so far (#1103): Share this file asks which members of the picked chat or channel can't open the file, names them with Teams' texts and lets Give access give them view access; a refusal is logged as its status and error code only. Criteria #1 and #3 are met. Left for #2: the live grant and the readings listed above.
 <!-- SECTION:NOTES:END -->

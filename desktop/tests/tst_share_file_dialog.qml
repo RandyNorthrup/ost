@@ -83,20 +83,58 @@ Item {
             compare(JSON.parse(post[3]).targets.map(t => t.id), ["19:general@thread.tacv2"])
         }
 
+        // What SharePoint or the chat service answers when it refuses; none
+        // of it is shown (TASK-1248).
+        readonly property string refusal: "403 Forbidden: 'Plan for Ann.docx' may not be shared from 'Contoso Secret'"
+        // Teams' words when a share fails, seen and heard.
+        function saidShareFailed() {
+            const s = dialog.stateForTest()
+            compare(s.error, "Quick Share Failed")
+            compare(s.spoken, "Failed to share the file")
+            compare(s.sharing, false)
+            compare(dialog.opened, true)
+        }
+
         // The one send failing: the dialog stays open and says so, and
         // nothing went, so Share again sends it once.
         function test_a_failed_share_stays_open_and_says_so() {
             answer("a", [root.ann])
             verify(dialog.pickForTest("Ann Lee"))
             dialog.share()
-            filesBackend.shareDone("sf:post", "", "Couldn't reach the chat service")
-            compare(dialog.opened, true)
-            compare(dialog.stateForTest().error, "Couldn't reach the chat service")
-            compare(dialog.stateForTest().sharing, false)
+            filesBackend.shareDone("sf:post", "", refusal)
+            saidShareFailed()
             compare(picked(), ["Ann Lee"])
             filesBackend.mockCalls = []
             dialog.share()
             compare(filesBackend.mockCalls.filter(c => c[0] === "shareAction" && c[1] === "sf:post").length, 1)
+        }
+
+        // The link for the share failing: said the same way, and nothing is
+        // posted without it.
+        function test_a_share_whose_link_fails_says_so() {
+            answer("a", [root.ann])
+            verify(dialog.pickForTest("Ann Lee"))
+            dialog.scope = 1
+            filesBackend.mockCalls = []
+            dialog.share()
+            compare(asked("link").length, 1)
+            filesBackend.shareDone("sf:link", "", refusal)
+            saidShareFailed()
+            compare(asked("post").length, 0)
+        }
+
+        // Copy link failing: Teams' words on its link settings, and nothing
+        // is copied.
+        function test_a_link_that_cannot_be_copied_says_so() {
+            dialog.scope = 1
+            backend.mockCalls = []
+            dialog.copyLink()
+            filesBackend.shareDone("sf:copy", "", refusal)
+            compare(dialog.stateForTest().error, "Couldn't copy link. Try again later.")
+            compare(backend.mockCalls.filter(c => c[0] === "copyText").length, 0)
+            // The next try starts without the old line.
+            dialog.copyLink()
+            compare(dialog.stateForTest().error, "")
         }
 
         // A picked chat's or channel's members (TASK-1082): what was asked,

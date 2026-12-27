@@ -1,0 +1,56 @@
+# A clip's and a pasted picture's files on this device through the app's
+# own Send (TASK-0995, TASK-0996): the
+# recorder's recording and frame owner-only from the start, there while
+# their message is refused and waits for Retry and through a restart, gone
+# once the chat service has it.
+timeout 150
+expect 30 chatList.chats.map(c => c.name) == ["Test User (You)","Flow Colleague","Flow check group"]
+rc js chatBackend.selectChat("19:flowgroup@thread.v2", "Flow check group")
+expect 15 JSON.parse(chatBackend.messagesJson || "[]").length == 2
+# The recorder's own item records a picture (no microphone), and a frame is
+# saved as the recorder saves one, each over the file recorderFile made.
+rc js Qt.createQmlObject('import QtQuick; import com.ost.desktop; Rectangle { id: r; objectName: "recorder"; width: 128; height: 72; color: "teal"; property string file: "' + backend.recorderFile("recording-1766400000001.mp4") + '"; property string frame: "' + backend.recorderFile("frame-1766400000001-0.jpg") + '"; ClipFrames { id: c; anchors.fill: parent } Component.onCompleted: { console.warn("FLOW started", c.prepare("", false, 128, 72), c.start(file)); r.grabToImage(g => console.warn("FLOW frame", g.saveToFile(frame))) } }', window.contentItem).width
+wait 10 FLOW started true true
+wait 10 FLOW frame true
+files 5 {work}/cache/ost/accounts/p-flow/recordings/* == ["0600","0600"]
+sleep 1
+# Stopped, it's saved into Downloads too (the recorder's Download).
+rc js (c => { c.stopped.connect(backend.saveRecording); c.stop() })(Array.from(window.contentItem.children).find(c => c.objectName === "recorder").children[0])
+expect 20 backend.statusText.indexOf("Saved") == 0
+files 5 {work}/cache/ost/accounts/p-flow/recordings/* == ["0600","0600"]
+files 1 {work}/cache/ost/accounts/p-flow/recordings == ["0700"]
+# An edited clip's one file, sent as a new chat's held first message is
+# (another chat open): owner-only, gone once it's sent (TASK-0973); the
+# next message's files stay.
+rc js backend.recorderFile("clip-1766400000002.mp4").length > 0
+files 1 {work}/cache/ost/accounts/p-flow/recordings/clip-*.mp4 == ["0600"]
+rc js chatBackend.sendWithClipTo("19:11111111-2222-3333-4444-555555555555_55555555-0000-4000-8000-000000000002@unq.gbl.spaces", JSON.stringify({ id: "0-wus-d10-0123456789abcdef0123456789abcdef", url: "https://us-api.asm.skype.com/v1/objects/0-wus-d10-0123456789abcdef0123456789abcdef/views/video", duration: 400, width: 1280, height: 720, path: "file://{work}/cache/ost/accounts/p-flow/recordings/clip-1766400000002.mp4", thumb: "" }), "<p>Flow check: a held clip</p>", "[]", JSON.stringify({ quote: null, importance: "", scheduleAt: 0 }))
+request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3A11111111-2222-3333-4444-555555555555_55555555-0000-4000-8000-000000000002%40unq.gbl.spaces/messages Flow check: a held clip
+files 15 {work}/cache/ost/accounts/p-flow/recordings/clip-*.mp4 == []
+files 1 {work}/cache/ost/accounts/p-flow/recordings/* == ["0600","0600"]
+rc js chatBackend.sendWithClip(JSON.stringify({ id: "0-wus-d10-0123456789abcdef0123456789abcdef", url: "https://us-api.asm.skype.com/v1/objects/0-wus-d10-0123456789abcdef0123456789abcdef/views/video", duration: 1000, width: 1280, height: 720, path: "file://{work}/cache/ost/accounts/p-flow/recordings/recording-1766400000001.mp4", thumb: "file://{work}/cache/ost/accounts/p-flow/recordings/frame-1766400000001-0.jpg" }), "<p>Flow check: a clip</p>", "[]")
+expect 15 JSON.parse(chatBackend.messagesJson || "[]").slice(-1).map(m => m.send_state) == ["failed"]
+files 1 {work}/cache/ost/accounts/p-flow/recordings/* == ["0600","0600"]
+rc js (p => chatBackend.sendRichMedia('<p>Flow check: a picture <img src="file://' + p + '" width="64" height="48"></p>', JSON.stringify([{ src: "file://" + p, path: "file://" + p, kind: "pasted", title: "image", width: 64, height: 48 }])))(chatBackend.newPicturePath())
+expect 15 JSON.parse(chatBackend.messagesJson || "[]").slice(-2).map(m => m.send_state) == ["failed","failed"]
+files 1 {work}/cache/ost/accounts/p-flow/pasted/* == ["0600"]
+# Kept for the account until it signs out, as owner-only: an attachment
+# being previewed, a report's screenshot, a camera photo, a voicemail.
+rc js calendarBackend.calendarAction("attachmentFile", JSON.stringify({ id: "AAMkflow", attachmentId: "att1", name: "Agenda.pdf", download: false }))
+files 15 {work}/cache/ost/accounts/p-flow/attachments/Agenda.pdf == ["0600"]
+rc js [backend.feedbackFile(backend.feedbackDir(), "Screenshot 1.png"), backend.capturePath("face-front.jpg")].length
+files 5 {work}/cache/ost/accounts/p-flow/feedback/*/* == ["0600"]
+files 5 {work}/cache/ost/accounts/p-flow/capture/* == ["0600"]
+rc js callBackend.loadVoicemail("<voicemail@example.test>")
+files 15 {work}/run/ost/accounts/p-flow/voicemail.mp3 == ["0600"]
+restart
+rc js chatBackend.selectChat("19:flowgroup@thread.v2", "Flow check group")
+expect 30 JSON.parse(chatBackend.messagesJson || "[]").slice(-2).map(m => m.send_state) == ["failed","failed"]
+files 1 {work}/cache/ost/accounts/p-flow/recordings/* == ["0600","0600"]
+files 1 {work}/cache/ost/accounts/p-flow/pasted/* == ["0600"]
+phase mended
+rc js JSON.parse(chatBackend.messagesJson).filter(m => m.send_state === "failed").map(m => chatBackend.retryFailedMessage(m.client_message_id)).length
+files 20 {work}/cache/ost/accounts/p-flow/recordings/* == []
+files 20 {work}/cache/ost/accounts/p-flow/pasted/* == []
+request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages Flow check: a clip
+request POST https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages Flow check: a picture

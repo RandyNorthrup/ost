@@ -367,6 +367,16 @@ impl MockServer {
         }
     }
 
+    /// Stops answering, as a network that's gone: connections to it are
+    /// refused from now on, while this thread's clients still go to it
+    /// and nowhere else (TASK-1250: a dropped server leaves them no route).
+    pub fn go_offline(&self) {
+        self.stopped.store(true, Ordering::SeqCst);
+        for addr in self.listeners.lock().unwrap().drain(..) {
+            let _ = TcpStream::connect(addr);
+        }
+    }
+
     /// Where the server listens (HTTPS, every host).
     pub fn address(&self) -> SocketAddr {
         self.addr
@@ -572,6 +582,14 @@ pub fn ws_route(
     req.headers_mut()
         .insert(WS_URL_HEADER, asked.parse().unwrap());
     req
+}
+
+/// From here on, in this process, a request that no test server answers
+/// fails the test that made it, naming the host and the function that
+/// asked, instead of going out to the real service (TASK-1250). This
+/// crate's own tests always have it; the desktop's turn it on.
+pub fn refuse_unrouted_network() {
+    crate::auth::token_hosts::test_route::refuse_unrouted();
 }
 
 /// The addresses this thread's WebSockets asked for while routed to a
@@ -1066,4 +1084,39 @@ mod tests {
             None | Some(Ok(Message::Close(_))) | Some(Err(_))
         ));
     }
+}
+
+/// What a thread wrote into OST's log ([`log_lines`]).
+#[derive(Clone, Default)]
+pub struct LogLines(Arc<Mutex<Vec<u8>>>);
+
+impl LogLines {
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.0.lock().unwrap()).into_owned()
+    }
+}
+
+impl Write for LogLines {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Keeps what this thread logs from OST's own code, at every level, until
+/// the guard is dropped.
+pub fn log_lines() -> (LogLines, tracing::subscriber::DefaultGuard) {
+    let lines = LogLines::default();
+    let writer = lines.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::new(
+            "teams_cli=trace,ost_desktop=trace",
+        ))
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    (lines, tracing::subscriber::set_default(subscriber))
 }

@@ -795,7 +795,13 @@ fn every_file_written_for_the_person_holds_the_restart() {
         v
     };
     let api = sources(&root.join("../src/api"));
-    let marks = ["save_unique(", "save_unique_stream(", "downloads::record("];
+    // (save_new: what save_unique and save_unique_private both write with.)
+    let marks = [
+        "save_new(",
+        "save_unique(",
+        "save_unique_stream(",
+        "downloads::record(",
+    ];
     let mut writers: Vec<String> = vec!["downloads::record(".into()];
     loop {
         let found = writers.len();
@@ -824,6 +830,7 @@ fn every_file_written_for_the_person_holds_the_restart() {
     // (The search reads teams-cli as it is: these it must find.)
     for w in [
         "files::save_unique(",
+        "files::save_unique_private(",
         "files::download(",
         "drive::download(",
         "zip_download::download(",
@@ -840,28 +847,146 @@ fn every_file_written_for_the_person_holds_the_restart() {
         if file == "account_restart" {
             continue;
         }
+        // (Parentheses counted in the code only: one in a string, a
+        // character or a comment made every later call look wrapped.)
+        let code = code_only(&src);
         for w in &writers {
-            for (at, _) in src.match_indices(w.as_str()) {
-                if src[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+            for (at, _) in code.match_indices(w.as_str()) {
+                if code[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
                     continue;
                 }
                 calls += 1;
-                // (Inside one: its parenthesis still open here.)
-                let inside = openers.iter().any(|o| {
-                    src[..at].match_indices(o).any(|(o_at, _)| {
-                        let between = &src[o_at + o.len()..at];
-                        between.matches('(').count() >= between.matches(')').count()
-                    })
-                });
+                // (Inside one: an opener's parenthesis is among those still
+                // open right here.)
+                let inside = open_parens(&code[..at])
+                    .iter()
+                    .any(|&p| openers.iter().any(|o| code[..=p].ends_with(o)));
                 assert!(
                     inside,
                     "{file}.rs:{}: {w} outside account_restart::download",
-                    src[..at].lines().count()
+                    code[..at].lines().count()
                 );
             }
         }
     }
     assert!(calls >= 14, "the writers' calls weren't found: {calls}");
+}
+
+/// Rust source with every string, raw string, byte string, character
+/// literal and comment (nested block comments too) blanked to spaces,
+/// lines and byte positions kept; a lifetime ('a) stays.
+fn code_only(src: &str) -> String {
+    let b = src.as_bytes();
+    let mut out = b.to_vec();
+    let at = |i: usize, p: &str| b[i..].starts_with(p.as_bytes());
+    let find = |from: usize, p: &str| {
+        (from..b.len())
+            .find(|&k| b[k..].starts_with(p.as_bytes()))
+            .map_or(b.len(), |k| k + p.len())
+    };
+    let word = |i: usize| i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_');
+    let mut i = 0;
+    while i < b.len() {
+        let end = if at(i, "//") {
+            (i..b.len()).find(|&k| b[k] == b'\n').unwrap_or(b.len())
+        } else if at(i, "/*") {
+            let (mut depth, mut j) = (0, i);
+            while j < b.len() {
+                if at(j, "/*") {
+                    depth += 1;
+                    j += 2;
+                } else if at(j, "*/") {
+                    depth -= 1;
+                    j += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                } else {
+                    j += 1;
+                }
+            }
+            j
+        } else if !word(i) && (at(i, "r") || at(i, "br")) && {
+            let r = i + if at(i, "br") { 2 } else { 1 };
+            let q = (r..b.len()).find(|&k| b[k] != b'#').unwrap_or(b.len());
+            q < b.len() && b[q] == b'"'
+        } {
+            // A raw string: r"..", r#".."#, br".." (a raw name r#x is no string).
+            let r = i + if at(i, "br") { 2 } else { 1 };
+            let q = (r..b.len()).find(|&k| b[k] != b'#').unwrap();
+            find(q + 1, &format!("\"{}", "#".repeat(q - r)))
+        } else if b[i] == b'"' {
+            let mut j = i + 1;
+            while j < b.len() && b[j] != b'"' {
+                j += if b[j] == b'\\' { 2 } else { 1 };
+            }
+            j + 1
+        } else if b[i] == b'\'' {
+            // A character ('x', '\n', '\'', '\u{..}', 'é'), or a lifetime
+            // ('a, 'static): no closing quote right after one character.
+            if at(i + 1, "\\") {
+                find(i + 3, "'")
+            } else {
+                let mut chars = src[i + 1..].char_indices().skip(1);
+                match chars.next() {
+                    Some((k, '\'')) => i + 1 + k + 1,
+                    _ => i + 1,
+                }
+            }
+        } else {
+            i += 1;
+            continue;
+        };
+        if end > i + 1 {
+            for c in &mut out[i..end.min(b.len())] {
+                if *c != b'\n' {
+                    *c = b' ';
+                }
+            }
+        }
+        i = end.max(i + 1);
+    }
+    String::from_utf8(out).expect("only whole literals and comments blanked")
+}
+
+/// The byte positions of the parentheses still open at the end of `code`
+/// (literals and comments already blanked).
+fn open_parens(code: &str) -> Vec<usize> {
+    let mut open = Vec::new();
+    for (i, c) in code.bytes().enumerate() {
+        match c {
+            b'(' => open.push(i),
+            b')' => {
+                open.pop();
+            }
+            _ => {}
+        }
+    }
+    open
+}
+
+/// The scan's own reading of Rust: a parenthesis in a string, a raw
+/// string, a character or a comment counts for nothing; a lifetime is no
+/// character; a call after a closed opener is outside it.
+#[test]
+fn the_restart_scan_reads_only_code() {
+    let src = r##"fn f<'a>(x: &'a str) { let s = "(\"("; let r = r#"(("#; let c = '('; let e = '\''; /* ( /* é ( */ ( */ // – (
+    let r#type = b'('; let n = '\u{28}'; let t: &'static str = br"("; g(x) }"##;
+    let code = code_only(src);
+    assert_eq!(code.len(), src.len());
+    assert_eq!(code.lines().count(), src.lines().count());
+    assert!(code.contains("fn f<'a>(x: &'a str)"), "{code}");
+    assert_eq!(code.matches('(').count(), 2, "{code}");
+    assert!(open_parens(&code).is_empty(), "{code}");
+    let line = "crate::account_restart::download(async {}).await; let p = files::save_unique(";
+    let open = open_parens(&code_only(line));
+    assert_eq!(open, vec![line.len() - 1]);
+    let wrapped = "crate::account_restart::download(files::save_unique(";
+    let open = open_parens(&code_only(wrapped));
+    assert!(
+        open.iter()
+            .any(|&p| wrapped[..=p].ends_with("crate::account_restart::download("))
+    );
 }
 
 /// Every way a message leaves a compose box (chat, pop-out, reply, thread,

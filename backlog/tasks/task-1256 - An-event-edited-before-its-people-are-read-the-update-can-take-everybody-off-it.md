@@ -75,4 +75,6 @@ Tests: src/api/calendar_people_net_tests.rs (what goes out, for each of the four
 Taken out one at a time in the two forms, each turns red its own tests and no others: the merge of late people in an edited form, `attendeesKnown`, `attendeesCleared`, the merge without doubles, "later details don't refill", the hand-over in CalendarView, and "no list named is not an empty list".
 
 Known limit, as before: in Outlook's update a person whose address isn't a mail address can't be named, so one comes off when the form changes the list of an event it does hold.
+
+- Built so far (#1117): #1 to #6 whole, each test red without its change; #7, the look with two test accounts, is open.
 <!-- SECTION:NOTES:END -->

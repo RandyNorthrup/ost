@@ -53,6 +53,10 @@ Opened from Share in a search file card's ··· (Grid view). Measured on winpc 
   (`api::files::shared_record`, the record Teams sent). Nobody is added to the link: the
   chat service ("p2p") opens it to the chat. With existing access, the record carries the
   file's own address.
+- **When it fails** the dialog stays open, with what Teams' toast says under the preview: "Quick
+  Share Failed"; a screen reader hears "Failed to share the file". Copy link says what the card
+  in place of Teams' link settings says: "Couldn't copy link. Try again later." What SharePoint
+  answered isn't shown; the log has its status and error code (TASK-1248).
 - **··· ▸ Share outside Teams** closes this dialog and opens OneDrive's share dialog
   (`docs/spec/onedrive-share.md`).
 - **Format** (left of Emoji; "Show / Hide Formatting option") puts Teams' formatting bar at

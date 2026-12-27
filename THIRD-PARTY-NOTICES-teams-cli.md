@@ -355,9 +355,9 @@ the packages build it):
 | xattr | 1.7.0 | MIT OR Apache-2.0 | https://github.com/Stebalien/xattr |
 | yoke | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | yoke-derive | 0.8.4 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
-| zbus | 6.6.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus | 6.9.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zbus-secret-service-keyring-store | 1.0.1 | MIT OR Apache-2.0 | https://github.com/distronode-corporation/zbus-secret-service-keyring-store |
-| zbus_macros | 6.6.0 | MIT | https://github.com/z-galaxy/zbus/ |
+| zbus_macros | 6.9.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zbus_utils | 6.2.0 | MIT | https://github.com/z-galaxy/zbus/ |
 | zcheapstr | 1.4.0 | MIT | https://github.com/z-galaxy/zcheapstr/ |
 | zerocopy | 0.8.63 | BSD-2-Clause OR Apache-2.0 OR MIT | https://github.com/google/zerocopy |
@@ -370,7 +370,8 @@ the packages build it):
 | zerovec-derive | 0.11.7 | Unicode-3.0 | https://github.com/unicode-org/icu4x |
 | zlib-rs | 0.6.8 | Zlib | https://github.com/trifectatechfoundation/zlib-rs |
 | zmij | 1.0.23 | MIT | https://github.com/dtolnay/zmij |
-| zruntime | 0.2.2 | MIT | https://github.com/z-galaxy/zruntime |
+| zocket | 0.2.2 | MIT | https://github.com/z-galaxy/zocket |
+| zruntime | 0.2.5 | MIT | https://github.com/z-galaxy/zruntime |
 | zune-core | 0.5.6 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image |
 | zune-jpeg | 0.5.17 | MIT OR Apache-2.0 OR Zlib | https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg |
 
@@ -8127,8 +8128,8 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zbus 6.6.0 (by Zeeshan Ali Khan)
-- zbus_macros 6.6.0 (by Marc-André Lureau, Zeeshan Ali Khan)
+- zbus 6.9.0 (by Zeeshan Ali Khan)
+- zbus_macros 6.9.0 (by Marc-André Lureau, Zeeshan Ali Khan)
 - zbus_utils 6.2.0 (by Zeeshan Ali Khan, turbocooler)
 
 ````text
@@ -8258,7 +8259,39 @@ DEALINGS IN THE SOFTWARE.
 
 #### MIT License (MIT)
 
-- zruntime 0.2.2 (by Zeeshan Ali Khan)
+- zocket 0.2.2 (by Zeeshan Ali Khan)
+
+````text
+Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
+
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+````
+
+#### MIT License (MIT)
+
+- zruntime 0.2.5 (by Zeeshan Ali Khan)
 
 ````text
 Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors

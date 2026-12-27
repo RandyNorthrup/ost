@@ -153,9 +153,13 @@ after fixing findings `just lint-qml-baseline` lowers it (with Ubuntu
 analysis qmllint cuts short fails too: Qt 6.10/6.11's qmllint silently stops
 at a `let` or `const` in a function nested in a QML function or binding (an
 arrow callback), so declare those with `var`, or move the function into a
-`.pragma library` .js/.mjs file. An Item made into a button with a
-TapHandler or a MouseArea, rather than a Control, must work by keyboard too:
-Tab focus (`activeFocusOnTab`), Enter and Space, and an `Accessible.role` and
+`.pragma library` .js/.mjs file. One qmllint takes 1.8 GB and more for
+the largest files, so outside CI the lint runs only as many at once as free
+memory has room for (2.5 GB each, at least one; it says how many and why);
+`QMLLINT_JOBS=<n>` or qmllint.py's `--jobs` sets the number. An Item made
+into a button with a TapHandler or a MouseArea, rather than a Control, must
+work by keyboard too: Tab focus (`activeFocusOnTab`), Enter and Space, and an
+`Accessible.role` and
 `Accessible.name` ([tools/lint/qml_keyboard.py](tools/lint/qml_keyboard.py);
 its [per-file baseline](tools/lint/qml-keyboard-baseline.json) may only
 shrink: a file above it fails, one below it gets a notice, and `--update`

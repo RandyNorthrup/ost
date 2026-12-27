@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-11-07T03:57:00Z'
-updated_date: '2026-11-09T12:49:00Z'
+updated_date: '2026-12-27T00:20:00Z'
 labels:
   - desktop
   - header
@@ -69,6 +69,14 @@ Header gaps from docs/parity/gaps-chat-messages.md (P1), per docs/spec/chat-list
   - The header ··· gained Move to section ▸ (with New section).
   - Verified on linuxlt (--meeting-details-test) in the "OST calendar test" meeting chat.
 - The 1:1 sticky call button, group Meet now / Audio call / Join, the roster count, ··· and the 640/720/834 breakpoints were built and verified live earlier (28fbb5d and the breakpoints harness).
+
+Teams 26334 group chat call controls (read from the desktop bundle, hashed-assets/887665-73f1b5077ff8eb7d.js, 2026-12-26):
+- group chat header: split button data-tid="audio-drop-in-button" (label "Meet now") + "audio-drop-in-more-options-button" (its menu)
+- that menu: "audio-drop-in-dropdown-menu-item-audio-button" (Audio call: startAudioCall, rings the members),
+  "audio-drop-in-dropdown-menu-item-video-button" (Video call); with flag enableAudioDropInUseSingleCallButton a single
+  "audio-drop-in-dropdown-menu-item-call-button" (label "Call") instead; "audio-drop-in-join-button" when one is running
+- 1:1 header: "dropdown-calling-toggle-more-options-btn" (split menu), "dropdown-audio-call-primary-btn", "chat-call-audio-button", "chat-call-video-button"
+- a bare label match on "Call" by startsWith hits the app bar's "Calls" (callbar h1226 P2-GA/P2-GD, 2026-12-26)
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

@@ -233,11 +233,19 @@ def split_top(s, op):
     return parts
 
 
+def is_conditional(s):
+    """Whether `s` is a top-level `a ? b : c`: it binds weaker than && and ||, so
+    neither may split it. (`?.` and `??` are no conditional.)"""
+    return len(split_top(re.sub(r"\?\?|\?\.(?!\d)", "  ", s), "?")) > 1
+
+
 def simplify_bool(expr):
     """Fold literal true/false through !, &&, and || while preserving precedence."""
     s = strip_outer_parens(expr)
     if not s or s in ("true", "false"):
         return s
+    if is_conditional(s):
+        return f"({s})"  # (one operand, whatever it's joined with)
     if "||" in s:
         ors = split_top(s, "||")
         if len(ors) > 1:
@@ -314,6 +322,9 @@ def extract_facts(exprs):
             continue
         if cur == "false":
             return None
+        # `a || b && c` and `a ? b : c` hold without `c`: neither says anything for sure.
+        if len(split_top(cur, "||")) > 1 or is_conditional(cur):
+            continue
         ands = split_top(cur, "&&")
         if len(ands) > 1:
             queue.extend(ands)
@@ -327,8 +338,6 @@ def extract_facts(exprs):
                     for p in ors:
                         queue.append(f"!({p})")
                     continue
-        if len(split_top(cur, "||")) > 1:
-            continue
         if cur.startswith("!!") and not cur.startswith("!!="):
             atom = norm_atom(cur[2:])
             if atom == "false":

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-19T15:42:00Z'
-updated_date: '2026-12-26T06:44:00Z'
+updated_date: '2026-12-27T15:20:00Z'
 labels:
   - performance
   - 0.6.1
@@ -57,4 +57,11 @@ Live run 2026-12-24 12:10-12:24 UTC on testpc2 (#824 at 65298a68d, debug build):
 - #4 five chats: OST 33 requests for five cold opens (all from the kept copy by delta), 22 for five warm opens (all kept); Teams desktop opened only two of the five (one read-horizons request an open): three of test1's chats have no row by that name in test2's Teams list. Not yet a complete comparison; next run picks chats both sides list by the same title.
 
 Remove chat history (Codex on #824, at 301e51ee8): a load of the chat that is already running when its history is removed can still write the file once more; the next open then reads the conversation and hides it, and the write count keeps that copy from being used warm.
+
+Built so far (#824): options A and B as planned. A chat's newest page, thread properties, members and pins are kept with the profile; an in-run open of a chat that hasn't changed reads none of them again, a first open after a start reads only what changed since (the delta), and a chat dropped from the kept timelines opens in full again. The seven drills are red as expected. Still open: #4's comparison (ten opens on testpc2, of chats that both sides list by the same title, no more requests than Teams); #1 to #3 are ticked with it, on the merged code (the live run of 2026-12-24 was at 65298a68d, before the later fixes).
+
+2026-12-27, why #3 and the count in #4 are open: two commits of this task never came to main. They are not in #824 as it was merged (b7121753e); its text counts the set-aside rule as timeline_cache's own, and says nothing of leaving them out.
+- c3ae3721b: the test cold_and_warm_opens_send_exactly_these_requests, which holds the exact requests of a cold and a warm open of three chats (#4's test half).
+- 3c801d3ba: the kept timelines follow the kept chat list when a refresh token is refused: set aside for the same account for 15 minutes, gone for another account, at the deadline and at a sign-out (#3). On main src/auth/kept_aside.rs moves only the chat list, its older slices and the names.
+Both are being ported to today's main, together with the tasks about what opening a chat asks the service for.
 <!-- SECTION:NOTES:END -->

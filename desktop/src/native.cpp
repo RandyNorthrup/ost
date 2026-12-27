@@ -1795,8 +1795,11 @@ extern "C" bool ost_toolbar_prepare(const char *title) noexcept
     void *s = ls->get(w);
     if (!s)
         return false;
-    ls->setLayer(s, 3);        // LayerOverlay: over full-screen windows too
-    layer_keys_by_hover(w, s); // its menus' search takes keys when clicked
+    ls->setLayer(s, 3); // LayerOverlay: over full-screen windows too
+    if (compositor_is_kwin())
+        ls->setKeyboardInteractivity(s, 0); // none: ost_item_layer_menu_prepare
+    else
+        layer_keys_by_hover(w, s); // its menus' search takes keys when clicked
     ls->setActivateOnShow(s, false);
     ls->setScope(s, QStringLiteral("ost-sharing-control-bar"));
     ls->setAnchors(s, 1); // top, centred
@@ -1990,6 +1993,38 @@ extern "C" bool ost_item_layer_prepare(void *item, const char *scope, int layer)
     ls->setLayer(s, layer == 3 ? 3 : 2);
     layer_keys_by_hover(w, s);
     ls->setActivateOnShow(s, false);
+    ls->setScope(s, QString::fromUtf8(scope ? scope : "ost"));
+    w->setProperty("_ost_layer", true);
+    return true;
+}
+
+// Before the item's window first shows, on KWin only: an overlay surface for
+// the menus of a layer-shell window (the Sharing control bar's), which takes
+// the keyboard as it shows. False elsewhere: the menus stay in that window.
+// KWin leaves the keyboard on a layer surface that has it when the surface
+// asks for none (LayerShellV1Window::handleAcceptsFocusChanged, 6.6: it only
+// acts when a surface starts to want keys), and gives it back to the window
+// that had it once the surface is gone (Workspace::activateNextWindow). So
+// there the bar never asks for it, and its menus' surface goes with the menu
+// (TASK-1148).
+extern "C" bool ost_item_layer_menu_prepare(void *item, const char *scope) noexcept
+{
+    if (!onGuiThread())
+        return false;
+    QWindow *w = item_window(item);
+    if (!w || w->isVisible())
+        return false;
+    if (!QGuiApplication::platformName().startsWith(QLatin1String("wayland")) || !compositor_is_kwin())
+        return false;
+    const LayerShell *ls = layer_shell();
+    if (!ls)
+        return false;
+    void *s = ls->get(w);
+    if (!s)
+        return false;
+    ls->setLayer(s, 3);                 // LayerOverlay, as the bar
+    ls->setKeyboardInteractivity(s, 2); // KeyboardInteractivityOnDemand
+    ls->setActivateOnShow(s, true);
     ls->setScope(s, QString::fromUtf8(scope ? scope : "ost"));
     w->setProperty("_ost_layer", true);
     return true;

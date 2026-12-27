@@ -1510,7 +1510,7 @@ Rectangle {
                             color: gmore.hovered ? root.th.hover : "transparent"
                             FluentIcon { anchors.centerIn: parent; size: 16; name: "more-horizontal-20"; color: root.th.onFill(gmoreBtn, root.th.textSecondary) }
                             HoverHandler { id: gmore; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: gmenu.open() }
+                            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: gmenu.open() }
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("More attachment options")
                             // Teams: 180 wide under the button, from its left.

@@ -44,6 +44,10 @@ Each flow is a directory with:
                  samequery <METHOD> <url prefix> <query name>
                                         checked once the app has quit: such requests were sent
                                         more than once, all with the same value for that name
+                 files <secs> <pattern> == <JSON>
+                                        the rights of the files matching the shell pattern, in
+                                        their names' order (["0600"]; [] for none), asked again
+                                        until they are that JSON
                In a step, {work} is the flow's own folder (the app's downloads go to its
                downloads/, XDG_DOWNLOAD_DIR).
 
@@ -65,6 +69,7 @@ profile joins the unit tests' (the harness's --rc-commands is added last).
 """
 
 import argparse
+import glob
 import json
 import os
 import re
@@ -294,6 +299,17 @@ class Flow:
         self.left(secs)
         raise FlowFailed(f"{expression} was {got}, not {want}, after {secs}s")
 
+    def files(self, secs, want, pattern):
+        """The rights of the files matching `pattern`, until they are `want`."""
+        end = time.time() + self.left(secs)
+        while True:
+            got = [f"{os.lstat(p).st_mode & 0o7777:04o}" for p in sorted(glob.glob(pattern)) if os.path.lexists(p)]
+            if got == want:
+                return
+            if time.time() >= end:
+                raise FlowFailed(f"files {pattern}: {got}, not {want}, after {secs}s")
+            time.sleep(0.25)
+
     def trouter_log(self):
         """The mock Trouter's records so far: only whole lines (a record the
         mock is still writing is read at the next poll)."""
@@ -348,6 +364,12 @@ class Flow:
                     if not sep:
                         raise FlowFailed("expect needs '<expression> == <JSON>'")
                     self.expect(float(secs), want.strip(), expression.strip())
+                elif word == "files":
+                    secs, _, check = rest.partition(" ")
+                    pattern, sep, want = check.rpartition(" == ")
+                    if not sep:
+                        raise FlowFailed("files needs '<pattern> == <JSON>'")
+                    self.files(float(secs), json.loads(want), pattern.strip())
                 elif word == "rc":
                     self.send(rest)
                 elif word == "sleep":

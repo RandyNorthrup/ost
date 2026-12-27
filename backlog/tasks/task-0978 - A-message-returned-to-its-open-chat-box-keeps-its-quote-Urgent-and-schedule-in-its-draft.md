@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-22T10:38:00Z'
-updated_date: '2026-12-26T02:05:00Z'
+updated_date: '2026-12-26T23:42:00Z'
 labels:
   - compose
   - drafts
@@ -56,4 +56,9 @@ A time set in a box with files and no text, path by path (Conversation.qml):
 | OST started again | Not kept: kept boxes are in memory; the box said so when the chat was left ("Its scheduled time stays only while this chat is open") |
 
 Tests (tst_box_keeps_its_time_over_a_switch.qml): test_a_draft_arriving_after_the_return_keeps_the_boxs_time, test_a_second_draft_arriving_keeps_the_boxs_time (Send refuses in both), test_the_kept_quote_comes_back_as_the_chat_allows_now; backend_identity_mask_tests.rs: a_kept_boxs_quote_is_masked_as_its_chat_is_now. 0.6.8 has the first case too (its arriveBox is the same), a narrow window: a known gap for a 0.6.9 if one comes.
+
+State check 2026-12-26 (main 169e81628): #2 and #3 still open after #1010.
+- #2: a quote or delivery option alone, with no draft, is dropped without a word when the chat is left or OST restarts (ComposeSend.qml keepOptions returns words only for a time; tst_compose_send.qml test_a_schedule_with_no_draft_to_keep_it_is_said asserts that silence).
+- #3: over a chat switch a message with a lost time no longer goes at once (tst_box_keeps_its_time_over_a_switch.qml), but the sentence keepOptions gives for a lost time is only used at Conversation.qml:7949; the calls at 1811, 1925, 1950, 7546 and 7928 drop it.
+Needs code and tests, no slot.
 <!-- SECTION:NOTES:END -->

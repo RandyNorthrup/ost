@@ -156,6 +156,19 @@ request code against a local HTTPS server instead
 Tests that use it run on one thread (plain `#[tokio::test]`). Nothing they
 do reaches the network, the keyring or the real configuration.
 
+No network in tests: a request goes to a `MockServer`, or, for "no
+network", to one that `server.go_offline()` stopped (a dropped server
+leaves the thread no route). A shared client taken with no server routing
+it resolves no host and fails the test, naming the test, the host and the
+function that asked (TASK-1250; `localhost` only fails the request, and a
+test's own local server answers at `127.0.0.1`): always in the engine's
+tests, and in any test binary cargo builds (the desktop's too), never in a
+harness build that talks to Teams on purpose. It sees only the shared HTTP
+clients asking for a host name: not a request to a bare IP address, nor
+sockets of their own (the trouter websocket when no test routes it,
+STUN/TURN and the media sockets, `tls::probe`, the FFmpeg player), so it
+doesn't show that no unit test reaches the network.
+
 The desktop's tests use the same server (`desktop/src/backend_net_tests.rs`,
 `work_location_net_tests.rs`): ost-desktop's dev-dependency on the engine
 turns on its `test-support` feature, which compiles `test_support` and the
@@ -291,7 +304,9 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   spent building and running them.
 - **Files.** The app's downloads go to the flow's own folder
   (`XDG_DOWNLOAD_DIR`), and `{work}` in a step names that folder, so a
-  flow can check a downloaded file's bytes or upload one. Graph's JSON
+  flow can check a downloaded file's bytes or upload one; `files <secs>
+  <pattern> == <JSON>` waits until the files matching a pattern there have
+  those rights (`["0600"]`; `[]` once they're gone). Graph's JSON
   batching (`$batch`) is answered request by request from a `batch`
   route.
 - **One build.** The unit tests are built with the same features as the

@@ -2717,6 +2717,14 @@ impl qobject::Backend {
         )
     }
 
+    pub fn feedback_file(&self, dir: &QString, name: &QString) -> QString {
+        let dir = std::path::PathBuf::from(dir.to_string());
+        Some(dir)
+            .filter(|d| is_feedback_dir(d))
+            .and_then(|d| private_file_in(&d, &name.to_string()))
+            .unwrap_or_default()
+    }
+
     pub fn feedback_dir(&self) -> QString {
         // (Empty when no owner-only folder can be made: the form then
         // keeps nothing on the device.)
@@ -2860,7 +2868,7 @@ impl qobject::Backend {
             .unwrap_or_else(std::env::temp_dir)
             .join("ost");
         let path = dir.join("THIRD-PARTY-NOTICES.md");
-        match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, NOTICES)) {
+        match teams_cli::private_fs::write_private_cache(&path, NOTICES.as_bytes()) {
             Ok(()) => QString::from(format!("file://{}", path.display()).as_str()),
             Err(e) => {
                 tracing::warn!("third-party notices: {e}");
@@ -3348,8 +3356,7 @@ impl qobject::Backend {
                         .error_for_status()?
                         .bytes()
                         .await?;
-                    std::fs::create_dir_all(file.parent().unwrap())?;
-                    std::fs::write(&file, &bytes)?;
+                    write_private(&file, &bytes)?;
                 }
                 anyhow::Ok(())
             }
@@ -4432,8 +4439,7 @@ impl qobject::Backend {
                             let r = client.graph_get(&format!("/drives/{d}/items/{i}/thumbnails/0/c126x72/content")).await?;
                             anyhow::ensure!(r.status().is_success(), "The thumbnail answered {}", r.status());
                             let bytes = r.bytes().await?;
-                            std::fs::create_dir_all(&dir)?;
-                            std::fs::write(&path, &bytes)?;
+                            write_private(&path, &bytes)?;
                         }
                         Ok(json!({ "path": path.display().to_string() }))
                     }
@@ -6531,8 +6537,10 @@ impl qobject::Backend {
         if name.contains('/') || name.starts_with('.') {
             return QString::default();
         }
+        // (There already, owner-only: the camera's photo or a crop is
+        // written over it, keeping that.)
         capture_dir()
-            .map(|d| QString::from(d.join(name).to_string_lossy().as_ref()))
+            .and_then(|d| private_file_in(&d, &name))
             .unwrap_or_default()
     }
 
@@ -6600,7 +6608,14 @@ impl qobject::Backend {
         let Some(dir) = recordings_dir() else {
             return QString::default();
         };
-        QString::from(dir.join(safe).display().to_string().as_str())
+        // (There already, 0600: what records or draws over it keeps that.)
+        match crate::account_files::new_recorder_file(&dir, &safe) {
+            Ok(path) => QString::from(path.display().to_string().as_str()),
+            Err(e) => {
+                tracing::warn!("recorder file: {e}");
+                QString::default()
+            }
+        }
     }
 
     pub fn remove_recorder_file(self: Pin<&mut Self>, path: &QString) {
@@ -6651,6 +6666,15 @@ impl qobject::Backend {
             let _ = qt.queue(move |_| core_status(QString::from(msg.as_str())));
         });
     }
+}
+
+/// A file of ours `name` in `dir`, made owner-only before Qt writes a
+/// picture over it (`account_files::new_recorder_file`): its path.
+fn private_file_in(dir: &std::path::Path, name: &str) -> Option<QString> {
+    crate::account_files::new_recorder_file(dir, name)
+        .inspect_err(|e| tracing::warn!("picture file: {e}"))
+        .ok()
+        .map(|p| QString::from(p.to_string_lossy().as_ref()))
 }
 
 /// The sign-in in the user's own browser (a device code) shown: one that
@@ -6933,7 +6957,12 @@ fn chat_fetch_landed_in(
         return false;
     }
     if ok && let Some(note) = chat_picture_note(chat) {
-        let _ = std::fs::write(note, api::thread_picture(chat).unwrap_or_default());
+        // (An avatar's own fetch lands on the Qt thread: no wait for the
+        // disk.)
+        let _ = teams_cli::private_fs::write_private_cache(
+            &note,
+            api::thread_picture(chat).unwrap_or_default().as_bytes(),
+        );
     }
     true
 }

@@ -2550,7 +2550,7 @@ impl qobject::AppHostBackend {
                     match r {
                         Ok((url, share)) => json!({ "componentUrl": url, "shareId": share }).to_string(),
                         Err(e) => {
-                            tracing::warn!("changing the Loop component's link failed: {}", short_error(&e));
+                            tracing::warn!("changing the Loop component's link failed: {}", api::client::log_error(&e, 200));
                             json!({ "error": short_error(&e) }).to_string()
                         }
                     }

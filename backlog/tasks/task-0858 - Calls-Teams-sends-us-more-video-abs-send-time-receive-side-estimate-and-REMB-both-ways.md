@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@claude-calls'
 created_date: '2026-12-17T03:04:00Z'
-updated_date: '2026-12-25T19:40:00Z'
+updated_date: '2026-12-26T23:56:00Z'
 labels:
   - calls
 dependencies: []
@@ -22,11 +22,11 @@ Live 2026-12-17 (testpc2, Teams desktop 26304.1215): Teams desktop's 1:1 offer c
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Our answers and offers carry abs-send-time and goog-remb as Teams offers them, and we stamp abs-send-time on what we send
+- [x] #1 Our answers and offers carry abs-send-time and goog-remb as Teams offers them, and we stamp abs-send-time on what we send
 - [ ] #2 A receive-side estimator on abs-send-time (inter-arrival delay gradient, trendline, AIMD) sends REMB for the camera stream; tests with synthetic arrivals cover ramp-up, overuse and loss
-- [ ] #3 Teams' REMB to us is parsed and bounds our send estimate; tests
-- [ ] #4 Live, a 90 s 1:1 call with Teams desktop sending its camera to OST, before and after: received size and fps over time, and the REMB values sent; Teams goes above 640x360
-- [ ] #5 If Teams desktop ignores REMB: the fast_bandwidth_feedback#version_3 extension's format is documented from captured RTP and supported with transport-cc feedback
+- [x] #3 Teams' REMB to us is parsed and bounds our send estimate; tests
+- [x] #4 Live, a 90 s 1:1 call with Teams desktop sending its camera to OST, before and after: received size and fps over time, and the REMB values sent; Teams goes above 640x360
+- [x] #5 Not applicable: Teams desktop follows our REMB (#4), so its fast_bandwidth_feedback#version_3 extension isn't needed. (Was: if Teams desktop ignores REMB, that extension's format is documented from captured RTP and supported with transport-cc feedback)
 - [ ] #6 Once #860 is on main: ADDED_SHARE_MID, REOFFER_TOKENS and the added_share_line field in webrtc_audio.rs are built only with video, so `cargo clippy -p teams-cli --all-targets --features audio -- -D warnings` passes (voice isolation's part went with the VA-API frame_num fix)
 <!-- AC:END -->
 
@@ -40,4 +40,15 @@ Paused 2026-12-17 in favour of th3noname's implementation (posted on #640, 09:25
 th3noname's implementation is PR #860, with thanks: abs-send-time and goog-remb in 1:1 offers and answers, the receive-side estimator sending REMB, and Teams' REMB and receiver reports bounding the send estimate (AC #1 to #3). The live numbers are on the PR: Teams desktop's camera reached OST at 640x360 and 30 fps with 0 lost, against 320x180 and 424x240 at about 7.5 fps on main, and went to 1280x720 within 10 s of OST's REMB rising. Once #818 is on main we merge main and #818 into their branch (a merge commit, their commits as they are), with one commit on top: a 1:1 sender follows a REMB that has held below its own rate for 3 s (EstimateCap), as with Teams desktop REMB is all the call learns of its uplink. Then a live 1:1 check against Teams desktop, under a 500 kbit/s uplink cap too.
 
 - 2026-12-25: abs-send-time and REMB both ways are PR #860 (open); the old branch task-0858-remb is superseded by it and goes.
+
+State check 2026-12-26 (main 169e81628): on main through #860 (721f4816e).
+- #1: src/calling/webrtc_audio.rs one_to_one_calls_offer_and_answer_abs_send_time_and_remb, only_a_one_to_one_call_offers_abs_send_time_and_remb; send_bwe_more_tests.rs abs_send_time_is_stamped_without_transport_wide.
+- #3: src/calling/remb.rs parses_a_remb_after_other_packets_in_a_compound; send_bwe_more_tests.rs the_peers_remb_is_the_estimate, remb_bounds_the_transport_wide_estimate; webrtc_audio_tests.rs only_the_peers_rtcp_feeds_the_send_estimate.
+- #4: live on 2026-12-22, Teams desktop 26334.1708 to OST, two minutes a leg. Main (10:46 UTC): 320x180, then 424x240 after a minute, 6.9 to 7.6 fps, 22 units lost. #860 (10:57 UTC): 640x360 at 30.2 fps from the start, 0 lost, REMB sent 431, then 641 kbit/s. In the 17:25 UTC repeat Teams went to 1280x720 within 10 s of OST's REMB rising from 759 to 1577 kbit/s.
+Open:
+- #2: overuse and loss are tested (src/calling/recv_bwe.rs), but no test shows the estimate rising when more arrives. Needs a small unit test, no slot.
+- #5: Teams follows REMB (#4), so its condition doesn't hold. The coordinator decides whether it goes.
+- #6: not built: ADDED_SHARE_MID, REOFFER_TOKENS and added_share_line have no video gate. Needs the gates and a clippy run with --features audio on a build box.
+
+State check 2026-12-26 (main f7136c081): #5 is struck as not applicable: it was for the case that Teams desktop ignores REMB, and Teams follows it (live on 2026-12-22 at 17:25 UTC it went to 1280x720 within 10 s of OST's REMB rising from 759 to 1577 kbit/s). Open: #2 (a unit test of the estimate rising) and #6 (the video gates).
 <!-- SECTION:NOTES:END -->

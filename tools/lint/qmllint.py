@@ -82,6 +82,46 @@ CANARY = "property QtObject qmllintCanary: QtObject { function qmllintCanary() {
 # yet. Only ever remove entries: a listed file that is analysed to the end
 # fails the check until it is taken off.
 CUT_SHORT_ALLOWED = {}
+# Memory one qmllint may take: 1.8 GB and more for the largest files
+# (2026-12-26), with room to spare. Without --jobs, and outside CI, the
+# number of qmllints at once is held to what MemAvailable has room for, so a
+# full lint can't run a laptop out of memory (TASK-1196).
+PER_WORKER_BYTES = 2_500_000_000
+
+
+def cpu_count():
+    """The CPUs this process may run on (as nproc counts them)."""
+    try:
+        return len(os.sched_getaffinity(0)) or 1
+    except AttributeError:  # (macOS)
+        return os.cpu_count() or 2
+
+
+def mem_available(meminfo="/proc/meminfo"):
+    """MemAvailable in bytes, or None where there is no such line."""
+    try:
+        with open(meminfo, encoding="ascii") as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return int(line.split()[1]) * 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def default_jobs(cpus, available, ci):
+    """(workers, why) when --jobs isn't given: every CPU in CI, else no more
+    than MemAvailable has room for at PER_WORKER_BYTES each, at least one."""
+    if ci:
+        return cpus, f"{cpus} CPUs, CI"
+    if available is None:
+        return cpus, f"{cpus} CPUs, free memory unknown"
+    room = available // PER_WORKER_BYTES
+    jobs = max(1, min(cpus, room))
+    gb = f"{available / 1e9:.1f} GB available, {PER_WORKER_BYTES / 1e9:.1f} GB each"
+    if jobs < cpus:
+        return jobs, f"{cpus} CPUs, but {gb}"
+    return jobs, f"{cpus} CPUs, {gb}"
 
 
 def qmllint_version():
@@ -241,16 +281,25 @@ def main():
         action="store_true",
         help="fail on new findings even with another qmllint version, and on another version itself",
     )
-    ap.add_argument("--jobs", type=int, default=os.cpu_count() or 2)
+    ap.add_argument(
+        "--jobs",
+        type=int,
+        help="qmllints at once (default: one per CPU in CI; elsewhere no more than free memory has room for)",
+    )
     ap.add_argument("files", nargs="*", help="only these .qml files (default: all of desktop/qml)")
     args = ap.parse_args()
 
     files = args.files or sorted(os.path.join(QML, f) for f in os.listdir(QML) if f.endswith(".qml"))
+    if args.jobs:
+        jobs, why = args.jobs, "--jobs"
+    else:
+        jobs, why = default_jobs(cpu_count(), mem_available(), os.environ.get("CI") == "true")
+    print(f"qmllint: {jobs} at once ({why})", flush=True)
     version = qmllint_version()
     os.makedirs(os.path.join(ROOT, "target"), exist_ok=True)
     with (
         tempfile.TemporaryDirectory(prefix="qmllint-", dir=os.path.join(ROOT, "target")) as scratch,
-        ThreadPoolExecutor(max_workers=args.jobs) as pool,
+        ThreadPoolExecutor(max_workers=jobs) as pool,
     ):
         types_dir(scratch)  # (made once, before the threads read it)
         results = list(pool.map(lambda path: lint(path, scratch), files))

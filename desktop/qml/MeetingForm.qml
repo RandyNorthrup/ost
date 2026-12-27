@@ -211,6 +211,11 @@ Item {
     /// gives the words, "" for none, and keptSeriesRule(the same) the rule
     /// a save sends for Outlook's time line (TASK-1159), null for none.
     property var keptRepeatSource: null
+    /// The opened occurrence's original start (Graph's originalStart, UTC),
+    /// where this and all following events split its series (TASK-1039):
+    /// the backend finds its day as the save does (in the series' zone, an
+    /// all-day one's date). "" without one: then no number is shown.
+    readonly property string originalStart: event ? event.original_start_utc || "" : ""
     property string location: ""
     /// Teams' location chips (a channel meeting's page lists each place,
     /// its own "Microsoft Teams Meeting" too): [{name, address, room}],
@@ -544,6 +549,14 @@ Item {
     /// events, never back to "Does not repeat" (Outlook's series form has
     /// only Repeat every … with an end date).
     readonly property bool repeatEditable: !readOnly && (!seriesScoped || scope !== "occurrence")
+    /// The path an update of this event takes, as the backend's update
+    /// decides it from what CalendarView sends (TASK-1038): "outlook" (no
+    /// channel: send_event_update), "middleTier" (a channel meeting with
+    /// its iCalUId: update_team_meeting, the rule as read kept by the
+    /// middle tier's mt_kept_*), "form" (a channel meeting without one:
+    /// update_meeting, which sends the form's own rule). CalendarView sends
+    /// the iCalUId only for "middleTier", and the form's words follow it.
+    readonly property string savePath: !channel ? "outlook" : event && event.ical_uid ? "middleTier" : "form"
     function setScope(s) {
         const unchanged = !recurrenceEdited
         scope = s
@@ -1152,13 +1165,50 @@ Item {
     // summary_pattern_* sentences): every day of the week weekly is daily,
     // Monday to Friday weekly is "every Monday through Friday", a yearly
     // one names no start.
+    /// What the calendar backend takes of a series' kept repeat, null for
+    /// none; for this and all following events with where they split it
+    /// (TASK-1039).
+    function keptArgs(r) {
+        const kept = SeriesKept.keptArgs(r)
+        if (kept && seriesScoped && scope === "following" && originalStart) {
+            kept.original_start = originalStart
+            kept.all_day = !!(event && event.is_all_day)
+        }
+        return kept
+    }
+    /// This and all following events of a series with a number of meetings
+    /// (TASK-1039): how many the new series gets, as a save sends them (the
+    /// ones left from this occurrence's own day; 0: none would be left, and
+    /// the save sends nothing), or -1 for none to say.
+    function countLeft(r) {
+        const kept = keptRepeatSource ? keptArgs(r) : null
+        if (!kept || !kept.original_start) return -1
+        kept.count = true
+        const n = keptRepeatSource.keptRepeatText(kept, sentRecurrence(r), startAt)
+        return n === "" ? -1 : Number(n)
+    }
+    /// `text`, a repeat's words, with the meetings left (countLeft).
+    function withCountLeft(text, r) {
+        const n = countLeft(r)
+        return n < 0 ? text
+            : n === 0 ? qsTr("%1. The series' last meeting is before this Start date, so none of its meetings would be left.").arg(text)
+            : n === 1 ? qsTr("%1, once").arg(text)
+            : qsTr("%1, %2 times").arg(text).arg(n)
+    }
     function summary(r) {
-        if (!r) return qsTr("Does not repeat")
+        // (A series whose rule wasn't read, as a personal account's, whose
+        // middle tier gives another shape: said so, never "Does not
+        // repeat"; a save keeps its own rule. OST's words, TASK-1038.)
+        if (!r) return seriesScoped ? qsTr("Repeats by this series' own rule, which can't be shown here") : qsTr("Does not repeat")
         // (A series' rule as read: Teams' words for the rule a save sends,
         // not the form's lossy reading of it; TASK-1065.)
-        const kept = keptRepeatSource ? SeriesKept.keptArgs(r) : null
+        // (The words for the rule the save's own path sends, savePath:
+        // Outlook's or the middle tier's kept rule; "form" sends the form's
+        // own reading, so it has no kept words; TASK-1038.)
+        const kept = keptRepeatSource && savePath !== "form" ? SeriesKept.keptArgs(r) : null
+        if (kept) kept.middle_tier = savePath === "middleTier"
         const said = kept ? keptRepeatSource.keptRepeatText(kept, sentRecurrence(r), startAt) : ""
-        if (said) return said
+        if (said) return withCountLeft(said, r)
         const n = r.interval, s = fmtDate(r.start), e = r.end ? fmtDate(r.end) : ""
         const d = r.days.slice().sort()
         if (r.unit === "day" || r.unit === "week" && n === 1 && d.length === 7)
@@ -3074,6 +3124,9 @@ Item {
                     FocusRing {}
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: qsTr("Recurrence")
+                    // (The chosen value apart from the name, as Teams' form
+                    // gives it: TASK-1161.)
+                    Accessible.description: repeatLabel.text
                     // Your series keeps a repeat: Outlook's series form has
                     // no "Does not repeat" (winpc, 2026-11-23).
                     MenuPopup {
@@ -3116,6 +3169,9 @@ Item {
                         x: 12; width: parent.width - 24; anchors.verticalCenter: parent.verticalCenter
                         font.family: theme.font; font.pixelSize: 14; color: theme.text
                         clip: true; selectByMouse: true
+                        // (A sent meeting's channel can't be added: it would
+                        // change where its update goes, savePath.)
+                        enabled: !root.existing
                         onTextEdited: channelPicker.show()
                         onActiveFocusChanged: if (activeFocus) channelPicker.show()
                         Keys.onReturnPressed: channelPicker.pickFirst()
@@ -5061,12 +5117,13 @@ Item {
                 Rectangle {
                     id: unitBox
                     width: 92; height: 32; radius: 4; color: theme.inputFilled
-                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ({ day: qsTr("Day"), week: qsTr("Week"), month: qsTr("Month"), year: qsTr("Year") })[recDialog.unit]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+                    Text { id: unitBoxText; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ({ day: qsTr("Day"), week: qsTr("Week"), month: qsTr("Month"), year: qsTr("Year") })[recDialog.unit]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
                     FluentIcon { anchors.right: parent.right; anchors.rightMargin: 8; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 16; color: theme.textSecondary }
                     TapHandler { onTapped: unitMenu.open() }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: qsTr("Repeat unit")
+                    Accessible.description: unitBoxText.text
                     MenuPopup {
                         id: unitMenu
                         // (No tabOut: in a dialog Tab goes on along Qt's chain.)
@@ -5532,12 +5589,14 @@ Item {
                 width: 150; height: 34; radius: 4
                 color: theme.surface; border.color: theme.stroke
                 Rectangle { anchors.bottom: parent.bottom; x: 1; width: parent.width - 2; height: 1; color: theme.textSecondary }
-                Text { x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rsvpDialog.response ? ({ Accept: qsTr("Accept"), Decline: qsTr("Decline"), Tentative: qsTr("Tentative"), Follow: qsTr("Follow") })[rsvpDialog.response] : qsTr("Select an option"); font.family: theme.font; font.pixelSize: 14; color: rsvpDialog.response ? theme.text : theme.textSecondary }
+                Text { id: respText; x: 12; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: rsvpDialog.response ? ({ Accept: qsTr("Accept"), Decline: qsTr("Decline"), Tentative: qsTr("Tentative"), Follow: qsTr("Follow") })[rsvpDialog.response] : qsTr("Select an option"); font.family: theme.font; font.pixelSize: 14; color: rsvpDialog.response ? theme.text : theme.textSecondary }
                 FluentIcon { anchors.right: parent.right; anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: respMenu.open() }
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Response")
+                // (None chosen: no value; "Select an option" is its hint.)
+                Accessible.description: rsvpDialog.response ? respText.text : ""
                 MenuPopup {
                     id: respMenu
                     // (No tabOut: in a dialog Tab goes on along Qt's chain.)
@@ -6389,7 +6448,7 @@ Item {
         // says them, not the form's lossy reading of it; TASK-1159. One
         // Outlook's words aren't measured for says Teams' sentence for it,
         // the repeat box's. Any other rule: the form's own words.)
-        const kept = keptRepeatSource && keptRepeatSource.keptSeriesRule ? SeriesKept.keptArgs(r) : null
+        const kept = keptRepeatSource && keptRepeatSource.keptSeriesRule ? keptArgs(r) : null
         const rule = kept ? keptRepeatSource.keptSeriesRule(kept, sentRecurrence(r), startAt) : null
         const keptHead = rule ? outlookKeptHead(rule.pattern || {}) : ""
         if (!keptHead && rule && /^relative/.test((rule.pattern || {}).type || "")) return summary(r)
@@ -6403,7 +6462,7 @@ Item {
         const when = allDay ? "" : " " + qsTr("from %1 to %2").arg(fmtTime(startAt)).arg(fmtTime(endAt))
         const from = " " + qsTr("effective %1").arg(theme.fmtDate(start, "ddd M/d/yyyy"))
         const until = end ? " " + qsTr("until %1").arg(theme.fmtDate(end, "ddd M/d/yyyy")) : ""
-        return head + when + from + until
+        return withCountLeft(head + when + from + until, r)
     }
     /// A Graph day ("2027-01-28") as a local midnight, null for none.
     function graphDay(iso) {
@@ -6831,6 +6890,7 @@ Item {
                     id: otpBox
                     y: 36.67; width: parent.width; height: 32
                     Text {
+                        id: otpText
                         x: 6; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: otpField.index === 0 ? root.fmtDate(root.startAt) : root.fmtTime(otpField.index === 1 ? root.startAt : root.endAt)
@@ -6849,6 +6909,7 @@ Item {
                     }
                     Accessible.role: Accessible.ComboBox
                     Accessible.name: otpField.modelData[0]
+                    Accessible.description: otpText.text
                 }
             }
         }
@@ -6936,7 +6997,7 @@ Item {
                 // read every 2 years shows its own.)
                 visible: !(parent.r && parent.r.unit === "year" && parent.r.interval === 1)
                 x: 90.84; y: 2; width: 49.55; height: 28; radius: 4; color: theme.inputFilled
-                Text { x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? parent.parent.r.interval : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { id: everyText; x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? parent.parent.r.interval : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { x: 25.56; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 TapHandler { onTapped: everyMenu.open() }
                 // (A Tab stop, Enter and Space open it, Fluent's 2 px outline;
@@ -6948,6 +7009,7 @@ Item {
                 Rectangle { visible: everyBox.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Interval")
+                Accessible.description: everyBox.visible ? everyText.text : ""
                 Accessible.onPressAction: everyMenu.open()
                 MenuPopup {
                     id: everyMenu
@@ -6960,7 +7022,7 @@ Item {
             Rectangle {
                 id: unitBox2
                 x: everyBox.visible ? 150.4 : 90.84; y: 2; width: 73.72; height: 28; radius: 4; color: theme.inputFilled
-                Text { x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? ({ day: qsTr("day"), week: qsTr("week"), month: qsTr("month"), year: qsTr("year") })[parent.parent.r.unit] : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
+                Text { id: unitText2; x: 4; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.parent.r ? ({ day: qsTr("day"), week: qsTr("week"), month: qsTr("month"), year: qsTr("year") })[parent.parent.r.unit] : ""; font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
                 FluentIcon { x: 49.71; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-12"; size: 12; color: theme.pick("#8A8A8A", "#ADADAD", "#FFFFFF") }
                 TapHandler { onTapped: unitMenu2.open() }
                 activeFocusOnTab: true
@@ -6970,6 +7032,7 @@ Item {
                 Rectangle { visible: unitBox2.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: repeatRow.ring }
                 Accessible.role: Accessible.ComboBox
                 Accessible.name: qsTr("Unit of time")
+                Accessible.description: unitText2.text
                 Accessible.onPressAction: unitMenu2.open()
                 MenuPopup {
                     id: unitMenu2
@@ -7543,6 +7606,7 @@ Item {
             Keys.onEnterPressed: tb.typed(text)
             Accessible.role: Accessible.ComboBox
             Accessible.name: tb.accessible
+            Accessible.description: text
         }
         Item {
             x: parent.width - 34; width: 34; height: parent.height
@@ -7616,7 +7680,7 @@ Item {
         signal chosen(string value)
         width: 244; height: 32; radius: 4
         color: theme.surface; border.color: theme.stroke
-        Text { x: 12; width: parent.width - 44; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (pd.options.find(o => o[0] === pd.value) || [pd.value, pd.value])[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
+        Text { id: pdText; x: 12; width: parent.width - 44; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: (pd.options.find(o => o[0] === pd.value) || [pd.value, pd.value])[1]; font.family: theme.font; font.pixelSize: 14; color: theme.text }
         FluentIcon { anchors.right: parent.right; anchors.rightMargin: 20; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: theme.textSecondary }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pdMenu.open() }
@@ -7629,6 +7693,7 @@ Item {
         FocusRing {}
         Accessible.role: Accessible.ComboBox
         Accessible.name: pd.accessible
+        Accessible.description: pdText.text
         MenuPopup {
             id: pdMenu
             tabOut: pd.tabOut

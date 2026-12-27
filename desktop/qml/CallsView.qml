@@ -818,7 +818,7 @@ Item {
                         color: mah.hovered || rowMenu.opened ? root.th.selected : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill8, mah.hovered || rowMenu.opened ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: mah; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: rowMenu.open() }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: rowMenu.open() }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("More actions", "calling:k8bpyqfoc")
                         MenuPopup {
@@ -844,7 +844,7 @@ Item {
                             Text { text: qsTr("Call", "calling:ka2l734dq"); font.family: root.th.font; font.pixelSize: root.th.small; color: root.th.onFill(hcFill9, root.th.text) }
                         }
                         HoverHandler { id: cbh2; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.callBack(row.modelData) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.callBack(row.modelData) }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Call %1").arg(row.modelData.peer_name)
                     }

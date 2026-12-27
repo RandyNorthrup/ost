@@ -4,7 +4,7 @@ title: 'A new Teams meeting''s Options: Teams'' whole Meeting options, with ever
 status: To Do
 assignee: []
 created_date: '2026-12-24T11:32:00Z'
-updated_date: '2026-12-26T03:11:00Z'
+updated_date: '2026-12-27T01:30:00Z'
 labels:
   - calendar
   - parity
@@ -38,4 +38,9 @@ OST's new-meeting pane offers two of the options with fewer values, and no way t
 
 <!-- SECTION:NOTES:BEGIN -->
 The lobby value name is proven against the service (2026-12-26 03:03 UTC, OST main 3e65df624 as ost-test1, ~/.cache/ost-agents/callbar/bpath/out-0300): calendarAction("setEventOptions", {id, joinUrl, changes: {AutoAdmittedUsers: "OrganizerOnly"}}) on a meeting made by backend.createEvent with no guests: before EveryoneInCompany, applied [AutoAdmittedUsers], none unconfirmed, eventOptions read back OrganizerOnly (41 options).
+
+Read in the code of Teams 26334.1703.5459.7547 on 2026-12-27 (file and character position; nothing tried live).
+- Who can bypass the lobby? (AutoAdmittedUsers), all six: Everyone = Everyone; People in my org, trusted orgs, and guests = EveryoneInSameAndFederatedCompany; People in my org and guests = EveryoneInCompany; People in my org = EveryoneInCompanyExcludingGuests; People who were invited = InvitedUsers; Only organizers and co-organizers = OrganizerOnly. (events-scheduling-form-c4f8ade637c31c7e.js, 429148; the English words by the text map, namespace virtualEvents.)
+- Record and transcribe automatically (AutoRecordAndTranscribeMode), all four values: AutoRecordingAndTranscription, AutoTranscriptionOnly, AutoRecordingOnly, Off. (653022-52a0eaccdf2ab7f5.js, 56340.)
+- OST at main 70a4378c9: the new meeting's pane lacks the value for trusted orgs (new_meeting_options.mjs, MeetingForm.qml) and offers only On and Off for recording; the options dialog knows all six lobby values but has no words for AutoRecordingOnly (MeetingOptionsDialog.qml). What is left of #1 is those three places.
 <!-- SECTION:NOTES:END -->

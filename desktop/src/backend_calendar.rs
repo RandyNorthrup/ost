@@ -87,6 +87,8 @@ pub mod qobject {
         /// The event form's words for a series' kept repeat (TASK-1065):
         /// {read, recurrence, marks: [interval set, range set, start set],
         /// start} to Teams' sentence for the rule a save sends ("" for none).
+        /// With `count` and `original_start` (this and all following events,
+        /// TASK-1039): the number of meetings the save sends.
         #[qinvokable]
         fn kept_repeat_text(self: &CalendarBackend, args_json: &QString) -> QString;
         /// Outlook's time line for a series' kept repeat (TASK-1159): the
@@ -630,7 +632,10 @@ impl qobject::CalendarBackend {
     }
 
     pub fn kept_series_rule(&self, args_json: &QString) -> QString {
-        QString::from(calendar_logic::kept_series_rule(&args_json.to_string()))
+        QString::from(calendar_logic::kept_series_rule(
+            &args_json.to_string(),
+            &teams_cli::clock::local_zone(),
+        ))
     }
 
     pub fn close_calendar_window(mut self: Pin<&mut Self>, key: &QString) {
@@ -928,7 +933,13 @@ impl qobject::CalendarBackend {
                                 // TASK-0996.)
                                 teams_cli::private_fs::account_dir("attachments")?
                             };
-                            let path = teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?;
+                            // (OST's own copy is its owner's alone, TASK-0996; a
+                            // download gets the folder's usual rights.)
+                            let path = if download {
+                                teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?
+                            } else {
+                                teams_cli::api::files::save_unique_private(&dir, &s("name"), &bytes)?
+                            };
                             anyhow::Ok((dir, path))
                         })
                         .await?;

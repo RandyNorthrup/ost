@@ -30,6 +30,8 @@ Item {
         onLearnMore: link => heard.push("learnMore " + link)
     }
 
+    TextMetrics { id: words }
+
     TestCase {
         name: "SignOutDialog"
         when: windowShown
@@ -142,11 +144,27 @@ Item {
                                          ["signOutCancel", "Cancel"], ["signOutConfirm", "Sign out"]])
                 compare(part(name).Accessible.name, label)
             compare(part("signOutLearnMore").Accessible.role, Accessible.Link)
-            // Its ring sits on the link's words: the body's last line, at its end.
-            const stop = part("signOutLearnMore"), body = part("signOutBody")
-            verify(stop.width > 40 && stop.x + stop.width <= body.width + 0.5, stop.x + " " + stop.width)
-            verify(stop.y >= 0 && stop.y + stop.height <= body.height + 0.5, stop.y + " " + body.height)
             compare(part("signOutConfirm").Accessible.role, Accessible.Button)
+        }
+
+        // Learn more's ring sits on the link's words: the body's last line, at
+        // its end. As wide as they are in the font there is; where the line
+        // breaks inside the link, as wide as its last word, from the line's
+        // start. (Two texts, as one of them breaks there in some fonts.)
+        function test_learn_mores_ring_lies_on_its_words() {
+            for (const roam of [false, true]) {
+                ask(false, roam, true)
+                const stop = part("signOutLearnMore"), body = part("signOutBody")
+                words.font = body.font
+                const wide = text => { words.text = text; return words.advanceWidth }
+                const whole = wide("Learn more"), last = wide("more")
+                verify(whole > last && last > 0, whole + " " + last)
+                verify(Math.abs(stop.width - whole) < 1 || stop.x === 0 && Math.abs(stop.width - last) < 1,
+                       "at " + stop.x + ", " + stop.width + " wide; the link " + whole + ", its last word " + last)
+                verify(stop.x + stop.width <= body.width + 0.5, stop.x + " " + stop.width)
+                verify(stop.y >= 0 && stop.y + stop.height <= body.height + 0.5, stop.y + " " + body.height)
+                cleanup()
+            }
         }
 
         function test_enter_on_sign_out_signs_out() {

@@ -70,6 +70,16 @@ Popup {
     property var noAccess: []
     property bool sharing: false
     property string error: ""
+    /// What a screen reader was told last.
+    property string spoken: ""
+    function speak(text) { spoken = text; contentItem.Accessible.announce(text) }
+    /// The share didn't go: Teams' words for it, seen and heard. (What
+    /// SharePoint or the chat service said is in the log, without names.)
+    function shareFailed() {
+        sharing = false
+        error = qsTr("Quick Share Failed")
+        speak(qsTr("Failed to share the file", "files:k2ko4yukq"))
+    }
     property string thumb: ""
     /// Format on: Teams' formatting bar over the message (the box 20.67
     /// taller), and the message sent as formatted HTML.
@@ -79,7 +89,7 @@ Popup {
     function openFor(itemRef, name, type, url) {
         item = itemRef; fileName = name || ""; fileType = type || ""; objectUrl = url || ""
         info = null; picked = []; query = ""; suggestions = []; scope = 3; edit = true; expiration = ""; password = ""
-        noAccess = []; sharing = false; error = ""; formatting = false
+        noAccess = []; sharing = false; error = ""; spoken = ""; formatting = false
         forgetMembers()
         thumb = Backends.core.fileThumbnail(objectUrl)
         linkTouched = false
@@ -111,14 +121,14 @@ Popup {
             else if (op === "sf:recipients") { if (v && v.query === root.query.trim()) root.suggestions = v.items.filter(s => !root.picked.some(p => root.same(p, s)) && root.canPick(s)) }
             else if (op === "sf:access") { if (v) root.noAccess = v.filter(a => !a.ok).map(a => a.upn.toLowerCase()) }
             else if (op === "sf:copy") {
-                if (error) { root.error = error; return }
+                if (error) { root.error = qsTr("Couldn't copy link.", "files:k1c5pr96z") + " " + qsTr("Try again later.", "files:kci7ky0l2"); return }
                 Backends.core.copyText(v.url); Backends.core.statusText = qsTr("Link copied")
             } else if (op === "sf:link") {
-                if (error) { root.error = error; root.sharing = false; return }
+                if (error) { root.shareFailed(); return }
                 root.post(v.url, v.share_id)
             } else if (op === "sf:post") {
+                if (error) { root.shareFailed(); return }
                 root.sharing = false
-                if (error) { root.error = error; return }
                 root.close()
             }
         }
@@ -187,7 +197,7 @@ Popup {
     readonly property string membersLine: checkingMembers && !linkOpensFor({ guest: true }) ? qsTr("Checking permissions ...", "files:kaglmd94z")
         : shutOut.length ? (grantFailed ? qsTr("Permissions not granted", "files:k8zccvpny") : qsTr("Some people can't access this item.", "files:kb113w2zk"))
         : grantLimit && !linkOpensFor({ guest: false }) ? qsTr("Only %1 people in this chat will get access. Others will have to request access.", "files:k3bgguktc").arg(grantLimit) : ""
-    onMembersLineChanged: if (opened && membersLine) contentItem.Accessible.announce(membersLine)
+    onMembersLineChanged: if (opened && membersLine) speak(membersLine)
     onScopeChanged: checkMembers()
     function forgetMembers() { memberRun++; membersAsked = false; checkingMembers = false; members = null; granting = false; grantFailed = false; grantLimit = 0 }
     function checkMembers() {
@@ -556,5 +566,5 @@ Popup {
     function noteHtmlForTest() { return rich.exportHtml() }
     function giveForTest() { return giveBtn }
     function linkForTest(s, e) { scope = s; edit = e }
-    function stateForTest() { return { picked: picked.map(p => p.name), suggestions: suggestions.map(s => s.name + " | " + s.sub), blocked: blocked, scope: scope, line: linkLine(), error: error, sharing: sharing, bar: warn.visible ? warnText.text : "", give: giveBtn.visible } }
+    function stateForTest() { return { picked: picked.map(p => p.name), suggestions: suggestions.map(s => s.name + " | " + s.sub), blocked: blocked, scope: scope, line: linkLine(), error: error, spoken: spoken, sharing: sharing, bar: warn.visible ? warnText.text : "", give: giveBtn.visible } }
 }

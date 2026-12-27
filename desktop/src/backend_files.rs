@@ -515,7 +515,7 @@ impl qobject::FilesBackend {
                             .set_channel_files_json(QString::from(v.to_string().as_str()));
                     }
                     Err(e) if op == "shortcut" => {
-                        tracing::warn!("Add shortcut to OneDrive: {}", short_error(&e));
+                        files_logic::log_failure("Add shortcut to OneDrive", &e);
                         core_status(QString::from(
                             format!("{}. {}", tr("1 shortcut wasn't added"), short_error(&e))
                                 .as_str(),
@@ -636,7 +636,7 @@ impl qobject::FilesBackend {
                 }
                 Err(e) => {
                     if shown.is_some() {
-                        tracing::warn!("OneDrive {view}: {}", short_error(e));
+                        files_logic::log_failure(&format!("OneDrive {view}"), e);
                     }
                     shown.is_some()
                 }
@@ -695,7 +695,7 @@ impl qobject::FilesBackend {
             let text = match result {
                 Ok(v) => json!({ "field": field, "values": v.into_iter().map(|(value, label)| json!({ "value": value, "label": label })).collect::<Vec<_>>() }),
                 Err(e) => {
-                    tracing::warn!("OneDrive filter values: {e:#}");
+                    files_logic::log_failure("OneDrive filter values", &e);
                     json!({ "field": field, "values": [], "error": short_error(&e) })
                 }
             }
@@ -717,7 +717,7 @@ impl qobject::FilesBackend {
             .await;
             let people: Vec<serde_json::Value> = result
                 .unwrap_or_else(|e| {
-                    tracing::warn!("OneDrive filter people: {e:#}");
+                    files_logic::log_failure("OneDrive filter people", &e);
                     Vec::new()
                 })
                 .into_iter()
@@ -1713,7 +1713,7 @@ impl qobject::FilesBackend {
                         // Dates, sharing and Activity as Teams' lists show
                         // them (SharePoint's rows; Graph's times otherwise).
                         let rows = rows.unwrap_or_else(|e| {
-                            tracing::warn!("picker rows: {e:#}");
+                            files_logic::log_failure("picker rows", &e);
                             Default::default()
                         });
                         let now = teams_cli::clock::local_now();
@@ -1770,7 +1770,7 @@ impl qobject::FilesBackend {
             let (value, error) = match result {
                 Ok(v) => (v.to_string(), String::new()),
                 Err(e) => {
-                    tracing::warn!("drive {op}: {}", short_error(&e));
+                    files_logic::log_failure(&format!("drive {op}"), &e);
                     (String::new(), short_error(&e))
                 }
             };
@@ -2110,7 +2110,7 @@ impl qobject::FilesBackend {
             let (value, error) = match result {
                 Ok(v) => (v.to_string(), String::new()),
                 Err(e) => {
-                    files_logic::log_share_failure(&op, &e);
+                    files_logic::log_failure(&format!("share {op}"), &e);
                     (String::new(), short_error(&e))
                 }
             };

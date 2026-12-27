@@ -163,6 +163,7 @@ Where each extern "C" function of the desktop's main glue files runs in CI (TASK
 | `richtext.cpp` | `ost_rich_test_apply`, `ost_rich_blocks_to_html`, `ost_rich_free` | `rich_text::tests` (unit tests) |
 | `richtext.cpp` | `ost_rich_apply`, `_state`, `_export`, `_import`, `_regions`, `_dpr`, `_code_runs`, `_line_ascents`, `_chips_load`, `_chip_insert`, `_chips_raw`, `_chip_boxes` | `--glue-test` (they need a live TextEdit in a window) |
 | `webengine.cpp` | `ost_type_keys`, `ost_mouse_drag`, `ost_mouse_move` | `--glue-test` |
+| `a11ypress.cpp` | `ost_install_a11y_press`, `ost_a11y_press_test_prepare`, `ost_a11y_press_test_start` | `--a11y-press-test` (and `=off`, which must fail) |
 | `webengine.cpp` | `ost_webengine_initialize`, `ost_quit_web_begin`, `ost_quit_web_finish` | the startup guard (`tools/perf/ci_guard.sh`): every run starts the whole app and must quit cleanly, with the quit's "web views and profiles closed" line in its log |
 | `videonode.cpp` | `ost_video_item_init`, `ost_video_item_rhi`, `ost_video_update_node` (and Rust's `ost_video_frame_release`) | `--video-item-test`, left to right and right to left, on Qt Quick's software renderer. The GPU (RHI) half of `ost_video_update_node` (YUV planes uploaded as textures, converted by the shaders) needs a GPU, which CI's hosted runners don't have; it is checked by hand with `QT_QUICK_BACKEND=rhi` (docs/desktop.md). |
 | `clipedit.cpp` | `ost_clip_render` | `clip_edit::tests` (unit test: an edit renders, a broken one fails cleanly) |

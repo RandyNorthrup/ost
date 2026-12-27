@@ -1,11 +1,11 @@
 ---
 id: TASK-1036
 title: 'Reproducible build: find out why the AppImage step alone takes 47-54 minutes'
-status: In Progress
+status: Done
 assignee:
   - '@test-infra'
 created_date: '2026-12-23T17:41:00Z'
-updated_date: '2026-12-24T05:51:00Z'
+updated_date: '2026-12-27T05:13:00Z'
 labels:
   - technical
   - ci
@@ -58,4 +58,18 @@ Measured (run 51508921864, 2026-12-24, first / second):
   - tarball: 40b99b8112fc…
 
 The limit: 150 stays (the comment says why) until five runs beside it give the slowest, then that plus 30.
+Built so far (#1112): all of it; the record was finished on this branch while the pull request's checks were green, and comes with the next backlog collection.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+The AppImage step in reproducible.yml took 47-54 minutes because it was a second cargo compile (other features, its own target, 43 min for 435 crates), not packaging: FFmpeg, linuxdeploy and compression together are about 6 min.
+
+Changes (#1112):
+- The AppImage's compile starts in the background beside the .deb's (desktop/packaging/appimage-beside.sh), its big crates after the .deb's, its work folder back in the checkout; a failed compile stops the .deb's build under dash too.
+
+Measured (run 51508921864): build jobs 65 / 81 min (48 / 24 less), whole run 116 -> 82 min; peak anonymous memory 10.4 / 11.4 GB of the 14.1 GB the runner leaves; all four packages bit-for-bit the same as the reference run.
+
+The 150-minute limit stays (its comment says why) until five runs beside it give the slowest; then that plus 30.
+<!-- SECTION:FINAL_SUMMARY:END -->

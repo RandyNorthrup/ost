@@ -731,18 +731,49 @@ pub(crate) fn forget_pending(pending: &[Pending], args: &Value) -> Vec<Pending> 
         .collect()
 }
 
+/// This and all following events (TASK-1039) from the occurrence that first
+/// started at `original_start` (UTC; `all_day`, it is all-day): how many
+/// meetings a save sends for a series with a number of them, from
+/// `kept_repeat_text`'s arguments. None for the whole series (no
+/// `original_start`) or one without a number.
+fn kept_left(a: &Value, tz: &jiff::tz::TimeZone) -> Option<u64> {
+    let mark = |i: usize| a["marks"][i].as_bool().unwrap_or(false);
+    teams_cli::api::calendar::kept_count_left(
+        &a["read"],
+        &a["recurrence"],
+        [mark(0), mark(1), mark(2)],
+        a["original_start"].as_str()?,
+        a["all_day"].as_bool().unwrap_or(false),
+        tz,
+    )
+}
+
 /// The event form's words for a series' kept repeat (TASK-1065): its
 /// arguments as JSON ({read: Graph's recurrence, recurrence: the form's
 /// {pattern, range} as a save sends it, marks: [interval set, range set,
-/// start set], start: the event's start, ISO 8601}), "" for none.
+/// start set], start: the event's start, ISO 8601}), "" for none. With
+/// `count` (this and all following events, TASK-1039): `kept_left`'s number
+/// ("11"; "0": none would be left), "" for a series without one. With
+/// `middle_tier` (a channel meeting's save; TASK-1038): the words for the
+/// rule the middle tier's path sends.
 pub fn kept_repeat_text(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
     let a: Value = serde_json::from_str(args_json).unwrap_or_default();
     let mark = |i: usize| a["marks"][i].as_bool().unwrap_or(false);
+    if a["count"].as_bool() == Some(true) {
+        return kept_left(&a, tz).map(|n| n.to_string()).unwrap_or_default();
+    }
     let start = a["start"]
         .as_str()
         .and_then(|s| s.parse::<jiff::Timestamp>().ok());
+    // (A channel meeting's save goes through the middle tier: its words
+    // for the rule that path sends; TASK-1038.)
+    let words = if a["middle_tier"].as_bool() == Some(true) {
+        teams_cli::api::calendar::kept_repeat_text_mt
+    } else {
+        teams_cli::api::calendar::kept_repeat_text
+    };
     match start {
-        Some(start) => teams_cli::api::calendar::kept_repeat_text(
+        Some(start) => words(
             &a["read"],
             &a["recurrence"],
             [mark(0), mark(1), mark(2)],
@@ -756,19 +787,30 @@ pub fn kept_repeat_text(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
 
 /// The rule a save sends for a series' kept repeat, for Outlook's time
 /// line (TASK-1159): `kept_repeat_text`'s arguments as JSON to Graph's
-/// `{pattern, range}` (and `last` for a numbered one), "" for none.
-pub fn kept_series_rule(args_json: &str) -> String {
-    let a: Value = serde_json::from_str(args_json).unwrap_or_default();
+/// `{pattern, range}` (and `last` for a numbered one), "" for none. This
+/// and all following events carry the meetings left (`kept_left`), so
+/// `last` is the new series' last one; no `last` where none is left.
+pub fn kept_series_rule(args_json: &str, tz: &jiff::tz::TimeZone) -> String {
+    let mut a: Value = serde_json::from_str(args_json).unwrap_or_default();
     if !a["read"].is_object() {
         return String::new();
     }
+    let left = kept_left(&a, tz);
+    if let Some(n) = left.filter(|n| *n > 0) {
+        a["read"]["range"]["numberOfOccurrences"] = n.into();
+    }
     let mark = |i: usize| a["marks"][i].as_bool().unwrap_or(false);
-    teams_cli::api::calendar::kept_series_rule(
+    let mut rule = teams_cli::api::calendar::kept_series_rule(
         &a["read"],
         &a["recurrence"],
         [mark(0), mark(1), mark(2)],
-    )
-    .to_string()
+    );
+    if left == Some(0)
+        && let Some(r) = rule.as_object_mut()
+    {
+        r.remove("last");
+    }
+    rule.to_string()
 }
 
 /// The account whose kept meeting options a start sets (TASK-1091): the
@@ -1372,6 +1414,7 @@ mod tests {
     // the invokable's JSON (the same arguments); none without a rule read.
     #[test]
     fn a_kept_repeat_gives_the_rule_its_save_sends() {
+        let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
         let args = json!({
             "read": {"pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth"},
                      "range": {"type": "numbered", "startDate": "2026-12-24", "numberOfOccurrences": 12}},
@@ -1380,7 +1423,7 @@ mod tests {
             "marks": [true, false, false],
             "start": "2026-12-24T19:00:00.000Z"
         });
-        let rule: Value = serde_json::from_str(&kept_series_rule(&args.to_string())).unwrap();
+        let rule: Value = serde_json::from_str(&kept_series_rule(&args.to_string(), &pst)).unwrap();
         assert_eq!(rule["pattern"]["type"], json!("relativeMonthly"));
         assert_eq!(rule["pattern"]["index"], json!("fourth"));
         assert_eq!(rule["pattern"]["interval"], json!(2));
@@ -1388,8 +1431,8 @@ mod tests {
         assert_eq!(rule["last"], json!("2028-10-26"));
         let mut none = args.clone();
         none["read"] = Value::Null;
-        assert_eq!(kept_series_rule(&none.to_string()), "");
-        assert_eq!(kept_series_rule("not json"), "");
+        assert_eq!(kept_series_rule(&none.to_string(), &pst), "");
+        assert_eq!(kept_series_rule("not json", &pst), "");
     }
 
     /// TASK-1091: a start resumes the picks under the signed-in client's
@@ -1411,6 +1454,135 @@ mod tests {
         );
         assert_eq!(options_account(Some(String::new()), ""), None);
         assert_eq!(options_account(None, ""), None);
+    }
+
+    // TASK-1038: `middle_tier` (a channel meeting's save) asks for the
+    // words of the middle tier's rule: a series every two years with its
+    // Until set ends on the new date there, and stays as read on Outlook's.
+    #[test]
+    fn a_channel_meeting_gets_the_middle_tiers_words() {
+        let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+        let args = |middle_tier: bool| {
+            json!({
+                "read": {"pattern": {"type": "absoluteYearly", "interval": 2, "month": 1, "dayOfMonth": 4},
+                         "range": {"type": "noEnd", "startDate": "2027-01-04"}},
+                "recurrence": {"pattern": {"patternType": 5, "yearly": {"interval": 2, "month": 1, "dayOfMonth": 4}},
+                               "range": {"startDate": "2027-01-04T00:00:00-08:00", "endDate": "2035-06-29T00:00:00-08:00"}},
+                "marks": [false, true, false],
+                "start": "2027-01-04T18:00:00.000Z",
+                "middle_tier": middle_tier
+            })
+            .to_string()
+        };
+        let mt = kept_repeat_text(&args(true), &pst);
+        assert!(mt.contains("June 29"), "{mt}");
+        let outlook = kept_repeat_text(&args(false), &pst);
+        assert!(
+            !outlook.is_empty() && !outlook.contains("June 29"),
+            "{outlook}"
+        );
+    }
+
+    // TASK-1039: this and all following events from a numbered series'
+    // occurrence (`original_start`): how many meetings a save sends (T1 D2: from
+    // January 28, moved to February 4, 11 of 12), 0 with the Start date
+    // past its last meeting, none for the whole series or without a count.
+    #[test]
+    fn this_and_following_says_how_many_meetings_are_left() {
+        let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+        // (The form names the new start's place: Thursday 4, First 0.)
+        let args = |from: &str, weekday: u64, place: u64| {
+            json!({
+                "read": {"pattern": {"type": "relativeMonthly", "interval": 1, "daysOfWeek": ["thursday"], "index": "fourth"},
+                         "range": {"type": "numbered", "startDate": "2026-12-24", "numberOfOccurrences": 12}},
+                "recurrence": {"pattern": {"patternType": 4, "relativeMonthly": {"interval": 1, "dayOfTheWeek": weekday, "dayOfTheWeekIndex": place}},
+                               "range": {"startDate": format!("{from}T00:00:00-08:00")}},
+                "marks": [false, false, true],
+                "start": "2027-02-04T21:00:00.000Z",
+                "original_start": "2027-01-28T21:00:00Z",
+                "count": true
+            })
+        };
+        assert_eq!(
+            kept_repeat_text(&args("2027-02-04", 4, 0).to_string(), &pst),
+            "11"
+        );
+        assert_eq!(
+            kept_repeat_text(&args("2027-11-26", 5, 3).to_string(), &pst),
+            "0"
+        );
+        // Without an original start: none.
+        let mut whole = args("2027-02-04", 4, 0);
+        whole["original_start"] = json!(null);
+        assert_eq!(kept_repeat_text(&whole.to_string(), &pst), "");
+        // Without `count`: the words, as before.
+        let mut words = args("2027-02-04", 4, 0);
+        words["count"] = json!(false);
+        let t = kept_repeat_text(&words.to_string(), &pst);
+        assert!(t.contains("First") && t.contains("Thursday"), "{t}");
+        // Outlook's time line: the first Thursday from February 4, its 11th
+        // and last on December 2; the whole series' 12th is January 6.
+        let rule = |a: Value| -> Value {
+            serde_json::from_str(&kept_series_rule(&a.to_string(), &pst)).unwrap()
+        };
+        let following = rule(args("2027-02-04", 4, 0));
+        assert_eq!(following["pattern"]["index"], json!("first"));
+        assert_eq!(following["range"]["numberOfOccurrences"], json!(11));
+        assert_eq!(following["last"], json!("2027-12-02"));
+        let mut whole = args("2027-02-04", 4, 0);
+        whole["original_start"] = json!(null);
+        assert_eq!(rule(whole)["last"], json!("2028-01-06"));
+        // None left: no last day to say.
+        assert_eq!(rule(args("2027-11-26", 5, 3)).get("last"), None);
+    }
+
+    // TASK-1039: the day split at is the series' own (its
+    // recurrenceTimeZone), as the save takes it, not the PC's: a daily
+    // series of 10 made in Pacific from January 1, its 3rd (3:30 PM
+    // Pacific, already the 4th in Berlin) edited from the 5th on a PC in
+    // Berlin: 8 left, where Berlin's day would leave 7. All-day, at 00:00
+    // UTC: its date (in Pacific the day before would leave 9).
+    #[test]
+    fn the_meetings_left_count_from_the_series_day() {
+        let berlin = jiff::tz::TimeZone::fixed(jiff::tz::offset(1));
+        let pst = jiff::tz::TimeZone::fixed(jiff::tz::offset(-8));
+        let args = |at: &str, all_day: bool, zone: Option<&str>| {
+            let mut range =
+                json!({"type": "numbered", "startDate": "2027-01-01", "numberOfOccurrences": 10});
+            if let Some(z) = zone {
+                range["recurrenceTimeZone"] = json!(z);
+            }
+            json!({
+                "read": {"pattern": {"type": "daily", "interval": 1}, "range": range},
+                "recurrence": {"pattern": {"patternType": 1, "daily": {"interval": 1}},
+                               "range": {"startDate": "2027-01-05T00:00:00+01:00"}},
+                "marks": [false, false, true],
+                "start": "2027-01-05T09:00:00.000Z",
+                "original_start": at,
+                "all_day": all_day,
+                "count": true
+            })
+            .to_string()
+        };
+        let late = "2027-01-03T23:30:00Z";
+        assert_eq!(
+            kept_repeat_text(&args(late, false, Some("Pacific Standard Time")), &berlin),
+            "8"
+        );
+        assert_eq!(
+            kept_repeat_text(&args(late, false, None), &berlin),
+            "7",
+            "no zone: the PC's"
+        );
+        let day = "2027-01-03T00:00:00Z";
+        assert_eq!(
+            kept_repeat_text(&args(day, true, Some("Pacific Standard Time")), &pst),
+            "8"
+        );
+        assert_eq!(
+            kept_repeat_text(&args(day, true, Some("W. Europe Standard Time")), &berlin),
+            "8"
+        );
     }
 
     #[test]

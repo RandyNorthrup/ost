@@ -203,6 +203,7 @@ Column {
             HoverHandler { enabled: part.isPic && !picBox.p.kind; cursorShape: Qt.PointingHandCursor }
             TapHandler {
                 enabled: part.isPic && !picBox.p.kind
+                gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: {
                     const list = root.imgs.filter(x => !x.kind)
                     root.openImage(list, Math.max(0, list.indexOf(picBox.p)))

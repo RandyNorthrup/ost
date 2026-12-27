@@ -3,10 +3,11 @@ id: TASK-1038
 title: >-
   The form shows a relative or numbered series as another rule, and saves that
   rule when its repeat is edited
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@calendar-agent'
 created_date: '2026-12-23T17:51:00Z'
-updated_date: '2026-12-25T17:22:00Z'
+updated_date: '2026-12-27T03:42:00Z'
 labels:
   - calendar
 dependencies: []
@@ -40,4 +41,15 @@ MeetingForm's fromGraph reads Graph's relativeMonthly and relativeYearly pattern
 Left: the personal form's statement (#1), numbered words after tl1 (#2), words from the save's own path for team and personal (#3), their drills (#4).
 
 2026-12-25 (calendar), on task-1038-mt-words (466d05a1c, ca756586a): #3 for channel meetings, the words and the update follow one savePath (outlook, middleTier, form). #1 for a personal account's series: it says "Repeats by this series' own rule, which can't be shown here" instead of "Does not repeat"; these are OST's words, Teams' wording for a series whose rule it can't show is not measured. The sent meeting's channel field is locked; Teams' own is an open point in the date-popups keyboard task's notes.
+
+2026-12-26 (finisher), on main's shape: task-1038-mt-words-r1, on top of the count-left branch; ported from 939f9823f, 798c24d19, 3d281413c and the two-yearly test (e462e07ea). Main's row and time line words are kept.
+- #3, a channel meeting: the form's words come from the rule its own save sends (savePath), so every two years with a new Until says the new end, as the save sends it.
+- #1, a personal account's series: "Repeats by this series' own rule, which can't be shown here", never "Does not repeat" (OST's words; Teams' aren't measured).
+- A series every two years keeps that when edited on all three paths (test).
+- #2 stays open: the repeat box's sentence (recurrence_text) has no words for "12 times"; the time line says its last day.
+- QML drills (2026-12-26, each red at its predicted assert, nothing else red): the iCalUId sent whatever the path, the middle tier never named, kept words on the form's own path, a sent meeting's channel field left open, "Does not repeat" for an unread series.
+- Rust, cloud run on Ubuntu 26.04, 2026-12-27, on the tree with this and the form's words together: 1199 desktop and 4741 engine tests passed, clippy both ways, qmllint nothing above the baseline, all 168 QML test files on Qt 6.10.2. Four drills, red at their predicted asserts: the middle tier never asked, its words taken from Outlook's rule (this also reddened the form's own test of the same words, not predicted), the range without its kind, and a yearly rule sent whatever its count.
+- Not checked: no live save on a team's calendar or a personal account (#4's live half).
+
+- Built so far: #1, #3 and the tests of #4 are built; open are #2 (words for the count in the repeat box) and a live save on a team's calendar and a personal account.
 <!-- SECTION:NOTES:END -->

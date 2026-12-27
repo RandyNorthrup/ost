@@ -49,8 +49,8 @@ Window {
     color: "transparent"
     width: expanded ? card.width + 20 : 298
     // Teams grows the window under the bar while a menu is open (230 for
-    // Layout, 248 for Give control).
-    height: (expanded ? (layoutMenu.visible ? 230 : menus.open ? 248 : 56) : 36) + (alertShown ? 100 : 0)
+    // Layout, 248 for Give control); not for one in `menuWin`.
+    height: (expanded ? (separateMenu ? 56 : layoutMenu.visible ? 230 : menus.open ? 248 : 56) : 36) + (alertShown ? 100 : 0)
             + (annotationAlertShown ? annotationAlert.height + 8 : 0)
     // A control request (or "… has control.") while the meeting window is
     // minimized: Teams' alert window shows it; here it hangs under the bar.
@@ -82,25 +82,40 @@ Window {
     // Where you dragged it (from the centre, 8 from the top otherwise).
     property real dragX: -1
     property real dragY: -1
-    x: screen ? (dragX >= 0 ? dragX : screen.virtualX + (screen.width - width) / 2) : 0
-    y: screen ? (dragY >= 0 ? dragY : screen.virtualY + (expanded ? 8 : 5)) : 0
+    x: screen ? placeOn(screen).x : 0
+    y: screen ? placeOn(screen).y : 0
+    /// Its place on screen `s`, in the desktop's coordinates (dragX and
+    /// dragY count from that screen's corner).
+    function placeOn(s) {
+        return Qt.point(s.virtualX + (dragX >= 0 ? dragX : (s.width - width) / 2),
+                        s.virtualY + (dragY >= 0 ? dragY : expanded ? 8 : 5))
+    }
     onWidthChanged: place()
     onExpandedChanged: place()
     function place() {
         if (!visible || !layered) return
-        Backends.call.placeSharingBar(dragX >= 0 ? Math.round(dragX) : -1, Math.round(dragY >= 0 ? dragY : (expanded ? 8 : 5)))
+        Backends.call.placeSharingBar(dragX >= 0 ? Math.round(dragX) : -1, layerY)
     }
+    readonly property int layerY: Math.round(dragY >= 0 ? dragY : (expanded ? 8 : 5))
     property bool layered: false
+    /// The menus open in `menuWin`, not in the bar's own window: on KWin,
+    /// which would leave the keyboard with the bar after a menu closes, so
+    /// what you type next in another window would be lost (TASK-1148).
+    property bool separateMenu: false
     onVisibleChanged: {
         if (visible) {
             expanded = true
             minimizeTimer.restart()
             place()
-        }
+        } else closeMenus()
     }
     // Made a layer-shell surface before it first shows (Wayland), then
     // shown (Teams fades it in after 150 ms).
-    Component.onCompleted: { layered = Backends.call.prepareSharingBar(); showTimer.start() }
+    Component.onCompleted: {
+        layered = Backends.call.prepareSharingBar()
+        separateMenu = layered && menuTool.layerMenuPrepare("ost-sharing-control-bar-menu")
+        showTimer.start()
+    }
     Timer { id: showTimer; interval: 150; onTriggered: bar.visible = true }
     // Teams' draggablePresenterToolbarTimeoutInMs.
     Timer {
@@ -111,11 +126,76 @@ Window {
     }
     QtObject {
         id: menus
-        readonly property bool open: giveMenu.visible || layoutMenu.visible || moreMenu.visible
+        readonly property Popup current: giveMenu.visible ? giveMenu : layoutMenu.visible ? layoutMenu : moreMenu.visible ? moreMenu : null
+        readonly property bool open: current !== null
+        /// In `menuWin`: the button of the menu last opened, and its lower
+        /// left corner there.
+        property Item button: null
+        property real x: 0
+        property real y: 0
+    }
+    // The menus' own window (separateMenu): as wide as the bar and straight
+    // under its card, so the compositor puts both in the same place across.
+    // It shows with a menu and hides with it: KWin then gives the keyboard
+    // back to the window that had it.
+    Window {
+        id: menuWin
+        readonly property bool keepsAccount: true
+        /// Its top, down from the bar's (the card is 45.33 tall).
+        readonly property int below: 46
+        readonly property real room: Screen.height - bar.layerY - below
+        transientParent: null
+        // The bar's own place: at none, Qt shows it on the first screen,
+        // whichever `screen` says.
+        screen: bar.screen
+        x: bar.x
+        y: bar.y + below
+        // A screen reader says it as the menu takes the keyboard.
+        title: menus.current === layoutMenu ? qsTr("Layout") : menus.current === moreMenu ? qsTr("More") : qsTr("Give control")
+        flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+        color: "transparent"
+        width: bar.width
+        // The bar's 248 with a menu open, or as tall as the menu and its
+        // shadow, within the screen. (Not from the menu's own y: Qt moves
+        // it while the window resizes, and the two chase each other.)
+        height: Math.min(room, Math.max(248 - below, menus.current ? Math.ceil(menus.y + 6 + menus.current.height) + 24 : 0))
+        visible: bar.separateMenu && menus.open
+        // (A click in another window: Teams' menus close then.)
+        onActiveChanged: if (!active) bar.closeMenus()
+        WindowTool { id: menuTool }
+    }
+    /// The menus' window and its layer-shell handle (for the tests).
+    readonly property alias menuWindow: menuWin
+    readonly property alias menuWindowTool: menuTool
+    function closeMenus() {
+        if (giveMenu.visible) giveMenu.close()
+        if (layoutMenu.visible) layoutMenu.close()
+        if (moreMenu.visible) moreMenu.close()
+    }
+    // A menu button's click. In `menuWin` a click on the open menu's button
+    // closes it.
+    function openMenu(menu: Popup, button: Item) {
+        if (separateMenu) {
+            const again = menu.visible
+            closeMenus()
+            if (again) return
+            const at = button.mapToItem(null, 0, button.height)
+            menus.button = button
+            menus.x = at.x
+            menus.y = at.y - menuWin.below
+            menuTool.layerPlace(dragX >= 0 ? 1 | 4 : 1, dragX >= 0 ? Math.round(dragX) : 0, layerY + menuWin.below, 0, 0)
+        }
+        menu.open()
+    }
+    // A press elsewhere on the bar closes the menu in `menuWin` (Qt closes
+    // one in the bar's own window itself).
+    PointHandler {
+        enabled: bar.separateMenu && menus.open
+        onActiveChanged: if (active && !menus.button.contains(menus.button.mapFromItem(null, point.scenePosition))) bar.closeMenus()
     }
     HoverHandler { id: hoverAll }
-    function openLayoutMenuForTest() { layoutMenu.open() }
-    function closeMenusForTest() { layoutMenu.close() }
+    function openLayoutMenuForTest() { openMenu(layoutMenu, layoutButton) }
+    function closeMenusForTest() { closeMenus() }
 
     // ---- Expanded ----
     Rectangle {
@@ -170,10 +250,18 @@ Window {
                     : (bar.mode === "SideBySide" || bar.mode === "NewsAnchor") ? qsTr("Unavailable with this layout.")
                     : !bar.canGive ? qsTr("Participants are not allowed to control the shared content") : ""
                 onClicked: {
-                    if (bar.someoneControls) bar.call.screenControl("takeBack", "")
-                    else giveMenu.open()
+                    if (bar.someoneControls) { bar.closeMenus(); bar.call.screenControl("takeBack", "") }
+                    else bar.openMenu(giveMenu, giveButton)
                 }
-                GiveControlMenu { id: giveMenu; th: bar.th; host: bar; y: parent.height + 5 }
+                GiveControlMenu {
+                    id: giveMenu
+                    th: bar.th
+                    host: bar
+                    parent: bar.separateMenu ? menuWin.contentItem : giveButton
+                    x: bar.separateMenu ? menus.x : 0
+                    y: bar.separateMenu ? menus.y + 5 : giveButton.height + 5
+                    focus: bar.separateMenu  // (Escape closes it)
+                }
             }
             BarItem {
                 th: bar.th
@@ -194,13 +282,14 @@ Window {
                 onClicked: bar.call.setShareOptimize(!checked)
             }
             BarItem {
+                id: layoutButton
                 th: bar.th
                 // Teams' apl-mode-switcher-button: the current mode's glyph.
                 icon: ({ ContentOnly: "scb-layout", Weatherperson: "share-layout-standout", SideBySide: "share-layout-sidebyside", NewsAnchor: "share-layout-reporter" })[bar.mode] || "scb-layout"
                 label: qsTr("Layout")
                 enabled: bar.call ? bar.call.cameraOn : false
                 tip: enabled ? "" : qsTr("Turn on your camera to select this layout")
-                onClicked: layoutMenu.open()
+                onClicked: bar.openMenu(layoutMenu, layoutButton)
                 // apl-mode-switcher-button-menu-popover (measured
                 // 2026-11-16): 255.3 wide, 5 under the button, 12.7 in;
                 // 230 x 32 menuitemcheckbox rows 2 apart, the mode's 20 px
@@ -208,7 +297,10 @@ Window {
                 // one's 16 px check 6 from the end.
                 Popup {
                     id: layoutMenu
-                    y: parent.height + 5
+                    parent: bar.separateMenu ? menuWin.contentItem : layoutButton
+                    x: bar.separateMenu ? menus.x : 0
+                    y: bar.separateMenu ? menus.y + 5 : layoutButton.height + 5
+                    focus: bar.separateMenu
                     padding: 12.67
                     width: 255.33
                     background: FluentSurface { depth: 16; radius: 4 }
@@ -267,13 +359,16 @@ Window {
             }
             Divider { th: bar.th }
             BarItem {
+                id: moreButton
                 th: bar.th
                 icon: "scb-more"
                 label: qsTr("More")
-                onClicked: moreMenu.open()
+                onClicked: bar.openMenu(moreMenu, moreButton)
                 MenuPopup {
                     id: moreMenu
-                    y: parent.height + 6
+                    parent: bar.separateMenu ? menuWin.contentItem : moreButton
+                    x: bar.separateMenu ? menus.x : 0
+                    y: bar.separateMenu ? menus.y + 6 : moreButton.height + 6
                     items: [{ label: qsTr("Chat"), icon: "scb-chat" }, { label: qsTr("People"), icon: "scb-people" }]
                     onPicked: i => bar.call.showSidePane(i === 0 ? "chat" : "people")
                 }

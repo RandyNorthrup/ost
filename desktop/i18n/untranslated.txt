@@ -407,6 +407,7 @@
 "Proofing language"		OutlookEditorSettings.qml:90 OutlookEditorSettings.qml:97	
 "Public Team"		TeamSettingsView.qml:111	
 "Punctuation Conventions"		OutlookEditorSettings.qml:106	
+"Quick Share Failed"		ShareFileDialog.qml:80	
 "React with %1"		NotificationBanners.qml:379	
 "Red heart"		OutlookFormPane.qml:114	
 "Refinements"		OutlookEditorSettings.qml:120	
@@ -495,7 +496,6 @@
 "The file couldn't be opened"		FileActions.qml:292	
 "The folder color wasn't changed"		FileActions.qml:281	
 "The folder wasn't created"		FileActions.qml:1341	
-"The link wasn't created"		FileActions.qml:1140	
 "The transcript isn't available."		MeetingRecapsView.qml:1070	
 "The version wasn't deleted"		FileActions.qml:444	
 "The version wasn't restored"		FileActions.qml:444	

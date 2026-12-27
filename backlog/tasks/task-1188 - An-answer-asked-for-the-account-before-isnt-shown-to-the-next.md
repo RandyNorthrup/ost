@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T03:19:00Z'
-updated_date: '2026-12-26T18:05:00Z'
+updated_date: '2026-12-27T14:45:00Z'
 labels:
   - accounts
   - start
@@ -24,10 +24,10 @@ Since TASK-1153 another account's sign-in restarts OST, so within one process an
 <!-- AC:BEGIN -->
 - [ ] #1 After a refusal with something loaded or shown, OST restarts into the sign-in page, with the reason shown there; a policy refusal too (refuse_by_policy leaves the views up today: what is on the screen then is read and written down first)
 - [ ] #2 With a call we have (has_call(), the one rule from #1036): the views are emptied at once as today, and the restart comes when the last call has ended; a clip being rendered, a recording being saved and a user's download are waited for the same way, the window showing the sign-in page meanwhile
-- [ ] #3 At most one restart per refusal, and none when nothing was loaded: the new process starts at the sign-in page without loading anything; a test with the refusal still standing sees exactly one restart
-- [ ] #4 Typed text is in the drafts before the restart and comes back only for the same account
+- [x] #3 At most one restart per refusal, and none when nothing was loaded: the new process starts at the sign-in page without loading anything; a test with the refusal still standing sees exactly one restart
+- [x] #4 Typed text is in the drafts before the restart and comes back only for the same account
 - [ ] #5 A window shown at the refusal is shown again; a hidden or tray one stays hidden with one notification; notifications already shown are closed before the exit
-- [ ] #6 The policy's reason goes to the new process through the environment or a 0600 file, never the command line, and never holds a token; the restart is #1036's own, no second way
+- [x] #6 The policy's reason goes to the new process through the environment or a 0600 file, never the command line, and never holds a token; the restart is #1036's own, no second way
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -68,4 +68,13 @@ State check 2026-12-26 (main da5220d81): decided (coordinator, 2026-12-26 10:20 
 AC #5 reworded (coordinator, 2026-12-26): a window shown at the refusal is shown again, not raised and not given the focus; a hidden or tray one stays hidden while a tray (a StatusNotifierItem host) can bring it back, else it is shown; minimised starts minimised on X11, and counts as shown on Wayland, which can't tell. The new process shows one notification in Teams' words ("Your account needs attention" / "Open Teams for more info.", OST for Teams) for a window not seen (hidden or minimised); a click shows the window, and it is withdrawn once somebody has signed in. Source: Teams 26334's own strings and the way it shows them (a banner for the sign-in request, a notification when interaction is needed), read locally.
 
 Teams' learn-more link on the refused sign-in's page is left out for now. Its setting is on by default in Teams' own configuration, so Teams very likely shows the link. One reading of the setting in a Teams slot decides; that is a small follow-up.
+
+Built so far (#1074, 17c7f66cd; CI green, Coverage passed with 1734 app lines, Codex clean): a refusal of any kind (the ended refresh token, a renewal that needs you, the organization's policy) goes one way, refused(): drafts saved and sealed, the account's views and notifications gone, the sign-in page with the reason in Teams' words, then one restart through #1036's own exec once nothing holds it (a call we have, a clip render, a recording save, downloads, uploads, the outbox's send, messages on their way outside it, each with its limit). The reason and the window go to the new process as codes only in OST_RESTART_REASON, taken out of the environment first thing.
+- Ticked by tests: #3 (a_refusal_restarts_only_once_an_account_was_loaded, a_refusal_goes_one_way_and_restarts_once_nothing_holds_it, a_refusals_restart_restarts_again_only_after_a_finished_load, a_refusals_drop_leaves_a_sign_in_stored_since); #4 (backend_helper_tests: a message given back while the restart waits is in its drafts file after it, one of A's after B's sign-in or a sign-out goes nowhere, the same account signing in again gets it back); #6 (a_restarts_reason_is_codes_only_and_reads_back; the audio-start CI case hands the whole value on).
+- #2's holds are tested (what_holds_a_refusals_restart, every_download_upload_clip_and_recording_holds_the_restart, a_download_holds_the_restart_until_it_has_run, every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_restart), with drills W1 and W2 red in cloud run box9 and W4 and W5 red in run 1188w. Drill W3 (a writer's call unwrapped) stayed green: the scan every_file_written_for_the_person_holds_the_restart counted parentheses inside strings and comments. Its fix is the next PR (W3 and W6 red in run scan1188); all 15 writer calls were checked wrapped by hand meanwhile.
+- Open: #1, the sign-in page during #2's wait, and #5 are seen only live (the restart into the sign-in page with its reason, the window coming back as it was, the notification): a look of its own, to be booked (a refusal brought about with the harness's refusesession in a test build, on a desktop with a tray and notifications). A policy refusal goes through the same refused() (tested); its page is seen live only when a policy refuses.
+
+Built so far (#1133), tests only: the scan every_file_written_for_the_person_holds_the_restart (which drill W3 above didn't turn red) reads the code alone: strings, character literals and comments are blanked, and a writer's call counts as wrapped only while one of the parentheses open around it is account_restart::download's or download_now's. A test of its own, the_restart_scan_reads_only_code, covers each kind of literal and comment.
+- Cloud run on the branch's code: clippy and build clean, account_restart:: 25 passed. Drill W3 (the folder ZIP's call unwrapped) and W6 (the same call after an opener closed earlier on its line) are red only at the scan, naming backend_files.rs:1320; drill S1 (the blanking off) is red only at the new test. CI green at 57410b37c.
+- All 15 writer calls in the desktop's sources are wrapped, so the app doesn't change. #1, #2 and #5 stay open as above.
 <!-- SECTION:NOTES:END -->
