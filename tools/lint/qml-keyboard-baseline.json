@@ -212,7 +212,6 @@
  "desktop/qml/RetryScreen.qml": 1,
  "desktop/qml/RoleChangeDialog.qml": 2,
  "desktop/qml/RoomAutoExit.qml": 1,
- "desktop/qml/RoomHome.qml": 3,
  "desktop/qml/RoomNotice.qml": 1,
  "desktop/qml/RoomRemotePane.qml": 6,
  "desktop/qml/ScheduledMeetingCard.qml": 3,
