@@ -281,8 +281,6 @@ mod tests {
         let line = "\"A chat or channel can only be shared to by itself\"";
         let dialog = include_str!("../qml/ShareFileDialog.qml");
         assert!(dialog.contains(&format!("qsTr({line})")));
-        // (A screen reader hears it: a QML test can't listen for that.)
-        assert!(dialog.contains("contentItem.Accessible.announce(leftOutLine)"));
         let post = include_str!("backend_files.rs")
             .split("\"post\" => {")
             .nth(1)

@@ -164,12 +164,12 @@ Popup {
     readonly property bool single: picked.some(p => p.kind === "chat")
     function canPick(s) { return !single && (s.kind !== "chat" || picked.length === 0) }
     // All that was found can't join the picks: said, or it looks as if there
-    // were no such chat or person (the backend refuses it in the same words).
+    // were no such chat or person (the backend refuses such a mix too).
     // Not while something is offered: people are searched for by names that
     // are in chats' names too.
     readonly property bool leftOut: !suggestions.length && found.some(s => !picked.some(p => same(p, s)) && !canPick(s))
     readonly property string leftOutLine: leftOut ? qsTr("A chat or channel can only be shared to by itself") : ""
-    onLeftOutLineChanged: if (opened && leftOutLine) contentItem.Accessible.announce(leftOutLine)
+    onLeftOutLineChanged: if (opened && leftOutLine) speak(leftOutLine)
     function pick(s) {
         if (!canPick(s)) return
         picked = picked.concat([s]); query = ""; found = []; pickerInput.text = ""

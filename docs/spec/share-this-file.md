@@ -18,7 +18,7 @@ Opened from Share in a search file card's ··· (Grid view). Measured on winpc 
   chats or channels, and says nothing about it; no text of Teams' for this is known. OST says it
   in its own words when all a search finds can't join the picks: "A chat or channel can only be
   shared to by itself", under the picker, until the search or the picks change. While somebody is
-  offered it says nothing. The backend refuses such a mix with the same words (TASK-1070).
+  offered it says nothing. The backend refuses such a mix too, before anything is sent (TASK-1070).
 - **Access check:** picking a person runs SharePoint's `CheckPermissions`
   (`{"recipients":[{"email":"i:0#.f|membership|<upn>"}]}`, reply `hasAccess`). Anyone who
   can't open the file puts "The recipient can't access this item" and Give access under the
