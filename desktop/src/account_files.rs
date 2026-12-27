@@ -88,6 +88,22 @@ pub(crate) fn new_picture_in(dir: &Path) -> std::io::Result<PathBuf> {
     Ok(dir.join(name))
 }
 
+/// A new owner-only `Pasted image <n>.png` in `dir` (a problem report's
+/// folder) for Qt to write a pasted picture over, n the first free number
+/// after as many as the folder has: one already there is the report's too
+/// and is never written over.
+pub(crate) fn new_pasted_image_in(dir: &Path) -> std::io::Result<PathBuf> {
+    let mut n = std::fs::read_dir(dir)?.count() + 1;
+    loop {
+        let name = format!("Pasted image {n}.png");
+        match private_fs::create_private_file(dir, &name) {
+            Ok(_) => return Ok(dir.join(name)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => n += 1,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 /// What the state files `files` (drafts, outboxes) say, as one text a
 /// file's name is looked for in: None when one exists and can't be read
 /// (then nothing is deleted).
@@ -850,6 +866,47 @@ pub(crate) fn clean_up_old_logs(
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    /// Three pictures pasted into a report, the first deleted, one more
+    /// pasted: all three files are there, each its own picture, and all are
+    /// owner-only.
+    #[test]
+    fn a_pasted_image_never_replaces_one_there() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tmp("pasted-images");
+        let paste = |picture: &str| {
+            let f = new_pasted_image_in(&dir).unwrap();
+            std::fs::write(&f, picture).unwrap();
+            f
+        };
+        let first = paste("one");
+        paste("two");
+        paste("three");
+        std::fs::remove_file(first).unwrap();
+        paste("four");
+        let mut there: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| {
+                let p = e.unwrap().path();
+                let mode = p.metadata().unwrap().permissions().mode() & 0o777;
+                assert_eq!(mode, 0o600, "{}", p.display());
+                (
+                    p.file_name().unwrap().to_str().unwrap().to_string(),
+                    std::fs::read_to_string(&p).unwrap(),
+                )
+            })
+            .collect();
+        there.sort();
+        let want = [
+            ("Pasted image 2.png", "two"),
+            ("Pasted image 3.png", "three"),
+            ("Pasted image 4.png", "four"),
+        ];
+        assert_eq!(there, want.map(|(n, c)| (n.to_string(), c.to_string())));
+        std::fs::remove_dir_all(&dir).unwrap();
+        // (No folder: an error, not a picture elsewhere.)
+        assert!(new_pasted_image_in(&dir).is_err());
+    }
 
     /// A sign-out's notices wait in an owner-only state file, in order,
     /// each once, until the next start takes them; then the file is gone.

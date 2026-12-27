@@ -76,10 +76,16 @@ Window {
     readonly property bool ready: text.text.trim().length > 0 && share >= 0 && contact >= 0
     function folder() { if (!dir) dir = Backends.core.feedbackDir(); return dir }
     function addFile(p) { if (p && files.indexOf(p) < 0) files = files.concat([p]) }
+    /// The next screenshot's number: one more than the highest attached. (A
+    /// count named one still there once another was taken off.)
+    function nextScreenshot() {
+        const own = folder() + "/Screenshot "
+        return files.reduce((n, f) => f.startsWith(own) ? Math.max(n, parseInt(f.slice(own.length)) || 0) : n, 0) + 1
+    }
     function capture() {
         // (No owner-only folder for the report: nothing is kept.)
         if (!captureTarget || !folder()) return
-        const path = Backends.core.feedbackFile(folder(), "Screenshot " + (files.filter(f => /Screenshot/.test(f)).length + 1) + ".png")
+        const path = Backends.core.feedbackFile(folder(), "Screenshot " + nextScreenshot() + ".png")
         if (!path) return
         captureTarget.grabToImage(r => { if (r.saveToFile(path)) win.addFile(path) })
     }

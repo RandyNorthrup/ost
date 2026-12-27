@@ -9876,17 +9876,17 @@ impl qobject::ChatBackend {
 
     pub fn paste_clipboard_image(&self, dir: &QString) -> QString {
         let dir = std::path::PathBuf::from(dir.to_string());
-        let n = std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0) + 1;
-        let name = format!("Pasted image {n}.png");
-        let path = dir.join(&name);
+        // (Owner-only first, as paste_compose_picture: TASK-0996.)
+        let path = match crate::account_files::new_pasted_image_in(&dir) {
+            Ok(p) => p,
+            Err(e) => {
+                tracing::warn!("paste picture: {e}");
+                return QString::default();
+            }
+        };
         let Ok(c) = std::ffi::CString::new(path.display().to_string()) else {
             return QString::default();
         };
-        // (Owner-only first, as paste_compose_picture: TASK-0996.)
-        if let Err(e) = teams_cli::private_fs::create_private_file(&dir, &name) {
-            tracing::warn!("paste picture: {e}");
-            return QString::default();
-        }
         // SAFETY: a NUL-terminated path, written by Qt before returning.
         if unsafe { ost_save_clipboard_image(c.as_ptr()) } {
             QString::from(path.display().to_string().as_str())
