@@ -125,6 +125,33 @@ Item {
             tryVerify(() => !dlg.visible)
             on("From scratch", "closed: back on its card")
         }
+        // From here it has Teams' Close, and asks before it discards.
+        // (No template's card under Close: the click would open it too,
+        // TASK-1288.)
+        function test_from_scratch_asks_before_discarding() {
+            templates(0)
+            enter()
+            tabs(["From template", "What's a team?", "From scratch"])
+            keyClick(Qt.Key_Return)
+            const dlg = page.createDialogForTest()
+            tryVerify(() => dlg.opened)
+            compare(dlg.fromPage, true)
+            const close = named(dlg.contentItem, "Close")
+            compare(close.length, 1, "it has Close")
+            mouseClick(close[0])
+            tryVerify(() => named(top.Window.contentItem, "No, go back").length === 1, 1000, "asked")
+            verify(dlg.opened)
+            waitForPolish(top.Window.window)
+            mouseClick(named(top.Window.contentItem, "Yes, discard")[0])
+            tryVerify(() => !dlg.visible)
+            // Opened from elsewhere the next time it has neither.
+            dlg.startScratch()
+            tryVerify(() => dlg.opened)
+            compare(named(dlg.contentItem, "Close").length, 0)
+            mouseClick(named(dlg.contentItem, "Cancel")[0])
+            tryVerify(() => !dlg.visible)
+        }
+
         function test_the_cards_scroll_into_sight() {
             templates(15)
             enter()

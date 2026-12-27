@@ -116,7 +116,7 @@ Popup {
         addAgent = false
     }
     function startScratch(fromPage) {
-        kind = "scratch"; fromPage = !!fromPage; template = null; source = null; reset(); open(); nameField.forceActiveFocus()
+        kind = "scratch"; dlg.fromPage = !!fromPage; template = null; source = null; reset(); open(); nameField.forceActiveFocus()
         Backends.chat.channelAction("channel-agent-offered", "", "", "")
     }
     function startTemplate(t) {
