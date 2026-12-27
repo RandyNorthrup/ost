@@ -8,7 +8,10 @@
 //! coverage figure. Helpers they call stay in backend.rs, where they're
 //! tested.
 
-use super::backend_qobject_logic::{remembered_url, sign_in_page_address};
+use super::backend_qobject_logic::{
+    bump_chat_picture_gen, chat_fetch_landed, chat_fetch_start, chat_picture_note, remembered_url,
+    sign_in_page_address, with_picture_mark,
+};
 use super::*;
 
 /// What follows a silent renewal that didn't renew (the branches after it in
@@ -6858,101 +6861,6 @@ fn start_push_socket() -> Option<tokio::sync::broadcast::Receiver<teams_cli::eve
 
 use std::sync::atomic::Ordering as AtomicOrdering;
 
-/// How many times each group chat's picture was dropped (forget_photos):
-/// its URL carries this, so a new picture loads anew although its file
-/// keeps the chat's name (Qt's image cache keys by URL).
-static CHAT_PICTURE_GEN: std::sync::Mutex<Option<std::collections::HashMap<String, u32>>> =
-    std::sync::Mutex::new(None);
-
-/// A group chat's picture dropped: its generation moves on.
-fn bump_chat_picture_gen(chat: &str) {
-    *CHAT_PICTURE_GEN
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get_or_insert_with(Default::default)
-        .entry(chat.to_string())
-        .or_default() += 1;
-}
-
-fn chat_picture_gen(chat: &str) -> u32 {
-    CHAT_PICTURE_GEN
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .as_ref()
-        .and_then(|m| m.get(chat).copied())
-        .unwrap_or(0)
-}
-
-/// A group chat's picture fetch as it starts (TASK-0853): the chat and its
-/// picture's generation, for [`chat_fetch_landed`] to check when it lands;
-/// None for any other picture (nothing to check).
-pub(super) fn chat_fetch_start(
-    owner: api::directory::PhotoOwner,
-    oid: &str,
-) -> Option<(String, u32)> {
-    (owner == api::directory::PhotoOwner::Chat && !oid.ends_with(api::directory::MERGED_ONLY))
-        .then(|| (oid.to_string(), chat_picture_gen(oid)))
-}
-
-/// Whether a fetched picture stands, for every fetch of one (an avatar's,
-/// or a prefetch's): false when its group chat's picture was dropped while
-/// it was on its way (forget_photos), when its files go, as they may show
-/// the old picture, so no avatar takes them for fresh; else, after a fetch
-/// that worked, the chat's note says which picture its file now shows.
-pub(super) fn chat_fetch_landed(started: Option<&(String, u32)>, key: &str, ok: bool) -> bool {
-    chat_fetch_landed_in(photo_dir().as_deref(), started, key, ok)
-}
-
-/// [`chat_fetch_landed`] with the picture cache in `dir`.
-fn chat_fetch_landed_in(
-    dir: Option<&std::path::Path>,
-    started: Option<&(String, u32)>,
-    key: &str,
-    ok: bool,
-) -> bool {
-    let Some((chat, gen0)) = started else {
-        return true;
-    };
-    // (Under the picture's store lock: a stale file goes, or the note is
-    // written, between stores, never in the middle of one.)
-    let _one_at_a_time = photo_store_lock(key);
-    if chat_picture_gen(chat) != *gen0 {
-        if let Some(dir) = dir {
-            let _ = std::fs::remove_file(dir.join(format!("{key}.jpg")));
-            let _ = std::fs::remove_file(dir.join(format!("{key}.none")));
-        }
-        return false;
-    }
-    if ok && let Some(note) = chat_picture_note(chat) {
-        // (An avatar's own fetch lands on the Qt thread: no wait for the
-        // disk.)
-        let _ = teams_cli::private_fs::write_private_cache(
-            &note,
-            api::thread_picture(chat).unwrap_or_default().as_bytes(),
-        );
-    }
-    true
-}
-
-/// A group chat's picture URL with its generation mark ("#g{n}") once its
-/// picture has been dropped; other pictures as they are.
-fn with_picture_mark(id: &str, url: &str) -> String {
-    let n = id.strip_prefix("chat:").map(chat_picture_gen).unwrap_or(0);
-    if url.is_empty() || n == 0 {
-        return url.to_string();
-    }
-    format!("{url}#g{n}")
-}
-
-/// The file noting which picture of its own a group chat's cached picture
-/// shows (its thread's picture address, or empty for the merged one).
-fn chat_picture_note(chat: &str) -> Option<std::path::PathBuf> {
-    let h = chat.bytes().fold(0x811c9dc5u32, |h, b| {
-        (h ^ b as u32).wrapping_mul(0x01000193)
-    });
-    Some(photo_dir()?.join(format!("chat-{h:08x}.pic")))
-}
-
 /// Trouter said chat pushes may have been lost while OST was away: reads
 /// the delta after the kept sync token, and for each chat it names as new
 /// (one someone added you to meanwhile), the chat's first page, handed to
@@ -7020,67 +6928,5 @@ fn restart_waits_words(waits: crate::account_restart::Waits) -> String {
         crate::account_restart::Waits::Other => {
             tr("You'll be signed in again once what's running has finished.")
         }
-    }
-}
-
-// A group chat's picture fetched while the chat's picture was dropped (an
-// avatar's fetch or a prefetch, TASK-0853 / Codex on #703) doesn't stand:
-// its file goes, so no avatar takes the old picture for a fresh one.
-#[cfg(test)]
-#[cfg_attr(ost_coverage, coverage(off))]
-mod chat_fetch_tests {
-    use super::*;
-
-    #[test]
-    fn a_picture_dropped_while_on_its_way_goes() {
-        let dir = std::env::temp_dir().join(format!("ost-chat-fetch-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let chat = "19:chat-fetch-test@thread.v2";
-        let started = chat_fetch_start(api::directory::PhotoOwner::Chat, chat);
-        assert!(started.is_some());
-        std::fs::write(dir.join("k.jpg"), b"old").unwrap();
-        // the generation as it was: it stands, the file stays
-        assert!(chat_fetch_landed_in(
-            Some(&dir),
-            started.as_ref(),
-            "k",
-            false
-        ));
-        assert!(dir.join("k.jpg").exists());
-        // dropped meanwhile: it goes, with its file
-        bump_chat_picture_gen(chat);
-        assert!(!chat_fetch_landed_in(
-            Some(&dir),
-            started.as_ref(),
-            "k",
-            true
-        ));
-        assert!(!dir.join("k.jpg").exists());
-        // a person's picture: nothing to check
-        assert!(chat_fetch_start(api::directory::PhotoOwner::User, "abc").is_none());
-        // and a landing waits for a store of its picture under way
-        let held = photo_store_lock("k2");
-        let started2 = started.clone();
-        let (dir2, done) = (
-            dir.clone(),
-            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        );
-        let worker = {
-            let done = done.clone();
-            std::thread::spawn(move || {
-                let r = chat_fetch_landed_in(Some(&dir2), started2.as_ref(), "k2", false);
-                done.store(true, std::sync::atomic::Ordering::SeqCst);
-                r
-            })
-        };
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        assert!(
-            !done.load(std::sync::atomic::Ordering::SeqCst),
-            "the landing waits for the store"
-        );
-        drop(held);
-        assert!(!worker.join().unwrap());
-        assert!(chat_fetch_landed_in(Some(&dir), None, "k", true));
-        let _ = std::fs::remove_dir(&dir);
     }
 }

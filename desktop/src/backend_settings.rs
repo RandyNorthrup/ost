@@ -237,26 +237,6 @@ impl cxx_qt::Constructor<()> for qobject::SettingsBackend {
     }
 }
 
-/// Your RSVP flags (api::rsvp_settings), each one `overrides` (JSON, for
-/// the harness) names replaced: chatNotifications, rsvpDropdowns, v2,
-/// v2Declined, v2FollowFallback.
-fn rsvp_flags(overrides: &str) -> api::RsvpSettings {
-    let mut s = api::rsvp_settings();
-    let o: serde_json::Value = serde_json::from_str(overrides).unwrap_or_default();
-    for (key, flag) in [
-        ("chatNotifications", &mut s.chat_notifications),
-        ("rsvpDropdowns", &mut s.rsvp_dropdowns),
-        ("v2", &mut s.v2),
-        ("v2Declined", &mut s.v2_declined),
-        ("v2FollowFallback", &mut s.v2_follow_fallback),
-    ] {
-        if let Some(b) = o[key].as_bool() {
-            *flag = b;
-        }
-    }
-    s
-}
-
 /// ECS loaded (or loaded again): Settings' RSVP flags as they now are, for
 /// the Meetings card (TASK-0931; Codex on #839).
 pub(crate) fn rsvp_flags_loaded() {
@@ -281,7 +261,7 @@ impl qobject::SettingsBackend {
     pub fn meeting_chat_card_json(&self, flags_json: &QString) -> QString {
         let all: serde_json::Value =
             serde_json::from_str(&self.settings_json().to_string()).unwrap_or_default();
-        let card = api::meeting_chat_card(&rsvp_flags(&flags_json.to_string()));
+        let card = api::meeting_chat_card(&settings_logic::rsvp_flags(&flags_json.to_string()));
         let v = api::meeting_chat_card_json(
             card,
             &all["props"]["userPersonalSettings"]["chatSettings"],
