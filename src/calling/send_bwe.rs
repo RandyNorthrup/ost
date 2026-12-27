@@ -663,6 +663,12 @@ impl SendSide {
     /// 80 kbit/s floor in 15 s. A sender that doesn't come down to it
     /// (an encoder over its target) is cut again after CUT_WAIT_MAX, when
     /// what it sends calls for a lower cap.
+    ///
+    /// A sender well under the estimate (ALR_RATIO: audio only, a still
+    /// screen) gets the first cut and no more until it sends near the cap:
+    /// loss on a link it barely uses (Wi-Fi losing 12 % whatever goes) is
+    /// not its own, and cutting on would walk the cap down to MIN_BPS for
+    /// a camera turned on later.
     fn report_loss(&mut self, loss: f64, now: Instant) {
         // Reports come per stream (audio's and video's separately): the
         // worst since the cap last took one counts.
@@ -690,12 +696,11 @@ impl SendSide {
                 .last_cut
                 .is_some_and(|t| now.saturating_duration_since(t) >= CUT_WAIT_MAX);
             let est = self.estimate_bps();
-            let new = if self.report_loss_cap.is_none() || taken {
-                Some(cut(if sent < ALR_RATIO * est {
-                    est
-                } else {
-                    est.min(sent)
-                }))
+            let limited = sent < ALR_RATIO * est;
+            let new = if self.report_loss_cap.is_none() {
+                Some(cut(if limited { est } else { est.min(sent) }))
+            } else if taken && !limited {
+                Some(cut(est.min(sent)))
             } else if waited && !self.cut_taken {
                 // Not followed in time: from what goes, not compounding
                 // (one that just came down waits for the next report).

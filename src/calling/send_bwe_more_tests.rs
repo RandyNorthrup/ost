@@ -1001,3 +1001,29 @@ fn a_sender_that_just_came_down_is_not_cut_to_what_it_sends_then() {
     s.on_rtcp(&report_of(&[(10, 64)]), t0 + secs(5));
     assert_eq!(s.estimate_bps(), cap);
 }
+
+/// Audio only on a link that loses 12 % whatever goes: one cut from the
+/// estimate, and no more while we send far under the cap; once we send
+/// near it, the loss cuts again.
+#[test]
+fn an_application_limited_sender_gets_one_cut_for_loss_that_is_not_its_own() {
+    let t0 = Instant::now();
+    let mut s = SendSide::with(None, Some(1), true);
+    s.set_ssrcs(&[10]);
+    s.on_rtcp(&crate::calling::remb::build(5, 4_000_000, &[9]), t0);
+    let secs = Duration::from_secs;
+    send_for(&mut s, t0, 10, 50, secs(1));
+    s.on_rtcp(&report_of(&[(10, 31)]), t0 + secs(1));
+    let cap = s.estimate_bps();
+    assert!(cap > 3_700_000.0, "{cap}");
+    for at in 2..=20 {
+        send_for(&mut s, t0, 10, 50, secs(at));
+        s.on_rtcp(&report_of(&[(10, 31)]), t0 + secs(at));
+    }
+    assert_eq!(s.estimate_bps(), cap, "not walked down");
+    send_for(&mut s, t0, 10, 3600, secs(21));
+    s.on_rtcp(&report_of(&[(10, 31)]), t0 + secs(21));
+    send_for(&mut s, t0, 10, 3600, secs(22));
+    s.on_rtcp(&report_of(&[(10, 31)]), t0 + secs(22));
+    assert!(s.estimate_bps() < cap, "near the cap, cut again");
+}
