@@ -462,24 +462,13 @@ pub fn split_forward(
 /// The `<blockquote ...>` and `</blockquote>` tags of `html`, in order, in
 /// one pass: (where the tag starts, whether it opens one, where it ends,
 /// after its `>`). The tags are the HTML tokenizer's that strip_html reads
-/// with ([`crate::html_safe::tag_ends`]): in any letter case, and never one
-/// written inside a comment or another tag's attribute value
-/// (`<p title="<blockquote>">`), or after a quote that never closes.
-/// Where one starts is its `<` + name, the last one between the tag before
-/// it and its end. The one reader of blockquotes for quote_end and the
-/// preview text (TASK-1141).
+/// with ([`crate::html_safe::tag_spans`]): in any letter case, and never
+/// one written inside a comment or a tag's attribute value
+/// (`<p title="<blockquote>">`), or after a quote that never closes. The
+/// one reader of blockquotes for quote_end and the preview text
+/// (TASK-1141).
 pub(crate) fn blockquote_tags(html: &str) -> Vec<(usize, bool, usize)> {
-    let lower = html.to_ascii_lowercase();
-    let mut from = 0;
-    crate::html_safe::tag_ends(html, "blockquote")
-        .into_iter()
-        .map(|(opens, end)| {
-            let name = if opens { "<blockquote" } else { "</blockquote" };
-            let start = lower[from..end].rfind(name).map_or(from, |i| from + i);
-            from = end;
-            (start, opens, end)
-        })
-        .collect()
+    crate::html_safe::tag_spans(html, "blockquote")
 }
 
 /// For each tag of [`blockquote_tags`] that opens a blockquote, the index

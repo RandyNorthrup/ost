@@ -149,6 +149,29 @@ fn only_a_real_blockquote_tag_goes() {
         preview(r#"<p>keep</p><p title="x>gone <blockquote>q</blockquote> too"#),
         "keep"
     );
+    // `<blockquote` in the attribute of a real blockquote, or of its end
+    // tag, isn't where that tag starts (Codex on #1136); nor is one in
+    // another tag's, or in an attribute the text ends in.
+    for (html, words) in [
+        (
+            r#"<p>Before</p> <blockquote title="<blockquote">quoted</blockquote><p>After</p>"#,
+            "Before After",
+        ),
+        (
+            r#"<p>Before</p> <blockquote>q</blockquote title="</blockquote"><p>After</p>"#,
+            "Before After",
+        ),
+        (
+            r#"<p>Before</p> <p title="<blockquote">mine</p> <blockquote>q</blockquote><p>After</p>"#,
+            "Before mine After",
+        ),
+        (
+            r#"<p>Before</p> <blockquote>q</blockquote><p>After</p><blockquote title="<blockquote>x"#,
+            "Before After",
+        ),
+    ] {
+        assert_eq!(preview(html), words, "{html}");
+    }
     // The quote card's end the same way: `</blockquote>` in an attribute
     // inside the quote doesn't end it.
     let tricky = quote(r#"<span title="</blockquote>">Send me the plan</span>"#);
