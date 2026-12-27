@@ -1,0 +1,140 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! A call's data-channel and speaker events (data_channel_logic.rs,
+//! TASK-0943).
+
+use super::*;
+use serde_json::json;
+use teams_cli::calling::transcript::{Kind, merge_captions, merge_live};
+
+const ANN: &str = "8:orgid:ann";
+const BO: &str = "8:orgid:bo";
+
+/// A result as the speech service sends it, `secs` into 2026.
+fn result(id: &str, text: &str, is_final: bool, secs: i64) -> serde_json::Value {
+    let ntp_secs = 1_767_225_600 + 2_208_988_800 + secs;
+    json!({ "id": id, "userId": ANN, "displayName": "Ann", "text": text,
+        "isFinal": is_final, "timestampAudioSent": ntp_secs * 10_000_000 })
+}
+
+fn heard(body: serde_json::Value) -> Heard {
+    Heard::read(&json!({ "callAgentPath": "ost/transcript/", "body": body }).to_string())
+}
+
+fn texts(rows: &[transcript::Entry]) -> Vec<&str> {
+    rows.iter().map(|r| r.text.as_str()).collect()
+}
+
+#[test]
+fn speech_goes_to_the_transcript_and_the_captions_its_events_to_the_transcript_alone() {
+    let h = heard(json!({
+        "recognitionResults": [result("r1", "hello", true, 1)],
+        "events": [{ "id": "e1", "type": "TranscriptStarted", "userId": ANN,
+            "displayName": "Ann", "timestamp": "2026-01-01T00:00:00Z" }],
+    }));
+    assert_eq!(
+        h.rows.iter().map(|r| r.kind.clone()).collect::<Vec<_>>(),
+        [Kind::Speech, Kind::Started]
+    );
+    assert_eq!(texts(&h.captions), ["hello"]);
+    assert_eq!(h.mismatch, None);
+    assert!(h.has_words());
+    // Someone starting the transcript says nothing, but the pane has a row
+    // for it: the window is told.
+    let h = heard(json!({ "events": [{ "id": "e1", "type": "TranscriptStarted" }] }));
+    assert_eq!((h.rows.len(), h.captions.len()), (1, 0));
+    assert!(h.has_words());
+}
+
+#[test]
+fn an_empty_or_broken_recognition_message_changes_nothing() {
+    for json in [
+        "",
+        "{\"callAgentPath\":\"ost/transcript/\", broken",
+        "{\"callAgentPath\":\"ost/transcript/\"}",
+        "{\"callAgentPath\":\"ost/transcript/\",\"body\":null}",
+        "{\"callAgentPath\":\"ost/transcript/\",\"body\":{\"recognitionResults\":7,\"events\":{}}}",
+    ] {
+        let h = Heard::read(json);
+        assert!(!h.has_words(), "{json}");
+        assert_eq!(h.mismatch, None, "{json}");
+    }
+    // A result with no words yet isn't a row.
+    let h = heard(json!({ "recognitionResults": [result("r1", "", false, 1)] }));
+    assert!(!h.has_words());
+}
+
+#[test]
+fn two_results_out_of_order_show_in_the_order_they_were_said() {
+    let first = heard(json!({ "recognitionResults": [result("r1", "one", true, 1)] }));
+    let second = heard(json!({ "recognitionResults": [result("r2", "two", true, 2)] }));
+    let (mut pane, mut captions) = (Vec::new(), Vec::new());
+    for h in [second, first] {
+        merge_live(&mut pane, h.rows, 0);
+        merge_captions(&mut captions, h.captions, 0);
+    }
+    assert_eq!(texts(&pane), ["one", "two"]);
+    assert_eq!(texts(&captions), ["one", "two"]);
+}
+
+fn check(detected: &str, current: &str) -> LanguageCheck {
+    let event = json!({ "type": "LanguageMismatch", "detectedLanguage": detected,
+        "currentLanguage": current, "userId": ANN });
+    heard(json!({ "events": [event] }))
+        .mismatch
+        .expect("a language check")
+}
+
+#[test]
+fn another_language_heard_asks_whoever_can_change_it() {
+    let c = check("de", "en-us");
+    assert_eq!(
+        c,
+        LanguageCheck {
+            detected: "de".into(),
+            current: "en-us".into(),
+            speaker: ANN.into()
+        }
+    );
+    let ask = |starter: Option<&str>| -> serde_json::Value {
+        serde_json::from_str(&c.prompt(starter, BO, String::new(), "de-DE", 42)).unwrap()
+    };
+    assert_eq!(
+        ask(Some("8:ORGID:Bo")),
+        json!({ "detected": "de", "current": "en-us", "locale": "de-de",
+            "locales": ["de", "de-de", "de-ch"], "speaker": ANN,
+            "initiator": true, "at": 42 }),
+        "who started the transcript is known whatever the casing"
+    );
+    assert_eq!(ask(Some(ANN))["initiator"], false);
+    assert_eq!(ask(None)["initiator"], false, "nobody transcribes");
+}
+
+#[test]
+fn the_language_you_chose_to_speak_decides_the_locale_offered() {
+    let c = check("de", "en-us");
+    let locale = |spoken: &str, ui: &str| {
+        serde_json::from_str::<serde_json::Value>(&c.prompt(None, BO, spoken.into(), ui, 0))
+            .map(|v| v["locale"].as_str().unwrap_or_default().to_string())
+            .unwrap_or_default()
+    };
+    assert_eq!(locale("de-ch", "en-US"), "de-ch");
+    assert_eq!(locale("", "de-CH"), "de-ch", "none chosen: the app's own");
+    assert_eq!(locale("", "en-US"), "", "a language you don't read");
+}
+
+#[test]
+fn the_meetings_own_language_heard_again_takes_the_question_back() {
+    // A later check that agrees answers with "", which clears the prompt
+    // an earlier one put up.
+    assert_eq!(
+        check("de", "de-ch").prompt(Some(BO), BO, String::new(), "de-DE", 1),
+        ""
+    );
+    // A language Teams' table doesn't know never asks.
+    assert_eq!(
+        check("xx", "en-us").prompt(Some(BO), BO, "xx".into(), "xx", 1),
+        ""
+    );
+}

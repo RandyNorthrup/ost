@@ -1809,6 +1809,9 @@ mod call_end_logic;
 mod call_waiting;
 #[path = "content_share.rs"]
 mod content_share;
+/// What a call's data-channel and speaker events say (TASK-0943).
+#[path = "data_channel_logic.rs"]
+mod data_channel_logic;
 /// Pushes delivered again, announced once (TASK-1135).
 #[path = "delivered.rs"]
 mod delivered;
@@ -14455,61 +14458,29 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // The meeting's speech recognition (the Transcript pane).
     if json.contains("\"callAgentPath\":\"ost/transcript/\"") {
-        let rows = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v.get("body").map(teams_cli::calling::transcript::from_live))
-            .unwrap_or_default();
-        let captions = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| {
-                v.get("body")
-                    .map(teams_cli::calling::transcript::results_from_live)
-            })
-            .unwrap_or_default();
-        // The speech service's spoken-language check (TASK-0646).
-        let mismatch = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| {
-                v.get("body")
-                    .and_then(teams_cli::calling::transcript::language_mismatch)
-            });
-        if let Some((detected, current, speaker)) = mismatch {
-            let differs = teams_cli::calling::transcript::language_differs(&detected, &current);
+        // What it says is decided in data_channel_logic.rs (TASK-0943);
+        // this applies it.
+        let heard = data_channel_logic::Heard::read(json);
+        let has_words = heard.has_words();
+        let data_channel_logic::Heard {
+            rows,
+            captions,
+            mismatch,
+        } = heard;
+        if let Some(check) = mismatch {
             let at = teams_cli::clock::now_ms();
             let _ = qt.queue(move |this| {
-                // Teams asks whoever started the transcript, or the
-                // meeting's organizer (the QML knows the role).
-                let me = core_user_mri();
-                let initiator = this
-                    .rust()
-                    .processing
-                    .transcript
-                    .as_deref()
-                    .is_some_and(|u| u.eq_ignore_ascii_case(&me));
-                // The locale Teams would offer, if it asks at all (a
-                // language you read; not English in a code-switching
-                // meeting).
-                let saved: Vec<String> = Some(settings::setting("spokenLanguage"))
-                    .filter(|l| !l.is_empty())
-                    .into_iter()
-                    .collect();
-                let locale = teams_cli::calling::transcript::mismatch_locale(
-                    &detected,
-                    // The language the service says the meeting is in.
-                    &current,
-                    &saved,
+                let text = check.prompt(
+                    this.rust().processing.transcript.as_deref(),
+                    &core_user_mri(),
+                    settings::setting("spokenLanguage"),
                     &regional_in_effect().0,
+                    at,
                 );
-                let text = match locale {
-                    Some(locale) if differs => serde_json::json!({"detected": detected, "current": current, "locale": locale,
-                        "locales": teams_cli::calling::transcript::detected_locales(&detected),
-                        "speaker": speaker, "initiator": initiator, "at": at}).to_string(),
-                    _ => String::new(),
-                };
                 calling::set_call_language_mismatch(QString::from(text.as_str()));
             });
         }
-        if !rows.is_empty() || !captions.is_empty() {
+        if has_words {
             let _ = qt.queue(move |mut this| {
                 if !captions.is_empty() && calling::call_captions_on() {
                     this.as_mut().show_captions(captions);
