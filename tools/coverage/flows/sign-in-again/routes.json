@@ -1,0 +1,6 @@
+[
+  {"method": "GET", "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
+   "json": {"conversations": [], "_metadata": {"syncState": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats&syncState=flow-again"}}},
+  {"method": "GET", "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties", "json": {"readReceiptsEnabled": "true"}},
+  {"method": "GET", "prefix": "https://config.teams.microsoft.com/config/v1/MicrosoftTeams/", "json": {"ConfigIDs": {}, "Headers": {}}}
+]
