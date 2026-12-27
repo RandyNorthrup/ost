@@ -303,7 +303,7 @@ pub async fn fetch_captcha_signed_in(
     kind: CaptchaKind,
     language: &str,
 ) -> Result<CaptchaChallenge> {
-    let config = crate::config::Config::load()?;
+    let config = crate::config::Config::of_window()?;
     let service =
         super::consumer::conversation_service_url(&config, config.get_region_gtms().as_ref())
             .context("No conversation service URL")?;

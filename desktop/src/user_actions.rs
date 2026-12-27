@@ -656,9 +656,11 @@ pub(crate) fn mine(kind: Kind, chat: &str, message: &str) -> Pressed {
 }
 
 /// The account signed in now (its MRI, lowercased), as an action is kept
-/// by it; None while none is.
+/// by it; None while none is, or while another one's sign-in is stored
+/// than the window's: an action pressed here is never kept as the other's
+/// (TASK-1205).
 pub(crate) fn me() -> Option<String> {
-    let c = teams_cli::config::Config::load().ok()?;
+    let c = teams_cli::config::Config::of_window().ok()?;
     Some(c.self_mri().filter(|m| !m.is_empty())?.to_ascii_lowercase())
 }
 

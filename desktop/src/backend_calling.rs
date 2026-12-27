@@ -4826,7 +4826,7 @@ impl qobject::CallBackend {
         }
         let chat_id = chat::current_chat_id().to_string();
         let peer = chat::current_chat_name();
-        let my_oid = teams_cli::config::Config::load()
+        let my_oid = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.object_id())
             .unwrap_or_default();
@@ -4900,7 +4900,7 @@ impl qobject::CallBackend {
         let shown_name = calling::call_peer().to_string();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let my_mri = teams_cli::config::Config::load()
+            let my_mri = teams_cli::config::Config::of_window()
                 .ok()
                 .and_then(|c| c.self_mri())
                 .context("Not signed in");
@@ -9817,7 +9817,7 @@ call.mute_flag().as_ref(),
         use teams_cli::calling::consult::{Action, Event, Person};
         let oid = oid.to_string().trim().to_ascii_lowercase();
         let name = name.to_string();
-        let my_oid = teams_cli::config::Config::load()
+        let my_oid = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.object_id())
             .unwrap_or_default();
@@ -10044,7 +10044,7 @@ call.mute_flag().as_ref(),
         runtime().spawn(async move {
             // Who we are and the chat service's client (a token refresh,
             // the config's keyring read) before the call slot is locked.
-            let my_mri = teams_cli::config::Config::load()
+            let my_mri = teams_cli::config::Config::of_window()
                 .ok()
                 .and_then(|c| c.self_mri())
                 .context("Not signed in");
@@ -13018,7 +13018,7 @@ pub(crate) async fn take_transfer(
             return;
         }
     };
-    let my_oid = teams_cli::config::Config::load()
+    let my_oid = teams_cli::config::Config::of_window()
         .ok()
         .and_then(|c| c.object_id())
         .unwrap_or_default();
@@ -13216,7 +13216,7 @@ pub(crate) async fn room_incoming(
         if let Some(probed) = probed {
             call.probed(probed);
         }
-        let tenant = teams_cli::config::Config::load()
+        let tenant = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.tenant_id());
         Some((

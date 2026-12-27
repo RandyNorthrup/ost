@@ -5800,7 +5800,7 @@ pub async fn call_phone(
 pub async fn call_own_voicemail(
     cancel: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<OutgoingCall> {
-    let config = Config::load()?;
+    let config = Config::of_window()?;
     let me = config.self_mri().context("Signed-in user has no MRI")?;
     let extras = signaling::CallExtras {
         voicemail: Some(signaling::VOICEMAIL_GREETING.to_string()),
@@ -5815,7 +5815,7 @@ pub async fn call_own_voicemail(
 pub async fn call_personal_attendant(
     cancel: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<OutgoingCall> {
-    let config = Config::load()?;
+    let config = Config::of_window()?;
     let me = config.self_mri().context("Signed-in user has no MRI")?;
     let extras = signaling::CallExtras {
         personal_attendant: true,
@@ -6212,7 +6212,7 @@ pub async fn keep_conversation(
 ) -> Result<KeptConversation> {
     // (Until it counts itself.)
     let _open = super::open_calls::OpenCall::begin();
-    let config = Config::load()?;
+    let config = Config::of_window()?;
     let ic3_token = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
     config.get_skype_token().context("Not signed in")?;
     // (Whose conversation it is, from the same read: TASK-1172.)
@@ -6360,12 +6360,12 @@ pub async fn resolve_meeting_id(meeting_id: &str, passcode: &str) -> Result<(Mee
     }
     // (Its conversation is joined and left again in here.)
     let _open = super::open_calls::OpenCall::begin();
-    let mut config = Config::load()?;
+    let mut config = Config::of_window()?;
     if super::consumer::calling_token_stale(&config) {
         crate::auth::oauth::refresh()
             .await
             .context("Token refresh failed")?;
-        config = Config::load()?;
+        config = Config::of_window()?;
     }
     let ic3_token = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
     let oid = config
@@ -6466,7 +6466,7 @@ pub async fn start_channel_meeting(
 /// a group call in it (scenario `UserInitiatedTestCall`, nobody rung) and
 /// invite the bot, which plays its prompt, records you and plays it back.
 pub async fn start_test_call(cancel: tokio::sync::oneshot::Receiver<()>) -> Result<OutgoingCall> {
-    let config = Config::load()?;
+    let config = Config::of_window()?;
     let oid = config
         .object_id()
         .context("Signed-in user has no object id")?;
@@ -7211,14 +7211,14 @@ async fn start_tagged(
 ) -> Result<OutgoingCall> {
     // (Until it is answered, and then counts itself, or is withdrawn.)
     let _open = super::open_calls::OpenCall::begin();
-    let mut config = Config::load()?;
+    let mut config = Config::of_window()?;
     if config.get_skype_token().is_none_or(|t| t.is_expired())
         || super::consumer::calling_token_stale(&config)
     {
         crate::auth::oauth::refresh()
             .await
             .context("Token refresh failed")?;
-        config = Config::load()?;
+        config = Config::of_window()?;
     }
     let skype_token = config.get_skype_token().context("Not signed in")?.token;
     let ic3_token = super::consumer::calling_token(&config).context("No calling (IC3) token")?;

@@ -67,9 +67,10 @@ pub struct CallKey {
 
 impl CallKey {
     /// The stored sign-in now, from one read of the store: what a call
-    /// that begins now notes. Signed out: no account.
+    /// that begins now notes. Signed out, or another account's than this
+    /// window's (TASK-1205: the call isn't that one's): no account.
     pub fn of_store() -> Self {
-        match Config::shared() {
+        match Config::of_window() {
             Ok(c) => Self::of(&c),
             Err(_) => Self::default(),
         }

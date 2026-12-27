@@ -849,6 +849,27 @@ async fn another_accounts_sign_in_stops_it_and_the_switch_counts_it() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
+/// Another account's sign-in is stored than the one the window was loaded
+/// for (OST restarts for it): an action pressed here is kept by nobody, and
+/// never told the other account as its own (TASK-1205).
+#[tokio::test]
+async fn an_action_pressed_beside_another_accounts_sign_in_isnt_the_others() {
+    use teams_cli::auth::pin;
+    use teams_cli::identity::AccountIdentity;
+    use teams_cli::test_support::{ME_OID, MockServer, signed_in_config};
+    let server = MockServer::start();
+    server.sign_in();
+    let mine = me().expect("signed in");
+    assert!(pin::load_begins(Some(ME_OID), teams_cli::auth::sign_in()));
+    assert_eq!(me(), Some(mine), "the window's own");
+    let mut b = signed_in_config();
+    let other = "99999999-8888-7777-6666-555555555555";
+    b.set_identity(AccountIdentity::work(other, None, None, None));
+    let _other = server.sign_in_with(b);
+    assert_eq!(me(), None, "the other's");
+    pin::forget_for_tests();
+}
+
 /// `src` from `start` to the end of its item (the next "\n}\n" or, for a
 /// method, "\n    }\n").
 fn item<'a>(src: &'a str, start: &str, end: &str) -> &'a str {

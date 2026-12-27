@@ -1062,7 +1062,7 @@ impl qobject::Backend {
         let Some(attempt) = self.as_mut().rust_mut().renewal.start(why) else {
             return;
         };
-        let hint = teams_cli::config::Config::load()
+        let hint = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.user_principal_name());
         let pending = if personal {
@@ -1347,7 +1347,7 @@ impl qobject::Backend {
     /// The account's meeting limits for the call window and the meeting
     /// form ([`teams_cli::calling::consumer::meeting_limits`]).
     pub(super) fn load_meeting_limits(mut self: Pin<&mut Self>) {
-        let license = teams_cli::config::Config::load()
+        let license = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.get_license_details());
         let (minutes, people) = teams_cli::calling::consumer::meeting_limits(license.as_ref());
@@ -1945,7 +1945,7 @@ impl qobject::Backend {
             if !crate::room_host::wanted(license.as_ref()) {
                 return;
             }
-            let config = teams_cli::config::Config::load().ok();
+            let config = teams_cli::config::Config::of_window().ok();
             let Some((oid, me)) = config
                 .as_ref()
                 .and_then(|c| c.object_id().zip(c.self_mri()))
@@ -2398,7 +2398,7 @@ impl qobject::Backend {
                         // (Untitled chats a throttle left unnamed: named by
                         // a list read after the hold, TASK-0868, TASK-1031.)
                         CHAT.with(|c| c.reload_chats_after_hold());
-                        let personal = teams_cli::config::Config::load()
+                        let personal = teams_cli::config::Config::of_window()
                             .ok()
                             .and_then(|c| c.identity().map(|i| i.is_personal()))
                             .unwrap_or(false);
@@ -2412,7 +2412,7 @@ impl qobject::Backend {
                         // sign-in from a signed-out start (the one asked
                         // before it failed, TASK-0685).
                         SETTINGS_BACKEND.with(|s| s.load_read_receipts());
-                        let cfg = teams_cli::config::Config::load().ok();
+                        let cfg = teams_cli::config::Config::of_window().ok();
                         // This device's accounts (Teams' Accounts and orgs).
                         if let Some(c) = &cfg
                             && let Some(upn) = c.user_principal_name()
@@ -3781,7 +3781,7 @@ impl qobject::Backend {
         Some(self.rust().user_oid.to_string())
             .filter(|o| !o.is_empty())
             .or_else(|| {
-                teams_cli::config::Config::load()
+                teams_cli::config::Config::of_window()
                     .ok()
                     .and_then(|c| c.object_id())
             })
@@ -4108,7 +4108,7 @@ impl qobject::Backend {
 
     pub fn tenant_id(&self) -> QString {
         QString::from(
-            teams_cli::config::Config::load()
+            teams_cli::config::Config::of_window()
                 .ok()
                 .and_then(|c| c.tenant_id())
                 .unwrap_or_default()

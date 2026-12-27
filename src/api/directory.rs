@@ -410,9 +410,9 @@ pub fn consumer_id_ok(id: &str) -> bool {
 pub(crate) async fn middle_tier_token() -> Result<String> {
     // A personal account's middle-tier token (Teams free's `mtsvc.fl`
     // audience) is its primary token, kept fresh with the others.
-    let config = crate::config::Config::load()?;
+    let config = crate::config::Config::of_window()?;
     if config.identity().is_some_and(|i| i.is_personal()) {
-        return crate::auth::TokenStore::get_access_token(&config)
+        return crate::auth::TokenStore::get_access_token(&*config)
             .filter(|t| !t.is_expired())
             .map(|t| t.token)
             .context("The personal account's middle-tier token has expired");

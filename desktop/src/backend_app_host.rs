@@ -532,7 +532,7 @@ pub(crate) fn meeting_app_outcome(
 
 /// The signed-in account, as teams-cli names it for a chat's tabs.
 fn tab_account() -> String {
-    teams_cli::config::Config::load()
+    teams_cli::config::Config::of_window()
         .map(|c| {
             api::tab_add::account_name(
                 &c.tenant_id().unwrap_or_default(),
@@ -1049,7 +1049,7 @@ impl qobject::AppHostBackend {
     pub fn app_caching_limits(&self) -> QString {
         // A Microsoft 365 Copilot licence (as the config keeps it; off when
         // the organization's policy turns Copilot off) changes the limits.
-        let copilot = teams_cli::config::Config::load()
+        let copilot = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.get_license_details())
             .and_then(|l| l["isCopilot"].as_bool())
@@ -1997,7 +1997,7 @@ impl qobject::AppHostBackend {
             meeting_side_panel: false,
             set_up: false,
         };
-        let tenant = teams_cli::config::Config::load()
+        let tenant = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.tenant_id())
             .unwrap_or_default();

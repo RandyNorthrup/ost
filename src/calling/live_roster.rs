@@ -91,12 +91,12 @@ impl LiveRoster {
         if !super::incoming::is_service_link(conversation_url) {
             anyhow::bail!("Not a Teams conversation link");
         }
-        let mut config = Config::load()?;
+        let mut config = Config::of_window()?;
         if super::consumer::calling_token_stale(&config) {
             crate::auth::oauth::refresh()
                 .await
                 .context("Token refresh failed")?;
-            config = Config::load()?;
+            config = Config::of_window()?;
         }
         let ic3_token =
             super::consumer::calling_token(&config).context("No calling (IC3) token")?;

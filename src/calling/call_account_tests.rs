@@ -358,6 +358,23 @@ async fn a_recorder_command_goes_only_while_the_call_is_the_store() {
     assert!(server.requests().is_empty(), "{:?}", server.requests());
 }
 
+/// A call that begins in A's window while B's sign-in is stored isn't B's:
+/// it knows no account and has no token (TASK-1205).
+#[tokio::test]
+async fn a_call_begun_under_another_accounts_sign_in_has_none() {
+    let server = MockServer::start();
+    server.sign_in_with(a());
+    assert!(crate::auth::pin::load_begins(a().object_id().as_deref(), 1));
+    assert!(CallKey::of_store().is_the_store());
+    server.sign_in_with(b());
+    let key = CallKey::of_store();
+    assert_eq!(key.account, None);
+    assert!(!key.is_the_store());
+    assert_eq!(key.skype_token_now(), None);
+    assert_eq!(key.ic3_token().await, None);
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+}
+
 /// The calling code reads the stored sign-in's tokens only here, and where
 /// a call or a session begins (and notes its sign-in) or nothing in a call
 /// yet: a source check, so a new request path can't skip the gate.
