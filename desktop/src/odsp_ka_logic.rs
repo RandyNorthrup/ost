@@ -257,3 +257,7 @@ pub(super) async fn run_plan(
     );
     Ok(result)
 }
+
+#[cfg(test)]
+#[path = "odsp_ka_logic_tests.rs"]
+mod tests;
