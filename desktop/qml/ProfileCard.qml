@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 import "profile_card.mjs" as ProfileCardJs
 
 // Teams' profile card (the live persona card), measured on winpc
@@ -37,7 +38,7 @@ Popup {
     signal startCall(string mri, string name, bool video)
     signal quickMessage(string mri, string name, string text)
     // Only the card loaded for `who` (profile_card.mjs, review H7a).
-    readonly property var card: ProfileCardJs.cardFor(backend.profileCardJson, who)
+    readonly property var card: ProfileCardJs.cardFor(Backends.core.profileCardJson, who)
     /// Someone on Teams free (8:live:…): Teams for personal use's card
     /// (measured on teams.live.com 2026-11-28): the header's Chat, Video
     /// call, Audio call, LinkedIn and More options (Block contact, for a
@@ -46,7 +47,7 @@ Popup {
     /// contact details are hidden in Teams.".
     /// (A personal account sees everyone, work users too, on this card:
     /// Teams free reads them from its short profiles, not Graph.)
-    readonly property bool tfl: Mri.isConsumer(who) || backend.personalAccount || !!card.tfl
+    readonly property bool tfl: Mri.isConsumer(who) || Backends.core.personalAccount || !!card.tfl
     readonly property string mri: tfl ? (card.mri || who) : card.id ? Mri.work(card.id) : who
     /// What the opener already knew about `who` (TASK-0853): their name and
     /// presence (the picture they were clicked on, the hover card, an org
@@ -63,16 +64,15 @@ Popup {
         const s = opener && opener.who === id ? opener : { who: id }
         // Yourself: your own name, as your loaded card has it (your notes
         // chat's header passes "<you> (You)", which the card never shows).
-        // (One lookup of the backend: qmllint's unqualified count.)
-        const be = backend
+        const be = Backends.core
         const own = String(id).toLowerCase() === String(be.userMri || "").toLowerCase() && String(be.userName || "").length > 0
         return { who: id, name: own ? be.userName : (s.name || be.knownPersonName(id)), presence: s.presence || "" }
     }
     /// Open `mri`'s card from a picture or name clicked anywhere
-    /// (backend.requestProfile): what the opener knew names it at once.
+    /// (Backends.core.requestProfile): what the opener knew names it at once.
     function request(mri, name, presence) { show(mri, { who: mri, name: name, presence: presence }) }
     // `who` becomes `id`, named from what's known, and its card loads.
-    function load(id, opener) { seed = seedFor(id, opener); who = id; backend.loadProfileCard(id) }
+    function load(id, opener) { seed = seedFor(id, opener); who = id; Backends.core.loadProfileCard(id) }
     function show(id, opener) { tab = "overview"; quick.text = ""; history = [id]; historyAt = 0; load(id, opener); open() }
     // The quick messages to this person that didn't send (Main.qml's
     // QuickMessageSender, TASK-0951): each kept here until sent again or
@@ -153,7 +153,7 @@ Popup {
     readonly property bool presenceUnknown: tfl && (p.availability || "") === "PresenceUnknown"
     /// A work user on a personal account's card: Teams free marks them
     /// External and says they use an account managed by an organization.
-    readonly property bool workUser: tfl && backend.personalAccount && !Mri.isConsumer(mri) && mri.indexOf("8:orgid:") === 0
+    readonly property bool workUser: tfl && Backends.core.personalAccount && !Mri.isConsumer(mri) && mri.indexOf("8:orgid:") === 0
     readonly property string availability: presenceUnknown ? qsTr("Status unknown") : availabilityLine(p, card.schedule, true)
     readonly property string workHours: workHoursOf(card.schedule)
     function workHoursOf(sch) {
@@ -213,7 +213,7 @@ Popup {
                     { icon: "video-20", label: qsTr("Start a video call with %1"), act: "video" },
                     { icon: "call-20", label: qsTr("Start an audio call with %1"), act: "call" },
                     { icon: "linkedin-logo", label: qsTr("Find LinkedIn profile for %1"), act: "linkedin" }
-                ].concat(backend.personalAccount ? [{ icon: "more-horizontal-20", label: qsTr("More options"), act: "more" }] : []) : [
+                ].concat(Backends.core.personalAccount ? [{ icon: "more-horizontal-20", label: qsTr("More options"), act: "more" }] : []) : [
                     { icon: "chat-20", label: qsTr("Start a chat with %1"), act: "chat" },
                     { icon: "org-20", label: qsTr("Navigate to %1's org chart"), act: "org" },
                     { icon: "video-20", label: qsTr("Start a video call with %1"), act: "video" },
@@ -238,7 +238,7 @@ Popup {
                             if (hcFill1.modelData.act === "chat") { root.close(); root.startChat(root.mri, n) }
                             else if (hcFill1.modelData.act === "org") root.tab = "organization"
                             else if (hcFill1.modelData.act === "more") { tflMenu.parent = hcFill1; tflMenu.x = 0; tflMenu.y = hcFill1.height; tflMenu.open() }
-                            else if (hcFill1.modelData.act === "linkedin") backend.openExternal("https://www.linkedin.com/search/results/people/?keywords=" + encodeURIComponent(n))
+                            else if (hcFill1.modelData.act === "linkedin") Backends.core.openExternal("https://www.linkedin.com/search/results/people/?keywords=" + encodeURIComponent(n))
                             else { root.close(); root.startCall(root.mri, n, hcFill1.modelData.act === "video") }
                         }
                     }
@@ -312,7 +312,7 @@ Popup {
                     text: qsTr("%1 is using Teams with an account managed by an organization.").arg(root.th.esc(root.displayName))
                         + " <a href=\"https://support.microsoft.com/teams/personal/chat/can-i-chat-with-people-who-use-microsoft-teams-work-or-school-in-microsoft-teams-personal\">" + qsTr("Learn more") + "</a>"
                     textFormat: Text.StyledText; linkColor: root.th.brandForeground1
-                    onLinkActivated: l => backend.openExternal(l)
+                    onLinkActivated: l => Backends.core.openExternal(l)
                     font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
@@ -368,7 +368,7 @@ Popup {
                                 font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
                                 color: root.th.brandForeground1
                                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: backend.openExternal(infoRow.modelData.url) }
+                                TapHandler { onTapped: Backends.core.openExternal(infoRow.modelData.url) }
                             }
                             Accessible.role: Accessible.Button
                             Accessible.name: modelData.label + ": " + modelData.value
@@ -479,7 +479,7 @@ Popup {
                                 x: 4; y: 9; width: 366.3; height: 36; radius: 4
                                 color: cellTap.hovered && cell.link ? root.th.menuHover : "transparent"
                                 HoverHandler { id: cellTap; cursorShape: cell.link ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                TapHandler { onTapped: { if (cell.modelData.chat) { root.close(); root.startChat(root.mri, root.displayName) } else if (cell.modelData.url) backend.openExternal(cell.modelData.url) } }
+                                TapHandler { onTapped: { if (cell.modelData.chat) { root.close(); root.startChat(root.mri, root.displayName) } else if (cell.modelData.url) Backends.core.openExternal(cell.modelData.url) } }
                             }
                             FluentIcon { x: 7; y: 17; name: cell.modelData.icon; size: 20; color: root.th.textStrong }
                             Text { x: 39; y: 9; textFormat: Text.PlainText; text: cell.modelData.label; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
@@ -496,7 +496,7 @@ Popup {
                                 color: copyHover.hovered ? root.th.menuHover : "transparent"
                                 FluentIcon { anchors.centerIn: parent; name: "copy-20"; size: 20; color: root.th.onFill(copyBtn, root.th.textSecondary) }
                                 HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: backend.copyText(cell.modelData.value) }
+                                TapHandler { onTapped: Backends.core.copyText(cell.modelData.value) }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Copy %1").arg(cell.modelData.label)
                             }
@@ -826,7 +826,7 @@ Popup {
                     text: qsTr("If your contact is based in the European Economic Area or Switzerland, they may need to change the LinkedIn Digital Markets Act %1 for you and others to see their LinkedIn profile here.").arg("<a href=\"https://aka.ms/LinkedInDMAVisibility\" style=\"color:" + link + ";text-decoration:none\">" + qsTr("privacy setting") + "</a>") + " <a href=\"https://aka.ms/LinkedInPrivacyHelp\" style=\"color:" + link + ";text-decoration:none\">" + qsTr("Learn more") + "</a>"
                     font.family: root.th.font; font.pixelSize: 14; lineHeight: 18.67; lineHeightMode: Text.FixedHeight
                     color: root.th.text
-                    onLinkActivated: l => backend.openExternal(l)
+                    onLinkActivated: l => Backends.core.openExternal(l)
                     HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
                 }
                 Item { width: 1; height: 34.7 }
@@ -837,7 +837,7 @@ Popup {
                     color: setTap.pressed ? root.th.brandPressed : setHover.hovered ? root.th.brandHover : root.th.brandFill
                     Text { id: settingsLabel; anchors.centerIn: parent; text: qsTr("Check your own settings"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, "#FFFFFF") }
                     HoverHandler { id: setHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { id: setTap; onTapped: backend.openExternal("https://aka.ms/LinkedInVisibility") }
+                    TapHandler { id: setTap; onTapped: Backends.core.openExternal("https://aka.ms/LinkedInVisibility") }
                     Accessible.role: Accessible.Button
                     Accessible.name: settingsLabel.text
                 }
@@ -851,7 +851,7 @@ Popup {
                         font.underline: connectHover.hovered
                         color: root.th.brandForeground1
                         HoverHandler { id: connectHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: backend.openExternal("https://www.linkedin.com/psettings/microsoft-accounts") }
+                        TapHandler { onTapped: Backends.core.openExternal("https://www.linkedin.com/psettings/microsoft-accounts") }
                         Accessible.role: Accessible.Link
                         Accessible.name: text
                     }
@@ -884,14 +884,14 @@ Popup {
             .concat([{ label: root.card.blocked ? qsTr("Unblock contact") : qsTr("Block contact"), icon: "person-prohibited-20", k: "block" }])
         onPicked: i => {
             if (items[i].k === "report") { reportDialog.show(root.mri); return }
-            if (root.card.blocked) { chatBackend.contactsOp("tflBlock", JSON.stringify({ mri: root.mri, on: false })); reloadSoon.restart() }
+            if (root.card.blocked) { Backends.chat.contactsOp("tflBlock", JSON.stringify({ mri: root.mri, on: false })); reloadSoon.restart() }
             else blockConfirm.open()
         }
     }
     ReportUserDialog { id: reportDialog }
     function reportDialogForTest() { return reportDialog }
     function moreItemsForTest() { return tflMenu.items.map(x => x.label) }
-    Timer { id: reloadSoon; interval: 1500; onTriggered: if (root.opened && root.who) backend.loadProfileCard(root.who) }
+    Timer { id: reloadSoon; interval: 1500; onTriggered: if (root.opened && root.who) Backends.core.loadProfileCard(root.who) }
     // Teams free's "Block this person?" (its contacts strings).
     ConfirmDialog {
         id: blockConfirm
@@ -899,7 +899,7 @@ Popup {
         title: qsTr("Block this person?")
         body: qsTr("When you block someone, they can't see your status and you won't receive any Teams communications from them. They'll still be able to see your messages in group chats.") + "\n\n" + qsTr("To delete this person, go to Settings > People > Blocked users.")
         confirmText: qsTr("Block")
-        onConfirmed: { chatBackend.contactsOp("tflBlock", JSON.stringify({ mri: root.mri, on: true })); reloadSoon.restart() }
+        onConfirmed: { Backends.chat.contactsOp("tflBlock", JSON.stringify({ mri: root.mri, on: true })); reloadSoon.restart() }
     }
 
     component Heading: Text {

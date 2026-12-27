@@ -3,6 +3,7 @@
 
 import QtQuick
 import QtTest
+import com.ost.desktop
 import "../qml" as Ost
 
 // A profile card's unsent quick messages (UnsentQuickMessages.qml,
@@ -17,20 +18,13 @@ Item {
     width: 900
     height: 1000
 
-    // What ProfileCard reads from Main.qml's context.
+    // What ProfileCard reads from Main.qml's context and the Backends registry.
     Ost.Theme { id: theme }
-    QtObject {
-        id: backend
-        property bool personalAccount: false
-        property string profileCardJson: ""
-        function loadProfileCard(id) {}
-        function openExternal(url) {}
-        function copyText(text) {}
-        function knownPersonName(id) { return "" }
-    }
-    QtObject {
-        id: chatBackend
-        function contactsOp() {}
+    Backend { id: backend }
+    ChatBackend { id: chatBackend }
+    Component.onCompleted: {
+        Backends.core = backend
+        Backends.chat = chatBackend
     }
     // ChatBackend's quick sends: what went where, each answered by the test.
     QtObject {

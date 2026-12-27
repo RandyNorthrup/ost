@@ -20,6 +20,10 @@ Item {
     Ost.Theme { id: theme }
     Backend { id: backend }
     ChatBackend { id: chatBackend }
+    Component.onCompleted: {
+        Backends.core = backend
+        Backends.chat = chatBackend
+    }
 
     Ost.ProfileCard { id: card }
 
