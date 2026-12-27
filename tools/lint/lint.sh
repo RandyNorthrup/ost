@@ -133,6 +133,12 @@ lint_qml() {
   echo "== no block Qt before 6.12 can crash in"
   python3 -m unittest tools/lint/test_qml_accumulator.py || return 1
   python3 tools/lint/qml_accumulator.py || return 1
+  # A bound hand-made switch or check control that assigns its own checked/on
+  # property ends the caller's binding, so reopening leaves it stuck on the
+  # unsaved flip (TASK-1265; tools/lint/qml_checked_assign.py, its tests first).
+  echo "== bound switches and check controls don't assign their own checked"
+  python3 -m unittest tools/lint/test_qml_checked_assign.py || return 1
+  python3 tools/lint/qml_checked_assign.py || return 1
 }
 
 # The .cpp files clang-tidy checks: all of desktop/src/*.cpp, or those
