@@ -14871,12 +14871,11 @@ async fn load_messages(
                 .filter(|t| !t.is_empty() && begun.is_some());
             let pinned = async {
                 let read = || api::msgactions::pinned_ids(&client, &chat_id);
-                match stamp {
-                    Some(s) => match timed("req: pinned ids", retry_throttled(read)).await {
+                if let Some(s) = stamp {
+                    match timed("req: pinned ids", retry_throttled(read)).await {
                         Ok(pinned) => return (pinned, s.to_string()),
                         Err(e) => tracing::debug!("pins unavailable: {}", short_error(&e)),
-                    },
-                    None => {}
+                    }
                 }
                 (k.pinned.clone(), k.thread.clone())
             };
