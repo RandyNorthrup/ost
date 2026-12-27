@@ -48,6 +48,9 @@ Item {
             rung = []
             pane.people = []
             tags.reset()
+            // (Whatever a test left typed goes: a failed one leaves it.)
+            vmBox().text = ""
+            inviteBox().text = ""
             chatBackend.peopleJson = ""
             vm.forceActiveFocus()
         }
@@ -61,12 +64,13 @@ Item {
             vm.people = names.map((n, i) => ({ id: n.toLowerCase(), name: n }))
             vm.peopleQuery = "de"
         }
+        function vmBox() { return vm.children[0].children.find(c => c.Accessible.role === Accessible.EditableText) }
         function typeDe() {
-            const field = vm.children[0].children.find(c => c.Accessible.role === Accessible.EditableText)
+            const field = vmBox()
             field.forceActiveFocus()
             keyClick("d"); keyClick("e")
         }
-        function marked() { return vm.current >= 0 ? vm.rows[vm.current].name : "" }
+        function marked() { const r = vm.rows[vm.current]; return r ? r.name : "" }
 
         function test_the_mark_stays_on_its_person() {
             typeDe()
@@ -101,7 +105,7 @@ Item {
         function found(names) {
             backend.eventsReply(picker().tag, JSON.stringify({ q: "de", people: names.map(n => ({ mri: "8:orgid:" + n.toLowerCase(), name: n })) }))
         }
-        function lit() { const p = picker(); return p.highlighted >= 0 ? p.options[p.highlighted].name : "" }
+        function lit() { const p = picker(); const o = p.options[p.highlighted]; return o ? o.name : "" }
         function typeInvite() { inviteBox().forceActiveFocus(); keyClick("d"); keyClick("e") }
 
         function test_invite_rings_the_one_marked() {
@@ -122,7 +126,7 @@ Item {
             compare(lit(), "Dev")
             // (Dee joins the call: the options leave her out.)
             pane.people = [{ id: "8:orgid:dee", name: "Dee" }]
-            compare(lit(), "Dev")
+            compare(lit(), "Dev", "the mark went along (Dee joined)")
             keyClick(Qt.Key_Return)
             compare(rung, ["Dev"], "the one marked, not who took the row")
         }
@@ -144,7 +148,7 @@ Item {
         // search's last answer, whatever asked it.
         function tagBox() { return find(tags, it => it.Accessible.role === Accessible.EditableText || (it.cursorPosition !== undefined && it.selectByMouse !== undefined)) }
         function matches(names) { chatBackend.peopleJson = JSON.stringify(names.map(n => ({ id: n.toLowerCase(), name: n }))) }
-        function tagLit() { return tags.current >= 0 && tags.results.length ? tags.results[tags.current].name : "" }
+        function tagLit() { const r = tags.results[tags.current]; return r ? r.name : "" }
         function typeTag() { tagBox().forceActiveFocus(); keyClick("d"); keyClick("e") }
 
         function test_tag_adds_the_one_marked() {
