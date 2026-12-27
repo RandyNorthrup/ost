@@ -218,6 +218,11 @@ lint_py() {
   python3 desktop/third_party_notices.py --check-icons || return 1
   # l10n.py's reading of OST's strings (Rust's \u{…} escapes, the tree's own strings).
   python3 -m unittest desktop/i18n/test_l10n.py || return 1
+  # Every text OST shows is in ids.json (a Teams string id) or untranslated.txt; one in neither
+  # stays English in every app language. The texts missing in TASK-1346 are named in a baseline
+  # that may only shrink (tools/lint/text_ids.py, its tests first).
+  python3 -m unittest tools/lint/test_text_ids.py || return 1
+  python3 tools/lint/text_ids.py || return 1
   # The hourly Prune workflow runs' selection: which finished runs it deletes (TASK-1209).
   python3 -m unittest tools/ci/test_prune_runs.py || return 1
   # A merge-back's check that the release's tests and fixes are on main (TASK-1218); the
