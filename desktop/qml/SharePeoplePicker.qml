@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import "focus_within.mjs" as FocusWithin
+import "mark_key.mjs" as MarkKey
 import "roving.mjs" as Roving
 
 // OneDrive's people picker in Link settings' "People you choose", as Copy
@@ -62,16 +63,20 @@ Item {
         color: "transparent"
         border.width: 2; border.color: picker.ink
     }
-    /// The suggestion Up and Down are on (-1: none); Esc closed them.
-    property int at: -1
     property bool closed: false
-    /// The suggestion the arrows went to (its Key): when more come in, the
-    /// mark stays on that person, so that Enter doesn't take whoever took the
-    /// place; gone, none is marked (Enter takes the first).
+    /// The suggestion the arrows went to (its Key; mark_key.mjs): when more
+    /// come in, the mark stays on that person, so that Enter doesn't take
+    /// whoever took the place. With none, Enter takes the first; gone, Enter
+    /// only marks the first.
     property string marked: ""
-    onSuggestionsChanged: {
-        at = marked ? suggestions.findIndex(e => e.Key === marked) : -1
-        if (at < 0) marked = ""
+    /// Where it is (-1: none, or gone); Esc closed them.
+    readonly property int at: MarkKey.at(suggestions, marked, s => s.Key)
+    function enter() {
+        const e = MarkKey.enter(suggestions, marked, s => s.Key)
+        if (!e) return
+        if (e.take !== undefined) { take(suggestions[e.take]); return }
+        marked = suggestions[0].Key || ""
+        box.Accessible.announce(suggestions[0].DisplayText)
     }
     /// Taken out: the chips are made anew, and the keyboard goes on to the
     /// next one.
@@ -83,7 +88,6 @@ Item {
     function move(key) {
         const to = Roving.gridStep(key, at, suggestions.length, 1)
         if (to < 0) return
-        at = to
         marked = suggestions[to].Key || ""
         suggestionList.positionViewAtIndex(to, ListView.Contain)
         box.Accessible.announce(suggestions[to].DisplayText)
@@ -143,12 +147,12 @@ Item {
         font.family: picker.fontFamily; font.pixelSize: 12; color: picker.ink
         clip: true
         activeFocusOnTab: true
-        onTextChanged: { picker.at = -1; picker.marked = ""; picker.closed = false; picker.typed(text) }
+        onTextChanged: { picker.marked = ""; picker.closed = false; picker.typed(text) }
         Keys.onDownPressed: e => { if (found.visible) picker.move(e.key) }
         Keys.onUpPressed: e => { if (found.visible) picker.move(e.key) }
         // (Esc is the sheet's once they are closed.)
         Keys.onEscapePressed: e => { e.accepted = found.visible; picker.closed = true }
-        function takeFound(e) { if (picker.suggestions.length && !picker.closed && !e.isAutoRepeat) picker.take(picker.suggestions[Math.max(0, picker.at)]) }
+        function takeFound(e) { if (!picker.closed && !e.isAutoRepeat) picker.enter() }
         Keys.onReturnPressed: e => takeFound(e)
         Keys.onEnterPressed: e => takeFound(e)
         Text { visible: !box.text; anchors.verticalCenter: parent.verticalCenter; text: picker.people.length ? qsTr("Add another") : qsTr("To: Name, group, or email"); font: box.font; color: picker.soft }

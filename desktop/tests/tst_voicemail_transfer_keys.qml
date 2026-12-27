@@ -102,8 +102,13 @@ Item {
             keyClick(Qt.Key_Down)
             at("Dev")
             v.people = [{ id: "3", name: "Dan" }, { id: "1", name: "Dee" }]
-            tryVerify(() => row("Dan").Accessible.selected, 1000, "gone: back on the first")
-            verify(!outline(row("Dan")).visible, "and no outline, as before the arrows")
+            tryVerify(() => !!row("Dan"))
+            verify(!row("Dan").Accessible.selected && !row("Dee").Accessible.selected, "gone: nothing marked")
+            keyClick(Qt.Key_Return)
+            compare(asked, ["Dev"], "gone: Enter chooses nobody")
+            at("Dan")
+            keyClick(Qt.Key_Return)
+            compare(asked, ["Dev", "Dan"], "a second Enter chooses it")
         }
 
         function test_esc_and_tab_close_them() {

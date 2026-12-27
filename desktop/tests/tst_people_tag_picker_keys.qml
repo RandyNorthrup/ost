@@ -113,8 +113,14 @@ Item {
             keyClick(Qt.Key_Down)
             at("Della")
             chatBackend.peopleJson = JSON.stringify([{ id: "4", name: "Dan" }, { id: "1", name: "Dee" }])
-            compare(row("Dan").Accessible.selected, true, "gone: back on the first")
-            verify(!outline(row("Dan")).visible, "and no outline, as before the arrows")
+            compare(row("Dan").Accessible.selected, false, "gone: nothing marked")
+            verify(!outline(row("Dan")).visible, "and no outline")
+            keyClick(Qt.Key_Return)
+            compare(v.picked.map(p => p.name), ["Ann", "Bob", "Cat", "Dev"], "gone: Enter picks nobody")
+            compare(row("Dan").Accessible.selected, true, "it marks the first")
+            verify(outline(row("Dan")).visible, "with the outline")
+            keyClick(Qt.Key_Return)
+            compare(v.picked.map(p => p.name), ["Ann", "Bob", "Cat", "Dev", "Dan"], "a second Enter picks it")
         }
 
         function test_esc_closes_the_matches_first() {
