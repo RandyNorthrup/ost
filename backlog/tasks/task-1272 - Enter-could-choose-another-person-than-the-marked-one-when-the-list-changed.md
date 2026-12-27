@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-27T04:19:00Z'
-updated_date: '2026-12-27T15:18:00Z'
+updated_date: '2026-12-27T19:34:00Z'
 labels:
   - bug
   - qml
@@ -46,5 +46,5 @@ Tests: tst_picker_marks.qml and tst_search_marks.qml (part A, #1125; go-to's two
 Drills, two per list, each red where it was written down before its run. The mark is a row number again: red at "stays on B" / "went along" and at the gone case (part A's lists in the cloud, 1272a; part B's and go-to here). Enter takes the first when the marked one is gone: red where nobody may be added, rung, saved or opened (all lists, here).
 #4: test_invite_rings_the_one_marked, test_call_rings_the_person_marked, test_a_status_set_is_the_one_marked and test_the_mark_stays_on_its_person (Settings' pickers) each send a new answer between the arrow and Enter. The status one stays green with a row number too: the apps come after the commands, so a status never changes its row. What moves in that list is More apps (test_apps_late_in_the_slash_list, red in its drill).
 Left as they are, not named here: FindPane and the list of who reacted keep a row number.
-The QML test module has the app's Presence singleton as well as Mri, so a test can open the profile menu.
+The message box's bot menu (Codex's finding on #1165): two rows could share a name, a command and Settings or two commands, and so a mark. bot_menu.mjs gives each row a key of its own. Its test was red before the fix, and red with the Settings row keyed like a command.
 <!-- SECTION:NOTES:END -->
