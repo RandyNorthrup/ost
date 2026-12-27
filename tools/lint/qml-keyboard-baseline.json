@@ -38,7 +38,7 @@
  "desktop/qml/BreakoutSettingsDialog.qml": 4,
  "desktop/qml/BreakoutTab.qml": 5,
  "desktop/qml/BreakoutTextDialog.qml": 3,
- "desktop/qml/CalendarView.qml": 47,
+ "desktop/qml/CalendarView.qml": 43,
  "desktop/qml/CallHealthPane.qml": 2,
  "desktop/qml/CallQualitySurvey.qml": 3,
  "desktop/qml/CallWindow.qml": 37,

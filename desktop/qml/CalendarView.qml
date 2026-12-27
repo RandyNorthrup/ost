@@ -12,6 +12,7 @@ import "local_date.mjs" as LocalDate
 import "html_text.mjs" as HtmlText
 import "new_meeting_options.mjs" as PaneOptions
 import "section_cycle.mjs" as SectionCycle
+import "roving.mjs" as Roving
 
 // The Calendar app, laid out as Teams' calendar (its Outlook-hosted
 // calendar, measured in Teams on the web as ost-test1, 2026-11-17, at 1x;
@@ -1035,7 +1036,7 @@ Item {
     }
     function enterForm() { const f = needForm(); if (f) f.forceActiveFocus(Qt.TabFocusReason) }
     function enterPane() { paneFlick.forceActiveFocus(Qt.TabFocusReason) }
-    function enterToolbar() { todayBtn.forceActiveFocus(Qt.TabFocusReason) }
+    function enterToolbar() { bar.forceActiveFocus(Qt.TabFocusReason) }
     function enterMonth() { const n = monthArea.nextItemInFocusChain(true); if (n) n.forceActiveFocus(Qt.TabFocusReason) }
     function enterGrid() { gridKeys.forceActiveFocus(Qt.TabFocusReason) }
     /// Test hooks (--cal-drag, --cal-keys): drag `subject`'s tile `cols`
@@ -2216,10 +2217,13 @@ Item {
         FluentIcon { anchors.centerIn: parent; name: pb.icon; size: pb.iconSize; color: theme.onFill(pb, pb.iconColor) }
         HoverHandler { id: pbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pb.clicked() }
-        // (Alt+F1 puts the focus on the Date selector.)
+        // (A Tab stop each, as Teams 26334's; Alt+F1 puts the focus on the
+        // Date selector.)
+        activeFocusOnTab: true
         Keys.onReturnPressed: clicked()
+        Keys.onEnterPressed: clicked()
         Keys.onSpacePressed: clicked()
-        Rectangle { visible: pb.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 3; color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF") }
+        FocusRing { shown: pb.activeFocus; radius: 3 }
         Accessible.role: Accessible.Button
         Accessible.onPressAction: clicked()
     }
@@ -2375,8 +2379,19 @@ Item {
         FluentIcon { id: nbIcon; anchors.centerIn: parent; size: nb.iconSize; color: theme.onFill(nb, theme.textStrong) }
         HoverHandler { id: nbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: nb.clicked() }
+        z: activeFocus ? 1 : 0
+        FocusRing { shown: nb.activeFocus; radius: nb.radius + 2 }
         Accessible.role: Accessible.Button
         Accessible.name: tip
+        Accessible.onPressAction: clicked()
+    }
+    // The keyboard's outline round a toolbar button: Fluent's 2 px, outside
+    // it (its button's z keeps it over the next one, edge to edge with it).
+    component FocusRing: Rectangle {
+        property bool shown: false
+        visible: shown
+        anchors.fill: parent; anchors.margins: -2
+        color: "transparent"; border.width: 2; border.color: theme.pick("#000000", "#FFFFFF", "#FFFFFF")
     }
     // An event tile's field: its lines (16 px each), clipped. One line
     // breaks anywhere, more between words (Outlook's wordBreakAll /
@@ -2461,8 +2476,11 @@ Item {
         }
         HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bb.clicked() }
+        z: activeFocus ? 1 : 0
+        FocusRing { shown: bb.activeFocus; radius: bb.radius + 2 }
         Accessible.role: Accessible.Button
         Accessible.name: label + suffix
+        Accessible.onPressAction: clicked()
     }
 
     // ── toolbar ─────────────────────────────────────────────────────────
@@ -2473,6 +2491,21 @@ Item {
         anchors { left: root.paneInline ? pane.right : parent.left; leftMargin: root.paneInline ? 0 : 1; right: parent.right }
         height: 61
         z: 2
+        // By keyboard a toolbar, as Fluent's (roving.mjs, TASK-1110): one Tab
+        // stop, Left / Right through its buttons, Home / End, Enter or Space
+        // pressing. Tab lands on Today, where Teams 26334's Ctrl+F6 lands,
+        // and after that on the button the arrows left.
+        // keyboard-group: Roving.keyPressed moves the focus and presses
+        activeFocusOnTab: true
+        /// Its buttons, in order (those in "…" are hidden: no stops).
+        property list<Item> items: [toggleBtn, todayBtn, prevBtn, nextBtn, rangeBtn, viewButton, filterBtn, moreBtn,
+            pJoin, pMeet, pNew, meetMain, meetMore, newMain, newMore, dab]
+        property Item current: todayBtn
+        property int lastIndex: -1
+        onActiveFocusChanged: if (activeFocus) Roving.entered(bar)
+        Keys.onPressed: e => {
+            e.accepted = Roving.keyPressed(bar, e, root.Window.activeFocusItem, false, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction())
+        }
         /// Copilot's button: 10 from the edge, or 8.67 left of its pane.
         readonly property real dabX: !root.copilotEntries ? bar.width + 12 - 12 : root.copilotOpen ? bar.width - root.copilotWidth - 8.67 - 44 : bar.width - 10 - 44
         // Teams' "Chat with Copilot" (the calendar's Copilot button): a 44
@@ -2487,9 +2520,12 @@ Item {
             FluentSurface { anchors.fill: parent; depth: 16; radius: 22; color: dabHover.hovered ? theme.hc("#F5F5F5", "#000000") : theme.surface }
             Image { anchors.centerIn: parent; width: 24; height: 24; sourceSize: Qt.size(48, 48); source: "../assets/icons/copilot-color-48.svg" }
             HoverHandler { id: dabHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { root.copilotOpen = !root.copilotOpen; dabChips.visible = false } }
+            function press() { root.copilotOpen = !root.copilotOpen; dabChips.visible = false }
+            TapHandler { onTapped: dab.press() }
+            FocusRing { shown: dab.activeFocus; radius: 24 }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Chat with Copilot")
+            Accessible.onPressAction: press()
             Timer { interval: 400; running: dabHover.hovered && !root.copilotOpen; onTriggered: dabChips.visible = true }
         }
         Column {
@@ -2528,15 +2564,15 @@ Item {
             readonly property bool narrow: !root.toolbarShows("today") && !root.toolbarShows("nav") && !root.toolbarShows("range")
             // (Teams' PanelContract / PanelExpand: the pane shown or not.)
             readonly property bool paneOpen: root.paneOverlay ? root.paneOverlayOpen : root.paneShown
-            NavButton { visible: root.toolbarShows("toggle"); icon: leftRow.paneOpen ? "panel-left-contract-20" : "panel-left-expand-20"; tip: leftRow.paneOpen ? qsTr("Hide navigation pane") : qsTr("Show navigation pane"); onClicked: root.togglePane() }
+            NavButton { id: toggleBtn; visible: root.toolbarShows("toggle"); icon: leftRow.paneOpen ? "panel-left-contract-20" : "panel-left-expand-20"; tip: leftRow.paneOpen ? qsTr("Hide navigation pane") : qsTr("Show navigation pane"); onClicked: root.togglePane() }
             // (A 16 px divider; the toolbar's items sit edge to edge, as Teams': the
             // toggle at 9, Today at 57, the arrows at 89 and 121, the range at
             // 153 in its 946 wide Calendar window, 2026-12-01.)
             Item { visible: !leftRow.narrow; width: 16; height: 20; anchors.verticalCenter: parent.verticalCenter; Rectangle { x: 7.5; width: 1; height: 20; color: theme.dividerSoft } }
             // Under 1000 px Today is its icon (Teams' hide-text rule).
             BarButton2 { id: todayBtn; v9: true; padL: 6; padR: 7; visible: root.toolbarShows("today"); icon: root.todayIcon; label: root.toolbarLabels ? qsTr("Today") : ""; onClicked: { root.start = root.startFor(new Date()); root.scrollToWorkingHours() } Accessible.name: qsTr("Go to today") }
-            NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-up-20" : "chevron-left-20"; iconSize: 16; onClicked: root.shift(-1); tip: root.monthView ? qsTr("Go to previous month") : root.view === "day" ? qsTr("Go to previous day") : qsTr("Go to previous week") }
-            NavButton { visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-down-20" : "chevron-right-20"; iconSize: 16; onClicked: root.shift(1); tip: root.monthView ? qsTr("Go to next month") : root.view === "day" ? qsTr("Go to next day") : qsTr("Go to next week") }
+            NavButton { id: prevBtn; visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-up-20" : "chevron-left-20"; iconSize: 16; onClicked: root.shift(-1); tip: root.monthView ? qsTr("Go to previous month") : root.view === "day" ? qsTr("Go to previous day") : qsTr("Go to previous week") }
+            NavButton { id: nextBtn; visible: root.toolbarShows("nav"); icon: root.monthView ? "chevron-down-20" : "chevron-right-20"; iconSize: 16; onClicked: root.shift(1); tip: root.monthView ? qsTr("Go to next month") : root.view === "day" ? qsTr("Go to next day") : qsTr("Go to next week") }
             BarButton2 {
                 id: rangeBtn
                 visible: root.toolbarShows("range")
@@ -2632,6 +2668,7 @@ Item {
                 readonly property real naturalWidth: meetMain.naturalWidth + 24
                 BarButton2 { id: meetMain; v9: true; icon: "video-20"; label: root.toolbarLabels ? qsTr("Meet now") : ""; onClicked: meetNowDialog.openFresh(); Accessible.name: qsTr("Start an instant Teams meeting.") }
                 BarButton2 {
+                    id: meetMore
                     chevron: true; width: 24
                     onClicked: meetMenu.open()
                     Accessible.name: qsTr("More meet now options")
@@ -2657,6 +2694,7 @@ Item {
                 readonly property real naturalWidth: newMain.naturalWidth + 1 + 24
                 BarButton2 { id: newMain; v9: true; primary: true; icon: "calendar-add-20"; label: root.toolbarLabels ? qsTr("New") : ""; onClicked: root.openEventForm(); Accessible.name: qsTr("Create a new event.") }
                 BarButton2 {
+                    id: newMore
                     primary: true; chevron: true; width: 24; v9Fill: true
                     onClicked: newMenu.open()
                     Accessible.name: qsTr("More new options")
@@ -2711,6 +2749,12 @@ Item {
                         anchors.right: parent.right; anchors.rightMargin: 4; anchors.verticalCenter: parent.verticalCenter
                         icon: "dismiss-20"; tip: qsTr("Close %1").arg(blk.modelData.name)
                         onClicked: { if (blk.modelData.id === "") root.showCalendar = false; else root.toggleCalendar(blk.modelData.id) }
+                        activeFocusOnTab: true
+                        // (It goes with its calendar: the grid has the keyboard then.)
+                        function press() { clicked(); Qt.callLater(root.enterGrid) }
+                        Keys.onReturnPressed: press()
+                        Keys.onEnterPressed: press()
+                        Keys.onSpacePressed: press()
                     }
                     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.calLine }
                 }
