@@ -332,7 +332,7 @@ Rectangle {
             }
             RovingColumn {
                 items: [appRows]
-                activeFocusOnTab: appRows.count > 0
+                activeFocusOnTab: appRows.count > 0  // focus-stop: hands the focus on at once
                 Repeater {
                     id: appRows
                     property int lostAt: -1

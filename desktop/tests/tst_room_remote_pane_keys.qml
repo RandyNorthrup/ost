@@ -153,6 +153,27 @@ Item {
             keyClick(Qt.Key_Tab)
             on("Disconnect room")
         }
+        // The same with Shift+Tab: back to what comes before the row, not
+        // onto the row itself, which has no control to hand the focus to.
+        function test_taken_away_under_the_focus_shift_tab_goes_back() {
+            const p = make()
+            tabs(2)
+            on("Video off")
+            p.remote = room(["volume"], [])
+            on("Video off")
+            keyClick(Qt.Key_Backtab)
+            on("Close")
+            keyClick(Qt.Key_Tab)
+            on("volume down")
+            p.remote = room([], [])
+            on("volume down")
+            keyClick(Qt.Key_Backtab)
+            on("Close")
+            // Offered again, they are stops again.
+            p.remote = room()
+            keyClick(Qt.Key_Tab)
+            on("Video off")
+        }
         function test_a_room_that_goes_hands_the_focus_to_close() {
             const p = make()
             tabs(5)

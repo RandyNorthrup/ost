@@ -188,7 +188,8 @@ Rectangle {
         RovingRow {
             x: 40.73 - 48; y: pad.at(61.1, 2); spacing: 3.775
             items: [videoControl, micControl, captionsControl]
-            activeFocusOnTab: root.canCamera || root.canMute || root.canCaptions || videoControl.activeFocus || micControl.activeFocus || captionsControl.activeFocus
+            // (A control turned off with the focus in it: Tab and Shift+Tab go on from there.)
+            activeFocusOnTab: root.canCamera || root.canMute || root.canCaptions || videoControl.activeFocus || micControl.activeFocus || captionsControl.activeFocus  // focus-stop: hands the focus on at once
             RemoteControl {
                 id: videoControl
                 enabledControl: root.canCamera
@@ -275,7 +276,7 @@ Rectangle {
             RovingRow {
                 x: 53.18 - 16; y: 10.67; spacing: volume.width - 2 * 53.18 - 32
                 items: [volumeDown, volumeUp]
-                activeFocusOnTab: root.canVolume || volumeDown.activeFocus || volumeUp.activeFocus
+                activeFocusOnTab: root.canVolume || volumeDown.activeFocus || volumeUp.activeFocus  // focus-stop: hands the focus on at once
                 GlyphButton {
                     id: volumeDown
                     icon: "room-remote-volume-down"; label: qsTr("volume down", "x.roomremote:app_remote_volume_down"); enabledControl: root.canVolume

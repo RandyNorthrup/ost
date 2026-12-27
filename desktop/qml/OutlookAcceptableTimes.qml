@@ -224,7 +224,7 @@ Popup {
         x: 16.67; y: 68.67; spacing: 10
         visible: pop.series
         items: [weekdays]
-        activeFocusOnTab: pop.series && pop.form.seriesWeekdays.length < 7
+        activeFocusOnTab: pop.series && pop.form.seriesWeekdays.length < 7  // focus-stop: hands the focus on at once
         Repeater {
             id: weekdays
             model: pop.series ? 7 : 0

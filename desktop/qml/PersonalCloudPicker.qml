@@ -172,7 +172,7 @@ Popup {
             x: 23; y: 30
             spacing: 6
             items: [crumbs]
-            activeFocusOnTab: root.path.length > 0
+            activeFocusOnTab: root.path.length > 0  // focus-stop: hands the focus on at once
             Repeater {
                 id: crumbs
                 model: root.path.length + 1
