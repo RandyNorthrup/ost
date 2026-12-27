@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-24T06:23:00Z'
-updated_date: '2026-12-27T16:31:00Z'
+updated_date: '2026-12-27T19:53:00Z'
 labels:
   - compose
   - new-chat
@@ -54,6 +54,8 @@ Evidence: cloud run t1071a (the branch on main 6c2e37b77): 1421 desktop tests pa
 #1: tst_new_chat_first_message_keeps_the_draft.qml (plain and formatted text, a picture, a file, a clip).
 #2: the same tests read the draft after the message has gone; a_rich_send_that_isnt_the_chats_draft_leaves_it and plain_text_and_a_clip_that_arent_the_draft_leave_it for the backend; tst_first_message_clip.qml for a message that waits.
 #3: the draft in those tests has a quote and a time.
+
+Found while #1175 was built on this (2026-12-27), before it was pushed: a message waiting beside the box whose clip could not be stored was taken into the box by a binding that still had the chat you had just left. With a clip of its own in that chat's box, the message came into the box of the chat you opened, and Send there would have sent it to the wrong people; one that failed while another chat was open never came back. The box asks by the chat open now. Tests: tst_new_chat_first_message_keeps_the_draft.qml test_one_that_failed_never_comes_into_another_chats_box and test_one_that_failed_elsewhere_is_in_its_box_when_you_return, each red alone in a drill of its own and both red without the fix.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
