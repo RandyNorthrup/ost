@@ -14,12 +14,18 @@ const standup = { commands: [{ title: "help", description: "Tips" }], configurat
 
 test("a bot with a configuration ends its commands with Teams' Settings", () => {
     assert.deepEqual(M.rows(standup, "", true, texts), [
-        { kind: "command", name: "help", mail: "Tips" },
-        { kind: "command", settings: true, name: "Settings", mail: "Reconfigure bot settings" },
+        { kind: "command", key: "0", name: "help", mail: "Tips" },
+        { kind: "command", key: "settings", settings: true, name: "Settings", mail: "Reconfigure bot settings" },
     ]);
     // Teams pushes Settings whatever is typed after the bot.
     assert.deepEqual(M.rows(standup, "zz", true, texts).map(r => r.name), ["Settings"]);
     assert.deepEqual(M.rows(standup, "He", true, texts).map(r => r.name), ["help", "Settings"]);
+});
+
+test("rows with one name have keys of their own, the same whatever is typed", () => {
+    const same = { commands: [{ title: "Vote" }, { title: "Settings" }, { title: "Help" }, { title: "Help" }], configuration: { fetchTask: true } };
+    assert.deepEqual(M.rows(same, "", true, texts).map(r => r.key), ["0", "1", "2", "3", "settings"]);
+    assert.deepEqual(M.rows(same, "he", true, texts).map(r => r.key), ["2", "3", "settings"]);
 });
 
 test("no Settings without a configuration or with ECS enableBotConfiguration off", () => {

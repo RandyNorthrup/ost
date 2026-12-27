@@ -4621,12 +4621,13 @@ Item {
         height: Math.min(310.3, 43.2 + rowsCol.height + 8)
         closePolicy: Popup.CloseOnPressOutside
         focus: false
-        /// The row Up and Down went to, by its kind and who or what it is
-        /// ("": none, the first is current): the chat's roster, the
-        /// directory and the bots answer after the typing, and Enter
-        /// inserts the one marked, not whoever took its row (TASK-1272).
+        /// The row Up and Down went to, by its kind and who or what it is, a
+        /// bot's command by its key ("": none, the first is current): the
+        /// chat's roster, the directory and the bots answer after the
+        /// typing, and Enter inserts the one marked, not whoever took its
+        /// row (TASK-1272).
         property string marked: ""
-        function keyOf(p) { return p.everyone ? "everyone" : (p.kind || "person") + ":" + (p.mri || p.name || "") }
+        function keyOf(p) { return p.everyone ? "everyone" : (p.kind || "person") + ":" + (p.key || p.mri || p.name || "") }
         readonly property int current: marked ? MarkKey.at(people, marked, keyOf) : 0
         readonly property var people: {
             // A picked bot's commands (TASK-0427).

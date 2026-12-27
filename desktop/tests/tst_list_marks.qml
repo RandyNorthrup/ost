@@ -145,6 +145,32 @@ Item {
             verify(said(b).indexOf("OST Test Z") >= 0, said(b))
         }
 
+        // A bot's command menu where rows look alike: a command named as
+        // Teams' own Settings row, and two commands with one name. Down goes
+        // through all of them, and Enter opens the marked Settings, not the
+        // command of that name.
+        function test_bot_menu_rows_with_one_name_are_each_reached() {
+            const b = composeBox()
+            b.clearForTest()
+            let opened = 0
+            b.botSettingsRequested.connect(() => opened++)
+            b.insertMentionOf({ kind: "bot", mri: "28:poll", appId: "poll", name: "OST Test Bot",
+                                commands: [{ title: "Settings", description: "The bot's own" }, { title: "Help" }, { title: "Help" }, { title: "Vote" }],
+                                configuration: { fetchTask: true } })
+            const picker = b.mentionPickerForTest()
+            tryVerify(() => picker.opened)
+            compare(picker.people.map(p => p.name), ["Settings", "Help", "Help", "Vote", "Settings"])
+            const went = [picker.current]
+            for (let i = 0; i < 5; i++) { keyClick(Qt.Key_Down); went.push(picker.current) }
+            compare(went, [0, 1, 2, 3, 4, 0], "Down passes every row once")
+            keyClick(Qt.Key_Up)
+            compare(picker.current, 4)
+            const before = b.plainText()
+            keyClick(Qt.Key_Return)
+            compare(opened, 1, "the bot's configuration didn't open")
+            compare(b.plainText(), before, "a command's words went into the box")
+        }
+
         function optionsPicker() {
             const c = Qt.createComponent(Qt.resolvedUrl("../qml/MeetingPeoplePicker.qml"))
             compare(c.status, Component.Ready, c.errorString())
