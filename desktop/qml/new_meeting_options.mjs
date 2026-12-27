@@ -11,7 +11,8 @@
 /// it names no value, and while it is picked nothing is sent, so the
 /// meeting keeps whatever the organization's policy gives it. Teams'
 /// own form reads the made meeting's options and shows those; this pane
-/// has no meeting yet to read, so it claims no value (TASK-1091).
+/// has no meeting to read before More options makes it, so until then it
+/// claims no value (TASK-1091, TASK-1094).
 export const ORG_DEFAULT = "Organization default";
 
 const LOBBY = {
@@ -41,6 +42,18 @@ export function lobbyValue(label) {
 /// organization's default. "Off" is a pick like any other and is sent.
 export function recordValue(label) {
     return RECORD[label] || "";
+}
+
+const labelOf = (list, value) =>
+    Object.keys(list).find((k) => list[k] === value) || value || ORG_DEFAULT;
+
+/// The two lists' entry for a value: the organization's default for none,
+/// a value neither list has as the service names it.
+export function lobbyLabel(value) {
+    return labelOf(LOBBY, value);
+}
+export function recordLabel(value) {
+    return labelOf(RECORD, value);
 }
 
 /// The options' names as the pane shows them, `tr` the translator

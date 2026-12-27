@@ -1,0 +1,307 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+import QtQuick
+import QtTest
+import com.ost.desktop
+import "../qml" as Ost
+
+// A new Teams meeting's More options (TASK-1094): it makes the meeting, as
+// Teams' own form does before its Save, and opens the whole Meeting options
+// with that meeting's values; the pane shows those then, and Save books that
+// meeting. The pane's picks are set on it before the dialog opens. A value
+// nobody picked is never shown as the meeting's nor sent. Offscreen
+// (tools/ci/qml-tests.sh).
+Item {
+    id: root
+    width: 1200
+    height: 900
+
+    Ost.Theme { id: theme }
+
+    // (The form's bodies go through the backend's sanitizer: as given.)
+    Backend {
+        id: backend
+        mockReturns: ({ safeRichHtml: h => h,
+                        regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy", longDate: "dddd, MMMM d, yyyy", longDateNoYear: "dddd, MMMM d" }) })
+    }
+    ChatBackend { id: chatBackend }
+    CallBackend { id: callBackend }
+    CalendarBackend { id: calendarBackend }
+    SettingsBackend { id: settingsBackend }
+    FilesBackend { id: filesBackend }
+    AppHostBackend { id: appHostBackend }
+    // (The view is made once the registry has its backends, as in the app.)
+    Component.onCompleted: {
+        Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend
+        Backends.calendar = calendarBackend; Backends.settings = settingsBackend
+        Backends.files = filesBackend; Backends.appHost = appHostBackend
+        viewMade.active = true
+    }
+
+    Loader {
+        id: viewMade
+        anchors.fill: parent
+        active: false
+        sourceComponent: Ost.CalendarView {}
+    }
+    readonly property Ost.CalendarView view: viewMade.item as Ost.CalendarView
+
+    SignalSpy {
+        id: actions
+        target: view
+        signalName: "calendarAction"
+    }
+
+    TestCase {
+        name: "NewMeetingMoreOptions"
+        when: windowShown
+
+        readonly property string madeLink: "https://teams.microsoft.com/l/meetup-join/19%3ameeting_NEW%40thread.v2/0"
+        readonly property var made: ({ id: "SSE", links: { join: madeLink } })
+
+        function newForm() {
+            view.newAgentMeeting(null, "Plan", "2027-01-11T09:00:00", 30, "")
+            const form = view.form
+            verify(form, "the form")
+            form.online = true
+            // (The pane's rows in their places, after a form that hid some.)
+            waitForPolish(part("moreOptionsLink").parent)
+            actions.clear()
+            backend.statusText = ""
+            return form
+        }
+        function part(name) {
+            const d = findChild(view, name)
+            verify(d, name)
+            return d
+        }
+        // The actions of that name sent (without the event's id, "" here).
+        function sent(op) {
+            const out = []
+            for (let i = 0; i < actions.count; i++) {
+                if (actions.signalArguments[i][0] !== op) continue
+                const a = JSON.parse(actions.signalArguments[i][1])
+                delete a.id
+                out.push(a)
+            }
+            return out
+        }
+        // The one schedule Save sends.
+        function scheduled(form) {
+            actions.clear()
+            form.primaryAction()
+            compare(sent("schedule").length, 1, "one schedule")
+            return sent("schedule")[0]
+        }
+        function values(lobby, record, more) {
+            return Object.assign({ joinUrl: madeLink, translations: {}, options: [
+                { name: "AutoAdmittedUsers", type: "List", currentValue: lobby },
+                { name: "AutoRecordAndTranscribeMode", type: "List", currentValue: record },
+                { name: "AllowMeetingChat", type: "List", currentValue: "Enabled" }] }, more || {})
+        }
+        function done(op, r, error) { view.actionDone(op, JSON.stringify(r), error || "") }
+        // More options pressed, the meeting made and read.
+        function opened(lobby, record) {
+            const form = newForm()
+            mouseClick(part("moreOptionsLink"))
+            done("makeMeeting", { meeting: made, draft: sent("makeMeeting")[0].draft })
+            done("eventOptions", values(lobby, record))
+            tryCompare(part("meetingOptionsDialog"), "visible", true)
+            return form
+        }
+        function closeDialog() { const d = part("meetingOptionsDialog"); d.changes = ({}); d.close(); tryCompare(d, "visible", false) }
+        function rows(name) { return part(name).options.map(o => o[0]) }
+        function cleanup() { if (view.form && part("meetingOptionsDialog").visible) closeDialog() }
+
+        function test_it_makes_the_meeting_and_shows_its_values() {
+            const form = newForm()
+            const link = part("moreOptionsLink"), dialog = part("meetingOptionsDialog")
+            verify(link.visible)
+            compare(link.text, "More options")
+            mouseClick(link)
+            mouseClick(link)
+            compare(sent("makeMeeting").length, 1, "one meeting, however often it's pressed")
+            done("makeMeeting", { meeting: made, draft: sent("makeMeeting")[0].draft })
+            compare(JSON.stringify(sent("eventOptions")), JSON.stringify([{ joinUrl: madeLink }]), "its options are read")
+            compare(JSON.stringify(sent("setEventOptions")), JSON.stringify([]), "nothing picked, nothing set")
+            verify(!dialog.visible, "not before its values are there")
+            compare(part("lobbyBypassDropdown").value, "Organization default", "nor said in the pane")
+            done("eventOptions", values("EveryoneInCompany", "Off"))
+            tryCompare(dialog, "visible", true)
+            compare(dialog.value("AutoAdmittedUsers"), "EveryoneInCompany")
+            closeDialog()
+            compare(part("lobbyBypassDropdown").value, "People in my org and guests", "the pane shows the meeting's")
+            compare(part("recordAutoDropdown").value, "Off")
+            verify(rows("lobbyBypassDropdown").indexOf("Organization default") < 0, "whose own values are known")
+            verify(rows("recordAutoDropdown").indexOf("Organization default") < 0)
+            const s = scheduled(form)
+            compare(s.form.schedulingEvent, made, "Save books that meeting")
+            compare(s.options, {}, "and sends no value nobody picked")
+        }
+
+        function test_opened_again_it_reads_the_same_meeting() {
+            opened("Everyone", "Off")
+            closeDialog()
+            actions.clear()
+            mouseClick(part("moreOptionsLink"))
+            compare(sent("makeMeeting"), [], "no second meeting")
+            compare(JSON.stringify(sent("eventOptions")), JSON.stringify([{ joinUrl: madeLink }]))
+            done("eventOptions", values("OrganizerOnly", "Off"))
+            tryCompare(part("meetingOptionsDialog"), "visible", true)
+            compare(part("lobbyBypassDropdown").value, "Only organizers and co-organizers")
+        }
+
+        function test_the_panes_picks_are_set_first() {
+            const form = newForm()
+            part("lobbyBypassDropdown").chosen("Everyone")
+            part("recordAutoDropdown").chosen("Record only")
+            mouseClick(part("moreOptionsLink"))
+            done("makeMeeting", { meeting: made, draft: sent("makeMeeting")[0].draft })
+            const picks = { AutoAdmittedUsers: "Everyone", AutoRecordAndTranscribeMode: "AutoRecordingOnly" }
+            compare(JSON.stringify(sent("setEventOptions")), JSON.stringify([{ joinUrl: madeLink, changes: picks }]))
+            compare(JSON.stringify(sent("eventOptions")), JSON.stringify([]))
+            // (The organization doesn't let it record: that one isn't taken.)
+            done("setEventOptions", values("Everyone", "Off", { applied: Object.keys(picks), unconfirmed: ["AutoRecordAndTranscribeMode"] }))
+            const dialog = part("meetingOptionsDialog")
+            tryCompare(dialog, "visible", true)
+            compare(dialog.value("AutoAdmittedUsers"), "Everyone")
+            compare(dialog.value("AutoRecordAndTranscribeMode"), "Off", "what the meeting has, not what was picked")
+            closeDialog()
+            compare(part("lobbyBypassDropdown").value, "Everyone")
+            compare(part("recordAutoDropdown").value, "Record only", "still a pick")
+            const s = scheduled(form)
+            compare(s.options, { AutoRecordAndTranscribeMode: "AutoRecordingOnly" }, "which Save tries again, and says if it isn't set")
+            compare(s.form.schedulingEvent, made)
+        }
+
+        function test_apply_sets_it_on_the_meeting() {
+            const form = opened("EveryoneInCompany", "Off")
+            const dialog = part("meetingOptionsDialog")
+            actions.clear()
+            dialog.change("AutoAdmittedUsers", "OrganizerOnly")
+            dialog.change("AllowMeetingChat", "Disabled")
+            dialog.tryApply()
+            compare(JSON.stringify(sent("setEventOptions")), JSON.stringify([{ joinUrl: madeLink, changes: { AutoAdmittedUsers: "OrganizerOnly", AllowMeetingChat: "Disabled" } }]))
+            const r = values("OrganizerOnly", "Off", { applied: ["AutoAdmittedUsers", "AllowMeetingChat"], unconfirmed: [] })
+            r.options[2].currentValue = "Disabled"
+            done("setEventOptions", r)
+            closeDialog()
+            compare(part("lobbyBypassDropdown").value, "Only organizers and co-organizers")
+            compare(scheduled(form).options, {}, "set already")
+        }
+
+        // Another place for the meeting: its create makes a Teams meeting of
+        // its own, so what was applied goes with the Save, and the values of
+        // the meeting made here aren't said any more.
+        function test_another_place_takes_what_was_applied_data() {
+            return [{ tag: "a channel", set: f => f.channel = { teamId: "t", teamName: "T", channelId: "19:c@thread.tacv2", channelName: "General" } },
+                    { tag: "another calendar", set: f => f.targetCalendar = "CAL2" }]
+        }
+        function test_another_place_takes_what_was_applied(d) {
+            const form = opened("EveryoneInCompany", "Off")
+            const dialog = part("meetingOptionsDialog")
+            dialog.change("AllowMeetingChat", "Disabled")
+            dialog.tryApply()
+            const r = values("EveryoneInCompany", "Off", { applied: ["AllowMeetingChat"], unconfirmed: [] })
+            r.options[2].currentValue = "Disabled"
+            done("setEventOptions", r)
+            closeDialog()
+            d.set(form)
+            verify(!part("moreOptionsLink").visible, "no options before that one is made")
+            compare(part("lobbyBypassDropdown").value, "Organization default", "nobody picked one")
+            compare(rows("lobbyBypassDropdown")[0], "Organization default")
+            const s = scheduled(form)
+            compare(s.form.schedulingEvent, null, "not the meeting made here")
+            compare(s.options, { AllowMeetingChat: "Disabled" })
+        }
+
+        function test_an_event_without_teams_books_none() {
+            const form = opened("Everyone", "Off")
+            closeDialog()
+            form.online = false
+            verify(!part("moreOptionsLink").visible)
+            const s = scheduled(form)
+            compare(s.form.schedulingEvent, null)
+            compare(s.options, {})
+        }
+
+        // Each step's failure is said, opens nothing, and leaves the link to
+        // press again; what was picked stays picked.
+        function test_a_failure_is_said_and_can_be_tried_again() {
+            const form = newForm()
+            const link = part("moreOptionsLink"), dialog = part("meetingOptionsDialog")
+            const words = "We ran into a problem. Try again later."
+            part("lobbyBypassDropdown").chosen("Everyone")
+            mouseClick(link)
+            done("makeMeeting", { draft: sent("makeMeeting")[0].draft }, "503")
+            compare(backend.statusText, words)
+            verify(!form.madeMeeting)
+            backend.statusText = ""
+            mouseClick(link)
+            compare(sent("makeMeeting").length, 2, "tried again")
+            done("makeMeeting", { meeting: made, draft: sent("makeMeeting")[1].draft })
+            done("setEventOptions", { joinUrl: madeLink }, "500")
+            compare(backend.statusText, words)
+            compare(part("lobbyBypassDropdown").value, "Everyone", "still picked")
+            backend.statusText = ""
+            mouseClick(link)
+            compare(sent("makeMeeting").length, 2, "the meeting is there")
+            compare(sent("setEventOptions").length, 2)
+            done("setEventOptions", values("Everyone", "Off", { applied: ["AutoAdmittedUsers"], unconfirmed: [] }))
+            tryCompare(dialog, "visible", true)
+            compare(backend.statusText, "")
+        }
+        function test_a_read_that_fails_is_said() {
+            const form = newForm()
+            mouseClick(part("moreOptionsLink"))
+            done("makeMeeting", { meeting: made, draft: sent("makeMeeting")[0].draft })
+            done("eventOptions", { joinUrl: madeLink }, "500")
+            compare(backend.statusText, "We ran into a problem. Try again later.")
+            done("eventOptions", values("Everyone", "Off"))
+            verify(!part("meetingOptionsDialog").visible, "a later answer opens nothing")
+            compare(scheduled(form).form.schedulingEvent, made, "Save books it all the same")
+        }
+
+        // A form closed before its answer came: the next form has nothing of it.
+        function test_the_form_befores_answers_are_left_alone() {
+            newForm()
+            mouseClick(part("moreOptionsLink"))
+            const draft = sent("makeMeeting")[0].draft
+            const form = newForm()
+            done("makeMeeting", { meeting: made, draft: draft })
+            verify(!form.madeMeeting)
+            compare(JSON.stringify(sent("eventOptions")), JSON.stringify([]))
+            compare(scheduled(form).form.schedulingEvent, null)
+            opened("Everyone", "Off")
+            closeDialog()
+            const next = newForm()
+            compare(part("lobbyBypassDropdown").value, "Organization default")
+            done("eventOptions", values("OrganizerOnly", "Off"))
+            compare(part("lobbyBypassDropdown").value, "Organization default")
+            const s = scheduled(next)
+            compare(s.form.schedulingEvent, null)
+            compare(s.options, {})
+        }
+
+        function test_a_value_the_lists_dont_have_is_said_as_it_is() {
+            opened("SomeNewValue", "Off")
+            closeDialog()
+            compare(part("lobbyBypassDropdown").value, "SomeNewValue", "not as the organization's default")
+        }
+
+        function test_by_keyboard() {
+            newForm()
+            const link = part("moreOptionsLink")
+            link.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            compare(sent("makeMeeting").length, 1)
+        }
+
+        function test_only_a_plain_new_teams_meeting_offers_it() {
+            view.openVirtualAppointment()
+            verify(view.form.virtualAppointment)
+            verify(!part("moreOptionsLink").visible, "a virtual appointment's options are its template's")
+        }
+    }
+}

@@ -264,9 +264,10 @@ Item {
     property bool facilitator: false
     property string showAs: "Busy"
     /// The Options pane's two lists start at "Organization default", which
-    /// names no value and sends nothing (TASK-1091).
-    property string lobbyBypass: PaneOptions.ORG_DEFAULT
-    property string recordAuto: PaneOptions.ORG_DEFAULT
+    /// names no value and sends nothing (TASK-1091); once More options has
+    /// made the meeting they show what it has (TASK-1094).
+    readonly property string lobbyBypass: PaneOptions.lobbyLabel(paneValue("AutoAdmittedUsers"))
+    readonly property string recordAuto: PaneOptions.recordLabel(paneValue("AutoRecordAndTranscribeMode"))
     /// The Options pane's picks, by the meeting option's name (TASK-1091):
     /// each value picked is set on the new meeting once it's made; going
     /// back to "Organization default" takes the pick away.
@@ -282,6 +283,59 @@ Item {
         if (value) p[name] = value
         else delete p[name]
         optionPicks = p
+    }
+    /// A work account's new Teams meeting, made when its More options first
+    /// open (the scheduling service's answer, as Teams' own form has it from
+    /// the start), with nobody invited; Save books it. Left without a Save,
+    /// it stays as an online meeting that no calendar shows, as the one
+    /// Teams' form leaves (TASK-1094).
+    property var madeMeeting: null
+    readonly property string madeLink: madeMeeting && madeMeeting.links ? madeMeeting.links.join || "" : ""
+    /// Its options as last read, and those set on it, by name.
+    property var madeValues: ({})
+    property var madeChoices: ({})
+    /// More options is offered where Save books the meeting made here: a
+    /// channel's and another calendar's create make their own.
+    readonly property bool moreOptionsOffered: mode === "new" && online && !channel && !targetCalendar && !personalAccount && !virtualAppointment
+    /// Save books madeMeeting, so its options are the new meeting's.
+    readonly property bool booksMade: moreOptionsOffered && !!madeLink
+    /// The meeting the Meeting options dialog is for, by its join link.
+    readonly property string optionsLink: madeLink || (event ? event.join_url || "" : "")
+    /// What the pane shows for an option: the pick, else what the meeting
+    /// made has, else what was set on it before another place was picked
+    /// (which goes with the Save: picksToSend); "" for none.
+    function paneValue(name) {
+        return optionPicks[name] || (booksMade ? madeValues : madeChoices)[name] || ""
+    }
+    /// The picks Save sends: with another create than madeMeeting's, those
+    /// set on that one too.
+    function picksToSend() { return booksMade ? optionPicks : Object.assign({}, madeChoices, optionPicks) }
+    property bool makingMeeting: false
+    function openMoreOptions() {
+        if (makingMeeting || optionsWanted) return
+        optionsWanted = true
+        if (madeLink) return askMadeOptions()
+        makingMeeting = true
+        calendarCall("makeMeeting", { draft: personalDraft })
+    }
+    function moreOptionsFailed() { backend.statusText = qsTr("We ran into a problem. Try again later.", "calendar:k5sog7tgz") }
+    /// The pane's picks are set first, so the dialog shows the meeting's
+    /// values and nothing else.
+    function askMadeOptions() {
+        if (Object.keys(optionPicks).length) calendarCall("setEventOptions", { joinUrl: madeLink, changes: optionPicks })
+        else calendarCall("eventOptions", { joinUrl: madeLink })
+    }
+    /// The made meeting's options read or set: `applied` the names sent,
+    /// `refused` those of them the meeting didn't take (a pick stays one).
+    function madeOptionsRead(byName, applied, refused) {
+        const values = {}, choices = Object.assign({}, madeChoices), picks = Object.assign({}, optionPicks)
+        for (const n in byName) values[n] = byName[n].currentValue
+        for (const n of applied) {
+            if (refused.indexOf(n) >= 0) continue
+            choices[n] = values[n]
+            delete picks[n]
+        }
+        madeValues = values; madeChoices = choices; optionPicks = picks
     }
     property bool dirty: false
     /// Calendar ▸ New ▸ Virtual appointment (Teams' template, measured
@@ -814,11 +868,12 @@ Item {
         editingId = ""; required = []; optional = []; showOptional = false; targetCalendar = ""; peopleKnown = true
         allDay = false; recurrence = null; location = ""; online = true; onlineExplicit = false
         channel = null; personalInvites = false; facilitator = false; personalMeeting = null; personalDraft++; personalOptionsPending = false
+        madeMeeting = null; madeValues = ({}); madeChoices = ({}); makingMeeting = false
         // (New ▸ Channel meeting's own window mustn't carry into the next
         // form, a Virtual appointment's, Codex.)
         channelForm = false
         showAs = "Busy"; tab = "Details"; dirty = false
-        lobbyBypass = PaneOptions.ORG_DEFAULT; recordAuto = PaneOptions.ORG_DEFAULT; optionPicks = ({})
+        optionPicks = ({})
         reminder = 15; sensitivity = "normal"; eventCategories = []
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
         bodyAtLoad = ""; detailsKnown = true
@@ -1312,11 +1367,11 @@ Item {
             reminder: mode === "new" && !channel ? reminder : 15,
             isPrivate: mode === "new" && !channel && sensitivity === "private",
             // (The Options pane's picks, a new meeting's only.)
-            meetingOptions: mode === "new" && meetingOptionsOffered ? optionPicks : ({}),
+            meetingOptions: mode === "new" && meetingOptionsOffered ? picksToSend() : ({}),
             templateId: virtualAppointment ? "firstparty_e514e598-fba6-4e1f-b8b3-138dd3bca748" : "",
             outlook: outlookPage ? outlookDiff : ({}),
             guests: virtualAppointment ? guests.map(g => ({ displayName: g.name.trim(), emailAddress: g.email.trim() })) : [],
-            schedulingEvent: personalMeeting,
+            schedulingEvent: booksMade ? madeMeeting : personalMeeting,
             transactionId: mode === "new" ? transactionId : ""
         }
     }
@@ -4708,10 +4763,11 @@ Item {
                 objectName: "lobbyBypassDropdown"
                 visible: !root.virtualAppointment && root.meetingOptionsOffered
                 value: root.lobbyBypass
-                options: [[PaneOptions.ORG_DEFAULT, qsTr("Organization default")], ["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["People who were invited", qsTr("People who were invited")], ["People in my org", qsTr("People in my org")],
-                    ["People in my org and guests", qsTr("People in my org and guests")], ["People in my org, trusted orgs, and guests", qsTr("People in my org, trusted orgs, and guests")], ["Everyone", qsTr("Everyone")]]
+                // (No organization's default once the meeting's own value is known.)
+                options: (root.booksMade && root.madeValues.AutoAdmittedUsers ? [] : [[PaneOptions.ORG_DEFAULT, qsTr("Organization default")]]).concat([["Only organizers and co-organizers", qsTr("Only organizers and co-organizers")], ["People who were invited", qsTr("People who were invited")], ["People in my org", qsTr("People in my org")],
+                    ["People in my org and guests", qsTr("People in my org and guests")], ["People in my org, trusted orgs, and guests", qsTr("People in my org, trusted orgs, and guests")], ["Everyone", qsTr("Everyone")]])
                 accessible: qsTr("Who can bypass the lobby?")
-                onChosen: v => { root.lobbyBypass = v; root.pickOption("AutoAdmittedUsers", PaneOptions.lobbyValue(v)) }
+                onChosen: v => root.pickOption("AutoAdmittedUsers", PaneOptions.lobbyValue(v))
             }
             Item { visible: !root.virtualAppointment && root.meetingOptionsOffered; width: 1; height: 12 }
             Text { visible: root.meetingOptionsOffered; text: qsTr("Record and transcribe automatically"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
@@ -4721,10 +4777,10 @@ Item {
                 objectName: "recordAutoDropdown"
                 visible: root.meetingOptionsOffered
                 value: root.recordAuto
-                options: [[PaneOptions.ORG_DEFAULT, qsTr("Organization default")], ["Record and transcribe", qsTr("Record and transcribe")], ["Transcribe only", qsTr("Transcribe only", "reply:meetingsOptions")],
-                    ["Record only", qsTr("Record only", "reply:meetingsOptions")], ["Off", qsTr("Off")]]
+                options: (root.booksMade && root.madeValues.AutoRecordAndTranscribeMode ? [] : [[PaneOptions.ORG_DEFAULT, qsTr("Organization default")]]).concat([["Record and transcribe", qsTr("Record and transcribe")], ["Transcribe only", qsTr("Transcribe only", "reply:meetingsOptions")],
+                    ["Record only", qsTr("Record only", "reply:meetingsOptions")], ["Off", qsTr("Off")]])
                 accessible: qsTr("Record and transcribe automatically")
-                onChosen: v => { root.recordAuto = v; root.pickOption("AutoRecordAndTranscribeMode", PaneOptions.recordValue(v)) }
+                onChosen: v => root.pickOption("AutoRecordAndTranscribeMode", PaneOptions.recordValue(v))
             }
             Item { visible: root.virtualAppointment && root.vaOptionsSettable; width: 1; height: 12 }
             Text { visible: root.virtualAppointment && root.vaOptionsSettable; text: qsTr("Meeting chat"); font.family: theme.font; font.pixelSize: 14; color: theme.textSecondary }
@@ -4736,8 +4792,16 @@ Item {
                 accessible: qsTr("Meeting chat")
                 onChosen: v => root.vaChat = v
             }
-            // (Teams' More options link isn't here: it would open the new
-            // meeting's options, which don't exist before it's made.)
+            // Teams' More options: the whole Meeting options dialog, for the
+            // meeting made then (TASK-1094).
+            Item { visible: moreOptionsLink.visible; width: 1; height: 12 }
+            LinkButton {
+                id: moreOptionsLink
+                objectName: "moreOptionsLink"
+                visible: root.moreOptionsOffered
+                label: qsTr("More options")
+                onClicked: root.openMoreOptions()
+            }
         }
         // Outlook's Tracking (winpc, 2026-11-24): "Organizer" (14/600
         // #707070, 30.67 tall, 12 in) 52 down; the organizer (32 px
@@ -6642,15 +6706,28 @@ Item {
         // the dialog shows and says stays.)
         // (A failure names its meeting too: another meeting's, opened
         // before this one, changes nothing here.)
-        else if ((op === "eventOptions" || op === "setEventOptions" || op === "eventFacilitator") && (r.joinUrl || "") !== (event.join_url || "")) return
+        else if ((op === "eventOptions" || op === "setEventOptions" || op === "eventFacilitator") && (r.joinUrl || "") !== optionsLink) return
         // (A failed read: Options, if asked for, isn't opened by a later
         // answer nobody asked for.)
-        else if (op === "eventOptions" && error) optionsWanted = false
+        // (More options says so: the meeting isn't made, or the pane's picks
+        // aren't set on it and stay picks.)
+        else if ((op === "eventOptions" || op === "setEventOptions" && madeLink) && error) {
+            if (optionsWanted && madeLink) moreOptionsFailed()
+            optionsWanted = false
+        }
+        else if (op === "makeMeeting") {
+            if (r.draft !== personalDraft) return
+            makingMeeting = false
+            if (error) { optionsWanted = false; moreOptionsFailed(); return }
+            madeMeeting = r.meeting
+            askMadeOptions()
+        }
         else if ((op === "eventOptions" || op === "setEventOptions") && !error) {
             if (r.facilitator !== undefined && r.facilitator !== null) facilitatorOn = r.facilitator
             // (The dialog takes the options by name.)
             const byName = {}
             for (const o of r.options || []) byName[o.name] = o
+            if (madeLink) madeOptionsRead(byName, r.applied || [], r.unconfirmed || [])
             // (Applied: the names applied and confirmed are set now,
             // whatever the picks' answer said of them; one the answer
             // didn't confirm stays said. Each answer names what its own
@@ -6887,7 +6964,7 @@ Item {
         objectName: "meetingOptionsDialog"
         onApply: changes => {
             if (root.personalMeeting && !root.existing) root.calendarCall("setPersonalMeetingOptions", { meeting: root.personalMeeting, changes: changes, draft: root.personalDraft })
-            else root.calendarCall("setEventOptions", { joinUrl: root.event.join_url, changes: changes })
+            else root.calendarCall("setEventOptions", { joinUrl: root.optionsLink, changes: changes })
         }
         onUpgrade: root.upgradeRequested()
     }

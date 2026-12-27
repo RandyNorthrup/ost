@@ -2185,7 +2185,7 @@ async fn meet_now_and_new_personal_meetings() {
     assert_eq!(r.json()["subject"], "Quick chat");
     assert_eq!(r.json()["unhideChatThread"], true);
 
-    let made = personal_meeting_create(&client).await.unwrap();
+    let made = meeting_create(&client).await.unwrap();
     assert_eq!(
         made["links"]["join"],
         "https://teams.live.com/meet/9988?p=abc"
@@ -2198,10 +2198,10 @@ async fn meet_now_and_new_personal_meetings() {
 
     server.json("POST", &create, 200, json!({"value": {"links": {}}}));
     assert!(meet_now(&client, "x").await.is_err());
-    assert!(personal_meeting_create(&client).await.is_err());
+    assert!(meeting_create(&client).await.is_err());
     server.json("POST", &create, 503, json!({}));
     assert!(meet_now(&client, "x").await.is_err());
-    assert!(personal_meeting_create(&client).await.is_err());
+    assert!(meeting_create(&client).await.is_err());
 }
 
 #[tokio::test]

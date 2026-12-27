@@ -792,7 +792,7 @@ impl qobject::CalendarBackend {
                     "personalMeetingOptions" | "setPersonalMeetingOptions" => {
                         let meeting = match args.get("meeting").filter(|m| m.is_object()) {
                             Some(m) => m.clone(),
-                            None => api::calendar::personal_meeting_create(&client).await?,
+                            None => api::calendar::meeting_create(&client).await?,
                         };
                         let link = meeting.pointer("/links/join").and_then(|j| j.as_str()).unwrap_or_default();
                         let id = api::meeting_options::personal_meeting_id(link)
@@ -815,6 +815,13 @@ impl qobject::CalendarBackend {
                         };
                         // (`draft`: the form's, so a later draft ignores this answer.)
                         Ok(json!({ "meeting": meeting, "options": o.options, "translations": o.translations, "draft": args["draft"] }))
+                    }
+                    // A work account's new meeting form ▸ More options: the
+                    // meeting, made before its Save as Teams' form does; the
+                    // form then asks for its options by its link (TASK-1094).
+                    "makeMeeting" => {
+                        let meeting = api::calendar::meeting_create(&client).await?;
+                        Ok(json!({ "meeting": meeting, "draft": args["draft"] }))
                     }
                     // The Teams meeting row's Options (the meeting's
                     // options dialog) and Facilitator's Turn on, for the
