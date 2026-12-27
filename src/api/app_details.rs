@@ -1166,7 +1166,11 @@ pub fn relative_time(then: jiff::Timestamp, now: jiff::Timestamp) -> String {
     } else if minutes < 43200.0 {
         ((minutes / 1440.0).round(), "day")
     } else if minutes < 525600.0 {
-        ((minutes / 43200.0).round(), "month")
+        match (minutes / 43200.0).round() {
+            // (Twelve rounded months are a year there.)
+            12.0 => (1.0, "year"),
+            months => (months, "month"),
+        }
     } else {
         ((minutes / 525600.0).round(), "year")
     };
@@ -2512,6 +2516,14 @@ mod tests {
         let at = |s: &str| crate::clock::parse_instant(s).unwrap();
         assert_eq!(relative_time(at("2026-11-07T09:00:00Z"), now), "2 days ago");
         assert_eq!(relative_time(at("2025-09-25T18:45:56Z"), now), "1 year ago");
+        // date-fns never says twelve months.
+        assert_eq!(
+            relative_time(at("2025-11-30T10:00:00Z"), now),
+            "11 months ago"
+        );
+        for day in ["2025-11-29T10:00:00Z", "2025-11-10T10:00:00Z"] {
+            assert_eq!(relative_time(at(day), now), "1 year ago", "{day}");
+        }
         assert_eq!(
             relative_time(at("2026-11-09T09:59:00Z"), now),
             "1 minute ago"
