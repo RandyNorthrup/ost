@@ -4,10 +4,11 @@ title: >-
   Three more places where a click lands on the wrong thing: OneDrive's selection
   circle, the search suggestions under an open file, the event page's people
   suggestions
-status: To Do
-assignee: []
+status: In Progress
+assignee:
+  - '@coverage-agent'
 created_date: '2026-12-27T01:53:00Z'
-updated_date: '2026-12-27T02:10:00Z'
+updated_date: '2026-12-27T20:18:00Z'
 labels:
   - bug
   - desktop
@@ -31,14 +32,19 @@ Found while fixing TASK-1005, by reading the QML; none of the three has been tri
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 OneDrive's files table: a click on a selection circle adds or removes only that item, as in Home's list and on the tiles
+- [x] #1 OneDrive's files table: a click on a selection circle adds or removes only that item, as in Home's list and on the tiles
 - [ ] #2 The search suggestions show over an open file, picture or call-failed pane, and a click on one opens it
-- [ ] #3 The event page's people suggestions show over the rows below, and a click on one adds that person and does nothing else
-- [ ] #4 A QML test for each, red on the code before
+- [x] #3 The event page's people suggestions show over the rows below, and a click on one adds that person and does nothing else
+- [x] #4 A QML test for each, red on the code before
 <!-- AC:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Point 1 is also in TASK-1235's list (group 2, OneDriveView.qml 1141), whose branch already fixes it there. If that lands first, #1 only needs its test looked at.
+Built so far: 2 and 3, and a test for each of the three.
+- 1, OneDrive's circle: put right on main by TASK-1235 in the meantime. tst_onedrive_circle_click.qml (a second circle adds, a filled one clears, in a folder's list, Home's list and on the tiles) is red on the code before that and green on main.
+- 2, the search suggestions: the title bar goes above an open file, a picture and a failed call (z 50) while its suggestions show. What is picked there closes them first when it opens in the window; a file that opens in the browser or its own app leaves them. Tests: tst_title_bar_over_open_file.qml and title_bar_over_open_file.test.mjs. The first has the real title bar over a stand-in at z 50, not Main.qml, so #2 stays open until it was tried in the running app.
+- 3, the event page's people: the suggestions lie in the page, over the card, and keep clicks and hover from what is under them. Test: tst_personal_event_people_suggestions.qml.
+
+On main's QML (66511a733, Qt 6.10.2) the tests of 2 and 3 are red: the title bar's at "nothing reached what lies under them", at "drawn over it" and at Enter; the people's at "added", and for the first two people, whom Qt 6.10 did add, at "no calendar or list of times opened": the click reached the row under them too. With the change all three files are green on Qt 6.10.2.
 <!-- SECTION:NOTES:END -->
