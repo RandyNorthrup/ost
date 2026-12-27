@@ -127,6 +127,13 @@ fn another_monitors_panel_leaves_this_one_whole() {
         ..desktop((3840, 1080), &monitors, &docks)
     };
     assert_eq!(work_area(&d), HD);
+    // Its place unknown: the strut's span says whose edge it is.
+    let docks = [Dock {
+        rect: Rect::default(),
+        ..docks[0]
+    }];
+    let d = desktop((3840, 1080), &monitors, &docks);
+    assert_eq!(areas(&d), [HD, Rect::new(1920, 0, 1920, 1034)]);
 }
 
 #[test]
