@@ -21,6 +21,9 @@ Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
+    /// Your video effects and the Avatars host, typed (one context lookup each).
+    readonly property VideoEffectsState fx: videoEffects
+    readonly property AvatarHost avatars: avatarHost
     property bool inCall: false
     property bool cameraOn: false
     /// Teams turns your video on (Apply with an avatar) or off (Apply
@@ -29,9 +32,9 @@ Item {
     signal turnOffVideo()
     signal createAvatar()
 
-    readonly property bool shown: visible && !!avatarHost.app.url
-    onShownChanged: videoEffects.avatarViews += shown ? 1 : -1
-    Component.onDestruction: if (shown) videoEffects.avatarViews--
+    readonly property bool shown: visible && !!root.avatars.app.url
+    onShownChanged: root.fx.avatarViews += shown ? 1 : -1
+    Component.onDestruction: if (shown) root.fx.avatarViews--
 
     property bool previewing: false
     function pageForTest() { return page.item }
@@ -58,12 +61,12 @@ Item {
         // doesn't see.)
         Component.onCompleted: if (active) url = root.panelUrl()
         sourceComponent: WebApp {
-            appName: avatarHost.app.name || "Avatars"
-            appId: avatarHost.app.appId || ""
+            appName: root.avatars.app.name || "Avatars"
+            appId: root.avatars.app.appId || ""
             teamsHost: true
             showHeader: false
             frameContext: "sidePanel"
-            hostThread: avatarHost.thread
+            hostThread: root.avatars.thread
             homeTemplate: page.url
             runtimeSupports: ({ video: { mediaStream: {}, sharedFrame: {} }, meeting: {} })
             onHostEvent: (name, json) => {
@@ -71,10 +74,10 @@ Item {
                 try { a = JSON.parse(json) } catch (e) {}
                 if (name === "videoEffectChanged" && a) {
                     // Teams' onLastEffectSelected: [type, avatarId, backgroundId].
-                    if (a[0] === "EffectDisabled") videoEffects.selectAvatar("")
+                    if (a[0] === "EffectDisabled") root.fx.selectAvatar("")
                     else {
-                        videoEffects.avatarBackground = a[2] || ""
-                        videoEffects.selectAvatar(a[1] || "")
+                        root.fx.avatarBackground = a[2] || ""
+                        root.fx.selectAvatar(a[1] || "")
                     }
                 } else if (name === "openLink" && a && /\/l\/entity\//.test(a.url || "")) {
                     // "Edit my avatar": the app's Customize Avatar tab.
@@ -85,9 +88,9 @@ Item {
         }
     }
     function panelUrl() {
-        const u = String(avatarHost.app.url || "")
+        const u = String(root.avatars.app.url || "")
         if (!u) return ""
-        return u + (u.indexOf("?") < 0 ? "?" : "&") + "uiOnly=true&avatarId=" + encodeURIComponent(videoEffects.avatarId) + "&backgroundId=" + encodeURIComponent(videoEffects.avatarBackground)
+        return u + (u.indexOf("?") < 0 ? "?" : "&") + "uiOnly=true&avatarId=" + encodeURIComponent(root.fx.avatarId) + "&backgroundId=" + encodeURIComponent(root.fx.avatarBackground)
     }
 
     Column {
@@ -113,13 +116,13 @@ Item {
                     radius: 4
                 }
                 Text {
-                    visible: !preview.visible && !videoEffects.avatarId
+                    visible: !preview.visible && !root.fx.avatarId
                     anchors.centerIn: parent
                     text: qsTr("Select an avatar")
                     font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold
                     color: root.th.textSecondary
                 }
-                BusyIndicator { anchors.centerIn: parent; running: !preview.visible && !!videoEffects.avatarId; visible: running }
+                BusyIndicator { anchors.centerIn: parent; running: !preview.visible && !!root.fx.avatarId; visible: running }
             }
         }
         Item {
@@ -142,7 +145,7 @@ Item {
                 onTapped: {
                     // Teams: the avatar becomes the camera; your video goes
                     // off while you preview.
-                    videoEffects.setAvatarCamera(true)
+                    root.fx.setAvatarCamera(true)
                     if (!root.previewing && root.cameraOn) root.turnOffVideo()
                     root.setPreview(!root.previewing)
                 }
@@ -158,15 +161,15 @@ Item {
             Row {
                 anchors.centerIn: parent
                 spacing: 8
-                BusyIndicator { width: 16; height: 16; running: !!videoEffects.avatarId && videoEffects.avatarCamera && root.applying && !Backends.call.avatarDrawing(); visible: running }
+                BusyIndicator { width: 16; height: 16; running: !!root.fx.avatarId && root.fx.avatarCamera && root.applying && !Backends.call.avatarDrawing(); visible: running }
                 Text { text: qsTr("Apply avatars"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(applyButton, "white") }
             }
             HoverHandler { id: apHover; cursorShape: Qt.PointingHandCursor }
             TapHandler {
                 onTapped: {
-                    videoEffects.setAvatarCamera(true)
-                    videoEffects.saveAvatar()
-                    if (videoEffects.avatarId) { root.applying = true; if (!root.cameraOn) root.turnOnVideo() }
+                    root.fx.setAvatarCamera(true)
+                    root.fx.saveAvatar()
+                    if (root.fx.avatarId) { root.applying = true; if (!root.cameraOn) root.turnOnVideo() }
                     else if (root.cameraOn) root.turnOffVideo()
                     root.setPreview(false)
                 }

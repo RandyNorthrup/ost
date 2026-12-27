@@ -114,10 +114,10 @@
    "unqualified": 1
   },
   "desktop/qml/AvatarPanel.qml": {
-   "unqualified": 22
+   "unqualified": 4
   },
   "desktop/qml/AvatarPicker.qml": {
-   "unqualified": 14
+   "unqualified": 3
   },
   "desktop/qml/BannerImageDialog.qml": {
    "unqualified": 1
@@ -1034,7 +1034,7 @@
    "unqualified": 3
   },
   "desktop/qml/VideoEffectsState.qml": {
-   "unqualified": 7
+   "unqualified": 1
   },
   "desktop/qml/VideoFlyout.qml": {
    "unqualified": 5

@@ -17,6 +17,9 @@ Column {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
+    /// Your video effects and the Avatars host, typed (one context lookup each).
+    readonly property VideoEffectsState fx: videoEffects
+    readonly property AvatarHost avatars: avatarHost
     /// Camera ▾'s variant: 77 x 48 tiles 6 apart, 4 columns.
     property bool inFlyout: false
     property bool showMore: true
@@ -45,26 +48,26 @@ Column {
             EffectTile {
                 x: root.inFlyout ? 0 : (root.cellW - width) / 2; y: (root.cellH - height) / 2; width: root.tileW; height: root.tileH
                 kind: "none"; label: qsTr("None")
-                selected: !videoEffects.avatarId
+                selected: !root.fx.avatarId
                 accessibleName: selected ? qsTr("No avatar selected") : qsTr("No avatar")
-                onPicked: videoEffects.selectAvatar("")
+                onPicked: root.fx.selectAvatar("")
             }
         }
         Repeater {
-            model: avatarHost.avatars.slice(0, 3)
+            model: root.avatars.avatars.slice(0, 3)
             Cell {
                 required property var modelData
                 EffectTile {
                     x: root.inFlyout ? 0 : (root.cellW - width) / 2; y: (root.cellH - height) / 2; width: root.tileW; height: root.tileH
                     thumb: parent.modelData.thumbnail
                     label: parent.modelData.name; accessibleName: parent.modelData.name
-                    selected: videoEffects.avatarId === parent.modelData.id
-                    onPicked: videoEffects.selectAvatar(parent.modelData.id)
+                    selected: root.fx.avatarId === parent.modelData.id
+                    onPicked: root.fx.selectAvatar(parent.modelData.id)
                 }
             }
         }
         Cell {
-            visible: avatarHost.avatars.length < 3
+            visible: root.avatars.avatars.length < 3
             Rectangle {
                 id: create
                 x: root.inFlyout ? 0 : (root.cellW - width) / 2; y: (root.cellH - height) / 2; width: root.tileW; height: root.tileH
@@ -98,7 +101,7 @@ Column {
     }
     Row {
         x: root.gridX
-        enabled: !!videoEffects.avatarId
+        enabled: !!root.fx.avatarId
         opacity: enabled ? 1 : 0.5
         Accessible.role: Accessible.MenuBar
         Accessible.name: qsTr("Backgrounds")
@@ -106,21 +109,21 @@ Column {
             EffectTile {
                 x: root.inFlyout ? 0 : (root.cellW - width) / 2; y: (root.cellH - height) / 2; width: root.tileW; height: root.tileH
                 kind: "none"; label: qsTr("None")
-                selected: !videoEffects.avatarBackground || videoEffects.avatarBackground === "microsoft_none"
+                selected: !root.fx.avatarBackground || root.fx.avatarBackground === "microsoft_none"
                 accessibleName: selected ? qsTr("No background selected") : qsTr("No background")
-                onPicked: videoEffects.selectAvatarBackground("")
+                onPicked: root.fx.selectAvatarBackground("")
             }
         }
         Repeater {
-            model: avatarHost.backgrounds.filter(b => b.id !== "microsoft_none").slice(0, root.columns - 1)
+            model: root.avatars.backgrounds.filter(b => b.id !== "microsoft_none").slice(0, root.columns - 1)
             Cell {
                 required property var modelData
                 EffectTile {
                     x: root.inFlyout ? 0 : (root.cellW - width) / 2; y: (root.cellH - height) / 2; width: root.tileW; height: root.tileH
                     thumb: parent.modelData.thumbnail
                     label: parent.modelData.name; accessibleName: parent.modelData.name + " background"
-                    selected: videoEffects.avatarBackground === parent.modelData.id
-                    onPicked: videoEffects.selectAvatarBackground(parent.modelData.id)
+                    selected: root.fx.avatarBackground === parent.modelData.id
+                    onPicked: root.fx.selectAvatarBackground(parent.modelData.id)
                 }
             }
         }
