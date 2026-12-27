@@ -113,6 +113,32 @@ Item {
             compare(a.form.subject, "Plan")
         }
 
+        // Every row the two lists show is one of Teams' values, each once,
+        // and is what the meeting gets (TASK-1094).
+        function test_every_row_of_the_lists_is_a_value_teams_has_data() {
+            return [
+                { tag: "lobby", list: "lobbyBypassDropdown", option: "AutoAdmittedUsers",
+                  values: ["OrganizerOnly", "InvitedUsers", "EveryoneInCompanyExcludingGuests", "EveryoneInCompany", "EveryoneInSameAndFederatedCompany", "Everyone"] },
+                { tag: "recording", list: "recordAutoDropdown", option: "AutoRecordAndTranscribeMode",
+                  values: ["AutoRecordingAndTranscription", "AutoTranscriptionOnly", "AutoRecordingOnly", "Off"] }
+            ]
+        }
+        function test_every_row_of_the_lists_is_a_value_teams_has(data) {
+            newForm()
+            const rows = drop(data.list).options.map(o => o[0])
+            compare(rows[0], "Organization default")
+            const sent = []
+            for (let i = 1; i < rows.length; i++) {
+                const form = newForm()
+                drop(data.list).chosen(rows[i])
+                compare(drop(data.list).value, rows[i], "shown as picked")
+                const o = scheduled(form).options
+                compare(Object.keys(o), [data.option])
+                sent.push(o[data.option])
+            }
+            compare(sent, data.values)
+        }
+
         // Both lists open at "Organization default", which claims no value
         // and sends nothing; every real value is a pick and is sent, "Off"
         // too; going back to the default takes the pick away.
