@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
+use teams_cli::api::{calendar, client::TeamsClient};
 
 use super::tr;
 
@@ -17,6 +18,55 @@ pub(crate) fn take_from(args: &mut Value) -> String {
         .and_then(|o| o.remove("_from"))
         .and_then(|v| v.as_str().map(str::to_string))
         .unwrap_or_default()
+}
+
+/// A channel meeting's update, in its team's calendar; `args` as the page
+/// sends them: {icalUid, startUtc, endUtc, eventType, seriesMasterId,
+/// calendar}, the times those of the event it opened.
+pub(crate) async fn update_channel_meeting(
+    client: &TeamsClient,
+    args: &Value,
+    team_id: &str,
+    form: &calendar::MeetingForm,
+    me: &calendar::Me,
+) -> anyhow::Result<()> {
+    let s = |k: &str| args[k].as_str().unwrap_or_default().to_string();
+    // (Teams' team events edit one event or the series.)
+    if form.scope == "following" {
+        return Err(calendar::for_the_person(
+            "A channel meeting's series is edited as a whole or one event at a time",
+        ));
+    }
+    let mut team_event = calendar::TeamEventRef {
+        team_id: team_id.to_string(),
+        ical_uid: s("icalUid"),
+        start_utc: s("startUtc"),
+        event_type: s("eventType"),
+        opened_start: s("startUtc"),
+        opened_end: s("endUtc"),
+    };
+    // Edit series: the series master (its iCalUId and start; in its
+    // team's calendar for a page read from there).
+    if form.scope == "series"
+        && let Some(master) = args["seriesMasterId"]
+            .as_str()
+            .filter(|m| !m.is_empty() && !m.contains(['/', '?', '#']))
+    {
+        let path = calendar::event_path_in(&s("calendar"), master)?;
+        let v: Value = client
+            .graph_get(&format!("{path}?$select=iCalUId,start"))
+            .await?
+            .json()
+            .await?;
+        team_event.ical_uid = v["iCalUId"].as_str().unwrap_or_default().to_string();
+        team_event.start_utc = v
+            .pointer("/start/dateTime")
+            .and_then(|t| t.as_str())
+            .map(|t| format!("{}Z", t.split('.').next().unwrap_or(t)))
+            .unwrap_or_default();
+        team_event.event_type = "seriesMaster".into();
+    }
+    calendar::update_team_meeting(client, &team_event, form, me).await
 }
 
 /// A failed action's answer: the meeting it was for, as its success names

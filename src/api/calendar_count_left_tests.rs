@@ -453,3 +453,71 @@ async fn this_and_following_in_a_zone_ost_doesnt_know_sends_11_meetings() {
     let rec = sent_recurrence(&posts[0]);
     assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 11);
 }
+
+/// The range starts before the first meeting (Codex on #1179): Mondays and
+/// Tuesdays, 10 times, from Sunday January 3. The split at Tuesday the 5th
+/// leaves Monday's one behind.
+#[tokio::test]
+async fn a_range_that_starts_before_the_first_meeting_counts_from_the_meeting() {
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in_with(crate::test_support::signed_in_web_config());
+    let event = |kind: &str, day: &str| {
+        json!({"subject": "Plan", "isAllDay": false, "showAs": "busy", "type": kind,
+               "originalStartTimeZone": "Atlantis Standard Time",
+               "start": {"dateTime": format!("{day}T21:00:00.0000000"), "timeZone": "UTC"},
+               "end": {"dateTime": format!("{day}T21:30:00.0000000"), "timeZone": "UTC"},
+               "location": {"displayName": ""}, "attendees": []})
+    };
+    let mut occurrence = event("occurrence", "2027-01-05");
+    occurrence["seriesMasterId"] = "MASTER1".into();
+    occurrence["originalStart"] = "2027-01-05T21:00:00Z".into();
+    let mut master = event("seriesMaster", "2027-01-04");
+    master["recurrence"] = read(
+        json!({"type": "weekly", "interval": 1, "daysOfWeek": ["monday", "tuesday"], "firstDayOfWeek": "sunday"}),
+        "2027-01-03",
+        10,
+    );
+    server.json("GET", &format!("{GRAPH}/me/events/OCC1?"), 200, occurrence);
+    server.json("GET", &format!("{GRAPH}/me/events/MASTER1?"), 200, master);
+    let update = format!("{OWA}UpdateCalendarEvent");
+    server.json("POST", &update, 200, json!({"Body": {"ResponseClass": "Success", "ResponseMessages": {"Items": [{"ResponseCode": "NoError"}]}}}));
+    let mut f = moved_to("2027-01-05");
+    f.recurrence = Some(json!({
+        "pattern": {"patternType": 2, "weekly": {"interval": 1, "daysOfTheWeek": [1, 2]}},
+        "range": {"startDate": "2027-01-05T00:00:00-08:00", "endDate": null}
+    }));
+    f.recurrence_start_set = false;
+    send_event_update(&client, "OCC1", &f).await.unwrap();
+    let posts = server.requests_to(&update);
+    assert_eq!(posts.len(), 1);
+    let rec = sent_recurrence(&posts[0]);
+    assert_eq!(rec["RecurrenceRange"]["NumberOfOccurrences"], 9);
+    assert_eq!(rec["RecurrenceRange"]["StartDate"], "2027-01-05");
+}
+
+/// The first meeting's day: a day from its date in UTC either way, as
+/// zones go; further off it can't be that meeting's.
+#[test]
+fn the_first_meetings_day_is_the_repeats_first() {
+    let weekly = |start: &str| {
+        let days = json!(["monday", "tuesday"]);
+        read(
+            json!({"type": "weekly", "interval": 1, "daysOfWeek": days}),
+            start,
+            10,
+        )
+    };
+    let first = |start: &str, at: &str| first_day(&weekly(start), at.parse().unwrap());
+    let monday = Some(date(2027, 1, 4));
+    for at in [
+        "2027-01-04T21:00:00Z",
+        "2027-01-05T01:00:00Z",
+        "2027-01-03T22:00:00Z",
+    ] {
+        assert_eq!(first("2027-01-03", at), monday, "{at}");
+        assert_eq!(first("2027-01-04", at), monday, "{at}");
+    }
+    assert_eq!(first("2027-01-03", "2027-01-06T21:00:00Z"), None);
+    assert_eq!(first("2027-01-03", "2027-01-02T21:00:00Z"), None);
+}

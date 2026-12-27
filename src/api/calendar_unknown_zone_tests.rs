@@ -227,13 +227,19 @@ async fn a_channel_series_in_an_unknown_zone_keeps_its_times() {
         mail: "test.user@example.test".into(),
         mri: "8:orgid:1".into(),
     };
-    let series = |start: &str| TeamEventRef {
+    // (The series by its own start; opened from a summer occurrence.)
+    let series = |start: &str, end: &str| TeamEventRef {
         team_id: "0a1b-2c".into(),
         ical_uid: "ABCDEF01".into(),
-        start_utc: start.into(),
+        start_utc: "2026-12-07T18:00:00Z".into(),
         event_type: "seriesMaster".into(),
+        opened_start: start.into(),
+        opened_end: end.into(),
     };
-    let summer = series("2027-07-05T17:00:00.0000000Z");
+    let summer = series(
+        "2027-07-05T17:00:00.0000000Z",
+        "2027-07-05T17:30:00.0000000Z",
+    );
     let puts = || -> Vec<Request> {
         let all = server.requests_to(&events);
         all.into_iter().filter(|r| r.method == "PUT").collect()
@@ -265,7 +271,7 @@ async fn a_channel_series_in_an_unknown_zone_keeps_its_times() {
     server.json("GET", &events, 200, days);
     let mut f = form("2027-07-05T00:00:00-07:00", "2027-07-07T00:00:00-07:00");
     f.all_day = true;
-    let summer = series("2027-07-05T00:00:00");
+    let summer = series("2027-07-05T00:00:00", "2027-07-07T00:00:00");
     update_team_meeting(&client, &summer, &f, &me)
         .await
         .unwrap();

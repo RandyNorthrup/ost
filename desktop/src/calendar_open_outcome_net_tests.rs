@@ -329,6 +329,7 @@ async fn a_channel_meetings_update() {
             ical_uid: "ABCDEF01".into(),
             start_utc: "2026-12-01T18:00:00.0000000Z".into(),
             event_type: "occurrence".into(),
+            ..Default::default()
         };
         let e = cal::update_team_meeting(&client, &team_event, &f, &me())
             .await

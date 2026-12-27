@@ -7276,8 +7276,8 @@ fn update_event_request_if(
                         // series' first meeting; TASK-1121.)
                         let zone = series_zone(&zone_names, Some(crate::clock::local_zone()));
                         split_day(&o, all_day, zone.as_ref()).or_else(|| {
-                            let day = cs("/recurrence/range/startDate").get(..10)?.parse().ok()?;
-                            split_from_first(&o, utc(cs("/seriesStart"))?, day)
+                            let first = utc(cs("/seriesStart"))?;
+                            split_from_first(&o, first, first_day(cur.get("recurrence")?, first)?)
                         })
                     });
                 let left = split
@@ -8521,6 +8521,18 @@ fn split_day(
     Some(t.to_zoned_datetime(zone?.clone()).date())
 }
 
+/// The day of a series' first meeting (at `first`) in a zone OST doesn't
+/// know: the first one its repeat (`read`, Graph's) falls on. Its range can
+/// start before that ("The first occurrence of the meeting may be this date
+/// or later", Graph's startDate), and the series' own start is its first
+/// meeting's (MS-OXOCAL, PidLidAppointmentStartWhole). None when that day is
+/// more than one from the meeting's date in UTC, where no zone has it.
+fn first_day(read: &serde_json::Value, first: jiff::Timestamp) -> Option<jiff::civil::Date> {
+    let day = series_days(read, 1)?.first().copied()?;
+    let utc = first.to_zoned_datetime(jiff::tz::TimeZone::UTC).date();
+    (day.since(utc).ok()?.get_days().abs() <= 1).then_some(day)
+}
+
 /// [`split_day`] in a zone OST doesn't know (TASK-1121): the series' first
 /// meeting is at `first`, on `first_day` there, and each later one (`at`,
 /// UTC) whole days after it, give or take what the zone's clocks changed.
@@ -8897,6 +8909,8 @@ pub async fn update_team_meeting(
         ical_uid,
         start_utc,
         event_type,
+        opened_start,
+        opened_end,
     } = team_event;
     let uid = ical_uid.to_lowercase();
     anyhow::ensure!(
@@ -8953,10 +8967,9 @@ pub async fn update_team_meeting(
     // (The series' own event when its times are kept: not `own`, the
     // people the event holds that the form doesn't, below.)
     let series_own = if event_type == "seriesMaster" {
-        // (Opened from the event at `start_utc`, as long as the series'.)
         let mut opened = ev.clone();
-        opened["startTime"] = start_utc.as_str().into();
-        opened["endTime"] = mt_end_after(&ev, start_utc).into();
+        opened["startTime"] = opened_start.as_str().into();
+        opened["endTime"] = opened_end.as_str().into();
         mt_keeps_own_times(form, &ev, &opened)?.then(|| ev.clone())
     } else {
         None
@@ -9026,13 +9039,16 @@ pub async fn update_team_meeting(
 }
 
 /// A channel meeting in its team's calendar, for its update: the team,
-/// the meeting's iCalUId, start (UTC ISO) and Graph `type`.
+/// the meeting's iCalUId, start (UTC ISO) and Graph `type`; and the times
+/// of the event the form opened, for Edit series one of the series' own.
 #[derive(Debug, Clone, Default)]
 pub struct TeamEventRef {
     pub team_id: String,
     pub ical_uid: String,
     pub start_utc: String,
     pub event_type: String,
+    pub opened_start: String,
+    pub opened_end: String,
 }
 
 /// The form's changes on a team event as the middle tier loaded it: the
@@ -9270,29 +9286,6 @@ pub fn event_instant(t: &str) -> Option<jiff::Timestamp> {
                 .and_then(crate::clock::local_earliest)
                 .map(|z| z.timestamp())
         })
-}
-
-/// The end of an event that starts at `start` and is as long as `ev`: a
-/// moment, or for an all-day event a day. Empty when a time doesn't read.
-fn mt_end_after(ev: &serde_json::Value, start: &str) -> String {
-    let at = |k: &str| ev[k].as_str().and_then(event_instant);
-    let (Some(s), Some(e)) = (at("startTime"), at("endTime")) else {
-        return String::new();
-    };
-    if ev["isAllDayEvent"].as_bool() == Some(true) {
-        // (Whole days, one of them an hour short or long where the clocks
-        // change.)
-        let days = (e.duration_since(s).as_secs() + 43_200).div_euclid(86_400);
-        return start
-            .get(..10)
-            .and_then(|d| crate::clock::parse_date(d, "%Y-%m-%d"))
-            .map(|d| crate::clock::format(crate::clock::add_days(d, days), "%Y-%m-%d"))
-            .unwrap_or_default();
-    }
-    event_instant(start)
-        .and_then(|t| t.checked_add(e.duration_since(s)).ok())
-        .map(crate::clock::iso_ms)
-        .unwrap_or_default()
 }
 
 /// The form with its start moved to `date_of`'s date (an ISO time), at

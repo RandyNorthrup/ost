@@ -149,6 +149,31 @@ Item {
             }
         }
 
+        // Edit series on a later occurrence of a channel meeting: the update
+        // names the series and carries the times of the occurrence it opened,
+        // which tell the backend whether they were changed (TASK-1121).
+        function test_edit_series_sends_the_opened_occurrences_times() {
+            const form = view.needForm()
+            form.openEvent({ id: "AAMkOcc=", subject: "Plan", event_type: "occurrence", series_master_id: "AAMkSeries=", is_organizer: true, ical_uid: "040000TEAM",
+                             start_utc: "2027-07-05T17:00:00Z", end_utc: "2027-07-05T17:45:00Z", recurrence: graph }, true)
+            form.channel = { teamId: "19:team", teamName: "Team", channelId: "19:general", channelName: "General" }
+            form.setScopeForTest("series")
+            form.markDirty()
+            actions.clear()
+            form.primaryAction()
+            if (actions.count === 0)
+                form.sendNow()
+            const sent = []
+            for (let k = 0; k < actions.count; k++)
+                if (actions.signalArguments[k][0] === "update")
+                    sent.push(JSON.parse(actions.signalArguments[k][1]))
+            form.channel = null
+            view.formOpen = false
+            compare(sent.length, 1, "one update")
+            compare(sent[0].form.scope, "series")
+            compare([sent[0].seriesMasterId, sent[0].startUtc, sent[0].endUtc], ["AAMkSeries=", "2027-07-05T17:00:00Z", "2027-07-05T17:45:00Z"])
+        }
+
         // A sent meeting's channel can't be added (it would move its update
         // to another path, savePath); a new one's can.
         function test_a_sent_meetings_channel_cant_be_added() {

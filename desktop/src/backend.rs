@@ -1519,6 +1519,9 @@ mod app_host;
 #[path = "backend_calendar.rs"]
 mod calendar;
 #[cfg(test)]
+#[path = "calendar_channel_series_net_tests.rs"]
+mod calendar_channel_series_net_tests;
+#[cfg(test)]
 #[path = "calendar_error_words_net_tests.rs"]
 mod calendar_error_words_net_tests;
 #[path = "backend_calendar_logic.rs"]

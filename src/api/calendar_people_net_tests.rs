@@ -130,6 +130,7 @@ async fn update_channel(client: &TeamsClient, form: &MeetingForm) -> Result<()> 
         ical_uid: "ABCDEF01".into(),
         start_utc: "2026-12-01T18:00:00.0000000Z".into(),
         event_type: "singleInstance".into(),
+        ..Default::default()
     };
     update_team_meeting(client, &event, form, &me()).await
 }

@@ -1276,29 +1276,7 @@ impl qobject::CalendarBackend {
                         // Teams' form sends a team event's update.)
                         match &form.channel {
                             None => api::calendar::send_event_update(&client, &s("id"), &form).await?,
-                            Some(c) if !s("icalUid").is_empty() => {
-                                let mut team_event = api::calendar::TeamEventRef {
-                                    team_id: c.team_id.clone(),
-                                    ical_uid: s("icalUid"),
-                                    start_utc: s("startUtc"),
-                                    event_type: s("eventType"),
-                                };
-                                // (Teams' team events edit one event or the series.)
-                                if form.scope == "following" {
-                                    return Err(api::calendar::for_the_person("A channel meeting's series is edited as a whole or one event at a time"));
-                                }
-                                // Edit series: the series master (its iCalUId and start; in its
-                                // team's calendar for a page read from there).
-                                if form.scope == "series"
-                                    && let Some(master) = args["seriesMasterId"].as_str().filter(|m| !m.is_empty() && !m.contains(['/', '?', '#']))
-                                {
-                                    let v: serde_json::Value = client.graph_get(&format!("{}?$select=iCalUId,start", api::calendar::event_path_in(&s("calendar"), master)?)).await?.json().await?;
-                                    team_event.ical_uid = v["iCalUId"].as_str().unwrap_or_default().to_string();
-                                    team_event.start_utc = v.pointer("/start/dateTime").and_then(|t| t.as_str()).map(|t| format!("{}Z", t.split('.').next().unwrap_or(t))).unwrap_or_default();
-                                    team_event.event_type = "seriesMaster".into();
-                                }
-                                api::calendar::update_team_meeting(&client, &team_event, &form, &me).await?
-                            }
+                            Some(c) if !s("icalUid").is_empty() => calendar_logic::update_channel_meeting(&client, &args, &c.team_id, &form, &me).await?,
                             Some(_) => api::calendar::update_meeting(&client, &s("id"), &form, &me, &s("joinUrl"), &s("eventType")).await?,
                         }
                         Ok(json!({}))

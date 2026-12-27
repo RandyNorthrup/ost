@@ -6253,7 +6253,7 @@ Item {
                         // (A channel meeting's update goes to its team's calendar by
                         // its iCalUId and start, as Teams' form sends a team event's.)
                         if (out.editingId) root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: form.event.join_url || "", eventType: form.event.event_type || "",
-                                                                                          icalUid: form.savePath === "middleTier" ? form.event.ical_uid : "", startUtc: form.event.start_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
+                                                                                          icalUid: form.savePath === "middleTier" ? form.event.ical_uid : "", startUtc: form.event.start_utc || "", endUtc: form.event.end_utc || "", seriesMasterId: form.event.series_master_id || "", calendar: form.event.calendar_id || "" }))
                         else {
                             // (What the first Save sent, for a meeting that try
                             // made: TASK-1213.)
