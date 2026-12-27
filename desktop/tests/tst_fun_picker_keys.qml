@@ -31,8 +31,10 @@ Item {
         function emoticonUrl(key, size) { return "" }
         function emoticonSize(named, hidpi) { return 20 }
         function appPicture(url) { return "" }
-        // (A picture of OST's own for each: the caption editor waits for one.)
-        function picture(url) { return url ? Qt.resolvedUrl("../assets/illustrations/no-groups.svg") : "" }
+        // (A picture of OST's own for each: the caption editor waits for one.
+        // A PNG, which Qt reads without a plugin: CI's lint job has none for
+        // SVG.)
+        function picture(url) { return url ? Qt.resolvedUrl("../assets/dialogs/app-store-badge.png") : "" }
         function funImage(url) { return "" }
         function pinFunImage(url, on) {}
     }
