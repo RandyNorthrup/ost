@@ -1905,6 +1905,72 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// An HTTP server on this device that answers every request with
+    /// `answer`: its address, and the request lines it got.
+    fn answering(answer: Vec<u8>) -> (String, std::sync::mpsc::Receiver<String>) {
+        use std::io::{BufRead, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap().to_string();
+        let (tx, asked) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for s in listener.incoming() {
+                let mut s = s.unwrap();
+                let mut lines = std::io::BufReader::new(s.try_clone().unwrap()).lines();
+                let _ = tx.send(lines.next().unwrap().unwrap());
+                while lines.next().is_some_and(|l| l.is_ok_and(|l| !l.is_empty())) {}
+                let _ = s.write_all(&answer);
+            }
+        });
+        (addr, asked)
+    }
+
+    /// With `http_proxy` set, FFmpeg reads OST's own loopback server (where
+    /// town hall streams and recap audio come from) itself, given the
+    /// `no_proxy` that `main` sets. (A process of its own, since FFmpeg
+    /// reads the process's environment.)
+    #[test]
+    fn a_loopback_address_is_read_without_the_proxy() {
+        let mut picture = b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\nP5\n16 16\n255\n".to_vec();
+        picture.extend([0x5a; 256]);
+        let (own, asked) = answering(picture);
+        let (proxy, asked_the_proxy) =
+            answering(b"HTTP/1.1 502 X\r\ncontent-length: 0\r\nconnection: close\r\n\r\n".to_vec());
+        let proxy = format!("http://{proxy}");
+        let env = |k: &str| (k == "http_proxy").then(|| proxy.clone());
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+        child
+            .args([
+                "--exact",
+                "video_effects::tests::loopback_player_child",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env_remove("no_proxy")
+            .env_remove("NO_PROXY")
+            .env("http_proxy", &proxy)
+            .env("OST_TEST_URL", format!("http://{own}/picture"));
+        if let Some(list) = crate::player_proxy::no_proxy_with_loopback(env) {
+            child.env("no_proxy", list);
+        }
+        let out = child.output().unwrap();
+        let through: Vec<_> = asked_the_proxy.try_iter().collect();
+        assert!(through.is_empty(), "the proxy was asked: {through:?}");
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{said}");
+        assert_eq!(
+            asked.try_iter().next().as_deref(),
+            Some("GET /picture HTTP/1.1")
+        );
+    }
+
+    #[test]
+    #[ignore = "run by a_loopback_address_is_read_without_the_proxy, in a child process"]
+    fn loopback_player_child() {
+        let url = std::env::var("OST_TEST_URL").unwrap();
+        let mut p = Player::open(std::path::Path::new(&url)).expect("it opens");
+        assert!(p.next().is_some(), "it plays");
+    }
+
     unsafe extern "C" {
         fn ost_vfx_player_plays_format(name: *const core::ffi::c_char) -> bool;
     }

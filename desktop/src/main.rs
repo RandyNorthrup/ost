@@ -53,6 +53,7 @@ mod net_guard_test;
 mod net_state;
 mod notify_bus;
 mod open_timing;
+mod player_proxy;
 mod presence_watch;
 #[cfg(test)]
 mod qml_cache_key;
@@ -1866,6 +1867,9 @@ fn main() {
     // at the system's Qt, which crashed it at start; their values go back
     // to the programs OST starts. Before any thread exists (qt_env.rs).
     qt_env::shield();
+    // The player reads OST's own loopback server itself, not through the
+    // user's proxy; before any thread too (player_proxy.rs).
+    player_proxy::except_loopback();
     // (The restart for another account, TASK-1153: its one-shot mark.)
     account_restart::take_restarted_env();
     // The allocator's limits, before any thread exists (TASK-0492).
