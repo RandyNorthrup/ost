@@ -205,7 +205,6 @@
  "desktop/qml/RecapShareDialog.qml": 3,
  "desktop/qml/RecapTab.qml": 3,
  "desktop/qml/RecapTemplateEditor.qml": 3,
- "desktop/qml/RecapTemplateNameDialog.qml": 2,
  "desktop/qml/RecapWindow.qml": 12,
  "desktop/qml/RecordStartDialog.qml": 3,
  "desktop/qml/RecordingConsent.qml": 1,
