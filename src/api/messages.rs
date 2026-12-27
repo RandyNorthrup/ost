@@ -4381,14 +4381,14 @@ pub fn sanitize_note_html(html: &str) -> String {
 /// bubble's padding (12 or 16); six reach 22, out of the bubble.
 const LIST_START_MAX: u32 = 9_999;
 
-/// The number a numbered list starts at, from its opening tag, when that is
-/// more than 1 (TASK-1171). Only the number is read: it is written anew, and
-/// nothing else of the tag is kept. Teams 26334's editor makes no other list
-/// attribute (its CKEditor's `list.properties`: startIndex on, `reversed`
-/// and styles off).
+/// The number a numbered list starts at, from its opening tag, when that
+/// isn't 1 (TASK-1171). Only the number is read: it is written anew, and
+/// nothing else of the tag is kept. Teams 26334's editor writes 0 too, and
+/// makes no other list attribute (its CKEditor's `list.properties`:
+/// startIndex on, `reversed` and styles off).
 pub(crate) fn list_start(tag: &str) -> Option<u32> {
     let n: u32 = attr(tag, "start")?.trim().parse().ok()?;
-    (2..=LIST_START_MAX).contains(&n).then_some(n)
+    (n != 1 && n <= LIST_START_MAX).then_some(n)
 }
 
 /// Where the sanitised HTML had a picture (an AMS image, GIF or sticker):
@@ -8031,7 +8031,7 @@ pub fn teams_html_with_media(qt: &str, media: &[ComposeMedia]) -> (String, Vec<O
                 if name == "ol"
                     && let Some(n) = editor_attr(tag, "start")
                         .and_then(|v| v.trim().parse::<u32>().ok())
-                        .filter(|n| *n > 1)
+                        .filter(|n| *n != 1)
                 {
                     out.push_str(&format!(" start=\"{n}\""));
                 }

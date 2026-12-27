@@ -447,6 +447,7 @@ mod tests {
         // (A bulleted list in a numbered one, three levels.)
         "<ol><li>one<ul><li>dot<ol><li>deep</li><li>deeper</li></ol></li></ul></li><li>two</li></ol>",
         "<ol start=\"3\"><li>three</li><li>four</li></ol>",
+        "<ol start=\"0\"><li>zero</li><li>one</li></ol>",
         "<ul><li>a<ul><li>b</li></ul></li></ul><p>between</p><ol><li>one</li></ol>",
         // (Text around it: a table at the very start or end gets an empty
         // paragraph beside it, as the box always has.)

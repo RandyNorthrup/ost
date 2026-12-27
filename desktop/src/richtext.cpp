@@ -984,8 +984,10 @@ struct ListWriter
             if (!numbered(list)) {
                 out += QStringLiteral("<ul>");
             } else {
-                const int n = qMax(1, list->format().start()) + qMax(0, list->itemNumber(block));
-                out += n > 1 ? QStringLiteral("<ol start=\"%1\">").arg(n) : QStringLiteral("<ol>");
+                // (0 is a start of its own; Qt's formats have 1 when none was given.)
+                const int first = list->format().start();
+                const int n = (first < 0 ? 1 : first) + qMax(0, list->itemNumber(block));
+                out += n != 1 ? QStringLiteral("<ol start=\"%1\">").arg(n) : QStringLiteral("<ol>");
             }
             open.append({list, depth});
         }
@@ -1226,8 +1228,8 @@ struct Importer
                                         : depth == 2 ? QTextListFormat::ListCircle
                                         : depth >= 3 ? QTextListFormat::ListSquare
                                                      : QTextListFormat::ListDisc);
-                    if (ol && b.value(QStringLiteral("start")).toInt() > 1)
-                        lf.setStart(b.value(QStringLiteral("start")).toInt());
+                    if (ol)
+                        lf.setStart(b.value(QStringLiteral("start")).toInt(1));
                     lists.insert(id, cur.createList(lf));
                 }
             } else if (kind == u"h" && level >= 1 && level <= 3) {

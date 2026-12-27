@@ -34,8 +34,8 @@ pub struct ComposeBlock {
     #[serde(skip_serializing_if = "is_zero")]
     pub indent: u32,
     /// A numbered list's first number, when not 1.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub start: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<u32>,
     /// A heading's level (1-3).
     #[serde(skip_serializing_if = "is_zero")]
     pub level: u32,
@@ -78,7 +78,7 @@ fn parse(html: &str, lists: &mut u32) -> Vec<ComposeBlock> {
     let mut out = Vec::new();
     let mut quote = false;
     // The lists open, the innermost last: kind, id and start.
-    let mut list: Vec<(&'static str, u32, u32)> = Vec::new();
+    let mut list: Vec<(&'static str, u32, Option<u32>)> = Vec::new();
     let mut rest = html;
     loop {
         rest = rest.trim_start();
@@ -110,10 +110,9 @@ fn parse(html: &str, lists: &mut u32) -> Vec<ComposeBlock> {
                 let start = if name == "ol" {
                     attr(tag, "start")
                         .and_then(|s| s.trim().parse::<u32>().ok())
-                        .filter(|n| *n > 1)
-                        .unwrap_or(0)
+                        .filter(|n| *n != 1)
                 } else {
-                    0
+                    None
                 };
                 list.push((if name == "ol" { "ol" } else { "ul" }, *lists, start));
             }
@@ -134,7 +133,7 @@ fn parse(html: &str, lists: &mut u32) -> Vec<ComposeBlock> {
                 }
                 let (kind, id, start) = list.last().copied().unwrap_or_else(|| {
                     *lists += 1;
-                    ("ul", *lists, 0)
+                    ("ul", *lists, None)
                 });
                 out.push(ComposeBlock {
                     kind: "li",
@@ -363,6 +362,31 @@ mod tests {
         assert_eq!(b[2].html, wrapped("Head"));
         assert_eq!((b[3].kind, b[3].indent), ("p", 2));
         assert_eq!(b[4].kind, "hr");
+    }
+
+    /// TASK-1171: the number a numbered list starts at, 0 too; none for 1,
+    /// for what isn't a number, and for a bulleted list.
+    #[test]
+    fn a_numbered_list_keeps_its_first_number() {
+        for (tag, start) in [
+            ("<ol start=\"3\">", Some(3)),
+            ("<ol start=\"0\">", Some(0)),
+            ("<ol start=\"1\">", None),
+            ("<ol start=\"-2\">", None),
+            ("<ol>", None),
+            ("<ul start=\"3\">", None),
+        ] {
+            let close = tag[1..3].to_string();
+            let b = compose_blocks(&format!("{tag}<li>a</li><li>b</li></{close}>"));
+            assert_eq!(b.len(), 2, "{tag}");
+            assert_eq!((b[0].start, b[1].start), (start, start), "{tag}");
+            let json = serde_json::to_value(&b[0]).unwrap();
+            assert_eq!(
+                json.get("start").and_then(|n| n.as_u64()),
+                start.map(u64::from),
+                "{tag}"
+            );
+        }
     }
 
     #[test]

@@ -65,5 +65,14 @@ Item {
             compare(line(from3, d.skip + 1) === line(from1, d.skip + 3), true, "the next one is number 4")
             compare(line(from3, d.skip) === line(from1, d.skip), false, "not number 1")
         }
+
+        // (Teams' editor writes a start of 0 too.)
+        function test_a_list_from_0_is_drawn_from_0() {
+            const from1 = "<ol><li>x</li><li>x</li></ol>"
+            const from0 = "<ol start=\"0\"><li>x</li><li>x</li></ol>"
+            compare(line(from0, 1) === line(from1, 0), true, "the second item is number 1")
+            compare(line(from0, 0) === line(from1, 0), false, "the first one isn't")
+            compare(line(from0, 0) === line("<ul><li>x</li></ul>", 0), false, "nor a bullet")
+        }
     }
 }

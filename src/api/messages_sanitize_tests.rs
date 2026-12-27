@@ -58,6 +58,11 @@ fn a_numbered_list_keeps_the_number_it_starts_at() {
             r#"<ol start="2"><li>a<ol start="9999"><li>b</li></ol></li></ol>"#,
             r#"<ol start="2"><li>a<ol start="9999"><li>b</li></ol></li></ol>"#,
         ),
+        // (Teams' editor writes a list from 0 too.)
+        (
+            r#"<ol start="0"><li>a</li></ol>"#,
+            r#"<ol start="0"><li>a</li></ol>"#,
+        ),
         // (1 is every list's own.)
         (r#"<ol start="1"><li>a</li></ol>"#, "<ol><li>a</li></ol>"),
         (r#"<ul start="3"><li>a</li></ul>"#, "<ul><li>a</li></ul>"),
@@ -66,12 +71,11 @@ fn a_numbered_list_keeps_the_number_it_starts_at() {
     }
 }
 
-/// A start that isn't a whole number from 2 to 9999 is dropped, and no
+/// A start that isn't a whole number from 0 to 9999 is dropped, and no
 /// text of it gets through: the list then counts from 1.
 #[test]
 fn a_hostile_list_start_is_dropped() {
     for start in [
-        "0",
         "-3",
         "3.5",
         "1e9",
