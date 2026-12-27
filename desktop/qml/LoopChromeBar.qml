@@ -229,7 +229,7 @@ Item {
                 color: wsHover.hovered ? root.th.rowHover : "transparent"
                 Row {
                     x: 12.7; anchors.verticalCenter: parent.verticalCenter; spacing: 6
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: wsHover.hovered ? "layer-diagonal-add-20-filled" : "layer-diagonal-add-20"; size: 20; color: wsHover.hovered ? root.th.brand : root.th.onFill(workspaceButton, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: wsHover.hovered ? "layer-diagonal-add-20-filled" : "layer-diagonal-add-20"; size: 20; color: root.th.onFill(workspaceButton, wsHover.hovered ? root.th.brand : root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                     Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Add to %1 workspace").arg("Loop"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(workspaceButton, root.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                 }
                 HoverHandler { id: wsHover; cursorShape: Qt.PointingHandCursor }

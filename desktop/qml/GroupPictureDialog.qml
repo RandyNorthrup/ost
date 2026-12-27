@@ -364,7 +364,7 @@ Popup {
             id: noteClose
             x: parent.width - 37; anchors.verticalCenter: parent.verticalCenter; width: 36; height: 24; radius: 4
             color: noteX.hovered ? dlg.th.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: dlg.th.textStrong }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: dlg.th.onFill(noteClose, dlg.th.textStrong) }
             HoverHandler { id: noteX; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: if (noteClose.activeFocus) noteClose.dismiss(); else dlg.uploadNote = false }
             // (It goes with its bar: the keyboard on to Upload.)

@@ -134,9 +134,9 @@ Rectangle {
         Row {
             id: biRow
             anchors.centerIn: parent; spacing: 6
-            FluentIcon { visible: bi.icon !== ""; anchors.verticalCenter: parent.verticalCenter; name: bi.icon; size: 20; color: bi.strong ? tab.th.text : tab.secondary }
-            Text { visible: bi.label !== ""; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: bi.label; font.family: tab.th.font; font.pixelSize: 14; font.weight: bi.strong ? Font.Bold : Font.Normal; color: bi.strong ? tab.th.text : tab.secondary }
-            FluentIcon { visible: bi.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 16; color: bi.strong ? tab.th.text : tab.secondary }
+            FluentIcon { visible: bi.icon !== ""; anchors.verticalCenter: parent.verticalCenter; name: bi.icon; size: 20; color: tab.th.onFill(bi, bi.strong ? tab.th.text : tab.secondary) }
+            Text { visible: bi.label !== ""; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: bi.label; font.family: tab.th.font; font.pixelSize: 14; font.weight: bi.strong ? Font.Bold : Font.Normal; color: tab.th.onFill(bi, bi.strong ? tab.th.text : tab.secondary) }
+            FluentIcon { visible: bi.chevron; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 16; color: tab.th.onFill(bi, bi.strong ? tab.th.text : tab.secondary) }
         }
         HoverHandler { id: biH; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bi.clicked() }

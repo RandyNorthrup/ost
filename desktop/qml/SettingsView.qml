@@ -2403,10 +2403,11 @@ Rectangle {
                                     onToggled: v => Backends.settings.changeSetting("prop", "userGraphSettings", JSON.stringify(appItem.switchPatch(v)))
                                 }
                                 Rectangle {
+                                    id: chevButton
                                     anchors.right: parent.right; anchors.rightMargin: 12.6; anchors.verticalCenter: parent.verticalCenter
                                     width: 24; height: 24; radius: 4
                                     color: chevH.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-                                    FluentIcon { anchors.centerIn: parent; name: appItem.expanded ? "chevron-up-20" : "chevron-down-20"; size: 20; color: root.th.text }
+                                    FluentIcon { anchors.centerIn: parent; name: appItem.expanded ? "chevron-up-20" : "chevron-down-20"; size: 20; color: root.th.onFill(chevButton, root.th.text) }
                                     HoverHandler { id: chevH; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: { const o = Object.assign({}, appNotif.open); o[appItem.modelData.id] = !appItem.expanded; appNotif.open = o } }
                                     Accessible.role: Accessible.Button
@@ -5420,7 +5421,7 @@ Rectangle {
                                         // Teams shows its [placeholders] bold in brand colour.
                                         text: root.th.esc(sug.modelData.text).replace(/\[([^\]]*)\]/g, "<b><font color=\"" + root.th.brandForeground1 + "\">[$1]</font></b>")
                                         font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                        color: root.th.text
+                                        color: root.th.onFill(sug, root.th.text)
                                     }
                                     HoverHandler { id: sugHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler {
@@ -6205,7 +6206,7 @@ Rectangle {
         signal clicked()
         width: 32; height: 31.3; radius: 4
         color: cbh.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: cb.collapsed ? "chevron-down-20" : "chevron-up-20"; size: 20; color: root.th.text }
+        FluentIcon { anchors.centerIn: parent; name: cb.collapsed ? "chevron-down-20" : "chevron-up-20"; size: 20; color: root.th.onFill(cb, root.th.text) }
         HoverHandler { id: cbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: cb.clicked() }
         Accessible.role: Accessible.Button
@@ -6265,10 +6266,11 @@ Rectangle {
         }
         HoverHandler { cursorShape: mr.draggable ? Qt.OpenHandCursor : (mr.expander ? Qt.PointingHandCursor : Qt.ArrowCursor) }
         Rectangle {
+            id: delButton
             anchors.right: parent.right; anchors.rightMargin: 7; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 31.3; radius: 4
             color: delH.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.text }
+            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.onFill(delButton, root.th.text) }
             HoverHandler { id: delH; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: mr.remove() }
             ToolTip.visible: delH.hovered
@@ -6729,20 +6731,20 @@ Rectangle {
         FluentIcon {
             x: 22; anchors.verticalCenter: parent.verticalCenter; size: 20
             name: src.mobile ? "phone-mobile-20" : "outlook-logo-20"
-            color: src.mobile ? root.th.hc("#6264A2", "#FFFFFF") : root.th.textStrong
+            color: root.th.onFill(src, src.mobile ? root.th.hc("#6264A2", "#FFFFFF") : root.th.textStrong)
         }
         Column {
             x: 72; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 72 - 120
-            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.title; font.family: root.th.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.text }
-            Text { visible: !!src.account; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.account; font.family: root.th.font; font.pixelSize: 12; font.bold: true; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.text }
+            Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.title; font.family: root.th.font; font.pixelSize: 14; font.bold: true; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: root.th.onFill(src, root.th.text) }
+            Text { visible: !!src.account; width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: src.account; font.family: root.th.font; font.pixelSize: 12; font.bold: true; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(src, root.th.text) }
         }
-        FluentIcon { visible: src.mobile; x: parent.width - 22 - 24; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 24; color: root.th.textStrong }
+        FluentIcon { visible: src.mobile; x: parent.width - 22 - 24; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 24; color: root.th.onFill(src, root.th.textStrong) }
         Text {
             id: actText
             visible: !src.mobile && !!src.action
             anchors.right: parent.right; anchors.rightMargin: 26; anchors.verticalCenter: parent.verticalCenter
             textFormat: Text.PlainText
-            text: src.action; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brandForeground1
+            text: src.action; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(src, root.th.brandForeground1)
             font.underline: actHover.hovered
             HoverHandler { id: actHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: src.act() }

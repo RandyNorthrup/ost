@@ -146,6 +146,7 @@ Item {
             // More options: Edit name and Change profile picture.
             RowTool {
                 id: meMore
+                row: me
                 x: parent.width - 28 - width / 2; anchors.verticalCenter: parent.verticalCenter
                 icon: "more-horizontal-20"; tip: qsTr("More options"); active: meMenu.opened
                 onClicked: { const keys = activeFocus; meMenu.open(); meMenu.focusRing = keys }
@@ -330,10 +331,11 @@ Item {
                     Row {
                         visible: !crow.modelData.off_network
                         x: table.nameW - 120; anchors.verticalCenter: parent.verticalCenter; spacing: 0
-                        RowTool { id: chatTool; tabStop: false; about: crow.modelData.name || ""; anchors.verticalCenter: parent.verticalCenter; icon: "chat-20"; small: true; tip: qsTr("Chat"); onClicked: root.chatWith(crow.modelData.mri, crow.modelData.name) }
-                        RowTool { id: callTool; tabStop: false; about: crow.modelData.name || ""; anchors.verticalCenter: parent.verticalCenter; icon: "call-20"; small: true; tip: qsTr("Call"); onClicked: root.callPerson(crow.modelData.mri, crow.modelData.name) }
+                        RowTool { id: chatTool; row: crow; tabStop: false; about: crow.modelData.name || ""; anchors.verticalCenter: parent.verticalCenter; icon: "chat-20"; small: true; tip: qsTr("Chat"); onClicked: root.chatWith(crow.modelData.mri, crow.modelData.name) }
+                        RowTool { id: callTool; row: crow; tabStop: false; about: crow.modelData.name || ""; anchors.verticalCenter: parent.verticalCenter; icon: "call-20"; small: true; tip: qsTr("Call"); onClicked: root.callPerson(crow.modelData.mri, crow.modelData.name) }
                         RowTool {
                             id: moreTool
+                            row: crow
                             tabStop: false; about: crow.modelData.name || ""
                             anchors.verticalCenter: parent.verticalCenter
                             icon: "more-horizontal-20"; tip: qsTr("More options"); active: rowMenu.opened
@@ -369,6 +371,7 @@ Item {
                         RowTool {
                             id: copyTool
                             tabStop: false; about: crow.modelData.name || ""
+                            row: crow
                             anchors.verticalCenter: parent.verticalCenter
                             property bool done: false
                             icon: done ? "checkmark-16" : "copy-16"; small: true; tip: qsTr("Copy")
@@ -666,10 +669,12 @@ Item {
         /// arrows reach it, not Tab.
         property string about: ""
         property bool tabStop: true
+        /// The person's row it lies on (Theme.onFill).
+        property Rectangle row: null
         signal clicked()
         width: small ? 24 : 32; height: small ? 24 : 32; radius: 4
         color: rth.hovered || rt.active ? root.th.hc(root.th.pick("#F5F5F5", "#3D3D3D", "#000000"), root.th.hcHighlight) : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: rt.icon; size: rt.small ? 16 : 20; color: rt.active ? root.th.brand : root.th.onFill(rt, root.th.textStrong) }
+        FluentIcon { anchors.centerIn: parent; name: rt.icon; size: rt.small ? 16 : 20; color: root.th.onFill([rt, rt.row], rt.active ? root.th.brand : root.th.textStrong) }
         HoverHandler { id: rth; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: rt.clicked() }
         activeFocusOnTab: tabStop

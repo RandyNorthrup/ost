@@ -126,6 +126,7 @@ Popup {
                         readonly property bool ticked: own || root.selected.indexOf(cid) >= 0
                         width: list.width; height: isTeam ? 40 : 32
                         Rectangle {
+                            id: rowFill
                             anchors.fill: parent
                             color: rowHover.hovered && !row.own ? root.th.rowHover : "transparent"
                         }
@@ -145,13 +146,13 @@ Popup {
                             text: row.isTeam ? row.modelData.team.name : root.channelName(row.modelData.channel) + (row.own ? " " + qsTr("(Source)") : "")
                             font.family: root.th.font; font.pixelSize: 14
                             lineHeight: 20; lineHeightMode: Text.FixedHeight
-                            color: row.own ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : row.isTeam ? root.th.textStrong : root.th.text
+                            color: root.th.onFill(rowFill, row.own ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : row.isTeam ? root.th.textStrong : root.th.text)
                         }
                         FluentIcon {
                             visible: row.isTeam
                             x: label.x + label.width; anchors.verticalCenter: parent.verticalCenter; size: 20
                             name: root.open_[row.modelData.team.id] ? "chevron-up-20" : "chevron-down-20"
-                            color: root.th.textStrong
+                            color: root.th.onFill(rowFill, root.th.textStrong)
                         }
                         Rectangle {
                             id: box

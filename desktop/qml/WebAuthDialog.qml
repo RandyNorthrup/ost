@@ -332,7 +332,7 @@ Popup {
                         textFormat: Text.PlainText
                         text: accountRow.modelData
                         font.family: root.th.font; font.pixelSize: 14
-                        color: root.th.text
+                        color: root.th.onFill(accountRow, root.th.text)
                     }
                     HoverHandler { id: rowHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: accountRow.choose() }

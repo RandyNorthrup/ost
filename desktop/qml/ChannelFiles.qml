@@ -197,9 +197,9 @@ Item {
                 Row {
                     height: parent.height
                     Item { width: 64; height: parent.height; FluentIcon { anchors.centerIn: parent; name: frow.modelData.is_folder ? "folder-20-filled" : "document-20"; size: 20; color: root.ui.onFill(frow, frow.modelData.is_folder ? root.ui.hc("#C19C00", "#FFFFFF") : root.ui.textSecondary) } }
-                    Cell { width: table.wName; text: frow.modelData.name; strong: true }
-                    Cell { width: 180; text: root.ago(frow.modelData.modified) }
-                    Cell { width: 200; text: frow.modelData.modified_by }
+                    Cell { under: frow; width: table.wName; text: frow.modelData.name; strong: true }
+                    Cell { under: frow; width: 180; text: root.ago(frow.modelData.modified) }
+                    Cell { under: frow; width: 200; text: frow.modelData.modified_by }
                 }
                 Rectangle {
                     id: moreButton
@@ -382,8 +382,10 @@ Item {
     component Cell: Item {
         property alias text: t.text
         property bool strong: false
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         height: 48
-        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 12; elide: Text.ElideRight; font.family: root.ui.font; font.pixelSize: root.ui.base; color: parent.strong ? root.ui.text : root.ui.textStrong }
+        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 12; elide: Text.ElideRight; font.family: root.ui.font; font.pixelSize: root.ui.base; color: root.ui.onFill(parent.under, parent.strong ? root.ui.text : root.ui.textStrong) }
     }
 
     // Test harness hooks

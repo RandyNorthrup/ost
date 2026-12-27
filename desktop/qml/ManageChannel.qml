@@ -441,10 +441,11 @@ Rectangle {
                     Connections { target: page; function onChannelIdChanged() { memSec.open = memSec.index === 0 } }
                     width: membersTab.width
                     Rectangle {
+                        id: sectionHead
                         width: parent.width; height: 44; radius: 4
                         color: msHover.hovered ? page.th.hover : "transparent"
-                        FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: memSec.open ? "chevron-down-20" : "chevron-right-20"; size: 20; color: page.th.text }
-                        Text { x: 38; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: memSec.modelData[0]; font.family: page.th.font; font.pixelSize: 14; color: page.th.text }
+                        FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: memSec.open ? "chevron-down-20" : "chevron-right-20"; size: 20; color: page.th.onFill(sectionHead, page.th.text) }
+                        Text { x: 38; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: memSec.modelData[0]; font.family: page.th.font; font.pixelSize: 14; color: page.th.onFill(sectionHead, page.th.text) }
                         HoverHandler { id: msHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: memSec.open = !memSec.open }
                         activeFocusOnTab: true

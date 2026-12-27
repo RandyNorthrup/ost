@@ -476,11 +476,13 @@ Popup {
             Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
         }
         IconButton {
+            under: row
             visible: row.editing
             x: 469.6; icon: "dismiss-20"; label: qsTr("Cancel")
             onClicked: row.editing = false
         }
         IconButton {
+            under: row
             visible: row.editing
             x: 501.6; icon: "checkmark-20"; label: qsTr("Save")
             onClicked: { dlg.update(row.item.key, { name: nameEdit.text.trim() }); row.editing = false }
@@ -541,6 +543,7 @@ Popup {
             }
         }
         IconButton {
+            under: row
             visible: !row.editing
             x: 501.6; icon: "dismiss-20"; label: qsTr("Remove %1").arg(row.item.name || row.item.email || "")
             onClicked: dlg.staged = dlg.staged.filter(s => s.key !== row.item.key)
@@ -551,10 +554,12 @@ Popup {
         id: ib
         property string icon
         property string label
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         signal clicked()
         y: 6.3; width: 32; height: 31.3; radius: 4
         color: "transparent"
-        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: ibHover.hovered ? dlg.th.brand : dlg.th.textStrong }
+        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: dlg.th.onFill(ib.under, ibHover.hovered ? dlg.th.brand : dlg.th.textStrong) }
         HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
         Accessible.role: Accessible.Button

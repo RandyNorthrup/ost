@@ -288,7 +288,7 @@ Item {
                 visible: findInput.text.length > 0
                 x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 4
                 color: fch.hovered ? root.th.rowHover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textSecondary }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(findClear, root.th.textSecondary) }
                 HoverHandler { id: fch; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { findInput.text = ""; root.keyword = "" } }
                 Accessible.role: Accessible.Button
@@ -336,7 +336,7 @@ Item {
                     id: colButton
                     x: parent.width - 44; y: 6.33; width: 32; height: 31.33; radius: 4
                     color: cbh.hovered || colMenu.opened ? root.th.rowHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: colMenu.opened ? root.th.brand : root.th.onFill(colButton, root.th.textStrong) }
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(colButton, colMenu.opened ? root.th.brand : root.th.textStrong) }
                     HoverHandler { id: cbh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: colMenu.open() }
                     ToolTip.visible: cbh.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Manage column view")
@@ -368,7 +368,7 @@ Item {
                                                      color: cm.modelData.fixed ? root.th.disabled : root.th.onFill(box, "white") }
                                     }
                                     Text { x: 37; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: cm.modelData.label; font.family: root.th.font; font.pixelSize: 14
-                                           color: cm.modelData.fixed ? root.th.disabled : root.th.text }
+                                           color: root.th.onFill(cm, cm.modelData.fixed ? root.th.disabled : root.th.text) }
                                     HoverHandler { id: cmh; cursorShape: cm.modelData.fixed ? Qt.ArrowCursor : Qt.PointingHandCursor }
                                     TapHandler {
                                         enabled: !cm.modelData.fixed
@@ -410,7 +410,7 @@ Item {
                         x: 16; y: 18.33; width: 32; height: 31.33; radius: 4
                         color: sth.hovered ? root.th.rowHover : "transparent"
                         FluentIcon { anchors.centerIn: parent; name: crow.modelData.favorite ? "star-16-filled" : "star-16"; size: 16
-                                     color: crow.modelData.favorite ? root.th.brand : root.th.onFill(crow, root.th.textStrong) }
+                                     color: root.th.onFill([starButton, crow], crow.modelData.favorite ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: sth; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.op("favorite", crow.modelData, { on: !crow.modelData.favorite }) }
                         Accessible.role: Accessible.Button
@@ -428,10 +428,11 @@ Item {
                     Row {
                         visible: crow.hot
                         x: crow.nameCol.x + crow.nameCol.w - 18 - 96; y: 18.33
-                        RowTool { icon: "chat-20"; tip: qsTr("Chat"); usable: !!crow.modelData.mri; onClicked: root.chatWith(crow.modelData.mri, crow.modelData.name) }
-                        RowTool { icon: "call-20"; tip: qsTr("Audio call"); usable: !!crow.modelData.mri; onClicked: root.callPerson(crow.modelData.mri, crow.modelData.name) }
+                        RowTool { under: crow; icon: "chat-20"; tip: qsTr("Chat"); usable: !!crow.modelData.mri; onClicked: root.chatWith(crow.modelData.mri, crow.modelData.name) }
+                        RowTool { under: crow; icon: "call-20"; tip: qsTr("Audio call"); usable: !!crow.modelData.mri; onClicked: root.callPerson(crow.modelData.mri, crow.modelData.name) }
                         RowTool {
                             id: moreTool
+                            under: crow
                             icon: "more-horizontal-20"; tip: qsTr("More options"); active: rowMenu.opened
                             onClicked: rowMenu.open()
                             MenuPopup {
@@ -490,9 +491,9 @@ Item {
                             }
                         }
                     }
-                    Cell { readonly property var cc: root.col("CATEGORIES"); visible: !!cc; x: cc ? cc.x + 4 : 0; y: 8.33; width: cc ? cc.w - 4 : 0; text: (crow.modelData.categories || []).join(", ") }
-                    Cell { readonly property var cc: root.col("COMPANY"); visible: !!cc; x: cc ? cc.x + 4 : 0; y: 8.33; width: cc ? cc.w - 4 : 0; text: crow.modelData.company }
-                    Cell { readonly property var cc: root.col("OFFICE_LOCATION"); visible: !!cc; x: cc ? cc.x + 4 : 0; y: 8.33; width: cc ? cc.w - 4 : 0; text: crow.modelData.office_location }
+                    Cell { under: crow; readonly property var cc: root.col("CATEGORIES"); visible: !!cc; x: cc ? cc.x + 4 : 0; y: 8.33; width: cc ? cc.w - 4 : 0; text: (crow.modelData.categories || []).join(", ") }
+                    Cell { under: crow; readonly property var cc: root.col("COMPANY"); visible: !!cc; x: cc ? cc.x + 4 : 0; y: 8.33; width: cc ? cc.w - 4 : 0; text: crow.modelData.company }
+                    Cell { under: crow; readonly property var cc: root.col("OFFICE_LOCATION"); visible: !!cc; x: cc ? cc.x + 4 : 0; y: 8.33; width: cc ? cc.w - 4 : 0; text: crow.modelData.office_location }
                     HoverHandler { id: rh }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: modelData.name + (modelData.email ? ", " + modelData.email : "")
@@ -589,8 +590,8 @@ Item {
                     width: 312; height: 32; radius: 4
                     color: crh.hovered ? root.th.rowHover : "transparent"
                     Rectangle { x: 8; anchors.verticalCenter: parent.verticalCenter; width: 12; height: 12; radius: 6; color: root.catColor(catRow.modelData.color) }
-                    Text { x: 30; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: catRow.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                    FluentIcon { visible: catRow.on; x: parent.width - 22; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: root.th.textStrong }
+                    Text { x: 30; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: catRow.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(catRow, root.th.text) }
+                    FluentIcon { visible: catRow.on; x: parent.width - 22; anchors.verticalCenter: parent.verticalCenter; name: "checkmark-16"; size: 16; color: root.th.onFill(catRow, root.th.textStrong) }
                     HoverHandler { id: crh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: { root.op("category", catFlyout.contact, { name: catRow.modelData.name, color: catRow.modelData.color, on: !catRow.on }); catFlyout.done() } }
                     Accessible.role: Accessible.CheckBox
@@ -705,7 +706,7 @@ Item {
                     Rectangle {
                         visible: !!addDialog.picked && !!addDialog.picked.phone
                         width: 32; height: 32; radius: 16; color: "#4CCFCF"
-                        FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: "white" }
+                        FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: root.th.onFill(parent, "white") }
                     }
                     Column {
                         x: 42; anchors.verticalCenter: parent.verticalCenter
@@ -751,7 +752,7 @@ Item {
                         Rectangle {
                             visible: !!so.modelData.phone
                             x: 12; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32; radius: 16; color: "#4CCFCF"
-                            FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: "white" }
+                            FluentIcon { anchors.centerIn: parent; name: "person-20"; size: 20; color: root.th.onFill(parent, "white") }
                         }
                         Avatar { visible: !so.modelData.phone; x: 12; anchors.verticalCenter: parent.verticalCenter; size: 32; name: so.modelData.name || ""; photoId: so.modelData.mri || "" }
                         Row {
@@ -760,7 +761,7 @@ Item {
                                 anchors.verticalCenter: parent.verticalCenter
                                 textFormat: Text.StyledText
                                 text: so.modelData.phone ? root.th.esc(so.modelData.phone) : root.bolded(so.modelData.name || "", pickInput.text)
-                                font.family: root.th.font; font.pixelSize: 14; color: root.th.textStrong
+                                font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(so, root.th.textStrong)
                             }
                             Rectangle {
                                 visible: !!so.modelData.phone || !!so.modelData.guest
@@ -780,7 +781,7 @@ Item {
                             x: 60; y: 28; width: parent.width - 72; elide: Text.ElideRight
                             textFormat: Text.StyledText
                             text: root.boldedPrefix(so.modelData.detail || "", pickInput.text)
-                            font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary
+                            font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(so, root.th.textSecondary)
                         }
                         HoverHandler { id: soh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: addDialog.choose(so.modelData) }
@@ -945,11 +946,13 @@ Item {
         property string tip
         property bool active: false
         property bool usable: true
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         signal clicked()
         width: 32; height: 31.33; radius: 4
         opacity: rt.usable ? 1 : 0.4
         color: rth.hovered && rt.usable || rt.active ? root.th.hc(root.th.pick("#F5F5F5", "#3D3D3D", "#000000"), root.th.hcHighlight) : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: rt.icon; size: 20; color: rt.active ? root.th.brand : root.th.onFill(rt, root.th.textStrong) }
+        FluentIcon { anchors.centerIn: parent; name: rt.icon; size: 20; color: root.th.onFill([rt, rt.under], rt.active ? root.th.brand : root.th.textStrong) }
         HoverHandler { id: rth; cursorShape: rt.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: rt.usable; onTapped: rt.clicked() }
         ToolTip.visible: rth.hovered; ToolTip.delay: 500; ToolTip.text: rt.tip
@@ -958,8 +961,10 @@ Item {
     }
     component Cell: Item {
         property alias text: t.text
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         height: 52
-        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 4; elide: Text.ElideRight; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+        Text { id: t; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; width: parent.width - 4; elide: Text.ElideRight; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(parent.under, root.th.text) }
     }
     component DialogButton: Rectangle {
         id: db
@@ -972,7 +977,7 @@ Item {
                           : (dbh.hovered ? root.th.rowHover : root.th.surface)
         border.width: db.primary ? 0 : 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
         Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-               color: db.primary ? (db.enabled_ ? root.th.onFill(db, "white") : root.th.disabled) : root.th.text }
+               color: db.primary && !db.enabled_ ? root.th.disabled : root.th.onFill(db, db.primary ? "white" : root.th.text) }
         HoverHandler { id: dbh; cursorShape: db.enabled_ ? Qt.PointingHandCursor : Qt.ArrowCursor }
         TapHandler { enabled: db.enabled_; onTapped: db.clicked() }
         Accessible.role: Accessible.Button

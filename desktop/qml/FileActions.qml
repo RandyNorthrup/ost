@@ -2395,16 +2395,18 @@ Item {
         Accessible.name: label
         // Pin to Quick access: 24 px at the row's right (16 px glyph),
         // shown on hover, and always (solid) once pinned.
-        PinButton { visible: !!pr.lib && !pr.folded && (prh.hovered || pr.lib.pinned); x: 160; anchors.verticalCenter: parent.verticalCenter; lib: pr.lib }
+        PinButton { under: pr; visible: !!pr.lib && !pr.folded && (prh.hovered || pr.lib.pinned); x: 160; anchors.verticalCenter: parent.verticalCenter; lib: pr.lib }
     }
 
     component PinButton: Rectangle {
         id: pb
         property var lib: null
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         width: 24; height: 24; radius: 4
         color: pbh.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
         readonly property bool pinned: !!lib && lib.pinned
-        FluentIcon { anchors.centerIn: parent; name: pb.pinned ? "pin-16-filled" : "pin-16"; size: 16; color: root.th.onFill(pb, root.ink) }
+        FluentIcon { anchors.centerIn: parent; name: pb.pinned ? "pin-16-filled" : "pin-16"; size: 16; color: root.th.onFill([pb, pb.under], root.ink) }
         HoverHandler { id: pbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.pinLibrary(pb.lib, !pb.pinned) }
         ToolTip.visible: pbh.hovered; ToolTip.delay: 300

@@ -155,6 +155,7 @@ Popup {
         Accessible.name: label
         Accessible.onPressAction: dlg.mode = key
     }
+    // ink: shows only on the chosen card, which the pointer doesn't light
     component Check: Item {
         id: chk
         property string label

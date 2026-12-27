@@ -417,6 +417,8 @@ FluentSurface {
         id: ra
         property var it
         property bool on
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         readonly property var acts: root.actionsFor(it)
         anchors.right: parent.right; anchors.rightMargin: 12; anchors.verticalCenter: parent.verticalCenter
         spacing: 4
@@ -428,7 +430,7 @@ FluentSurface {
                 required property var modelData
                 width: 32; height: 32; radius: 4
                 color: abh.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: ab.modelData.icon; size: 20; color: abh.hovered ? root.th.brand : root.th.onFill(ab, root.th.textStrong) }
+                FluentIcon { anchors.centerIn: parent; name: ab.modelData.icon; size: 20; color: root.th.onFill([ab, ra.under], abh.hovered ? root.th.brand : root.th.textStrong) }
                 HoverHandler { id: abh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.action(ra.it, ab.modelData.act) }
                 ToolTip.visible: abh.hovered; ToolTip.delay: 500; ToolTip.text: ab.modelData.label
@@ -460,7 +462,7 @@ FluentSurface {
             width: parent ? parent.width : 0
             height: glyph ? 44 : kind === "person" || kind === "channel" || kind === "team" ? 48 : 50
             RowFill { id: prf; it: pr.it }
-            RowActions { id: pra; it: pr.it; on: prf.on }
+            RowActions { id: pra; it: pr.it; on: prf.on; under: prf }
             Avatar {
                 visible: !pr.glyph && pr.kind !== "file" && pr.kind !== "filetype" && !(pr.kind === "community" && !!pr.it.avatar)
                 x: 16; anchors.verticalCenter: parent.verticalCenter; size: 32
@@ -554,7 +556,7 @@ FluentSurface {
             property var it: ({})
             width: parent ? parent.width : 0; height: 50
             RowFill { id: erf; it: er.it }
-            RowActions { id: era; it: er.it; on: erf.on }
+            RowActions { id: era; it: er.it; on: erf.on; under: erf }
             Rectangle {
                 x: 16; anchors.verticalCenter: parent.verticalCenter
                 width: 32; height: 32; radius: 4; color: "transparent"

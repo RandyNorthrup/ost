@@ -1162,8 +1162,8 @@ Window {
         Row {
             id: bbRow
             anchors.centerIn: parent; spacing: 8
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: 20; color: bb.active ? win.th.brandForeground1 : win.th.onFill(bb, win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
-            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: bb.label; font.family: win.th.font; font.pixelSize: 14; color: bb.active ? win.th.brandForeground1 : win.th.onFill(bb, win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: bb.icon; size: 20; color: win.th.onFill(bb, bb.active ? win.th.brandForeground1 : win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
+            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: bb.label; font.family: win.th.font; font.pixelSize: 14; color: win.th.onFill(bb, bb.active ? win.th.brandForeground1 : win.th.pick("#424242", "#D6D6D6", "#FFFFFF")) }
         }
         HoverHandler { id: bbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: bb.clicked() }

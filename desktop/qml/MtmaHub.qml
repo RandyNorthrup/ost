@@ -679,8 +679,8 @@ Item {
                                     initialsText: name.charAt(0).toUpperCase()
                                     colorful: true; square: true; squareRadius: 2
                                 }
-                                Text { x: 40.67; width: 157.33; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: orgMenu.account.org || orgMenu.account.upn || ""; font.family: root.th.font; font.pixelSize: 14; color: orgHover.hovered ? root.th.brand : root.th.textStrong }
-                                FluentIcon { x: 210; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "chevron-right-20"; color: orgHover.hovered ? root.th.brand : root.th.textStrong }
+                                Text { x: 40.67; width: 157.33; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: orgMenu.account.org || orgMenu.account.upn || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(orgRow, orgHover.hovered ? root.th.brand : root.th.textStrong) }
+                                FluentIcon { x: 210; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "chevron-right-20"; color: root.th.onFill(orgRow, orgHover.hovered ? root.th.brand : root.th.textStrong) }
                                 HoverHandler { id: orgHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: switchMenu.opened ? switchMenu.close() : switchMenu.open() }
                                 Accessible.role: Accessible.Button
@@ -820,7 +820,7 @@ Item {
                 wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
                 font.family: root.th.font; font.pixelSize: 14; font.weight: en.entry.unread ? Font.Bold : Font.Normal
                 lineHeight: 20; lineHeightMode: Text.FixedHeight
-                color: root.th.text
+                color: root.th.onFill(en, root.th.text)
             }
             Text {
                 visible: !en.call && !!en.entry.subtitle
@@ -830,7 +830,7 @@ Item {
                 wrapMode: Text.Wrap; maximumLineCount: en.entry.kind === "chat" ? 2 : 1; elide: Text.ElideRight
                 font.family: root.th.font; font.pixelSize: 12
                 lineHeight: 16; lineHeightMode: Text.FixedHeight
-                color: en.entry.kind === "chat" ? root.th.textStrong : root.th.textSecondary
+                color: root.th.onFill(en, en.entry.kind === "chat" ? root.th.textStrong : root.th.textSecondary)
             }
             // A missed call's Call and Chat.
             Row {
@@ -860,7 +860,7 @@ Item {
             textFormat: Text.PlainText
             text: root.when(en.entry.time)
             font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight
-            color: root.th.textSecondary
+            color: root.th.onFill(en, root.th.textSecondary)
         }
         HoverHandler { id: enHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: en.picked() }

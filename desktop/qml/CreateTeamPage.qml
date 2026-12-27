@@ -198,9 +198,9 @@ Rectangle {
                         asynchronous: true; sourceSize: Qt.size(96, 96)
                         fillMode: Image.PreserveAspectFit
                     }
-                    Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.name; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
-                    Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.category; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
-                    Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.short_description; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
+                    Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.name; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.onFill(tcard, page.th.text) }
+                    Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.category; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.onFill(tcard, page.th.text) }
+                    Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: tcard.modelData.short_description; font.family: page.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.onFill(tcard, page.th.text) }
                 }
             }
         }
@@ -247,13 +247,13 @@ Rectangle {
                             initialsText: (acard.modelData.name || "").split(/\s+/).filter(w => w).slice(0, 2).map(w => w[0]).join("").toUpperCase()
                             photoId: "team:" + acard.modelData.id
                         }
-                        Text { x: 12.7; width: 254.7; y: 109; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.name || ""; font.family: page.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: page.th.text }
+                        Text { x: 12.7; width: 254.7; y: 109; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.name || ""; font.family: page.th.font; font.pixelSize: 16; font.weight: Font.Bold; lineHeight: 22; lineHeightMode: Text.FixedHeight; color: page.th.onFill(acard, page.th.text) }
                         Row {
                             anchors.horizontalCenter: parent.horizontalCenter; y: 161; spacing: 10
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: acard.modelData["public"] ? "globe-20" : "lock-closed-20-filled"; size: 12; color: page.th.text }
-                            Text { text: acard.modelData["public"] ? qsTr("Public") : qsTr("Private"); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: acard.modelData["public"] ? "globe-20" : "lock-closed-20-filled"; size: 12; color: page.th.onFill(acard, page.th.text) }
+                            Text { text: acard.modelData["public"] ? qsTr("Public") : qsTr("Private"); font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.onFill(acard, page.th.text) }
                         }
-                        Text { x: 12.7; width: 254.7; y: 217; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.description || ""; font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.text }
+                        Text { x: 12.7; width: 254.7; y: 217; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText; text: acard.modelData.description || ""; font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: page.th.onFill(acard, page.th.text) }
                     }
                 }
             }
@@ -317,9 +317,9 @@ Rectangle {
                         Accessible.name: modelData.name
                         onClicked: groupConfirm.start(modelData)
                         Avatar { x: 12.7; y: 12.7; size: 48; square: true; squareRadius: 4; name: gcard.modelData.name || "" }
-                        Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.name; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: page.th.text }
-                        Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.mail; font.family: page.th.font; font.pixelSize: 12; color: page.th.text }
-                        Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.description; font.family: page.th.font; font.pixelSize: 12; color: page.th.text }
+                        Text { x: 72.7; y: 12.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.name; font.family: page.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: page.th.onFill(gcard, page.th.text) }
+                        Text { x: 72.7; y: 33.7; width: 162.7; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.mail; font.family: page.th.font; font.pixelSize: 12; color: page.th.onFill(gcard, page.th.text) }
+                        Text { x: 12.7; y: 76.7; width: 234.7; maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight; textFormat: Text.PlainText; text: gcard.modelData.description; font.family: page.th.font; font.pixelSize: 12; color: page.th.onFill(gcard, page.th.text) }
                     }
                 }
             }

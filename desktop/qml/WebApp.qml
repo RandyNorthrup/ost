@@ -864,14 +864,15 @@ Item {
             }
             Item { width: 1; height: 56 }
             Rectangle {
+                id: retryButton
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 96; height: 32; radius: 4
                 color: retryHover.hovered ? root.th.hover : "transparent"
                 Row {
                     anchors.centerIn: parent
                     spacing: 6
-                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-clockwise-20"; size: 20; color: root.th.text }
-                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Retry"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                    FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-clockwise-20"; size: 20; color: root.th.onFill(retryButton, root.th.text) }
+                    Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Retry"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(retryButton, root.th.text) }
                 }
                 HoverHandler { id: retryHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: { root.addressRefused = false; root.reload() } }

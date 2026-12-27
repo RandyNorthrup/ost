@@ -70,7 +70,7 @@ Item {
         id: backBtn
         x: 12; y: 14.8; width: 32; height: 31.3; radius: 4
         color: backHover.hovered ? root.th.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.textStrong }
+        FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.onFill(backBtn, root.th.textStrong) }
         HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.back() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Back")
@@ -94,7 +94,7 @@ Item {
         id: uploadBtn
         x: 175.8; y: 73.7; width: uploadRow.implicitWidth + 24; height: 32; radius: 4
         color: uploadHover.hovered ? root.th.menuHover : "transparent"
-        Row { id: uploadRow; anchors.centerIn: parent; spacing: 8; FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-upload-20"; size: 18; color: root.th.textStrong } Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload an app"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.textStrong } }
+        Row { id: uploadRow; anchors.centerIn: parent; spacing: 8; FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-upload-20"; size: 18; color: root.th.onFill(uploadBtn, root.th.textStrong) } Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Upload an app"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(uploadBtn, root.th.textStrong) } }
         HoverHandler { id: uploadHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: uploadDialog.open() }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Upload an app")
@@ -103,7 +103,7 @@ Item {
         id: sortBtn
         x: parent.width - 341; y: 73.7; width: 96; height: 32; radius: 4
         color: sortHover.hovered || sortMenu.opened ? root.th.menuHover : "transparent"
-        Row { anchors.centerIn: parent; spacing: 8; FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-sort-20"; size: 20; color: sortMenu.opened ? root.th.brand : root.th.textStrong } Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Sort"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: sortMenu.opened ? root.th.brand : root.th.textStrong } }
+        Row { anchors.centerIn: parent; spacing: 8; FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "arrow-sort-20"; size: 20; color: root.th.onFill(sortBtn, sortMenu.opened ? root.th.brand : root.th.textStrong) } Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Sort"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(sortBtn, sortMenu.opened ? root.th.brand : root.th.textStrong) } }
         HoverHandler { id: sortHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: { sortMenu.parent = sortBtn; sortMenu.y = sortBtn.height + 2; sortMenu.open() } }
         Accessible.role: Accessible.Button; Accessible.name: qsTr("Sort")
@@ -146,8 +146,8 @@ Item {
                 id: rowItem
                 width: parent.width; height: 65
                 Rectangle { x: 1; width: parent.width; height: root.th.tableBorder; color: root.th.stroke }
-                Rectangle { anchors.fill: parent; anchors.leftMargin: 1; color: rowHover.hovered ? root.th.rowHover : "transparent" }
-                FluentIcon { x: 41; y: 25; name: entry.open ? "caret-down-12-filled" : "caret-right-12-filled"; size: 14; color: root.th.textStrong }
+                Rectangle { id: rowFill; anchors.fill: parent; anchors.leftMargin: 1; color: rowHover.hovered ? root.th.rowHover : "transparent" }
+                FluentIcon { x: 41; y: 25; name: entry.open ? "caret-down-12-filled" : "caret-right-12-filled"; size: 14; color: root.th.onFill(rowFill, root.th.textStrong) }
                 Item {
                     x: 63; y: 13.6; width: 36; height: 36
                     Rectangle { anchors.fill: parent; radius: 18; color: root.th.pick("#FAFAFA", "#292929", "#000000") }
@@ -155,8 +155,8 @@ Item {
                         sourceSize: Qt.size(72, 72); fillMode: Image.PreserveAspectCrop; asynchronous: true; smooth: true }
                     RoundedCorners { anchors.fill: parent; radius: 18; background: rowHover.hovered ? root.th.rowHover : root.th.surface }
                 }
-                Text { x: 106; y: 15.6; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: entry.modelData.name; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }
-                Text { x: 106; y: 35.6; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: entry.modelData.developer; font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
+                Text { x: 106; y: 15.6; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: entry.modelData.name; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.onFill(rowFill, root.th.text) }
+                Text { x: 106; y: 35.6; height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: entry.modelData.developer; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(rowFill, root.th.textSecondary) }
                 HoverHandler { id: rowHover }
                 TapHandler {
                     onTapped: { const e = Object.assign({}, root.expanded); e[entry.modelData.id] = !entry.open; root.expanded = e }
@@ -165,7 +165,7 @@ Item {
                     id: moreBtn
                     x: 1119.7 * parent.width / 1196; y: 24.6; width: 31.3; height: 16; radius: 4
                     color: moreHover.hovered ? root.th.menuHover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.textStrong }
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([rowFill, moreBtn], root.th.textStrong) }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { rowMenu.parent = moreBtn; rowMenu.y = moreBtn.height + 4; rowMenu.x = moreBtn.width - 129; rowMenu.open() } }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("More options")
@@ -217,7 +217,7 @@ Item {
                             id: rmBtn
                             x: parent.width - 52.3; anchors.verticalCenter: parent.verticalCenter; width: 21.3; height: 21.3; radius: 4
                             color: rmHover.hovered ? root.th.menuHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.textStrong }
+                            FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.onFill(rmBtn, root.th.textStrong) }
                             HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: removeDialog.start(entry.modelData, place.modelData) }
                             Accessible.role: Accessible.Button; Accessible.name: qsTr("Remove")
@@ -266,20 +266,20 @@ Item {
             id: upClose
             x: 543.3; y: 24.7; width: 32; height: 31.3; radius: 4
             color: upCloseHover.hovered ? root.th.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.textStrong }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: root.th.onFill(upClose, root.th.textStrong) }
             HoverHandler { id: upCloseHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: uploadDialog.close() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
         }
         Item {
             x: 32; y: 88; width: 536; height: 96
-            FluentSurface { anchors.fill: parent; depth: 2; radius: 4; color: subHover.hovered ? root.th.menuHover : root.th.surface; borderColor: root.th.stroke }
+            FluentSurface { id: subFill; anchors.fill: parent; depth: 2; radius: 4; color: subHover.hovered ? root.th.menuHover : root.th.surface; borderColor: root.th.stroke }
             Rectangle {
                 x: 20.7; y: 16; width: 64; height: 64; radius: 4; color: root.th.pick("#E8EBFA", "#2B2B40", "#000000")
                 FluentIcon { anchors.centerIn: parent; name: "arrow-upload-20"; size: 40; color: root.th.brandForeground1 }
             }
-            Text { x: 116.7; y: 18; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Submit an app to your org"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text }
-            Text { x: 116.7; y: 46; width: 398.7; wrapMode: Text.Wrap; lineHeight: 16; lineHeightMode: Text.FixedHeight; text: qsTr("Submit an app to your IT admin for approval and check the status of your submissions."); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Light; color: root.th.text }
+            Text { x: 116.7; y: 18; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Submit an app to your org"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.onFill(subFill, root.th.text) }
+            Text { x: 116.7; y: 46; width: 398.7; wrapMode: Text.Wrap; lineHeight: 16; lineHeightMode: Text.FixedHeight; text: qsTr("Submit an app to your IT admin for approval and check the status of your submissions."); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Light; color: root.th.onFill(subFill, root.th.text) }
             HoverHandler { id: subHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { uploadDialog.close(); root.submitApp() } }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Submit an app to your org")

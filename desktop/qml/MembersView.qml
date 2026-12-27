@@ -305,7 +305,7 @@ Item {
                                 width: chip.implicitWidth + 16; height: 23.3; radius: 4
                                 color: "transparent"
                                 border.color: view.th.pick("#DCE0FA", "#3D3E78", "#FFFFFF"); border.width: 0.67
-                                Text { id: chip; anchors.centerIn: parent; textFormat: Text.PlainText; text: tagChip.modelData; font.family: view.th.font; font.pixelSize: 12; font.weight: Font.Bold; color: view.th.brandForeground1 }
+                                Text { id: chip; anchors.centerIn: parent; textFormat: Text.PlainText; text: tagChip.modelData; font.family: view.th.font; font.pixelSize: 12; font.weight: Font.Bold; color: view.th.onFill(row, view.th.brandForeground1) }
                             }
                         }
                     }
@@ -387,7 +387,7 @@ Item {
                         visible: row.removable && (rowHover.hovered || row.keysIn)
                         x: 4 + grid.col * 5 + 10; y: 6.7; width: 32; height: 31.3; radius: 4
                         color: "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: rmHover.hovered ? view.th.brand : view.th.textStrong }
+                        FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: view.th.onFill(row, rmHover.hovered ? view.th.brand : view.th.textStrong) }
                         HoverHandler { id: rmHover; cursorShape: Qt.PointingHandCursor }
                         function take() { Backends.chat.channelAction("team-membership", view.teamId, view.teamThread, JSON.stringify({ mri: row.modelData.mri, update: "Left" })) }
                         TapHandler { onTapped: remove.take() }

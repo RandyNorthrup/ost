@@ -340,6 +340,7 @@ Item {
                             color: root.th.pick("#E8EBFA", "#2F2F4A", "#000000")
                             FluentIcon { anchors.centerIn: parent; name: skillTile.modelData[0]; size: 20; color: root.th.brand }
                         }
+                        // ink: High contrast is dark too, and has 8% of white under it
                         Text {
                             x: 60; width: parent.width - 72; anchors.verticalCenter: parent.verticalCenter
                             textFormat: Text.PlainText

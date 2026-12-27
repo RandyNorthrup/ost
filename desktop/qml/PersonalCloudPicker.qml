@@ -123,8 +123,8 @@ Popup {
                     width: parent.width; height: 36; radius: 4
                     color: on ? root.th.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : plHover.hovered ? root.th.menuHover : "transparent"
                     Rectangle { visible: pl.on; x: -12; y: 8; width: 3; height: 20; radius: 1.5; color: root.th.brand }
-                    FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 20; name: pl.modelData.icon; color: pl.on ? root.th.brand : root.th.text }
-                    Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pl.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: pl.on ? Font.DemiBold : Font.Normal; color: root.th.text }
+                    FluentIcon { x: 10; anchors.verticalCenter: parent.verticalCenter; size: 20; name: pl.modelData.icon; color: root.th.onFill(pl, pl.on ? root.th.brand : root.th.text) }
+                    Text { x: 36; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: pl.modelData.label; font.family: root.th.font; font.pixelSize: 14; font.weight: pl.on ? Font.DemiBold : Font.Normal; color: root.th.onFill(pl, root.th.text) }
                     HoverHandler { id: plHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.go(pl.modelData.key) }
                     Accessible.role: Accessible.PageTab
@@ -193,13 +193,13 @@ Popup {
                 Column {
                     x: listPane.nameX; anchors.verticalCenter: parent.verticalCenter
                     width: Math.max(60, listPane.timeX - listPane.nameX - 10)
-                    Text { width: parent.width; textFormat: Text.PlainText; text: rw.modelData.name; elide: Text.ElideMiddle; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                    Text { visible: rw.modelData.size > 0 && root.place === "myfiles"; textFormat: Text.PlainText; text: root.size(rw.modelData.size); font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary }
+                    Text { width: parent.width; textFormat: Text.PlainText; text: rw.modelData.name; elide: Text.ElideMiddle; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(rw, root.th.text) }
+                    Text { visible: rw.modelData.size > 0 && root.place === "myfiles"; textFormat: Text.PlainText; text: root.size(rw.modelData.size); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(rw, root.th.textSecondary) }
                 }
-                Text { x: listPane.timeX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.ago(rw.modelData.time); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                Text { x: listPane.timeX; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: root.ago(rw.modelData.time); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(rw, root.th.text) }
                 Text { visible: listPane.showBy; x: cols.width * 0.62; anchors.verticalCenter: parent.verticalCenter; width: parent.width - x - 8; elide: Text.ElideRight
                     textFormat: Text.PlainText
-                    text: rw.modelData.modified_by; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
+                    text: rw.modelData.modified_by; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(rw, root.th.text) }
                 Rectangle { y: parent.height - 1; width: parent.width; height: 1; color: root.th.divider }
                 HoverHandler { id: rwHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.tap(rw.modelData) }
@@ -229,10 +229,11 @@ Popup {
                 Accessible.name: qsTr("Attach")
             }
             Rectangle {
+                id: cancelButton
                 width: 80; height: 32; radius: 4
                 color: cnHover.hovered ? root.th.menuHover : root.th.surface
                 border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
-                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(cancelButton, root.th.text) }
                 HoverHandler { id: cnHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.close() }
                 Accessible.role: Accessible.Button

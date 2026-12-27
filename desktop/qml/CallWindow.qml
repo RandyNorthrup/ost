@@ -8074,7 +8074,7 @@ Window {
                     Text {
                         id: cLabel
                         anchors.centerIn: parent; textFormat: Text.PlainText; text: hcFillC.modelData.label
-                        color: !parent.usable ? theme.disabled : parent.modelData.primary ? theme.onFill(hcFillC, "white") : theme.text
+                        color: !parent.usable ? theme.disabled : theme.onFill(hcFillC, parent.modelData.primary ? "white" : theme.text)
                         font.family: theme.font; font.pixelSize: theme.base; font.weight: parent.modelData.primary ? Font.DemiBold : Font.Normal
                     }
                     TapHandler {

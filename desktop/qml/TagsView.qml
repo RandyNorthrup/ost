@@ -296,6 +296,7 @@ Item {
                                 }
                             }
                             IconButton {
+                                under: personRow
                                 visible: view.canChange
                                 x: parent.width - 40; y: 6.3
                                 icon: "dismiss-20"; label: qsTr("Remove %1").arg(personRow.modelData.name || "")
@@ -506,6 +507,7 @@ Item {
                         Accessible.name: qsTr("Restore")
                     }
                     IconButton {
+                        under: tagRow
                         id: more
                         visible: !table.deletedRows
                         x: parent.width - 40; y: 6.3
@@ -535,19 +537,22 @@ Item {
     }
     // The round tag badge.
     component Badge: Rectangle {
+        id: badge
         property int size: 32
         width: size; height: size; radius: size / 2
         color: view.th.pick("#C5CBFA", "#3D3E78", "#FFFFFF")
-        FluentIcon { anchors.centerIn: parent; name: parent.size > 36 ? "tag-24" : "tag-20"; size: parent.size > 36 ? 24 : 20; color: view.th.pick("#444791", "#C5CBFA", "#FFFFFF") }
+        FluentIcon { anchors.centerIn: parent; name: parent.size > 36 ? "tag-24" : "tag-20"; size: parent.size > 36 ? 24 : 20; color: view.th.onFill(badge, view.th.pick("#444791", "#C5CBFA", "#FFFFFF")) }
     }
     component IconButton: Rectangle {
         id: ib
         property string icon
         property string label
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         signal clicked()
         width: 32; height: 31.3; radius: 4
         color: ibHover.hovered ? view.th.menuHover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: view.th.onFill(ib, ibHover.hovered ? view.th.brand : view.th.textStrong) }
+        FluentIcon { anchors.centerIn: parent; name: ib.icon; size: 20; color: view.th.onFill([ib, ib.under], ibHover.hovered ? view.th.brand : view.th.textStrong) }
         HoverHandler { id: ibHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: ib.clicked() }
         Accessible.role: Accessible.Button

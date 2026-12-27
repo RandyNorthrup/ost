@@ -103,6 +103,7 @@ Popup {
             visible: !pop.series && Math.floor(index / 7) < Math.ceil((pop.month.getDay() + new Date(pop.month.getFullYear(), pop.month.getMonth() + 1, 0).getDate()) / 7)
             x: 16.67 + (index % 7) * 28; y: 127.67 + Math.floor(index / 7) * 28; width: 28; height: 28
             Rectangle {
+                id: pickedFill
                 visible: cell.picked
                 anchors.fill: parent
                 color: pop.th.pick("#DCE0FA", "#2F2F4A", "#1AEBFF")
@@ -111,6 +112,7 @@ Popup {
                 Rectangle { visible: cell.nextPicked && !cell.prevPicked; x: parent.width - 6; width: 6; height: parent.height; color: parent.color }
             }
             Rectangle {
+                id: todayFill
                 visible: cell.today
                 x: 2; y: 2; width: 24; height: 24; radius: 12; color: pop.th.brand
             }
@@ -119,7 +121,7 @@ Popup {
                 textFormat: Text.PlainText
                 text: cell.day.getDate()
                 font.family: pop.th.font; font.pixelSize: 12; font.weight: cell.today ? Font.DemiBold : Font.Normal
-                color: cell.today ? "white" : cell.past ? pop.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : !cell.inMonth ? pop.th.pick("#707070", "#ADADAD", "#FFFFFF") : pop.th.text
+                color: pop.th.onFill([pickedFill, todayFill], cell.today ? "white" : cell.past ? pop.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : !cell.inMonth ? pop.th.pick("#707070", "#ADADAD", "#FFFFFF") : pop.th.text)
             }
             TapHandler {
                 enabled: !cell.past
@@ -151,7 +153,7 @@ Popup {
                 anchors.centerIn: parent
                 textFormat: Text.PlainText
                 text: Qt.locale().dayName(wd.index, Locale.NarrowFormat); font.family: pop.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                color: wd.picked ? pop.th.text : pop.th.textStrong
+                color: pop.th.onFill(wd, wd.picked ? pop.th.text : pop.th.textStrong)
             }
             HoverHandler { id: wdHover; cursorShape: wd.required ? Qt.ArrowCursor : Qt.PointingHandCursor }
             TapHandler {
@@ -178,9 +180,10 @@ Popup {
             readonly property bool on: index < 3 ? pop.hasTime(pop.presets[index]) : !!pop.custom
             x: 230.67 + pop.tx; y: 66.67 + index * 42; width: 270; height: 36
             Rectangle {
+                id: tickBox
                 x: 8; y: 10; width: 16; height: 16; radius: 2
                 color: trow.on ? pop.th.checkedFill : "transparent"; border.width: 0.67; border.color: trow.on ? pop.th.checkedFill : pop.th.textSecondary
-                FluentIcon { visible: trow.on; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: "white" }
+                FluentIcon { visible: trow.on; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: pop.th.onFill(tickBox, "white") }
             }
             Text { x: 32; height: 36; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: trow.modelData; font.family: pop.th.font; font.pixelSize: 14; color: trow.on ? pop.th.text : pop.th.textSecondary }
             TapHandler { onTapped: trow.index < 3 ? pop.toggleTime(pop.presets[trow.index]) : pop.toggleCustom() }

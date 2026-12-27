@@ -155,29 +155,29 @@ Popup {
         property var app
         property bool full: false
         width: full ? 848 : 834; height: full ? 122 : 86
-        FluentSurface { anchors.fill: parent; depth: 4; radius: 4; color: cardHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface }
+        FluentSurface { id: cardFill; anchors.fill: parent; depth: 4; radius: 4; color: cardHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface }
         AppIcon { x: 19; y: 14.5; width: 32; height: 32; src: card.app.icon || ""; background: cardHover.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : root.th.surface }
         Row {
             x: 61; y: 12; height: 20; spacing: 0
-            Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: card.app.name; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.text; elide: Text.ElideRight; width: Math.min(implicitWidth, card.width - 120) }
+            Text { height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: card.app.name; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: root.th.onFill(cardFill, root.th.text); elide: Text.ElideRight; width: Math.min(implicitWidth, card.width - 120) }
             // The agent mark: a 20 px box holding Fluent's Sparkle (regular)
             // at 12 px (measured on winpc).
             Item {
                 visible: !!card.app.agent
                 width: 20; height: 20
-                FluentIcon { anchors.centerIn: parent; name: "sparkle-20"; size: 12; color: root.th.textSecondary }
+                FluentIcon { anchors.centerIn: parent; name: "sparkle-20"; size: 12; color: root.th.onFill(cardFill, root.th.textSecondary) }
                 Accessible.role: Accessible.Graphic; Accessible.name: qsTr("Includes an agent and uses AI")
             }
         }
-        Text { visible: card.full; x: 61; y: 33; height: 16; verticalAlignment: Text.AlignVCenter; width: card.width - 80; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.app.developer || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+        Text { visible: card.full; x: 61; y: 33; height: 16; verticalAlignment: Text.AlignVCenter; width: card.width - 80; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.app.developer || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(cardFill, root.th.text) }
         // The short description: beside the icon under the name, or (See
         // all) across the card under the developer.
-        Text { x: card.full ? 19 : 61; y: card.full ? 61 : 33; height: 16; verticalAlignment: Text.AlignVCenter; width: card.width - x - 40 - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.app.short || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+        Text { x: card.full ? 19 : 61; y: card.full ? 61 : 33; height: 16; verticalAlignment: Text.AlignVCenter; width: card.width - x - 40 - 12; elide: Text.ElideRight; textFormat: Text.PlainText; text: card.app.short || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(cardFill, root.th.text) }
         Row {
             visible: (card.app.count || 0) > 0
             x: 19; y: card.full ? 87 : 59; height: 16; spacing: 3
-            FluentIcon { y: 0; name: "star-16-filled"; size: 16; color: root.th.brandFill }
-            Text { height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.StyledText; text: "<b>" + root.th.esc(card.app.average_text) + "</b> (" + root.th.esc(card.app.count_text) + " ratings)"; font.family: root.th.font; font.pixelSize: 12; color: root.th.text }
+            FluentIcon { y: 0; name: "star-16-filled"; size: 16; color: root.th.onFill(cardFill, root.th.brandFill) }
+            Text { height: 16; verticalAlignment: Text.AlignVCenter; textFormat: Text.StyledText; text: "<b>" + root.th.esc(card.app.average_text) + "</b> (" + root.th.esc(card.app.count_text) + " ratings)"; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(cardFill, root.th.text) }
         }
         HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.openApp(card.app.id) }
