@@ -1522,6 +1522,37 @@ mod tests {
         }
     }
 
+    /// TASK-0967: what is kept in a profile is read only once it is known to
+    /// be the signed-in account's.
+    #[test]
+    fn a_start_reads_nothing_kept_before_it_knows_whose_it_is() {
+        let start = fn_body(include_str!("backend_qobject.rs"), "pub fn start(");
+        // Signed out, whose the kept drafts are isn't known: none is read.
+        assert!(
+            start
+                .contains("if stored {\n            CHAT.with(|c| c.publish_drafts());\n        }")
+        );
+        // (This account's refused sign-in renewed silently: its drafts show
+        // meanwhile.)
+        let renewal = &start[start.find("self.as_mut().renew_sign_in();").unwrap()..];
+        let renewal = &renewal[..renewal.find("return;").unwrap()];
+        assert!(
+            renewal.contains("CHAT.with(|c| c.publish_drafts());"),
+            "the renewal's"
+        );
+        // The load begun before the window reads nothing of another
+        // account's either (its answered chat requests).
+        let backend = include_str!("backend.rs");
+        let early = &backend[backend.find("pub fn prefetch_overview() {").unwrap()..];
+        let early = &early[..early.find("\n}\n").unwrap()];
+        assert!(
+            early
+                .find("forget_another_accounts_state();")
+                .expect("the early load's")
+                < early.find("load_overview()").expect("the early load")
+        );
+    }
+
     /// Every window of its own in the QML shows nothing of the account
     /// before once another signs in or a sign-in is refused (Codex security
     /// review on #976): a file whose root is a Window, or that makes one,

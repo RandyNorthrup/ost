@@ -297,6 +297,12 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   <METHOD> <url> <name>` checks that every such request had the same
   value for that query parameter (Trouter's endpoint id across a
   restart), and a flow's `log <targets>` adds to the app's log for it.
+- **Whose profile.** A flow starts signed in as the synthetic account;
+  with `noseed` nobody is, and the app starts at the sign-in page. Files in
+  a flow's `seed/` folder (`state/ost/…`, `cache/ost/…`) are in the profile
+  before the app starts, as an earlier run or another account left them.
+  `like <flow>` takes another flow's routes and `seed/` too, its own
+  winning.
 - **Time.** Each flow names its own limit (`timeout <secs>`, its first
   step; 120 s when it names none) and fails past it. The workflow gives
   all the flows 10 minutes together (`run.py --budget 600`): a flow that
@@ -329,7 +335,12 @@ integration flows in [`tools/coverage/flows`](../../tools/coverage/flows).
   down); and a chat made for you while OST was closed (TASK-0707): at the
   next start, the push channel's report of lost pushes, the chat sync
   read from the token the last start kept, the new chat's first page read
-  and the chat shown unread, under the same push endpoint.
+  and the chat shown unread, under the same push endpoint;
+  and another account in a profile (TASK-0967): the last account's queued
+  message, draft, answered chat request, timelines and file listings go
+  before anything reads them, at a start, a device-code sign-in and a
+  sign-in on Microsoft's page, and stay when the same account signs in
+  again.
 
 ## Left out of the measurement
 

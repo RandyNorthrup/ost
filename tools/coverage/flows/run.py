@@ -6,6 +6,7 @@
 Each flow is a directory with:
   routes.json  the mock services' answers for it (ost-mock-services' format),
                added after common-routes.json's (a flow's route wins);
+  seed/        files the profile starts with, if any (state/ost/…, cache/ost/…);
   steps.txt    what to do and check, one step a line ('#' comments):
                  timeout <secs>         the flow's own time limit, from the app's start
                                         through its last step (default 120); a flow over it
@@ -13,6 +14,10 @@ Each flow is a directory with:
                  log <targets>          more of the app's log for this flow (RUST_LOG
                                         directives added to the run's, such as
                                         teams_cli::api::chat_sync=info). Before the others.
+                 like <flow>…           these flows' routes and seed/ too, before its own
+                                        (its own win). Before the others.
+                 noseed                 nobody is signed in: the app starts at the sign-in
+                                        page. Before the others.
                  wait <secs> <regex>    until the app's log has a line matching it
                  rc <command>           a harness command (desktop/qml/HarnessTimers.qml:
                                         "js <expression>" logs "RC js <its JSON>")
@@ -132,11 +137,19 @@ class Flow:
         else:
             self.timeout = DEFAULT_TIMEOUT
         self.log_targets = ""
-        while self.steps and self.steps[0][1].split()[0] == "log":
-            self.log_targets += "," + self.steps[0][1].split(" ", 1)[1].strip()
+        self.signed_in = True
+        self.folders = [path]  # whose routes and seed/ it takes, its own last
+        while self.steps and self.steps[0][1].split()[0] in ("log", "like", "noseed"):
+            word, _, rest = self.steps[0][1].partition(" ")
+            if word == "log":
+                self.log_targets += "," + rest.strip()
+            elif word == "like":
+                self.folders[-1:-1] = [os.path.join(HERE, name) for name in rest.split()]
+            else:
+                self.signed_in = False
             self.steps = self.steps[1:]
-        if any(line.split()[0] in ("timeout", "log") for _, line in self.steps):
-            raise FlowFailed("timeout and log go first in steps.txt")
+        if any(line.split()[0] in ("timeout", "log", "like", "noseed") for _, line in self.steps):
+            raise FlowFailed("timeout, log, like and noseed go first in steps.txt")
         self.deadline = None
 
     def read_steps(self):
@@ -170,13 +183,14 @@ class Flow:
 
     def start(self):
         routes = json.load(open(os.path.join(HERE, "common-routes.json")))
-        routes += json.load(open(os.path.join(self.path, "routes.json")))
+        for folder in self.folders:
+            routes += json.load(open(os.path.join(folder, "routes.json")))
+            # (files a flow's routes name stay relative to the flow)
+            for f in os.listdir(folder):
+                if f.endswith(".json") and f != "routes.json":
+                    shutil.copy(os.path.join(folder, f), self.dir)
         merged = os.path.join(self.dir, "routes.json")
         json.dump(routes, open(merged, "w"))
-        # (files a flow's routes name stay relative to the flow)
-        for f in os.listdir(self.path):
-            if f.endswith(".json") and f != "routes.json":
-                shutil.copy(os.path.join(self.path, f), self.dir)
         self.mock_proc = subprocess.Popen(
             [self.mock, "serve", merged, self.state],
             stdout=open(os.path.join(self.dir, "mock.log"), "w"),
@@ -189,7 +203,11 @@ class Flow:
         else:
             raise FlowFailed("the mock services didn't start")
         env = self.env()
-        subprocess.run([self.mock, "seed"], env=env, check=True)
+        if self.signed_in:
+            subprocess.run([self.mock, "seed"], env=env, check=True)
+        for folder in self.folders:
+            if os.path.isdir(os.path.join(folder, "seed")):
+                shutil.copytree(os.path.join(folder, "seed"), self.dir, dirs_exist_ok=True)
         env.update(
             OST_MOCK_SERVICES=open(os.path.join(self.state, "addr")).read().strip(),
             OST_MOCK_SERVICES_CA=os.path.join(self.state, "ca.pem"),

@@ -2496,6 +2496,149 @@ fn a_busy_camera_shows_from_its_fifth_failed_start_in_the_call() {
     assert!(!note_camera_start(g, true));
 }
 
+/// TASK-0967: what a run holds of its account goes at once from memory and
+/// from the disk, at a sign-out and when another account takes its place:
+/// queued sends, an unsaved edit, a cancel on its way, an answered chat
+/// request, a chat read back after a message loss, a call's tag, the kept
+/// timelines and listings, the organization's backgrounds. A listing or a
+/// timeline read for it that comes in later isn't kept.
+#[test]
+fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
+    use crate::{edit_drafts, scheduled_cancels, timeline_cache};
+    let _opens = net_tests::KEPT_OPEN_TURN.blocking_lock();
+    let turn = |lock: &'static std::sync::Mutex<()>| lock.lock().unwrap_or_else(|e| e.into_inner());
+    let _account = turn(&beyond_latest_tests::ACCOUNT_TURN);
+    let _cancels = turn(&scheduled_cancels::TEST_LOCK);
+    let _edits = turn(&edit_drafts::TEST_LOCK);
+    let effects = crate::video_effects::test_roots::held();
+    let dir = std::env::temp_dir().join(format!("ost-account-held-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let a = "8:orgid:0a0a0a0a-0000-4000-8000-00000000000a";
+    let chat = "19:held-0967@thread.v2";
+    let queue = dir.join("outbox.json");
+    std::fs::write(
+        &queue,
+        json!([{
+            "conversation_id": chat, "client_message_id": "967", "content": "<p>A's</p>",
+            "display_name": "A", "sender_mri": a, "compose_time": "2026-12-25T10:00:00.000Z",
+            "arrival_ms": 1_798_200_000_000_i64, "created_ms": 4_102_444_800_000_i64,
+            "state": "Retrying", "pipeline_status": null, "failures": 1, "queued": true,
+            "server_id": null,
+        }])
+        .to_string(),
+    )
+    .unwrap();
+    let outbox = api::outbox::Outbox::open(Some(queue.clone()));
+    let cancels = dir.join("scheduled-cancels.json");
+    scheduled_cancels::reset_for_test(Some(cancels.clone()));
+    scheduled_cancels::add(scheduled_cancels::Pending {
+        id: "cancel-0967".into(),
+        conversation: chat.into(),
+        send_at_ms: 4_102_444_800_000,
+        account: a.into(),
+        row: json!({ "id": "cancel-0967" }),
+        edit: None,
+    });
+    edit_drafts::keep(chat, "1", edit_drafts::EditBack::default());
+    answered_requests()
+        .lock()
+        .unwrap()
+        .insert(chat.into(), "Accepted".into());
+    unread_check_beyond_latest()
+        .lock()
+        .unwrap()
+        .insert(chat.into());
+    let tag = teams_cli::calling::outgoing::new_call_tag();
+    effects.tenant_loads();
+    let timelines = dir.join("timelines");
+    *timeline_cache::TEST_DIR.lock().unwrap() = Some(timelines.clone());
+    let timeline = [api::messages::MessageView {
+        id: "1".into(),
+        text: "A's".into(),
+        ..Default::default()
+    }];
+    let begun = timeline_cache::generation();
+    let keep_timeline =
+        || timeline_cache::save(begun, timeline_cache::snapshot(), chat, a, &timeline);
+    keep_timeline();
+    let listings = [
+        ("d", drive_kept()),
+        ("c", channel_files_kept()),
+        ("p", picker_kept()),
+        ("s", share_info_kept()),
+    ];
+    let key = format!("{a}|root");
+    let epochs = listings.map(|(_, kept)| kept.lock().unwrap().epoch());
+    let keep_listings = || {
+        for ((kind, kept), epoch) in listings.iter().zip(epochs) {
+            kept_put(kept, kind, epoch, &key, "A's files");
+        }
+    };
+    keep_listings();
+
+    // Which of them are still held, by name.
+    let held = || {
+        let mut v: Vec<String> = [
+            ("a queued send", !outbox.for_conversation(chat).is_empty()),
+            (
+                "the queue's file",
+                std::fs::read_to_string(&queue).is_ok_and(|t| t.contains("A's")),
+            ),
+            (
+                "a cancel on its way",
+                !scheduled_cancels::pending_of(a).is_empty(),
+            ),
+            ("the cancels' file", cancels.exists()),
+            ("an unsaved edit", edit_drafts::draft(chat, "1").is_some()),
+            ("an answered request", request_listed(chat, true)),
+            (
+                "a chat read back",
+                unread_check_beyond_latest().lock().unwrap().contains(chat),
+            ),
+            (
+                "a call's tag",
+                teams_cli::calling::outgoing::call_tag_issued(&tag),
+            ),
+            (
+                "the organization's backgrounds",
+                crate::video_effects::tenant_loaded(),
+            ),
+            ("a timeline", timeline_cache::load(chat, a).is_some()),
+        ]
+        .into_iter()
+        .filter(|(_, there)| *there)
+        .map(|(what, _)| what.to_string())
+        .collect();
+        for (kind, kept) in listings {
+            if kept.lock().unwrap().get(&key).is_some() {
+                v.push(format!("listing {kind}"));
+            }
+            if listings_disk()
+                .unwrap()
+                .get(&format!("{kind}:{key}"))
+                .is_some()
+            {
+                v.push(format!("listing {kind} on disk"));
+            }
+        }
+        v
+    };
+    assert_eq!(held().len(), 18, "all of it to begin with: {:?}", held());
+    forget_what_is_held(&outbox);
+    assert_eq!(held(), [""; 0], "still held");
+    // What was being read for the account comes in only now.
+    keep_timeline();
+    keep_listings();
+    assert_eq!(held(), [""; 0], "kept after it went");
+
+    scheduled_cancels::reset_for_test(None);
+    *timeline_cache::TEST_DIR.lock().unwrap() = None;
+    let _ = std::fs::remove_dir_all(listings_dir().unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 // backend.rs' network helpers against the engine's test server.
 #[path = "backend_net_tests.rs"]
 mod net_tests;

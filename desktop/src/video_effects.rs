@@ -128,7 +128,7 @@ fn roots() -> Roots {
 /// alone, while a test holds them.
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
-mod test_roots {
+pub(crate) mod test_roots {
     use super::Roots;
     use std::path::Path;
     use std::sync::Mutex;
@@ -172,6 +172,13 @@ mod test_roots {
 
     pub(crate) struct Guard {
         _lock: tokio::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Guard {
+        /// Your organization's backgrounds have loaded: it has none.
+        pub(crate) fn tenant_loads(&self) {
+            *super::TENANT.lock().unwrap() = Some(Vec::new());
+        }
     }
 
     impl Drop for Guard {

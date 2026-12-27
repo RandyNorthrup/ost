@@ -140,8 +140,13 @@ impl qobject::Backend {
         {
             tracing::warn!("account files clean-up not started: {e}");
         }
-        CHAT.with(|c| c.publish_drafts());
         let stored = teams_cli::auth::has_credentials();
+        // (Signed out: whose the kept drafts are isn't known before the
+        // sign-in. Its load shows them when they are that account's, or
+        // they went before it: TASK-0967.)
+        if stored {
+            CHAT.with(|c| c.publish_drafts());
+        }
         self.as_mut().set_has_credentials(stored);
         self.as_mut().set_personal_account(
             teams_cli::config::Config::load()
@@ -173,6 +178,9 @@ impl qobject::Backend {
             if !self.rust().renewal.under_way() {
                 self.as_mut().set_has_credentials(false);
                 self.as_mut().begin_sign_in();
+            } else {
+                // (This account's own renewal: its drafts show meanwhile.)
+                CHAT.with(|c| c.publish_drafts());
             }
             return;
         }
@@ -1476,15 +1484,10 @@ impl qobject::Backend {
                 .set_status_text(QString::from(short_error(&e).as_str()));
             return;
         }
-        // The kept OneDrive and channel Files listings go with the account,
-        // on disk too, on every way out below (TASK-0511).
-        forget_kept_listings_everywhere();
-        // So do the timelines kept on disk (TASK-0493).
-        crate::timeline_cache::clear();
-        // And the organization's backgrounds (TASK-0641).
-        crate::video_effects::forget_tenant();
-        // And the queued sends, drafts and answered chat requests, of the
-        // first account too (its profile stays for the next sign-in).
+        // What this run and its files hold of the account goes, on every way
+        // out below: listings, timelines, backgrounds, queued sends, drafts
+        // and answered chat requests, of the first account too (its profile
+        // stays for the next sign-in).
         forget_signed_out_account_state(upn.as_deref());
         // The drafts in memory too, before the window leaves its chat
         // (below): its box's save then writes nothing (Codex on #870).

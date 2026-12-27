@@ -8579,7 +8579,8 @@ fn forget_kept_listings() {
     share_info_kept().lock().unwrap().clear();
 }
 
-/// [`forget_kept_listings`], and the ones on disk too (sign-out).
+/// [`forget_kept_listings`], and the ones on disk too (sign-out, or
+/// another account here).
 fn forget_kept_listings_everywhere() {
     forget_kept_listings();
     if let Some(d) = listings_disk() {
@@ -8616,10 +8617,20 @@ fn is_from_disk(age: std::time::Duration) -> bool {
 /// once, as Teams does, and revalidates them.
 fn listings_disk() -> Option<&'static api::drive_speed::DiskKept> {
     static DISK: OnceLock<Option<api::drive_speed::DiskKept>> = OnceLock::new();
-    DISK.get_or_init(|| {
-        api::disk_cache::base().map(|b| api::drive_speed::DiskKept::new(b.join("listings"), 80))
-    })
-    .as_ref()
+    DISK.get_or_init(|| listings_dir().map(|d| api::drive_speed::DiskKept::new(d, 80)))
+        .as_ref()
+}
+
+#[cfg(not(test))]
+fn listings_dir() -> Option<std::path::PathBuf> {
+    api::disk_cache::base().map(|b| b.join("listings"))
+}
+
+/// Tests' own (their process's), never the person's.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn listings_dir() -> Option<std::path::PathBuf> {
+    Some(std::env::temp_dir().join(format!("ost-test-listings-{}", std::process::id())))
 }
 
 /// A kept listing and its age: the one in memory, else the one kept on
@@ -9307,10 +9318,16 @@ fn take_beyond_latest(ids: &[String]) -> HashSet<String> {
 mod beyond_latest_tests {
     use super::*;
 
+    /// Held by the tests of what the process keeps of its account and no
+    /// other lock guards: the chats read back after a message loss, the
+    /// answered chat requests, the calls' tags, the kept listings.
+    pub(super) static ACCOUNT_TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     // Codex on #486: a check takes the chats it covers from the set of
     // those read back after a message loss; the others wait for theirs.
     #[test]
     fn a_check_takes_only_the_read_back_chats_it_reads() {
+        let _turn = ACCOUNT_TURN.lock().unwrap_or_else(|e| e.into_inner());
         unread_check_beyond_latest().lock().unwrap().extend([
             "19:beyond-a@thread.v2".to_string(),
             "19:beyond-b@thread.v2".to_string(),
@@ -11520,10 +11537,11 @@ pub fn wipe_web_storage_if_signed_out() {
         return;
     };
     // A sign-out made elsewhere (`teams-cli logout`) leaves the kept
-    // timelines and the account's state files too: they go here, before
-    // anything can show or send them (a draft saved as the window closed
-    // after signing out goes too).
+    // timelines and listings and the account's state files too: they go
+    // here, before anything can show or send them (a draft saved as the
+    // window closed after signing out goes too).
     crate::timeline_cache::clear();
+    forget_kept_listings_everywhere();
     remove_profile_state_files();
     wipe_marked_web_storage(&marker, &web_storage_dirs());
 }
@@ -11697,20 +11715,19 @@ fn remove_state_files_in(dir: &std::path::Path, profile: Option<&str>) {
     }
 }
 
-/// Signing out of this profile's account (the first account's too, whose
-/// profile stays): the messages queued to send, the drafts and the
-/// answered chat requests go, in memory and on disk, so a later sign-in
-/// here neither shows nor sends them under another account.
-/// `upn`: the account's address, read before the sign-out cleared it.
-pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
-    // (Its org pinned to the app bar: its address is no longer an
-    // account here, TASK-0995.)
-    if let Some(upn) = upn
-        && let Err(e) = teams_cli::config::set_hub_pin(upn, false)
-    {
-        tracing::warn!("pinned org not removed: {e}");
-    }
-    outbox().clear();
+/// What this run holds of its account goes: at its sign-out, and when
+/// another account signs in or starts here. One list for both, so what one
+/// of them clears the other can't leave (TASK-0967). The listings, the
+/// timelines, the queued sends and the cancels go from the disk with it.
+/// (The drafts are each caller's: they live in the chat's object.)
+fn forget_what_is_held(outbox: &api::outbox::Outbox) {
+    // The kept OneDrive and channel Files listings (TASK-0511).
+    forget_kept_listings_everywhere();
+    // The timelines (TASK-0493).
+    crate::timeline_cache::clear();
+    // The organization's backgrounds (TASK-0641).
+    crate::video_effects::forget_tenant();
+    outbox.clear();
     // (The edits that weren't saved, kept in memory, TASK-1012.)
     crate::edit_drafts::clear();
     // (Cancels of its scheduled messages still on their way: never sent
@@ -11725,6 +11742,23 @@ pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
         s.clear();
     }
     teams_cli::calling::outgoing::forget_call_tags();
+}
+
+/// Signing out of this profile's account (the first account's too, whose
+/// profile stays): what this run holds of it ([`forget_what_is_held`]), the
+/// messages queued to send, the drafts and the answered chat requests among
+/// it, go in memory and on disk, so a later sign-in here neither shows nor
+/// sends them under another account.
+/// `upn`: the account's address, read before the sign-out cleared it.
+pub(crate) fn forget_signed_out_account_state(upn: Option<&str>) {
+    // (Its org pinned to the app bar: its address is no longer an
+    // account here, TASK-0995.)
+    if let Some(upn) = upn
+        && let Err(e) = teams_cli::config::set_hub_pin(upn, false)
+    {
+        tracing::warn!("pinned org not removed: {e}");
+    }
+    forget_what_is_held(outbox());
     remove_profile_state_files();
 }
 
@@ -11815,16 +11849,11 @@ pub(crate) fn forget_another_accounts_state() {
         return;
     }
     tracing::info!("signed in as another account than the kept sends and drafts are: they went");
-    outbox().clear();
-    crate::scheduled_cancels::clear();
-    if let Ok(mut m) = answered_requests().lock() {
-        m.clear();
-    }
+    forget_what_is_held(outbox());
     api::emoticons::forget_fun_media(&cache_base());
     remove_account_files();
     crate::launcher_badge::clear_own_up_next();
     remove_fetchable_account_content();
-    crate::timeline_cache::clear();
     roam_slots().lock().unwrap().clear();
     CHAT.with(|c| c.forget_kept_drafts());
 }
@@ -11966,6 +11995,10 @@ pub fn prefetch_overview() {
     if !teams_cli::auth::has_credentials() || account_policy_refusal().is_some() {
         return;
     }
+    // (Another account's kept state goes before the load reads any of it:
+    // its answered chat requests were listed as this one's, TASK-0967. The
+    // window's start asks again, for a start without this load.)
+    forget_another_accounts_state();
     let load = runtime().spawn(load_overview());
     *OVERVIEW_PREFETCH.lock().unwrap_or_else(|e| e.into_inner()) = Some(load);
 }

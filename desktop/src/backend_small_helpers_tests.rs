@@ -56,6 +56,9 @@ fn the_systems_zone_and_edge_are_found_or_not() {
 /// this run's calls' tagged events and untagged events go on.
 #[test]
 fn a_call_event_from_an_earlier_run_is_dropped() {
+    let _turn = beyond_latest_tests::ACCOUNT_TURN
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let ours = teams_cli::calling::outgoing::new_call_tag();
     assert!(!event_of_another_run(Some(&ours)));
     assert!(event_of_another_run(Some("0123456789ab")));
