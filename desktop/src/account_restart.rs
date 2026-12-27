@@ -291,6 +291,15 @@ pub(crate) fn begin_restart_for(reason: Reason) -> bool {
     true
 }
 
+/// Whether a refusal's restart goes after it asked to drop the refused
+/// sign-in: `dropped`, it went; else whether a sign-in is `stored` now.
+/// Only a sign-in stored since the refusal calls it off (Codex on #1074);
+/// the session moved on by a sign-out or another end of the sign-in leaves
+/// nothing to lose, and one stored a moment later the new process loads.
+pub(crate) fn restart_goes(dropped: bool, stored: bool) -> bool {
+    dropped || !stored
+}
+
 /// The same account signed in again while a refusal's restart waited for
 /// a call (TASK-1188): it doesn't restart after all.
 pub(crate) fn cancel_restart() {

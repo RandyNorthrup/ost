@@ -275,14 +275,15 @@ impl qobject::FilesBackend {
                 .as_str(),
         ));
         let qt = self.qt_thread();
+        // (Held from the click on: account_restart::download.)
+        let work = crate::account_restart::download(async move {
+            let client = TeamsClient::new().await?;
+            let bytes = api::video_clips::playable(&client, &url, None, None).await?;
+            let saved = api::files::save_unique(&dir, CLIP_DOWNLOAD_NAME, &bytes)?;
+            anyhow::Ok(place_download(saved, target.as_deref()))
+        });
         runtime().spawn(async move {
-            let result = crate::account_restart::download(async {
-                let client = TeamsClient::new().await?;
-                let bytes = api::video_clips::playable(&client, &url, None, None).await?;
-                let saved = api::files::save_unique(&dir, CLIP_DOWNLOAD_NAME, &bytes)?;
-                anyhow::Ok(place_download(saved, target.as_deref()))
-            })
-            .await;
+            let result = work.await;
             let msg = match result {
                 Ok(path) => tr("Saved %1 to %2")
                     .replace(
@@ -799,19 +800,29 @@ impl qobject::FilesBackend {
             PendingSave::Clip(url) => self.as_mut().run_clip_download(url, dir, Some(target)),
             PendingSave::Zip { op, items, name } => {
                 let qt = self.qt_thread();
+                // (Held from the click on: account_restart::download.)
+                let work = crate::account_restart::download(async move {
+                    let saved =
+                        api::zip_download::download(&items, &dir, Some(name.as_str())).await?;
+                    let p = place_download(saved, Some(&target));
+                    anyhow::Ok(
+                        json!({ "path": p.display().to_string(), "name": p.file_name().and_then(|n| n.to_str()).unwrap_or_default() }),
+                    )
+                });
                 runtime().spawn(async move {
-                    let result = crate::account_restart::download(async {
-                        let saved = api::zip_download::download(&items, &dir, Some(name.as_str())).await?;
-                        let p = place_download(saved, Some(&target));
-                        anyhow::Ok(json!({ "path": p.display().to_string(), "name": p.file_name().and_then(|n| n.to_str()).unwrap_or_default() }))
-                    })
-                    .await;
+                    let result = work.await;
                     let (v, e) = match result {
                         Ok(v) => (v.to_string(), String::new()),
                         Err(e) => (String::new(), short_error(&e)),
                     };
-                    // identity_mask: no people (a zip save's result)
-                    let _ = qt.queue(move |mut this| this.as_mut().drive_action_done(QString::from(op.as_str()), QString::from(v.as_str()), QString::from(e.as_str())));
+                    let _ = qt.queue(move |mut this| {
+                        // identity_mask: no people (a zip save's result)
+                        this.as_mut().drive_action_done(
+                            QString::from(op.as_str()),
+                            QString::from(v.as_str()),
+                            QString::from(e.as_str()),
+                        )
+                    });
                 });
             }
         }
@@ -827,14 +838,15 @@ impl qobject::FilesBackend {
             teams_cli::i18n::tr_id("Downloading...", "files:k9b1qlyvw").as_str(),
         ));
         let qt = self.qt_thread();
+        // (Held from the click on: account_restart::download.)
+        let work = crate::account_restart::download(async move {
+            let client = TeamsClient::new().await?;
+            let saved = api::drive::download(&client, &item, &dir).await?;
+            anyhow::Ok(place_download(saved, target.as_deref()))
+        });
         runtime().spawn(async move {
             let started = std::time::Instant::now();
-            let result = crate::account_restart::download(async {
-                let client = TeamsClient::new().await?;
-                let saved = api::drive::download(&client, &item, &dir).await?;
-                anyhow::Ok(place_download(saved, target.as_deref()))
-            })
-            .await;
+            let result = work.await;
             api::drive_speed::timing("download", started, usize::from(result.is_ok()));
             let msg = match result {
                 Ok(path) => {
@@ -1930,13 +1942,14 @@ impl qobject::FilesBackend {
             teams_cli::i18n::tr_id("Downloading...", "files:k9b1qlyvw").as_str(),
         ));
         let qt = self.qt_thread();
+        // (Held from the click on: account_restart::download.)
+        let work = crate::account_restart::download(async move {
+            let client = TeamsClient::new().await?;
+            let saved = api::files::download(&client, &file, &dir).await?;
+            anyhow::Ok(place_download(saved, target.as_deref()))
+        });
         runtime().spawn(async move {
-            let result = crate::account_restart::download(async {
-                let client = TeamsClient::new().await?;
-                let saved = api::files::download(&client, &file, &dir).await?;
-                anyhow::Ok(place_download(saved, target.as_deref()))
-            })
-            .await;
+            let result = work.await;
             let msg = match result {
                 Ok(path) => {
                     tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");

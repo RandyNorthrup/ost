@@ -1092,6 +1092,23 @@ fn a_message_given_back_under_the_seal_is_in_its_file_before_its_hold_goes() {
     }
 }
 
+/// After asking to drop the refused sign-in: a sign-in stored since the
+/// refusal calls the restart off (its own callback goes on; Codex on
+/// #1074). Dropped, the restart goes.
+#[test]
+fn a_sign_in_stored_since_the_refusal_calls_the_restart_off() {
+    assert!(!restart_goes(false, true));
+    assert!(restart_goes(true, false), "dropped");
+}
+
+/// The session moved on by a sign-out or another end of the sign-in, and
+/// nothing stored: nothing left to lose, the restart goes (a sign-in
+/// stored a moment later the new process loads).
+#[test]
+fn a_session_moved_on_with_nothing_stored_still_restarts() {
+    assert!(restart_goes(false, false));
+}
+
 /// A hold lasts while it lives: each one's drop ends only its own.
 #[test]
 fn a_hold_lasts_while_it_lives() {
@@ -1178,7 +1195,8 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
     assert!(views < session && session < page);
     assert!(refused[..wait].contains("if restart {"));
     // The wait: a call, a send, what else holds it; ended by a cancel.
-    let free = fn_body("fn restart_when_free(");
+    assert!(fn_body("fn restart_when_free(").contains("self.restart_once_free(refused, begun);"));
+    let free = fn_body("fn restart_once_free(");
     let still = free
         .find("still_restarting(begun)")
         .expect("ends when called off");
@@ -1197,19 +1215,32 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
     let quit = free.find("quit_application();").expect("main's exec");
     assert!(still < send && send < call && call < held && held < gone);
     assert!(gone < restart && restart < quit);
+    // Held between the wait's last look and the restart (a download
+    // clicked meanwhile): it waits on, before anything goes.
+    let decided = free.find("let Some(decided) = decided else {").unwrap();
+    let again = free
+        .find("if crate::account_restart::held_now() {\n")
+        .expect("held since the last look");
+    assert!(decided < again && again < gone);
+    assert!(free[again..gone].contains("this.as_mut().restart_once_free(refused, begun);"));
     let arm = |head: &str| {
         let kept = &free[gone..restart];
         let at = kept.find(head).unwrap_or_else(|| panic!("{head}"));
         let end = kept[at..].find("return;").expect("no restart");
         &kept[at..at + end]
     };
+    // Not dropped: a sign-in stored since the refusal (Codex on #1074) keeps
+    // its tokens, no restart, and its own callback goes on (no words of the
+    // refusal's); with nothing stored the restart goes (restart_goes).
+    let since = arm("Ok(dropped) => {");
     assert!(
-        free[gone..restart].contains("Ok(true) => {}"),
-        "dropped: on"
+        since.contains("let stored = !dropped && teams_cli::auth::has_credentials();"),
+        "{since}"
     );
-    // A sign-in stored since the refusal (Codex on #1074): its tokens stay,
-    // no restart, and its own callback goes on (no words of the refusal's).
-    let since = arm("Ok(false) => {");
+    assert!(
+        since.contains("if !crate::account_restart::restart_goes(dropped, stored) {"),
+        "{since}"
+    );
     assert!(
         since.contains("crate::account_restart::cancel_restart();"),
         "{since}"

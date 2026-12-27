@@ -439,15 +439,15 @@ impl qobject::CalendarBackend {
             call_id.to_string(),
         );
         let qt = self.qt_thread();
+        // (Held from the click on: account_restart::download.)
+        let work = crate::account_restart::download(async move {
+            let client = TeamsClient::new().await?;
+            let (name, bytes) = api::attendance::file(&client, &thread, &call, &organizer).await?;
+            let name = name.unwrap_or_else(|| "Attendance report.csv".to_string());
+            api::files::save_unique(&dir, &name, &bytes)
+        });
         runtime().spawn(async move {
-            let result = crate::account_restart::download(async {
-                let client = TeamsClient::new().await?;
-                let (name, bytes) =
-                    api::attendance::file(&client, &thread, &call, &organizer).await?;
-                let name = name.unwrap_or_else(|| "Attendance report.csv".to_string());
-                api::files::save_unique(&dir, &name, &bytes)
-            })
-            .await;
+            let result = work.await;
             let msg = match result {
                 Ok(_) => {
                     tracing::info!("attendance report saved");
@@ -916,17 +916,22 @@ impl qobject::CalendarBackend {
                         if !download && !crate::link_gate::previewable_locally(&s("name")) {
                             anyhow::bail!(tr("This file can't be previewed. Download it to open it."));
                         }
-                        let bytes = crate::account_restart::download(api::event_form::attachment_bytes(&client, &s("id"), &s("attachmentId"))).await?;
-                        let dir = if download {
-                            download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?
-                        } else {
-                            // Opened in its app: kept in OST's cache, one of the
-                            // folders open_local_path opens.
-                            // (This profile's own folder, gone at sign-out:
-                            // TASK-0996.)
-                            teams_cli::private_fs::account_dir("attachments")?
-                        };
-                        let path = crate::account_restart::download_now(|| teams_cli::api::files::save_unique(&dir, &s("name"), &bytes))?;
+                        // (One hold over its bytes and its file.)
+                        let (dir, path) = crate::account_restart::download(async {
+                            let bytes = api::event_form::attachment_bytes(&client, &s("id"), &s("attachmentId")).await?;
+                            let dir = if download {
+                                download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?
+                            } else {
+                                // Opened in its app: kept in OST's cache, one of the
+                                // folders open_local_path opens.
+                                // (This profile's own folder, gone at sign-out:
+                                // TASK-0996.)
+                                teams_cli::private_fs::account_dir("attachments")?
+                            };
+                            let path = teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?;
+                            anyhow::Ok((dir, path))
+                        })
+                        .await?;
                         // (Opened in its app: what OST wrote is recorded, so
                         // one saved there since is kept at sign-out:
                         // TASK-0998.)

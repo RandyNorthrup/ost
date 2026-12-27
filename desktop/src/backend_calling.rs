@@ -4155,21 +4155,22 @@ impl qobject::CallBackend {
         }
         let Some(dir) = download_dir() else { return };
         let qt = self.qt_thread();
+        // (Held from the click on: account_restart::download.)
+        let work = crate::account_restart::download(async move {
+            let client = TeamsClient::new().await?;
+            let zip = api::biometric::Biometric::new(&client)
+                .await?
+                .export(&kind)
+                .await?;
+            let path = dir.join(format!("{kind}_profile.zip"));
+            // Your voice or face profile: readable by you alone (0600,
+            // written whole; never through a link left at its name).
+            teams_cli::private_fs::write_private(&path, &zip)?;
+            api::downloads::record(&path);
+            anyhow::Ok(path)
+        });
         runtime().spawn(async move {
-            let result = crate::account_restart::download(async {
-                let client = TeamsClient::new().await?;
-                let zip = api::biometric::Biometric::new(&client)
-                    .await?
-                    .export(&kind)
-                    .await?;
-                let path = dir.join(format!("{kind}_profile.zip"));
-                // Your voice or face profile: readable by you alone (0600,
-                // written whole; never through a link left at its name).
-                teams_cli::private_fs::write_private(&path, &zip)?;
-                api::downloads::record(&path);
-                anyhow::Ok(path)
-            })
-            .await;
+            let result = work.await;
             let text = match result {
                 Ok(p) => tr("Downloaded %1").replace(
                     "%1",

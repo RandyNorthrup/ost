@@ -9891,13 +9891,19 @@ impl qobject::ChatBackend {
         } else {
             String::new()
         }));
+        // (A download holds a refusal's restart from the click on, its
+        // link's look-up too; the download itself in
+        // account_restart::download, below.)
+        let held = dir
+            .is_some()
+            .then(|| crate::account_restart::hold(crate::account_restart::HoldKind::Download));
         runtime().spawn(async move {
+            let _held = held;
             let result = async {
                 let client = TeamsClient::new().await?;
                 let item = api::drive::item_by_url(&client, &url).await?;
                 match dir {
                     Some(dir) => {
-                        // (A refused sign-in's restart waits for it, TASK-1188.)
                         let path = crate::account_restart::download(api::drive::download(&client, &item, &dir)).await?;
                         tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");
                         Ok(file_downloaded(false))

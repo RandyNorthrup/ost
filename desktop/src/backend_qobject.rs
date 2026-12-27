@@ -684,7 +684,10 @@ impl qobject::Backend {
         self.as_mut().set_signed_in(false);
         let restart = may_restart && crate::account_restart::begin_restart_for(reason);
         // (Its sign-in session, as it is after the refusal: only that one's
-        // tokens go at the restart, never a sign-in's stored meanwhile.)
+        // tokens go at the restart, never a sign-in's stored meanwhile. Read
+        // here, not where the refusal happened (the refresh that ended the
+        // session doesn't hand its number on): no sign-in can be stored in
+        // between, its page opens only below.)
         let refused = teams_cli::auth::session();
         // (The sign-in page, Microsoft's page in it for an ended session, as
         // before: the same account may sign in again while a call holds the
@@ -725,9 +728,17 @@ impl qobject::Backend {
     /// in again meanwhile (cancel_restart). `refused`: the refused sign-in's
     /// session ([`teams_cli::auth::session`] at the refusal).
     fn restart_when_free(self: Pin<&mut Self>, refused: u64) {
-        let qt = self.qt_thread();
         let begun = crate::account_restart::restart_now();
         crate::account_restart::waits_for(None);
+        self.restart_once_free(refused, begun);
+    }
+
+    /// [`Self::restart_when_free`]'s wait for the restart `begun`
+    /// ([`crate::account_restart::restart_now`]), and the restart; waiting
+    /// again when something took a hold between its last look and the
+    /// restart (a download from its click on).
+    fn restart_once_free(self: Pin<&mut Self>, refused: u64, begun: u64) {
+        let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut said: Option<crate::account_restart::Waits> = None;
             // (A message being sent holds it from when it is first seen
@@ -784,6 +795,11 @@ impl qobject::Backend {
                 let Some(decided) = decided else {
                     return;
                 };
+                // (Held since the wait's last look: it waits on.)
+                if crate::account_restart::held_now() {
+                    this.as_mut().restart_once_free(refused, begun);
+                    return;
+                }
                 // (The refused sign-in's tokens go, so the new process loads
                 // nothing; another account's, stored meanwhile, stay. Tokens
                 // that couldn't go would refuse the new process again: no
@@ -792,16 +808,21 @@ impl qobject::Backend {
                 // sign-in, as at the refusal: not a sign-out's wipe.)
                 if decided.reason != crate::account_restart::Reason::AnotherAccount {
                     match teams_cli::auth::drop_refused_sign_in(refused) {
-                        Ok(true) => {}
-                        // A sign-in stored since the refusal, its own callback
-                        // still queued behind this (Codex on #1074): its tokens
-                        // stay and no restart; that callback goes on as after
-                        // any sign-in (the same account's goes on here,
-                        // another's restarts for it).
-                        Ok(false) => {
-                            tracing::info!("signed in since the refusal: no restart");
-                            crate::account_restart::cancel_restart();
-                            return;
+                        // Not dropped, the session moved on: a sign-in stored
+                        // since the refusal, its own callback still queued
+                        // behind this (Codex on #1074), keeps its tokens and
+                        // no restart; that callback goes on as after any
+                        // sign-in (the same account's goes on here, another's
+                        // restarts for it). A sign-out or another end of the
+                        // sign-in instead, nothing stored: nothing left to
+                        // drop, and the restart goes.
+                        Ok(dropped) => {
+                            let stored = !dropped && teams_cli::auth::has_credentials();
+                            if !crate::account_restart::restart_goes(dropped, stored) {
+                                tracing::info!("signed in since the refusal: no restart");
+                                crate::account_restart::cancel_restart();
+                                return;
+                            }
                         }
                         Err(e) => {
                             tracing::warn!(
