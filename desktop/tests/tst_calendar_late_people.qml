@@ -54,6 +54,9 @@ Item {
         readonly property var form: view.pageFormForTest()
 
         function open(event) {
+            // (The form of the test before, still with its changes: over it
+            // a page would ask "Discard event" first.)
+            view.closeForm()
             view.openPage(event || listed)
             compare(form.mode, "edit")
             tryVerify(() => view.openPageForTest().open)

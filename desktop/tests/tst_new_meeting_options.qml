@@ -75,7 +75,10 @@ Item {
         name: "NewMeetingOptions"
         when: windowShown
 
+        // (The form before closed first: over one with changes a new one
+        // asks "Discard event".)
         function newForm() {
+            view.closeForm()
             view.newAgentMeeting(null, "Plan", "2027-01-11T09:00:00", 30, "")
             const form = view.form
             verify(form, "the form")
@@ -209,6 +212,7 @@ Item {
         }
         function openKind(kind) {
             if (kind === "meeting") return newForm()
+            view.closeForm()
             view.openVirtualAppointment()
             const form = view.form
             verify(form.virtualAppointment, "a virtual appointment")
@@ -535,6 +539,7 @@ Item {
             const dialog = view.form ? findChild(view, "meetingOptionsDialog") : null
             if (dialog && dialog.visible) closeDialog(dialog)
             if (view.form) { view.form.optionsWanted = false; view.form.optionsSaved = null }
+            view.closeForm()
         }
 
         function test_an_open_options_dialog_shows_the_set_picks() {
@@ -789,6 +794,7 @@ Item {
             const form = dlgForm()
             const [dialog, said] = parts()
             form.optionsWanted = true
+            view.closeForm()
             view.openPage({ id: "B", subject: "B", join_url: otherLink, is_organizer: true, start: "2027-01-11T09:00:00", end: "2027-01-11T09:30:00" }, "")
             verify(view.form === form, "the same form")
             compare(form.event.join_url, otherLink, "B open")

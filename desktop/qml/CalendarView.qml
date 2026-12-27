@@ -657,11 +657,15 @@ Item {
         if (s && !isNaN(s)) form.setTimesForTest(s, new Date(s.getTime() + (minutes || 30) * 60000))
         form.prefill(subject, body)
     }
-    /// A page left in Activity with changes not saved (keepHostedEdits) is
-    /// about to be reused here: Teams' "Discard event" first; `then` runs
-    /// once it's discarded (true: wait for the answer).
+    /// The one form is about to be reused while it holds changes not
+    /// saved: open here (a meeting scheduled from a chat, a link's; TASK-1347),
+    /// in its own window, or left in Activity (keepHostedEdits). Teams'
+    /// "Discard event" first; `then` runs once it's discarded (true: wait
+    /// for the answer).
     function guardRetained(then) {
-        if (!keepHostedEdits || !form || form.readOnly || !(form.dirty || form.outlookChanged)) return false
+        if (!form || !(keepHostedEdits || layerOpen || form.poppedOut)) return false
+        if (form.readOnly || !(form.dirty || form.outlookChanged)) return false
+        if (formPopout) { formPopout.raise(); formPopout.requestActivate() }
         form.confirmLeave(function () { keepHostedEdits = false; then() })
         return true
     }
@@ -6337,6 +6341,7 @@ Item {
         // brings that window back, its draft kept, rather than resetting
         // the form under it.)
         if (formPopout) { formPopout.raise(); formPopout.requestActivate(); return }
+        if (guardRetained(function () { openChannelMeetingForm() })) return
         openForm(null, [], null)
         form.channelForm = true
         popOutForm(qsTr("New meeting"), 1225, 712)

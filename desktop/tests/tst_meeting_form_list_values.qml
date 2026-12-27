@@ -74,7 +74,7 @@ Item {
             find(form, it => it.opened === true && typeof it.close === "function" && it.modal === true, [], []).forEach(p => p.close())
             form.timeOpen = false
             form.paneOpen = true
-            view.formOpen = false
+            view.closeForm()
         }
 
         function series(form) {

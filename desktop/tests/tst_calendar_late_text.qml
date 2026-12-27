@@ -42,7 +42,10 @@ Item {
         readonly property var form: view.pageFormForTest()
         readonly property var box: form.bodyEditorForTest()
 
+        // (The form before closed first: over one with changes a new one
+        // asks "Discard event".)
         function open(id) {
+            view.closeForm()
             view.openPage({
                 id: id, subject: "Plan", event_type: "singleInstance", is_organizer: true, ical_uid: "ABCD",
                 organizer_address: "me@example.test", attendees: [{ address: "ann@example.test", name: "Ann", kind: "required", response: "none" }],
