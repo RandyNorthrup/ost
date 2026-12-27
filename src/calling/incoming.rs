@@ -1723,6 +1723,18 @@ impl ActiveCall {
             "participants": { "from": { "id": "8:orgid:abc", "displayName": "Ada" } },
         }))
         .expect("a call notification");
+        let me = LocalParticipant {
+            id: "8:orgid:me".into(),
+            display_name: "Test User".into(),
+            endpoint_id: "ep-1".into(),
+            participant_id: "pid-1".into(),
+            trouter_surl: String::new(),
+            call_tag: Some("a1b2c3d4e5f6".into()),
+            callback_epid: None,
+            given: Default::default(),
+        };
+        // (As every answer does: a new address is told of what was given.)
+        me.given.note("call/end/");
         let mut call = ActiveCall {
             notification,
             call_leg: None,
@@ -1733,16 +1745,7 @@ impl ActiveCall {
             webrtc: None,
             video: None,
             started: Instant::now(),
-            me: Some(LocalParticipant {
-                id: "8:orgid:me".into(),
-                display_name: "Test User".into(),
-                endpoint_id: "ep-1".into(),
-                participant_id: "pid-1".into(),
-                trouter_surl: String::new(),
-                call_tag: Some("a1b2c3d4e5f6".into()),
-                callback_epid: None,
-                given: Default::default(),
-            }),
+            me: Some(me),
             hold_link: None,
             resume_link: None,
             transfer_link: None,

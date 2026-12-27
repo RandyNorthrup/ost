@@ -3054,6 +3054,45 @@ async fn leaving_a_call_waiting_for_the_push_channel_stops_it() {
     assert!(server.requests_to("https://api.flightproxy").is_empty());
 }
 
+/// A placed call from its request to its answer (one without media, so
+/// nothing connects): its leg and its conversation are kept alive from then
+/// on (TASK-1042, TASK-1043).
+#[tokio::test]
+async fn a_placed_calls_leg_and_conversation_are_kept_alive_once_answered() {
+    let server = MockServer::start();
+    with_conversation_service(&server);
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    let tag = "5a1d0c0f0e2b";
+    let answer = json!({ "callAgentPath": "call/callAcceptance/", "callTag": tag,
+        "body": { "callAcceptance": {
+            "links": { "callLeg": leg("callLeg"), "end": leg("end") },
+            "callKeepAliveInterval": 600,
+        } } })
+    .to_string();
+    // The callee answers while the service still answers the request.
+    let epconv = "https://api.flightproxy.teams.microsoft.com/api/v2/epconv";
+    server.on("POST", epconv, move |_| {
+        crate::event_hub::publish(EventKind::Call, answer.clone());
+        let links = json!({ "notificationLinks": l("notificationLinks"), "leave": l("leave") });
+        Reply::json(
+            201,
+            json!({ "conversationController": CONV, "links": links }),
+        )
+    });
+    let placed = tokio::time::Instant::now();
+    let c = place_call_tagged("19:a_b@unq.gbl.spaces", "8:orgid:b", tag, never()).await;
+    let c = c.expect("answered");
+    crate::trouter::test_endpoint::set(None);
+    let answered = tokio::time::Instant::now();
+    let goes = |due: Option<tokio::time::Instant>, least: u64, most: u64| {
+        let secs = std::time::Duration::from_secs;
+        due.is_some_and(|at| at >= placed + secs(least) && at <= answered + secs(most))
+    };
+    assert!(goes(c.leg.next_keep_alive(), 540, 540), "the leg's");
+    let conversations = c.conversation.next_keep_alive();
+    assert!(goes(conversations, 2160, 2430), "the conversation's");
+}
+
 #[tokio::test]
 async fn the_test_call_makes_sure_the_echo_chat_exists_first() {
     let server = MockServer::start();

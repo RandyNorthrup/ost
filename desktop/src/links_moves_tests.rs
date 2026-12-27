@@ -105,8 +105,51 @@ async fn nothing_goes_to_an_address_that_changed_again() {
     let _live = Live::at(newer, "ep-3");
     assert!(behind(&slot));
     take(&mut slot, newer, "ep-3").send_rest(|| true).await;
-    let sent = server.requests_to(LEG);
-    assert_eq!(sent.len(), 1);
-    let body = sent[0].json().to_string();
-    assert!(body.contains("callParticipantUpdate"), "{body}");
+    assert_eq!(ends_at(&server), [newer]);
+}
+
+/// The addresses the answered call's leg was told of, in turn: where each
+/// request has the call's end sent, under the call's own tag.
+fn ends_at(server: &MockServer) -> Vec<String> {
+    let end = |r: &teams_cli::test_support::Request| {
+        let body = r.json();
+        let url = body["callParticipantUpdate"]["links"]["end"].as_str();
+        let at = url.and_then(|u| u.split_once("xa1b2c3d4e5f6/callAgent/"));
+        at.unwrap_or_else(|| panic!("no address in {body}"))
+            .0
+            .to_string()
+    };
+    server.requests_to(LEG).iter().map(end).collect()
+}
+
+/// Waits until the answered call's leg was told `n` times.
+async fn told(server: &MockServer, n: usize, why: &str) {
+    let all = async {
+        while server.requests_to(LEG).len() < n {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    };
+    let within = std::time::Duration::from_secs(20);
+    assert!(tokio::time::timeout(within, all).await.is_ok(), "{why}");
+}
+
+/// What `start_links_update` runs, over the real call slot: a call that
+/// lands there with its callbacks at an older address is told as the slot is
+/// let go, and again at each new address a session publishes.
+#[tokio::test]
+async fn a_new_push_address_reaches_the_calls_of_the_slot() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json("POST", LEG, 200, json!({}));
+    let _live = Live::at(SESSION, EP);
+    let following = tokio::spawn(follow_links(|_, _| async {}));
+    call_slot().lock().await.active = Some(answered());
+    told(&server, 1, "not told as the slot was let go").await;
+    let newer = "https://pub-ent-usea-03-t.trouter.teams.microsoft.com/v4/f/ghi/";
+    let _live = Live::at(newer, "ep-3");
+    teams_cli::trouter::announce_endpoint_for_test((newer.into(), "ep-3".into()));
+    told(&server, 2, "not told of the published address").await;
+    following.abort();
+    call_slot().lock().await.active = None;
+    assert_eq!(ends_at(&server), [SESSION, newer]);
 }

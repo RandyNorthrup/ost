@@ -17505,12 +17505,23 @@ async fn look_at_watched_call(call_id: String, tag: String) -> roster_push_watch
 /// callbacks there ([`move_call_links`]).
 pub(super) fn start_links_update(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     teams_cli::calling::call_links::count_roster_pushes_with(roster_pushes_of);
-    runtime().spawn(links_update::follow(
+    runtime().spawn(follow_links(move |call_id, processing| {
+        caught_up(qt.clone(), call_id, processing)
+    }));
+}
+
+/// What [`start_links_update`] runs, without the window: `caught_up` has the
+/// call shown (its id, and its recorder's state when that changed) catch up.
+async fn follow_links<F: std::future::Future<Output = ()>>(
+    caught_up: impl Fn(String, Option<teams_cli::calling::roster::Processing>) -> F + Clone,
+) {
+    links_update::follow(
         teams_cli::trouter::endpoint_changes(),
         links_update::nudge(),
         teams_cli::trouter::current_endpoint,
-        move |surl, epid| move_call_links(qt.clone(), surl, epid),
-    ));
+        move |surl, epid| move_call_links(surl, epid, caught_up.clone()),
+    )
+    .await;
 }
 
 /// The calls' conversations told to push to the Trouter session (`surl`,
@@ -17520,10 +17531,10 @@ pub(super) fn start_links_update(qt: cxx_qt::CxxQtThread<calling::qobject::CallB
 /// call shown's conversation took them, what changed meanwhile is caught
 /// up: its recorder's state from the answer's roster (when it has one), and
 /// who joined or left from its participant list, read once.
-async fn move_call_links(
-    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+async fn move_call_links<F: std::future::Future<Output = ()>>(
     surl: String,
     epid: String,
+    caught_up: impl Fn(String, Option<teams_cli::calling::roster::Processing>) -> F,
 ) {
     let _turn = links_update::turn().lock().await;
     let wanted = || teams_cli::trouter::current_endpoint() == Some((surl.clone(), epid.clone()));
@@ -17590,19 +17601,28 @@ async fn move_call_links(
                 .and_then(|r| call.apply_processing(r).then(|| call.processing()));
             (shown, processing)
         };
-        if !shown {
-            continue;
+        if shown {
+            caught_up(call_id, processing).await;
         }
-        if let Some(p) = processing {
-            tracing::info!(
-                ?p,
-                "call recorder processing changed (caught up after the push address changed)"
-            );
-            let _ = qt.queue(move |mut this| this.as_mut().show_processing(p));
-        }
-        catch_up_roster(qt.clone(), call_id).await;
     }
     moves.send_rest(wanted).await;
+}
+
+/// The call shown (`call_id`) after its conversation took a new push
+/// address: its recorder's state, when that changed, and who is in it.
+async fn caught_up(
+    qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
+    call_id: String,
+    processing: Option<teams_cli::calling::roster::Processing>,
+) {
+    if let Some(p) = processing {
+        tracing::info!(
+            ?p,
+            "call recorder processing changed (caught up after the push address changed)"
+        );
+        let _ = qt.queue(move |mut this| this.as_mut().show_processing(p));
+    }
+    catch_up_roster(qt, call_id).await;
 }
 
 /// The call shown (`call_id`)'s participant list, read once after its

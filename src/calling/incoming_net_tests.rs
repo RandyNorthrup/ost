@@ -2111,6 +2111,15 @@ async fn an_answered_calls_links_move_to_a_new_address_as_a_placed_ones() {
     let _ep = Endpoint::set();
     let mut call = answered(&server, true).await;
     let tag = call.call_tag().unwrap().to_string();
+    // Both are kept alive from the answer on.
+    assert!(
+        call.keep_alive
+            .as_ref()
+            .unwrap()
+            .next_keep_alive()
+            .is_some()
+    );
+    assert!(call.links.next_keep_alive().is_some());
     assert!(!call.links_behind_live_session());
     let same = call.links_updates_for(SURL, "ep-1");
     assert!(same.0.is_none() && same.1.is_none());

@@ -93,6 +93,32 @@ impl Kept for Noted {
     }
 }
 
+/// When the next keep-alive goes, once they were started: for the tests of
+/// the calls that start them.
+impl<R: Kept> Keeping<R> {
+    fn next(&self) -> Option<Instant> {
+        lock(&self.keeper.now).due.filter(|_| self.task.is_some())
+    }
+}
+
+impl Leg {
+    pub(crate) fn next_keep_alive(&self) -> Option<Instant> {
+        self.keeping.next()
+    }
+}
+
+impl Conversation {
+    pub(crate) fn next_keep_alive(&self) -> Option<Instant> {
+        self.keeping.next()
+    }
+}
+
+impl JoinedLinks {
+    pub(crate) fn next_keep_alive(&self) -> Option<Instant> {
+        self.conversation.next_keep_alive()
+    }
+}
+
 /// A call that keeps `r` alive from now on.
 fn keeping(r: &Noted) -> Keeping<Noted> {
     let mut k = Keeping::default();
