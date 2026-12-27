@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-15T13:05:00Z'
-updated_date: '2026-12-27T00:51:00Z'
+updated_date: '2026-12-27T04:44:00Z'
 labels:
   - calendar
   - events
@@ -46,5 +46,7 @@ Teams desktop 26304.1215.5447.8183 (testpc2, OST Test 2, 2026-12-15 12:47-13:04 
 - #3 stays open: needs Teams desktop with OST Test 5 or OST Test 1 (OST Test 2 never signs in to Teams on testpc2) in the three themes, and a draft's save read on the wire (create with sharing on and with attendee emails off; update with access, capacity and communicationProperties).
 - Closing with changes asks "Unsaved changes" (Discard changes, Save), as Teams 26334's code does: test_closing_with_changes_asks, test_the_question_by_keyboard.
 
-- #1 stays open until the coverage flow event-window (it opens the window through the calendar's own New signal) has run and the window was compared with Teams': until then only the window itself is proven, not the menu's way to it.
+- #1 stays open for the comparison with Teams' window. The flow event-window passed (2026-12-27, with the other eight): the calendar's New signal opens the webinar's window, a refused save stays in it, an accepted one closes without a question; it fails when the signal isn't led to the window. Not in the flow: a click in the menu itself, and the town hall.
+
+Built so far: the calendar's New menu opens Teams' classic webinar and town hall form in a window of its own, with its sections, its closing question and its fields sent. Open: #1 to #3, the comparison with Teams desktop on screen in three themes and a save read on the wire.
 <!-- SECTION:NOTES:END -->
