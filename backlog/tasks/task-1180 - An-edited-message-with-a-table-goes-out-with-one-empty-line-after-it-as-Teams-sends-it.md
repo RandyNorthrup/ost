@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T01:14:00Z'
-updated_date: '2026-12-27T03:07:00Z'
+updated_date: '2026-12-27T04:23:00Z'
 labels:
   - compose
   - rich-text
@@ -46,4 +46,6 @@ An edited message with a table no longer gains an empty line below the table at 
 Qt's HTML import, which puts an edited message in the box, keeps the empty block insertTable() makes after a table and starts what follows in one more; the export wrote that block as an empty line. RichText's new "imported" step, which ComposeBox asks for right after each Qt import (setHtml, insertHtmlAt), takes out only that block (no text at all, right after a table), and leaves it where Qt needs one (before another table, at the end of the document or of a cell). It is in the import's undo step.
 
 Tests: a_table_gains_no_empty_line_however_often_it_is_edited runs 15 shapes through three rounds of edit and send, edit with an undo and a redo, and draft; tst_compose_edit_draft.qml checks the import step is asked for over what was put in. Cloud run on 9068301f6: clippy 0/0, 5939 tests green; drills (the step returning at once; its own undo step) red only at that test, as predicted.
+
+Codex on #1113: a message given back in front of what was typed (a failed send's text put back) had the import's end left behind by each empty line taken out, so the step went on into the typed text and took out its empty line after a table. The end now moves back with each one; a_message_put_in_front_leaves_the_typed_text_alone checks 1, 2 and 6 given tables in front of a typed table. Cloud run t1180p on 110961acc: clippy 0/0, base 5939 green; the drill without the step back red only there (6 given tables).
 <!-- SECTION:FINAL_SUMMARY:END -->
