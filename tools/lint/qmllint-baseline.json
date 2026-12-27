@@ -168,7 +168,7 @@
    "unqualified": 1
   },
   "desktop/qml/CallsView.qml": {
-   "unqualified": 24,
+   "unqualified": 1,
    "use-proper-function": 2
   },
   "desktop/qml/CameraSettingsDialog.qml": {
