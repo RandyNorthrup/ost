@@ -190,6 +190,7 @@ Item {
             search("a", [root.ann])
             const text = named("leftOutLine")
             verify(text, "the line")
+            compare(text.text, root.why)
             compare(appFont.status, FontLoader.Ready)
             compare(dialog.height, height)
             compare(text.width, 534.67)
