@@ -257,10 +257,12 @@ bool inside(const QQuickItem *outer, const QQuickItem *item)
 
 constexpr int CloseOnPressOutside = 0x1; // QQuickPopup::CloseOnPressOutside
 
-// Refused under a modal popup the item isn't in; non-modal popups that a
-// press outside would close are closed (their items go into `closing`,
-// which the click passes through as the mouse would). True: go on.
-bool popupsAllow(QQuickItem *item, QList<QPointer<QQuickItem>> *closing)
+using Popups = QList<QPair<QPointer<QObject>, QPointer<QQuickItem>>>;
+
+// Refused under a modal popup the item isn't in. The non-modal popups above
+// the item go into `above`, top first, for closeOutside() once the item's
+// centre is known. True: go on.
+bool popupsAllow(QQuickItem *item, Popups *above)
 {
     const auto popups = visiblePopups(item->window());
     for (qsizetype i = popups.size() - 1; i >= 0; --i) {
@@ -273,12 +275,27 @@ bool popupsAllow(QQuickItem *item, QList<QPointer<QQuickItem>> *closing)
             logOnce(item, "under a modal popup");
             return false;
         }
+        above->append(popups[i]);
+    }
+    return true;
+}
+
+// As a mouse press at `scene` would: top down, a popup it lies outside of
+// closes if it closes on a press outside (its item goes into `closing`, which
+// the click passes through); the first popup it lies in stops it there, and
+// the click then reaches that popup, not the item under it.
+void closeOutside(const Popups &above, QPointF scene, QList<QPointer<QQuickItem>> *closing)
+{
+    for (const auto &[popup, pi] : above) {
+        if (!popup || !pi)
+            continue;
+        if (pi->contains(pi->mapFromScene(scene)))
+            return;
         if (popup->property("closePolicy").toInt() & CloseOnPressOutside) {
             closing->append(pi);
             QMetaObject::invokeMethod(popup, "close");
         }
     }
-    return true;
 }
 
 // Scroll the nearest Flickable so the item lies inside it.
@@ -437,10 +454,14 @@ void press(const QPointer<QQuickItem> &item)
         logOnce(item, "its click handlers are off");
         return;
     }
-    QList<QPointer<QQuickItem>> closing;
-    if (!popupsAllow(item, &closing) || !item)
+    Popups above;
+    if (!popupsAllow(item, &above))
         return;
     scrollIntoView(item);
+    if (!item || !item->window())
+        return;
+    QList<QPointer<QQuickItem>> closing;
+    closeOutside(above, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)), &closing);
     if (!item || !item->window())
         return;
     QPointF scene;

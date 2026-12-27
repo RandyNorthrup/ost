@@ -164,6 +164,21 @@ Window {
         x: 450; y: 300; width: 150; height: 60
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     }
+    // 27. Under a non-modal popup that covers its centre (closes on a press
+    // outside): a click there lands in the popup, so it stays open and the
+    // item isn't pressed.
+    Cell {
+        id: underCover
+        x: 480; y: 400
+        Accessible.role: Accessible.Button
+        Accessible.name: "under cover"
+        TapHandler { onTapped: underCover.hits++ }
+    }
+    Popup {
+        id: coverMenu
+        x: 460; y: 390; width: 150; height: 60
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+    }
     // 14. A list row nothing presses: no Press offered.
     Cell {
         id: row
@@ -478,6 +493,16 @@ Window {
             const r = (opening.opened ? "the popup had finished opening: the case tests nothing" : "")
                 || win.hits("under opening", underOpening, 0)
             opening.close()
+            return r
+        }
+    }
+    QtObject {
+        objectName: "case_27_under_covering_menu_refused"
+        property Item target: underCover
+        function setup() { coverMenu.open() }
+        function check() {
+            const r = (coverMenu.opened ? "" : "the covering popup closed") || win.hits("under cover", underCover, 0)
+            coverMenu.close()
             return r
         }
     }
