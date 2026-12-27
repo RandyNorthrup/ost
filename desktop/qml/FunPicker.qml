@@ -5,6 +5,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Teams' unified fun picker (sendMessageCommands-UnifiedFunPicker-content,
 // measured on winpc; Teams 26304 on testpc2 2026-12-12, TASK-0700):
@@ -29,6 +31,13 @@ import QtQuick.Controls.Basic
 // - All and GIFs end with "GIFs powered by GIPHY" and "View Terms" (12 px).
 // Picks: an emoticon id, a GIF {url, preview, width, height, title} or a
 // sticker {id, url, preview, title}; editable stickers ask to be captioned.
+// By keyboard (TASK-0857), in reading order (not read in Teams): the tabs as
+// one stop, Left and Right moving and Enter or Space opening one; Back, the
+// search, each See all, and each set of emoticons, GIFs, stickers, categories
+// or packs as one stop with the arrows through it. A category or a pack opens
+// on Back, not on a tile a second Enter would send, and Back is on it again.
+// What was marked and is gone from new results leaves the keyboard on the
+// search.
 Popup {
     id: root
     // (No meeting's people: GIFs and stickers; what is typed in it stays when a
@@ -106,9 +115,32 @@ Popup {
         return catalog.statics + "/evergreen-assets/stickerassets/" + s.category.toLowerCase() + (isMeme(s) ? "-500x500" : "-250x250")
             + (pack && pack.localized ? "/en-us" : "") + "/" + s.template + v()
     }
+    /// A category's GIFs, a pack's stickers, and back: by keyboard on Back, and
+    /// on the category or pack again.
+    function openCategory(c, keys) {
+        gifQuery = c[1]; gifResultsOpen = true; Backends.chat.searchGifs(c[1])
+        if (keys) backButton.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function showPack(id, keys) {
+        openPack = id
+        packTiles.reset()
+        if (keys) backButton.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function goBack(keys) {
+        if (tab === "gifs") { gifResultsOpen = false; search.text = ""; if (keys) categoryTiles.forceActiveFocus(Qt.TabFocusReason) }
+        else if (editor.sticker) editor.leave(keys)
+        else { openPack = ""; if (keys) packGridKeys.forceActiveFocus(Qt.TabFocusReason) }
+    }
+    /// The keyboard was on something that is hidden now: on to the search.
+    /// (Hidden items keep the focus.)
+    onShowBackChanged: Qt.callLater(leaveHidden)
+    function leaveHidden() {
+        const f = tabKeys.focusedItem
+        if (opened && f && !f.visible && FocusWithin.within(f, contentItem) && search.visible) search.forceActiveFocus(Qt.OtherFocusReason)
+    }
     function chooseGif(g) { root.pickedGif(g); root.close() }
     // Test hooks.
-    function gifCategoryForTest(i) { const c = gifCategories[i]; gifQuery = c[1]; gifResultsOpen = true; Backends.chat.searchGifs(c[1]) }
+    function gifCategoryForTest(i) { openCategory(gifCategories[i], false) }
     function editForTest(id, caption) { tab = "stickers"; editor.start(stickerById[id]); cap1.text = caption }
     function finishEditForTest() { editor.finish() }
 
@@ -130,7 +162,10 @@ Popup {
         }
     }
     property string query: ""
-    onQueryChanged: if (gifsOn && (tab === "gifs" || tab === "all")) searchTimer.restart()
+    onQueryChanged: {
+        if (gifsOn && (tab === "gifs" || tab === "all")) searchTimer.restart()
+        Qt.callLater(leaveHidden)
+    }
     Timer { id: searchTimer; interval: 300; onTriggered: { root.gifQuery = root.query.trim(); root.gifResultsOpen = root.gifQuery.length > 0 || root.gifResultsOpen; Backends.chat.searchGifs(root.gifQuery) } }
     property string openPack: ""
 
@@ -139,34 +174,61 @@ Popup {
         const saved = Backends.settings.setting("recent_stickers")
         recentIds = saved ? JSON.parse(saved) : []
         gifQuery = ""; if (gifsOn) Backends.chat.searchGifs("")
+        for (const g of [recentCells, trendingTiles, stickerCells, categoryTiles, gifTiles, recentTiles, packGridKeys, packTiles]) g.reset()
         search.forceActiveFocus()
     }
-    onTabChanged: { if (tab === "emoji") emojiPanel.reset(); else search.forceActiveFocus() }
+    // (A tab opened by keyboard keeps it.)
+    onTabChanged: {
+        const stay = tabKeys.activeFocus
+        if (tab === "emoji") emojiPanel.reset(stay)
+        else if (!stay) search.forceActiveFocus()
+    }
+
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
 
     // Tabs.
-    Repeater {
-        model: root.gifsOn
-            ? [["all", qsTr("All"), 19.1, 40.7], ["emoji", qsTr("Emoji"), 78, 59.3], ["gifs", qsTr("GIFs"), 155.5, 50.9], ["stickers", qsTr("Stickers"), 224.6, 72.4]]
-            : [["all", qsTr("All"), 31.3, 40.7], ["emoji", qsTr("Emoji"), 115.3, 59.3], ["stickers", qsTr("Stickers"), 215.3, 72.4]]
-        Item {
-            id: tabItem
-            required property var modelData
-            readonly property bool sel: root.tab === modelData[0]
-            x: modelData[2]; y: 2; width: modelData[3]; height: 50
-            Text {
-                id: tabLabel
-                x: 10; y: 12; height: 20; verticalAlignment: Text.AlignVCenter
-                textFormat: Text.PlainText
-                text: tabItem.modelData[1]
-                font.family: root.th.font; font.pixelSize: 14; font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
-                color: tabItem.sel ? root.th.text : root.th.textStrong
+    RovingGrid {
+        id: tabKeys
+        width: root.width; height: 52
+        cols: 4
+        items: [tabRep]
+        chosen: root.tab
+        Accessible.role: Accessible.PageTabList
+        Repeater {
+            id: tabRep
+            model: root.gifsOn
+                ? [["all", qsTr("All"), 19.1, 40.7], ["emoji", qsTr("Emoji"), 78, 59.3], ["gifs", qsTr("GIFs"), 155.5, 50.9], ["stickers", qsTr("Stickers"), 224.6, 72.4]]
+                : [["all", qsTr("All"), 31.3, 40.7], ["emoji", qsTr("Emoji"), 115.3, 59.3], ["stickers", qsTr("Stickers"), 215.3, 72.4]]
+            Item {
+                id: tabItem
+                required property var modelData
+                readonly property bool sel: root.tab === modelData[0]
+                x: modelData[2]; y: 2; width: modelData[3]; height: 50
+                Text {
+                    id: tabLabel
+                    x: 10; y: 12; height: 20; verticalAlignment: Text.AlignVCenter
+                    textFormat: Text.PlainText
+                    text: tabItem.modelData[1]
+                    font.family: root.th.font; font.pixelSize: 14; font.weight: tabItem.sel ? Font.DemiBold : Font.Normal
+                    color: tabItem.sel ? root.th.text : root.th.textStrong
+                }
+                Rectangle { visible: tabItem.sel; x: 10; y: 45; width: tabLabel.implicitWidth; height: 3; radius: 1.5; color: root.th.brand }
+                HoverHandler { cursorShape: Qt.PointingHandCursor }
+                readonly property string stopKey: modelData[0]
+                function open() { root.tab = tabItem.modelData[0]; root.openPack = ""; root.gifResultsOpen = root.query.trim().length > 0 }
+                TapHandler { onTapped: tabItem.open() }
+                FocusOutline {}
+                Accessible.role: Accessible.PageTab
+                Accessible.name: modelData[1]
+                Accessible.selected: sel
+                Accessible.onPressAction: tabItem.open()
             }
-            Rectangle { visible: tabItem.sel; x: 10; y: 45; width: tabLabel.implicitWidth; height: 3; radius: 1.5; color: root.th.brand }
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { root.tab = tabItem.modelData[0]; root.openPack = ""; root.gifResultsOpen = root.query.trim().length > 0 } }
-            Accessible.role: Accessible.PageTab
-            Accessible.name: modelData[1]
-            Accessible.selected: sel
         }
     }
 
@@ -180,15 +242,21 @@ Popup {
     // Back (GIF results, a sticker pack) and search.
     readonly property bool showBack: (tab === "gifs" && gifResultsOpen) || (tab === "stickers" && (openPack !== "" || !!editor.sticker))
     Rectangle {
-        id: hcFill1
+        id: backButton
         visible: root.tab !== "emoji" && root.showBack
         x: 15; y: 68; width: 32; height: 32; radius: 4
         color: backHover.hovered ? root.th.hover : "transparent"
-        FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.onFill(hcFill1, root.th.textStrong) }
+        FluentIcon { anchors.centerIn: parent; name: "arrow-left-20"; size: 20; color: root.th.onFill(backButton, root.th.textStrong) }
         HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: { if (root.tab === "gifs") { root.gifResultsOpen = false; search.text = "" } else if (editor.sticker) editor.sticker = null; else root.openPack = "" } }
+        TapHandler { onTapped: root.goBack(backButton.activeFocus) }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.goBack(true) }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.goBack(true) }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.goBack(true) }
+        FocusOutline {}
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Back")
+        Accessible.onPressAction: root.goBack(true)
     }
     Rectangle {
         visible: root.tab !== "emoji"
@@ -207,6 +275,7 @@ Popup {
         }
         TextInput {
             id: search
+            activeFocusOnTab: true
             x: 10; width: parent.width - 10 - 34; anchors.verticalCenter: parent.verticalCenter
             font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
             clip: true
@@ -235,8 +304,14 @@ Popup {
             FluentIcon { x: 59; anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-20"; size: 16; color: root.th.onFill(hcFill2, root.th.textStrong) }
             HoverHandler { id: seeHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: hd.seeAllClicked() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hd.seeAllClicked() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hd.seeAllClicked() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hd.seeAllClicked() }
+            FocusOutline {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("See all %1").arg(hd.text)
+            Accessible.onPressAction: hd.seeAllClicked()
         }
     }
 
@@ -262,6 +337,8 @@ Popup {
         }
         HoverHandler { id: stHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.chooseSticker(st.sticker) }
+        readonly property string stopKey: sticker ? sticker.id : ""
+        FocusOutline { radius: 6 }
         ToolTip {
             visible: stHover.hovered; delay: 500
             y: st.height + 4; padding: 8
@@ -270,6 +347,7 @@ Popup {
         }
         Accessible.role: Accessible.Button
         Accessible.name: sticker ? sticker.title : ""
+        Accessible.onPressAction: root.chooseSticker(st.sticker)
     }
 
     // A GIF result, cropped to its tile, radius 6, the title as tooltip.
@@ -286,6 +364,8 @@ Popup {
         RoundedCorners { anchors.fill: parent; radius: 6; background: root.th.surface }
         HoverHandler { id: gtHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: root.chooseGif(gt.gif) }
+        readonly property string stopKey: gif ? gif.url : ""
+        FocusOutline { radius: 6 }
         ToolTip {
             visible: gtHover.hovered; delay: 500
             x: (gt.width - width) / 2; y: gt.height / 2 - height / 2; padding: 8
@@ -294,6 +374,7 @@ Popup {
         }
         Accessible.role: Accessible.Button
         Accessible.name: gif ? gif.title : ""
+        Accessible.onPressAction: root.chooseGif(gt.gif)
     }
 
     // All.
@@ -304,46 +385,75 @@ Popup {
         clip: true
         readonly property string q: root.query.trim().toLowerCase()
         Heading { y: 2; text: qsTr("Emoji"); onSeeAllClicked: root.tab = "emoji" }
-        Grid {
-            x: 15; y: 35.3; columns: 6
-            Repeater {
-                model: {
-                    const ids = Backends.core.recentReactionsJson ? JSON.parse(Backends.core.recentReactionsJson) : []
-                    return ids.slice(0, root.gifsOn ? 6 : 12)
-                }
-                Rectangle {
-                    required property string modelData
-                    width: 46; height: 46; radius: 4
-                    color: emHover.hovered ? root.th.menuHover : "transparent"
-                    Emoticon { x: 8; y: 8; key: parent.modelData; named: "medium"; size: 30 }
-                    HoverHandler { id: emHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { root.pickedEmoji(parent.modelData); root.close() } }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: Backends.core.emoticonName(modelData)
+        RovingGrid {
+            id: recentCells
+            cols: 6
+            items: [recentRep]
+            onward: search
+            activeFocusOnTab: recentRep.count > 0 || activeFocus
+            Grid {
+                x: 15; y: 35.3; columns: 6
+                Repeater {
+                    id: recentRep
+                    model: {
+                        const ids = Backends.core.recentReactionsJson ? JSON.parse(Backends.core.recentReactionsJson) : []
+                        return ids.slice(0, root.gifsOn ? 6 : 12)
+                    }
+                    Rectangle {
+                        id: recentCell
+                        required property string modelData
+                        readonly property string stopKey: modelData
+                        width: 46; height: 46; radius: 4
+                        color: emHover.hovered ? root.th.menuHover : "transparent"
+                        Emoticon { x: 8; y: 8; key: parent.modelData; named: "medium"; size: 30 }
+                        HoverHandler { id: emHover; cursorShape: Qt.PointingHandCursor }
+                        function pick() { root.pickedEmoji(recentCell.modelData); root.close() }
+                        TapHandler { onTapped: recentCell.pick() }
+                        FocusOutline {}
+                        Accessible.role: Accessible.Button
+                        Accessible.name: Backends.core.emoticonName(modelData)
+                        Accessible.onPressAction: recentCell.pick()
+                    }
                 }
             }
         }
         Heading { visible: root.gifsOn; y: 96.7; text: qsTr("GIFs"); onSeeAllClicked: root.tab = "gifs" }
-        Repeater {
-            model: root.gifsOn ? (parent.q ? root.gifResults : root.trending).slice(0, 3) : []
-            GifTile {
-                required property var modelData
-                required property int index
-                gif: modelData
-                x: [17.5, 113.3, 209.2][index]; y: 130; width: 89.3; height: 86.3
+        RovingGrid {
+            id: trendingTiles
+            cols: 3
+            items: [trendingRep]
+            onward: search
+            activeFocusOnTab: trendingRep.count > 0 || activeFocus
+            Repeater {
+                id: trendingRep
+                model: root.gifsOn ? (allPage.q ? root.gifResults : root.trending).slice(0, 3) : []
+                GifTile {
+                    required property var modelData
+                    required property int index
+                    gif: modelData
+                    x: [17.5, 113.3, 209.2][index]; y: 130; width: 89.3; height: 86.3
+                }
             }
         }
         Heading { y: root.gifsOn ? 231.7 : 145.3; text: qsTr("Stickers"); onSeeAllClicked: root.tab = "stickers" }
-        Grid {
-            x: root.gifsOn ? 15 : 16; y: root.gifsOn ? 265 : 180.3
-            columns: root.gifsOn ? 4 : 3; spacing: root.gifsOn ? 3 : 2.7
-            Repeater {
-                model: {
-                    const q = allPage.q
-                    const list = q ? root.catalog.stickers.filter(s => (s.title + " " + s.keywords).toLowerCase().indexOf(q) >= 0) : root.recentStickers
-                    return list.slice(0, root.gifsOn ? 4 : 6)
+        RovingGrid {
+            id: stickerCells
+            cols: root.gifsOn ? 4 : 3
+            items: [stickerRep]
+            onward: search
+            activeFocusOnTab: stickerRep.count > 0 || activeFocus
+            Grid {
+                x: root.gifsOn ? 15 : 16; y: root.gifsOn ? 265 : 180.3
+                columns: root.gifsOn ? 4 : 3; spacing: root.gifsOn ? 3 : 2.7
+                Repeater {
+                    id: stickerRep
+                    model: {
+                        const q = allPage.q
+                        const list = q ? root.catalog.stickers.filter(s => (s.title + " " + s.keywords).toLowerCase().indexOf(q) >= 0) : root.recentStickers
+                        return list.slice(0, root.gifsOn ? 4 : 6)
+                    }
+                    StickerTile { required property var modelData; sticker: modelData; size: root.gifsOn ? 69 : 84 }
                 }
-                StickerTile { required property var modelData; sticker: modelData; size: root.gifsOn ? 69 : 84 }
             }
         }
     }
@@ -367,57 +477,89 @@ Popup {
         visible: root.tab === "gifs"
         y: 115; width: root.width; height: 334
         clip: true
-        Grid {
+        RovingGrid {
+            id: categoryTiles
             visible: !root.gifResultsOpen
-            x: 15; columns: 2; columnSpacing: 6; rowSpacing: 5
-            Repeater {
-                model: root.gifCategories
-                Item {
-                    id: cat
-                    required property var modelData
-                    width: 139.5; height: 76
-                    FunAnimation {
-                        x: 0.7; y: 0.7; width: 138.2; height: 74.7
-                        url: "https://teams.public.onecdn.static.microsoft/evergreen-assets/funstuff/giphy/assets/categories_bg/" + cat.modelData[2] + ".gif"
-                        fillMode: Image.PreserveAspectCrop; cache: true
-                        playing: root.opened && root.tab === "gifs"
+            cols: 2
+            items: [categoryRep]
+            Grid {
+                x: 15; columns: 2; columnSpacing: 6; rowSpacing: 5
+                Repeater {
+                    id: categoryRep
+                    model: root.gifCategories
+                    Item {
+                        id: cat
+                        required property var modelData
+                        width: 139.5; height: 76
+                        FunAnimation {
+                            x: 0.7; y: 0.7; width: 138.2; height: 74.7
+                            url: "https://teams.public.onecdn.static.microsoft/evergreen-assets/funstuff/giphy/assets/categories_bg/" + cat.modelData[2] + ".gif"
+                            fillMode: Image.PreserveAspectCrop; cache: true
+                            playing: root.opened && root.tab === "gifs"
+                        }
+                        Rectangle { x: 0.7; y: 0.7; width: 138.2; height: 74.7; color: root.th.hc("#4D000000", "#000000") }
+                        RoundedCorners { anchors.fill: parent; radius: 6; background: root.th.surface }
+                        Text { x: 15.7; y: 28; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: cat.modelData[0]; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
+                        HoverHandler { cursorShape: Qt.PointingHandCursor }
+                        TapHandler { onTapped: root.openCategory(cat.modelData, false) }
+                        readonly property string stopKey: modelData[2]
+                        FocusOutline { radius: 6 }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: modelData[0]
+                        Accessible.onPressAction: root.openCategory(cat.modelData, true)
                     }
-                    Rectangle { x: 0.7; y: 0.7; width: 138.2; height: 74.7; color: root.th.hc("#4D000000", "#000000") }
-                    RoundedCorners { anchors.fill: parent; radius: 6; background: root.th.surface }
-                    Text { x: 15.7; y: 28; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: cat.modelData[0]; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
-                    HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { root.gifQuery = cat.modelData[1]; root.gifResultsOpen = true; Backends.chat.searchGifs(cat.modelData[1]) } }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: modelData[0]
                 }
             }
         }
         // Results: two 140 px columns, each item as tall as its picture.
-        Flickable {
-            id: gifFlick
+        RovingGrid {
+            id: gifTiles
             visible: root.gifResultsOpen
             anchors.fill: parent
-            contentHeight: Math.max(colA.height, colB.height) + 8
-            clip: true
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-            readonly property var cols: {
-                const a = [], b = []; let ha = 0, hb = 0
-                for (const g of root.gifResults) {
-                    const h = g.width > 0 ? 140 * g.height / g.width : 140
-                    if (ha <= hb) { a.push(g); ha += h + 6 } else { b.push(g); hb += h + 6 }
+            items: [gifRepA, gifRepB]
+            onward: search
+            activeFocusOnTab: gifRepA.count > 0 || activeFocus
+            // (Each as tall as its picture: Up and Down stay in their column,
+            // Left and Right go to the one beside it in the other.)
+            step: (key, i, tiles) => {
+                const n = tiles.length, a = gifRepA.count, left = i < a
+                if (key === Qt.Key_Home) return 0
+                if (key === Qt.Key_End) return n - 1
+                if (key !== Qt.Key_Up && key !== Qt.Key_Down && key !== Qt.Key_Left && key !== Qt.Key_Right) return -1
+                if (i < 0) return key === Qt.Key_Down || key === Qt.Key_Right ? 0 : n - 1
+                if (key === Qt.Key_Up) return i === 0 || i === a ? i : i - 1
+                if (key === Qt.Key_Down) return i === a - 1 || i === n - 1 ? i : i + 1
+                if (left === (key === Qt.Key_Left)) return i
+                const middle = tiles[i].y + tiles[i].height / 2
+                const others = tiles.map((t, k) => k).filter(k => (k < a) !== left)
+                return others.reduce((best, k) => best < 0 || Math.abs(tiles[k].y + tiles[k].height / 2 - middle) < Math.abs(tiles[best].y + tiles[best].height / 2 - middle) ? k : best, -1)
+            }
+            Flickable {
+                id: gifFlick
+                anchors.fill: parent
+                contentHeight: Math.max(colA.height, colB.height) + 8
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
+                FocusFollow { view: gifFlick }
+                ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+                readonly property var cols: {
+                    const a = [], b = []; let ha = 0, hb = 0
+                    for (const g of root.gifResults) {
+                        const h = g.width > 0 ? 140 * g.height / g.width : 140
+                        if (ha <= hb) { a.push(g); ha += h + 6 } else { b.push(g); hb += h + 6 }
+                    }
+                    return [a, b]
                 }
-                return [a, b]
-            }
-            Column {
-                id: colA
-                x: 15; spacing: 6
-                Repeater { model: gifFlick.cols[0]; GifTile { required property var modelData; gif: modelData; width: 140; height: modelData.width > 0 ? 140 * modelData.height / modelData.width : 140 } }
-            }
-            Column {
-                id: colB
-                x: 161; spacing: 6
-                Repeater { model: gifFlick.cols[1]; GifTile { required property var modelData; gif: modelData; width: 140; height: modelData.width > 0 ? 140 * modelData.height / modelData.width : 140 } }
+                Column {
+                    id: colA
+                    x: 15; spacing: 6
+                    Repeater { id: gifRepA; model: gifFlick.cols[0]; GifTile { required property var modelData; gif: modelData; width: 140; height: modelData.width > 0 ? 140 * modelData.height / modelData.width : 140 } }
+                }
+                Column {
+                    id: colB
+                    x: 161; spacing: 6
+                    Repeater { id: gifRepB; model: gifFlick.cols[1]; GifTile { required property var modelData; gif: modelData; width: 140; height: modelData.width > 0 ? 140 * modelData.height / modelData.width : 140 } }
+                }
             }
         }
         Text {
@@ -436,6 +578,7 @@ Popup {
         clip: true
         contentHeight: stickersCol.height + 12
         boundsBehavior: Flickable.StopAtBounds
+        FocusFollow { view: stickFlick }
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         readonly property string q: root.query.trim().toLowerCase()
         readonly property var packStickers: root.openPack === "Popular" ? root.catalog.popular.map(id => root.stickerById[id]).filter(s => !!s)
@@ -445,33 +588,52 @@ Popup {
             width: root.width
             // A search, or an open pack: one grid.
             Heading { visible: stickFlick.q.length === 0 && root.openPack === ""; y: 0; text: qsTr("Recent"); seeAll: false; height: 22 }
-            Grid {
+            RovingGrid {
+                id: recentTiles
                 visible: stickFlick.q.length === 0 && root.openPack === ""
-                x: 15; columns: 4; spacing: 3
-                Repeater { model: root.recentStickers; StickerTile { required property var modelData; sticker: modelData } }
+                x: 15; width: recentGrid.width; height: recentGrid.height
+                cols: 4
+                items: [recentTileRep]
+                onward: search
+                activeFocusOnTab: recentTileRep.count > 0 || activeFocus
+                Grid {
+                    id: recentGrid
+                    columns: 4; spacing: 3
+                    Repeater { id: recentTileRep; model: root.recentStickers; StickerTile { required property var modelData; sticker: modelData } }
+                }
             }
             Item { visible: stickFlick.q.length === 0 && root.openPack === ""; width: 1; height: 45 }
             Heading { visible: stickFlick.q.length === 0 && root.openPack === ""; text: qsTr("Sticker Packs"); onSeeAllClicked: packsAll.visible = !packsAll.visible }
             Item { visible: stickFlick.q.length === 0 && root.openPack === ""; width: 1; height: 2 }
-            Grid {
-                id: packGrid
+            RovingGrid {
+                id: packGridKeys
                 visible: stickFlick.q.length === 0 && root.openPack === ""
-                x: 15; columns: 2; columnSpacing: 6; rowSpacing: 6
-                Repeater {
-                    model: packsAll.visible ? root.catalog.categories : root.catalog.categories.slice(0, 4)
-                    Rectangle {
-                        id: pack
-                        required property var modelData
-                        width: 138; height: 46; radius: 6
-                        color: packHover.hovered ? root.th.pick("#EBEBEB", "#333333", "#1AEBFF") : root.th.pick("#F5F5F5", "#292929", "#000000")
-                        Text { x: 10; y: 13; width: 88; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pack.modelData.title; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(pack, root.th.text) }
-                        Image { x: 102; y: 10; width: 26; height: 26; source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.packIcon(pack.modelData)) }
-                            fillMode: Image.PreserveAspectFit; asynchronous: true }
-                        FluentIcon { visible: pack.modelData.customizable; x: 116; y: 24; name: "edit-20-filled"; size: 12; color: root.th.onFill(pack, root.th.textStrong) }
-                        HoverHandler { id: packHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: root.openPack = pack.modelData.id }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: modelData.title
+                x: 15; width: packGrid.width; height: packGrid.height
+                cols: 2
+                items: [packRep]
+                Grid {
+                    id: packGrid
+                    columns: 2; columnSpacing: 6; rowSpacing: 6
+                    Repeater {
+                        id: packRep
+                        model: packsAll.visible ? root.catalog.categories : root.catalog.categories.slice(0, 4)
+                        Rectangle {
+                            id: pack
+                            required property var modelData
+                            width: 138; height: 46; radius: 6
+                            color: packHover.hovered ? root.th.pick("#EBEBEB", "#333333", "#1AEBFF") : root.th.pick("#F5F5F5", "#292929", "#000000")
+                            Text { x: 10; y: 13; width: 88; height: 20; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: pack.modelData.title; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(pack, root.th.text) }
+                            Image { x: 102; y: 10; width: 26; height: 26; source: { Backends.core.emoticonsVersion; return Backends.core.picture(root.packIcon(pack.modelData)) }
+                                fillMode: Image.PreserveAspectFit; asynchronous: true }
+                            FluentIcon { visible: pack.modelData.customizable; x: 116; y: 24; name: "edit-20-filled"; size: 12; color: root.th.onFill(pack, root.th.textStrong) }
+                            HoverHandler { id: packHover; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { onTapped: root.showPack(pack.modelData.id, false) }
+                            readonly property string stopKey: modelData.id
+                            FocusOutline { radius: 6 }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: modelData.title
+                            Accessible.onPressAction: root.showPack(pack.modelData.id, true)
+                        }
                     }
                 }
             }
@@ -481,14 +643,24 @@ Popup {
                 seeAll: false; height: 22
                 text: root.openPack !== "" ? (root.openPack === "Popular" ? qsTr("Popular stickers and memes") : ((root.catalog.categories.find(c => c.id === root.openPack) || {}).title || "")) : ""
             }
-            Grid {
+            RovingGrid {
+                id: packTiles
                 visible: stickFlick.q.length > 0 || root.openPack !== ""
-                x: 15; columns: 4; spacing: 3
-                Repeater {
-                    model: stickFlick.q.length > 0
-                        ? root.catalog.stickers.filter(s => (s.title + " " + s.keywords).toLowerCase().indexOf(stickFlick.q) >= 0)
-                        : stickFlick.packStickers
-                    StickerTile { required property var modelData; sticker: modelData }
+                x: 15; width: packTileGrid.width; height: packTileGrid.height
+                cols: 4
+                items: [packTileRep]
+                onward: search
+                activeFocusOnTab: packTileRep.count > 0 || activeFocus
+                Grid {
+                    id: packTileGrid
+                    columns: 4; spacing: 3
+                    Repeater {
+                        id: packTileRep
+                        model: stickFlick.q.length > 0
+                            ? root.catalog.stickers.filter(s => (s.title + " " + s.keywords).toLowerCase().indexOf(stickFlick.q) >= 0)
+                            : stickFlick.packStickers
+                        StickerTile { required property var modelData; sticker: modelData }
+                    }
                 }
             }
         }
@@ -506,8 +678,16 @@ Popup {
         readonly property bool meme: !!sticker && root.isMeme(sticker)
         visible: root.tab === "stickers" && !!sticker
         width: root.width; height: root.height
+        /// Done is drawing it: once a sticker.
+        property bool finishing: false
+        /// Cancel or Back: by keyboard on the sticker it was opened from.
+        function leave(keys) {
+            sticker = null
+            if (keys) (packTiles.visible ? packTiles : recentTiles).forceActiveFocus(Qt.TabFocusReason)
+        }
         function start(s) {
             sticker = s
+            finishing = false
             cap1.text = s.caption && s.caption.placeholderText ? s.caption.placeholderText : ""
             cap2.text = ""
             cap1.forceActiveFocus(); cap1.selectAll()
@@ -546,6 +726,7 @@ Popup {
                 x: 12; y: 10; width: parent.width - 24; spacing: 6
                 TextInput {
                     id: cap1
+                    activeFocusOnTab: true
                     width: parent.width
                     font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
                     maximumLength: 100; clip: true
@@ -555,6 +736,7 @@ Popup {
                 }
                 TextInput {
                     id: cap2
+                    activeFocusOnTab: true
                     visible: editor.meme
                     width: parent.width
                     font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
@@ -571,9 +753,15 @@ Popup {
             color: cancelHover.hovered ? root.th.menuHover : root.th.surface; border.color: root.th.stroke
             Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill4, root.th.text) }
             HoverHandler { id: cancelHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: editor.sticker = null }
+            TapHandler { onTapped: editor.leave(hcFill4.activeFocus) }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) editor.leave(true) }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) editor.leave(true) }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) editor.leave(true) }
+            FocusOutline {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Cancel")
+            Accessible.onPressAction: editor.leave(true)
         }
         Rectangle {
             id: hcFill5
@@ -583,17 +771,28 @@ Popup {
             Text { anchors.centerIn: parent; text: qsTr("Done"); font.family: root.th.font; font.pixelSize: root.th.base; font.weight: Font.DemiBold; color: root.th.onFill(hcFill5, parent.can ? "white" : root.th.disabledStrong) }
             HoverHandler { id: doneHover; cursorShape: parent.can ? Qt.PointingHandCursor : Qt.ArrowCursor }
             TapHandler { enabled: parent.can; onTapped: editor.finish() }
+            // (Off, it keeps the focus: Qt can't take a focused item out of the
+            // Tab order.)
+            activeFocusOnTab: can || activeFocus
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e, hcFill5.can)) editor.finish() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e, hcFill5.can)) editor.finish() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e, hcFill5.can)) editor.finish() }
+            FocusOutline {}
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Done")
+            Accessible.onPressAction: if (hcFill5.can) editor.finish()
         }
         function finish() {
+            if (finishing) return
             const caption = [cap1.text.trim(), editor.meme ? cap2.text.trim() : ""].filter(t => t).join(" ")
             // (In this profile's own folder, owner-only: the shared cache
             // is cleaned at another profile's sign-out.)
             const path = Backends.chat.newPicturePath()
             if (!path) { console.warn("sticker not saved"); return }
             const w = editor.nativeW, h = editor.nativeH
+            finishing = true
             drawing.grabToImage(r => {
+                editor.finishing = false
                 if (!r.saveToFile(path)) { console.warn("sticker not saved", path); return }
                 root.pickedCaptioned({ kind: "image", src: "file://" + path, path: path, title: qsTr("Sticker image, %1").arg(caption), width: w, height: h })
                 editor.sticker = null
@@ -613,11 +812,23 @@ Popup {
             text: qsTr("View Terms"); font.family: root.th.font; font.pixelSize: 12; color: root.th.brand
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: termsPopup.open() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) termsPopup.openByKeys() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) termsPopup.openByKeys() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) termsPopup.openByKeys() }
+            FocusOutline { anchors.margins: -2 }
             Accessible.role: Accessible.Link
             Accessible.name: text
+            Accessible.onPressAction: termsPopup.openByKeys()
         }
         Popup {
             id: termsPopup
+            // Opened by keyboard it takes the focus (Esc closes it, not the
+            // picker), and Qt gives it back; by the mouse it takes none.
+            property bool byKeys: false
+            focus: byKeys
+            function openByKeys() { close(); byKeys = true; open() }
+            onClosed: byKeys = false
             x: 16; y: -height - 6; width: 284; padding: 12
             background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
             contentItem: Text {
