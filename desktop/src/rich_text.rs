@@ -30,7 +30,8 @@ pub mod qobject {
         /// Apply a command to the text from `a` to `b` (bold, italic,
         /// underline, strike, bg/fg/size with a value or "", code, clear,
         /// heading 0-3, indent, outdent, hr, quote, codeblock, lang, reset:
-        /// an empty box back to a plain paragraph).
+        /// an empty box back to a plain paragraph; imported: HTML Qt just
+        /// put in loses the empty line Qt adds after a table).
         #[qinvokable]
         fn apply(self: Pin<&mut RichText>, a: i32, b: i32, op: &QString, arg: &QString);
         /// What applies at `pos`, as JSON.
@@ -426,7 +427,7 @@ mod tests {
             arg: *const core::ffi::c_char,
         ) -> RichOwned;
         fn ost_rich_test_autoformat(text: *const core::ffi::c_char, pos: i32) -> RichOwned;
-        fn ost_rich_test_edit_html(html: *const core::ffi::c_char) -> RichOwned;
+        fn ost_rich_test_edit_html(html: *const core::ffi::c_char, undone: bool) -> RichOwned;
     }
 
     /// Teams' own list shapes (TASK-1171), each the same structure out of
@@ -441,17 +442,21 @@ mod tests {
         "<ol start=\"3\"><li>three</li><li>four</li></ol>",
         "<ul><li>a<ul><li>b</li></ul></li></ul><p>between</p><ol><li>one</li></ol>",
         // (Text around it: a table at the very start or end gets an empty
-        // paragraph beside it, as the box always has. The export also puts
-        // one empty paragraph after a table, TASK-1180's own change: left
-        // out of the comparison below, which is about the list in the
-        // cell.)
+        // paragraph beside it, as the box always has.)
         "<p>a</p><table><tbody><tr><td><ul><li>x<ul><li>y</li></ul></li></ul></td></tr></tbody></table><p>b</p>",
     ];
 
     fn edit_html(html: &str) -> String {
         let h = CString::new(html).unwrap();
         // SAFETY: a NUL-terminated string; the result is freed by `take`.
-        take(unsafe { ost_rich_test_edit_html(h.as_ptr()) }).to_string()
+        take(unsafe { ost_rich_test_edit_html(h.as_ptr(), false) }).to_string()
+    }
+
+    /// The same after one undo, which must empty the box, and a redo.
+    fn edit_html_undone(html: &str) -> String {
+        let h = CString::new(html).unwrap();
+        // SAFETY: a NUL-terminated string; the result is freed by `take`.
+        take(unsafe { ost_rich_test_edit_html(h.as_ptr(), true) }).to_string()
     }
 
     fn draft_html(html: &str) -> String {
@@ -466,9 +471,95 @@ mod tests {
             let sent = teams_cli::api::messages::teams_html_with_media(&edited, &[]).0;
             let drafted = draft_html(&edited);
             for (way, got) in [("edit", &edited), ("send", &sent), ("draft", &drafted)] {
-                let got = got.replacen("</table><p>&nbsp;</p>", "</table>", 1);
-                if got != *shape {
+                if got != shape {
                     wrong.push(format!("{way}: {shape}\n   -> {got}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
+    /// Messages with a table (TASK-1180), `T` standing for one: as they
+    /// come, and as they go out of the box, the first time and every time
+    /// after. An empty line is the writer's or Teams' own and stays; Qt's
+    /// own empty block after a table goes, but where the box has to have
+    /// one (a table first or last, or two in a row), as Teams' has.
+    const TABLES: &[(&str, &str)] = &[
+        // Alone, as Teams sends it; bare; between two paragraphs.
+        ("<p>&nbsp;</p>T<p>&nbsp;</p>", "<p>&nbsp;</p>T<p>&nbsp;</p>"),
+        ("T", "<p>&nbsp;</p>T<p>&nbsp;</p>"),
+        ("<p>a</p>T<p>b</p>", "<p>a</p>T<p>b</p>"),
+        // First, and last.
+        ("T<p>b</p>", "<p>&nbsp;</p>T<p>b</p>"),
+        ("<p>a</p>T", "<p>a</p>T<p>&nbsp;</p>"),
+        // Empty lines typed on purpose: one, and two.
+        (
+            "<p>a</p>T<p>&nbsp;</p><p>b</p>",
+            "<p>a</p>T<p>&nbsp;</p><p>b</p>",
+        ),
+        (
+            "<p>a</p>T<p>&nbsp;</p><p>&nbsp;</p><p>b</p>",
+            "<p>a</p>T<p>&nbsp;</p><p>&nbsp;</p><p>b</p>",
+        ),
+        // Two in a row, with and without the line between them.
+        (
+            "<p>a</p>T<p>&nbsp;</p>T<p>b</p>",
+            "<p>a</p>T<p>&nbsp;</p>T<p>b</p>",
+        ),
+        ("<p>a</p>TT<p>b</p>", "<p>a</p>T<p>&nbsp;</p>T<p>b</p>"),
+        // Beside lists and before a heading: what follows keeps its kind.
+        (
+            "<ul><li>a</li></ul>T<ol><li>b</li><li>c</li></ol>",
+            "<ul><li>a</li></ul>T<ol><li>b</li><li>c</li></ol>",
+        ),
+        ("<p>a</p>T<h2>b</h2>", "<p>a</p>T<h2>b</h2>"),
+        // In a quote, and between two.
+        (
+            "<blockquote><p>q</p>T<p>r</p></blockquote><p>b</p>",
+            "<p>q</p>T<p>r</p><p>b</p>",
+        ),
+        (
+            "<blockquote><p>q</p></blockquote>T<blockquote><p>r</p></blockquote>",
+            "<p>q</p>T<p>r</p>",
+        ),
+        // With a picture.
+        (
+            "<p>a</p><table><tbody><tr><td><p><img src=\"ost-image:1\" width=\"20\" height=\"10\"></p></td></tr></tbody></table><p>b</p>",
+            "<p>a</p><table><tbody><tr><td><p><img src=\"ost-image:1\" width=\"20\" height=\"10\"></p></td></tr></tbody></table><p>b</p>",
+        ),
+        // Two paragraphs in a cell, one of them empty, and a list in one.
+        (
+            "<p>a</p><table><tbody><tr><td><p>x</p><p>&nbsp;</p><p>y</p></td><td><ul><li>l</li></ul></td></tr></tbody></table><p>b</p>",
+            "<p>a</p><table><tbody><tr><td><p>x</p><p>&nbsp;</p><p>y</p></td><td><ul><li>l</li></ul></td></tr></tbody></table><p>b</p>",
+        ),
+    ];
+
+    /// (Called from exported_code_blocks: Qt's GUI parts on one thread.)
+    fn a_table_gains_no_empty_line_however_often_it_is_edited() {
+        const T: &str = "<table><tbody><tr><td><p>x</p></td></tr></tbody></table>";
+        let mut wrong = Vec::new();
+        for (shape, want) in TABLES {
+            let want = want.replace('T', T);
+            let mut sent = shape.replace('T', T);
+            let (mut undone, mut drafted) = (sent.clone(), sent.clone());
+            for round in 1..=3 {
+                sent = edit_html(&sent);
+                // (The send swaps each picture for its media, not here.)
+                if !shape.contains("<img") {
+                    sent = teams_cli::api::messages::teams_html_with_media(&sent, &[]).0;
+                }
+                undone = edit_html_undone(&undone);
+                drafted = draft_html(&drafted);
+                for (way, got) in [("sent", &sent), ("undone", &undone), ("draft", &drafted)] {
+                    // (An edit's quote comes back as plain paragraphs, a
+                    // draft's as a quote, and an edit's heading in bold:
+                    // only the lines and their kind count here.)
+                    let got = ["<blockquote>", "</blockquote>", "<b>", "</b>"]
+                        .iter()
+                        .fold(got.clone(), |g, tag| g.replace(tag, ""));
+                    if got != want {
+                        wrong.push(format!("{way}, round {round}: {shape}\n   -> {got}"));
+                    }
                 }
             }
         }
@@ -698,6 +789,7 @@ mod tests {
         // One test (one thread) for everything needing Qt's GUI parts.
         formatting_commands();
         markdown_autoformat();
+        a_table_gains_no_empty_line_however_often_it_is_edited();
         nested_lists_keep_their_structure_every_way_out();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).

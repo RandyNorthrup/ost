@@ -1152,7 +1152,7 @@ Item {
     function escapeHtml(t) { return root.th.esc(t).replace(/\n/g, "<br>") }
     // A value inside a double-quoted attribute of markup built here.
     function setPlain(t) { untypedChange(() => { emptyBox(); if (t) input.insert(0, escapeHtml(t)) }) }
-    function setHtml(h) { untypedChange(() => { emptyBox(); if (h) input.insert(0, h); input.cursorPosition = input.length }) }
+    function setHtml(h) { untypedChange(() => { emptyBox(); if (h) insertHtmlAt(0, h); input.cursorPosition = input.length }) }
     /// The box emptied as Teams' editor empties: a plain paragraph again,
     /// no pending caret format (QTextEdit's clear keeps the first block's
     /// heading, quote, list or code format).
@@ -1291,8 +1291,13 @@ Item {
         if (qtHtml) insertHtmlAt(0, html || "")
         else importRich((html || "") + formattedText())
     }
-    /// Qt's own HTML put in at `pos`, as it is.
-    function insertHtmlAt(pos, html) { input.insert(pos, html) }
+    /// Qt's own HTML put in at `pos`, as it is, without the empty line
+    /// Qt's import adds after a table (RichText's "imported").
+    function insertHtmlAt(pos, html) {
+        const before = input.length
+        input.insert(pos, html)
+        rich.apply(pos, pos + input.length - before, "imported", "")
+    }
     /// RichText's HTML into the box (replacing what it holds), the cursor
     /// at its end.
     function importRich(html) {

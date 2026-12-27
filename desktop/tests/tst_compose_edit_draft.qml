@@ -85,6 +85,24 @@ Item {
             for (const b of [box, postBox]) fakeRich(b)
         }
 
+        // TASK-1180: HTML put in the box as Qt reads it is followed by
+        // RichText's "imported" over what was put in, so an edited table
+        // gains no empty line (rich_text.rs has the shapes); text that was
+        // there already isn't touched.
+        function test_html_put_in_loses_the_line_qt_adds_after_a_table() {
+            const rich = fakeRich(box)
+            const table = "<p>a</p><table><tr><td><p>x</p></td></tr></table><p>b</p>"
+            const imported = () => rich.calls().filter(c => c[0] === "apply" && c[3] === "imported")
+            box.setMessage({ id: "1797900000030", edit_html: table, text: "a x b" })
+            const n = box.plainText().length
+            verify(n > 0)
+            compare(imported(), [["apply", 0, n, "imported", ""]])
+            box.insertHtmlAt(0, table)
+            const grew = box.plainText().length - n
+            verify(grew > 0)
+            compare(imported()[1], ["apply", 0, grew, "imported", ""])
+        }
+
         // What Done sends for an edit (Conversation.qml and the post views:
         // chatBackend.editMessageWith(id, formattedText(), quote, media,
         // editExtras())).

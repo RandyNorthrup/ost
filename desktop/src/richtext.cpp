@@ -1264,6 +1264,35 @@ struct Importer
     }
 };
 
+// Qt's HTML import (an edit's setHtml) starts what follows a table in a
+// block of its own and leaves the empty one insertTable() made after the
+// table: one more empty line at each edit (TASK-1180). It goes, from the
+// tables put in at a..b, unless Qt needs it there: before another table and
+// at the end of the document or of a cell, where it is the only place to
+// type. Only that block has no text at all and follows a table directly; an
+// empty line of the message holds a no-break space, as Teams sends it, and
+// one that was in the box already starts at b. One undo takes this back
+// with the import.
+void dropTableGaps(QTextDocument *doc, int a, int b)
+{
+    // Qt marks a table's end with U+FDD1, and with U+FDD0 where another
+    // table or cell begins.
+    const QChar tableEnd(0xfdd1);
+    QTextCursor c(doc);
+    c.joinPreviousEditBlock();
+    for (QTextBlock blk = doc->findBlock(a); blk.isValid() && blk.position() < b; blk = blk.next()) {
+        const int at = blk.position();
+        const QTextBlock next = blk.next();
+        if (blk.length() != 1 || at == 0 || doc->characterAt(at - 1) != tableEnd
+            || doc->characterAt(at) != QChar::ParagraphSeparator || !next.isValid() || blk.textList())
+            continue;
+        c.setPosition(at);
+        c.deleteChar();
+        blk = c.block();
+    }
+    c.endEditBlock();
+}
+
 // Apply one of the formatting bar's commands to a..b. a and b are QML's
 // selection, which can be stale (the text changed under it): both are
 // clamped into the document first, so no command lands at the start
@@ -1273,6 +1302,11 @@ void applyOp(QTextDocument *doc, int a, int b, const QString &op, const QString 
     const int last = doc->characterCount() - 1;
     a = qBound(0, a, last);
     b = qBound(0, b, last);
+    if (op == u"imported") {
+        // (Before the edit block and the block formats the commands set.)
+        dropTableGaps(doc, a, b);
+        return;
+    }
     QTextCursor c = selection(doc, a, b);
     QTextCursor blocks(doc);
     blocks.setPosition(qMin(a, b));
@@ -2203,13 +2237,21 @@ void ensureTestApp()
 } // namespace
 
 // For src/rich_text.rs's tests: `html` put in as an edit puts a message in
-// the box (Qt's HTML import, as ComposeBox's setHtml), then exported as the
-// message's HTML (TASK-1171).
-extern "C" char *ost_rich_test_edit_html(const char *html_utf8) noexcept
+// the box (Qt's HTML import, then "imported", as ComposeBox's setHtml),
+// then exported as the message's HTML (TASK-1171). `undone`: one undo and a
+// redo first, or "" when that undo doesn't empty the box again (TASK-1180).
+extern "C" char *ost_rich_test_edit_html(const char *html_utf8, bool undone) noexcept
 {
     ensureTestApp();
     QTextDocument doc;
     QTextCursor(&doc).insertHtml(QString::fromUtf8(html_utf8));
+    applyOp(&doc, 0, doc.characterCount(), QStringLiteral("imported"), QString());
+    if (undone) {
+        doc.undo();
+        if (!doc.isEmpty())
+            return dup(QString());
+        doc.redo();
+    }
     return dup(documentHtml(&doc));
 }
 
