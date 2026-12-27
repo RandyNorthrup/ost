@@ -15,14 +15,7 @@ fn temp_path() -> PathBuf {
 }
 
 fn edit(account: &str) -> Waiting {
-    Waiting::new(
-        Kind::Edit,
-        "19:a@thread.v2",
-        "Team A",
-        "<p>the new words</p>",
-        account,
-    )
-    .on_message("1797000000001")
+    Waiting::new(Kind::Edit, "19:a@thread.v2", "Team A", account).on_message("1797000000001")
 }
 
 fn on_disk(path: &std::path::Path) -> Vec<Waiting> {
@@ -75,19 +68,6 @@ fn a_waiting_action_is_kept_until_it_ends_and_its_own_account_takes_it() {
             0o600
         );
     }
-    // An edit's new text is kept whole; another kind's text is a piece.
-    assert_eq!(on_disk(&path)[0].text, "<p>the new words</p>");
-    let long = "x".repeat(200);
-    let d = Waiting::new(
-        Kind::Delete,
-        "19:a@thread.v2",
-        "Team A",
-        &long,
-        "8:orgid:me",
-    );
-    assert_eq!(d.text.chars().count(), PIECE + 1, "{}", d.text);
-    assert!(d.text.ends_with('…'));
-
     // Its request goes out: marked, on disk too.
     assert!(!on_disk(&path)[0].sent);
     mark_sent(t);
@@ -185,22 +165,16 @@ fn a_left_action_is_judged_by_its_message_when_it_was_sent() {
     );
 
     let mut d =
-        Waiting::new(Kind::Delete, "19:a@thread.v2", "Team A", "hi", "8:orgid:me").on_message("1");
+        Waiting::new(Kind::Delete, "19:a@thread.v2", "Team A", "8:orgid:me").on_message("1");
     d.sent = true;
     let mut m = MessageView::default();
     assert_eq!(settled(&d, Some(&m)), Settled::NotSaved);
     m.deleted = true;
     assert_eq!(settled(&d, Some(&m)), Settled::Saved);
 
-    let mut r = Waiting::new(
-        Kind::Reaction,
-        "19:a@thread.v2",
-        "Team A",
-        "hi",
-        "8:orgid:me",
-    )
-    .on_message("1")
-    .reaction("like", true);
+    let mut r = Waiting::new(Kind::Reaction, "19:a@thread.v2", "Team A", "8:orgid:me")
+        .on_message("1")
+        .reaction("like", true);
     r.sent = true;
     let mut m = MessageView::default();
     assert_eq!(settled(&r, Some(&m)), Settled::NotSaved);
@@ -222,8 +196,7 @@ fn a_left_action_is_judged_by_its_message_when_it_was_sent() {
     assert_eq!(settled(&r, Some(&m)), Settled::Saved, "its own tone");
 
     // A kind with no read: may not have been, once sent.
-    let mut p =
-        Waiting::new(Kind::Pin, "19:a@thread.v2", "Team A", "hi", "8:orgid:me").on_message("1");
+    let mut p = Waiting::new(Kind::Pin, "19:a@thread.v2", "Team A", "8:orgid:me").on_message("1");
     assert_eq!(settled(&p, None), Settled::NotSaved);
     p.sent = true;
     assert!(!readable(&p));
@@ -266,7 +239,7 @@ fn edit_to(html: &str, was: i64) -> Waiting {
 /// The signed-in test account's waiting `kind` in chat "19:a@thread.v2".
 fn kept(kind: Kind) -> Waiting {
     let account = me().expect("signed in");
-    Waiting::new(kind, "19:a@thread.v2", "Team A", "", &account).on_message("1798000011790")
+    Waiting::new(kind, "19:a@thread.v2", "Team A", &account).on_message("1798000011790")
 }
 
 const CONVERSATIONS: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/";
@@ -935,7 +908,7 @@ async fn a_second_edit_isnt_taken_for_saved_by_the_first() {
         };
         let account = super::me().unwrap();
         press(Some(
-            Waiting::new(Kind::Edit, CHAT, "Team A", "", &account)
+            Waiting::new(Kind::Edit, CHAT, "Team A", &account)
                 .on_message(MESSAGE)
                 .edit(&e, Some(&before), &me),
         ))
@@ -1299,7 +1272,7 @@ fn an_entry_this_version_cant_read_drops_nothing() {
 // coordinator).
 #[test]
 fn the_note_names_five_then_counts() {
-    let d = Waiting::new(Kind::Delete, CHAT, "Team A", "hi", "8:orgid:me").on_message("1");
+    let d = Waiting::new(Kind::Delete, CHAT, "Team A", "8:orgid:me").on_message("1");
     let line = note_line(&vec![d; 7], &[]);
     assert_eq!(line.matches("a delete (Team A)").count(), 5, "{line}");
     assert!(line.ends_with("a delete (Team A) and 2 more"), "{line}");

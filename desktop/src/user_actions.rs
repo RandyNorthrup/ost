@@ -90,9 +90,6 @@ pub(crate) struct Waiting {
     /// every try, never the try's own (Codex on #1155); nothing is judged
     /// by it.
     pub at_ms: i64,
-    /// A short piece of the message it was made on; an edit's new text
-    /// whole, as the view reads what it sent (`shown_text`).
-    pub text: String,
     /// The account it was made in (lowercased MRI).
     pub account: String,
     /// A try's request went out (it may have been saved without an
@@ -129,17 +126,8 @@ pub(crate) struct Edit<'a> {
     pub extras: &'a EditExtras,
 }
 
-/// A message's piece as the note keeps it (an edit's whole text aside).
-const PIECE: usize = 60;
-
 impl Waiting {
-    /// `text`: the message's text (an edit's: its new text, kept whole).
-    pub(crate) fn new(kind: Kind, chat: &str, chat_name: &str, text: &str, account: &str) -> Self {
-        let text = if kind == Kind::Edit {
-            text.to_string()
-        } else {
-            piece(text)
-        };
+    pub(crate) fn new(kind: Kind, chat: &str, chat_name: &str, account: &str) -> Self {
         Self {
             kind,
             chat: chat.to_string(),
@@ -148,7 +136,6 @@ impl Waiting {
             key: String::new(),
             on: false,
             at_ms: teams_cli::clock::now_ms(),
-            text,
             account: account.to_string(),
             sent: false,
             back: None,
@@ -511,7 +498,7 @@ where
 /// own); nobody signed in: it fails as "Not signed in.".
 pub(crate) fn mine(kind: Kind, chat: &str, message: &str) -> Pressed {
     open(crate::backend::user_actions_file());
-    press(me().map(|account| Waiting::new(kind, chat, "", "", &account).on_message(message)))
+    press(me().map(|account| Waiting::new(kind, chat, "", &account).on_message(message)))
 }
 
 /// The account signed in now (its MRI, lowercased), as an action is kept
@@ -519,15 +506,6 @@ pub(crate) fn mine(kind: Kind, chat: &str, message: &str) -> Pressed {
 pub(crate) fn me() -> Option<String> {
     let c = teams_cli::config::Config::load().ok()?;
     Some(c.self_mri().filter(|m| !m.is_empty())?.to_ascii_lowercase())
-}
-
-/// The first [`PIECE`] characters, with "…" when cut.
-fn piece(text: &str) -> String {
-    let t = text.trim();
-    match t.char_indices().nth(PIECE) {
-        Some((i, _)) => format!("{}…", t[..i].trim_end()),
-        None => t.to_string(),
-    }
 }
 
 /// A waiting action's handle: its place in the store. One a [`forget`]

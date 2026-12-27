@@ -2580,7 +2580,6 @@ async fn a_message_that_comes_while_a_removal_waits_stays() {
         Kind::ClearHistory,
         chat,
         "Team A",
-        "",
         &account,
     )));
     let at = pressed.at_ms();
