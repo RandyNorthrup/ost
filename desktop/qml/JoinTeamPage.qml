@@ -71,25 +71,27 @@ Rectangle {
             else if (r.op === "teams-find" && r.ok && r.data.q === search.text.trim()) { page.searching = false; page.searched = r.data.q; page.results = r.data.teams || [] }
             else if (r.op === "teams-find" && !r.ok) page.searching = false
             else if (r.op === "team-join") {
-                const all = page.suggested.concat(page.results)
-                const g = r.ok ? r.data.groupId : Object.keys(page.joinState).find(k => page.joinState[k] === "Joining")
-                const t = all.find(x => x.group_id === g)
-                const s = Object.assign({}, page.joinState)
-                s[g] = !r.ok ? "NotJoined" : t && t.private ? "Pending" : "Joined"
-                page.joinState = s
-                if (r.ok && t && !t.private) page.joined(g, "")
-            } else if (r.op === "team-join-code") {
+                // (The dialog's own Join; its team's card says the same, if
+                // the gallery has one.)
+                const asked = joinDialog.answered(r.groupId, r.ok)
+                const t = page.suggested.concat(page.results).find(x => x.group_id === r.groupId)
+                if (t || !asked) {
+                    const s = Object.assign({}, page.joinState)
+                    s[r.groupId] = !r.ok ? "NotJoined" : t && t.private ? "Pending" : "Joined"
+                    page.joinState = s
+                }
+                if (r.ok && t && !t.private && !asked) page.joined(r.groupId, "")
+            } else if (r.op === "team-join-info") joinDialog.found(r.groupId, r.ok ? r.data : null)
+            else if (r.op === "team-join-code") {
                 page.codeBusy = false
-                // A private team's code only describes the team: Teams shows
-                // it with Join, which asks its owners (not in OST yet), so
-                // say so rather than "Couldn't join".
+                // A private team's code joins nothing: Teams empties the
+                // field and opens its join dialog, which shows the team and
+                // asks its owners only once Join is pressed.
                 if (r.ok && r.data && r.data.isTeamOwnerApprovalRequired) {
-                    codeError.text = r.data.displayName
-                        ? qsTr("%1 is a private team. Joining it with a code needs a team owner's approval, which OST can't ask for yet.").arg(r.data.displayName)
-                        : qsTr("This is a private team. Joining it with a code needs a team owner's approval, which OST can't ask for yet.")
-                    codeError.open()
+                    codeCard.code = ""
+                    joinDialog.look((r.data.siteInfo || {}).groupId || "", r.data.skypeThreadId || "")
                 } else if (r.ok) { codeCard.code = ""; page.joined(r.data && r.data.siteInfo ? r.data.siteInfo.groupId || "" : "", r.data ? r.data.skypeThreadId || "" : "") }
-                else { codeError.text = codeError.unable; codeError.open() }
+                else codeError.open()
             }
         }
     }
@@ -183,7 +185,7 @@ Rectangle {
     }
     // Join a team with a code.
     component CodeCard: GalleryCard {
-        // The code typed (the page empties it once Teams accepts it).
+        // The code typed (the page empties it once Teams takes it).
         property alias code: codeField.text
         Image { x: 87; y: 24.7; width: 64; height: 64; source: "../assets/illustrations/join-code.svg"; sourceSize: Qt.size(128, 128) }
         Text { width: parent.width; y: 120.7; horizontalAlignment: Text.AlignHCenter; text: qsTr("Join a team with a code"); font.family: page.th.font; font.pixelSize: 12; font.weight: Font.Bold; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: page.th.text }
@@ -327,12 +329,20 @@ Rectangle {
         }
     }
 
-    // Teams' "unable to join" dialog: its line and OK (or why a private
-    // team's code can't join it here).
+    // A private team's code: the team, and Join to ask its owners.
+    JoinTeamDialog {
+        id: joinDialog
+        objectName: "joinTeamDialog"
+        th: page.th
+        onLookUp: g => Backends.chat.channelAction("team-join-info", "", "", JSON.stringify({ groupId: g }))
+        onJoin: g => Backends.chat.channelAction("team-join", "", "", JSON.stringify({ groupId: g }))
+        onJoined: (g, t) => page.joined(g, t)
+    }
+
+    // Teams' "unable to join" dialog: its line and OK.
     Popup {
         id: codeError
         readonly property string unable: qsTr("Couldn't join this team with that code. Double-check the code or try another one.")
-        property string text: unable
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; width: 400; padding: 24
@@ -344,7 +354,7 @@ Rectangle {
             id: errText
             width: parent.width; wrapMode: Text.Wrap
             textFormat: Text.PlainText
-            text: codeError.text
+            text: codeError.unable
             font.family: page.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
             color: page.th.text
         }

@@ -4897,7 +4897,7 @@ fn a_tightening_closes_every_popup_through_one_path() {
 
 /// Every QML copy of a person, by file and property, and how it stays as
 /// the meeting allows (every_qml_copy_of_names_is_classified; TASK-0898).
-const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
+const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
     (
         "AddMembersDialog.qml",
         &["channelName", "teamName"],
@@ -5324,11 +5324,6 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
             "imageLightbox.sender = m ?",
             "the picture viewer's sender, named again from the message as it shows now",
         ),
-    ),
-    (
-        "JoinTeamPage.qml",
-        &["codeError.text"],
-        NotMeeting("a team"),
     ),
     (
         "KeptBoxes.qml",

@@ -74,3 +74,12 @@ fn new_teams_and_all_teams_ops_are_unchanged() {
     assert!(channel_action_reaches("chat-notify-mute", CHAT, &t));
     assert!(!channel_action_reaches("hide-all", "", &t));
 }
+
+/// Joining a team is about no thread of yours: each of its steps is sent,
+/// looking a private team's up too (TASK-0797).
+#[test]
+fn joining_a_team_needs_no_thread() {
+    for op in ["team-join-code", "team-join-info", "team-join"] {
+        assert!(channel_action_reaches(op, "", &json!([])), "{op}");
+    }
+}

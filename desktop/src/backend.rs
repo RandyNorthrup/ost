@@ -3599,6 +3599,11 @@ fn channel_action_outcome(
             outcome["req"] = req;
         }
     }
+    // Which team it was about, a failed one's too (two can be asked for).
+    if matches!(op, "team-join" | "team-join-info") {
+        let a: serde_json::Value = serde_json::from_str(arg).unwrap_or_default();
+        outcome["groupId"] = json!(a["groupId"].as_str().unwrap_or_default());
+    }
     // Discover's answers name the request they answer, failed ones too:
     // the main window's Discover and its own window both hear every answer.
     if op.starts_with("discover-") {
@@ -3608,8 +3613,9 @@ fn channel_action_outcome(
         }
     }
     // Each outcome of these is told, though the same as the last (a second
-    // failed Leave channel or team fold must show again; a group picked in
-    // a new form has the people it had in the last one).
+    // failed Leave channel or team fold must show again, as a team code
+    // tried again or a Join refused again; a group picked in a new form has
+    // the people it had in the last one).
     if matches!(
         op,
         "people-list-add"
@@ -3620,6 +3626,9 @@ fn channel_action_outcome(
             | "group-people"
             | "tag-members"
             | "shared-with"
+            | "team-join"
+            | "team-join-code"
+            | "team-join-info"
     ) {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         outcome["seq"] = json!(SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
@@ -22900,6 +22909,28 @@ mod channel_action_outcome_tests {
         // Other actions are as before.
         let notify = super::channel_action_outcome("notify-tagged", "", "", &Ok(json!([])));
         assert!(notify.get("mri").is_none());
+    }
+
+    // Join a team's answers (TASK-0797): a refused Join, or a team that
+    // couldn't be looked up, names its team, so the page doesn't have to
+    // guess which one was meant; and the same answer twice (a code tried
+    // again, a Join refused again) is told twice.
+    #[test]
+    fn a_join_answer_names_its_team_and_is_told_each_time() {
+        let arg = json!({ "groupId": "g-priv" }).to_string();
+        for op in ["team-join", "team-join-info"] {
+            let refused =
+                || super::channel_action_outcome(op, "", &arg, &Err(anyhow::anyhow!("refused")));
+            let (first, second) = (refused(), refused());
+            assert_eq!(first["ok"], false, "{op}");
+            assert_eq!(first["groupId"], "g-priv", "{op}");
+            assert_ne!(first, second, "{op}: told again");
+        }
+        let code = || {
+            let info = json!({ "isTeamOwnerApprovalRequired": true });
+            super::channel_action_outcome("team-join-code", "", r#"{"code":"c"}"#, &Ok(info))
+        };
+        assert_ne!(code(), code(), "the same code again opens the dialog again");
     }
 }
 
