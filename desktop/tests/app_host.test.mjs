@@ -21,8 +21,9 @@ const VALID = "https://contoso.sharepoint.com";
 const FOREIGN = "https://evil.example";
 const DOMAINS = ["*.sharepoint.com", "outlook.office.com"];
 
-// Load the host with `source` (app_host.js unless a test changes it).
-async function host({ source = SOURCE, cfg = {}, fullTrust = false, more = {} } = {}) {
+// Load the host with `source` (app_host.js unless a test changes it), on
+// `clock` (the machine's, unless a test brings its own: handClock).
+async function host({ source = SOURCE, cfg = {}, fullTrust = false, more = {}, clock = { performance, setTimeout, clearTimeout } } = {}) {
     const posted = [];
     const requests = [];
     const events = [];
@@ -72,7 +73,7 @@ async function host({ source = SOURCE, cfg = {}, fullTrust = false, more = {} } 
     const sandbox = {
         qt: { webChannelTransport: {} },
         QWebChannel: function (transport, ready) { ready({ objects: { ost } }) },
-        performance, URL, setTimeout, clearTimeout, console,
+        performance: clock.performance, setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout, URL, console,
         addEventListener: (type, f) => { if (type === "message") listeners.push(f) },
         document: {
             createElement: tag => {
@@ -537,13 +538,40 @@ test("an app that didn't opt in to caching is reported, not asked to unload", as
     assert.ok(h2.events.some(e => e.name === "notCacheable"), "handlers from before initialize don't count");
 });
 
+// A clock for the host that stands still until the test lets time pass, so
+// a slow machine changes nothing.
+function handClock() {
+    let t = 1000;
+    let timers = [];
+    return {
+        performance: { timeOrigin: 0, now: () => t },
+        setTimeout: (f, ms) => { const timer = { f, at: t + ms }; timers.push(timer); return timer; },
+        clearTimeout: timer => { timers = timers.filter(x => x !== timer) },
+        // Runs what falls due in the next `ms`, in its order.
+        pass(ms) {
+            const end = t + ms;
+            for (;;) {
+                const next = timers.filter(x => x.at <= end).sort((x, y) => x.at - y.at)[0];
+                if (!next) break;
+                timers = timers.filter(x => x !== next);
+                t = next.at;
+                next.f();
+            }
+            t = end;
+        }
+    };
+}
+
 test("a hidden app may make only the calls Teams allows then, and not too many", async () => {
-    const h = await host();
+    const clock = handClock();
+    const h = await host({ clock });
+    const evicted = () => h.events.filter(e => e.name === "cacheEvict").map(e => e.data);
+    const calls = async n => { for (let i = 0; i < n; i++) await h.ask("getContext", APP) };
     h.message({ func: "registerHandler", args: ["load"] }, APP);
     h.message({ func: "registerHandler", args: ["beforeUnload"] }, APP);
     await settle();
     // (Teams' limits come with the request: 3 calls a round, 2 violations,
-    // rounds 200 ms apart.)
+    // rounds 200 ms apart, counts kept for a minute.)
     h.signals.suspendRequested(JSON.stringify({ requests: 3, violations: 2, windowMs: 60000, auditMs: 200 }));
     await settle();
     // While unloading: only the allowed calls.
@@ -555,16 +583,23 @@ test("a hidden app may make only the calls Teams allows then, and not too many",
     assert.equal((await h.ask("getContext", APP)).length, 1, "getContext is allowed");
     // A burst between two rounds is one violation, not more (Teams counts
     // at its audit): the app is still kept.
-    for (let i = 0; i < 8; i++) await h.ask("getContext", APP);
-    await wait(250);
-    assert.ok(!h.events.some(e => e.name === "cacheEvict"), "one violation");
-    // Quiet rounds don't count.
-    await wait(250);
-    assert.ok(!h.events.some(e => e.name === "cacheEvict"));
-    // A second round with as many calls unloads it.
-    for (let i = 0; i < 3; i++) await h.ask("getContext", APP);
-    await wait(250);
-    assert.deepEqual(h.events.filter(e => e.name === "cacheEvict").map(e => e.data), [{ reason: "requests" }]);
+    await calls(8);
+    clock.pass(200);
+    assert.deepEqual(evicted(), [], "one violation");
+    // Quiet rounds don't count, nor do calls a minute apart.
+    clock.pass(200);
+    await calls(2);
+    clock.pass(60000);
+    await calls(2);
+    clock.pass(200);
+    assert.deepEqual(evicted(), [], "never 3 calls in a minute");
+    // With one more it's a second violation, which unloads the app at the
+    // round, not before.
+    await calls(1);
+    clock.pass(199);
+    assert.deepEqual(evicted(), [], "before the round");
+    clock.pass(1);
+    assert.deepEqual(evicted(), [{ reason: "requests" }]);
     // Shown again, the app's calls are answered as usual.
     h.signals.resumeRequested();
     await settle();
@@ -572,10 +607,6 @@ test("a hidden app may make only the calls Teams allows then, and not too many",
     await settle();
     assert.ok(h.events.some(e => e.name === "openLink"));
 });
-
-function wait(ms) {
-    return new Promise(r => setTimeout(r, ms));
-}
 
 // The test harness's page guard asks about a change to an existing event
 // (TASK-0844): the host passes the question to OST and posts the signed
