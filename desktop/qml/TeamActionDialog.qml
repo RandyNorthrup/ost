@@ -66,7 +66,7 @@ Popup {
     topPadding: 20; leftPadding: 30.7; rightPadding: 30.7; bottomPadding: 32
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
-    Overlay.modal: Rectangle { color: dlg.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    Overlay.modal: Rectangle { color: dlg.th.dialogScrim }
     // What it shows, made when it first opens (TASK-0492).
     Loader {
         id: inside

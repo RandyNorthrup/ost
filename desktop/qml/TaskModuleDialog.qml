@@ -61,7 +61,7 @@ Popup {
     height: Math.min(header + wantHeight, (Overlay.overlay ? Overlay.overlay.height : header + wantHeight) - 32)
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
-    Overlay.modal: Rectangle { color: dlg.th.hc("#66000000", "#80000000") }
+    Overlay.modal: Rectangle { color: dlg.th.dialogScrim }
     function sendToPage(m) { const w = page.item as WebApp; if (w) w.sendFrameMessage("messageForChild", [m]) }
     function finish(error, result) {
         if (done) return

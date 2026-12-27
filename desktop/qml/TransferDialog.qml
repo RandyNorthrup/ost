@@ -46,7 +46,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.look.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.look.dialogScrim }
 
     /// The window's theme (its colours, fonts and icons).
     required property Theme look

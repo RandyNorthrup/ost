@@ -4914,7 +4914,7 @@ Item {
         anchors.centerIn: Overlay.overlay
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         Text { x: 24.7; y: 24.7; height: 28; verticalAlignment: Text.AlignVCenter; text: qsTr("Discard draft"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: root.th.text }
         Rectangle {
             id: hcFill11
@@ -4972,7 +4972,7 @@ Item {
         anchors.centerIn: Overlay.overlay
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         // What it shows, made when it first opens (TASK-0492).
         Loader {
             id: conflictInside

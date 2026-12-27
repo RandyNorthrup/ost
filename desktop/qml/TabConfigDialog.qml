@@ -91,7 +91,7 @@ Popup {
     padding: 0
     closePolicy: Popup.CloseOnEscape
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
 
     readonly property string nameError: {
         const v = nameField.text

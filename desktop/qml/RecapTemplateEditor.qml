@@ -135,7 +135,7 @@ Popup {
     y: short_ ? 24 : (winH - height) / 2
     padding: 0
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
     onClosed: if (nameDialog.opened) nameDialog.close()
 
     readonly property color dangerInk: root.th.pick("#B10E1C", "#DC626D", "#FFFFFF")   // colorStatusDangerForeground1

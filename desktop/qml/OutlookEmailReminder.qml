@@ -45,7 +45,7 @@ Popup {
     width: 660; height: 600
     closePolicy: Popup.CloseOnEscape
     background: Rectangle { radius: 2; color: dlg.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: dlg.th.dialogScrim }
     property var list: []
     /// The row being edited (-1 a new one, -2 none).
     property int editing: -2

@@ -94,7 +94,7 @@ Popup {
     padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: Rectangle { color: root.th.surface; radius: 4; FluentSurface { anchors.fill: parent; z: -1; depth: 64; radius: 4; color: root.th.surface } }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
 
     // Teams' "Last seen" time (its LPC host, `Me`): under an hour "{n} m
     // ago" / "{n} minutes ago" (the compact card's short units, the full

@@ -38,7 +38,7 @@ Popup {
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
 
     /// "speaker", "mic" or "summary".

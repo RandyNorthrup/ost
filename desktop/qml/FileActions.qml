@@ -490,7 +490,7 @@ Item {
         modal: true; focus: true; padding: 0
         width: 440; height: 24 + 31.33 + bodyHeight + 32 + 24
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         contentItem: Item {
         Text {
@@ -543,7 +543,7 @@ Item {
         width: Math.min(848.4, (Overlay.overlay ? Overlay.overlay.width : 1212) * 0.7)
         height: 24 + 31.33 + 8.33 + 316 + 2 + 31
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         function openFor(it) { target = it; list = []; error = ""; open(); load() }
         function load() { loading = true; Backends.files.driveAction(root.tag + "versions", JSON.stringify(target), "{}") }
@@ -706,7 +706,7 @@ Item {
         modal: true; focus: true; padding: 24
         width: 600
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         function openFor(it) {
             target = it; step = 1; url = ""; shareId = ""; busy = false; tried = false; copied = false; picked = []; found = []; query = ""
@@ -920,7 +920,7 @@ Item {
         modal: true; focus: true; padding: 24
         width: 600
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         contentItem: Item {
             implicitHeight: 31.33 + 6 + 119 - 2
@@ -1286,7 +1286,7 @@ Item {
         modal: true; focus: true; padding: 0
         width: 480; height: (facepile.visible ? facepile.y + facepile.height : hint.y + hint.height) + 24
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: copyLink.th.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: copyLink.th.surface }
         function start(it, how) {
             target = it; url = ""; copied = false; busy = true; look = how; people = []; info = null; copyWhenMade = false; kind = 0; shareId = ""
@@ -1500,7 +1500,7 @@ Item {
         width: Math.min(1140, Overlay.overlay ? Overlay.overlay.width - 32 : 1140)
         height: Math.min(720, Overlay.overlay ? Overlay.overlay.height - 32 : 720)
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         background: Rectangle { color: root.th.pick("#F5F5F5", "#141414", "#000000"); radius: 4 }
         function openFor(it, move) {
             target = it; moving = move; place = "mine"; shown = null

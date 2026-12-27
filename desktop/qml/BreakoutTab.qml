@@ -139,7 +139,7 @@ Rectangle {
         width: 600; height: 508.67
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         Text {
             x: 24.67; y: 24.67; width: 550.67; height: 28
             verticalAlignment: Text.AlignVCenter
@@ -335,7 +335,7 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         modal: true; width: 600; padding: 24
         background: FluentSurface { depth: 64; radius: 8 }
-        Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         contentItem: Column {
             spacing: 0
             Text { text: qsTr("Create rooms"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text; Accessible.role: Accessible.Heading; Accessible.name: text }

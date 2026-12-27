@@ -253,7 +253,7 @@ Item {
         modal: true; width: 600; height: 561.8; padding: 24
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: view.ui.surface }
-        Overlay.modal: Rectangle { color: view.ui.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+        Overlay.modal: Rectangle { color: view.ui.dialogScrim }
         FileDialog {
             id: iconFile
             title: qsTr("Profile picture")

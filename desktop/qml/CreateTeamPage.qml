@@ -279,7 +279,7 @@ Rectangle {
         modal: true; width: 600; height: 600; padding: 24
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: page.th.surface }
-        Overlay.modal: Rectangle { color: page.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+        Overlay.modal: Rectangle { color: page.th.dialogScrim }
         readonly property var d: details || ({ channels: [], apps: [] })
         readonly property var rows: {
             // The apps' rows, laid out as Teams spaces them.

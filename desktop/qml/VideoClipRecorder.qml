@@ -55,7 +55,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     closePolicy: Popup.NoAutoClose
     background: FluentSurface { depth: 64; radius: 8; color: rec.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: rec.th.dialogScrim }
 
     /// The chat the clip is for (its members may watch it).
     property string chatId: ""

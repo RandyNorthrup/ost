@@ -54,7 +54,7 @@ Popup {
     height: 216
     padding: 0
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
 
     Text {
         x: 24; y: 24; width: root.width - 48 - 40; height: 28

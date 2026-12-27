@@ -339,7 +339,7 @@ Rectangle {
         height: errText.height + 48 + 31.3 + 20
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: page.th.surface }
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: page.th.dialogScrim }
         Text {
             id: errText
             width: parent.width; wrapMode: Text.Wrap

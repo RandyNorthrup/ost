@@ -48,7 +48,7 @@ Popup {
     width: Math.min(1140, Overlay.overlay ? Overlay.overlay.width - 32 : 1140)
     height: Math.min(720, Overlay.overlay ? Overlay.overlay.height - 32 : 720)
     closePolicy: Popup.CloseOnEscape
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: pk.th.dialogScrim }
     background: Rectangle { color: pk.th.pick("#F5F5F5", "#141414", "#000000"); radius: 4 }
 
     function openFor(it) {
@@ -310,7 +310,7 @@ Popup {
         modal: true; focus: true; padding: 24
         width: 582.67
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: pk.th.dialogScrim }
         background: FluentSurface { depth: 64; radius: 8; color: pk.th.surface }
         function openNew() { nameBox.text = qsTr("Playlist"); descBox.text = ""; open(); nameBox.selectAll(); nameBox.forceActiveFocus() }
         contentItem: Column {

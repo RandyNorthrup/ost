@@ -30,7 +30,7 @@ Popup {
     parent: Overlay.overlay
     modal: true; focus: true
     closePolicy: Popup.CloseOnEscape
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
     x: Math.round((parent.width - width) / 2)
     y: Math.round(Math.max(8, (parent.height - height) / 2))
     width: 600; height: 621.3

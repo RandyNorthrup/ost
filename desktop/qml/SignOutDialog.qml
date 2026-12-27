@@ -54,7 +54,7 @@ Popup {
     x: Math.round((parent.width - width) / 2); y: Math.round((parent.height - height) / 2)
     width: 600; height: buttons.y + buttons.height + 24; padding: 0
     closePolicy: Popup.CloseOnEscape
-    Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
     onOpened: signOutButton.forceActiveFocus(Qt.PopupFocusReason)
     onClosed: {

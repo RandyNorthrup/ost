@@ -460,7 +460,7 @@ Item {
         modal: true; focus: true; padding: 24
         width: 598.67
         closePolicy: Popup.CloseOnEscape
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         background: Rectangle { radius: 4; color: root.th.hc("#1B1A19", "#000000"); border.width: root.th.highContrast ? 1 : 0; border.color: "#FFFFFF" }
         readonly property string stem: root.item ? root.item.name.replace(/\.[^.]*$/, "") : ""
         readonly property string code: root.item ? "<iframe src=\"" + String(root.item.sp_site || "").replace(/\/$/, "") + "/_layouts/15/embed.aspx?UniqueId=" + root.item.sp_item

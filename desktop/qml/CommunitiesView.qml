@@ -164,7 +164,7 @@ Rectangle {
         width: 600; height: 422; padding: 0
         closePolicy: Popup.CloseOnEscape
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         Rectangle {
             id: closeBtn
             x: parent.width - 24 - 32; y: 16; width: 32; height: 32; radius: 4

@@ -1437,7 +1437,7 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         width: 676
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         contentItem: Column {
             spacing: 8
             Item { width: parent.width; height: 28
@@ -1516,7 +1516,7 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         width: Math.min(600, (parent ? parent.width : 600) - 48)
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: root.th.dialogScrim }
         contentItem: Column {
             spacing: 8
             Item { width: parent.width; height: 31.3

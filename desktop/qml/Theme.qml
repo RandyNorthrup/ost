@@ -368,6 +368,12 @@ QtObject {
     readonly property color textOnBrand: highContrast ? "#000000" : "#FFFFFF"   // NeutralForegroundOnBrand
 
     // Surfaces
+    /// What dims the window behind a dialog (Fluent's
+    /// colorBackgroundOverlay, as Teams 26334's own dialogs have it in each
+    /// theme, read on testpc2 2026-12-17): black at 40 % in Light, 50 % in
+    /// Dark and in High contrast. Every dialog's Overlay.modal uses it
+    /// (TASK-0859; tests/dialog_overlay.test.mjs).
+    readonly property color dialogScrim: pick("#66000000", "#80000000", "#80000000")
     readonly property color chrome: pick("#EBEBEB", "#0A0A0A", "#000000")         // title bar, app rail
     readonly property color pane: pick("#F5F5F5", "#1A1A1A", "#000000")           // list panes
     readonly property color surface: pick("#FFFFFF", "#1F1F1F", "#000000")        // conversation, cards

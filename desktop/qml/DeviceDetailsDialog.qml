@@ -50,7 +50,7 @@ Popup {
     width: 720; height: 640; padding: 0
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
-    Overlay.modal: Rectangle { color: root.th.hc("#66000000", "#80000000") }
+    Overlay.modal: Rectangle { color: root.th.dialogScrim }
 
     function show(d) {
         device = d; info = null; error = ""; quantity = 1

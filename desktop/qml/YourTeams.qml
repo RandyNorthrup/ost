@@ -534,7 +534,7 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true; width: 480; padding: 24
         background: FluentSurface { depth: 64; radius: 8; color: page.th.surface }
-        Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.4) }
+        Overlay.modal: Rectangle { color: page.th.dialogScrim }
         readonly property var ownTeams: page.allTeams.filter(t => t.owner === true && !t.archived)
         contentItem: Column {
             spacing: 16

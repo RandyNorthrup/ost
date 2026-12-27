@@ -143,7 +143,7 @@ Popup {
     closePolicy: Popup.CloseOnEscape
     onAboutToHide: { discard.close(); namingMenu.close() }
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
-    Overlay.modal: Rectangle { color: dlg.th.pick(Qt.rgba(0, 0, 0, 0.4), Qt.rgba(0, 0, 0, 0.5)) }
+    Overlay.modal: Rectangle { color: dlg.th.dialogScrim }
 
     component Label: Row {
         property string text
