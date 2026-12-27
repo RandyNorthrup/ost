@@ -2428,10 +2428,12 @@ fn a_preheat_keeps_the_recorders_entry_from_while_it_is_placed() {
     let at = src.find("async fn on_call_event(").unwrap();
     let event = &src[at..];
     let event = &event[..event.find("\n}\n").unwrap()];
-    let pre = event
-        .find("if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {")
-        .unwrap();
-    let branch = &event[pre..pre + 2600];
+    assert!(event.contains("if tagged_call_logic::preheat_event(&mut slot, &tag, json) {"));
+    let logic = include_str!("tagged_call_logic.rs");
+    let pre = logic.find("pub(super) fn preheat_event(").unwrap();
+    let branch = &logic[pre..];
+    let branch = &branch[..branch.find("\n}\n").unwrap()];
+    assert!(branch.contains("slot.preheat.as_mut().filter(|p| p.tag == tag)"));
     assert!(branch.contains("Some(call) => call.note_compliance(&v),"));
     assert!(branch.contains("p.early.push(v);"));
     assert!(branch.contains("PREHEAT_EARLY_KEPT"));

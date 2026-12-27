@@ -1888,6 +1888,10 @@ mod media_call_logic;
 /// What Teams Premium's entry points show (premium_view, TASK-0943.11).
 #[path = "premium_logic.rs"]
 mod premium_logic;
+/// The events of our calls that aren't the one shown (on_call_event,
+/// TASK-0943.04).
+#[path = "tagged_call_logic.rs"]
+mod tagged_call_logic;
 
 /// A new call (TASK-1153: never for a refused account): an invitation, as
 /// on_call_event rings by, but a transfer replacing ours; or a call on
@@ -14293,32 +14297,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // reads its events; it isn't a call of ours until Join now.
     if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
-        if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {
-            if json.contains("breakoutDetails")
-                && let Some(rooms) = teams_cli::calling::breakout::assigned_rooms(json)
-            {
-                tracing::info!(
-                    rooms = rooms.len(),
-                    open = rooms.iter().filter(|r| r.open).count(),
-                    "pre-join: breakout rooms (kept for Join now)"
-                );
-                p.breakout = Some(serde_json::to_string(&rooms).unwrap_or_default());
-            }
-            // A compliance recorder starting or stopping before Join now:
-            // kept with the call, shown when it is joined; while the call
-            // is still being placed, kept for it (Preheat::early).
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
-                match p.call.as_mut() {
-                    Some(call) => call.note_compliance(&v),
-                    None if json.contains("\"28:") => {
-                        if p.early.len() >= PREHEAT_EARLY_KEPT {
-                            p.early.remove(0);
-                        }
-                        p.early.push(v);
-                    }
-                    None => {}
-                }
-            }
+        if tagged_call_logic::preheat_event(&mut slot, &tag, json) {
             return;
         }
     }
