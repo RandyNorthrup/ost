@@ -520,6 +520,9 @@ fn the_store_goes_with_the_accounts_state() {
             && other.contains("keep_ended_actions_notice(&ended);"),
         "{other}"
     );
+    // (Taken from the list, never from a second forget after it: that one
+    // finds nothing left, and the notice would count none.)
+    assert!(!other.contains("user_actions::forget("), "{other}");
     let qobject = include_str!("backend_qobject.rs");
     assert_eq!(
         qobject
