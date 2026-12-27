@@ -3,11 +3,11 @@ id: TASK-1322
 title: >-
   Another account's sign-in after a first load with no known account: OST
   doesn't restart, and the first account's push connection goes on
-status: In Progress
+status: Done
 assignee:
   - '@finisher-agent'
 created_date: '2026-12-27T16:44:00Z'
-updated_date: '2026-12-27T17:40:00Z'
+updated_date: '2026-12-27T21:31:00Z'
 labels:
   - accounts
   - desktop
@@ -37,7 +37,7 @@ Related: TASK-1218 (merge-backs keep every fix), TASK-1188 (the restart after a 
 - [x] #1 After a first load with an unknown account, another sign-in in OST restarts it: at the next load that knows an account, or when that sign-in completes. Only a load in the same sign-in as the first one records the account and goes on
 - [x] #2 A test covers "unknown, then known" through load_begins and the sign-in's completion, red without the fix
 - [x] #3 The known cases stay as they are: the same account signing in again after a known load doesn't restart, and an unknown moment never overwrites a known account
-- [ ] #4 The fix is on main before the next feature release branch
+- [x] #4 The fix is on main before the next feature release branch
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -52,4 +52,12 @@ Related: TASK-1218 (merge-backs keep every fix), TASK-1188 (the restart after a 
 - #1's wording changed: it asked for a restart at any load that knows an account after an unknown first one, as 0.6.9 did. A load in the same sign-in only learns whose window it is, so it records the account and goes on; every other one restarts. The coordinator read and approved the code that way (2026-12-27).
 - #4 is met by this change's merge: it is ticked after it.
 - Built so far: #1 to #3 whole; #4 with the merge.
+
+#4: on main with #1173 (merge 6fe94e266, 2026-12-27 19:42 UTC). No branch or tag of a feature release existed then.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+After a first load that didn't know its account, OST restarts once another sign-in's account is known, so the first account's push connection never goes on under the second one. A load in the same sign-in only records the account. Tested through load_begins and the sign-in's completion, red without the fix (#1173).
+<!-- SECTION:FINAL_SUMMARY:END -->
