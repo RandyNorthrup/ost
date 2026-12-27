@@ -58,8 +58,13 @@ pub(crate) async fn watch() {
     if UNSUPPORTED.load(Ordering::SeqCst) || WATCHING.swap(true, Ordering::SeqCst) {
         return;
     }
+    // (No session bus now says nothing about the server: asked again at the
+    // next notification.)
+    let Ok(bus) = zbus::Connection::session().await else {
+        WATCHING.store(false, Ordering::SeqCst);
+        return;
+    };
     let server = async {
-        let bus = zbus::Connection::session().await?;
         let proxy = NotificationsProxy::new(&bus).await?;
         let first = proxy.inhibited().await?;
         zbus::Result::Ok((proxy, first))
@@ -69,9 +74,18 @@ pub(crate) async fn watch() {
         Ok((proxy, first)) => {
             set(first);
             let mut changes = proxy.receive_inhibited_changed().await;
-            while let Some(c) = changes.next().await {
-                if let Ok(v) = c.get().await {
-                    set(v);
+            loop {
+                tokio::select! {
+                    // (The property's stream only falls silent then.)
+                    () = bus.closed() => {
+                        tracing::warn!("desktop do not disturb: the connection to the message bus was lost; asked again at the next notification");
+                        break;
+                    }
+                    Some(c) = changes.next() => {
+                        if let Ok(v) = c.get().await {
+                            set(v);
+                        }
+                    }
                 }
             }
         }

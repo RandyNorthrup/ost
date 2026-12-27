@@ -24,6 +24,27 @@ pub(crate) fn system() -> Connect {
     Box::new(|| Box::pin(zbus::Connection::system()))
 }
 
+/// The user's session bus.
+pub(crate) fn session() -> Connect {
+    Box::new(|| Box::pin(zbus::Connection::session()))
+}
+
+/// A connection used now and then, kept in `slot`: the one there while it's
+/// open, else a new one from `connect` (true: what OST serves on it has to
+/// be put there again).
+pub(crate) async fn kept(
+    slot: &tokio::sync::Mutex<Option<zbus::Connection>>,
+    connect: &Connect,
+) -> zbus::Result<(zbus::Connection, bool)> {
+    let mut slot = slot.lock().await;
+    if let Some(bus) = slot.as_ref().filter(|b| !b.is_closed()) {
+        return Ok((bus.clone(), false));
+    }
+    let bus = connect().await?;
+    *slot = Some(bus.clone());
+    Ok((bus, true))
+}
+
 /// Something followed on a bus by [`keep`].
 pub(crate) trait Follow: Send {
     /// What it is, for the log ("the screen lock").

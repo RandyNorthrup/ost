@@ -33,6 +33,8 @@ use std::time::{Duration, Instant};
 
 use teams_cli::api::{self, client::TeamsClient, places};
 
+use crate::message_bus::Connect;
+
 #[zbus::proxy(
     interface = "org.freedesktop.NetworkManager",
     default_service = "org.freedesktop.NetworkManager",
@@ -256,10 +258,11 @@ pub fn set_mode(m: Mode, runtime: &tokio::runtime::Runtime, sink: Sink) {
     }
 }
 
-/// The system bus and NetworkManager, made once and kept (review H-7: a
-/// new system-bus connection was made every 5 s).
-async fn network_manager() -> Option<NetworkManagerProxy<'static>> {
-    let conn = zbus::Connection::system().await.ok()?;
+/// The system bus and NetworkManager, made once and kept while the
+/// connection lasts (review H-7: a new system-bus connection was made every
+/// 5 s).
+async fn network_manager(connect: &Connect) -> Option<NetworkManagerProxy<'static>> {
+    let conn = connect().await.ok()?;
     NetworkManagerProxy::new(&conn).await.ok()
 }
 
@@ -274,9 +277,11 @@ trait Watcher: Send {
     /// Follow NetworkManager (its primary connection's changes); nothing
     /// when it isn't there.
     fn connect(&mut self) -> impl Future<Output = ()> + Send;
-    /// The network now, while connected.
-    fn network(&mut self) -> impl Future<Output = Network> + Send;
-    /// The next change; None when NetworkManager went away.
+    /// The network now, while connected; None when the connection was lost,
+    /// which says nothing about the network.
+    fn network(&mut self) -> impl Future<Output = Option<Network>> + Send;
+    /// The next change; None when NetworkManager or the connection to the
+    /// message bus went away.
     fn changed(&mut self) -> impl Future<Output = Option<()>> + Send;
     /// Stop following it (it went away): connect again later.
     fn disconnect(&mut self);
@@ -291,10 +296,20 @@ trait Watcher: Send {
 
 /// The app's: [`MODE`], presence's lock state, NetworkManager on the
 /// system bus and [`process`].
-#[derive(Default)]
 struct System {
+    bus: Connect,
     nm: Option<NetworkManagerProxy<'static>>,
     changes: Option<futures::stream::BoxStream<'static, ()>>,
+}
+
+impl System {
+    fn on(bus: Connect) -> Self {
+        System {
+            bus,
+            nm: None,
+            changes: None,
+        }
+    }
 }
 
 impl Watcher for System {
@@ -312,7 +327,7 @@ impl Watcher for System {
 
     async fn connect(&mut self) {
         use futures::StreamExt;
-        self.nm = network_manager().await;
+        self.nm = network_manager(&self.bus).await;
         if let Some(p) = self.nm.as_ref() {
             self.changes = Some(
                 p.receive_primary_connection_changed()
@@ -323,18 +338,21 @@ impl Watcher for System {
         }
     }
 
-    async fn network(&mut self) -> Network {
-        match self.nm.as_ref() {
-            Some(nm) => current_network(&Bus(nm)).await,
-            None => Network::Offline,
-        }
+    async fn network(&mut self) -> Option<Network> {
+        let nm = self.nm.as_ref()?;
+        let network = current_network(&Bus(nm)).await;
+        (!nm.inner().connection().is_closed()).then_some(network)
     }
 
     async fn changed(&mut self) -> Option<()> {
         use futures::StreamExt;
-        match self.changes.as_mut() {
-            Some(c) => c.next().await,
-            None => std::future::pending().await,
+        let (Some(nm), Some(changes)) = (self.nm.as_ref(), self.changes.as_mut()) else {
+            return std::future::pending().await;
+        };
+        tokio::select! {
+            change = changes.next() => change,
+            // (The property's stream only falls silent then.)
+            () = nm.inner().connection().closed() => None,
         }
     }
 
@@ -361,20 +379,24 @@ impl Watcher for System {
 /// unlocked. A changed mode handles the current network again, as Teams
 /// reprocesses it when you opt in (ADL_MANUAL_TRIGGER).
 async fn watch() {
-    watch_with(&mut System::default()).await
+    watch_with(&mut System::on(crate::message_bus::system())).await
 }
 
 /// [`watch`] through `w`.
 async fn watch_with(w: &mut impl Watcher) {
     let mut seen = Seen::default();
     let mut allow: Option<(Instant, Vec<String>)> = None;
+    let mut lost: Option<tokio::time::Instant> = None;
     loop {
         let m = w.mode();
         if m != Mode::Off && !w.connected() {
             w.connect().await;
         }
-        if m != Mode::Off && !w.locked() && w.connected() {
-            let now = w.network().await;
+        if m != Mode::Off
+            && !w.locked()
+            && w.connected()
+            && let Some(now) = w.network().await
+        {
             let state = (m, now.clone());
             if seen.due(&state, Instant::now()) {
                 let result = w.handle(m, &now, &mut allow).await;
@@ -393,8 +415,17 @@ async fn watch_with(w: &mut impl Watcher) {
                 _ = tick => {}
                 change = w.changed() => {
                     if change.is_none() {
-                        // NetworkManager went away: connect again.
+                        // NetworkManager or the message bus went away:
+                        // connect again, at once unless that happened a
+                        // moment ago too.
                         w.disconnect();
+                        let again = lost.replace(tokio::time::Instant::now());
+                        if again.is_some_and(|t| t.elapsed() < LOST_AGAIN) {
+                            tracing::debug!("WORKLOC NetworkManager lost again");
+                            tokio::time::sleep(Duration::from_secs(5)).await;
+                        } else {
+                            tracing::warn!("WORKLOC NetworkManager or the message bus went away; connecting again");
+                        }
                     }
                 }
             }
@@ -403,6 +434,10 @@ async fn watch_with(w: &mut impl Watcher) {
         }
     }
 }
+
+/// NetworkManager lost again within this long: no line in the log for it,
+/// and a pause before connecting.
+const LOST_AGAIN: Duration = Duration::from_secs(30);
 
 /// A network change that failed is handled again after this long (as long
 /// as the network stays the same), not every few seconds.
@@ -665,6 +700,11 @@ mod more_tests;
 #[cfg(test)]
 #[path = "work_location_watch_tests.rs"]
 mod watch_tests;
+
+// Its NetworkManager on a private bus that goes away.
+#[cfg(test)]
+#[path = "work_location_fixture_tests.rs"]
+mod fixture_tests;
 
 // Its network handling against the engine's test server.
 #[cfg(test)]

@@ -24,6 +24,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use zbus::{OwnedVariant, Variant};
 
+use crate::message_bus;
+
 const APP_ID: &str = "io.github.RandyNorthrup.ost";
 const APP_URI: &str = "application://io.github.RandyNorthrup.ost.desktop";
 const OBJECT_PATH: &str = "/com/canonical/unity/launcherentry/ost";
@@ -59,25 +61,18 @@ impl Entry {
     }
 }
 
-async fn connection() -> Option<&'static zbus::Connection> {
-    static CONN: tokio::sync::OnceCell<Option<zbus::Connection>> =
-        tokio::sync::OnceCell::const_new();
-    CONN.get_or_init(|| async {
-        match zbus::Connection::session().await {
-            Ok(c) => {
-                if let Err(e) = c.object_server().at(OBJECT_PATH, Entry).await {
-                    tracing::debug!("launcher badge: Query not served: {e}");
-                }
-                Some(c)
-            }
-            Err(e) => {
-                tracing::debug!("launcher badge: no session bus: {e}");
-                None
-            }
-        }
-    })
-    .await
-    .as_ref()
+/// The session bus with `Query` served on it; made again after a lost
+/// connection, when the count is next sent.
+async fn connection() -> Option<zbus::Connection> {
+    static CONN: tokio::sync::Mutex<Option<zbus::Connection>> = tokio::sync::Mutex::const_new(None);
+    let (conn, new) = message_bus::kept(&CONN, &message_bus::session())
+        .await
+        .inspect_err(|e| tracing::debug!("launcher badge: no session bus: {e}"))
+        .ok()?;
+    if new && let Err(e) = conn.object_server().at(OBJECT_PATH, Entry).await {
+        tracing::debug!("launcher badge: Query not served: {e}");
+    }
+    Some(conn)
 }
 
 async fn emit(count: i64) {

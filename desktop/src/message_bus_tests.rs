@@ -148,3 +148,24 @@ fn a_loss_that_lasts_is_said_soon_after_another() {
     assert_eq!(p.ended(false, at(t, 10)), None);
     assert!(p.following(), "back: said");
 }
+
+/// A connection kept for now and then: the same one while it's open, a new
+/// one (said, for what OST serves on it) after it was lost.
+#[tokio::test]
+async fn a_kept_connection_is_replaced_only_once_it_is_lost() {
+    let (connect, mut others) = pairs();
+    let slot = tokio::sync::Mutex::new(None);
+    let (bus, new) = kept(&slot, &connect).await.unwrap();
+    assert!(new);
+    let other = others.recv().await.unwrap();
+    assert!(!kept(&slot, &connect).await.unwrap().1, "still open");
+    assert!(others.try_recv().is_err(), "no second connection");
+    other.close().await.unwrap();
+    soon("the end noticed", bus.closed()).await;
+    let (bus, new) = kept(&slot, &connect).await.unwrap();
+    assert!(new && !bus.is_closed());
+    // Without a bus there is none to give.
+    bus.close().await.unwrap();
+    let none: Connect = Box::new(|| Box::pin(async { Err(zbus::Error::Failure("no bus".into())) }));
+    assert!(kept(&slot, &none).await.is_err());
+}
