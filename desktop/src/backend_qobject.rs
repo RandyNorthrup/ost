@@ -613,7 +613,7 @@ impl qobject::Backend {
             .ok()
             .and_then(|c| c.object_id());
         if let crate::account_restart::AfterSignIn::Go { resumed } =
-            crate::account_restart::after_sign_in(now.as_deref())
+            crate::account_restart::after_sign_in(now.as_deref(), teams_cli::auth::sign_in())
         {
             // The pushes dropped since a refusal flow again: what the
             // socket's connects would have replayed meanwhile goes now.
@@ -2215,12 +2215,12 @@ impl qobject::Backend {
         // the one the window was loaded for (stored before its completion
         // was handled, or by another process in this profile) restarts OST
         // here, the state kept for the one before gone first, loading
-        // nothing. (The sign-in's session after its account: a sign-in
+        // nothing. (The sign-in's number after its account: a sign-in
         // stored in between is a new one.)
         let oid = teams_cli::config::Config::load()
             .ok()
             .and_then(|c| c.object_id());
-        if crate::account_restart::load_begins(oid.as_deref(), teams_cli::auth::session())
+        if crate::account_restart::load_begins(oid.as_deref(), teams_cli::auth::sign_in())
             == crate::account_restart::LoadBegins::Restart
         {
             forget_another_accounts_state();

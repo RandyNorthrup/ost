@@ -198,18 +198,18 @@ fn a_policy_refusal_drops_the_sockets_pushes_until_the_same_account_signs_in() {
     drop_pushes();
     assert!(pushes_dropped(), "dropped from the refusal");
     // Another account: OST restarts, and they stay dropped until it does.
-    assert_eq!(after_sign_in(Some(B_OID)), AfterSignIn::Restart);
+    assert_eq!(after_sign_in(Some(B_OID), 1), AfterSignIn::Restart);
     assert!(pushes_dropped(), "still dropped while it restarts");
     // The same account again: they flow again, no restart, and the outbox
     // the dropped connects would have replayed is replayed (resumed).
     assert_eq!(
-        after_sign_in(Some(A_OID)),
+        after_sign_in(Some(A_OID), 1),
         AfterSignIn::Go { resumed: true }
     );
     assert!(!pushes_dropped(), "the same account's pushes flow again");
     // A sign-in with nothing dropped (an ended session renewed): as before.
     assert_eq!(
-        after_sign_in(Some(A_OID)),
+        after_sign_in(Some(A_OID), 1),
         AfterSignIn::Go { resumed: false }
     );
     *SHOWN_FOR.lock().unwrap() = None;
@@ -337,6 +337,12 @@ fn the_restart_comes_after_the_forgetting_and_before_the_load() {
     let once = f.find("begin_restart()").expect("once");
     let hang = f.find("c.hang_up()").expect("the call ended");
     let restart = f.find("RESTART.store(true").expect("restart");
+    // (The sign-in's number, not the session's, which a renewal moves on.)
+    let read = f.find("c.object_id()").expect("the account");
+    let asked = f
+        .find("after_sign_in(now.as_deref(), teams_cli::auth::sign_in())")
+        .expect("asked with the sign-in, read after its account");
+    assert!(read < asked && asked < once);
     let quit = f.find("quit_application()").expect("quit");
     assert!(once < hang && hang < restart && restart < quit);
     // The account shown: where a load begins (refresh), once the policy
@@ -349,7 +355,7 @@ fn the_restart_comes_after_the_forgetting_and_before_the_load() {
         .find("teams_cli::config::Config::load()")
         .expect("the sign-in stored now");
     let noted = load
-        .find("crate::account_restart::load_begins(oid.as_deref(), teams_cli::auth::session())")
+        .find("crate::account_restart::load_begins(oid.as_deref(), teams_cli::auth::sign_in())")
         .expect("its account, asked and recorded");
     // Another account stored: the state kept for the one before goes, and
     // OST restarts, nothing loaded.
@@ -496,7 +502,7 @@ fn the_account_shown_decides_whether_the_push_socket_started_or_not() {
         if records {
             assert_eq!(load_begins(Some(A_OID), 1), LoadBegins::Go, "{row}");
         }
-        assert_eq!(after_sign_in(Some(now)), does, "{row}");
+        assert_eq!(after_sign_in(Some(now), 1), does, "{row}");
     }
     *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
@@ -526,7 +532,7 @@ fn an_unknown_first_load_never_becomes_another_sign_ins_account() {
     );
     assert_eq!(recorded(), Some(None), "not the window's own");
     assert_eq!(
-        after_sign_in(Some(B_OID)),
+        after_sign_in(Some(B_OID), 8),
         AfterSignIn::Restart,
         "its completion"
     );
@@ -544,9 +550,65 @@ fn an_unknown_first_load_never_becomes_another_sign_ins_account() {
     assert_eq!(load_begins(Some(A_OID), 7), LoadBegins::Go);
     assert_eq!(recorded(), Some(Some(A_OID.to_string())));
     assert_eq!(
-        after_sign_in(Some(A_OID)),
+        after_sign_in(Some(A_OID), 7),
         AfterSignIn::Go { resumed: false },
         "it signs in again: no restart"
+    );
+    *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+/// The first load didn't know its account, and a browser sign-in renews
+/// itself (about once a day), which makes a new session of the same
+/// sign-in: neither a reload nor the renewal's completion restarts OST
+/// (TASK-1357). Another sign-in in between still does, at both.
+#[test]
+fn a_renewal_after_an_unknown_first_load_is_no_other_sign_in() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let server = teams_cli::test_support::MockServer::start();
+    let recorded = || SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let unknown_first = || {
+        *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        PUSHES_DROPPED.store(false, Ordering::SeqCst);
+        let begins = load_begins(None, teams_cli::auth::sign_in());
+        assert_eq!(begins, LoadBegins::Go, "the first load");
+        teams_cli::auth::session()
+    };
+    let session = unknown_first();
+    server.renew_sign_in();
+    assert_ne!(teams_cli::auth::session(), session, "a new session");
+    // The renewal's completion, then the load after it.
+    let sign_in = teams_cli::auth::sign_in();
+    assert_eq!(
+        after_sign_in(Some(A_OID), sign_in),
+        AfterSignIn::Go { resumed: false },
+        "the renewal's completion"
+    );
+    assert_eq!(recorded(), Some(None), "recorded by a load only");
+    assert_eq!(
+        load_begins(Some(A_OID), sign_in),
+        LoadBegins::Go,
+        "a load after the renewal"
+    );
+    assert_eq!(recorded(), Some(Some(A_OID.to_string())));
+    // The account still not known at the completion: nothing says whose.
+    unknown_first();
+    server.renew_sign_in();
+    let sign_in = teams_cli::auth::sign_in();
+    assert_eq!(after_sign_in(None, sign_in), AfterSignIn::Restart);
+    assert_eq!(after_sign_in(Some(" "), sign_in), AfterSignIn::Restart);
+    // Signed out and in again, or in as another: a new sign-in.
+    unknown_first();
+    server.sign_out();
+    let sign_in = teams_cli::auth::sign_in();
+    assert_eq!(
+        after_sign_in(Some(B_OID), sign_in),
+        AfterSignIn::Restart,
+        "another sign-in's completion"
+    );
+    assert_eq!(
+        load_begins(Some(B_OID), sign_in),
+        LoadBegins::Restart,
+        "a load after another sign-in"
     );
     *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
@@ -596,7 +658,7 @@ fn a_reload_with_another_account_stored_restarts_and_an_unknown_one_keeps_the_re
         "the record stays A"
     );
     assert_eq!(
-        after_sign_in(Some(B_OID)),
+        after_sign_in(Some(B_OID), 1),
         AfterSignIn::Restart,
         "then B's completion"
     );
