@@ -174,7 +174,7 @@ class Colors:
     "dark", "clear" and "?" (not known)."""
 
     def __init__(self, theme, objs=()):
-        self.theme = self.properties(strip_comments(theme))
+        self.theme = theme_colors(theme)
         self.own, self.by_id, self.themes = {}, {}, {"theme"}
         for o in objs:
             mine = self.properties(o["text"])
@@ -243,6 +243,12 @@ class Colors:
         for v in values:
             out |= self.of(v, seen)
         return out
+
+
+@functools.cache
+def theme_colors(theme):
+    """Theme.qml's own colour properties (read once for all files)."""
+    return Colors.properties(strip_comments(theme))
 
 
 def reason(lines, line):
