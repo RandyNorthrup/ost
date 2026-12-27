@@ -73,6 +73,7 @@
 "5 minutes before"		MeetingForm.qml:1000 OutlookEmailReminder.qml:57	
 "60 minutes - Least space for details"		CalendarView.qml:260	
 "<0>Early Access</0> through"		SettingsView.qml:4938	
+"A chat or channel can only be shared to by itself"		ShareFileDialog.qml:161 backend_files_logic.rs:114	
 "A message is waiting to be sent"		Conversation.qml:6056	
 "About to leave meeting ..."		RoomAutoExit.qml:94	
 "Accept the proposed time"		CalendarView.qml:1884	
@@ -502,6 +503,7 @@
 "This Loop component is temporarily not available."		LoopCard.qml:188	
 "This app isn't available in OST yet."		Main.qml:15866	
 "This camera has no settings to change."		CameraSettingsDialog.qml:67	
+"This chat's messages can't be shown"		messages_loads.rs:67	
 "This file can't be opened"		FileViewer.qml:43	
 "This file has not been shared with a group yet."		OneDriveShare.qml:801	
 "This folder name is already in use."		OutlookUploadTo.qml:66	
