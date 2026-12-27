@@ -331,6 +331,20 @@ pub mod qobject {
             settings: &QString,
             post: bool,
         );
+        /// A meeting app picked in a call's chat that needs no setup: the
+        /// tab it has there, or one added as Teams adds it
+        /// (api::tab_add::open_app_tab). The outcome goes to
+        /// channelTabResult as op "meetingApp" ({conversation, app, name,
+        /// ok, open, tab}: `open` false when there's no tab to open, and
+        /// none to complain of either), and the tabs reload. A second pick
+        /// while the first is on its way has no outcome of its own.
+        #[qinvokable]
+        fn open_meeting_app_tab(
+            self: Pin<&mut AppHostBackend>,
+            conversation_id: &QString,
+            app_id: &QString,
+            app_name: &QString,
+        );
         /// A channel's New list (`existing` false) or Existing list tab.
         #[qinvokable]
         fn add_list_tab(
@@ -425,6 +439,74 @@ use super::app_host_logic::{TabAnswer, TabAnswers, TabSlot};
 use super::*;
 
 domain::domain_slot!(APP_HOST, qobject::AppHostBackend);
+
+/// A chat's tabs as an answer's text; `early`, the thread's own before the
+/// middle tier's (a tab just added isn't among them: the call window goes
+/// on waiting for it).
+pub(crate) fn chat_tabs_text(chat: &str, tabs: Vec<api::tabs::Tab>, early: bool) -> String {
+    let mut v = json!({ "channel": chat, "kind": "chat", "tabs": allowed_tabs(tabs) });
+    if early {
+        v["early"] = true.into();
+    }
+    v.to_string()
+}
+
+/// A meeting app picked without setup (`open_meeting_app_tab`), under
+/// `policy` and in the sign-in it was picked in. None when there's nothing
+/// to say: the same app is on its way already, or the sign-in changed
+/// meanwhile (nothing of it goes to the new account).
+pub(crate) async fn picked_meeting_app(
+    policy: &teams_cli::policy::Policy,
+    session: u64,
+    chat: &str,
+    app: &str,
+    name: &str,
+) -> Option<anyhow::Result<api::tab_add::AppPick>> {
+    use api::tab_add::AppPick;
+    if !policy.app_allowed(app, false) {
+        return Some(Err(anyhow::anyhow!(tr(
+            "This app is blocked by your organization."
+        ))));
+    }
+    if teams_cli::auth::session() != session {
+        return None;
+    }
+    let result = async {
+        let client = TeamsClient::new().await?;
+        api::tab_add::open_app_tab(&client, session, chat, app, name).await
+    }
+    .await;
+    if teams_cli::auth::session() != session || matches!(result, Ok(AppPick::OnItsWay)) {
+        return None;
+    }
+    Some(result)
+}
+
+/// A pick's outcome as channelTabResult gives it. `pick` counts them: the
+/// same outcome twice is two answers, not one the property keeps.
+pub(crate) fn meeting_app_outcome(
+    pick: u64,
+    chat: &str,
+    app: &str,
+    name: &str,
+    result: &anyhow::Result<api::tab_add::AppPick>,
+) -> serde_json::Value {
+    let tab = match result {
+        Ok(api::tab_add::AppPick::Tab(id)) => Some(id.as_str()),
+        _ => None,
+    };
+    json!({
+        "op": "meetingApp",
+        "pick": pick,
+        "conversation": chat,
+        "app": app,
+        "name": name,
+        "ok": result.is_ok(),
+        "open": tab.is_some(),
+        "tab": tab.unwrap_or_default(),
+        "error": result.as_ref().err().map(short_error).unwrap_or_default(),
+    })
+}
 
 /// The signed-in account, as teams-cli names it for a chat's tabs.
 fn tab_account() -> String {
@@ -2047,6 +2129,9 @@ impl qobject::AppHostBackend {
     /// Every tabs answer is written here: into its slot's property, only if
     /// its load is still that slot's latest (TabAnswers::take).
     fn put_tabs(mut self: Pin<&mut Self>, slot: TabSlot, ticket: u64, answer: TabAnswer) {
+        if !answer.is_for(&tab_account()) {
+            return;
+        }
         let Some(text) = self
             .as_mut()
             .rust_mut()
@@ -2096,7 +2181,7 @@ impl qobject::AppHostBackend {
             let early = {
                 let (qt, account, chat) = (qt.clone(), account.clone(), chat.clone());
                 move |tabs: Vec<api::tabs::Tab>| {
-                    let text = json!({ "channel": chat, "kind": "chat", "tabs": allowed_tabs(tabs) }).to_string();
+                    let text = chat_tabs_text(&chat, tabs, true);
                     let answer = TabAnswer {
                         account,
                         conversation: chat,
@@ -2111,7 +2196,7 @@ impl qobject::AppHostBackend {
             let _ = qt.queue(move |this| {
                 let failed = result.is_err();
                 let text = match result {
-                    Ok(tabs) => json!({ "channel": chat, "kind": "chat", "tabs": allowed_tabs(tabs) }).to_string(),
+                    Ok(tabs) => chat_tabs_text(&chat, tabs, false),
                     Err(e) => json!({ "channel": chat, "kind": "chat", "tabs": [], "error": short_error(&e) }).to_string(),
                 };
                 this.put_tabs(
@@ -2250,6 +2335,41 @@ impl qobject::AppHostBackend {
             }
             .await;
             let _ = qt.queue(move |mut this| this.as_mut().tab_added(&team, &conv, result));
+        });
+    }
+
+    pub fn open_meeting_app_tab(
+        self: Pin<&mut Self>,
+        conversation_id: &QString,
+        app_id: &QString,
+        app_name: &QString,
+    ) {
+        static PICKS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let (conv, app, name) = (
+            conversation_id.to_string(),
+            app_id.to_string(),
+            app_name.to_string(),
+        );
+        let session = teams_cli::auth::session();
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            let policy = teams_cli::policy::current();
+            let Some(result) = picked_meeting_app(policy, session, &conv, &app, &name).await else {
+                return;
+            };
+            let _ = qt.queue(move |mut this| {
+                if teams_cli::auth::session() != session {
+                    return;
+                }
+                if let Err(e) = &result {
+                    tracing::warn!("open meeting app failed: {e:#}");
+                }
+                let pick = PICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let outcome = meeting_app_outcome(pick, &conv, &app, &name, &result).to_string();
+                this.as_mut()
+                    .set_channel_tab_result(QString::from(outcome.as_str()));
+                this.as_mut().reload_tabs("", &conv);
+            });
         });
     }
 
@@ -2688,5 +2808,109 @@ impl qobject::AppHostBackend {
             "channelMeetingPanel" => api::store_content::IcKind::TabChannelMeetingPanel,
             _ => api::store_content::IcKind::TabChat,
         }
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod tests {
+    use super::*;
+    use api::tab_add::AppPick;
+    use teams_cli::policy::Policy;
+    use teams_cli::test_support::MockServer;
+
+    const CHAT_SVC: &str = "https://amer.ng.msg.teams.microsoft.com";
+    const MT: &str = "https://teams.microsoft.com/api/mt/amer";
+
+    /// A meeting's chat without tabs, that takes one.
+    fn serve_chat(server: &MockServer, chat: &str) {
+        server.mint_tokens();
+        let seg = api::path_segment(chat);
+        server.json(
+            "GET",
+            &format!("{CHAT_SVC}/v1/threads/{seg}"),
+            200,
+            json!({"id": chat, "properties": {"threadType": "meeting"}}),
+        );
+        let url = format!("{MT}/beta/chats/{seg}/tabs");
+        server.json("GET", &url, 200, json!({"value": []}));
+        server.json("POST", &url, 201, json!({"value": {"id": "t-new"}}));
+    }
+
+    #[tokio::test]
+    async fn a_blocked_meeting_app_or_another_sign_in_sends_nothing() {
+        let server = MockServer::start();
+        let _client = server.sign_in();
+        let chat = "19:meeting_deskpick@thread.v2";
+        serve_chat(&server, chat);
+        let session = teams_cli::auth::session();
+        let blocked = Policy {
+            blocked_apps: Some(vec!["blocked-app-1092".into()]),
+            ..Default::default()
+        };
+        let answer = picked_meeting_app(&blocked, session, chat, "Blocked-App-1092", "B")
+            .await
+            .expect("says so");
+        assert!(answer.is_err());
+        assert!(server.requests().is_empty());
+        // Picked in another sign-in: nothing sent, nothing said.
+        let old = session.wrapping_add(1);
+        assert!(
+            picked_meeting_app(&blocked, old, chat, "fine-app-1092", "F")
+                .await
+                .is_none()
+        );
+        assert!(server.requests().is_empty());
+        // The same app and policy otherwise: added, and a second pick
+        // meanwhile has no answer of its own.
+        let (first, second) = tokio::join!(
+            picked_meeting_app(&blocked, session, chat, "fine-app-1092", "F"),
+            picked_meeting_app(&blocked, session, chat, "fine-app-1092", "F"),
+        );
+        assert_eq!(first.unwrap().unwrap(), AppPick::Tab("t-new".into()));
+        assert!(second.is_none());
+    }
+
+    #[test]
+    fn a_picks_outcome_says_whether_there_is_a_tab_to_open() {
+        let out = |pick, r| meeting_app_outcome(pick, "c", "a", "A", &r);
+        assert_eq!(
+            out(1, Ok(AppPick::Tab("t".into()))),
+            json!({"op": "meetingApp", "pick": 1, "conversation": "c", "app": "a", "name": "A",
+                   "ok": true, "open": true, "tab": "t", "error": ""})
+        );
+        // Taken without an id: it opens all the same.
+        assert_eq!(out(1, Ok(AppPick::Tab(String::new())))["open"], true);
+        let nothing = out(1, Ok(AppPick::Nothing));
+        assert_eq!(
+            (&nothing["ok"], &nothing["open"]),
+            (&json!(true), &json!(false))
+        );
+        let failed = || Err(anyhow::anyhow!("no"));
+        let f = out(1, failed());
+        assert_eq!(
+            (&f["ok"], &f["open"], &f["error"]),
+            (&json!(false), &json!(false), &json!("no"))
+        );
+        // The same failure again is another answer.
+        assert_ne!(f, out(2, failed()));
+    }
+
+    #[test]
+    fn an_early_tabs_answer_says_so_and_an_answer_is_its_accounts() {
+        let read = |early| -> serde_json::Value {
+            serde_json::from_str(&chat_tabs_text("19:x@thread.v2", Vec::new(), early)).unwrap()
+        };
+        assert_eq!(read(true)["early"], true);
+        assert_eq!(read(false).get("early"), None);
+        assert_eq!(read(false)["channel"], "19:x@thread.v2");
+        let answer = TabAnswer {
+            account: "t/one".into(),
+            conversation: String::new(),
+            early: false,
+            failed: false,
+            text: String::new(),
+        };
+        assert!(answer.is_for("t/one") && !answer.is_for("t/two"));
     }
 }

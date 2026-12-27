@@ -1807,3 +1807,498 @@ async fn a_refresh_whose_middle_tier_read_fails_keeps_the_tabs_last_read_there()
     assert_eq!(names(chat_tabs(&client, thread).await.unwrap()), ["Site"]);
     assert_eq!(server.requests_to(&tabs_url).len(), 5);
 }
+
+// Picking a meeting app that needs no setup (TASK-1092 #2): its tab, found
+// or added as Teams adds it.
+
+/// The made-up app the picks below are of.
+const PICKED: &str = "picked-app-1092";
+
+fn mt_tabs_url(thread: &str) -> String {
+    format!("{MT}/beta/chats/{}/tabs", enc(thread))
+}
+
+/// A tab as the middle tier lists it.
+fn mt_tab(id: &str, app: &str, order: i64) -> Value {
+    json!({"id": id, "appId": app, "order": order, "directive": "extension-tab"})
+}
+
+fn posts(server: &MockServer) -> Vec<Request> {
+    server
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "POST" && r.url.starts_with(MT))
+        .collect()
+}
+
+async fn pick(client: &TeamsClient, thread: &str) -> Result<AppPick> {
+    open_app_tab(
+        client,
+        crate::auth::session(),
+        thread,
+        PICKED,
+        "Picked \"A\"",
+    )
+    .await
+}
+
+fn ids(tabs: &[Tab]) -> Vec<&str> {
+    tabs.iter().map(|t| t.id.as_str()).collect()
+}
+
+#[tokio::test]
+async fn a_picked_app_is_added_after_both_kinds_of_tabs_as_teams_adds_it() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let app = "picked-app-both-1092";
+    let new = "024acb4f-0000-4000-8000-000000003001";
+    // The last tab is the thread's, then the middle tier's; its place
+    // decides, wherever it is.
+    for (n, (own, stored, order)) in [(150000, 120000, 160000), (120000, 170000, 180000)]
+        .into_iter()
+        .enumerate()
+    {
+        let thread = format!("19:meeting_pick{n}@thread.v2");
+        serve_meeting_chat(&server, &thread, &[tab_json(&new_tab_id(), "Site", own)]);
+        let url = mt_tabs_url(&thread);
+        server.json(
+            "GET",
+            &url,
+            200,
+            json!({"value": [mt_tab("other-tab", "other-app", stored)]}),
+        );
+        server.json(
+            "POST",
+            &url,
+            201,
+            json!({"value": {"id": new, "appId": app, "directive": "extension-tab"}}),
+        );
+        let session = crate::auth::session();
+        assert_eq!(
+            open_app_tab(&client, session, &thread, app, " Polls & more ")
+                .await
+                .unwrap(),
+            AppPick::Tab(new.into())
+        );
+        let sent = server
+            .requests_to(&url)
+            .into_iter()
+            .filter(|r| r.method == "POST")
+            .collect::<Vec<_>>();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].url, url);
+        assert_eq!(
+            sent[0].header("authorization"),
+            Some(format!("Bearer {}", crate::test_support::MINTED_TOKEN).as_str())
+        );
+        assert_eq!(sent[0].header("content-type"), Some("application/json"));
+        assert_eq!(
+            sent[0].text(),
+            format!(r#"{{"appId":"{app}","order":{order},"optimisticName":"Polls & more"}}"#)
+        );
+    }
+    // It's the app used last (the picker's order).
+    assert!(USED.lock().unwrap().iter().any(|a| a == app));
+}
+
+#[tokio::test]
+async fn a_picked_app_without_a_name_is_added_without_one_in_a_chat_without_tabs() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let thread = "19:meeting_picknoname@thread.v2";
+    serve_meeting_chat(&server, thread, &[]);
+    let url = mt_tabs_url(thread);
+    server.json("GET", &url, 200, json!({"value": []}));
+    server.json("POST", &url, 201, json!({"value": {"id": "t-noname"}}));
+    open_app_tab(&client, crate::auth::session(), thread, PICKED, "  ")
+        .await
+        .unwrap();
+    assert_eq!(
+        posts(&server)[0].text(),
+        format!(r#"{{"appId":"{PICKED}","order":110000}}"#)
+    );
+}
+
+#[tokio::test]
+async fn a_picked_app_that_has_its_tab_sends_nothing() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    // In the middle tier (its id in other letters), or in the thread.
+    let stored = "19:meeting_pickhas@thread.v2";
+    serve_meeting_chat(&server, stored, &[]);
+    server.json(
+        "GET",
+        &mt_tabs_url(stored),
+        200,
+        json!({"value": [mt_tab("t-has", &PICKED.to_uppercase(), 110000)]}),
+    );
+    assert_eq!(
+        pick(&client, stored).await.unwrap(),
+        AppPick::Tab("t-has".into())
+    );
+    let own = "19:pickhas@thread.v2";
+    let tab = new_tab_id();
+    let mut t = tab_json(&tab, "Picked", 110000);
+    t["definitionId"] = json!(PICKED);
+    serve_tabs(&server, own, &[t]);
+    assert_eq!(pick(&client, own).await.unwrap(), AppPick::Tab(tab));
+    assert!(posts(&server).is_empty());
+}
+
+#[tokio::test]
+async fn an_added_tab_shows_in_a_chat_without_an_etag_and_goes_with_beta() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    // (A 1:1 call's chat: no meeting, and no tabs etag on its thread.)
+    let thread = "19:aaaa_bbbb@unq.gbl.spaces";
+    serve_tabs(&server, thread, &[]);
+    READS_V1.set(true);
+    let id = "024acb4f-0000-4000-8000-000000003002";
+    let v1 = format!("{MT}/v1.0/chats/{}/tabs", enc(thread));
+    server.json(
+        "GET",
+        &v1,
+        200,
+        json!({"value": [mt_tab(id, PICKED, 110000)]}),
+    );
+    server.json(
+        "POST",
+        &mt_tabs_url(thread),
+        201,
+        json!({"value": {"id": id}}),
+    );
+    // Not read before: Teams doesn't either.
+    assert!(chat_tabs(&client, thread).await.unwrap().is_empty());
+    assert!(server.requests_to(&v1).is_empty());
+    assert_eq!(
+        pick(&client, thread).await.unwrap(),
+        AppPick::Tab(id.into())
+    );
+    assert_eq!(posts(&server)[0].url, mt_tabs_url(thread));
+    // From now on it is.
+    assert_eq!(ids(&chat_tabs(&client, thread).await.unwrap()), [id]);
+    // Removed: beta, as it was added.
+    server.on("DELETE", MT, |_| Reply::status(204));
+    remove_chat_tab(&client, thread, id).await.unwrap();
+    let gone: Vec<String> = server
+        .requests()
+        .into_iter()
+        .filter(|r| r.method == "DELETE")
+        .map(|r| r.url)
+        .collect();
+    assert_eq!(gone, [format!("{}/{id}", mt_tabs_url(thread))]);
+}
+
+#[tokio::test]
+async fn an_added_tab_no_read_lists_yet_is_never_added_again() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let thread = "19:meeting_pickbehind@thread.v2";
+    serve_meeting_chat(&server, thread, &[]);
+    let url = mt_tabs_url(thread);
+    let id = "024acb4f-0000-4000-8000-000000003003";
+    let none = Reply::json(200, json!({"value": []}));
+    server.sequence(
+        "GET",
+        &url,
+        vec![
+            // The first pick's read, then the strip's, which fails, and one
+            // that is behind; the second pick's.
+            none.clone(),
+            Reply::json(503, json!({})),
+            none.clone(),
+            none.clone(),
+            // Listed, and removed elsewhere since.
+            Reply::json(200, json!({"value": [mt_tab(id, PICKED, 110000)]})),
+            none,
+        ],
+    );
+    server.json("POST", &url, 201, json!({"value": {"id": id}}));
+    assert_eq!(
+        pick(&client, thread).await.unwrap(),
+        AppPick::Tab(id.into())
+    );
+    // The strip makes up no tab that isn't listed.
+    assert!(chat_tabs(&client, thread).await.unwrap().is_empty());
+    assert!(chat_tabs(&client, thread).await.unwrap().is_empty());
+    assert_eq!(
+        pick(&client, thread).await.unwrap(),
+        AppPick::Tab(id.into())
+    );
+    assert_eq!(posts(&server).len(), 1);
+    // Once listed the list decides: gone from it, a pick adds it again.
+    assert_eq!(ids(&chat_tabs(&client, thread).await.unwrap()), [id]);
+    pick(&client, thread).await.unwrap();
+    assert_eq!(posts(&server).len(), 2);
+    // Removed here before a read listed it: the same.
+    server.on("DELETE", &url, |_| Reply::status(204));
+    remove_chat_tab(&client, thread, id).await.unwrap();
+    pick(&client, thread).await.unwrap();
+    assert_eq!(posts(&server).len(), 3);
+}
+
+#[tokio::test]
+async fn two_picks_at_once_add_one_tab_and_another_app_comes_after_it() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let thread = "19:meeting_picktwice@thread.v2";
+    serve_meeting_chat(&server, thread, &[]);
+    let url = mt_tabs_url(thread);
+    // The service: what is posted is listed.
+    let stored = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Value>::new()));
+    let listed = stored.clone();
+    server.on("GET", &url, move |_| {
+        Reply::json(200, json!({"value": *listed.lock().unwrap()}))
+    });
+    server.on("POST", &url, move |r| {
+        let b = r.json();
+        let app = b["appId"].as_str().unwrap();
+        let tab = mt_tab(&format!("tab-of-{app}"), app, b["order"].as_i64().unwrap());
+        stored.lock().unwrap().push(tab.clone());
+        Reply::json(201, json!({"value": tab}))
+    });
+    let session = crate::auth::session();
+    let (first, second, other) = tokio::join!(
+        pick(&client, thread),
+        pick(&client, thread),
+        open_app_tab(&client, session, thread, "other-picked-1092", "Other"),
+    );
+    assert_eq!(first.unwrap(), AppPick::Tab(format!("tab-of-{PICKED}")));
+    assert_eq!(second.unwrap(), AppPick::OnItsWay);
+    assert_eq!(
+        other.unwrap(),
+        AppPick::Tab("tab-of-other-picked-1092".into())
+    );
+    let sent: Vec<(Value, Value)> = posts(&server)
+        .iter()
+        .map(|r| (r.json()["appId"].clone(), r.json()["order"].clone()))
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            (json!(PICKED), json!(110000)),
+            (json!("other-picked-1092"), json!(120000))
+        ]
+    );
+    // Its answer came: the next pick finds the tab.
+    assert_eq!(
+        pick(&client, thread).await.unwrap(),
+        AppPick::Tab(format!("tab-of-{PICKED}"))
+    );
+    assert_eq!(posts(&server).len(), 2);
+}
+
+#[tokio::test]
+async fn a_tab_the_service_refuses_is_an_error_and_a_duplicate_is_the_tab_there() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    // An errorCode in a 200, and what the service refuses with.
+    for (n, status) in [200u16, 401, 403, 404, 429, 500].into_iter().enumerate() {
+        let thread = format!("19:meeting_pickno{n}@thread.v2");
+        serve_meeting_chat(&server, &thread, &[]);
+        let url = mt_tabs_url(&thread);
+        server.json("GET", &url, 200, json!({"value": []}));
+        server.json(
+            "POST",
+            &url,
+            status,
+            json!({"errorCode": "NoSuchApp", "value": {"id": "t-refused"}}),
+        );
+        let e = pick(&client, &thread).await.expect_err("refused");
+        assert_eq!(status_of(&e), (status != 200).then_some(status), "{e:#}");
+        // Not kept as added: the next pick asks again.
+        assert!(pick(&client, &thread).await.is_err());
+        assert_eq!(
+            posts(&server).iter().filter(|r| r.url == url).count(),
+            2,
+            "{status}"
+        );
+    }
+    // "duplicateid" or "conflict" in the message: the tab is there, or
+    // there's nothing to open; no error.
+    for (n, (status, said, listed)) in [
+        (200, "DuplicateId: the tab exists", true),
+        (409, "Write conflict", true),
+        (400, "duplicateid", false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // (Without an etag: the middle tier is read since it has the tab.)
+        let thread = format!("19:pickdup{n}@thread.v2");
+        serve_tabs(&server, &thread, &[]);
+        let url = mt_tabs_url(&thread);
+        let tabs = if listed {
+            vec![mt_tab("t-dup", PICKED, 110000)]
+        } else {
+            vec![]
+        };
+        server.json("GET", &url, 200, json!({"value": tabs}));
+        server.json(
+            "POST",
+            &url,
+            status,
+            json!({"errorCode": "BadRequest", "message": said}),
+        );
+        let want = if listed {
+            AppPick::Tab("t-dup".into())
+        } else {
+            AppPick::Nothing
+        };
+        assert_eq!(pick(&client, &thread).await.unwrap(), want, "{said}");
+        assert_eq!(posts(&server).iter().filter(|r| r.url == url).count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn a_pick_whose_answer_is_lost_finds_its_tab_the_next_time() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    // (Without an etag, so only the lost POST makes the next pick look in
+    // the middle tier.)
+    let thread = "19:picklost@thread.v2";
+    serve_tabs(&server, thread, &[]);
+    let url = mt_tabs_url(thread);
+    server.json(
+        "GET",
+        &url,
+        200,
+        json!({"value": [mt_tab("t-lost", PICKED, 110000)]}),
+    );
+    server.on("POST", &url, |_| Reply::hang_up());
+    assert!(pick(&client, thread).await.is_err());
+    let asked = posts(&server).len();
+    assert_eq!(
+        pick(&client, thread).await.unwrap(),
+        AppPick::Tab("t-lost".into())
+    );
+    assert_eq!(posts(&server).len(), asked);
+}
+
+#[tokio::test]
+async fn a_pick_adds_nothing_when_the_tabs_cant_be_read_or_it_isnt_a_chats() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let thread = "19:meeting_pickunread@thread.v2";
+    serve_meeting_chat(&server, thread, &[]);
+    server.json("GET", &mt_tabs_url(thread), 429, json!({}));
+    server.json("POST", MT, 201, json!({"value": {"id": "t"}}));
+    assert!(pick(&client, thread).await.is_err());
+    for not in [
+        "19:meet@thread.tacv2",
+        "19:meet@thread.tacv2;messageid=1700000000123",
+        "19:a/b@thread.v2",
+    ] {
+        assert!(pick(&client, not).await.is_err(), "{not}");
+    }
+    let session = crate::auth::session();
+    assert!(
+        open_app_tab(&client, session, thread, "../x", "X")
+            .await
+            .is_err()
+    );
+    assert!(posts(&server).is_empty());
+    // No network: an error, and nothing is kept as on its way.
+    server.go_offline();
+    for _ in 0..2 {
+        assert!(pick(&client, thread).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn a_sign_in_that_changes_while_the_tabs_are_read_sends_nothing() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    let thread = "19:meeting_pickswitch@thread.v2";
+    serve_meeting_chat(&server, thread, &[]);
+    let url = mt_tabs_url(thread);
+    // The tabs' read answers only once the account has changed.
+    let (changed, wait) = std::sync::mpsc::channel::<()>();
+    let wait = std::sync::Mutex::new(wait);
+    server.on("GET", &url, move |_| {
+        wait.lock().unwrap().recv().unwrap();
+        Reply::json(200, json!({"value": []}))
+    });
+    server.json("POST", &url, 201, json!({"value": {"id": "t"}}));
+    let (picked, ()) = tokio::join!(pick(&client, thread), async {
+        while server.requests_to(&url).is_empty() {
+            tokio::task::yield_now().await;
+        }
+        crate::auth::oauth::sign_out_on_this_thread();
+        changed.send(()).unwrap();
+    });
+    assert!(picked.is_err());
+    assert!(posts(&server).is_empty());
+}
+
+/// Which way a meeting app goes in a chat: `url` (and so no setup) needs
+/// one of its static tabs to name both the chat's scope and the side panel.
+#[test]
+fn an_app_opens_without_setup_when_its_own_tab_is_the_chats_side_panel() {
+    use super::super::store_content::meeting_panel;
+    let page = "https://apps.example.test/panel";
+    let own = |scopes: Value, context: Value| {
+        let mut t = json!({"entityId": "e", "contentUrl": page, "scopes": scopes});
+        if !context.is_null() {
+            t["context"] = context;
+        }
+        json!([t])
+    };
+    let setup = json!([{"configurationUrl": "https://apps.example.test/setup", "scopes": ["groupchat", "team"], "context": ["meetingSidePanel"]}]);
+    let panel = json!(["meetingSidePanel"]);
+    let chat = json!(["groupChat"]);
+    for (what, def, url, config) in [
+        (
+            "both",
+            json!({"staticTabs": own(chat.clone(), panel.clone()), "galleryTabs": setup}),
+            true,
+            true,
+        ),
+        ("only setup", json!({"galleryTabs": setup}), false, true),
+        (
+            "only its own",
+            json!({"staticTabs": own(chat.clone(), panel.clone())}),
+            true,
+            false,
+        ),
+        (
+            "no context",
+            json!({"staticTabs": own(chat.clone(), Value::Null), "galleryTabs": setup}),
+            false,
+            true,
+        ),
+        (
+            "another context",
+            json!({"staticTabs": own(chat, json!(["meetingChatTab"])), "galleryTabs": setup}),
+            false,
+            true,
+        ),
+        (
+            "another scope",
+            json!({"staticTabs": own(json!(["personal", "team"]), panel), "galleryTabs": setup}),
+            false,
+            true,
+        ),
+    ] {
+        let p = meeting_panel(&def, "groupchat");
+        assert_eq!(p.url == page, url, "{what}: {p:?}");
+        assert_eq!(!p.config_url.is_empty(), config, "{what}: {p:?}");
+    }
+    // The scope and the context on two entries don't add up.
+    let apart = json!({"staticTabs": [
+        {"entityId": "a", "contentUrl": page, "scopes": ["groupchat"], "context": ["personalTab"]},
+        {"entityId": "b", "contentUrl": page, "scopes": ["team"], "context": ["meetingSidePanel"]},
+    ]});
+    assert_eq!(meeting_panel(&apart, "groupchat").url, "");
+    assert_eq!(meeting_panel(&apart, "team").entity, "b");
+}

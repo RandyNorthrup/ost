@@ -41,6 +41,14 @@ pub(crate) struct TabAnswer {
     pub(crate) text: String,
 }
 
+impl TabAnswer {
+    /// Whether it's still `account`'s to see: an answer read for the
+    /// account before isn't shown to the one signed in since.
+    pub(crate) fn is_for(&self, account: &str) -> bool {
+        self.account == account
+    }
+}
+
 impl TabAnswers {
     /// A new load into `slot`: its ticket.
     pub(crate) fn ask(&mut self, slot: TabSlot) -> u64 {

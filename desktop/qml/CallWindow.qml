@@ -1465,6 +1465,7 @@ Window {
     /// earlier call, a breakout room or the meeting before it moved).
     function loadAppTabs() {
         meetingAppTabs = []; pendingAppTabId = ""; pendingAppAdd = ""; pendingStaticPanel = null
+        pendingAppPick = null; staticPages = ({})
         if (side === "app") side = ""
         meetingAppTab = null
         // (Its list emptied, the next answer is a first load's: the thread's
@@ -1480,13 +1481,31 @@ Window {
             if (!s || s.loading || !win.live || !win.appsThread || s.channel !== win.appsThread) return
             // (Only an app with a meeting side panel: a chat-only app's tab
             // isn't one of the meeting's apps.)
-            win.meetingAppTabs = (s.tabs || []).filter(t => t.kind === "Extension" && !!t.content_template && !!t.meeting_side_panel)
+            var tabs = (s.tabs || []).map(win.withPage)
+            win.meetingAppTabs = tabs.filter(t => t.kind === "Extension" && !!t.content_template && !!t.meeting_side_panel)
             // An app just added: its side panel, once its tab is saved
             // (an earlier load, from before the tab was saved, lacks it).
-            var added = win.pendingAppTabId ? (s.tabs || []).find(x => x.id === win.pendingAppTabId) : null
-            if (!added) return
-            win.pendingAppTabId = ""; win.pendingAppAdd = ""
-            win.openMeetingApp(added)
+            var added = win.pendingAppTabId ? tabs.find(x => x.id === win.pendingAppTabId) : null
+            // An app opened without setup, its tab in the chat but not in
+            // the whole answer (its read failed, or is behind): its page
+            // opens all the same, the bar's button comes with a later read.
+            // (Not at the thread's early answer: the tab isn't there.)
+            var page = !added && win.pendingAppPick && win.pendingAppPick.saved && !s.early ? win.pendingAppPick.panel : null
+            if (!added && !page) return
+            win.openMeetingApp(added || page)
+        }
+        // A picked app that needs no setup: its tab is there (found or
+        // added), and opens with the tabs' read that follows.
+        function onChannelTabResultChanged() {
+            var r = JSON.parse(win.appHost.channelTabResult || "{}")
+            if (r.op !== "meetingApp" || !win.live || !r.conversation || r.conversation !== win.appsThread) return
+            if (!r.ok) win.appBackend.showToast(qsTr("Something went wrong and we couldn't add %1.").arg(r.name), "error")
+            // (The app picked last opens; another's tab only gets its button.)
+            var p = win.pendingAppPick
+            if (!p || p.panel.app_id !== r.app) return
+            if (!r.open) { win.pendingAppPick = null; return }
+            win.pendingAppPick = { panel: p.panel, saved: true }
+            win.pendingAppTabId = r.tab
         }
     }
     /// The meeting app whose side panel is open (side "app"): its tab.
@@ -1494,7 +1513,32 @@ Window {
     /// An app being added from the Apps pane: its side panel opens once its
     /// tab is saved.
     property string pendingAppAdd: ""
-    function openMeetingApp(tab) { meetingAppTab = tab; side = "app" }
+    // (What opens, or is set up, last is what stays: nothing picked before
+    // opens over it.)
+    function forgetAppPick() { pendingAppTabId = ""; pendingAppAdd = ""; pendingAppPick = null }
+    function openMeetingApp(tab) { forgetAppPick(); meetingAppTab = tab; side = "app" }
+    /// An app picked that needs no setup, {panel: its own page as a tab
+    /// (staticPanelTab), saved: its tab is in the chat}; null once it's
+    /// open, or another was picked.
+    property var pendingAppPick: null
+    /// The pages of the apps opened without setup, by app id in lower case:
+    /// what a listed tab without an address of its own shows.
+    property var staticPages: ({})
+    function withPage(t) {
+        var p = t.content_template ? null : staticPages[(t.app_id || "").toLowerCase()]
+        return p ? Object.assign({}, t, { content_template: p.content_template, entity_id: t.entity_id || p.entity_id }) : t
+    }
+    /// Open an installed app that needs no setup as Teams does: its tab in
+    /// the chat, found or added (the backend's), then its page.
+    function openWithoutSetup(app, panel) {
+        staticPages = Object.assign({}, staticPages, { [String(app.id).toLowerCase()]: panel })
+        // (Clicked again: it goes on waiting for the same tab.)
+        if (!pendingAppPick || pendingAppPick.panel.app_id !== app.id) {
+            forgetAppPick()
+            pendingAppPick = { panel: panel, saved: false }
+        }
+        appHost.openMeetingAppTab(appsThread, app.id, app.name || "")
+    }
     /// A static side panel app's panel, as a tab (its own: no tab is
     /// pinned for it).
     function staticPanelTab(app, panel) {
@@ -5311,6 +5355,14 @@ Window {
             // (In this meeting's install scope: a channel meeting's team, else
             // the meeting chat.)
             var mp = (win.appsTeam ? app.team_panel : app.chat_panel) || {}
+            // An app installed in a chat whose own tab is a side panel is
+            // never set up, one with a setup page neither (Teams 26334,
+            // TASK-1092). A channel meeting's tabs are added elsewhere.
+            if (mp.url && app.installed && win.appsThread && win.appsThread.indexOf("@thread.tacv2") < 0) {
+                win.openWithoutSetup(app, win.staticPanelTab(app, mp))
+                return
+            }
+            win.forgetAppPick()
             var setup = mp.config_url || (!mp.url ? app.config_url : "")
             if (setup) {
                 win.pendingAppAdd = app.id
