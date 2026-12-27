@@ -6,6 +6,8 @@ import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
+import "cell_rows.mjs" as CellRows
+import "key_press.mjs" as KeyPress
 
 // Manage team ▸ Apps (Teams' tab, measured on winpc 2026-11-09;
 // docs/spec/chat-list-and-header.md §5.6.7). Offsets from the tab area:
@@ -18,6 +20,11 @@ import QtQuick.Dialogs
 //   (14/16 #616161) at 132, ··· (Copy link | Remove) at the right.
 // - Create an outgoing webhook: Teams' dialog (Name *, Callback URL *,
 //   Description *, a 30 KB PNG profile picture; Cancel / Create).
+// By keyboard (TASK-0857): the buttons above and Find by name are a Tab stop
+// each, the apps one: Up and Down along their ··· buttons, whose menu gives
+// the focus back. With an app removed the focus goes on to the next one's.
+// In the webhook's dialog each field and button is a stop; Tab leaves the
+// description instead of typing a tab.
 Item {
     id: view
     /// The window's theme and chatBackend (Main.qml's ids), named once so
@@ -73,6 +80,15 @@ Item {
         }
     }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: view.ui.focusRing(over)
+    }
     Rectangle {
         visible: !view.channelEmpty
         id: hcFill1
@@ -89,6 +105,12 @@ Item {
         TapHandler { onTapped: view.getMoreApps() }
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Get more apps")
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) view.getMoreApps() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) view.getMoreApps() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) view.getMoreApps() }
+        FocusOutline {}
+        Accessible.onPressAction: view.getMoreApps()
     }
     Plain {
         visible: !view.channelEmpty && (view.owner && !view.chatMode)
@@ -115,6 +137,7 @@ Item {
             color: view.ui.text
             clip: true
             selectByMouse: true
+            activeFocusOnTab: true
             Text { visible: !find.text; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Find by name"); font: find.font; color: view.ui.textSecondary }
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Find by name")
@@ -123,6 +146,8 @@ Item {
     }
 
     Flickable {
+        id: flick
+        FocusFollow { view: flick }
         visible: !view.channelEmpty
         x: view.chatMode ? 1 : 21; y: view.chatMode ? 49 : 68.3
         width: view.chatMode ? Math.min(890, parent.width - 2) : Math.min(836, parent.width - 56); height: parent.height - y
@@ -130,49 +155,76 @@ Item {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-        Column {
-            id: list
-            width: parent.width
-            Rectangle { width: parent.width; height: view.ui.tableBorder; color: view.ui.divider }
-            Repeater {
-                model: view.shown
-                Rectangle {
-                    id: row
-                    required property var modelData
-                    width: list.width; height: 65
-                    color: rowHover.hovered ? view.ui.menuHover : "transparent"
-                    HoverHandler { id: rowHover }
-                    AppIcon {
-                        x: 48; y: 14.4; width: 36; height: 36
-                        source: /^(https|file):\/\//.test(row.modelData.icon || "") ? row.modelData.icon : ""
-                    }
-                    Text {
-                        x: 91; y: 16.4; width: parent.width - 160; elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                        text: row.modelData.name || row.modelData.id
-                        font.family: view.ui.font; font.pixelSize: 14; font.weight: Font.Bold
-                        lineHeight: 20; lineHeightMode: Text.FixedHeight
-                        color: view.ui.onFill(row, view.ui.text)
-                    }
-                    Text {
-                        x: 91; y: 36.4; width: parent.width - 160; elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                        text: row.modelData.publisher || ""
-                        font.family: view.ui.font; font.pixelSize: 14
-                        lineHeight: 16; lineHeightMode: Text.FixedHeight
-                        color: view.ui.onFill(row, view.ui.textSecondary)
-                    }
+        // (A scope: it has the focus itself when the app under the keyboard
+        // goes.)
+        FocusScope {
+            id: appRows
+            width: parent.width; height: list.implicitHeight
+            // One Tab stop (cell_rows.mjs): the keyboard's app and its place.
+            property string at: ""
+            property int atIndex: 0
+            property int col: 0
+            readonly property int count: rep.count
+            function keyOf(i) { return view.shown[i].id }
+            function rowAt(i) { list.forceLayout(); return rep.itemAt(i) }
+            function emptied() { (view.channelEmpty ? openStore : find).forceActiveFocus(Qt.OtherFocusReason) }
+            function settle() { CellRows.settled(appRows, focusedItem) }
+            readonly property Item focusedItem: Window.activeFocusItem
+            onFocusedItemChanged: if (CellRows.unsettled(appRows, focusedItem)) Qt.callLater(appRows.settle)
+            activeFocusOnTab: count > 0 || activeFocus
+            // keyboard-group: the arrows go through the apps' buttons, Enter and Space press one
+            Keys.onPressed: e => { e.accepted = CellRows.keyPressed(appRows, e, focusedItem, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction()) }
+            Column {
+                id: list
+                width: parent.width
+                Rectangle { width: parent.width; height: view.ui.tableBorder; color: view.ui.divider }
+                Repeater {
+                    id: rep
+                    model: view.shown
                     Rectangle {
-                        id: more
-                        x: 758.7 - (836 - list.width); y: 17; width: 32; height: 31.3; radius: 4
-                        color: moreH.hovered ? view.ui.hover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: view.ui.onFill([more, row], view.ui.textStrong) }
-                        HoverHandler { id: moreH; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { rowMenu.app = row.modelData; rowMenu.parent = more; rowMenu.x = more.width - rowMenu.implicitWidth; rowMenu.y = more.height + 4; rowMenu.open() } }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("More options")
+                        id: row
+                        required property var modelData
+                        readonly property list<Item> cells: [more]
+                        width: list.width; height: 65
+                        color: rowHover.hovered ? view.ui.menuHover : "transparent"
+                        HoverHandler { id: rowHover }
+                        AppIcon {
+                            x: 48; y: 14.4; width: 36; height: 36
+                            source: /^(https|file):\/\//.test(row.modelData.icon || "") ? row.modelData.icon : ""
+                        }
+                        Text {
+                            x: 91; y: 16.4; width: parent.width - 160; elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            text: row.modelData.name || row.modelData.id
+                            font.family: view.ui.font; font.pixelSize: 14; font.weight: Font.Bold
+                            lineHeight: 20; lineHeightMode: Text.FixedHeight
+                            color: view.ui.onFill(row, view.ui.text)
+                        }
+                        Text {
+                            x: 91; y: 36.4; width: parent.width - 160; elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            text: row.modelData.publisher || ""
+                            font.family: view.ui.font; font.pixelSize: 14
+                            lineHeight: 16; lineHeightMode: Text.FixedHeight
+                            color: view.ui.onFill(row, view.ui.textSecondary)
+                        }
+                        Rectangle {
+                            id: more
+                            x: 758.7 - (836 - list.width); y: 17; width: 32; height: 31.3; radius: 4
+                            color: moreH.hovered ? view.ui.hover : "transparent"
+                            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: view.ui.onFill([more, row], view.ui.textStrong) }
+                            HoverHandler { id: moreH; cursorShape: Qt.PointingHandCursor }
+                            function openMenu() { rowMenu.app = row.modelData; rowMenu.parent = more; rowMenu.x = more.width - rowMenu.implicitWidth; rowMenu.y = more.height + 4; rowMenu.open() }
+                            TapHandler { onTapped: more.openMenu() }
+                            FocusOutline { over: [row, more] }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("More options")
+                            // (Which one's: the arrows go from one to the next.)
+                            Accessible.description: row.modelData.name || row.modelData.id
+                            Accessible.onPressAction: { more.openMenu(); rowMenu.focusRing = true }
+                        }
+                        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.ui.tableBorder; color: view.ui.divider }
                     }
-                    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: view.ui.tableBorder; color: view.ui.divider }
                 }
             }
         }
@@ -222,6 +274,12 @@ Item {
                 TapHandler { onTapped: view.getMoreApps() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Open app store")
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) view.getMoreApps() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) view.getMoreApps() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) view.getMoreApps() }
+                FocusOutline {}
+                Accessible.onPressAction: view.getMoreApps()
             }
         }
     }
@@ -275,9 +333,9 @@ Item {
                 HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
             }
             FieldLabel { y: 148; text: qsTr("Name") }
-            Field { id: nameField; y: 170.6 }
+            Field { id: nameField; y: 170.6; label: qsTr("Name") }
             FieldLabel { y: 219; text: qsTr("Callback URL") }
-            Field { id: urlField; y: 241.6 }
+            Field { id: urlField; y: 241.6; label: qsTr("Callback URL") }
             FieldLabel { y: 290; text: qsTr("Description*") }
             Rectangle {
                 y: 312.6; width: parent.width; height: 76.7; radius: 4
@@ -289,6 +347,15 @@ Item {
                     font.family: view.ui.font; font.pixelSize: 14
                     color: view.ui.text
                     clip: true
+                    activeFocusOnTab: true
+                    // (Tab leaves it, as Teams' editors: no tab typed.)
+                    Keys.onTabPressed: e => descField.leave(e, true)
+                    Keys.onBacktabPressed: e => descField.leave(e, false)
+                    function leave(e, forward) {
+                        if (e.modifiers & Qt.ControlModifier) { e.accepted = false; return }
+                        const to = descField.nextItemInFocusChain(forward)
+                        if (to && to !== descField) to.forceActiveFocus(forward ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+                    }
                     Accessible.role: Accessible.EditableText
                     Accessible.name: qsTr("Description")
                 }
@@ -307,6 +374,12 @@ Item {
                     TapHandler { onTapped: iconFile.open() }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Choose File")
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) iconFile.open() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) iconFile.open() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) iconFile.open() }
+                    FocusOutline {}
+                    Accessible.onPressAction: iconFile.open()
                 }
                 Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: webhook.icon ? webhook.icon.split("/").pop() : qsTr("No file chosen"); font.family: view.ui.font; font.pixelSize: 14; color: view.ui.text }
             }
@@ -333,6 +406,7 @@ Item {
     }
     component Field: Rectangle {
         property alias text: input.text
+        property string label
         function forceActiveFocus() { input.forceActiveFocus() }
         width: parent.width; height: 32; radius: 4
         color: view.ui.inputFilled; border.color: view.ui.transparentStroke
@@ -343,6 +417,9 @@ Item {
             color: view.ui.text
             clip: true
             selectByMouse: true
+            activeFocusOnTab: true
+            Accessible.role: Accessible.EditableText
+            Accessible.name: parent.label
         }
         Rectangle { visible: input.activeFocus; anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: view.ui.brand }
     }
@@ -365,6 +442,12 @@ Item {
         TapHandler { onTapped: pb.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: text
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pb.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: pb.clicked()
     }
     component Btn: Rectangle {
         id: btn
@@ -379,6 +462,12 @@ Item {
         TapHandler { enabled: btn.enabled; onTapped: btn.clicked() }
         Accessible.role: Accessible.Button
         Accessible.name: text
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) btn.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) btn.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) btn.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: btn.clicked()
     }
 
     // Test hooks.
