@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-26T00:10:00Z'
-updated_date: '2026-12-26T12:29:00Z'
+updated_date: '2026-12-27T15:07:00Z'
 labels:
   - chat
 dependencies: []
@@ -36,3 +36,16 @@ Teams 26334's chat-service transport retries every call after a 429: its retry p
 5. Quit (tray Quit, SIGTERM/SIGINT/SIGHUP, log-out, and the restart for another account, which goes through the same teardown): no dialog, no last try. Actions still waiting are written as a note per account (0600: kind, chat, time, a short piece of the message; an edit's new text in full), a desktop notification is tried, and the next start of that same account shows once "These changes weren't saved: ..." with the chats to open. A sign-out ends the waits the same way.
 6. Tests: a 429 then 200 for each action kind (one request reaches the server once); a 500 then 200 and a timeout: one request, the error returned; a wait ended by a sign-out or the restart writes the note under the old account; the next start of that account shows it once, another account's doesn't. Red drills.
 <!-- SECTION:PLAN:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far: the code for all four criteria (desktop/src/user_actions.rs, the chat's actions in backend_chat.rs).
+- #1: every own chat action goes through client::user_action::run, up to 4 tries after a 429. a_persons_actions_wait_out_a_hold checks each of the 24 call sites in the source; background reads are unchanged.
+- #2: an edit, a delete or an undone delete says "Retrying..." on its message; Teams shows nothing for the other kinds while they wait, so OST doesn't either (read from the bundle, not compared live).
+- #3: another_accounts_sign_in_stops_it_and_the_switch_counts_it: no request with the other sign-in. A quit leaves the action in the profile's owner-only file, and the next start of that account says it once.
+- #4: each_kind_waits_out_a_429_and_goes_through runs a 429, then a 200 for five kinds (delete, rename, mute, pin, reaction), and a_failure_that_isnt_a_hold_is_one_request a 500 and a dropped connection. Still open: the same run for the other kinds, an edit first of all.
+- Red drills: 18, each red at the assertion written down before the run.
+
+- Forward, still open (goes with #4's follow-up): the chat it goes to is picked before the wait (picked_conversation, backend.rs), so forwarding to people picked by name (not to a chat) still fails at once during a hold, with "Failed to forward". A real 429 on creating the group chat means none was made, so that can be asked again; a dropped connection or a 5xx can't. The search for an existing group chat has to wait too: a chat whose members can't be read is skipped now, and a wait on the creation alone could then make a second group with the same people.
+<!-- SECTION:NOTES:END -->
