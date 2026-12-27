@@ -560,7 +560,7 @@ Item {
             visible: qh.hovered || qr.modelData.pinned
             x: parent.width - 32; width: 24; height: 24; radius: 4; anchors.verticalCenter: parent.verticalCenter
             color: qph.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: qr.modelData.pinned ? "pin-16-filled" : "pin-16"; size: 16; color: root.th.onFill(hcFill1, root.ink) }
+            FluentIcon { anchors.centerIn: parent; name: qr.modelData.pinned ? "pin-16-filled" : "pin-16"; size: 16; color: root.th.onFill([hcFill1, qr], root.ink) }
             HoverHandler { id: qph; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: actions.pinLibrary(qr.modelData, !qr.modelData.pinned) }
             ToolTip.visible: qph.hovered; ToolTip.delay: 300
@@ -848,12 +848,12 @@ Item {
                     required property int index
                     width: ListView.view.width; height: 65
                     Rectangle { visible: prow.index > 0; width: parent.width; height: root.th.tableBorder; color: root.th.pick("#0D000000", "#0DFFFFFF", "#FFFFFF") }
-                    Rectangle { anchors.fill: parent; color: pph.hovered ? root.th.rowHover : "transparent"; radius: 4 }
+                    Rectangle { id: personFill; anchors.fill: parent; color: pph.hovered ? root.th.rowHover : "transparent"; radius: 4 }
                     Avatar { x: 23; y: 12.33; size: 40; name: prow.modelData.name; photoId: prow.modelData.id || "" }
                     Text {
                         x: 79; anchors.verticalCenter: parent.verticalCenter; width: 320 - 79 - 8; elide: Text.ElideRight
                         textFormat: Text.PlainText
-                        text: prow.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(card, root.ink)
+                        text: prow.modelData.name; font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(personFill, root.ink)
                     }
                     FileChips {
                         x: 336; y: 12
@@ -905,7 +905,7 @@ Item {
                             anchors.right: parent.right; anchors.rightMargin: 16; anchors.verticalCenter: parent.verticalCenter
                             width: 32; height: 32; radius: root.th.radius
                             color: dmh.hovered ? root.th.hc(root.th.pane, root.th.hcHighlight) : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill3, root.th.textStrong) }
+                            FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([hcFill3, drow], root.th.textStrong) }
                             HoverHandler { id: dmh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: dmenu.open() }
                             Accessible.role: Accessible.Button

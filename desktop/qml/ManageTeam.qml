@@ -456,7 +456,7 @@ Rectangle {
                     visible: page.filter !== "deleted"
                     x: parent.width - 12 - 32; y: 18; width: 32; height: 24; radius: 4
                     color: rowMoreHover.hovered ? page.th.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: page.th.onFill(rowMore, row.menuOpen ? page.th.brand : page.th.textStrong) }
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: page.th.onFill([rowMore, row], row.menuOpen ? page.th.brand : page.th.textStrong) }
                     HoverHandler { id: rowMoreHover; cursorShape: Qt.PointingHandCursor }
                     function openMenu() {
                         rowMenu.channel = row.modelData

@@ -99,14 +99,25 @@ class Findings(unittest.TestCase):
         ink = "root.th.onFill(row, root.th.text)"
         row = "Rectangle { id: row; LIT; Rectangle { AREA; FluentIcon { color: " + ink + " } } }"
         self.assertEqual(found(row, AREA="color: root.th.surface"), [("FluentIcon", ink)])
-        # One that is see-through, or that lights up itself, isn't in between.
+        # One that is see-through isn't in between.
         self.assertEqual(found(row, AREA='color: "transparent"'), [])
-        self.assertEqual(found(row, AREA="color: on ? root.th.brandFill : root.th.surface"), [])
         self.assertEqual(found(row.replace("onFill(row", "onFill(area"), AREA="id: area; color: root.th.surface"), [])
         # A fill beside it, in the same dark area.
         beside = "Rectangle { id: fill; anchors.fill: parent; LIT }"
         text = "Text { color: root.th.onFill(fill, root.th.text) }"
         self.assertEqual(found("Rectangle { color: root.th.surface; " + beside + text + " }"), [])
+
+    def test_a_button_on_a_lit_row_asks_for_the_row_too(self):
+        row = "Rectangle { id: row; LIT; Rectangle { id: button; AREA; FluentIcon { color: INK } } }"
+        clear = 'color: bh.hovered ? root.th.menuHover : "transparent"'
+        one, both = "root.th.onFill(button, root.th.text)", "root.th.onFill([button, row], root.th.text)"
+        self.assertEqual(found(row, AREA=clear, INK=one), [("FluentIcon", one)])
+        self.assertEqual(found(row, AREA=clear, INK=both), [])
+        parent = "root.th.onFill(parent, root.th.text)"
+        self.assertEqual(found(row, AREA=clear, INK=parent), [("FluentIcon", parent)])
+        self.assertEqual(found(row, AREA=clear, INK="root.th.onFill([button, row.under], root.th.text)"), [])
+        # Its own fill is never see-through: that one is what it lies on.
+        self.assertEqual(found(row, AREA="color: root.th.brandFill", INK=one), [])
 
     def test_an_exemption_needs_its_reason(self):
         body = "Rectangle { LIT\n// ink:WHY\nText { color: root.th.text } }"

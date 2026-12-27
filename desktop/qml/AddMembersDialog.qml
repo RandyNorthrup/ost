@@ -502,9 +502,9 @@ Popup {
                 anchors.right: roleChevron.left; anchors.rightMargin: 9; anchors.verticalCenter: parent.verticalCenter
                 text: row.item.group ? (row.item.owner ? qsTr("Owners") : qsTr("Members")) : (row.item.owner ? qsTr("Owner") : qsTr("Member"))
                 font.family: dlg.th.font; font.pixelSize: 14
-                color: dlg.th.onFill(roleButton, dlg.th.text)
+                color: dlg.th.onFill([roleButton, row], dlg.th.text)
             }
-            FluentIcon { id: roleChevron; x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: dlg.th.onFill(roleButton, dlg.th.textSecondary) }
+            FluentIcon { id: roleChevron; x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: dlg.th.onFill([roleButton, row], dlg.th.textSecondary) }
             HoverHandler { id: roleHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: roleMenu.opened ? roleMenu.close() : roleMenu.open() }
             Accessible.role: Accessible.ComboBox

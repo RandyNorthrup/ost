@@ -796,13 +796,13 @@ Rectangle {
                         width: 12 + 16 + 2 + guestText.implicitWidth; height: 24; radius: 4
                         color: root.th.pick("#EBEBEB", "#3D3D3D", "transparent")
                         border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
-                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "guest-16-filled"; size: 16; color: root.th.onFill(guestTag, root.th.textSecondary) }
+                        FluentIcon { x: 6; anchors.verticalCenter: parent.verticalCenter; name: "guest-16-filled"; size: 16; color: root.th.onFill([guestTag, person], root.th.textSecondary) }
                         Text {
                             id: guestText
                             x: 24; anchors.verticalCenter: parent.verticalCenter
                             text: qsTr("Guest")
                             font.family: root.th.font; font.pixelSize: root.th.small; font.weight: Font.DemiBold
-                            color: root.th.onFill(guestTag, root.th.textSecondary)
+                            color: root.th.onFill([guestTag, person], root.th.textSecondary)
                         }
                     }
                     // Someone on Teams free found by their address: Teams'

@@ -807,7 +807,7 @@ Popup {
                         Rectangle { width: 1; height: 20; anchors.verticalCenter: parent.verticalCenter; color: root.fluentTheme.divider }
                         FluentIcon {
                             anchors.centerIn: parent; anchors.horizontalCenterOffset: 0.5
-                            name: "chevron-right-" + root.splitChevronSize; size: root.splitChevronSize; color: root.fluentTheme.onFill(hcFill1, row.ink)
+                            name: "chevron-right-" + root.splitChevronSize; size: root.splitChevronSize; color: root.fluentTheme.onFill([hcFill1, splitPart], row.ink)
                         }
                         HoverHandler {
                             id: splitHover; cursorShape: row.on ? Qt.PointingHandCursor : Qt.ArrowCursor

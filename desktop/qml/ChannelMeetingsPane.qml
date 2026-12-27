@@ -492,7 +492,7 @@ Rectangle {
                 visible: !row.heading && !row.now
                 anchors.fill: parent
                 readonly property var m: row.modelData
-                Rectangle { anchors.fill: parent; color: cardHover.hovered ? pane.th.rowHover : "transparent" }
+                Rectangle { id: cardFill; anchors.fill: parent; color: cardHover.hovered ? pane.th.rowHover : "transparent" }
                 HoverHandler { id: cardHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: pane.openMeeting(pane.withOrganizer(card.m)) }
                 Rectangle {
@@ -553,7 +553,7 @@ Rectangle {
                     visible: items.length > 0
                     x: card.width - 17 - width; y: 13; width: 32; height: 25; radius: 4
                     color: moreHover.hovered || moreMenu.opened ? pane.th.hover : "transparent"
-                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: pane.th.onFill(moreButton, pane.th.textStrong) }
+                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 16; color: pane.th.onFill([moreButton, cardFill], pane.th.textStrong) }
                     HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: moreMenu.open() }
                     ToolTip.visible: moreHover.hovered && !moreMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("More options")

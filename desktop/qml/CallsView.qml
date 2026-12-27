@@ -816,7 +816,7 @@ Item {
                         width: 32; height: 32; radius: root.th.radius
                         anchors.verticalCenter: parent.verticalCenter
                         color: mah.hovered || rowMenu.opened ? root.th.selected : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill8, mah.hovered || rowMenu.opened ? root.th.brand : root.th.textStrong) }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([hcFill8, row], mah.hovered || rowMenu.opened ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: mah; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: rowMenu.open() }
                         Accessible.role: Accessible.Button
@@ -1655,7 +1655,7 @@ Item {
                             required property var modelData
                             width: 32; height: 32; radius: root.th.radius
                             color: sbh.hovered ? root.th.selected : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: parent.modelData.icon; size: parent.modelData.icon === "dismiss-12" ? 12 : 20; color: root.th.onFill(hcFill12, root.th.textStrong) }
+                            FluentIcon { anchors.centerIn: parent; name: parent.modelData.icon; size: parent.modelData.icon === "dismiss-12" ? 12 : 20; color: root.th.onFill([hcFill12, sd], root.th.textStrong) }
                             HoverHandler { id: sbh; cursorShape: Qt.PointingHandCursor }
                             TapHandler {
                                 // (a phone number from the history is dialled)

@@ -166,7 +166,7 @@ Item {
                         id: more
                         x: 758.7 - (836 - list.width); y: 17; width: 32; height: 31.3; radius: 4
                         color: moreH.hovered ? view.ui.hover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: view.ui.onFill(more, view.ui.textStrong) }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: view.ui.onFill([more, row], view.ui.textStrong) }
                         HoverHandler { id: moreH; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: { rowMenu.app = row.modelData; rowMenu.parent = more; rowMenu.x = more.width - rowMenu.implicitWidth; rowMenu.y = more.height + 4; rowMenu.open() } }
                         Accessible.role: Accessible.Button

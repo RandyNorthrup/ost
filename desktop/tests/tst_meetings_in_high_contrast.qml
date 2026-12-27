@@ -147,6 +147,24 @@ Item {
             compare(faint(text(s, "I heard echo").parent, ["icon checkmark-12"]), "")
         }
 
+        // A button that shows on a lit row: it lies on the row, not only on
+        // its own fill, which is clear while the pointer is elsewhere on it.
+        function test_a_button_on_a_lit_row() {
+            const v = make("CallsView.qml", { width: 1200, height: 700, contacts: [], people: [],
+                calls: [{ message_id: "m1", direction: "outgoing", state: "Accepted", peer_mri: "8:orgid:b", peer_name: "Bo Diaz", start: "2026-12-20T10:00:00Z", end: "2026-12-20T10:01:00Z", participants: [] }] })
+            waitForRendering(v)
+            readable(find(v, i => i.k !== undefined && i.oneToOne !== undefined), ["Bo Diaz", "icon more-horizontal-20"], 60)
+            v.visible = false
+
+            const m = make("MenuPopup.qml", { items: [{ label: "Mark all as read", split: true, splitLabel: "More", submenu: [{ label: "Chats" }] }, { label: "Settings" }] })
+            m.parent = anchor
+            m.open()
+            tryCompare(m, "opened", true)
+            const chevron = find(m.contentItem, i => i.name === "chevron-right-16").parent
+            readable(chevron, ["icon chevron-right-16"])
+            shut(m)
+        }
+
         // A switch (40 x 20, a round knob in it): its knob against it, and
         // it against what it lies on, 3 to 1 (WCAG 1.4.11), as Settings' and
         // Teams' own, on a row the pointer lights as well.

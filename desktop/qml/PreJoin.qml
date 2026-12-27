@@ -1797,6 +1797,7 @@ Window {
                     id: speakerButton
                     x: 17; y: win.compactLayout ? 113 : 115; width: 33; height: 36; radius: 4
                     color: spkBtnHover.hovered ? theme.rowHover : "transparent"
+                    // ink: the device rows lie on their own area, black in High contrast
                     FluentIcon { anchors.centerIn: parent; name: win.speakerOn ? "speaker" : "speaker-mute-20"; size: 20; color: theme.onFill(speakerButton, win.connecting ? theme.disabled : theme.textStrong) }
                     HoverHandler { id: spkBtnHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: win.speakerOn = !win.speakerOn }
@@ -2103,6 +2104,7 @@ Window {
                                 required property int index
                                 width: Math.max(140.9, jmText.implicitWidth + 12); height: 32; radius: 4
                                 color: jmiHover.hovered ? theme.rowHover : "transparent"
+                                // ink: the menu lies on a surface of its own, not on the button
                                 Text { id: jmText; x: 6; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.modelData
                                        font.family: theme.font; font.pixelSize: 14; color: theme.onFill(joinChoice, theme.pick("#424242", "#D6D6D6", "#FFFFFF")) }
                                 HoverHandler { id: jmiHover; cursorShape: Qt.PointingHandCursor }

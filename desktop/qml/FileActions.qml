@@ -635,7 +635,7 @@ Item {
                                     visible: vrow.hot
                                     x: 63; y: 9; width: 28; height: 28; radius: 2
                                     color: vmh.hovered ? root.th.pick("#F5F5F5", "#3D3D3D", "#1AEBFF") : "transparent"
-                                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: root.th.onFill(vmore, root.th.pick("#605E5C", "#D6D6D6", "#FFFFFF")) }
+                                    FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: root.th.onFill([vmore, vrow], root.th.pick("#605E5C", "#D6D6D6", "#FFFFFF")) }
                                     HoverHandler { id: vmh; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: vmenu.open() }
                                     Accessible.role: Accessible.Button

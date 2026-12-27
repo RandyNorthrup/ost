@@ -326,7 +326,7 @@ Rectangle {
                 x: fbText.x + fbText.implicitWidth + 6; anchors.verticalCenter: parent.verticalCenter
                 width: 20; height: 20; radius: 4
                 color: fxh.hovered ? root.th.hover : "transparent"
-                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 12; color: root.th.onFill(hcFill1, root.th.textSecondary) }
+                FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 12; color: root.th.onFill([hcFill1, fb], root.th.textSecondary) }
                 HoverHandler { id: fxh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: fb.cleared() }
                 Accessible.role: Accessible.Button

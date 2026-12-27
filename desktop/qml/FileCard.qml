@@ -107,7 +107,7 @@ Item {
             x: parent.width - 40; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 32; radius: 4
             color: chipMoreHover.hovered ? root.th.menuHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: root.th.onFill(chipMore, chipMoreHover.hovered ? root.th.textStrong : root.th.textSecondary) }
+            FluentIcon { anchors.centerIn: parent; size: 20; name: "more-horizontal-20"; color: root.th.onFill([chipMore, chip], chipMoreHover.hovered ? root.th.textStrong : root.th.textSecondary) }
             HoverHandler { id: chipMoreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.menuRequested(chipMore) }
             ToolTip.visible: chipMoreHover.hovered

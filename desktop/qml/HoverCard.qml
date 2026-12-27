@@ -278,7 +278,7 @@ Popup {
                             id: hcFill3
                             x: 290.7 - 5; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 4
                             color: ch.hovered ? root.th.menuHover : "transparent"
-                            FluentIcon { anchors.centerIn: parent; name: "copy-16"; size: 14; color: root.th.onFill(hcFill3, root.th.textSecondary) }
+                            FluentIcon { anchors.centerIn: parent; name: "copy-16"; size: 14; color: root.th.onFill([hcFill3, hcFill2], root.th.textSecondary) }
                             HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor }
                             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: Backends.core.copyText(hcFill2.mail) }
                             Accessible.role: Accessible.Button

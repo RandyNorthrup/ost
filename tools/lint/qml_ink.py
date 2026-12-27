@@ -24,7 +24,9 @@ colours are light: its own names, `pick(light, dark, highContrast)`,
 `hc(normal, highContrast)` and a colour property of the same file are followed.
 A component of the same file on such a fill is one too when an icon or a text
 in it asks only the component's own fills (a row's button on the row that is
-picked): it needs to know the row, `onFill([button, button.under], …)`.
+picked): it needs to know the row, `onFill([button, button.under], …)`. So does
+a plain icon that asks only for its own see-through button, `onFill([button,
+row], …)`.
 
 The opposite is a finding too: one that asks for a fill (`onFill(row, …)`) but
 lies on an area of its own inside it that stays dark (a round slot in a row)
@@ -339,6 +341,23 @@ def pairs(src, theme):
 
         return None if kind(root) in APART or covers(root) else look(root)
 
+    ids = {value_of(o["text"], "id"): k for k, o in enumerate(objs)}
+
+    def asked(k, ink):
+        """The fills of this file that a colour asks onFill for: their places,
+        None for one it can't tell (`button.under`); empty for no onFill."""
+        asks = ASKS.match(ink or "")
+        names = [x.strip() for x in asks.group(1).strip("[]").split(",")] if asks else []
+        return {objs[k]["parent"] if x == "parent" else ids.get(x) for x in names}
+
+    def asks_past(k, ink, under):
+        """Asks only for see-through fills between it and the one it lies on:
+        a button's own, on a row that is lit."""
+        fills = asked(k, ink)
+        if not fills or None in fills or under in fills or not stays_light(ASKS.match(ink).group(2)):
+            return False
+        return all("clear" in colors.of(fill(objs[f]) or "") for f in fills)
+
     def inks(k, under, skip):
         for c in objs[k]["children"]:
             o = objs[c]
@@ -351,7 +370,7 @@ def pairs(src, theme):
                 ink = component_ink(o["type"]) if value_of(o["text"], "color") is None else None
             else:
                 ink = ink_of(o)
-                ink = ink if stays_light(ink) else None
+                ink = ink if stays_light(ink) or asks_past(c, ink, under) else None
             if ink:
                 fills = out.setdefault(c, (ink, [], fill(objs[under])))[1]
                 if under not in fills:
@@ -368,17 +387,15 @@ def pairs(src, theme):
             inks(o["parent"], k, k)
 
     # Black on a dark area of its own: asks for a fill behind that area.
-    ids = {value_of(o["text"], "id"): k for k, o in enumerate(objs)}
     for k, o in enumerate(objs):
-        asks = ASKS.match(ink_of(o) or "")
-        asked = {ids.get(x.strip()) for x in asks.group(1).strip("[]").split(",")} if asks else {None}
+        fills = asked(k, ink_of(o)) or {None}
         p, area = o["parent"], None
-        while None not in asked and p is not None and p not in asked and not asked & set(objs[p]["children"]):
+        while None not in fills and p is not None and p not in fills and not fills & set(objs[p]["children"]):
             c = fill(objs[p])
             if area is None and c is not None and colors.of(c) == {"dark"}:
                 area = c
             p = objs[p]["parent"]
-        if area is not None and p is not None and None not in asked:
+        if area is not None and p is not None:
             out[k] = (ink_of(o), [], area)
     return objs, out
 
