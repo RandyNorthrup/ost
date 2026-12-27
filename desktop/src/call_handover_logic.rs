@@ -164,6 +164,59 @@ impl Sending {
     }
 }
 
+/// What an event says of the transfer we asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum TransferEvent {
+    /// Its completion: they took the call, or the phrase it failed with.
+    Outcome(Result<(), String>),
+    /// The one transferred has taken it; whether that ends it:
+    /// [`acceptance_ends`].
+    Accepted,
+}
+
+impl TransferEvent {
+    /// The completion is read before the acceptance.
+    pub(super) fn read(json: &str) -> Option<Self> {
+        match teams_cli::calling::incoming::transfer_outcome(json) {
+            Some(outcome) => Some(TransferEvent::Outcome(outcome)),
+            None if teams_cli::calling::incoming::transfer_accepted(json) => {
+                Some(TransferEvent::Accepted)
+            }
+            None => None,
+        }
+    }
+}
+
+/// Whether a transfer's acceptance is its outcome: a blind one's, still
+/// out.
+pub(super) fn acceptance_ends(slot: &CallSlot) -> bool {
+    slot.blind_transfer_out
+}
+
+/// The call was transferred. A consult transfer replaced the consult call:
+/// it is over, and returned to be hung up.
+pub(super) fn consult_replaced(slot: &mut CallSlot) -> Option<OutgoingCall> {
+    slot.consult_state = Default::default();
+    slot.consult_tag = None;
+    slot.consult.take()
+}
+
+/// The transfer failed: the call stays with us, a consult call too.
+pub(super) fn transfer_failed(slot: &mut CallSlot) {
+    // (no longer out: a later transfer's acceptance isn't this one's)
+    slot.blind_transfer_out = false;
+    let (next, _) = slot
+        .consult_state
+        .step(teams_cli::calling::consult::Event::Failed);
+    slot.consult_state = next;
+}
+
+/// Whether the window says that the transfer failed: only while it shows
+/// one out (`shown`: its transfer state).
+pub(super) fn failure_shows(shown: &str) -> bool {
+    shown == "transferring"
+}
+
 #[cfg(test)]
 #[path = "call_handover_logic_tests.rs"]
 mod tests;
