@@ -74,11 +74,32 @@ async fn a_message_teams_doesnt_show_or_a_missing_one_is_an_error() {
         .await
         .unwrap_err();
     assert_eq!(e.to_string(), "not a message Teams shows");
+    let shown = read_message_if_shown(&client, "19:one@thread.v2", "1").await;
+    assert!(shown.unwrap().is_none());
     server.json("GET", &url, 404, json!({}));
     let e = read_message(&client, "19:one@thread.v2", "1")
         .await
         .unwrap_err();
     assert!(e.to_string().contains("HTTP 404"));
+}
+
+/// TASK-1262: gone, or in a chat you're no longer in, is an answer: you have
+/// no such message. A refused token, a throttle or a failing service is none.
+#[tokio::test]
+async fn a_message_that_is_gone_is_told_from_one_that_couldnt_be_read() {
+    let mut told = Vec::new();
+    for status in [400, 401, 403, 404, 429, 500, 503] {
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let url = format!("{CHAT}/v1/users/ME/conversations/19%3Agone%40thread.v2/messages/1");
+        server.json("GET", &url, status, json!({}));
+        let read = read_message_if_shown(&client, "19:gone@thread.v2", "1").await;
+        assert_eq!(server.requests_to(&url).len(), 1, "{status}");
+        if read.is_ok_and(|m| m.is_none()) {
+            told.push(status);
+        }
+    }
+    assert_eq!(told, [403, 404]);
 }
 
 #[tokio::test]

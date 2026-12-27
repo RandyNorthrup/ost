@@ -2417,6 +2417,35 @@ pub async fn read_message(
     chat_id: &str,
     message_id: &str,
 ) -> Result<MessageView> {
+    shown_message(client, chat_id, message_id)
+        .await?
+        .ok_or_else(|| anyhow::anyhow!("not a message Teams shows"))
+}
+
+/// [`read_message`], but `None` when the service's answer is that you have
+/// no such message: its sender deleted it (it's there, and Teams doesn't show
+/// it), it's gone (404), or you're no longer in the chat (403; a refused token
+/// is a 401). An error is a message that couldn't be read (TASK-1262).
+pub async fn read_message_if_shown(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+) -> Result<Option<MessageView>> {
+    let read = shown_message(client, chat_id, message_id).await;
+    let gone = read.as_ref().is_err_and(|e| {
+        e.chain()
+            .filter_map(|c| c.downcast_ref::<super::client::HttpError>())
+            .any(|h| matches!(h.status, 403 | 404))
+    });
+    if gone { Ok(None) } else { read }
+}
+
+/// The message as the service has it, `None` when Teams doesn't show it.
+async fn shown_message(
+    client: &TeamsClient,
+    chat_id: &str,
+    message_id: &str,
+) -> Result<Option<MessageView>> {
     let url = format!(
         "{}/v1/users/ME/conversations/{}/messages/{}",
         client.chat_service_url(),
@@ -2426,7 +2455,7 @@ pub async fn read_message(
     let m: serde_json::Value = client.chat_get(&url).await?.json().await?;
     let me = client.self_mri().unwrap_or_default();
     let name = client.display_name().unwrap_or_default();
-    view_of(&m, &me, &name).ok_or_else(|| anyhow::anyhow!("not a message Teams shows"))
+    Ok(view_of(&m, &me, &name))
 }
 
 /// Teams' page size for a conversation's messages (its chat service cap).

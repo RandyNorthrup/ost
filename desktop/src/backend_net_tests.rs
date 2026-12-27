@@ -5039,6 +5039,55 @@ async fn a_switch_during_an_urgent_round_ends_it() {
     local.run_until(test).await;
 }
 
+/// TASK-1262: an urgent message its sender deleted reminds no more, nor does
+/// one that is gone or whose chat you were taken out of. While it can't be
+/// read (offline, a token refused, the service failing) it may still be
+/// there: the reminders go on.
+#[tokio::test]
+async fn urgent_reminders_end_when_the_sender_deletes_the_message() {
+    let local = tokio::task::LocalSet::new();
+    let test = async {
+        let (chat, id) = ("19:urgent-deleted-net1262@thread.v2", "1797800000500");
+        let message = format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{}/messages/{id}",
+            api::path_segment(chat)
+        );
+        let unread = [
+            ("offline", Reply::hang_up()),
+            ("a token refused", Reply::json(401, json!({}))),
+            ("the service failing", Reply::json(500, json!({}))),
+        ];
+        // (Deleted: the service has it, with nothing left of it but when.)
+        let deleted = json!({ "id": id, "messagetype": "RichText/Html", "content": "",
+            "from": "https://x/v1/users/ME/contacts/8:orgid:pat", "imdisplayname": "Pat",
+            "originalarrivaltime": "2026-12-20T10:00:00.000Z",
+            "properties": { "deletetime": "1797800300000" } });
+        let gone = [
+            ("deleted", Reply::json(200, deleted)),
+            ("gone", Reply::json(404, json!({}))),
+            ("out of the chat", Reply::json(403, json!({}))),
+        ];
+        for ((why, answer), (what, last)) in unread.into_iter().zip(gone) {
+            let server = MockServer::start();
+            server.sign_in();
+            read_up_to(&server, chat, "1797800000100");
+            server.on("GET", &message, move |_| answer.clone());
+            let reminders = urgent_reminders(chat, id);
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            reminders.until(1).await;
+            assert_eq!(reminders.count(), 1, "{why}");
+            assert!(!reminders.task.is_finished(), "{why}");
+
+            server.on("GET", &message, move |_| last.clone());
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            reminders.until(2).await;
+            assert_eq!(reminders.count(), 1, "a reminder of a message {what}");
+            assert!(reminders.task.is_finished(), "{what}");
+        }
+    };
+    local.run_until(test).await;
+}
+
 /// TASK-1069: under the sign-in they came to, each urgent message's
 /// reminders go on as before, over its silent renewal too: two in one chat
 /// each their own, one read elsewhere (or answered, which reads it) and one

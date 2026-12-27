@@ -17725,9 +17725,11 @@ pub(super) async fn urgent_repeats<F: std::future::Future<Output = bool>>(
             if ended() {
                 return;
             }
-            withdrawn = api::messages::read_message(&client, chat, id)
+            // (None: its sender deleted it, or you're out of the chat,
+            // TASK-1262. One that couldn't be read may still be there.)
+            withdrawn = api::messages::read_message_if_shown(&client, chat, id)
                 .await
-                .is_ok_and(|v| urgent_withdrawn(v.deleted, &v.importance));
+                .is_ok_and(|m| m.is_none_or(|v| urgent_withdrawn(v.deleted, &v.importance)));
         }
         if withdrawn || ended() || !remind(read).await {
             return;
