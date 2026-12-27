@@ -195,6 +195,18 @@ Item {
             verify(seen(), "still after the roster comes in")
         }
 
+        /// What a screen reader hears of a role: its list only where it opens.
+        function test_a_role_that_cant_change_is_its_word() {
+            const heard = (name, kind) => named(v, name, kind).length
+            compare(heard(role("Ann", "Member"), Accessible.ComboBox), 1)
+            compare(heard("Guest", Accessible.StaticText), 1, "a guest is a guest")
+            compare(heard(role("Gus", "Member")) + heard(role("Gus", "Guest")), 0, "without a list to open")
+            v.owner = false
+            waitForRendering(v)
+            compare([heard("Owner", Accessible.StaticText), heard("Member", Accessible.StaticText)], [2, 2], "not yours to change")
+            compare(heard(role("Ann", "Member")), 0)
+        }
+
         function test_not_an_owner() {
             v.owner = false
             for (let i = 0; i < 2; i++) keyClick(Qt.Key_Tab)

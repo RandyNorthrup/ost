@@ -319,6 +319,7 @@ Item {
                             anchors.verticalCenter: parent.verticalCenter
                             spacing: 5
                             Text {
+                                id: roleName
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: row.modelData.role === "Admin" ? qsTr("Owner") : row.modelData.role === "Guest" ? qsTr("Guest") : qsTr("Member")
                                 font.family: view.th.font; font.pixelSize: 14
@@ -330,8 +331,9 @@ Item {
                         TapHandler { enabled: role.changeable; onTapped: roleMenu.open() }
                         FocusOutline { anchors.margins: -2 }
                         Accessible.onPressAction: if (role.changeable) roleMenu.openByKeys()
-                        Accessible.role: Accessible.ComboBox
-                        Accessible.name: qsTr("Current role for %1 is %2. Open the change role dropdown.").arg(row.modelData.name || "").arg(row.modelData.role === "Admin" ? qsTr("Owner") : qsTr("Member"))
+                        // (A guest's role, or anybody's to one who isn't an owner, is its word only.)
+                        Accessible.role: role.changeable ? Accessible.ComboBox : Accessible.StaticText
+                        Accessible.name: role.changeable ? qsTr("Current role for %1 is %2. Open the change role dropdown.").arg(row.modelData.name || "").arg(roleName.text) : roleName.text
                         Popup {
                             id: roleMenu
                             // Opened by keyboard it takes the focus, and
