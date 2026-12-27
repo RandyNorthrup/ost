@@ -4,6 +4,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import "focus_within.mjs" as FocusWithin
+import "roving.mjs" as Roving
 
 // OneDrive's people picker in Link settings' "People you choose", as Copy
 // link's sheet opens it in Teams (testpc2, 2026-12-08): the people as
@@ -16,6 +18,11 @@ import QtQuick.Controls.Basic
 // three and a bit before the list scrolls. Pictures are SharePoint's
 // (its grey figure for someone without a photo). The dialog keeps the people and
 // does the asking; this draws them.
+// By keyboard (TASK-0857): the chips are one Tab stop, Left and Right along
+// them, Enter or Space removing one and going on to the next; then the box,
+// which keeps the focus while Up and Down go through the suggestions (a screen
+// reader hears each), Enter picks one (the first, if none was gone to), and
+// Esc closes them until more is typed.
 Item {
     id: picker
     /// The people chosen and the suggestions: SharePoint people picker
@@ -48,13 +55,55 @@ Item {
 
     readonly property real chipsHeight: people.length ? chips.height + 9 : 0
     height: chipsHeight + 35 + (error ? 20 : 0)
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: picker.ink
+    }
+    /// The suggestion Up and Down are on (-1: none); Esc closed them.
+    property int at: -1
+    property bool closed: false
+    onSuggestionsChanged: at = -1
+    /// Taken out: the chips are made anew, and the keyboard goes on to the
+    /// next one.
+    function remove(i) {
+        const was = chips.keysAt()
+        removed(i)
+        if (was >= 0) chips.focusChip(was)
+    }
+    function move(key) {
+        const to = Roving.gridStep(key, at, suggestions.length, 1)
+        if (to < 0) return
+        at = to
+        suggestionList.positionViewAtIndex(to, ListView.Contain)
+        box.Accessible.announce(suggestions[to].DisplayText)
+    }
     function take(p) { chosen(p); box.text = ""; box.forceActiveFocus() }
 
     Flow {
         id: chips
         visible: picker.people.length > 0
         x: 1; y: 1; width: picker.width - 2; spacing: 2
+        // The chips' keyboard group (a Flow, as RovingRow is for a Row);
+        // the field is a stop of its own.
+        property list<Item> items: [chipRep]
+        property Item current: null
+        property int lastIndex: -1
+        activeFocusOnTab: picker.people.length > 0 || activeFocus
+        onActiveFocusChanged: if (activeFocus) Roving.entered(chips)
+        // keyboard-group: Left and Right go along the chips, Enter and Space remove one
+        Keys.onPressed: e => { e.accepted = Roving.keyPressed(chips, e, Window.activeFocusItem, false, Application.layoutDirection === Qt.RightToLeft, it => it.Accessible.pressAction()) }
+        /// The chip the keyboard is on, or -1.
+        function keysAt() {
+            for (let i = 0; i < chipRep.count; i++) if (FocusWithin.within(Window.activeFocusItem, chipRep.itemAt(i))) return i
+            return -1
+        }
+        /// On chip `i`, or the last one; none left, on the field.
+        function focusChip(i) { (chipRep.count > 0 ? chipRep.itemAt(Math.min(i, chipRep.count - 1)) : box).forceActiveFocus(Qt.TabFocusReason) }
         Repeater {
+            id: chipRep
             model: picker.people
             Rectangle {
                 id: chip
@@ -62,13 +111,17 @@ Item {
                 required property int index
                 width: chipName.implicitWidth + 37 + 32; height: 28; radius: 16
                 color: picker.chipFill
+                onActiveFocusChanged: if (activeFocus) chipRemove.forceActiveFocus(Qt.TabFocusReason)
                 SharePointPicture { x: 1; size: 28; source: picker.photoSource; name: chip.modelData.DisplayText; photoId: picker.photoOf(chip.modelData) }
                 Text { id: chipName; x: 37; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: chip.modelData.DisplayText; font.family: picker.fontFamily; font.pixelSize: 14; color: picker.ink }
                 Rectangle {
+                    id: chipRemove
                     x: parent.width - 32; width: 32; height: 28; radius: 16; color: removeHover.hovered ? picker.hover : "transparent"
                     FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: picker.accent }
                     HoverHandler { id: removeHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: picker.removed(chip.index) }
+                    TapHandler { onTapped: picker.remove(chip.index) }
+                    FocusOutline { radius: 14 }
+                    Accessible.onPressAction: picker.remove(chip.index)
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Remove %1").arg(chip.modelData.DisplayText)
                 }
@@ -81,8 +134,15 @@ Item {
         verticalAlignment: TextInput.AlignVCenter
         font.family: picker.fontFamily; font.pixelSize: 12; color: picker.ink
         clip: true
-        onTextChanged: picker.typed(text)
-        Keys.onReturnPressed: if (picker.suggestions.length) picker.take(picker.suggestions[0])
+        activeFocusOnTab: true
+        onTextChanged: { picker.at = -1; picker.closed = false; picker.typed(text) }
+        Keys.onDownPressed: e => { if (found.visible) picker.move(e.key) }
+        Keys.onUpPressed: e => { if (found.visible) picker.move(e.key) }
+        // (Esc is the sheet's once they are closed.)
+        Keys.onEscapePressed: e => { e.accepted = found.visible; picker.closed = true }
+        function takeFound(e) { if (picker.suggestions.length && !picker.closed && !e.isAutoRepeat) picker.take(picker.suggestions[Math.max(0, picker.at)]) }
+        Keys.onReturnPressed: e => takeFound(e)
+        Keys.onEnterPressed: e => takeFound(e)
         Text { visible: !box.text; anchors.verticalCenter: parent.verticalCenter; text: picker.people.length ? qsTr("Add another") : qsTr("To: Name, group, or email"); font: box.font; color: picker.soft }
         Accessible.role: Accessible.EditableText
         Accessible.name: picker.people.length ? qsTr("Add another") : qsTr("To: Name, group, or email")
@@ -100,7 +160,8 @@ Item {
         Accessible.name: qsTr("Please enter a name or an email address.")
     }
     Popup {
-        visible: picker.suggestions.length > 0 && box.activeFocus
+        id: found
+        visible: picker.suggestions.length > 0 && box.activeFocus && !picker.closed
         x: 0; y: box.y + 39
         width: 370; height: Math.min(150, picker.suggestions.length * 54); padding: 0
         closePolicy: Popup.NoAutoClose; focus: false
@@ -110,15 +171,19 @@ Item {
             anchors.fill: parent; clip: true
             model: picker.suggestions
             boundsBehavior: Flickable.StopAtBounds
+            // keyboard-group: the box's Up, Down, Enter and Esc go through the rows
             delegate: Rectangle {
                 id: suggestion
                 required property var modelData
+                required property int index
                 width: suggestionList.contentHeight > suggestionList.height ? 355 : 370; height: 54
-                color: suggestionHover.hovered ? picker.hover : "transparent"
+                color: suggestionHover.hovered || index === picker.at ? picker.hover : "transparent"
                 SharePointPicture { x: 12; y: 7; size: 40; source: picker.photoSource; name: suggestion.modelData.DisplayText; photoId: suggestion.modelData.EntityType === "User" ? picker.photoOf(suggestion.modelData) : "" }
                 Text { x: 60; y: 17; textFormat: Text.PlainText; text: suggestion.modelData.DisplayText; font.family: picker.fontFamily; font.pixelSize: 14; color: picker.ink }
                 HoverHandler { id: suggestionHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: picker.take(suggestion.modelData) }
+                FocusOutline { visible: suggestion.index === picker.at }
+                Accessible.selected: index === picker.at
                 Accessible.role: Accessible.ListItem
                 Accessible.name: suggestion.modelData.DisplayText
             }
