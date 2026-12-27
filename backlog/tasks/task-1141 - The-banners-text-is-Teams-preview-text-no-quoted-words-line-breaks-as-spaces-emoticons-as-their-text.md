@@ -3,11 +3,11 @@ id: TASK-1141
 title: >-
   The banner's text is Teams' preview text: no quoted words, line breaks as
   spaces, emoticons as their text
-status: In Progress
+status: Done
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T08:49:00Z'
-updated_date: '2026-12-27T04:54:00Z'
+updated_date: '2026-12-27T20:26:00Z'
 labels:
   - notifications
   - parity
@@ -46,6 +46,8 @@ AC #3: api::preview_text::preview_text is the one function; the banner (event_hu
 AC #4: own_content and split_quote's quote_end share one reader of blockquotes (messages::blockquote_tags and blockquote_ends): one scan, any letter case; 104,400 bytes in 3,600 blockquotes took 2.7 ms (debug, run 1141).
 
 AC #5: eight drills on run 1141, each red at its predicted tests: only a reply's quote going, no GIF, nesting off, a break as nothing, a custom emoji without colons, the whole content, no collapsing, no lower-casing.
+
+Built so far (#1136): all five criteria. Two more commits after Codex's review: a blockquote counts as a tag only where html5ever's tokenizer finds one (the reader strip_html uses), so the word in an attribute, a comment or a script takes nothing away. Cloud run on 329453719, 2026-12-27: 4868 engine tests passed, both clippy runs clean; a ninth drill (the start of a tag searched for backwards again) red at the two tests for it only. 104,400 bytes in 3,600 blockquotes now take 62 ms (debug); the 2.7 ms above was the reader before that.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
