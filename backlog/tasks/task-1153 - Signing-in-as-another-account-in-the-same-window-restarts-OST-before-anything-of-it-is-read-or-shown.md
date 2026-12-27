@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-25T13:50:00Z'
-updated_date: '2026-12-27T17:50:00Z'
+updated_date: '2026-12-27T18:30:00Z'
 labels:
   - security
   - accounts
@@ -60,4 +60,7 @@ Evidence: desktop/src/call_teardown_tests.rs. CI's whole test set on a branch of
 #2 stays open until a live check (a call quit, one still ringing, one shown with one held, SIGTERM, each seen from the other side) is read. The one booked for 2026-12-27, 18:20 UTC was cancelled; it gets a new slot.
 
 Codex on #1170 (2026-12-27), right: the pre-join's call (its preheat) was the one placement that didn't hold the exit's guard. An exit while it was still being placed sent its cancel and didn't wait for it. Now the guard is held from before the preheat is known to the call slot until its call is in the slot or its cancel is out; also by each task that leaves a preheated call (the pre-join closed and OST quit right after) and by Join now's task that takes it over, and each leave is counted before the slot is let go. Tests: call_teardown_tests.rs an_exit_waits_for_the_pre_joins_call_to_be_left (the exit's wait goes on until the leave's task is through) and the_pre_joins_call_holds_the_exits_guard (the source: where each guard is taken and let go).
+
+Codex on #1170 again (2026-12-27), right: a consult still being placed didn't hold the guard either. The same was true of every task that had taken a call out of the slot to leave it (Leave or End consult just before Quit, a call handed over, a meeting moved out of): the exit found the slot empty and went on, and the hang-up could be lost. A guard that each task has to remember was the wrong shape, so each call now counts itself: src/calling/open_calls.rs, a field in OutgoingCall, ActiveCall and KeptConversation, and a guard at the start of a placement, an answer, a conversation kept and Join with an ID. The count goes down when the call's object goes, which is once its leave is answered; the exit waits for zero, still 3 seconds at most. Also new: the exit withdraws a call being placed because ours was transferred, and waits for a decline clicked just before Quit.
+Tests: open_calls_tests.rs; in the engine a_call_counts_until_its_leave_is_answered and the placement's, the answer's, the kept conversation's and Join with an ID's own tests; in call_teardown_tests.rs an_exit_waits_for_a_call_a_task_is_leaving, the_moments_without_a_call_hold_the_exits_guard and an_exit_withdraws_a_consult_and_a_transfer_being_placed.
 <!-- SECTION:NOTES:END -->
