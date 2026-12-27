@@ -955,6 +955,50 @@ async fn an_open_no_load_follows_is_over() {
     }
 }
 
+/// Left and opened again while its load is on its way (the chat service
+/// holds calls, say): no second load starts (TASK-1029), and whoever asks
+/// for its thread anew takes it as the open does, at once, until that load
+/// ends. So do they when it hasn't begun yet; its own look is still its own.
+#[tokio::test]
+async fn a_chat_opened_again_while_it_loads_is_still_the_same_open() {
+    let stage = Stage::new().await;
+    let id = "19:again-net0935@thread.v2";
+    let chat = Chat::on(&stage.server, id);
+    chat.restart();
+    chat.select(M2, "5/7").await;
+    let client = TeamsClient::new().await.unwrap();
+    let row = RowNow {
+        last: Some(M2.into()),
+        thread: Some("5/7".into()),
+    };
+    let read = |what: &'static str| {
+        let (client, reader) = (&client, thread_read::reader(id, what));
+        async move {
+            let read = reader.read(api::tab_add::thread_properties(client, id));
+            let wait = std::time::Duration::from_secs(20);
+            let tabs = tokio::time::timeout(wait, read).await;
+            tabs.expect("waits for a load that has begun").unwrap()["topic"].clone()
+        }
+    };
+    for begun in [true, false] {
+        read_at_open().lock().unwrap().remove(id);
+        expect(id, true);
+        let mut load = begun.then(|| begin(id, &row));
+        // Another chat: this one's open is over. Then this one again.
+        thread_read::expect_opening("19:between-net0935@thread.v2");
+        resume(id, &row);
+        let from = stage.count();
+        assert_eq!(read("tabs").await, "Plans");
+        load.get_or_insert_with(|| begin(id, &row));
+        drop(load);
+        assert_eq!(read("members").await, "Plans");
+        assert_eq!(sent_since(from), [""; 0], "begun: {begun}");
+        over(id, None);
+        read("a tab to change").await;
+        assert_eq!(sent_since(from), ["thread"], "begun: {begun}");
+    }
+}
+
 /// However a load's answer is taken, its open ends: with load_scheduled's
 /// turn, or by [`over`].
 #[test]
@@ -968,6 +1012,50 @@ fn every_answer_of_a_load_ends_its_open() {
     for way in ways {
         assert!(way.contains("open_kept::over(&wanted, "), "{way}");
     }
+    // (Or with the one read anew after an earlier visit's, TASK-1029, which
+    // then has what comes after a load.)
+    assert!(f.contains("let scheduled = !done.stale"), "{f}");
+}
+
+/// The open is told of before anyone asks for its thread (the views' tabs
+/// come with the chat's id, before its load may have begun), and each of its
+/// readers is asked for as its own: one that ran before the load, or after
+/// its end, read the thread once more.
+#[test]
+fn an_opens_readers_are_asked_for_with_it() {
+    let chat = include_str!("backend_chat.rs");
+    let host = include_str!("backend_app_host.rs");
+    let body = |src: &'static str, name: &str| {
+        let f = &src[src.find(name).unwrap_or_else(|| panic!("{name}"))..];
+        &f[..f.find("\n    }\n").expect("its end")]
+    };
+    let before = |f: &str, first: &str, then: &str| {
+        let at = |s: &str| f.find(s).unwrap_or_else(|| panic!("{s}"));
+        assert!(at(first) < at(then), "{first} comes before {then}");
+    };
+    let select = body(chat, "pub fn select_chat(");
+    before(select, ".open_messages_load(", ".set_current_chat_id(");
+    before(select, ".open_messages_load(", ".load_chat_members(");
+    // (Or it goes on, with a load of the last visit.)
+    let again = body(chat, "fn open_messages_load(");
+    assert!(again.contains("open_kept::resume(&chat_id, "), "{again}");
+    let load = body(chat, "fn start_messages_load_as(");
+    before(
+        load,
+        "open_kept::expect(&chat_id, !page_only)",
+        "runtime().spawn(",
+    );
+    for reads in [
+        body(chat, "fn load_chat_members("),
+        body(chat, "fn load_chat_meeting("),
+        body(host, "fn tabs_load_into("),
+    ] {
+        before(reads, "thread_read::reader(&chat", "runtime().spawn(");
+        before(reads, "runtime().spawn(", "reader.read(read).await");
+    }
+    let scheduled = body(chat, "pub(super) fn load_scheduled(");
+    assert!(scheduled.contains("open_kept::over(&opened, running"));
+    assert!(!scheduled.contains("thread_read::opened("));
 }
 
 /// What was noted of the account's opens goes with its views.

@@ -20,10 +20,12 @@
 //! open, every reader gets the kept thread while its stamp is the row's and
 //! nothing said it changed since it was read (a push naming the chat, a
 //! write of ours, pushes lost); else the first one reads it and the open's
-//! other readers get that read, also once it has finished. Outside an open
-//! (a call to join, a tab to change) a read is a new one, as before; so is
-//! one for the call going on in it, always ([`thread_now`]). What is kept
-//! goes from memory with the sign-in ([`forget_account`]).
+//! other readers get that read, also once it has finished. A reader asked
+//! for with the open ([`reader`]) belongs to it also when its turn comes
+//! after the open's end. Outside an open (a call to join, a tab to change)
+//! a read is a new one, as before; so is one for the call going on in it,
+//! always ([`thread_now`]). What is kept goes from memory with the sign-in
+//! ([`forget_account`]).
 
 use super::client::{HttpError, TeamsClient};
 use anyhow::{Context, Result};
@@ -162,7 +164,7 @@ fn key(client: &TeamsClient, url: &str) -> String {
 pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde_json::Value>> {
     use super::missing::{What, known_missing};
     let url = thread_url(client, thread);
-    let opening = with_kept(|k| k.opening.get(thread).map(|o| o.ready.subscribe()));
+    let opening = with_kept(|k| k.open_of(thread).map(|o| o.ready.subscribe()));
     if let Some(mut ready) = opening {
         // (An error: another open of it took this one's place.)
         let _ = ready.wait_for(|ready| *ready).await;
@@ -259,6 +261,11 @@ struct Opening {
     /// Whether what an earlier run kept has been looked up: its readers
     /// wait for that (one that asks first would read what is on the disk).
     ready: Arc<tokio::sync::watch::Sender<bool>>,
+    /// Its readers hold it from when they're asked for ([`reader`]).
+    hold: Arc<()>,
+    /// It has ended: it goes with the last reader holding it, and until then
+    /// is theirs alone.
+    over: bool,
 }
 
 #[derive(Default)]
@@ -275,6 +282,77 @@ struct Kept {
     /// How often a sign-in ended ([`forget_account`]; in tests, by test
     /// server): a read on its way since before isn't kept.
     ended: HashMap<String, u64>,
+}
+
+impl Kept {
+    /// The open of `thread` whoever asks now takes part in.
+    fn open_of(&self, thread: &str) -> Option<&Opening> {
+        let o = self.opening.get(thread)?;
+        let its_reader = || {
+            READER
+                .try_with(|r| r.hold.as_ref().is_some_and(|h| Arc::ptr_eq(h, &o.hold)))
+                .unwrap_or(false)
+        };
+        (!o.over || its_reader()).then_some(o)
+    }
+
+    /// The opens of the chats `which` names end. (Who waits for one that
+    /// never began goes on.)
+    fn end(&mut self, which: impl Fn(&str) -> bool) {
+        for (chat, o) in &mut self.opening {
+            if which(chat) {
+                o.over = true;
+                o.ready.send_replace(true);
+            }
+        }
+        self.drop_ended();
+    }
+
+    /// Opens that have ended and have no reader left go.
+    fn drop_ended(&mut self) {
+        self.opening
+            .retain(|_, o| !o.over || Arc::strong_count(&o.hold) > 1);
+    }
+}
+
+tokio::task_local! {
+    /// The reader that runs ([`Reader::read`]).
+    static READER: Reader;
+}
+
+/// One of an open's readers (a chat's members, its tabs), which run beside
+/// its load.
+pub struct Reader {
+    /// What it reads, for the log.
+    what: &'static str,
+    hold: Option<Arc<()>>,
+}
+
+/// A reader of what `what` says of `chat`, asked for now: while the chat is
+/// being opened it belongs to that open, however late its turn comes (on a
+/// busy PC the messages can be on screen before it has begun; it then read
+/// the thread once more).
+pub fn reader(chat: &str, what: &'static str) -> Reader {
+    let hold = with_kept(|k| {
+        let o = k.opening.get(chat).filter(|o| !o.over)?;
+        Some(o.hold.clone())
+    });
+    Reader { what, hold }
+}
+
+impl Reader {
+    /// Run `read`, which asks for the thread.
+    pub async fn read<T>(self, read: impl Future<Output = T>) -> T {
+        READER.scope(self, read).await
+    }
+}
+
+impl Drop for Reader {
+    fn drop(&mut self) {
+        if self.hold.take().is_some() {
+            with_kept(Kept::drop_ended);
+        }
+    }
 }
 
 static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
@@ -313,7 +391,9 @@ pub fn begin_opening(chat: &str, stamp: &str, list_current: bool) -> OpenBegun {
     with_kept(|k| {
         k.seq += 1;
         // (Its readers may be waiting already: [`expect_opening`].)
-        let ready = match k.opening.get(chat) {
+        let before = k.opening.get(chat).filter(|o| !o.over);
+        let hold = before.map(|o| o.hold.clone()).unwrap_or_default();
+        let ready = match before {
             Some(o) if !*o.ready.borrow() => o.ready.clone(),
             _ => Arc::new(tokio::sync::watch::channel(false).0),
         };
@@ -324,6 +404,8 @@ pub fn begin_opening(chat: &str, stamp: &str, list_current: bool) -> OpenBegun {
                 stamp: stamp.to_string(),
                 list_current,
                 ready: ready.clone(),
+                hold,
+                over: false,
             },
         );
         OpenBegun(ready)
@@ -334,23 +416,29 @@ pub fn begin_opening(chat: &str, stamp: &str, list_current: bool) -> OpenBegun {
 /// [`begin_opening`]): its readers wait for it. Any other chat's is over.
 pub fn expect_opening(chat: &str) {
     with_kept(|k| {
-        k.opening.retain(|c, _| c == chat);
+        k.end(|c| c != chat);
         k.seq += 1;
-        let began = k.seq;
-        k.opening
-            .entry(chat.to_string())
-            .or_insert_with(|| Opening {
-                began,
+        if k.opening.get(chat).is_some_and(|o| !o.over) {
+            return;
+        }
+        k.opening.insert(
+            chat.to_string(),
+            Opening {
+                began: k.seq,
                 stamp: String::new(),
                 list_current: false,
                 ready: Arc::new(tokio::sync::watch::channel(false).0),
-            });
+                hold: Arc::default(),
+                over: false,
+            },
+        );
     });
 }
 
-/// `chat`'s open is over: a read of its thread is a new one again.
+/// `chat`'s open is over: a read of its thread is a new one again, but for
+/// its readers still on their way ([`reader`]).
 pub fn opened(chat: &str) {
-    with_kept(|k| k.opening.remove(chat));
+    with_kept(|k| k.end(|c| c == chat));
 }
 
 /// The chat list was read again, so what an open on its way was told of its
@@ -385,7 +473,7 @@ fn ask(thread: &str) -> Ask {
             changes: k.changes.get(thread).copied().unwrap_or(0),
             losses: k.losses,
             ended: k.ended.get(&scope).copied().unwrap_or(0),
-            opening: k.opening.get(thread).map(|o| o.stamp.clone()),
+            opening: k.open_of(thread).map(|o| o.stamp.clone()),
         }
     })
 }
@@ -394,7 +482,7 @@ fn ask(thread: &str) -> Ask {
 fn kept_for_open(client: &TeamsClient, thread: &str) -> Option<Arc<serde_json::Value>> {
     let key = key(client, &thread_url(client, thread));
     with_kept(|k| {
-        let (o, t) = (k.opening.get(thread)?, k.threads.get(&key)?);
+        let (o, t) = (k.open_of(thread)?, k.threads.get(&key)?);
         let for_this_open = t.asked >= o.began;
         let unchanged = !t.live
             && !o.stamp.is_empty()
@@ -568,7 +656,13 @@ async fn shared(
             // (With "… read shared", what a run's log needs to tell a
             // reader that shared a read from one that sent its own.)
             match kind {
-                Kind::Thread => tracing::debug!(thread = id, asked, "thread read sent"),
+                Kind::Thread => tracing::debug!(
+                    thread = id,
+                    asked,
+                    reader = READER.try_with(|r| r.what).unwrap_or_default(),
+                    open = from.opening.as_deref().unwrap_or("none"),
+                    "thread read sent"
+                ),
                 Kind::Conversation => {
                     tracing::debug!(conversation = id, asked, "conversation read sent")
                 }
@@ -1005,6 +1099,63 @@ mod tests {
         expect_opening(thread);
         tokio::join!(topic(&client, thread), async { opened(thread) });
         assert_eq!(server.requests_to(&url_of(thread)).len(), 3);
+    }
+
+    /// A reader asked for with the open and run only after its end (a busy
+    /// PC) is served by it, unless the thread or its row changed; anyone
+    /// else's read is a new one by then. The open goes with its last reader.
+    #[tokio::test]
+    async fn an_opens_late_reader_is_still_its_own() {
+        let _turn = OPENS.lock().await;
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:late-reader-net0935@thread.v2";
+        let reads = || server.requests_to(&url_of(thread)).len();
+        let being_opened = || with_kept(|k| k.opening.contains_key(thread));
+        thread_says(&server, thread, "one");
+        expect_opening(thread);
+        let late: Vec<_> = (0..4).map(|_| reader(thread, "tabs")).collect();
+        let mut late = late.into_iter();
+        let mut next = || late.next().unwrap().read(topic(&client, thread));
+        begin_opening(thread, "5/7", true).ready();
+        assert_eq!(topic(&client, thread).await, "one");
+        opened(thread);
+        thread_says(&server, thread, "two");
+        assert_eq!(next().await, "one");
+        assert_eq!(reads(), 1);
+        assert_eq!(topic(&client, thread).await, "two", "not its reader");
+        assert_eq!(reads(), 2);
+        // (Asked for when the open was over: no part of it.)
+        let after = reader(thread, "members");
+        assert_eq!(after.read(topic(&client, thread)).await, "two");
+        assert_eq!(reads(), 3);
+        read_afresh_everywhere(thread);
+        assert_eq!(next().await, "two", "a push named it");
+        assert_eq!(next().await, "two");
+        assert_eq!(reads(), 4, "one read for those that are left");
+        assert!(being_opened());
+        assert_eq!(next().await, "two");
+        assert!(!being_opened());
+        assert_eq!(reads(), 4);
+
+        // The next open of it isn't the late one's, and another chat's
+        // select ends one that never began: its reader isn't left waiting.
+        begin_opening(thread, "5/7", true).ready();
+        let left = reader(thread, "tabs");
+        opened(thread);
+        expect_opening(thread);
+        let waits = reader(thread, "members");
+        expect_opening("19:late-other-net0935@thread.v2");
+        let both = async {
+            tokio::join!(
+                waits.read(topic(&client, thread)),
+                left.read(topic(&client, thread)),
+            )
+        };
+        let limit = std::time::Duration::from_secs(20);
+        assert!(tokio::time::timeout(limit, both).await.is_ok());
+        assert!(!being_opened());
+        opened("19:late-other-net0935@thread.v2");
     }
 
     /// A 1:1 chat without a thread (404) isn't asked for it again on each

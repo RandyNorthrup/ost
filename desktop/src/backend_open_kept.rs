@@ -48,21 +48,36 @@ fn selected_anew(chat: &str) -> bool {
 /// isn't one.
 pub(super) fn begin(chat: &str, row: &RowNow) -> Option<Begun> {
     selected_anew(chat).then(|| Begun {
-        thread: thread_read::begin_opening(
-            chat,
-            row.thread.as_deref().unwrap_or_default(),
-            list_is_current(),
-        ),
+        thread: open_as(chat, row),
         followed: !opens().failed.remove(chat),
     })
 }
 
-/// `chat` was selected, `loading`: its load is on its way. Its other
-/// readers wait for that to have looked at what is kept.
-pub(super) fn expect(chat: &str, loading: bool) {
-    if loading && selected_anew(chat) {
+/// `chat`'s load is on its way, `full` or its newest page alone: if it was
+/// selected anew, its other readers, all asked for after this
+/// (`thread_read::reader`), wait for that to have looked at what is kept.
+pub(super) fn expect(chat: &str, full: bool) {
+    if full && selected_anew(chat) {
         thread_read::expect_opening(chat);
     }
+}
+
+/// `chat` is opened again while a load of its last visit runs, and none
+/// starts for it (`Loads::open`, TASK-1029): its open, over since the chat
+/// was left, goes on for whoever is asked for now, until that load ends.
+/// They wait for nothing: that load has looked at what is kept, or does so
+/// for itself.
+pub(super) fn resume(chat: &str, row: &RowNow) {
+    thread_read::expect_opening(chat);
+    drop(open_as(chat, row));
+}
+
+fn open_as(chat: &str, row: &RowNow) -> thread_read::OpenBegun {
+    thread_read::begin_opening(
+        chat,
+        row.thread.as_deref().unwrap_or_default(),
+        list_is_current(),
+    )
 }
 
 /// `chat`'s load has answered (Qt thread, once for each time it's
@@ -75,10 +90,10 @@ pub(super) fn loaded(chat: &str) -> bool {
     o.late.contains_key(chat) || o.replies.as_deref() == Some(chat)
 }
 
-/// `chat`'s load has ended, and [`loaded`] doesn't follow: the chat was left,
-/// or the load tried again what failed. Its open is over, so its thread's
-/// next read is a new one; unless `running`, the chat loading now, is this
-/// one again.
+/// `chat`'s load has ended: its messages are on screen ([`loaded`]), the
+/// chat was left, or the load tried again what failed. Its open is over, so
+/// its thread's next read is a new one; unless `running`, the chat loading
+/// now, is this one again.
 pub(super) fn over(chat: &str, running: Option<&str>) {
     if running != Some(chat) {
         thread_read::opened(chat);

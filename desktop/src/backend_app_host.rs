@@ -2205,6 +2205,7 @@ impl qobject::AppHostBackend {
         };
         let ticket = self.as_mut().rust_mut().tab_answers.ask(slot);
         let account = tab_account();
+        let reader = api::thread_read::reader(&chat, "tabs");
         let qt = self.qt_thread();
         runtime().spawn(async move {
             // The thread's own tabs as soon as they're read, where the
@@ -2223,7 +2224,8 @@ impl qobject::AppHostBackend {
                     let _ = qt.queue(move |this| this.put_tabs(slot, ticket, answer));
                 }
             };
-            let result = async { api::tab_add::chat_tabs_then(&TeamsClient::new().await?, &chat, early).await }.await;
+            let read = async { api::tab_add::chat_tabs_then(&TeamsClient::new().await?, &chat, early).await };
+            let result = reader.read(read).await;
             let _ = qt.queue(move |this| {
                 let failed = result.is_err();
                 let text = match result {
