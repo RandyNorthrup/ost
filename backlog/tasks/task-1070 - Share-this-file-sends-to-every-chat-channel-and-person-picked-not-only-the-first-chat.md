@@ -3,11 +3,11 @@ id: TASK-1070
 title: >-
   Share this file sends to every chat, channel and person picked, not only the
   first chat
-status: In Progress
+status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-24T06:21:00Z'
-updated_date: '2026-12-27T06:02:00Z'
+updated_date: '2026-12-27T16:54:00Z'
 labels:
   - files
   - sharing
@@ -28,6 +28,14 @@ Found in the send-path audit (2026-12-24, at 14861816f). The Share dialog's pick
 - [x] #2 When some targets fail, the person is told which ones did not get it; none is sent twice on a retry
 - [x] #3 Tests: two chats; a chat and a person; a channel and a chat (each red without the fix); a failed share stays open and is sent once on Share again
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. One conversation per share, as Teams: a chat or channel by itself, or people together (0.6.5).
+2. Say in the dialog, and to a screen reader, when all that a search finds can't join the picks; the same words in the backend's refusal.
+3. Tests for each mix, red with the old dialog.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
@@ -63,4 +71,13 @@ Drills: main's dialog put back, five single faults in the dialog and five in the
 The OneDrive files of the sh070 runs of 2026-12-24 are gone (listed read-only as OST Test 2, 2026-12-27 03:10 UTC): no file named "OST share check" in the drive's root or in Microsoft Teams Chat Files (both listed whole), and none in a search of the whole drive.
 
 Open: the line's look in the running app.
+
+Landing (compose, 2026-12-27), rebased onto main c4475a7e8 together with TASK-1029. Cloud run joint-1029r at 200217bcf: a_chat_is_shared_to_by_itself and a_refused_mix_says_so_before_anything_is_sent passed among 1396 desktop tests, all 209 QML test files passed, QML lint and clippy clean. The line has no text of Teams' own, so it stays English (desktop/i18n/untranslated.txt).
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Share this file goes to one conversation, as in Teams: a chat or channel by itself, or people together. When all that a search finds can't join the picks, the dialog says so under the picker and to a screen reader, and the backend refuses such a mix in the same words before anything is sent. A failed share keeps the dialog open and is sent once on Share again.
+Not looked at yet: the line in the running app with the service's own answers (not a criterion; on the list for the next booked slot).
+<!-- SECTION:FINAL_SUMMARY:END -->

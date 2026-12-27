@@ -3,11 +3,11 @@ id: TASK-1029
 title: >-
   A chat opened while the chat service holds calls loads when the hold ends
   (0.6.x)
-status: In Progress
+status: Done
 assignee:
   - '@compose-agent'
 created_date: '2026-12-23T13:51:00Z'
-updated_date: '2026-12-27T02:41:00Z'
+updated_date: '2026-12-27T16:54:00Z'
 labels:
   - compose
   - 0.6.4
@@ -28,6 +28,15 @@ On 0.6.3 a chat opened while the chat service throttles (a 429 seconds into a fi
 - [x] #3 The status line clears once the load works
 - [x] #4 Tests: throttled then fine, chat left while waiting, signed out while waiting, 403 not asked again; a red drill
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Ask again for the open chat's failed load by itself, after a hold or an error that may pass (0.6.4).
+2. Keep a list of the running loads: one per chat and sign-in; an opening is served by its last one's load or read after it.
+3. A load whose chat was left or whose sign-in ended asks nothing more once its wait is over.
+4. Tests against the local test server with the clock stepped by hand, each rule with a red drill.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
@@ -51,4 +60,14 @@ Evidence, cloud run 1029 at a83181b3c: clippy clean with and without the test ha
 Known gap: a chat left in the last 2 seconds of a hold is still asked for once, as the engine's gate waits those out itself.
 
 Open: the spinner's look during a real hold (live).
+
+Landing (compose, 2026-12-27), rebased onto main c4475a7e8. Reading it once more as the owner found one fault: a load whose task panicked stayed in the list of running loads and stood in for every later opening of its chat, which never loaded again until OST was started anew. It now ends as a failed load (the pane's "Couldn't load messages" with Retry; what it panicked with isn't told, it may quote a message): held_open_tests::a_load_that_panics_is_done_too, red with the panic let through.
+Evidence, cloud run joint-1029r at 200217bcf (before the rebase): desktop 1396 and the engine's client 37 tests passed, all 209 QML test files, QML lint and clippy clean. Cloud run joint-1029s at c9fbc9f46 (rebased, with the panic's fix): 1434 desktop tests passed, clippy clean with and without the test harness, the drill red only in that test.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A chat's messages are never loaded twice at once, and a load that waits out the chat service's hold asks nothing more once its chat was left or its account signed out (desktop/src/messages_loads.rs, retry_throttled_while in src/api/client.rs). A chat opened again while its last opening's load is on its way is served by it. The re-ask after a hold or an error came with 0.6.4. The loading spinner no longer goes over to the next chat.
+Not looked at yet: the spinner during a real hold in the running app (not a criterion; on the list for the next booked slot).
+<!-- SECTION:FINAL_SUMMARY:END -->
