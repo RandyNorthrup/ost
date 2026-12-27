@@ -109,6 +109,7 @@ pub mod scheduled;
 pub mod search;
 pub mod share_members;
 pub mod shared_files;
+pub mod shared_link;
 pub mod sharing;
 pub mod smart_replies;
 pub mod store;

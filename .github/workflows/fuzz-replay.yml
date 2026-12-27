@@ -102,6 +102,7 @@ on:
       - src/api/rooms.rs
       - src/api/share_contact_idcard.b64
       - src/api/shared_files.rs
+      - src/api/shared_link.rs
       - src/api/sharing.rs
       - src/api/store_content.rs
       - src/api/store_defaults.json
@@ -337,6 +338,7 @@ on:
       - src/api/rooms.rs
       - src/api/share_contact_idcard.b64
       - src/api/shared_files.rs
+      - src/api/shared_link.rs
       - src/api/sharing.rs
       - src/api/store_content.rs
       - src/api/store_defaults.json

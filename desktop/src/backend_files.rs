@@ -194,7 +194,8 @@ pub mod qobject {
         /// OneDrive's share dialog (docs/spec/onedrive-share.md) for a file
         /// ({site, list, item}): "info"; "people" {query}; "send" {people,
         /// edit, message}; "link" {scope, edit, expiration, password} (its
-        /// address); "role" {login, role}; "unlink" {kind, share_id};
+        /// address); "relink" (a link that is there, changed: shared_link's
+        /// Change); "role" {login, role}; "unlink" {kind, share_id};
         /// "stop" (Stop sharing); for Teams' "Share this file": "recipients"
         /// {query}, "access" {upns}, "post" {targets, note, file: {name,
         /// object_url, share_url, share_id}}. The
@@ -2060,6 +2061,11 @@ impl qobject::FilesBackend {
                     }
                     "stop" => {
                         api::sharing::stop_sharing(&item).await?;
+                        json!(null)
+                    }
+                    "relink" => {
+                        let change: api::shared_link::Change = serde_json::from_value(args.clone())?;
+                        api::shared_link::change(&item, &change).await?;
                         json!(null)
                     }
                     "unlink" => {

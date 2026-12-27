@@ -8,6 +8,8 @@
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
+pub use super::shared_link::Link;
+
 /// A file as SharePoint's sharing methods address it: its site, list and
 /// item (the search result's SpWebUrl / SiteName, ListId and UniqueId).
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Deserialize)]
@@ -48,20 +50,6 @@ pub struct Person {
     pub oid: String,
 }
 
-/// A sharing link.
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
-pub struct Link {
-    pub url: String,
-    pub share_id: String,
-    pub kind: i64,
-    /// 0 anyone, 1 the organisation, 2 specific people.
-    pub scope: i64,
-    pub edit: bool,
-    pub expiration: String,
-    pub requires_password: bool,
-    pub members: Vec<Person>,
-}
-
 /// What the dialog shows for a file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Info {
@@ -79,11 +67,11 @@ pub struct Info {
     pub links: Vec<Link>,
 }
 
-fn s(v: &Value) -> String {
+pub(super) fn s(v: &Value) -> String {
     v.as_str().unwrap_or_default().to_string()
 }
 
-fn results(v: &Value) -> &[Value] {
+pub(super) fn results(v: &Value) -> &[Value] {
     v.get("results")
         .and_then(Value::as_array)
         .or_else(|| v.as_array())
@@ -91,7 +79,7 @@ fn results(v: &Value) -> &[Value] {
         .unwrap_or_default()
 }
 
-fn person(p: &Value, role: i64, direct: bool) -> Person {
+pub(super) fn person(p: &Value, role: i64, direct: bool) -> Person {
     Person {
         name: s(&p["name"]),
         email: s(&p["email"]),
@@ -102,40 +90,13 @@ fn person(p: &Value, role: i64, direct: bool) -> Person {
     }
 }
 
-/// A link's scope from its kind (SharePoint's SharingLinkKind).
-fn scope_of(kind: i64) -> i64 {
-    match kind {
-        4 | 5 => 0,
-        2 | 3 => 1,
-        _ => 2,
-    }
-}
-
 /// GetSharingInformation's reply, as the dialog reads it.
 pub fn parse_info(reply: &Value) -> Info {
     let d = reply.get("d").unwrap_or(reply);
     let pi = &d["permissionsInformation"];
     let links: Vec<Link> = results(&pi["links"])
         .iter()
-        .filter(|l| !s(&l["linkDetails"]["Url"]).is_empty())
-        .map(|l| {
-            let ld = &l["linkDetails"];
-            let kind = ld["LinkKind"].as_i64().unwrap_or_default();
-            let edit = ld["IsEditLink"].as_bool().unwrap_or(matches!(kind, 3 | 5));
-            Link {
-                url: s(&ld["Url"]),
-                share_id: s(&ld["ShareId"]),
-                kind,
-                scope: scope_of(kind),
-                edit,
-                expiration: s(&ld["Expiration"]),
-                requires_password: ld["RequiresPassword"].as_bool().unwrap_or_default(),
-                members: results(&l["linkMembers"])
-                    .iter()
-                    .map(|m| person(m, if edit { 2 } else { 1 }, false))
-                    .collect(),
-            }
-        })
+        .filter_map(super::shared_link::read)
         .collect();
     let mut people: Vec<Person> = Vec::new();
     let mut add = |p: Person| {
