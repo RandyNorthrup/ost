@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-24T02:32:00Z'
-updated_date: '2026-12-27T06:52:00Z'
+updated_date: '2026-12-27T14:42:00Z'
 due_date: '2027-01-11'
 labels:
   - calls
@@ -88,4 +88,7 @@ Side by side, 2026-12-27 06:33-06:40 UTC (meetx, s1048; testpc1, Teams desktop 2
 - The pre-join picker differs: Teams' Meet now pre-join (Effects and avatars, Video effects, Backgrounds) showed None, Standard blur, Decorate, slate (no teal); its video flyout has only the camera and More video settings. OST's pre-join list is quickImages(3) with Decorate: slate, teal, Animated feeling dreamy 2. On 12-24 as test2 Teams showed 3 images there in a wider window.
 - Why (Teams 26334 read 12-27): the pre-join quick picker is one row whose column count follows the picker's width (one column per 63 px plus 8 px gap, 78 px from a 720 px window; without the prejoin visual refresh flag 6 columns from 500 px, else 4); None, blur and Decorate take the first columns, the images the rest. The in-call flyout always has 4 columns. OST always takes 6 columns at pre-join. #1 stays open for that: the pre-join picker follows Teams' width rule, with a test, then #1 is ticked.
 - OST in a meeting was not joined this time (its in-call list read from OST itself); its pre-join and pane read from its own lists.
+
+Built so far (#1142): #1's pre-join picker. It shows as many backgrounds as Teams at its width: one row of 6 columns from a 500 px picker, else 4; None, blur and Decorate take theirs first, the images the rest, and Filters has the same columns. Teams' other rule (columns counted from the width) is kept behind its flag, which is off live. Tests: desktop/tests/video_backgrounds.test.mjs and tst_prejoin_quick_columns.qml (Qt 6.10.2 and 6.11), two red drills, red only where predicted.
+#1 stays unticked: OST's picker width against Teams' at the same window size isn't measured yet, so whether OST crosses 500 px where Teams does is still to be seen (a side by side of about 10 min at three window widths). #2 and #5 are open too.
 <!-- SECTION:NOTES:END -->
