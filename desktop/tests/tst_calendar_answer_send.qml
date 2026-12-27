@@ -69,6 +69,32 @@ Item {
             compare(sent().send, true, "no flag read: as before")
         }
 
+        // The peek card (Teams' card, s0857 2026-12-26): an invitation that
+        // asks for no response shows RSVP ▾ in place of the inline answers;
+        // its menu opens with the focus on Accept and sends without an email.
+        // One that asks for one keeps the inline answers.
+        function test_the_peek_card_offers_an_rsvp_menu_when_no_response_is_asked() {
+            view.peekEventForTest(invite(false))
+            tryVerify(() => view.peekRsvpMenuForTest() !== null, 3000, "RSVP ▾ on the card")
+            const b = view.peekRsvpMenuForTest()
+            b.forceActiveFocus()
+            keyClick(Qt.Key_Space)
+            const m = view.rsvpNoResponseMenuForTest()
+            tryVerify(() => m.opened, 3000, "the menu opens")
+            compare(m.items.map(i => i.label).join(","), "Accept,Decline,Tentative", "Teams' order")
+            compare(m.current, 0, "on Accept")
+            tryVerify(() => m.keysHere, 3000, "the focus in the menu")
+            keyClick(Qt.Key_Return)
+            const a = sent()
+            verify(a, "an answer went")
+            compare(a.response, "Accept")
+            compare(a.send, false, "no email")
+            // Asked for a response: no RSVP ▾ on the card.
+            view.peekEventForTest(invite(true))
+            wait(50)
+            compare(view.peekRsvpMenuForTest(), null, "the inline answers instead")
+        }
+
         // (A series' meeting from the right-click menu: that meeting only, by
         // the same rule.)
         function test_a_series_meeting_not_requested_no_email() {

@@ -3885,7 +3885,8 @@ Item {
         /// Answer (Teams: RespondToCalendarEvent); a series answer goes to its series.
         function respond(response, wholeSeries, msg) {
             const id = wholeSeries && ev.series_master_id ? ev.series_master_id : ev.id
-            root.calendarAction("respond", JSON.stringify({ id: id, subject: ev.subject || "", event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: !!wholeSeries, response: response, send: emailOrganizer, note: msg !== undefined ? msg : noteRef.text }))
+            // (An email only when responses were requested: TASK-0857.01 #5.)
+            root.calendarAction("respond", JSON.stringify({ id: id, subject: ev.subject || "", event: { id: ev.id, ical_uid: ev.ical_uid, event_type: ev.event_type, start_utc: ev.start_utc, series_master_id: ev.series_master_id }, series: !!wholeSeries, response: response, send: ev.response_requested !== false && emailOrganizer, note: msg !== undefined ? msg : noteRef.text }))
             close()
         }
         // Outlook's peek card as Teams' calendar draws it now (Teams on the
@@ -3919,6 +3920,11 @@ Item {
         /// RSVP shows for an invitation not answered yet (or when changing
         /// the answer from Accepted ▾ ▸ RSVP with note… no: from Change).
         readonly property bool rsvp: invite && !canceled && !answered && !past
+        /// An invitation whose organizer asked for no response: an RSVP ▾
+        /// menu (Accept, Decline, Tentative) among the buttons in place of the
+        /// inline answers, as Teams' card has (s0857, 2026-12-26; TASK-0857.01 #5).
+        readonly property bool rsvpMenu: !!ev.id && ev.is_organizer === false && ev.response_requested === false && !canceled && !past
+        property Item rsvpMenuRef
         /// For a series: RSVP to this event or to the series.
         property bool rsvpSeries: false
         // What it shows, made when it first opens (TASK-0492).
@@ -3928,7 +3934,7 @@ Item {
             sourceComponent: Component {
                 Column {
                     id: peek
-                    Component.onCompleted: { details.noteRef = note; details.cancelBtnRef = cancelBtn; details.buttonsRef = peekButtons; details.joinRef = joinPart; details.chatRef = chatPart }
+                    Component.onCompleted: { details.noteRef = note; details.cancelBtnRef = cancelBtn; details.buttonsRef = peekButtons; details.joinRef = joinPart; details.chatRef = chatPart; details.rsvpMenuRef = rsvpMenuBtn }
                     width: 389
                     spacing: 0
                     // With more than one calendar shown, the event's calendar over
@@ -4038,6 +4044,7 @@ Item {
                         // no card showed Join, Chat or More (TASK-0742).
                         visible: (details.teamsMeeting && !details.canceled) || details.recap
                             || (details.invite && details.answered && !details.canceled && !details.past)
+                            || details.rsvpMenu
                             || (details.ev.is_organizer === true && !details.past)
                             || (details.canceled && !details.ev.is_organizer && !details.recap)
                             || peekMore.items.length > 0
@@ -4065,6 +4072,15 @@ Item {
                             icon: "chat-20"; label: qsTr("Chat")
                             onClicked: { root.openMeetingChat(details.ev.join_url, details.ev.subject || qsTr("Meeting"), false); details.close() }
                             Accessible.name: qsTr("Chat with participants")
+                        }
+                        // An invitation that asks for no response: RSVP ▾ (Teams'
+                        // card: its menu opens on Accept; sent without an email).
+                        PeekButton {
+                            id: rsvpMenuBtn
+                            visible: details.rsvpMenu
+                            icon: "arrow-reply-20"; label: qsTr("RSVP"); chevron: true
+                            onClicked: rsvpNoResponseMenu.openFor(rsvpMenuBtn)
+                            Accessible.name: qsTr("RSVP")
                         }
                         // An invitation once answered: the answer ▾ (Accept,
                         // Decline, Tentative, then RSVP with note).
@@ -5120,6 +5136,17 @@ Item {
                 { label: qsTr("Tentative"), checked: details.ev.response === "tentativelyAccepted" }, { separator: true }, { label: qsTr("RSVP with note") }]
         onPicked: i => { if (i < 3) details.respond(["Accept", "Decline", "Tentative"][i], false, ""); else { const e = details.ev; details.close(); root.openPage(e, ""); Qt.callLater(() => { if (form) form.openRsvpNote() }) } }
     }
+    // The card's RSVP ▾ for an invitation that asks for no response:
+    // Accept, Decline, Tentative, in Teams' order (s0857, 2026-12-26).
+    MenuPopup {
+        id: rsvpNoResponseMenu
+        function openFor(item) { parent = item; x = 0; y = item.height + 2; open() }
+        items: [{ label: qsTr("Accept"), icon: "checkmark-20" }, { label: qsTr("Decline"), icon: "dismiss-20" }, { label: qsTr("Tentative"), icon: "question-20" }]
+        onPicked: i => details.respond(["Accept", "Decline", "Tentative"][i], false)
+    }
+    function peekEventForTest(e) { details.show(e, null) }
+    function peekRsvpMenuForTest() { return details.rsvpMenuRef && details.rsvpMenuRef.visible ? details.rsvpMenuRef : null }
+    function rsvpNoResponseMenuForTest() { return rsvpNoResponseMenu }
     // A series' "RSVP to this event ▾".
     MenuPopup {
         id: rsvpScopeMenu
