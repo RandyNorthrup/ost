@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import "key_press.mjs" as KeyPress
 
 import com.ost.desktop
 // Teams for personal use's Copilot app without a Microsoft 365 plan: its
@@ -35,7 +36,30 @@ Rectangle {
     Timer { interval: 5000; repeat: true; running: root.playing && root.visible; onTriggered: root.shown = (root.shown + 1) % 3 }
     function stateForTest() { return { shown: shown, playing: playing, title: heading.text } }
 
+    // By keyboard (TASK-0857; Teams' order isn't measured: reading order):
+    // the carousel's buttons are one Tab stop with Left / Right, then the
+    // links and Explore plans now. What gets the focus is scrolled into view.
+    function reveal(it: Item) {
+        const y = it.mapToItem(flick.contentItem, 0, 0).y
+        if (y - 8 < flick.contentY) flick.contentY = Math.max(0, y - 8)
+        else if (y + it.height + 8 > flick.contentY + flick.height) flick.contentY = y + it.height + 8 - flick.height
+    }
+    // Fluent's keyboard outline (strokeFocus2, 2 px), `out` round what has
+    // the focus: only the keyboard gives it to a button or a link here. A
+    // `filled` button's is #1AEBFF in High contrast, where its fill is white.
+    component Ring: Rectangle {
+        property real corner: 4
+        property real out: 0
+        property bool filled: false
+        visible: parent.activeFocus
+        onVisibleChanged: if (visible) root.reveal(parent)
+        anchors.fill: parent; anchors.margins: -out
+        radius: corner + out; color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", filled ? "#1AEBFF" : "#FFFFFF")
+    }
+
     Flickable {
+        id: flick
         anchors.fill: parent
         contentHeight: Math.max(height, col.height + 82)
         clip: true
@@ -79,14 +103,16 @@ Rectangle {
                 Accessible.name: qsTr("Image %1").arg(root.shown + 1)
             }
             Item { width: 1; height: 12 }
-            Row {
+            RovingRow {
+                items: [playButton, previousButton, dotRepeater, nextButton]
                 anchors.horizontalCenter: parent.horizontalCenter
                 height: 32
                 spacing: 0
-                CarouselButton { icon: root.playing ? "pause-20" : "play-20"; label: root.playing ? qsTr("Pause") : qsTr("Autoplay"); boxed: true; onPicked: root.playing = !root.playing }
-                CarouselButton { icon: "chevron-left-20"; label: qsTr("Previous image"); onPicked: root.shown = (root.shown + 2) % 3 }
+                CarouselButton { id: playButton; icon: root.playing ? "pause-20" : "play-20"; label: root.playing ? qsTr("Pause") : qsTr("Autoplay"); boxed: true; onPicked: root.playing = !root.playing }
+                CarouselButton { id: previousButton; icon: "chevron-left-20"; label: qsTr("Previous image"); onPicked: root.shown = (root.shown + 2) % 3 }
                 Item { width: 8; height: 1 }
                 Repeater {
+                    id: dotRepeater
                     model: 3
                     Item {
                         id: dotItem
@@ -101,10 +127,12 @@ Rectangle {
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Go to image %1").arg(index + 1)
+                        Accessible.onPressAction: root.shown = dotItem.index
+                        Ring {}
                     }
                 }
                 Item { width: 8; height: 1 }
-                CarouselButton { icon: "chevron-right-20"; label: qsTr("Next image"); onPicked: root.shown = (root.shown + 1) % 3 }
+                CarouselButton { id: nextButton; icon: "chevron-right-20"; label: qsTr("Next image"); onPicked: root.shown = (root.shown + 1) % 3 }
             }
             Item { width: 1; height: 15 }
             Text {
@@ -132,6 +160,12 @@ Rectangle {
                     font.underline: bh.hovered
                     HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.viewBenefits() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.viewBenefits() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.viewBenefits() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.viewBenefits() }
+                    Accessible.onPressAction: root.viewBenefits()
+                    Ring { corner: 0; out: 2 }
                     Accessible.role: Accessible.Link
                     Accessible.name: qsTr("View all benefits")
                 }
@@ -145,6 +179,12 @@ Rectangle {
                 Text { id: exploreText; anchors.centerIn: parent; text: qsTr("Explore plans now"); font.family: root.th.font; font.pixelSize: 16; font.weight: Font.DemiBold; color: root.th.onFill(explore, "#FFFFFF") }
                 HoverHandler { id: ehh; cursorShape: Qt.PointingHandCursor }
                 TapHandler { id: eh; onTapped: root.explorePlans() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.explorePlans() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.explorePlans() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.explorePlans() }
+                Accessible.onPressAction: root.explorePlans()
+                Ring { filled: true; out: 2 }
                 Accessible.role: Accessible.Button
                 Accessible.name: exploreText.text
             }
@@ -160,6 +200,12 @@ Rectangle {
                     font.underline: sh.hovered
                     HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.refreshRequested() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.refreshRequested() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.refreshRequested() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.refreshRequested() }
+                    Accessible.onPressAction: root.refreshRequested()
+                    Ring { corner: 0; out: 2 }
                     Accessible.role: Accessible.Link
                     Accessible.name: text
                 }
@@ -179,6 +225,8 @@ Rectangle {
         FluentIcon { anchors.centerIn: parent; name: cb.icon; size: 20; color: root.th.onFill(cb, root.th.text) }
         HoverHandler { id: cbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: cb.picked() }
+        Accessible.onPressAction: cb.picked()
+        Ring {}
         Accessible.role: Accessible.Button
         Accessible.name: label
     }
