@@ -218,9 +218,17 @@ Item {
             verify(form.primaryEnabled, "the virtual appointment can be sent")
             return form
         }
+        // What the save sends but the form's own TransactionId (TASK-1213;
+        // in the form and in its firstTry): each form has another, so with
+        // it no two saves were ever the same and the test below couldn't
+        // fail.
+        function sentBy(form) {
+            return JSON.stringify(scheduled(form), (key, value) => key === "transactionId" ? undefined : value)
+        }
         function test_no_control_in_the_options_pane_does_nothing() {
             for (const kind of ["meeting", "virtual appointment"]) {
-                const base = JSON.stringify(scheduled(openKind(kind)))
+                const base = sentBy(openKind(kind))
+                compare(sentBy(openKind(kind)), base, kind + ": nothing picked sends the same each time")
                 const shown = paneControls(openKind(kind)).filter(c => c.item.visible)
                 verify(shown.length > 0, kind + ": the pane's controls")
                 for (let i = 0; i < shown.length; i++) {
@@ -232,7 +240,7 @@ Item {
                         const form = openKind(kind)
                         const again = paneControls(form).filter(x => x.item.visible)[i].item
                         again.chosen(value)
-                        verify(JSON.stringify(scheduled(form)) !== base, kind + ": " + name + " = " + value + " changes nothing the save sends")
+                        verify(sentBy(form) !== base, kind + ": " + name + " = " + value + " changes nothing the save sends")
                     }
                 }
             }
