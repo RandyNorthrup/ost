@@ -11,6 +11,8 @@
 //! services' error codes) are counted below, so a new one fails until it's
 //! reviewed. (Whitespace is ignored when matching.)
 
+use crate::source_scan_tests::code_only;
+
 /// What marks a value that can be account content.
 const CONTENT: [&str; 14] = [
     ".display()",
@@ -85,27 +87,28 @@ const EVERY: &[&str] = &[
     "tracing::error!(",
 ];
 
-/// Each log call's text, whitespace removed.
+/// Each log call's text, whitespace removed. Where a call starts and ends
+/// is read from the code alone (a parenthesis in its message ends nothing);
+/// its text is the source's own, message and all.
 fn log_calls(src: &str, macros: &[&str]) -> Vec<String> {
+    let code = code_only(src);
     let mut calls = Vec::new();
     for mac in macros {
-        let mut from = 0;
-        while let Some(k) = src[from..].find(mac).map(|k| k + from) {
+        for (k, _) in code.match_indices(mac) {
             let mut depth = 1;
-            let mut end = k + mac.len();
-            for (i, c) in src[end..].char_indices() {
-                match c {
-                    '(' => depth += 1,
-                    ')' => depth -= 1,
-                    _ => {}
-                }
-                if depth == 0 {
-                    end += i + 1;
-                    break;
-                }
-            }
+            let args = k + mac.len();
+            let end = code[args..]
+                .bytes()
+                .position(|c| {
+                    match c {
+                        b'(' => depth += 1,
+                        b')' => depth -= 1,
+                        _ => {}
+                    }
+                    depth == 0
+                })
+                .map_or(code.len(), |i| args + i + 1);
             calls.push(src[k..end].split_whitespace().collect());
-            from = end.max(k + mac.len());
         }
     }
     calls
@@ -166,6 +169,27 @@ fn the_check_sees_what_it_looks_for() {
     assert_eq!(calls.len(), 4);
     let marked = |c: &String| CONTENT.iter().any(|m| c.contains(m));
     assert_eq!(calls.iter().filter(|c| marked(c)).count(), 3);
+}
+
+/// A parenthesis in a call's message (or in a comment beside it) neither
+/// ends the call early, hiding what follows, nor carries it on into the
+/// next; a call that only stands in a string or a comment is none.
+#[test]
+fn a_parenthesis_in_a_message_hides_nothing_behind_it() {
+    let calls = log_calls(
+        r#"tracing::info!("a :) b", x = 1, title = %t); tracing::warn!(n = 1, "open ( here"); f(%text);
+        tracing::error!(/* ) */ ')', "é )", query = %q); // tracing::info!(%title)
+        let s = "tracing::info!(%title)";"#,
+        USUAL,
+    );
+    assert_eq!(
+        calls,
+        [
+            r#"tracing::info!("a:)b",x=1,title=%t)"#,
+            r#"tracing::warn!(n=1,"open(here")"#,
+            r#"tracing::error!(/*)*/')',"é)",query=%q)"#,
+        ]
+    );
 }
 
 /// Modules of src/api that ask SharePoint: when it refuses, their errors
