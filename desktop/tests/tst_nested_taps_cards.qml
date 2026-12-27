@@ -217,6 +217,12 @@ Item {
                 { tag: "toggle", body: [{ type: "Input.Toggle", id: "in", title: "Inner text", value: "false" }], ran: [], value: "true" },
                 { tag: "choice", body: [{ type: "Input.ChoiceSet", id: "in", style: "expanded", choices: [{ title: "Other", value: "o" }, { title: "Inner text", value: "i" }] }], ran: [], value: "i" },
                 { tag: "carousel's arrow", body: [{ type: "Carousel", pages: [{ type: "CarouselPage", items: inside }, { type: "CarouselPage", items: [block("Second page")] }] }], at: i => i.Accessible.name === "Next page", ran: [] },
+                { tag: "carousel's dot", body: [{ type: "Carousel", pages: [{ type: "CarouselPage", items: inside }, { type: "CarouselPage", items: [block("Second page")] }] }], at: i => i.Accessible.name === "Page 2 of 2", ran: [] },
+                { tag: "carousel's page", body: [{ type: "Carousel", pages: [{ type: "CarouselPage", selectAction: submit("inner"), items: inside }] }], ran: ["inner"] },
+                // (An icon without a name: nothing is fetched, its place takes the click.)
+                { tag: "icon", body: [{ type: "Icon", name: "", selectAction: submit("inner") }], at: i => i.sourceSize !== undefined && i.width === 32 && i.height === 32, ran: ["inner"] },
+                { tag: "dropdown", body: [{ type: "Input.ChoiceSet", id: "in", placeholder: "Inner text", choices: [{ title: "One", value: "1" }] }], ran: [] },
+                { tag: "button", body: [{ type: "ActionSet", actions: [{ type: "Action.Submit", title: "Inner text", data: "inner" }] }], ran: ["inner"] },
                 { tag: "plain text", body: inside, ran: ["card"] }
             ]
         }

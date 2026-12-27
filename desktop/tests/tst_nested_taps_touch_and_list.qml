@@ -33,14 +33,6 @@ Item {
     NestedTapCase {
         name: "NestedTapsTouchAndList"
 
-        function touchTap(item, x, y) {
-            const t = touchEvent(item)
-            t.press(0, item, x, y)
-            t.commit()
-            t.release(0, item, x, y)
-            t.commit()
-        }
-
         function test_chat_list_reorder_buttons_do_not_open_chat_channel_or_toggle_team() {
             const c = Qt.createComponent(Qt.resolvedUrl("../qml/ChatList.qml"))
             compare(c.status, Component.Ready, c.errorString())
