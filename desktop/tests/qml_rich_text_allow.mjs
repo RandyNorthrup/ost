@@ -87,8 +87,8 @@ export const RICH_TEXT_ALLOW = [
   // ComposeSuggest.qml
   { file: "ComposeSuggest.qml", id: "5d1105fa75", why: "every outside string in it is escaped in QML first" }, // at < 0 ? root.th.esc(label) : root.th.esc(label.slice(0, at)) + "<b>" + t
   // ConnectorCard.qml
-  { file: "ConnectorCard.qml", id: "506f93c29e", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // parent.modelData.para ? card.th.linkCss(linkColor) + parent.modelData.pa
-  { file: "ConnectorCard.qml", id: "7b023941ef", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // card.th.linkCss(linkColor) + parent.modelData
+  { file: "ConnectorCard.qml", id: "535274e178", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // blockItem.modelData.para ? card.th.linkCss(linkColor) + blockItem.model
+  { file: "ConnectorCard.qml", id: "ef7c2867ae", why: "connector HTML through the engine's sanitizer (backend.safeCardHtml); markdown and plain text escaped by inline()" }, // card.th.linkCss(linkColor) + liRow.modelData
   // ContentCameraDialog.qml
   { file: "ContentCameraDialog.qml", id: "ba13beca6c", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // qsTr("%1 (only you can see this)").arg("<b>" + qsTr("Preview") + "</b>
   // Conversation.qml

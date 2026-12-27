@@ -303,8 +303,7 @@
    "unqualified": 1
   },
   "desktop/qml/ConnectorCard.qml": {
-   "missing-property": 2,
-   "unqualified": 20
+   "unqualified": 1
   },
   "desktop/qml/ContactSyncQrDialog.qml": {
    "unqualified": 1
@@ -513,7 +512,7 @@
    "unqualified": 1
   },
   "desktop/qml/ListCard.qml": {
-   "unqualified": 17
+   "unqualified": 1
   },
   "desktop/qml/ListKeys.qml": {
    "use-proper-function": 4
