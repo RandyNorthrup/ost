@@ -252,7 +252,9 @@ Rectangle {
         anchors.fill: parent; radius: 4
         visible: !!parent && parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: pane.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        border.width: 2; border.color: pane.th.focusRing(over)
     }
     onChatIdChanged: reset()
 
@@ -399,7 +401,7 @@ Rectangle {
             Keys.onReturnPressed: e => { if (KeyPress.acts(e)) clearText.press() }
             Keys.onEnterPressed: e => { if (KeyPress.acts(e)) clearText.press() }
             Keys.onSpacePressed: e => { if (KeyPress.acts(e)) clearText.press() }
-            FocusOutline { anchors.margins: -4 }
+            FocusOutline { anchors.margins: -4; over: null }
             Accessible.onPressAction: clearText.press()
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Clear")
@@ -1132,7 +1134,7 @@ Rectangle {
                     FluentIcon { y: 2; size: 16; name: parent.modelData.icon; color: thh.hovered ? pane.th.brand : parent.modelData.ink }
                     HoverHandler { id: thh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: thumb.press() }
-                    FocusOutline { anchors.margins: -3 }
+                    FocusOutline { anchors.margins: -3; over: null }
                     Accessible.onPressAction: thumb.press()
                     Accessible.role: Accessible.Button
                     Accessible.name: modelData.name

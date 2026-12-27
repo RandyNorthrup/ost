@@ -58,7 +58,9 @@ FluentSurface {
         anchors.fill: parent; radius: 4
         visible: !!parent && parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: pane.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        border.width: 2; border.color: pane.th.focusRing(over)
     }
     readonly property Item focusedItem: Window.activeFocusItem
     /// The button the pane was opened from by keyboard.

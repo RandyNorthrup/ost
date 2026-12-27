@@ -186,7 +186,9 @@ Rectangle {
         anchors.fill: parent; radius: 4
         visible: !!parent && parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: pane.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
+        border.width: 2; border.color: pane.th.focusRing(over)
     }
 
     Rectangle { z: 3; width: pane.th.tableBorder; height: parent.height; color: pane.th.pick("#E0E0E0", "#3D3D3D", "#000000") }
