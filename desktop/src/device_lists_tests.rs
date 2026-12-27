@@ -59,9 +59,12 @@ impl Server {
             })
         });
         let (kept, announce) = (self.kept.clone(), self.announced.0.clone());
-        self.kept.ask(query, move || {
-            let _ = announce.send(kept.last());
-        });
+        self.kept.ask(
+            query,
+            Some(Box::new(move || {
+                let _ = announce.send(kept.last());
+            })),
+        );
     }
 
     fn wait_asked(&self) {
@@ -82,9 +85,12 @@ fn a_caller_is_answered_while_the_query_is_held() {
     let announce = server.announced.0.clone();
     std::thread::spawn(move || {
         let known = kept.clone();
-        kept.ask(query, move || {
-            let _ = announce.send(known.last());
-        });
+        kept.ask(
+            query,
+            Some(Box::new(move || {
+                let _ = announce.send(known.last());
+            })),
+        );
         let _ = returned.send(kept.last());
     });
     server.wait_asked();
@@ -111,6 +117,19 @@ fn ten_callers_make_one_query() {
     server.ask();
     assert_eq!(server.announced(), Some("a second question's answer"));
     assert_eq!(server.questions.load(Ordering::SeqCst), 2);
+}
+
+/// OST's start asks for nobody in particular: a view that opens before the
+/// answer is told all the same.
+#[test]
+fn a_view_that_asks_during_the_starts_question_is_told() {
+    let mut server = Server::new();
+    server.kept.ask(server.query.take().unwrap(), None);
+    server.wait_asked();
+    server.ask();
+    server.answers.send(Some("headset")).unwrap();
+    assert_eq!(server.announced(), Some("headset"));
+    assert_eq!(server.questions.load(Ordering::SeqCst), 1);
 }
 
 #[test]
@@ -155,6 +174,7 @@ fn picture() -> DevicePicture {
                 speaker: "Test monitor".into(),
             },
         ],
+        spatial: Vec::new(),
     }
 }
 

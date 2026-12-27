@@ -79,7 +79,7 @@ Rectangle {
         spatialCapable = Backends.call.spatialAudioCapable()
         spatialOn = Backends.settings.setting("spatialAudio") === "true"
     }
-    Connections { target: Backends.call; enabled: root.visible; function onAudioDevicesRevChanged() { root.devices = JSON.parse(Backends.call.audioDevices()) } }
+    Connections { target: Backends.call; enabled: root.visible; function onAudioDevicesRevChanged() { root.devices = JSON.parse(Backends.call.audioDevices()); root.spatialCapable = Backends.call.spatialAudioCapable() } }
     // Teams' setSpatialAudio: the device setting Settings ▸ Devices and the
     // Mic flyout keep; mid-meeting the call switches at once
     // (calling::spatial).

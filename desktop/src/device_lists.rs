@@ -35,6 +35,8 @@ struct State<P> {
     asking: bool,
     /// Someone asked while the question was under way.
     again: bool,
+    /// Who is told of the next answer: the last one who asked to be.
+    tell: Option<Box<dyn FnOnce() + Send>>,
 }
 
 impl<P: Clone + Send + 'static> Kept<P> {
@@ -44,6 +46,7 @@ impl<P: Clone + Send + 'static> Kept<P> {
                 last: None,
                 asking: false,
                 again: false,
+                tell: None,
             }),
             asked_again: Condvar::new(),
             pause,
@@ -60,15 +63,19 @@ impl<P: Clone + Send + 'static> Kept<P> {
     }
 
     /// Have `query` asked on a thread of its own, until it answers, then
-    /// `answered` called there. With a question under way this only ends
-    /// its pause. Never waits.
+    /// `answered` called there; without one, whoever asked before and still
+    /// waits is told. With a question under way this only ends its pause.
+    /// Never waits.
     pub fn ask(
         self: &Arc<Self>,
         mut query: impl FnMut() -> Option<P> + Send + 'static,
-        answered: impl FnOnce() + Send + 'static,
+        answered: Option<Box<dyn FnOnce() + Send>>,
     ) {
         {
             let mut state = self.state();
+            if answered.is_some() {
+                state.tell = answered;
+            }
             if state.asking {
                 state.again = true;
                 self.asked_again.notify_all();
@@ -81,21 +88,23 @@ impl<P: Clone + Send + 'static> Kept<P> {
         let started = std::thread::Builder::new()
             .name("ost-devices".into())
             .spawn(move || {
-                loop {
+                let tell = loop {
                     let answer = query();
                     let mut state = kept.state();
                     if answer.is_some() {
                         state.last = answer;
                         state.asking = false;
-                        break;
+                        break state.tell.take();
                     }
                     let (mut state, _) = kept
                         .asked_again
                         .wait_timeout_while(state, kept.pause, |s| !s.again)
                         .unwrap_or_else(|e| e.into_inner());
                     state.again = false;
+                };
+                if let Some(tell) = tell {
+                    tell();
                 }
-                answered();
             });
         if let Err(e) = started {
             tracing::warn!("audio devices: no thread to ask on: {e}");
@@ -109,7 +118,30 @@ static DEVICES: LazyLock<Arc<Kept<DevicePicture>>> = LazyLock::new(|| Arc::new(K
 /// Ask the sound server for the devices; `answered` runs on another thread
 /// once it has answered.
 pub fn ask(answered: impl FnOnce() + Send + 'static) {
-    DEVICES.ask(teams_cli::calling::audio::query_device_picture, answered);
+    DEVICES.ask(query, Some(Box::new(answered)));
+}
+
+/// Ask for them for whoever needs them next (OST's start, a changed setting).
+pub fn refresh() {
+    DEVICES.ask(query, None);
+}
+
+fn query() -> Option<DevicePicture> {
+    use teams_cli::calling::{audio, spatial};
+    let devices = audio::query_device_picture()?;
+    // Whether a meeting joined from now on asks for each speaker's own audio
+    // (x-much2) goes by the speaker as it is now.
+    spatial::set_capable(devices.plays_spatial(audio::preferred_devices().1.as_deref()));
+    Some(devices)
+}
+
+/// Teams' isSpatialCapable for the speaker calls use, as last known; not
+/// before the first answer.
+pub fn spatial_capable() -> bool {
+    let chosen = teams_cli::calling::audio::preferred_devices().1;
+    DEVICES
+        .last()
+        .is_some_and(|d| d.plays_spatial(chosen.as_deref()))
 }
 
 /// The devices as last known, with the microphones the organization's policy

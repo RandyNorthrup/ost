@@ -19223,43 +19223,17 @@ fn apply_audio_devices(map: &serde_json::Map<String, serde_json::Value>) {
     // Whether the speaker can play it decides if meetings ask for each
     // speaker's own audio (x-much2), as Teams' isSpatialCapable does.
     teams_cli::calling::spatial::set_capable(spatial_capable());
+    crate::device_lists::refresh();
     teams_cli::calling::camera_controls::set_preferred_auto(local("autoCameraControls"));
     // The camera list ready before it's first shown.
     teams_cli::calling::camera::prepare();
 }
 
 /// Teams' isSpatialCapable for the speaker calls use: stereo and not
-/// Bluetooth, from PipeWire's description of it.
+/// Bluetooth, from the kept device list (never a wait: asked as OST starts
+/// and whenever the call window's tiles move).
 fn spatial_capable() -> bool {
-    // Asked whenever the call window's tiles move: PipeWire is asked
-    // again every few seconds (a speaker plugged in or chosen shows).
-    static LAST: std::sync::Mutex<Option<(std::time::Instant, bool)>> = std::sync::Mutex::new(None);
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, v)) = *last
-        && at.elapsed() < std::time::Duration::from_secs(5)
-    {
-        return v;
-    }
-    let v = speaker_spatial_capable();
-    *last = Some((std::time::Instant::now(), v));
-    v
-}
-
-fn speaker_spatial_capable() -> bool {
-    let chosen = teams_cli::calling::audio::preferred_devices().1;
-    let speaker = chosen.or_else(|| teams_cli::calling::pw_defaults::default_endpoints().1);
-    let endpoints = teams_cli::calling::room_devices::audio_endpoints();
-    let Some(e) = endpoints
-        .iter()
-        .find(|e| e.sink && Some(&e.name) == speaker.as_ref())
-    else {
-        return false;
-    };
-    // PipeWire leaves audio.channels out for some sinks: stereo then.
-    teams_cli::calling::spatial::speaker_capable(
-        if e.channels == 0 { 2 } else { e.channels },
-        &e.bus,
-    )
+    crate::device_lists::spatial_capable()
 }
 
 /// What the organization's policy sets on this device at each start:

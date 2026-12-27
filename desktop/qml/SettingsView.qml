@@ -3848,7 +3848,7 @@ Rectangle {
                     }
                     SettingsParts.SwitchRow {
                         id: spatialRow
-                        readonly property bool capable: root.page === "devices" && Backends.call.spatialAudioCapable()
+                        readonly property bool capable: { Backends.call.audioDevicesRev; return root.page === "devices" && Backends.call.spatialAudioCapable() }
                         readonly property bool inOneToOne: Backends.call.callState === "connected" && !(callWindow && callWindow.meeting)
                         label: qsTr("Spatial audio")
                         sublabel: qsTr("Voices will sound like they're coming from where each person is positioned on your screen. Not yet available with wireless headphones. ") + qsTr("Available with Together mode, Gallery and Speaker view.")

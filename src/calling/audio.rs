@@ -303,6 +303,21 @@ pub struct DevicePicture {
     pub default_output: Option<String>,
     /// The cards with a microphone and a speaker both listed above.
     pub groups: Vec<super::pw_defaults::DeviceGroup>,
+    /// PipeWire's speakers by name, each with whether it can play spatial
+    /// audio (`spatial::speaker_capable`).
+    pub spatial: Vec<(String, bool)>,
+}
+
+#[cfg(target_os = "linux")]
+impl DevicePicture {
+    /// Teams' isSpatialCapable for the speaker calls use: `chosen`, else the
+    /// system's default. Not for one that isn't there.
+    pub fn plays_spatial(&self, chosen: Option<&str>) -> bool {
+        chosen
+            .or(self.default_output.as_deref())
+            .and_then(|name| self.spatial.iter().find(|s| s.0 == name))
+            .is_some_and(|s| s.1)
+    }
 }
 
 /// Ask the sound server for the audio devices, once for all of them.
@@ -319,7 +334,15 @@ pub fn query_device_picture() -> Option<DevicePicture> {
     match super::pw_defaults::query_graph() {
         GraphAnswer::Whole(graph) if !graph.nodes.is_empty() => {
             PIPEWIRE_SEEN.store(true, Ordering::Relaxed);
-            Some(picture_of(&graph))
+            let mut picture = picture_of(&graph);
+            // (A question of its own: a speaker's bus is among its card's
+            // own properties only. No answer to it is no answer.)
+            let endpoints = super::room_devices::audio_endpoints();
+            if endpoints.is_empty() && !picture.outputs.is_empty() {
+                return None;
+            }
+            picture.spatial = spatial_speakers(&endpoints);
+            Some(picture)
         }
         GraphAnswer::Unfinished => None,
         GraphAnswer::Absent if PIPEWIRE_SEEN.load(Ordering::Relaxed) => None,
@@ -393,7 +416,24 @@ fn picture_of(graph: &super::pw_defaults::Graph) -> DevicePicture {
         default_input: described(&graph.default_source),
         default_output: described(&graph.default_sink),
         groups,
+        spatial: Vec::new(),
     }
+}
+
+/// The speakers among PipeWire's endpoints, each with whether it can play
+/// spatial audio.
+#[cfg(target_os = "linux")]
+fn spatial_speakers(endpoints: &[super::room_devices::Endpoint]) -> Vec<(String, bool)> {
+    endpoints
+        .iter()
+        .filter(|e| e.sink)
+        .map(|e| {
+            // PipeWire leaves audio.channels out for some sinks: stereo then.
+            let channels = if e.channels == 0 { 2 } else { e.channels };
+            let plays = super::spatial::speaker_capable(channels, &e.bus);
+            (e.name.clone(), plays)
+        })
+        .collect()
 }
 
 /// ALSA's devices, where there is no PipeWire.
@@ -412,6 +452,7 @@ fn alsa_picture() -> Option<DevicePicture> {
         default_input: host.default_input_device().and_then(|d| device_name(&d)),
         default_output: host.default_output_device().and_then(|d| device_name(&d)),
         groups: Vec::new(),
+        spatial: Vec::new(),
     })
 }
 
@@ -1500,6 +1541,41 @@ mod tests {
         // (The headset's microphone isn't one of the list.)
         let groups: Vec<_> = picture.groups.iter().map(|g| g.id.as_str()).collect();
         assert_eq!(groups, ["50"]);
+    }
+
+    /// Spatial audio needs a stereo speaker that isn't Bluetooth: the one
+    /// chosen, else the default, and never one that isn't there.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn spatial_audio_follows_the_speaker_calls_use() {
+        use crate::calling::room_devices::Endpoint;
+        let endpoint = |name: &str, sink: bool, channels: u32, bus: &str| Endpoint {
+            name: name.into(),
+            sink,
+            channels,
+            bus: bus.into(),
+            ..Default::default()
+        };
+        let mut picture = DevicePicture {
+            default_output: Some("Test monitor".into()),
+            spatial: spatial_speakers(&[
+                endpoint("Test mic", false, 2, "usb"),
+                endpoint("Test monitor", true, 0, "pci"),
+                endpoint("Test earbuds", true, 2, "bluetooth"),
+                endpoint("Test speakerphone", true, 1, "usb"),
+            ]),
+            ..Default::default()
+        };
+        assert!(
+            picture.plays_spatial(None),
+            "the default, its channels unsaid"
+        );
+        assert!(picture.plays_spatial(Some("Test monitor")));
+        for not in ["Test earbuds", "Test speakerphone", "Test mic", "gone"] {
+            assert!(!picture.plays_spatial(Some(not)), "{not}");
+        }
+        picture.default_output = None;
+        assert!(!picture.plays_spatial(None), "no speaker at all");
     }
 
     #[test]
