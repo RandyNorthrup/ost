@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
+import "popup_press.mjs" as PopupPress
 import "popup_start.mjs" as PopupStart
 
 // A Fluent surface with its two-layer shadow, as the Teams client's CSS
@@ -22,7 +23,14 @@ Item {
     /// As a popup's background: the keyboard starts where it does the first
     /// time, whenever the popup opens again (popup_start.mjs).
     property var popupStart: null
-    onVisibleChanged: PopupStart.follow(root, root)
+    /// And no press in it reaches what lies beneath (popup_press.mjs). Made as
+    /// the popup first shows: a card in a list pays nothing for it. (Not for a
+    /// popup that is made open: that one never comes to show.)
+    property Item popupShield: null
+    onVisibleChanged: {
+        PopupStart.follow(root, root)
+        if (!popupShield && PopupPress.shows(root)) popupShield = PopupPress.shield(root, Qt.resolvedUrl("PopupShield.qml"))
+    }
     readonly property real ambientBlur: depth === 64 ? 8 : 2
     RectangularShadow {
         visible: root.depth > 0

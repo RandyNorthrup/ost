@@ -3142,7 +3142,7 @@ Item {
                     // Dragged: the tile stays, lighter, while its copy
                     // follows the pointer (as Outlook's drag image).
                     opacity: root.dragging && root.dragging.tile === evTile && !root.dragging.edge ? 0.5 : 1
-                    DragHandler {
+                    AppDrag {
                         target: null
                         enabled: root.canMove(evTile.ev)
                         dragThreshold: 6
@@ -3163,7 +3163,7 @@ Item {
                             x: (evTile.width - 8) / 2; y: modelData === "top" ? -2 : evTile.height - 6
                             width: 8; height: 8; radius: 4; z: 3
                             color: theme.pick("#FFFFFF", "#292929", "#000000"); border.width: 2; border.color: theme.pick("#424242", "#D6D6D6", "#FFFFFF")
-                            DragHandler {
+                            AppDrag {
                                 target: null
                                 // (Below the tile's own 6, so a drag on the
                                 // handle resizes rather than moves.)
@@ -3935,6 +3935,7 @@ Item {
         // the card's edge.
         width: 389; padding: 0; topPadding: 4
         background: Item {
+            PopupShield {}
             FluentSurface { anchors.fill: parent; depth: 4; radius: 4; color: theme.menu }
             Rectangle {
                 width: parent.width; height: 8; radius: 4

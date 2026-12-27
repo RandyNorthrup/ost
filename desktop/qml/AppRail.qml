@@ -817,7 +817,7 @@ Rectangle {
         // Teams' drag to reorder (its app bar's sortable list): a
         // pinned app dragged up or down takes the place of the app
         // it's dropped on, as Move up / Move down do (reorderApp).
-        DragHandler {
+        AppDrag {
             id: reorderDrag
             enabled: root.movable(railItem.modelData)
             target: null

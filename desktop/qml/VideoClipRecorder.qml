@@ -631,7 +631,7 @@ Popup {
                             fragmentShader: "../shaders/clip_camera.frag.qsb"
                         }
                     }
-                    DragHandler {
+                    AppDrag {
                         enabled: rec.cutoutOn
                         target: null
                         property var start: null
@@ -1052,7 +1052,7 @@ Popup {
             width: parent.width; height: 32
             FluentIcon {
                 anchors.horizontalCenter: parent.horizontalCenter; y: 7.7; name: "re-order-dots-horizontal-20"; size: 18; color: rec.th.onFill(teleprompter, rec.th.text)
-                DragHandler { target: teleprompter; xAxis.minimum: -40; xAxis.maximum: rec.width - 80; yAxis.minimum: 0; yAxis.maximum: rec.height - 80; cursorShape: Qt.ClosedHandCursor }
+                AppDrag { target: teleprompter; xAxis.minimum: -40; xAxis.maximum: rec.width - 80; yAxis.minimum: 0; yAxis.maximum: rec.height - 80; cursorShape: Qt.ClosedHandCursor }
                 HoverHandler { cursorShape: Qt.OpenHandCursor }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Move the teleprompter using the keyboard arrow keys")
@@ -1171,7 +1171,7 @@ Popup {
                 anchors.fill: parent
                 onPaint: { const c = getContext("2d"); c.strokeStyle = "#616161"; c.lineWidth = 1; c.beginPath(); c.moveTo(4, 12); c.lineTo(12, 4); c.moveTo(8, 12); c.lineTo(12, 8); c.stroke() }
             }
-            DragHandler {
+            AppDrag {
                 target: null
                 property real w0: 0; property real h0: 0
                 onActiveChanged: if (active) { w0 = teleprompter.width; h0 = teleprompter.height }
@@ -1320,7 +1320,7 @@ Popup {
                 readonly property real t: index === 0 ? rec.trimStart : rec.trimEnd
                 x: reviewUi.timelineX(t) - (index === 0 ? 9.3 : 9.3); y: 438.2; width: 18.6; height: 41.3; radius: 4
                 color: rec.th.brand
-                DragHandler {
+                AppDrag {
                     target: null; yAxis.enabled: false
                     property real from: 0
                     onActiveChanged: if (active) from = parent.t

@@ -29,6 +29,7 @@ ToolTip {
         color: tip.th.text
     }
     background: Item {
+        PopupShield {}
         FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: tip.th.surface }
         Rectangle {
             width: 8.5; height: 8.5; rotation: 45

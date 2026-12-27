@@ -11,4 +11,6 @@ Item {
     id: root
     property var popupStart: null
     onVisibleChanged: Start.follow(root.parent, root)
+    /// (Its press is its own as well: popup_press.mjs.)
+    PopupShield { parent: root.parent }
 }

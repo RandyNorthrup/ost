@@ -178,7 +178,7 @@ Item {
                         property bool keepOnMasking: true
                         y: parent.height + 4; x: (parent.width - width) / 2
                         width: 316; padding: 16
-                        background: Rectangle { radius: 4; color: root.th.menu; border.color: root.th.stroke }
+                        background: Rectangle { radius: 4; color: root.th.menu; border.color: root.th.stroke; PopupShield {} }
                         contentItem: Column {
                             spacing: 12
                             Item {

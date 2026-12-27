@@ -241,7 +241,7 @@ Rectangle {
     height: root.th.titleBarHeight
 
     // Drag the window by its title bar, as on every desktop app.
-    DragHandler {
+    AppDrag {
         target: null
         grabPermissions: PointerHandler.CanTakeOverFromAnything
         onActiveChanged: if (active && root.Window.window) root.Window.window.startSystemMove()
@@ -1377,7 +1377,7 @@ Rectangle {
         padding: 0
         focus: true
         closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
-        background: null
+        background: Item { PopupShield {} }
     }
     TitleFlyout {
         id: moreMenu

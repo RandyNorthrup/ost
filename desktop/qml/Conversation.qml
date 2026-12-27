@@ -3206,7 +3206,7 @@ Rectangle {
                         x: root.tabShift(tabItem.index)
                         Behavior on x { enabled: root.tabDragAnimate; NumberAnimation { duration: 250; easing.type: Easing.OutCubic } }
                     }
-                    DragHandler {
+                    AppDrag {
                         target: null
                         enabled: root.isChannel && root.tabIsDraggable(tabItem.index)
                         onActiveChanged: active ? root.tabDragStart(tabItem.index, centroid.pressPosition) : root.tabDragEnd()

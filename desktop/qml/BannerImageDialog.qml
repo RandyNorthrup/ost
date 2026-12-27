@@ -195,7 +195,7 @@ Popup {
                     Rectangle { x: 0; y: area.fy; width: area.fx; height: dlg.frameH; color: Qt.rgba(1, 1, 1, 0.5) }
                     Rectangle { x: area.fx + dlg.frameW; y: area.fy; width: area.width - area.fx - dlg.frameW; height: dlg.frameH; color: Qt.rgba(1, 1, 1, 0.5) }
                     Rectangle { x: area.fx; y: area.fy; width: dlg.frameW; height: dlg.frameH; color: "transparent"; border.color: "white"; border.width: 2 }
-                    DragHandler {
+                    AppDrag {
                         target: null
                         cursorShape: Qt.SizeAllCursor
                         property real sx: 0

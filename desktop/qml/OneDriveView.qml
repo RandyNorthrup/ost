@@ -1136,7 +1136,7 @@ Item {
                             }
                             HoverHandler { id: dvh; cursorShape: Qt.SizeHorCursor }
                             property real startWidth: 0
-                            DragHandler {
+                            AppDrag {
                                 id: dvDrag
                                 target: null
                                 xAxis.enabled: true; yAxis.enabled: false

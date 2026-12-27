@@ -468,7 +468,7 @@ Window {
         // Square on the right (Teams: radius 8px 0 0 8px).
         Rectangle { x: parent.width / 2; width: parent.width / 2; height: parent.height; color: parent.color }
         FluentIcon { anchors.centerIn: parent; size: 12; name: "scb-dragger"; color: dr.th.text }
-        DragHandler {
+        AppDrag {
             target: null
             property point start
             property point origin

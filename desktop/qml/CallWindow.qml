@@ -3591,7 +3591,7 @@ Window {
             id: barDragHover
             enabled: win.newControls
         }
-        DragHandler {
+        AppDrag {
             id: barDrag
             target: null
             dragThreshold: 2
@@ -7645,7 +7645,7 @@ Window {
             }
             // Dragging a grid item onto the bar (see dragBegin).
             HoverHandler { id: gridDragHover }
-            DragHandler {
+            AppDrag {
                 target: null
                 dragThreshold: 2
                 acceptedButtons: Qt.LeftButton
@@ -8043,7 +8043,7 @@ Window {
         width: 236; padding: 12
         property string dialed: ""
         onOpened: dialed = ""
-        background: Rectangle { radius: 8; color: theme.menu; border.color: theme.dividerSoft }
+        background: Rectangle { radius: 8; color: theme.menu; border.color: theme.dividerSoft; PopupShield {} }
         contentItem: Column {
             spacing: 8
             focus: true
@@ -8653,6 +8653,7 @@ Window {
             width: Math.min(implicitWidth, 218)
         }
         background: Item {
+            PopupShield {}
             FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: theme.surface }
             Rectangle {
                 width: 8.48; height: 8.48; rotation: 45
@@ -8852,6 +8853,7 @@ Window {
                 width: Math.min(implicitWidth, 218)
             }
             background: Item {
+                PopupShield {}
                 FluentSurface { anchors.fill: parent; depth: 8; radius: 4; color: bb.skin.surface }
                 Rectangle {
                     width: 8.48; height: 8.48; rotation: 45

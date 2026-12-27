@@ -72,6 +72,8 @@ fn main() {
         "qml/InviteNotes.qml",
         "qml/PopupCloseButton.qml",
         "qml/PopupStart.qml",
+        "qml/PopupShield.qml",
+        "qml/AppDrag.qml",
         "qml/OutlookFormPane.qml",
         "qml/OutlookUploadTo.qml",
         "qml/OutlookAcceptableTimes.qml",
