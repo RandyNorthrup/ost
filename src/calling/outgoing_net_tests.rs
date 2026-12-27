@@ -1425,14 +1425,87 @@ async fn admission_takes_the_meetings_links_and_names_its_chat() {
     // Links the update leaves out are kept where Teams keeps them...
     assert_eq!(c.metadata_link, Some(l("updateEndpointMetadata")));
     assert_eq!(c.group_links.0, Some(l("joinMeetingGroup")));
-    // ...and the endpoint state starts over on the new link.
+    // ...and the endpoint state's numbers go on, on the new link.
     let (link, seq) = c.endpoint_state.as_ref().unwrap();
     assert_eq!(link, &format!("{conv2}/endpointState2/"));
-    assert_eq!(seq.load(std::sync::atomic::Ordering::Relaxed), 0);
+    assert_eq!(seq.load(std::sync::atomic::Ordering::Relaxed), 7);
     // A named meeting chat isn't renamed.
     let mut c = call();
     c.admit_from_lobby(&admission(conv2));
     assert_eq!(c.thread(), "19:meeting_abc@thread.v2");
+}
+
+/// What the meeting was told of our mute on `link`: each state's number
+/// and whether it said muted.
+fn mutes_told(server: &MockServer, link: &str) -> Vec<(u64, bool)> {
+    let told = |r: &Request| {
+        let s = r.json()["endpointState"].clone();
+        let n = s["endpointStateSequenceNumber"].as_u64().unwrap();
+        (n, s["state"]["isMuted"].as_bool().unwrap())
+    };
+    server.requests_to(link).iter().map(told).collect()
+}
+
+// TASK-1320: Teams numbers a call's mute states from its start to its end.
+// Counted from 0 again on admission, the first ones told in the meeting
+// repeat numbers the lobby used, and the others can keep the lobby's mute.
+#[tokio::test]
+async fn muted_in_the_lobby_and_let_in_an_unmute_has_a_number_not_used_before() {
+    let server = server();
+    let mut c = call();
+    c.in_lobby = true;
+    c.publish_mute(false).await.unwrap();
+    c.publish_mute(true).await.unwrap();
+    let lobby = l("updateEndpointState");
+    assert_eq!(mutes_told(&server, &lobby), [(1, false), (2, true)]);
+
+    c.admit_from_lobby(&admission(CONV));
+    // The admission tells the mute that holds, then the person unmutes.
+    c.publish_mute(true).await.unwrap();
+    c.publish_mute(false).await.unwrap();
+    let meeting = format!("{CONV}/endpointState2/");
+    assert_eq!(mutes_told(&server, &meeting), [(3, true), (4, false)]);
+    assert_eq!(mutes_told(&server, &lobby).len(), 2, "the lobby's link");
+}
+
+#[tokio::test]
+async fn unmuted_in_the_lobby_and_let_in_a_mute_has_a_number_not_used_before() {
+    let server = server();
+    let mut c = call();
+    c.in_lobby = true;
+    c.publish_mute(false).await.unwrap();
+
+    c.admit_from_lobby(&admission(CONV));
+    c.publish_mute(false).await.unwrap();
+    c.publish_mute(true).await.unwrap();
+    let meeting = format!("{CONV}/endpointState2/");
+    assert_eq!(mutes_told(&server, &meeting), [(2, false), (3, true)]);
+}
+
+#[tokio::test]
+async fn an_admission_without_an_endpoint_state_link_keeps_the_link_and_the_number() {
+    let server = server();
+    let mut c = call();
+    c.in_lobby = true;
+    c.publish_mute(true).await.unwrap();
+
+    let mut update = admission(CONV);
+    let links = update["links"].as_object_mut().unwrap();
+    assert!(links.remove("updateEndpointState").is_some());
+    c.admit_from_lobby(&update);
+    c.publish_mute(false).await.unwrap();
+    let lobby = l("updateEndpointState");
+    assert_eq!(mutes_told(&server, &lobby), [(1, true), (2, false)]);
+
+    // A lobby that gave no link: the meeting's is the first.
+    let mut c = call();
+    c.in_lobby = true;
+    c.endpoint_state = None;
+    c.publish_mute(true).await.unwrap();
+    c.admit_from_lobby(&admission(CONV));
+    c.publish_mute(true).await.unwrap();
+    let meeting = format!("{CONV}/endpointState2/");
+    assert_eq!(mutes_told(&server, &meeting), [(1, true)]);
 }
 
 #[tokio::test]

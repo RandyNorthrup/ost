@@ -14024,13 +14024,3 @@ fn set_lobby_join(meeting: String) {
 fn set_lobby_mic_asked(muted: bool) {
     LOBBY_JOIN.lock().unwrap_or_else(|e| e.into_inner()).1 = Some(muted);
 }
-
-/// Whether the lobby's switch changed the mute of the call joined last
-/// (its admission then tells the meeting the mute as it is, either way).
-pub(crate) fn lobby_mic_changed() -> bool {
-    LOBBY_JOIN
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .1
-        .is_some()
-}

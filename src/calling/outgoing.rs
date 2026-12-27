@@ -1479,8 +1479,16 @@ impl OutgoingCall {
         self.apply_phone_audio(update);
         self.unmute_link = link("unmute");
         self.message_link = link("sendMessage");
+        // The numbers go on: Teams counts them for the whole call, and the
+        // meeting may drop one it has seen, which would leave the others
+        // with the mute the lobby was told last (TASK-1320).
         if let Some(l) = link("updateEndpointState") {
-            self.endpoint_state = Some((l, std::sync::atomic::AtomicU64::new(0)));
+            match self.endpoint_state.as_mut() {
+                Some((old, _)) => *old = l,
+                None => {
+                    self.endpoint_state = Some((l, std::sync::atomic::AtomicU64::new(0)));
+                }
+            }
         }
         if let Some(c) = controller_link(&body) {
             self.controller = Some(c);

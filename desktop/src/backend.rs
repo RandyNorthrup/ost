@@ -14725,14 +14725,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 // The meeting's own facts come with the admission (the
                 // lobby's join answer had none): an event's, and Q&A.
                 let event = event_json(&call.event(), "", "");
-                // Muted: told again now we're in (told in the lobby, the
-                // meeting may not show it once we're let in: TASK-1131).
-                // Changed by the lobby's switch: told as it is, unmuted too,
-                // else the others could keep the join's "muted" (Codex on
-                // #979).
-                let tell =
-                    calling_logic::admission_tell(call.is_muted(), calling::lobby_mic_changed())
-                        .map(|muted| call.publish_mute_request(muted));
+                // Our mute as it is, told now we're in: told in the lobby,
+                // the meeting may not show it once we're let in (TASK-1131,
+                // TASK-1320).
+                let tell = calling_logic::admission_tell(call.is_muted(), call.is_server_muted())
+                    .map(|muted| call.publish_mute_request(muted));
                 Some((
                     call.capability(),
                     call.can_send_video(),

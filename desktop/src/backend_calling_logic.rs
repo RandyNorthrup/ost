@@ -213,11 +213,12 @@ pub(crate) fn same_lobby_meeting(switch: &str, call: &[&str]) -> bool {
     !switch.is_empty() && call.contains(&switch)
 }
 
-/// What the admission tells the meeting of our mute: muted, told again
-/// (TASK-1131); after the lobby's switch changed it, as it is either way
-/// (Codex on #979); else nothing (the join told it).
-pub(crate) fn admission_tell(muted: bool, lobby_switched: bool) -> Option<bool> {
-    (muted || lobby_switched).then_some(muted)
+/// What the admission tells the meeting of our mute: as it is, on or off,
+/// whatever changed it in the lobby (TASK-1131, TASK-1320). Not an open mic
+/// while the meeting has us muted (`server_muted`): that would ask the
+/// meeting to unmute us, which only a click does.
+pub(crate) fn admission_tell(muted: bool, server_muted: bool) -> Option<bool> {
+    (muted || !server_muted).then_some(muted)
 }
 
 /// [`LobbyMic`] for the lobby's switch of the meeting `switch` set to
@@ -774,15 +775,28 @@ mod tests {
         }
     }
 
-    // TASK-1131 told a muted join again at its admission; after the lobby's
-    // switch changed the mute, it is told as it is, unmuted too, else the
-    // others could keep the join's "muted" (Codex on #979).
+    // TASK-1131 told a muted join again at its admission. TASK-1320: the
+    // mute is told as it is, unmuted too, whatever changed it in the lobby
+    // (its switch, a shortcut, a Yes to the recording question), else the
+    // others could keep the lobby's. An open mic isn't told while the
+    // meeting has us muted: that request asks it to unmute us.
     #[test]
-    fn the_admission_tells_the_mute_the_lobby_switch_left() {
+    fn the_admission_tells_the_mute_as_it_is() {
         assert_eq!(admission_tell(true, false), Some(true));
-        assert_eq!(admission_tell(false, false), None);
-        assert_eq!(admission_tell(false, true), Some(false));
+        assert_eq!(admission_tell(false, false), Some(false));
         assert_eq!(admission_tell(true, true), Some(true));
+        assert_eq!(admission_tell(false, true), None);
+        // The call's own two, asked where it is let in.
+        let backend = include_str!("backend.rs");
+        let admitted = &backend[backend
+            .find("call.admit_from_lobby(&update);\n                // The meeting's own facts")
+            .unwrap()..];
+        let admitted = &admitted[..admitted.find("            _ => None,").unwrap()];
+        assert!(
+            admitted.contains("admission_tell(call.is_muted(), call.is_server_muted())")
+                && admitted.contains("call.publish_mute_request(muted)"),
+            "{admitted}"
+        );
     }
 
     // The lobby's switch takes a click's own work (recording consent, the
