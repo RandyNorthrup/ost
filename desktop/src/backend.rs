@@ -2011,6 +2011,10 @@ struct CallSlot {
     /// callback tag: the call takes its own once it's stored
     /// (`early_consent_for`, TASK-1200).
     early_consent: Vec<(std::time::Instant, String, String)>,
+    /// A placed or joined call took kept consent changes as it was stored
+    /// (`adopt_early_consent_placed`): the window is told its consent once
+    /// the join shows (`replay_early_rosters`).
+    early_consent_adopted: bool,
     /// The second call of a consult (Teams' Consult then transfer, Merge
     /// Calls) while the first waits on hold, its callback tag, where the
     /// consult stands, and what withdraws it while it rings.
@@ -6208,6 +6212,21 @@ fn adopt_early_consent(slot: &mut CallSlot, call: &mut ActiveCall) {
     }
 }
 
+/// A placed or joined call about to be stored takes the consent changes
+/// kept for it while it joined (TASK-1200), under the slot's lock, before
+/// any live update can reach it: in the order they came, never after a
+/// newer one. Before, they were replayed once the join showed, and an
+/// older "not required" could undo a newer "required" (Codex on #1139).
+/// The window is told once the join shows.
+fn adopt_early_consent_placed(slot: &mut CallSlot, call: &mut OutgoingCall) {
+    let early = early_consent_for(slot, Some(call.call_tag()));
+    let mut changed = false;
+    for v in early {
+        changed |= call.apply_recording_consent(&v);
+    }
+    slot.early_consent_adopted |= changed;
+}
+
 /// The recording consent changes kept for the call with `tag`
 /// ([`CallSlot::keep_early_consent`]), its own only, in the order they
 /// came; the others go (TASK-1200).
@@ -6247,6 +6266,35 @@ fn consent_blocks(slot: &CallSlot) -> bool {
             .active
             .as_ref()
             .is_some_and(|c| c.recording_consent_required())
+}
+
+/// What a camera click does under the slot's lock.
+#[derive(Debug, PartialEq)]
+enum CameraClick {
+    /// No call to turn it on.
+    NoCall,
+    /// Another call is shown by now (the click waited for the lock): it is
+    /// neither turned nor asked (Codex on #1139).
+    CallChanged,
+    /// The call's recording consent is asked (TASK-1200): nothing starts,
+    /// and the question is put.
+    Ask,
+    Turn,
+}
+
+/// A camera click for the call `expected` (turning it on when `on`), as
+/// the slot now stands: that call is checked first, then its consent.
+fn camera_click(slot: &mut CallSlot, on: bool, expected: Option<&str>) -> CameraClick {
+    match MediaCall::of(slot) {
+        None => return CameraClick::NoCall,
+        Some(call) if !is_expected(&call, expected) => return CameraClick::CallChanged,
+        Some(_) => {}
+    }
+    if on && consent_blocks(slot) {
+        CameraClick::Ask
+    } else {
+        CameraClick::Turn
+    }
 }
 
 /// What a camera switch (another camera, the avatar) did under the slot's

@@ -5299,6 +5299,9 @@ impl qobject::CallBackend {
                     let id = call.call_id().to_string();
                     // Its mute as its start had it (a click while it rang), the
                     // window so, queued while the slot is ours.
+                    // Consent kept while it joined, taken before a live update can
+                    // reach it (Codex on #1139).
+                    adopt_early_consent_placed(&mut slot, &mut call);
                     let shown = settle_start_gated(
                         &mute,
                         call.recording_consent_required(),
@@ -5536,7 +5539,7 @@ impl qobject::CallBackend {
                         tracing::warn!("leaving the stopped call: {}", short_error(&e));
                     }
                 }
-                Ok(call) => {
+                Ok(mut call) => {
                     let has_audio = call.audio_on();
                     let can_dtmf = call.can_dtmf();
                     let can_video = call.can_send_video();
@@ -5559,6 +5562,9 @@ impl qobject::CallBackend {
                     let capability = call.capability();
                     seed_roster(&qt, &call);
                     let id = call.call_id().to_string();
+                    // Consent kept while it joined, taken before a live update can
+                    // reach it (Codex on #1139).
+                    adopt_early_consent_placed(&mut slot, &mut call);
                     let shown = settle_start_gated(
                         &mute,
                         call.recording_consent_required(),
@@ -6394,7 +6400,7 @@ impl qobject::CallBackend {
                         tracing::warn!("leaving the stopped join: {}", short_error(&e));
                     }
                 }
-                Ok(call) => {
+                Ok(mut call) => {
                     // A move's call: the mute and the audio as the window
                     // shows them now (a click meanwhile), before it's shown.
                     if moving_audio.is_some() {
@@ -6417,6 +6423,9 @@ impl qobject::CallBackend {
                         as_window_shows(&room, true);
                         tracing::info!("back to the main meeting: held in its lobby; staying in the room until let in");
                         // (Its start is over; the window shows the room.)
+                        // Consent kept while it joined, taken before a live update can
+                        // reach it (Codex on #1139).
+                        adopt_early_consent_placed(&mut slot, &mut call);
                         settle_start_gated(
 &mute,
 call.recording_consent_required(),
@@ -6458,6 +6467,9 @@ call.mute_flag().as_ref(),
                     let id = call.call_id().to_string();
                     let shown_id = id.clone();
                     slot.left_calls.retain(|left| *left != id);
+                    // Consent kept while it joined, taken before a live update can
+                    // reach it (Codex on #1139).
+                    adopt_early_consent_placed(&mut slot, &mut call);
                     let shown = settle_start_gated(
 &mute,
 call.recording_consent_required(),
@@ -8761,6 +8773,9 @@ call.mute_flag().as_ref(),
                         return;
                     }
                     slot.left_calls.retain(|left| *left != id);
+                    // Consent kept while it joined, taken before a live update can
+                    // reach it (Codex on #1139).
+                    adopt_early_consent_placed(&mut slot, &mut call);
                     let shown = settle_start_gated(
                         &mute,
                         call.recording_consent_required(),
@@ -8913,29 +8928,40 @@ call.mute_flag().as_ref(),
                         }
                     });
                 };
-                // The call's own consent, under the lock (TASK-1200): a
-                // turn on that came before the window heard the meeting
-                // ask (one queue hop), or that waited for the lock while
-                // it began asking, starts nothing and asks.
-                if on && consent_blocks(slot) {
-                    tracing::info!("camera held back: recording consent asked");
-                    let _ = qt.queue(move |mut this| {
-                        if latest() {
-                            calling::set_call_camera_pending(false);
-                        }
-                        this.as_mut().ask_recording_consent("camera");
-                    });
-                    return;
+                // The call it's for first, then that call's own consent,
+                // under the lock (TASK-1200): a turn on that came before
+                // the window heard the meeting ask (one queue hop), or that
+                // waited for the lock while it began asking, starts nothing
+                // and asks, only while that call is still shown (Codex on
+                // #1139).
+                match camera_click(slot, on, expected.as_deref()) {
+                    CameraClick::NoCall => {
+                        gone(&qt);
+                        return;
+                    }
+                    CameraClick::CallChanged => {
+                        tracing::info!("camera: the call changed; not turned");
+                        gone(&qt);
+                        return;
+                    }
+                    CameraClick::Ask => {
+                        tracing::info!("camera held back: recording consent asked");
+                        let _ = qt.queue(move |mut this| {
+                            if latest() {
+                                calling::set_call_camera_pending(false);
+                            }
+                            if call_generation() == generation {
+                                this.as_mut().ask_recording_consent("camera");
+                            }
+                        });
+                        return;
+                    }
+                    CameraClick::Turn => {}
                 }
                 let Some(mut call) = MediaCall::of(slot) else {
                     gone(&qt);
                     return;
                 };
-                if !is_expected(&call, expected.as_deref()) {
-                    tracing::info!("camera: the call changed; not turned");
-                    gone(&qt);
-                    return;
-                }
                 // As Teams does, the camera line sends only while the
                 // camera is on: turning it on is offered first (it starts
                 // once answered, in reoffer_reply); turning it off stops
@@ -9090,6 +9116,8 @@ call.mute_flag().as_ref(),
             return;
         }
         let qt = self.qt_thread();
+        // The call it's for: its question only while it's still shown.
+        let generation = call_generation();
         self.as_mut().rust_mut().unmute_pending = None;
         let turn = MUTE_TURNS.fetch_add(1, Ordering::SeqCst) + 1;
         runtime().spawn(async move {
@@ -9107,9 +9135,11 @@ call.mute_flag().as_ref(),
             if !muted && consent_blocks(&slot) {
                 tracing::info!("unmute held back: recording consent asked");
                 window_shows_muted(true);
-                let _ = qt.queue(|mut this| {
+                let _ = qt.queue(move |mut this| {
                     calling::set_call_muted_shown(true);
-                    this.as_mut().ask_recording_consent("mic");
+                    if call_generation() == generation {
+                        this.as_mut().ask_recording_consent("mic");
+                    }
                 });
                 return;
             }
@@ -9808,7 +9838,7 @@ call.mute_flag().as_ref(),
             end_start(&mute);
             slot.cancel_consult = None;
             match result {
-                Ok(call)
+                Ok(mut call)
                     if matches!(
                         slot.consult_state,
                         teams_cli::calling::consult::Consult::Placing { .. }
@@ -9818,6 +9848,9 @@ call.mute_flag().as_ref(),
                         replace = call.replace_link().is_some(),
                         "consult call answered"
                     );
+                    // Consent kept while it joined, taken before a live update can
+                    // reach it (Codex on #1139).
+                    adopt_early_consent_placed(&mut slot, &mut call);
                     let shown = settle_start_gated(
                         &mute,
                         call.recording_consent_required(),
@@ -12893,7 +12926,7 @@ pub(crate) async fn take_transfer(
         end_start(&mute);
     }
     match result {
-        Ok(call) => {
+        Ok(mut call) => {
             // The call we're transferred from: its mute goes with us (Teams
             // keeps it; the window keeps showing it). First, before
             // anything else waits, as it is now; again at the hand-over
@@ -12918,6 +12951,9 @@ pub(crate) async fn take_transfer(
             let tell = call.take_over_mute(muted);
             // Nothing of a share in it carries over to the new call.
             shared_call_gone(&qt);
+            // Consent kept while it joined, taken before a live update can
+            // reach it (Codex on #1139).
+            adopt_early_consent_placed(&mut slot, &mut call);
             settle_start_gated(
                 &mute,
                 call.recording_consent_required(),
@@ -13366,14 +13402,15 @@ async fn replay_early_rosters(qt: cxx_qt::CxxQtThread<calling::qobject::CallBack
                 .and_then(|c| c.call_tag())
                 .map(str::to_string),
         };
-        // Recording consent changes that came while it joined, before it
-        // was stored (TASK-1200): taken as they would have been, under
-        // this lock, the window told in order.
-        for v in early_consent_for(&mut slot, tag.as_deref()) {
-            if let Some(state) = consent_update(&mut slot, &v) {
-                tracing::info!(?state, "recording consent changed while joining");
-                let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
-            }
+        // Recording consent changes that came while it joined (TASK-1200):
+        // the call took them as it was stored, under the lock, before any
+        // live update (Codex on #1139). The window is told the consent the
+        // call has now, after the join shows; a later update queues after.
+        if std::mem::take(&mut slot.early_consent_adopted)
+            && let Some(state) = slot.outgoing.as_ref().map(|c| c.recording_consent())
+        {
+            tracing::info!(?state, "recording consent changed while joining");
+            let _ = qt.queue(move |mut this| this.as_mut().show_recording_consent(state));
         }
         (std::mem::take(&mut slot.early_rosters), tag)
     };

@@ -2538,6 +2538,121 @@ mod tests {
         assert!(slot.early_consent.is_empty());
     }
 
+    // TASK-1200: a joined call takes the consent changes kept while it
+    // joined as it is stored, under the slot's lock: an older "not asked"
+    // can't undo a newer "asked" that came once it was stored, and the
+    // window is told after the join shows (Codex on #1139).
+    #[test]
+    fn a_joined_calls_kept_consent_is_taken_as_it_is_stored() {
+        let _server = teams_cli::test_support::MockServer::start();
+        let mut slot = CallSlot::default();
+        let mut call = teams_cli::calling::outgoing::test_call::call();
+        let tag = call.call_tag().to_string();
+        let not_asked = serde_json::json!({ "meetingDetails": { "recordingConsentDetails": {
+            "explicitRecordingConsentEnabled": true,
+            "consentActivelyRequired": false,
+        } } });
+        // While it joins: an older change, kept for it.
+        assert!(
+            super::super::consent_event(
+                &mut slot,
+                Some(tag.clone()),
+                &not_asked.to_string(),
+                &not_asked
+            )
+            .is_none()
+        );
+        // Stored: it takes what was kept, there and then.
+        super::super::adopt_early_consent_placed(&mut slot, &mut call);
+        assert!(
+            call.recording_consent().0.enabled,
+            "the kept change wasn't taken as the call was stored"
+        );
+        assert!(slot.early_consent_adopted, "the window is never told");
+        slot.outgoing = Some(call);
+        // A newer change: our agreement is asked.
+        let asks = recording_asks();
+        assert!(
+            super::super::consent_event(&mut slot, Some(tag.clone()), &asks.to_string(), &asks)
+                .is_some()
+        );
+        assert!(consent_blocks(&slot));
+        // Nothing older is left to undo it once the join shows.
+        assert!(super::super::early_consent_for(&mut slot, Some(&tag)).is_empty());
+        assert!(consent_blocks(&slot), "an older change undid the newer one");
+        // Every start that stores a placed or joined call takes them first,
+        // and the join's replay applies none.
+        let calling = include_str!("backend_calling.rs");
+        let compact: String = calling.split_whitespace().collect();
+        let taken = compact
+            .matches("adopt_early_consent_placed(&mutslot,&mutcall);letshown=settle_start_gated(")
+            .count()
+            + compact
+                .matches("adopt_early_consent_placed(&mutslot,&mutcall);settle_start_gated(")
+                .count();
+        assert_eq!(taken, 7, "a start stores its call without the kept consent");
+        let replay = &calling[calling.find("async fn replay_early_rosters(").unwrap()..];
+        let replay = &replay[..replay.find("\n}\n").unwrap()];
+        assert!(
+            !replay.contains("consent_update("),
+            "the join's replay applies kept changes after live ones"
+        );
+        assert!(replay.contains("std::mem::take(&mut slot.early_consent_adopted)"));
+    }
+
+    // TASK-1200: a camera click asks the consent only of the call it was
+    // made in. Another call shown by the time it has the lock is neither
+    // turned nor asked, and the question waits on that call still being
+    // shown (Codex on #1139).
+    #[test]
+    fn a_camera_click_asks_only_the_call_it_was_for() {
+        use super::super::{CameraClick, camera_click};
+        let _server = teams_cli::test_support::MockServer::start();
+        let mut slot = CallSlot::default();
+        assert_eq!(camera_click(&mut slot, true, None), CameraClick::NoCall);
+        let mut placed = teams_cli::calling::outgoing::test_call::call();
+        let id = placed.call_id().to_string();
+        placed.apply_recording_consent(&recording_asks());
+        assert!(placed.recording_consent_required());
+        slot.outgoing = Some(placed);
+        assert_eq!(camera_click(&mut slot, true, Some(&id)), CameraClick::Ask);
+        assert_eq!(
+            camera_click(&mut slot, true, Some("another-call")),
+            CameraClick::CallChanged,
+            "another call's consent asked for this click"
+        );
+        // Turning it off is never held back.
+        assert_eq!(camera_click(&mut slot, false, Some(&id)), CameraClick::Turn);
+        // An answered call whose consent isn't asked: turned.
+        let mut slot = CallSlot {
+            active: Some(invited(false)),
+            ..Default::default()
+        };
+        assert_eq!(camera_click(&mut slot, true, None), CameraClick::Turn);
+        // The questions put once the lock is let go: only while the call
+        // they were asked for is still shown.
+        let calling = include_str!("backend_calling.rs");
+        let camera = &calling[calling.find("    pub fn toggle_camera(").unwrap()..];
+        let camera = &camera[..camera.find("\n    }\n").unwrap()];
+        let ask = &camera[camera.find("CameraClick::Ask => {").unwrap()..];
+        let ask = &ask[..ask.find("return;").unwrap()];
+        assert!(
+            ask.find("if call_generation() == generation {").unwrap()
+                < ask.find("ask_recording_consent(\"camera\")").unwrap(),
+            "the camera's question goes to whatever call is shown"
+        );
+        let mute = &calling[calling.find("    fn mute_to(").unwrap()..];
+        let mute = &mute[..mute.find("\n    }\n").unwrap()];
+        let held = &mute[mute
+            .find("unmute held back: recording consent asked")
+            .unwrap()..];
+        assert!(
+            held.find("if call_generation() == generation {").unwrap()
+                < held.find("ask_recording_consent(\"mic\")").unwrap(),
+            "the mic's question goes to whatever call is shown"
+        );
+    }
+
     // TASK-1200: the camera and sharing ask the call's own consent under the
     // slot's lock before they start: a turn on in the window's one hop, a
     // start that waited for the lock while the meeting began asking, or a
@@ -2555,7 +2670,7 @@ mod tests {
         let camera = &calling[calling.find("    pub fn toggle_camera(").unwrap()..];
         let camera = &camera[..camera.find("\n    }\n").unwrap()];
         let check = camera
-            .find("if on && consent_blocks(slot) {")
+            .find("match camera_click(slot, on, expected.as_deref()) {")
             .expect("toggle_camera doesn't check the call's consent under the lock");
         assert!(
             camera
