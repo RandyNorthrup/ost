@@ -992,9 +992,11 @@ Item {
     signal sectionStep(int by)
     /// The calendar's F6 sections, in Main.qml's sections() (TASK-1111):
     /// each [its root, focus it]. The side pane (when shown), the toolbar
-    /// and the grid (its day heads, tiles and keyboard) or the month; an
-    /// event's form open over them, the form alone.
+    /// and the grid (its day heads, tiles and keyboard) or the month; a
+    /// page open over them (`covered`), the page alone.
     function sections() {
+        const web = [[composeLayer, composeHost.item], [owaItemLayer, owaItemHost.item], [personalLayer, personalPage]].find(p => p[0].visible)
+        if (web) return [[web[0], () => { if (web[1]) web[1].forceActiveFocus(Qt.TabFocusReason) }]]
         if (formLayer.visible) return [[formLayer, root.enterForm]]
         const out = []
         if (paneInline || paneOverlayOpen) out.push([paneFlick, root.enterPane])
@@ -1008,9 +1010,9 @@ Item {
     /// grid → date selector → toolbar and back, without leaving the
     /// calendar. F6 and Shift+F6 stay the window's (sections() in its
     /// cycle), so the keyboard always has a way out. Anywhere else, or with
-    /// an event's form open, Ctrl+F6 is the window's too.
+    /// a page open over the calendar, Ctrl+F6 is the window's too.
     function ownSections() {
-        if (formLayer.visible) return []
+        if (root.covered) return []
         const s = sections()
         return s.slice(-1).concat(s.slice(0, -1))
     }
@@ -1383,7 +1385,7 @@ Item {
             // (A Shortcut has no parent of its own: the delegate by id.)
             Shortcut {
                 sequence: keyItem.modelData
-                enabled: root.visible && !formLayer.visible && !cancelDialog.visible && !deleteDialog.visible && !timeChanged.visible
+                enabled: root.visible && !root.covered && !cancelDialog.visible && !deleteDialog.visible && !timeChanged.visible
                 onActivated: {
                     const k = keyItem.modelData.split("+"), key = k[k.length - 1]
                     root.runKey(CalLayout.keyAction(({ PgUp: "PageUp", PgDown: "PageDown" })[key] || key, k.indexOf("Alt") >= 0, k.indexOf("Ctrl") >= 0, k.indexOf("Shift") >= 0))
@@ -1886,6 +1888,7 @@ Item {
     }
     Rectangle {
         id: pane
+        enabled: !root.covered
         visible: root.paneInline || paneScrim.visible
         y: paneScrim.visible ? bar.height - 1 : 0
         z: paneScrim.visible ? 10 : 0
@@ -2461,6 +2464,7 @@ Item {
     // ── toolbar ─────────────────────────────────────────────────────────
     Item {
         id: bar
+        enabled: !root.covered
         // (Teams' folded pane keeps 1 px.)
         anchors { left: root.paneInline ? pane.right : parent.left; leftMargin: root.paneInline ? 0 : 1; right: parent.right }
         height: 61
@@ -2674,6 +2678,7 @@ Item {
     // ── Day / Work week / Week ──────────────────────────────────────────
     Item {
         id: gridArea
+        enabled: !root.covered
         visible: !root.monthView
         anchors { top: bar.bottom; bottom: parent.bottom; left: bar.left; right: parent.right; rightMargin: root.copilotWidth }
         // Day headers (54) and the all-day strip.
@@ -3278,6 +3283,7 @@ Item {
     // ── Month ───────────────────────────────────────────────────────────
     Item {
         id: monthArea
+        enabled: !root.covered
         visible: root.monthView
         anchors { top: bar.bottom; bottom: parent.bottom; left: bar.left; right: parent.right }
         readonly property real cellW: width / 7
@@ -3508,6 +3514,11 @@ Item {
     property Item formHost: null
     /// The event page is showing (here or in another view's pane).
     readonly property bool pageOpen: formLayer.visible || !!formHost
+    /// A page lies over the calendar: an event's form, New event, an item
+    /// of Outlook's, a personal account's event. What's behind it is off
+    /// meanwhile, whatever had the keyboard: Enter in the grid there opened
+    /// another event over the one being written (TASK-1347).
+    readonly property bool covered: formLayer.visible || composeLayer.visible || owaItemLayer.visible || personalLayer.visible
     property var pendingHosted: null
     /// The pending event isn't in its week as read (Teams' "Couldn't find
     /// event"); it shows still if a later read has it.

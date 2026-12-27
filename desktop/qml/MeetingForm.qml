@@ -1355,8 +1355,11 @@ Item {
     // F6 is the window's.
     // With another tab open (Scheduling Assistant) the fields' part is
     // hidden and the chain is the header's buttons, the tabs, the bar and
-    // the pane, so the keyboard gets back to Details. Outlook's page has
-    // none of its own.
+    // the pane, so the keyboard gets back to Details. Outlook's page goes
+    // through its own stops the same way, round and round, as Teams' does
+    // (Teams 26334, an invitation, 2026-12-27: from the Tracking pane's last
+    // button to the page's first, and back), never to the calendar behind it
+    // (TASK-1347).
     // The stops are ours (tabStop) and those Qt's own Tab reaches
     // (activeFocusOnTab: the repeat row's, an invitation's Show meeting
     // info, Shared's list), in the tree's order. With the fields hidden
@@ -1364,7 +1367,6 @@ Item {
     // tabs. Qt's Tab out of its own stops lands on pageStart or pageEnd,
     // which hand it back to the chain.
     function tabChain() {
-        if (root.outlookPage) return []
         const all = []
         const walk = it => {
             if (!it || !it.visible) return
@@ -1457,14 +1459,21 @@ Item {
         return false
     }
     /// Qt's Tab out of the open page's stops (pageStart, pageEnd): on
-    /// along the chain from the page's first (back) or last (on) stop; on
-    /// a page with no chain (Outlook's), on along Qt's.
+    /// along the chain from the page's first (back) or last (on) stop. A
+    /// page without such stops: the Tab came from outside the form (the app
+    /// bar), so into the chain, at its start or, back, at its end.
     function tabFromPage(by, mark) {
         const c = tabChain()
         const page = c.filter(x => x.tabStop !== true && x.activeFocusOnTab === true)
-        if (!c.length || !page.length) {
+        if (!c.length) {
             const n = mark.nextItemInFocusChain(by > 0)
             if (n && n !== pageStart && n !== pageEnd) n.forceActiveFocus(Qt.TabFocusReason)
+            return
+        }
+        if (!page.length) {
+            const n = by > 0 ? c[c.length - 1] : root.chainStart(c)
+            n.forceActiveFocus(Qt.TabFocusReason)
+            root.showStop(n)
             return
         }
         const at = c.indexOf(by > 0 ? page[page.length - 1] : page[0])
@@ -1491,8 +1500,10 @@ Item {
             return
         }
     }
-    Keys.onTabPressed: e => { if (!(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.tabStep(e.modifiers & Qt.ShiftModifier ? -1 : 1)) e.accepted = true }
-    Keys.onBacktabPressed: e => { if (!(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.tabStep(-1)) e.accepted = true }
+    // (A handler for one key takes it unless it says otherwise: what the
+    // chain doesn't use, Ctrl+Tab, goes on; TASK-1347.)
+    Keys.onTabPressed: e => { e.accepted = !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.tabStep(e.modifiers & Qt.ShiftModifier ? -1 : 1) }
+    Keys.onBacktabPressed: e => { e.accepted = !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier)) && root.tabStep(-1) }
     /// Enter or Space on a stop that is a button, a switch or a list:
     /// `act`, as a click would.
     function pressKey(e, act) {
@@ -2395,8 +2406,7 @@ Item {
     // (tabFromPage). Before the pages, and after them (pageEnd).
     Item {
         id: pageStart
-        // (Not on Outlook's page: no chain there, Qt's Tab as it was.)
-        activeFocusOnTab: !root.outlookPage
+        activeFocusOnTab: true
         Accessible.ignored: true
         onActiveFocusChanged: if (activeFocus) root.tabFromPage(-1, pageStart)
     }
@@ -3770,6 +3780,7 @@ Item {
                             }
                             TextInput {
                                 id: oPeople
+                                property bool tabStop: true
                                 width: 120; height: 34
                                 verticalAlignment: TextInput.AlignVCenter
                                 font.family: theme.font; font.pixelSize: 14; color: theme.text
@@ -4423,7 +4434,7 @@ Item {
 
     Item {
         id: pageEnd
-        activeFocusOnTab: !root.outlookPage
+        activeFocusOnTab: true
         Accessible.ignored: true
         onActiveFocusChanged: if (activeFocus) root.tabFromPage(1, pageEnd)
     }
