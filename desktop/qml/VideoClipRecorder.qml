@@ -93,7 +93,12 @@ Popup {
     /// otherwise wait on disk for a later start.
     function removeShots(gone, keep) {
         const shown = [].concat(...segments.map(sg => sg.shots || []))
-        for (const f of new Set(gone)) if (f !== keep && shown.indexOf(f) < 0) Backends.core.removeRecorderFile(f)
+        for (const f of new Set(gone)) {
+            if (f === keep || shown.indexOf(f) >= 0) continue
+            Backends.core.removeRecorderFile(f)
+            // (Never a clip's picture once it's gone.)
+            if (f === "file://" + thumbPath) thumbPath = ""
+        }
     }
     function reset() {
         if (stage === "recording" || stage === "paused") { discardOnStop = true; engineStop() }
@@ -319,12 +324,14 @@ Popup {
     property var shots: []
     function grabFrame(first) {
         const file = cacheFile("frame-" + Date.now() + "-" + shots.length + ".jpg")
-        canvas.grabToImage(r => {
-            if (r.saveToFile(file)) {
-                rec.shots = rec.shots.concat(["file://" + file])
-                if (first || !rec.thumbPath) rec.thumbPath = file
-            } else Backends.core.removeRecorderFile(file)
-        }, Qt.size(1280, 720))
+        canvas.grabToImage(r => rec.frameSaved(file, first, r.saveToFile(file)), Qt.size(1280, 720))
+    }
+    /// A picture taken while recording is on disk (`saved`): the
+    /// recording's, unless that was thrown away meanwhile.
+    function frameSaved(file, first, saved) {
+        if (!saved || stage === "setup") { Backends.core.removeRecorderFile(file); return }
+        shots = shots.concat(["file://" + file])
+        if (first || !thumbPath) thumbPath = file
     }
     Timer {
         id: frameTimer

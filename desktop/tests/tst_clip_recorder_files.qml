@@ -74,6 +74,33 @@ Item {
             rec.reset()
             compare(backend.removed.slice().sort(), ["/rec/frame-1-0.jpg", "/rec/frame-1-1.jpg", "/rec/recording-1.mp4"])
         }
+        // A picture still on its way to disk when its recording is thrown
+        // away goes as it lands; one of a recording under way is its own.
+        function test_a_picture_that_lands_late_goes() {
+            rec.frameSaved("/rec/frame-9-0.jpg", true, true)
+            compare(backend.removed, ["/rec/frame-9-0.jpg"])
+            compare(rec.shots, [])
+            compare(rec.thumbPath, "")
+            rec.stage = "recording"
+            rec.frameSaved("/rec/frame-9-1.jpg", true, true)
+            rec.frameSaved("/rec/frame-9-2.jpg", false, false)
+            compare(rec.shots, ["file:///rec/frame-9-1.jpg"])
+            compare(rec.thumbPath, "/rec/frame-9-1.jpg")
+            compare(backend.removed, ["/rec/frame-9-0.jpg", "/rec/frame-9-2.jpg"])
+            rec.stage = "setup"
+        }
+        // The part whose picture the clip would show is deleted: the clip
+        // never names that picture.
+        function test_a_clip_never_names_a_picture_that_went() {
+            take(1, 0)
+            take(2, 1)
+            rec.thumbPath = "/rec/frame-2-0.jpg"
+            rec.selected = 1
+            rec.deleteSelected()
+            compare(backend.removed.slice().sort(), ["/rec/frame-2-0.jpg", "/rec/recording-2.mp4"])
+            rec.finishClip()
+            compare(finished.signalArguments[0][0].thumb, "")
+        }
         // Record again keeps the parts recorded before, with theirs.
         function test_record_again_takes_only_the_takes_own() {
             take(1, 2)
