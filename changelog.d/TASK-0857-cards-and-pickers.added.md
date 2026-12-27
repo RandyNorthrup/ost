@@ -3,3 +3,6 @@
   (TASK-0857).
 - Keyboard: the banner about a call on another device works by keyboard: Tab
   reaches Join call and Close, and Enter or Space presses them (TASK-0857).
+- Keyboard: a chat request works by keyboard: Tab reaches the link that
+  previews the messages, Block and Accept, and Enter or Space presses them
+  (TASK-0857).
