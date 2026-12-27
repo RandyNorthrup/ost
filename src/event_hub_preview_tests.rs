@@ -71,13 +71,63 @@ fn a_quote_inside_the_quote_goes_with_it() {
     assert_eq!(text(unclosed), "mine");
 }
 
-/// Only a reply's quote is someone else's message: words the sender set as
-/// a quotation themselves are their own.
+/// Every blockquote goes, as in Teams' preview text (module 754913's hook
+/// removes each `BLOCKQUOTE` element): one the sender set as a quotation
+/// themselves too, one nested in it, and one that never closes (it runs to
+/// the end, as a browser reads it).
 #[test]
-fn the_senders_own_quotation_stays() {
+fn the_senders_own_quotation_goes_too() {
     assert_eq!(
         text("<blockquote>To be or not</blockquote>\n<p>who wrote this?</p>"),
-        "To be or not who wrote this?"
+        "who wrote this?"
+    );
+    assert_eq!(
+        text(
+            "<p>a</p>\n<BLOCKQUOTE class=\"x\">b<blockquote>c</blockquote>d</blockquote>\n<p>e</p>"
+        ),
+        "a e"
+    );
+    assert_eq!(text("<p>first</p><blockquote><p>never closed"), "first");
+    // (A tag that only starts with the word is no blockquote.)
+    assert_eq!(text("<blockquotes>kept</blockquotes>"), "kept");
+}
+
+/// A forward without a note of its own: its words are the original's,
+/// which Teams' preview text leaves out with the blockquote, so the banner
+/// says what Teams' toast falls back to, never nothing; a note is shown.
+#[test]
+fn a_forward_shows_its_note_or_the_fallback() {
+    let forward = "<blockquote itemtype=\"http://schema.skype.com/Forward\"><p>the original words</p></blockquote>";
+    let ctx = serde_json::json!({ "originalMessageContext": serde_json::json!({
+        "originalSender": "8:orgid:orig", "messageId": "1793000000001",
+        "originalSentTime": 1793000000001_i64 }).to_string() });
+    assert_eq!(
+        announced_with(forward, ctx.clone()),
+        ("Message has no preview".into(), false)
+    );
+    assert_eq!(
+        announced_with(&format!("<p>see this</p>{forward}"), ctx),
+        ("see this".into(), false)
+    );
+}
+
+/// A GIPHY picture is "📷 GIF" beside the words, as Teams writes it, by its
+/// host only: a picture elsewhere whose path names giphy.com is no GIF.
+#[test]
+fn a_giphy_picture_is_a_gif_beside_words() {
+    let gif = |src: &str| format!("<p>look <img src=\"{src}\" alt=\"party\"> now</p>");
+    assert_eq!(
+        text(&gif("https://media1.giphy.com/media/abc/giphy.gif")),
+        "look 📷 GIF now"
+    );
+    assert_eq!(text(&gif("https://GIPHY.com/x.gif")), "look 📷 GIF now");
+    assert_eq!(
+        text(&gif("https://evil.example/giphy.com/x.gif")),
+        "look now"
+    );
+    assert_eq!(
+        text(&gif("https://giphy.com.evil.example/x.gif")),
+        "look now"
     );
 }
 

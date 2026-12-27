@@ -212,6 +212,35 @@ pub fn text_on_one_line(html: &str) -> String {
         .replace('\u{a0}', " ")
 }
 
+/// Whether a picture comes from GIPHY: its `src`'s host is giphy.com or one
+/// of its subdomains (Teams' `media1.giphy.com`...). Teams' hook looks for
+/// "giphy.com" anywhere in the src; the host alone is asked here, so a
+/// picture elsewhere whose path names giphy.com isn't taken for one.
+fn giphy(tag: &Tag) -> bool {
+    let Some(src) = tag.attrs.iter().find(|a| &*a.name.local == "src") else {
+        return false;
+    };
+    let src = src.value.trim();
+    let Some(rest) = src
+        .split_once("://")
+        .filter(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
+        })
+        .map(|(_, rest)| rest)
+        .or_else(|| src.strip_prefix("//"))
+    else {
+        return false;
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host = authority.rsplit('@').next().unwrap_or_default();
+    let host = host
+        .split(':')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    host == "giphy.com" || host.ends_with(".giphy.com")
+}
+
 /// An emoticon picture's text, for [`text_with_emoticons`].
 fn emoticon(tag: &Tag) -> Option<String> {
     let attr = |n: &str| {
@@ -398,7 +427,15 @@ impl TokenSink for TextSink {
                     }
                     return TokenSinkResult::Continue;
                 }
-                if st.emoticons
+                if st.breaks_as_spaces
+                    && tag.kind == TagKind::StartTag
+                    && &*tag.name == "img"
+                    && giphy(&tag)
+                {
+                    // (Teams' preview text: a GIPHY picture is "📷 GIF",
+                    // looked at before its alt; module 754913.)
+                    st.out.push_str("📷 GIF");
+                } else if st.emoticons
                     && tag.kind == TagKind::StartTag
                     && &*tag.name == "img"
                     && let Some(e) = emoticon(&tag)

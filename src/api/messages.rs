@@ -462,7 +462,7 @@ pub fn split_forward(
 /// Where the blockquote whose content starts `html` ends (its
 /// `</blockquote>`): past the ones inside it, or, when those don't all
 /// close, at the first.
-fn quote_end(html: &str) -> Option<usize> {
+pub(crate) fn quote_end(html: &str) -> Option<usize> {
     let first = html.find("</blockquote>")?;
     let mut depth = 1;
     let mut at = 0;

@@ -80,6 +80,7 @@ on:
       - src/api/podcast.rs
       - src/api/preferences.rs
       - src/api/presence.rs
+      - src/api/preview_text.rs
       - src/api/quick_access.rs
       - src/api/quick_views.rs
       - src/api/quiet_chats.rs
@@ -310,6 +311,7 @@ on:
       - src/api/podcast.rs
       - src/api/preferences.rs
       - src/api/presence.rs
+      - src/api/preview_text.rs
       - src/api/quick_access.rs
       - src/api/quick_views.rs
       - src/api/quiet_chats.rs
