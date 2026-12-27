@@ -31,8 +31,7 @@ export const RICH_TEXT_ALLOW = [
   { file: "AnalyticsView.qml", id: "1783372eb3", why: "only OST's own strings: translations, theme colours, numbers, fixed links" }, // av.result ? "<b>" + av.dateLabel(av.result.start) + "</b> - <b>" + av.
   // AppDetailsDialog.qml
   { file: "AppDetailsDialog.qml", id: "a06b89a2e5", why: "description from Rust tabs::description_html (escapes, then adds its own tags)" }, // root.d ? root.ui.linkCss(linkColor) + root.d.description : ""
-  { file: "AppDetailsDialog.qml", id: "2d786b99ce", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(true)
-  { file: "AppDetailsDialog.qml", id: "23b169e991", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(false)
+  { file: "AppDetailsDialog.qml", id: "55044a43ef", why: "agreement(): the app name escaped, links through backend.linkHref" }, // root.agreement(ag.permissionsLink)
   // AppLinkCard.qml
   { file: "AppLinkCard.qml", id: "6463edc0e0", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // "<style>a { text-decoration: none; color: " + card.th.brandForeground1
   { file: "AppLinkCard.qml", id: "e33f4cf68d", why: "card HTML through the engine's sanitizer (backend.safeCardHtml, html_safe::CARD)" }, // Backends.core.safeCardHtml(body.content.subtitle || "")

@@ -103,6 +103,7 @@ fn main() {
         "qml/WebAppWeb.qml",
         "qml/WebAppPrinter.qml",
         "qml/AppDetailsDialog.qml",
+        "qml/AppScreenshots.qml",
         "qml/ContextlessDialog.qml",
         "qml/AgentStore.qml",
         "qml/AboutBotDialog.qml",
