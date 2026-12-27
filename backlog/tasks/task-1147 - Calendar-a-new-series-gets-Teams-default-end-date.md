@@ -1,11 +1,11 @@
 ---
 id: TASK-1147
 title: 'Calendar: a new series gets Teams'' default end date'
-status: In Progress
+status: Done
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T12:25:00Z'
-updated_date: '2026-12-26T05:51:00Z'
+updated_date: '2026-12-27T03:25:00Z'
 labels:
   - calendar
   - parity
@@ -25,7 +25,7 @@ Teams 26334 gives a new series an end date unless somebody removes it; OST sends
 - [x] #2 OST's new series gets that end date for every pattern, worked out the same way, and follows a change of Start or pattern before saving as Teams' form does
 - [x] #3 The form shows it as Teams does: the sentence ("Occurs every day until Mar 31, 2027") and the Until field; "No end date" (Remove end date) stays choosable and then nothing ends
 - [x] #4 An existing series with no end stays without one when it is edited (T1 leg C: Teams kept noEnd when the Start date moved)
-- [ ] #5 Tested with red drills for the rule per pattern, for following a Start change, and for an endless series kept endless; checked live against Teams on one daily and one weekly series
+- [x] #5 Tested with red drills for the rule per pattern, for following a Start change, and for an endless series kept endless; checked live against Teams on one daily and one weekly series
 - [x] #6 The changelog line tells people that OST no longer makes endless series where Teams makes ones that end
 <!-- AC:END -->
 
@@ -59,4 +59,16 @@ Built so far (#1025): on main 641d476af, PR #1025 at 3a1de0f6c.
   - the proven words with both fallbacks removed: four tests red.
 - Runs at 3a1de0f6c's tree: harness tests 5830 run, 0 failed (run 51902887700); all 140 QML test files passed (run 51902917717).
 Still open: #5's live part, one daily and one weekly series made in Teams and in OST on the same days, their ends read back through Graph. Booked as s1147 for 2026-12-26 14:10 UTC. The red drills of #5 are done (above).
+
+Live part of #5, done (calendar agent, 2026-12-27 03:05-03:19 UTC, Teams 26334, OST built from f2465509c, test account, Pacific). Three legs, each made once in Teams' form and once in OST's form on the same days, both series read back through Graph:
+- Daily from Thu Jan 7, 10:00: the same in every field compared (pattern, interval, range, startDate, endDate, zone, start). Ends 2027-04-07 in both; Teams' form said "Occurs every day until Apr 7, 2027".
+- Daily with the Start then moved to Thu Jan 14: the same in every field, ends 2027-04-07 in both.
+- Weekly with the Start picked on Fri Jan 8, 11:00: ends 2027-06-19 in both (Teams: "Occurs every Friday until Jun 19, 2027").
+So #5's live part is proven on one daily and one weekly series. The weekly leg also showed a difference outside this task's end date: with the weekday left at its default (the old Start's Saturday), Teams moved the day to Friday with the Start date, and OST kept Saturday (its series began Sat Jan 9). That is its own task, not this one's end date. All test events were deleted and read back as gone.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A new series in OST now gets Teams 26334's default end date for every pattern, worked out as Teams' own code does, follows a Start or pattern change before saving, and keeps an endless series endless when it is edited. Checked by red drills and live against Teams on one daily and one weekly series (same end dates read back through Graph).
+<!-- SECTION:FINAL_SUMMARY:END -->
