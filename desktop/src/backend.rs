@@ -3647,6 +3647,13 @@ fn channel_action_outcome(
         let a: serde_json::Value = serde_json::from_str(arg).unwrap_or_default();
         outcome["groupId"] = json!(a["groupId"].as_str().unwrap_or_default());
     }
+    // An invite's answer names the invite, and the team it was accepted for:
+    // Pick a team shows why under that team (TASK-1277).
+    if op == "invitation-answer" {
+        let a: serde_json::Value = serde_json::from_str(arg).unwrap_or_default();
+        outcome["id"] = a["id"].clone();
+        outcome["thread"] = json!(a["thread"].as_str().unwrap_or_default());
+    }
     // Discover's answers name the request they answer, failed ones too:
     // the main window's Discover and its own window both hear every answer.
     if op.starts_with("discover-") {
@@ -3672,6 +3679,7 @@ fn channel_action_outcome(
             | "team-join"
             | "team-join-code"
             | "team-join-info"
+            | "invitation-answer"
     ) {
         static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         outcome["seq"] = json!(SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
@@ -22666,6 +22674,35 @@ mod channel_action_outcome_tests {
         let (first, again) = (people(), people());
         assert_eq!(first["data"], again["data"]);
         assert_ne!(first.to_string(), again.to_string());
+    }
+
+    // An invite's answer names the invite and the team, failed or not, and
+    // the same failure is told again (TASK-1277).
+    #[test]
+    fn invite_answers_name_the_invite_and_the_team() {
+        let fail = |arg: serde_json::Value| {
+            super::channel_action_outcome(
+                "invitation-answer",
+                "",
+                &arg.to_string(),
+                &Err(anyhow::anyhow!("HTTP 403")),
+            )
+        };
+        let accept = json!({ "id": "i1", "thread": "19:t@thread.tacv2" });
+        let failed = fail(accept.clone());
+        assert_eq!(failed["ok"], false);
+        assert_eq!(failed["id"], "i1");
+        assert_eq!(failed["thread"], "19:t@thread.tacv2");
+        assert_ne!(failed.to_string(), fail(accept).to_string());
+        let declined = super::channel_action_outcome(
+            "invitation-answer",
+            "",
+            &json!({ "id": "i2" }).to_string(),
+            &Ok(serde_json::Value::Null),
+        );
+        assert_eq!(declined["ok"], true);
+        assert_eq!(declined["id"], "i2");
+        assert_eq!(declined["thread"], "", "no team: declined");
     }
 
     // A Discover answer names its request whether it failed or not.

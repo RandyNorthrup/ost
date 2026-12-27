@@ -497,6 +497,7 @@ Rectangle {
     property bool invitationsLoaded: false
     onTabChanged: {
         Qt.callLater(leaveHidden)
+        inviteError = ""
         if (tab === "pending") Backends.chat.channelAction("invitations", "", "", "")
     }
     Connections {
@@ -505,6 +506,7 @@ Rectangle {
             const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "invitations") return
             page.invitationsLoaded = true
+            page.invitationsFailed = !r.ok
             page.invitations = r.ok ? r.data || [] : []
             const who = page.invitations.map(i => i.inviter_mri).filter(m => !!m)
             if (who.length) Backends.core.resolveNames(JSON.stringify(who))
@@ -514,7 +516,7 @@ Rectangle {
         visible: page.tab === "pending" && page.invitationsLoaded
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
         Image {
-            visible: page.invitations.length === 0
+            visible: page.invitations.length === 0 && !page.invitationsFailed
             x: (parent.width - width) / 2; y: 70
             width: 245; height: 230.7
             source: visible ? "../assets/illustrations/no-invites.svg" : ""
@@ -525,10 +527,24 @@ Rectangle {
             visible: page.invitations.length === 0
             x: 20; width: parent.width - 40; y: 345.6
             horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-            text: qsTr("When people invite your team to a shared channel, the invite will show up here.")
+            text: page.invitationsFailed ? qsTr("We ran into a problem getting your pending invites.")
+                : qsTr("When people invite your team to a shared channel, the invite will show up here.")
             font.family: page.th.font; font.pixelSize: 18; font.weight: Font.DemiBold
             lineHeight: 25.7; lineHeightMode: Text.FixedHeight
             color: page.th.text
+        }
+        // An answer that failed, until one works. (Teams' list tells
+        // nobody: a declined invite is back the next time it's read. Its
+        // general words, TASK-1277.)
+        Text {
+            id: inviteErrorLine
+            visible: page.inviteError !== ""
+            x: 20; y: 12; width: parent.width - 40; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: page.inviteError
+            font.family: page.th.font; font.pixelSize: 14; color: page.th.danger
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
         }
         // With invitations: Teams' two sections, Needs action and Pending
         // owner approval, each a table (Shared channel, Sent by,
@@ -538,6 +554,7 @@ Rectangle {
             FocusFollow { view: inviteFlick }
             visible: page.invitations.length > 0
             anchors.fill: parent; anchors.margins: 8
+            anchors.topMargin: inviteErrorLine.visible ? inviteErrorLine.y + inviteErrorLine.height : 8
             contentHeight: invCol.implicitHeight
             clip: true
             boundsBehavior: Flickable.StopAtBounds
@@ -636,18 +653,30 @@ Rectangle {
             }
         }
     }
-    // An invite's answer: the list read again.
+    // An invite's answer: the list read again, or why it failed (Accept:
+    // in its dialog, which stays with the team picked, as Teams' does).
     Connections {
         target: Backends.chat
         function onChannelActionResultChanged() {
             const r = JSON.parse(Backends.chat.channelActionResult || "{}")
             if (r.op !== "invitation-answer") return
-            acceptDialog.close()
-            if (r.ok) Backends.chat.channelAction("invitations", "", "", "")
-            else page.inviteError = r.error || ""
+            const asked = !!r.thread && acceptDialog.opened && !!acceptDialog.invitation && acceptDialog.invitation.id === r.id
+            if (r.ok) {
+                page.inviteError = ""
+                if (asked) acceptDialog.close()
+                Backends.chat.channelAction("invitations", "", "", "")
+            } else if (asked) acceptDialog.refuse(r.thread)
+            else {
+                page.inviteError = r.thread ? acceptDialog.refusal : qsTr("Something went wrong on our end. Please try again.")
+                page.say(page.inviteError)
+            }
         }
     }
     property string inviteError: ""
+    /// The invites couldn't be read.
+    property bool invitationsFailed: false
+    property string lastAnnounce: ""
+    function say(t) { page.lastAnnounce = t; page.Accessible.announce(t) }
     component InviteButton: Rectangle {
         id: ib
         property string text
@@ -679,9 +708,29 @@ Rectangle {
         id: acceptDialog
         property var invitation: null
         property string team: ""
+        /// The team an answer is waited for, and those refused.
+        property string asking: ""
+        property var refused: ({})
+        readonly property string refusal: qsTr("The channel can't be shared with this team. Pick another team or contact your admin for more info.")
+        readonly property string wrong: team && refused[team] ? refusal : ""
         function start(i, keys) {
-            invitation = i; team = ""; open()
+            invitation = i; team = ""; asking = ""; refused = {}; open()
             if (keys) teamPick.forceActiveFocus(Qt.TabFocusReason)
+        }
+        function send() {
+            if (asking) return
+            asking = team
+            page.say(qsTr("Validating..."))
+            Backends.chat.channelAction("invitation-answer", "", "", JSON.stringify({ id: invitation.id, thread: team }))
+        }
+        /// `thread` can't have the channel: said under it while it's picked
+        /// (Accept goes off, so the keyboard goes back to the teams).
+        function refuse(thread) {
+            const keys = acceptButton.activeFocus
+            if (asking === thread) asking = ""
+            refused = Object.assign({}, refused, { [thread]: true })
+            if (keys && !acceptButton.enabled) teamPick.forceActiveFocus(Qt.TabFocusReason)
+            page.say(refusal)
         }
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
@@ -713,19 +762,28 @@ Rectangle {
                 activeFocusOnTab: true
                 Keys.onPressed: e => step(e)
                 FocusOutline {}
-                Accessible.description: acceptDialog.team ? label : ""
+                Accessible.description: !acceptDialog.team ? "" : acceptDialog.wrong ? label + ". " + acceptDialog.wrong : label
                 width: parent.width
                 label: (acceptDialog.ownTeams.find(t => t.thread_id === acceptDialog.team) || {}).name || qsTr("Select a team")
                 options: acceptDialog.ownTeams.map(t => [t.thread_id, t.name])
                 accessibleName: qsTr("Select a team")
                 onPicked: code => acceptDialog.team = code
             }
+            Text {
+                visible: acceptDialog.wrong !== ""
+                width: parent.width; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: acceptDialog.wrong
+                font.family: page.th.font; font.pixelSize: 12; color: page.th.danger
+            }
             Row {
                 anchors.right: parent.right; spacing: 8
                 InviteButton { text: qsTr("Cancel"); onClicked: acceptDialog.close() }
                 InviteButton {
-                    text: qsTr("Accept"); primary: true; enabled: acceptDialog.team.length > 0
-                    onClicked: Backends.chat.channelAction("invitation-answer", "", "", JSON.stringify({ id: acceptDialog.invitation.id, thread: acceptDialog.team }))
+                    id: acceptButton
+                    text: acceptDialog.asking ? qsTr("Validating...") : qsTr("Accept"); primary: true
+                    enabled: acceptDialog.team.length > 0 && !acceptDialog.wrong
+                    onClicked: acceptDialog.send()
                 }
             }
         }

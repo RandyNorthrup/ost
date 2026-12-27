@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import QtQuick
+import QtQuick.Controls.Basic
 import com.ost.desktop
 import "../qml" as Ost
 
@@ -257,6 +258,103 @@ Item {
             compare(answers(), [{ id: "x", thread: "th-c" }])
             keyClick(Qt.Key_Escape)
             inRow("x", "Accept", "back where it was opened")
+        }
+
+        readonly property string refusal: "The channel can't be shared with this team. Pick another team or contact your admin for more info."
+        readonly property string wentWrong: "Something went wrong on our end. Please try again."
+        property int seq: 0
+        /// The service's answer to an invite: {id, thread} as asked.
+        function answered(ok, id, thread) {
+            chatBackend.channelActionResult = JSON.stringify(Object.assign({ op: "invitation-answer", ok: ok, id: id, thread: thread || "", seq: ++seq }, ok ? { data: null } : { error: "Invitation: HTTP 403" }))
+        }
+        function lists() { return chatBackend.mockCalls.filter(c => c[0] === "channelAction" && c[1] === "invitations").length }
+        function shown(text) { return textShown(top.Overlay.overlay, text) || textShown(v, text) }
+        function textShown(item, text) {
+            if (!item || !item.visible) return false
+            if (item.text === text && item.height > 0) return true
+            for (let i = 0; i < item.children.length; ++i) if (textShown(item.children[i], text)) return true
+            return false
+        }
+
+        // TASK-1277: a refused Accept keeps the dialog and the team picked,
+        // with Teams' words under it, until another team is picked.
+        function test_a_refused_accept_says_why_in_its_dialog() {
+            toInvites()
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Return)
+            on("Select a team")
+            keyClick(Qt.Key_Down)
+            tabs(["Cancel", "Accept"])
+            keyClick(Qt.Key_Return)
+            on("Validating...")
+            compare(v.lastAnnounce, "Validating...")
+            keyClick(Qt.Key_Return)
+            compare(answers(), [{ id: "x", thread: "th-a" }], "asked once")
+            answered(false, "y", "")
+            on("Validating...", "another invite's answer")
+            const before = lists()
+            answered(false, "x", "th-a")
+            on("Select a team", "Accept went off under the keyboard")
+            compare(v.lastAnnounce, refusal)
+            compare(focused().Accessible.description, "Alpha. " + refusal)
+            verify(shown(refusal))
+            compare(lists(), before, "nothing changed: the list isn't read again")
+            tabs(["Cancel", "Select a team"])
+            keyClick(Qt.Key_Down)
+            compare(focused().Accessible.description, "Gamma")
+            verify(!shown(refusal), "another team")
+            keyClick(Qt.Key_Up)
+            verify(shown(refusal), "the refused one again")
+            keyClick(Qt.Key_Down)
+            tabs(["Cancel", "Accept"])
+            keyClick(Qt.Key_Return)
+            compare(answers()[1], { id: "x", thread: "th-c" })
+            answered(true, "x", "th-c")
+            inRow("x", "Accept", "closed")
+            compare(lists(), before + 1)
+            verify(!shown(refusal) && !shown(wentWrong))
+        }
+
+        function test_a_failed_answer_shows_above_the_list_until_one_works() {
+            toInvites()
+            keyClick(Qt.Key_Return)
+            answered(false, "x", "")
+            verify(shown(wentWrong))
+            compare(v.lastAnnounce, wentWrong)
+            inRow("x", "Decline", "the invite stays")
+            const row = named(v, "Decline")[0]
+            const line = v.mapFromItem(row, 0, 0).y
+            v.lastAnnounce = ""
+            answered(false, "x", "")
+            compare(v.lastAnnounce, wentWrong, "said again")
+            answered(true, "y", "")
+            verify(!shown(wentWrong), "one worked")
+            tryVerify(() => v.mapFromItem(row, 0, 0).y < line, 1000, "the list moved down for it")
+            // Accept given up before its answer: said above the list too.
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Return)
+            on("Select a team")
+            keyClick(Qt.Key_Down)
+            tabs(["Cancel", "Accept"])
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Escape)
+            inRow("x", "Accept")
+            answered(false, "x", "th-a")
+            verify(shown(refusal))
+            v.tab = "teams"
+            v.tab = "pending"
+            verify(!shown(refusal), "gone with the tab")
+        }
+
+        function test_invites_that_cant_be_read_say_so() {
+            v.tab = "pending"
+            invites([])
+            verify(shown("When people invite your team to a shared channel, the invite will show up here."))
+            chatBackend.channelActionResult = JSON.stringify({ op: "invitations", ok: false, error: "HTTP 500" })
+            verify(shown("We ran into a problem getting your pending invites."))
+            verify(!shown("When people invite your team to a shared channel, the invite will show up here."))
+            invites(["x"])
+            verify(!shown("We ran into a problem getting your pending invites."))
         }
 
         function test_a_tab_opened_around_the_keyboard() {
