@@ -3414,10 +3414,11 @@ fn a_copy_cut_by_the_disk_reads_the_newest_page_again_for_older_messages() {
 /// chat, a 1:1 whose thread answers 404, and a chat whose list row names a
 /// message no page returns), each read in full in an earlier run, then
 /// opened cold (the first open after a start) and warm (again in the run).
-/// Exactly these go out: cold, the messages delta, the conversation, the
-/// read horizons and the saved marks (the 1:1 its pins too: its thread
-/// version can't be trusted); warm, only the read horizons. No page either
-/// time. (A later change that brings the page read back fails here.)
+/// Exactly these go out: cold, the messages delta and the read horizons
+/// (the 1:1 its pins too: its thread version can't be trusted), then, its
+/// messages on screen, the conversation and the saved marks; warm, only the
+/// read horizons. No page either time. (A later change that brings the page
+/// read back fails here.)
 #[tokio::test]
 async fn cold_and_warm_opens_send_exactly_these_requests() {
     let _turn = KEPT_OPEN_TURN.lock().await;
@@ -3570,6 +3571,10 @@ async fn cold_and_warm_opens_send_exactly_these_requests() {
     for (kind, chat, last, thread) in &chats {
         new_start(chat.as_str());
         // Cold: the first open after a start.
+        // (Selected: select_chat forgets where it was read to, which the
+        // start's list read gives.)
+        read_at_open().lock().unwrap().remove(chat);
+        api::messages::remember_read_position(chat, 1);
         let before = reads(chat.as_str());
         load_messages(chat.clone(), false, false, row(*last, *thread))
             .await
@@ -3580,10 +3585,19 @@ async fn cold_and_warm_opens_send_exactly_these_requests() {
         } else {
             &[]
         };
-        let mut want = vec!["delta 1", "conversation 1"];
+        let mut want = vec!["delta 1"];
         want.extend(pins);
-        want.extend(["read horizons 1", "saved marks 1"]);
+        want.push("read horizons 1");
         assert_eq!(cold, want, "{kind}: cold");
+        let before = reads(chat.as_str());
+        assert!(open_kept::loaded(chat));
+        open_kept::after_load(chat).await;
+        let late = sent(before, chat.as_str());
+        assert_eq!(
+            late,
+            ["conversation 1", "saved marks 1"],
+            "{kind}: cold, on screen"
+        );
         // Warm: again in this run.
         let before = reads(chat.as_str());
         load_messages(chat.clone(), false, false, row(*last, *thread))

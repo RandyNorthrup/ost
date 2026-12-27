@@ -523,6 +523,7 @@ async fn shared(
             }
             let from = ask(id);
             let missing = super::missing::asked(super::missing::What::Thread(id));
+            let pushes = super::smart_replies::pushes(client, id);
             // (With "… read shared", what a run's log needs to tell a
             // reader that shared a read from one that sent its own.)
             match kind {
@@ -551,7 +552,10 @@ async fn shared(
                     let what = super::missing::What::Thread(id);
                     super::missing::found_missing(client, what, missing);
                 }
-                _ => {}
+                (Kind::Conversation, Ok(view)) => {
+                    super::smart_replies::note_read(client, id, pushes, view);
+                }
+                (_, Err(_)) => {}
             }
             *last = Some(Answer::of(&read));
             slot.finished.fetch_add(1, Ordering::SeqCst);

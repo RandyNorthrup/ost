@@ -96,7 +96,7 @@ pub(super) fn account_key(client: &TeamsClient) -> String {
 /// test server ("@{addr}#{route number}"), as [`account_key`] keeps its
 /// 404s. (Before, a test's draft write reached every test server's, and a
 /// test run at the same time asked its drafts again: 2026-12-24.)
-fn scope() -> String {
+pub(super) fn scope() -> String {
     #[cfg(any(test, feature = "test-support"))]
     if let Some((addr, id)) = crate::auth::token_hosts::test_route::id() {
         return format!("@{addr}#{id}");
