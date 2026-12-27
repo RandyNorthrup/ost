@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T01:23:00Z'
-updated_date: '2026-12-27T03:46:00Z'
+updated_date: '2026-12-27T06:03:00Z'
 labels:
   - bug
   - calling
@@ -43,4 +43,6 @@ OST's attach already sends that body and its answer already answers a meeting pr
 Evidence (cloud run at 8373ae782, rebased unchanged as c0a7cafda): CI's test command 4735 teams-cli and 1197 ost-desktop tests passed, 0 failed; both clippy commands 0. Drill D1 (the old routing: the is_group_chat filter taken out) turned all three new tests red at their own asserts; D2 (the desktop's meeting mirror emptied) turned only the backend test red.
 
 Open for AC #5: the lobby list (refresh_lobby asks only the placed call's lobby_request), the meeting capability (apply_capability only on the placed call) and join-time checks (enforceConsentToJoin, captcha: only on the join path) don't reach an answered call. Recording consent for answered calls comes with TASK-1200's port to main.
+
+Built so far (#1131): the routing fix and its three tests, rebased onto aa9513c17 unchanged (fcb27f8da); run p1238c at 9cdd135f0: cargo check engine, desktop, workspace and audio-only 0, both clippy commands 0, the three tests' modules 6 and 76 passed, 0 failed. Left: the live leg (AC #4, Sunday's slot) and AC #5.
 <!-- SECTION:NOTES:END -->
