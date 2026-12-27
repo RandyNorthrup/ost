@@ -209,8 +209,10 @@ fn post(http: &reqwest::Client, url: &str, body: Vec<u8>) -> reqwest::RequestBui
 fn client() -> Result<reqwest::Client> {
     Ok(reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
-        // The address the user entered, nowhere else.
+        // The address the user entered, nowhere else: no redirect, and no
+        // proxy from the environment.
         .redirect(reqwest::redirect::Policy::none())
+        .no_proxy()
         .http1_title_case_headers()
         .pool_max_idle_per_host(0)
         .build()?)
