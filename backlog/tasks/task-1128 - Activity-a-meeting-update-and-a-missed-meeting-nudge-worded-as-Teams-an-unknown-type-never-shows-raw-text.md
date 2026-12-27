@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T00:27:00Z'
-updated_date: '2026-12-27T01:19:00Z'
+updated_date: '2026-12-27T02:51:00Z'
 labels:
   - parity
   - desktop
@@ -57,4 +57,6 @@ State check 2026-12-26 (shell, against origin/main babc5d5f7): #3 ticked: #971 o
 - On a test tree with this and three other finished branches merged: 6098 Rust tests passed, none failed (run 52023746361); all 172 QML test files on Qt 6.10.2 (run 52022686446); CI's qmllint green.
 - #4 ticked. Four Rust drills on that tree, each red at the asserts predicted before the run and nowhere else: the nudge's place back to the chat's topic (GitHub run 52026201984), the time range left as markup (GitHub run 52027902321, and once more on a cloud machine), the end's date dropped when a meeting ends on another day, and markup that can't be read kept (both on a cloud machine at 1c9bec740; the undrilled tree there: all Rust tests passed). The last two redden place_words_words_teams_date_markup.
 - #1 and #2 stay open for a look beside Teams: a real meeting update and a real nudge in the Activity feed, the banner and the desktop notification.
+
+- Built so far (#1105): #3 and #4 whole; #1 and #2 built, tested and drilled, open for the look beside Teams.
 <!-- SECTION:NOTES:END -->
