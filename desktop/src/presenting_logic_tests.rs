@@ -298,6 +298,139 @@ fn give_control_has_no_session_while_nothing_is_shared() {
     assert_eq!(injector_source(true, p.kind), None);
 }
 
+/// The tests that use the one injector slot, one at a time.
+fn injector_turn() -> std::sync::MutexGuard<'static, ()> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The body of `name` in `src` (up to a line that closes it at `indent`).
+fn body<'a>(src: &'a str, name: &str, indent: &str) -> &'a str {
+    let at = src.find(name).unwrap_or_else(|| panic!("no {name}"));
+    let end = src[at..].find(&format!("\n{indent}}}\n")).unwrap();
+    &src[at..at + end]
+}
+
+/// TASK-1127 #1: whichever way a share ends, what it shared is forgotten.
+/// The window's sharing state goes off at a stop, at our hold or theirs, at
+/// a waiting call taken and when the call goes away under it; that change
+/// runs stop_sharing, which clears the kind (presenting_shows_and_stops).
+/// The call's end clears it at once. (Read in the source: these are the
+/// CallBackend QObject's, and need a running Qt application.)
+#[test]
+fn every_way_a_share_ends_forgets_what_was_shared() {
+    let off = "calling::set_call_sharing(false)";
+    let calling = include_str!("backend_calling.rs");
+    let backend = include_str!("backend.rs");
+    let waiting = include_str!("call_waiting.rs");
+
+    // Stopped (Stop sharing, the window's Share again).
+    let share = body(calling, "    pub(super) fn share_kind(", "    ");
+    let stopped = &share[share.find("} else if !on {").expect("a stop")..];
+    assert!(stopped.contains(off), "a stop: {stopped}");
+    // Our hold, or the capture ending by itself (the share's watch).
+    let watch = body(backend, "fn spawn_share_watch(", "");
+    let held = &watch[watch
+        .find("if gone || newly_held || ended {")
+        .expect("our hold ends the share")..];
+    assert!(held.contains(off), "our hold: {held}");
+    // Their hold.
+    let theirs = body(
+        backend,
+        "if held && calling::call_sharing() {",
+        "                        ",
+    );
+    assert!(theirs.contains(off), "their hold: {theirs}");
+    // A waiting call taken: the first call is held.
+    assert!(body(waiting, "pub fn accept_waiting_call(", "    ").contains(off));
+    // The call parked, transferred or gone.
+    assert!(body(backend, "fn shared_call_gone(", "").contains(off));
+
+    // The window's sharing state going off runs stop_sharing.
+    let main = include_str!("../qml/Main.qml");
+    let changed = body(
+        main,
+        "        function onCallSharingChanged() {",
+        "        ",
+    );
+    assert!(
+        changed.contains("callBackend.presentingSharingChanged()"),
+        "{changed}"
+    );
+    let follows = body(
+        include_str!("presenting.rs"),
+        "    pub fn presenting_sharing_changed(",
+        "    ",
+    );
+    let stops = &follows[follows.find("\n        } else {").expect("a share's end")..];
+    assert!(
+        stops.contains("stop_sharing(&mut self.as_mut().rust_mut().presenting)"),
+        "{stops}"
+    );
+
+    // The call's end clears it itself, before the window follows.
+    let end = body(calling, "    pub(super) fn end_call_ui(", "    ");
+    assert!(
+        end.contains("rust_mut().presenting.kind = None;"),
+        "the call's end"
+    );
+    assert!(end.contains(off), "the call's end");
+}
+
+/// TASK-1127 #3: a give goes on with the session its share has; a new share
+/// ends that one first, so the next give starts a fresh one, for what is
+/// shared now, over the part of the screen shared now.
+#[test]
+fn a_new_shares_give_starts_a_session_of_its_own() {
+    use teams_cli::calling::screencast::Source;
+    let _one = injector_turn();
+    stop_injector();
+    let started = || std::mem::take(&mut *STARTED_IN_TESTS.lock().unwrap());
+    let session = || injector().lock().unwrap().as_ref().map(|(id, _)| *id);
+    started();
+
+    // The first share, a screen: a give starts its session, the next give
+    // (control given to someone else) goes on with it.
+    start_injector(Source::Screen);
+    let first = session().expect("a session");
+    start_injector(Source::Screen);
+    assert_eq!(session(), Some(first), "the same share's");
+    assert_eq!(started(), [Source::Screen]);
+
+    // A new share: the old session ends as it starts, before any give.
+    stop_injector();
+    assert_eq!(session(), None);
+    start_injector(Source::Any);
+    let second = session().expect("a session of its own");
+    assert_ne!(second, first);
+    assert_eq!(started(), [Source::Any], "for what is shared now");
+    stop_injector();
+
+    // The share's start does that first of all. (Read in the source, as
+    // above.)
+    let changed = body(
+        include_str!("presenting.rs"),
+        "    pub fn presenting_sharing_changed(",
+        "    ",
+    );
+    let on = &changed[changed.find("if on {").unwrap()..];
+    let on = &on[..on.find("\n        } else {").unwrap()];
+    let stops = on
+        .find("stop_injector();")
+        .expect("a new share ends the old session");
+    assert!(stops < on.find("rust_mut()").unwrap(), "{on}");
+    // A session works out its area as it starts, from the share then.
+    let start = body(
+        include_str!("../../src/calling/remote_input.rs"),
+        "    pub async fn start(kind: Source)",
+        "    ",
+    );
+    assert!(
+        start.contains("super::screencast::shared_geometry()"),
+        "{start}"
+    );
+}
+
 /// Give / take control's actions: a request and its cancel, release and
 /// take back, Allow and Deny only for the request shown, Give by data
 /// source.
@@ -589,6 +722,7 @@ async fn queued_commands_without_a_call_expire_together() {
 /// from the network or a late controller, goes nowhere.
 #[test]
 fn no_input_after_take_back() {
+    let _one = injector_turn();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
     *injector().lock().unwrap() = Some((u64::MAX, tx));
 
