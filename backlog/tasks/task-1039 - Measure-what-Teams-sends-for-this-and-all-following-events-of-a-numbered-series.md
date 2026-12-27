@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-23T18:58:00Z'
-updated_date: '2026-12-25T15:47:00Z'
+updated_date: '2026-12-27T02:26:00Z'
 labels:
   - calendar
 dependencies: []
@@ -43,4 +43,12 @@ T1 D1/D2 (calendar agent, 2026-12-25 12:08-12:14 UTC, testpc2, Teams desktop 263
 Decision (coordinator, 2026-12-25 12:2x UTC): for a this-and-following edit with the Start moved, OST sends the count LEFT (the series' count minus the occurrences before the split; 11 in D2), and the form shows it before saving ("…, 11 times"). Teams' silent noEnd loses an end somebody set, so here OST is better on purpose; the PR body says where and why it differs from Teams. When the moved Start lies past the last remaining date (0 or fewer left), the form says so and nothing is sent. Its own small PR under this task, after the day-of-month choices task's PR (which already makes the place follow the new Start: on main the D2 case starts on Feb 25 instead of Feb 4).
 
 #2 under way (calendar agent, 2026-12-25 14:5x UTC; branch task-1039-count-left on the day-of-month choices task's head, 2e886ba49, not pushed). Rust: update_event_request, this and all following of a kept numbered series: NumberOfOccurrences = count minus the occurrences before the occurrence's own day (Graph originalStart, else start, in the series' zone; series_days counts the pattern's days as Exchange does); new Start after the last meeting -> KEPT_COUNT_GONE, nothing sent. Form: keptRepeatText {count, split} -> "11"/"0"/""; the sentence and Outlook's time line add ", 11 times" / ", once" / none left. Tests: calendar_count_left_tests.rs (days per pattern kind, the left table, D2 request test 11, moved-past-end sends nothing), net/moved_start tests 12 -> 11, backend_calendar_logic, tst_calendar_kept_words.qml (6 QML drills red). Rust tests, clippy and two Rust drills wait for a box.
+
+2026-12-26 (finisher), #2 on main's shape: task-1039-count-left-r1, ported from task-1039-count-left (2e886ba49, 091e20cd2, 717dadec5).
+- What it sends: this and all following events of a kept numbered series, its repeat or Start date changed, gets the number LEFT from the occurrence's own day (T1 D2: 11), not the whole 12 again. Only its title changed: no Recurrence, as Teams (T1 D1), and Exchange keeps 12 in all. Where Teams sends no end (T1 D2), OST keeps the end on purpose (decision above): so #2's "the same count Teams does" is met for the title edit, and differs by decision for the moved Start. Not ticked: its words need the coordinator's.
+- New since the first version: Outlook's time line says "until" the new series' own last meeting (kept_series_rule with the meetings left; it said the whole series' 12th). Refusals go through for_the_person.
+- A channel meeting's series has no "this and all following" (not offered, and the backend refuses it), so its words can't promise a count its save doesn't send.
+- QML drills (2026-12-26, each red at its predicted assert, nothing else red): the time line without the count, the rule asked for without the split, the count said for the whole series.
+- Rust, cloud run on Ubuntu 26.04, 2026-12-27, on the tree with this and the form's words together: 1199 desktop and 4741 engine tests passed, clippy both ways, qmllint nothing above the baseline, all 168 QML test files on Qt 6.10.2. Six drills, each red at the values predicted before the run: the whole count sent, a Start past the last meeting still sent, the series' zone name not read, the split taken from the occurrence's current start, an all-day day read in the local zone, and the time line's rule with the whole count.
+- Not checked: no live save with this build. T1's capture of Teams and Exchange stands for what the service does with the count.
 <!-- SECTION:NOTES:END -->
