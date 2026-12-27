@@ -339,8 +339,8 @@ fn is_ack_of(text: &str, id: u32) -> bool {
 
 /// The config to connect with, its Skype token renewed first when it has
 /// lapsed or is missing and a refresh token can renew it.
-async fn config_with_live_token() -> Result<Config> {
-    let config = Config::load().context("Failed to load config")?;
+async fn config_with_live_token() -> Result<std::sync::Arc<Config>> {
+    let config = Config::of_window().context("Failed to load config")?;
     if config.get_skype_token().is_none_or(|t| t.is_expired())
         && config.get_refresh_token().is_some()
     {
@@ -349,7 +349,7 @@ async fn config_with_live_token() -> Result<Config> {
         crate::auth::oauth::refresh_expired()
             .await
             .context("Token refresh failed")?;
-        return Config::load().context("Failed to load config");
+        return Config::of_window().context("Failed to load config");
     }
     Ok(config)
 }
@@ -865,7 +865,7 @@ where
     }
     // Have your presence (and the people you follow) pushed here, as
     // Teams' presenceUpdateEvent, instead of waiting for a poll.
-    let me = crate::config::Config::load()
+    let me = crate::config::Config::of_window()
         .ok()
         .and_then(|c| c.self_mri());
     // (Beside the session: its retries never hold up the socket's own

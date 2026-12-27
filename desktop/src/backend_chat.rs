@@ -8227,7 +8227,7 @@ impl qobject::ChatBackend {
 
     pub fn start_external_chat(mut self: Pin<&mut Self>, mri: &QString, name: &QString) {
         let (mri, name) = (mri.to_string(), name.to_string());
-        let Some(me) = teams_cli::config::Config::load()
+        let Some(me) = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.self_mri())
         else {
@@ -8269,7 +8269,7 @@ impl qobject::ChatBackend {
         if crate::backend::identity_mask::current().identity_hidden(&oid.to_string()) {
             return;
         }
-        let Some(me) = teams_cli::config::Config::load()
+        let Some(me) = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.object_id())
         else {
@@ -8280,7 +8280,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn one_on_one_chat_id(&self, oid: &QString) -> QString {
-        let Some(me) = teams_cli::config::Config::load()
+        let Some(me) = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.object_id())
         else {
@@ -8291,7 +8291,7 @@ impl qobject::ChatBackend {
 
     pub fn create_meeting_private_chat(self: Pin<&mut Self>, oids: &QString) {
         let asked = oids.to_string();
-        let Some(me) = teams_cli::config::Config::load()
+        let Some(me) = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.self_mri())
         else {
@@ -12069,7 +12069,7 @@ impl qobject::ChatBackend {
         let id = message_id.to_string();
         let channel = self.is_channel_conversation(&conv);
         let (url, label) = if channel {
-            let tenant = teams_cli::config::Config::load()
+            let tenant = teams_cli::config::Config::of_window()
                 .ok()
                 .and_then(|c| c.tenant_id())
                 .unwrap_or_default();
@@ -12137,7 +12137,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn custom_emoji_send_url(&self, document_id: &QString) -> QString {
-        let base = teams_cli::config::Config::load()
+        let base = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.get_region_gtms())
             .and_then(|g| {
@@ -14670,7 +14670,7 @@ impl qobject::ChatBackend {
         topic: &QString,
         first_message: &QString,
     ) {
-        let Some(me) = teams_cli::config::Config::load()
+        let Some(me) = teams_cli::config::Config::of_window()
             .ok()
             .and_then(|c| c.self_mri())
         else {
@@ -15398,7 +15398,7 @@ impl qobject::ChatBackend {
             .map(|_| channel.clone())
             .unwrap_or_else(|| team_thread.clone());
         if op == "copy-link" || op == "team-link" {
-            let tenant = teams_cli::config::Config::load()
+            let tenant = teams_cli::config::Config::of_window()
                 .ok()
                 .and_then(|c| c.tenant_id())
                 .unwrap_or_default();

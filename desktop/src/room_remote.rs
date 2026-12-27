@@ -742,7 +742,7 @@ async fn pair(h: &impl RoomCall, id: &str, m: &Message) {
     let Some((state, caps, _)) = h.now().await else {
         return;
     };
-    let config = teams_cli::config::Config::load().ok();
+    let config = teams_cli::config::Config::of_window().ok();
     let name = config
         .as_ref()
         .and_then(|c| c.display_name())
@@ -1078,7 +1078,7 @@ async fn connect(room_mri: String, thread_id: String, generation: u64) -> Result
     let Some((http, token)) = client().await else {
         return Err(rr::error::CONNECTION_FAILED);
     };
-    let config = teams_cli::config::Config::load().ok();
+    let config = teams_cli::config::Config::of_window().ok();
     let me = config
         .as_ref()
         .and_then(|c| c.self_mri())

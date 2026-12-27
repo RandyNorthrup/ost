@@ -280,13 +280,15 @@ async fn license_as_issued(client: &TeamsClient) -> Option<serde_json::Value> {
 /// A personal account's (Teams free's `consumerLicenseDetails`, Plans and
 /// upgrades' Verify subscription) come with a new Skype token.
 pub async fn refresh_license() -> Option<serde_json::Value> {
-    if crate::config::Config::load()
+    if crate::config::Config::of_window()
         .ok()?
         .identity()
         .is_some_and(|i| i.is_personal())
     {
         crate::auth::oauth::refresh().await.ok()?;
-        return crate::config::Config::load().ok()?.get_license_details();
+        return crate::config::Config::of_window()
+            .ok()?
+            .get_license_details();
     }
     let started = crate::auth::oauth::session();
     let l = fetch_license().await?;

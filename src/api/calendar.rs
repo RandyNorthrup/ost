@@ -367,7 +367,7 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
     } else {
         form
     };
-    let config = crate::config::Config::load()?;
+    let config = crate::config::Config::of_window()?;
     let me = Me {
         name: config.display_name().unwrap_or_default(),
         mail: cur
@@ -1762,11 +1762,10 @@ async fn outlook_rest_post(path: &str, body: &serde_json::Value) -> Result<serde
         None,
     )
     .await?;
-    let cfg = crate::config::Config::load().ok();
-    let tenant = cfg.as_ref().and_then(|c| c.tenant_id()).unwrap_or_default();
-    let anchor = cfg
-        .as_ref()
-        .and_then(|c| c.object_id())
+    let stored = crate::config::Config::of_window()?;
+    let tenant = stored.tenant_id().unwrap_or_default();
+    let anchor = stored
+        .object_id()
         .map(|o| format!("OID:{o}@{tenant}"))
         .unwrap_or_default();
     let resp = crate::auth::token_hosts::http_client()
@@ -3525,11 +3524,10 @@ impl OutlookBoot {
             None,
         )
         .await?;
-        let cfg = crate::config::Config::load().ok();
-        let tenant = cfg.as_ref().and_then(|c| c.tenant_id()).unwrap_or_default();
-        let anchor = cfg
-            .as_ref()
-            .and_then(|c| c.object_id())
+        let stored = crate::config::Config::of_window()?;
+        let tenant = stored.tenant_id().unwrap_or_default();
+        let anchor = stored
+            .object_id()
             .map(|o| format!("OID:{o}@{tenant}"))
             .unwrap_or_default();
         Ok(Self {
@@ -4375,15 +4373,12 @@ pub async fn owa_action(action: &str, body: &serde_json::Value) -> Result<serde_
         None,
     )
     .await?;
-    let tenant = crate::config::Config::load()
-        .ok()
-        .and_then(|c| c.tenant_id())
-        .unwrap_or_default();
+    let stored = crate::config::Config::of_window()?;
+    let tenant = stored.tenant_id().unwrap_or_default();
     static SESSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     let session = SESSION.get_or_init(|| uuid::Uuid::new_v4().to_string());
-    let anchor = crate::config::Config::load()
-        .ok()
-        .and_then(|c| c.object_id())
+    let anchor = stored
+        .object_id()
         .map(|o| format!("OID:{o}@{tenant}"))
         .unwrap_or_default();
     // encodeURIComponent, as the page encodes it: a space is %20 (a "+"
@@ -4538,13 +4533,10 @@ pub async fn ows(
         None,
     )
     .await?;
-    let tenant = crate::config::Config::load()
-        .ok()
-        .and_then(|c| c.tenant_id())
-        .unwrap_or_default();
-    let anchor = crate::config::Config::load()
-        .ok()
-        .and_then(|c| c.object_id())
+    let stored = crate::config::Config::of_window()?;
+    let tenant = stored.tenant_id().unwrap_or_default();
+    let anchor = stored
+        .object_id()
         .map(|o| format!("OID:{o}@{tenant}"))
         .unwrap_or_default();
     static SESSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -4713,8 +4705,8 @@ pub async fn calendar_prefs(client: &TeamsClient) -> Result<serde_json::Value> {
         },
         "week": week,
         "calendarId": calendar_id,
-        "objectId": crate::config::Config::load().ok().and_then(|c| c.object_id()).unwrap_or_default(),
-        "tenantId": crate::config::Config::load().ok().and_then(|c| c.tenant_id()).unwrap_or_default(),
+        "objectId": crate::config::Config::of_window().ok().and_then(|c| c.object_id()).unwrap_or_default(),
+        "tenantId": crate::config::Config::of_window().ok().and_then(|c| c.tenant_id()).unwrap_or_default(),
         // A Copilot licence (authz licenseDetails isCopilot): the calendar's
         // Copilot entry points.
         "copilot": client.license_details().and_then(|l| l.get("isCopilot").and_then(|b| b.as_bool())).unwrap_or(false),
@@ -12598,10 +12590,11 @@ pub async fn office_colleagues(
 async fn collaborators(mailbox: &str, start: &str, zone: &str) -> Result<Vec<String>> {
     let at = |t: &str| serde_json::json!({ "dateTime": t, "timeZone": { "name": zone } });
     // (Places names your mailbox by its object id, as the page does.)
-    let cfg = crate::config::Config::load().ok();
-    let oid = cfg
-        .as_ref()
-        .and_then(|c| Some(format!("OID:{}@{}", c.object_id()?, c.tenant_id()?)))
+    let stored = crate::config::Config::of_window()?;
+    let oid = stored
+        .object_id()
+        .zip(stored.tenant_id())
+        .map(|(o, t)| format!("OID:{o}@{t}"))
         .unwrap_or_else(|| mailbox.to_string());
     let body = serde_json::json!({
         "operationName": "GetCollaborators",

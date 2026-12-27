@@ -3998,7 +3998,7 @@ fn local_participant_for(
     call_tag: Option<String>,
     endpoint: (String, String),
 ) -> Result<LocalParticipant> {
-    let config = crate::config::Config::load()?;
+    let config = crate::config::Config::of_window()?;
     let mri = config.self_mri().context("Signed-in user has no MRI")?;
     let (trouter_surl, endpoint_id) = endpoint;
     let participant_id = participant_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());

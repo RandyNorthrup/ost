@@ -670,7 +670,7 @@ impl qobject::WebSso {
 /// is what the broker lists (its address can differ), else `passed`
 /// (QML's, before the first sign-in: none, or the address typed).
 fn account_name(passed: String) -> String {
-    teams_cli::config::Config::load()
+    teams_cli::config::Config::of_window()
         .ok()
         .and_then(|c| c.user_principal_name())
         .filter(|u| !u.is_empty())

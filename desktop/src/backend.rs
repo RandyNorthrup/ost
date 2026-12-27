@@ -5499,7 +5499,7 @@ async fn preheat_for_prejoin(
     let mut checks = teams_cli::calling::join_checks::JoinChecks::default();
     let mut info_out = false;
     // (Our MRI: the checks in a later update are ours.)
-    let me_mri = teams_cli::config::Config::load()
+    let me_mri = teams_cli::config::Config::of_window()
         .ok()
         .and_then(|c| c.self_mri())
         .unwrap_or_default();
@@ -5625,7 +5625,7 @@ async fn preheat_for_prejoin(
                         // A town hall we present in: Teams' split Join now.
                         let e = call.event();
                         let ev = if e.streaming && !call.streaming() {
-                            let me = teams_cli::config::Config::load().ok().and_then(|c| c.object_id()).unwrap_or_default();
+                            let me = teams_cli::config::Config::of_window().ok().and_then(|c| c.object_id()).unwrap_or_default();
                             let organizer = call.organizer_oid().is_some_and(|o| o.eq_ignore_ascii_case(&me));
                             serde_json::json!({ "joinAs": if organizer { "Organizer" } else { "Presenter" } }).to_string()
                         } else {
@@ -21157,7 +21157,7 @@ pub(crate) fn prefetch_photos(people: Vec<(String, String)>) {
     if let Some(dir) = photo_dir() {
         sweep_photo_cache_when_due(dir);
     }
-    let my_oid = teams_cli::config::Config::load()
+    let my_oid = teams_cli::config::Config::of_window()
         .ok()
         .and_then(|c| c.object_id());
     let mut seen = HashSet::new();
