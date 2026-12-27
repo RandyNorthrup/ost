@@ -31,6 +31,9 @@ pub enum What<'a> {
     /// A chat's members' read horizons, refused (403: "You don't have
     /// access to this"): Teams 26334 didn't ask for them in the same chat.
     ReadHorizons(&'a str),
+    /// A chat's thread (a 1:1 chat has none): not asked for again when the
+    /// chat is opened (`thread_read`), until a push names it.
+    Thread(&'a str),
 }
 
 impl What<'_> {
@@ -39,6 +42,7 @@ impl What<'_> {
             What::Drafts => "drafts".to_string(),
             What::RcMetadata(conv) => format!("rcmetadata {conv}"),
             What::ReadHorizons(conv) => format!("horizons {conv}"),
+            What::Thread(conv) => format!("thread {conv}"),
         }
     }
 }
@@ -135,7 +139,7 @@ fn asked_in(s: &State, scope: &str, what: What<'_>) -> Asked {
     let own = count(s, scope, &what.name());
     let all = match what {
         What::RcMetadata(_) => count(s, scope, ALL_RC),
-        What::Drafts | What::ReadHorizons(_) => 0,
+        What::Drafts | What::ReadHorizons(_) | What::Thread(_) => 0,
     };
     Asked(own, all, count(s, scope, ALL))
 }

@@ -10181,6 +10181,12 @@ impl qobject::ChatBackend {
             self.as_mut().rust_mut().scheduled_stale = false;
             self.as_mut().set_scheduled_json(QString::from("[]"));
         }
+        // (The chat's messages are there: its open is over, once what was
+        // asked with it has begun; TASK-0935.)
+        let opened = chat.clone();
+        let _ = self
+            .qt_thread()
+            .queue(move |_| api::thread_read::opened(&opened));
         self.load_scheduled_for((!chat.is_empty() && !chat.starts_with("48:")).then_some(chat));
     }
 
@@ -11249,6 +11255,8 @@ impl qobject::ChatBackend {
         if !chat_logic::loads_chat_members(&chat_id, || teams_value(&self.rust().teams_json)) {
             return;
         }
+        let loading = self.rust().messages_loads.opening() == Some(chat_id.as_str());
+        super::open_kept::expect(&chat_id, loading);
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let read = || retry_throttled(|| members_with_presence(&chat_id));

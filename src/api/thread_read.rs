@@ -10,7 +10,18 @@
 //! now asks through [`thread_view`]. A read asked for while another read
 //! of the thread is on its way gets that read's answer, or its error with
 //! its HTTP status. A read asked for after the last one finished sends a
-//! new request: nothing is kept.
+//! new request, but while its chat is being opened.
+//!
+//! A chat's open takes its thread from what OST kept (TASK-0935, TASK-1099:
+//! Teams' open reads no thread, its store has it). The desktop says when an
+//! open begins and ends ([`begin_opening`], [`opened`]) and what the chat
+//! list's row says of the thread then: its stamp (`version/rosterVersion`,
+//! which a pin, a member added or removed and a rename move). Within the
+//! open, every reader gets the kept thread while its stamp is the row's and
+//! nothing said it changed since it was read (a push naming the chat, a
+//! write of ours, pushes lost); else the first one reads it and the open's
+//! other readers get that read, also once it has finished. Outside an open
+//! (a call to join, a tab to change) a read is a new one, as before.
 
 use super::client::{HttpError, TeamsClient};
 use anyhow::{Context, Result};
@@ -144,9 +155,30 @@ fn key(client: &TeamsClient, url: &str) -> String {
 }
 
 /// The thread `thread` as the chat service has it, read once for everyone
-/// asking while a read is on its way.
+/// asking while a read is on its way; while its chat is being opened, as
+/// kept if that stands (the module's notes).
 pub async fn thread_view(client: &TeamsClient, thread: &str) -> Result<Arc<serde_json::Value>> {
-    shared(client, &thread_url(client, thread), Kind::Thread, thread).await
+    use super::missing::{What, known_missing};
+    let url = thread_url(client, thread);
+    let opening = with_kept(|k| k.opening.get(thread).map(|o| o.ready.subscribe()));
+    if let Some(mut ready) = opening {
+        // (An error: another open of it took this one's place.)
+        let _ = ready.wait_for(|ready| *ready).await;
+        if let Some(view) = kept_for_open(client, thread) {
+            tracing::debug!(thread, "thread as kept");
+            return Ok(view);
+        }
+        // (A 1:1 chat has none: 404, until a push names it.)
+        if known_missing(client, What::Thread(thread)) {
+            return Err(anyhow::Error::new(HttpError {
+                status: 404,
+                url,
+                body: String::new(),
+                retry_after: None,
+            }));
+        }
+    }
+    shared(client, &url, Kind::Thread, thread).await
 }
 
 fn conversation_url(client: &TeamsClient, conversation: &str) -> String {
@@ -182,6 +214,281 @@ enum Kind {
     Conversation,
 }
 
+/// A thread as last read for an open, or as the last run kept it.
+struct KeptThread {
+    view: Arc<serde_json::Value>,
+    /// The chat list row's stamp of the thread as it was asked for ("" when
+    /// the row said none).
+    stamp: String,
+    /// When it was asked for ([`Kept::seq`]; 0: in an earlier run).
+    asked: u64,
+    /// How often pushes had been lost then ([`Kept::losses`]).
+    losses: u64,
+    /// A call goes on in it: its liveness entry runs out by itself, so it
+    /// serves the open it was read for alone.
+    live: bool,
+}
+
+/// A chat being opened.
+struct Opening {
+    /// When it began ([`Kept::seq`]): a thread asked for since then was
+    /// read for this open.
+    began: u64,
+    /// Its row's stamp of the thread, "" when it says none.
+    stamp: String,
+    /// The chat list's rows were as the service has them.
+    list_current: bool,
+    /// Whether what an earlier run kept has been looked up: its readers
+    /// wait for that (one that asks first would read what is on the disk).
+    ready: Arc<tokio::sync::watch::Sender<bool>>,
+}
+
+#[derive(Default)]
+struct Kept {
+    /// Counts what is asked for and opened, in order.
+    seq: u64,
+    /// How often pushes were lost.
+    losses: u64,
+    threads: HashMap<String, KeptThread>,
+    opening: HashMap<String, Opening>,
+    /// How often something said each thread changed: a read on its way
+    /// since before isn't kept.
+    changes: HashMap<String, u64>,
+}
+
+static KEPT: Mutex<Option<Kept>> = Mutex::new(None);
+
+/// Threads kept at most: the ones asked for longest ago go first.
+const KEEP_THREADS: usize = 64;
+
+fn with_kept<R>(f: impl FnOnce(&mut Kept) -> R) -> R {
+    f(KEPT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default))
+}
+
+/// An open's hold: what waits for its look at the disk goes on when it says
+/// so, or when its load ends, however it ends.
+pub struct OpenBegun(Arc<tokio::sync::watch::Sender<bool>>);
+
+impl OpenBegun {
+    /// What an earlier run kept has been looked up ([`restore`]d or not).
+    pub fn ready(&self) {
+        self.0.send_replace(true);
+    }
+}
+
+impl Drop for OpenBegun {
+    fn drop(&mut self) {
+        self.ready();
+    }
+}
+
+/// `chat` is being opened, and the chat list's row gives its thread the
+/// stamp `stamp` ("": none); `list_current`: the rows are as the service
+/// has them. Its readers wait until [`OpenBegun::ready`].
+pub fn begin_opening(chat: &str, stamp: &str, list_current: bool) -> OpenBegun {
+    with_kept(|k| {
+        k.seq += 1;
+        // (Its readers may be waiting already: [`expect_opening`].)
+        let ready = match k.opening.get(chat) {
+            Some(o) if !*o.ready.borrow() => o.ready.clone(),
+            _ => Arc::new(tokio::sync::watch::channel(false).0),
+        };
+        k.opening.insert(
+            chat.to_string(),
+            Opening {
+                began: k.seq,
+                stamp: stamp.to_string(),
+                list_current,
+                ready: ready.clone(),
+            },
+        );
+        OpenBegun(ready)
+    })
+}
+
+/// `chat`'s open is about to begin (its load is on its way to
+/// [`begin_opening`]): its readers wait for it. Any other chat's is over.
+pub fn expect_opening(chat: &str) {
+    with_kept(|k| {
+        k.opening.retain(|c, _| c == chat);
+        k.seq += 1;
+        let began = k.seq;
+        k.opening
+            .entry(chat.to_string())
+            .or_insert_with(|| Opening {
+                began,
+                stamp: String::new(),
+                list_current: false,
+                ready: Arc::new(tokio::sync::watch::channel(false).0),
+            });
+    });
+}
+
+/// `chat`'s open is over: a read of its thread is a new one again.
+pub fn opened(chat: &str) {
+    with_kept(|k| k.opening.remove(chat));
+}
+
+/// The chat list was read again, so what an open on its way was told of its
+/// row may be behind: only what is read for that open serves it.
+pub fn list_read_again() {
+    with_kept(|k| k.opening.values_mut().for_each(|o| o.stamp.clear()));
+}
+
+/// Pushes were lost: a thread read before counts again only once the chat
+/// list, read since, still gives its stamp.
+pub fn pushes_lost() {
+    with_kept(|k| k.losses += 1);
+    list_read_again();
+}
+
+/// What a thread's reader starts from.
+struct Ask {
+    seq: u64,
+    changes: u64,
+    losses: u64,
+    /// Its open's stamp; None outside an open.
+    opening: Option<String>,
+}
+
+fn ask(thread: &str) -> Ask {
+    with_kept(|k| {
+        k.seq += 1;
+        Ask {
+            seq: k.seq,
+            changes: k.changes.get(thread).copied().unwrap_or(0),
+            losses: k.losses,
+            opening: k.opening.get(thread).map(|o| o.stamp.clone()),
+        }
+    })
+}
+
+/// The kept thread an open of `thread` may take, if it is being opened.
+fn kept_for_open(client: &TeamsClient, thread: &str) -> Option<Arc<serde_json::Value>> {
+    let key = key(client, &thread_url(client, thread));
+    with_kept(|k| {
+        let (o, t) = (k.opening.get(thread)?, k.threads.get(&key)?);
+        let for_this_open = t.asked >= o.began;
+        let unchanged = !t.live
+            && !o.stamp.is_empty()
+            && o.stamp == t.stamp
+            && (o.list_current || t.losses == k.losses);
+        (for_this_open || unchanged).then(|| t.view.clone())
+    })
+}
+
+/// Whether a call goes on in `thread` by its liveness entries.
+fn has_live_call(thread: &serde_json::Value) -> bool {
+    thread["properties"].as_object().is_some_and(|p| {
+        p.iter().any(|(k, v)| {
+            k.starts_with("awareness_conversationLiveState")
+                && v.as_str().is_some_and(|v| v.contains("Active"))
+        })
+    })
+}
+
+fn keep(client: &TeamsClient, thread: &str, a: Ask, view: &Arc<serde_json::Value>) {
+    let Some(stamp) = a.opening else { return };
+    let key = key(client, &thread_url(client, thread));
+    with_kept(|k| {
+        if k.changes.get(thread).copied().unwrap_or(0) != a.changes {
+            return;
+        }
+        k.threads.insert(
+            key,
+            KeptThread {
+                view: view.clone(),
+                stamp,
+                asked: a.seq,
+                losses: a.losses,
+                live: has_live_call(view),
+            },
+        );
+        while k.threads.len() > KEEP_THREADS {
+            let oldest = k.threads.iter().min_by_key(|(_, t)| t.asked);
+            let Some(oldest) = oldest.map(|(key, _)| key.clone()) else {
+                break;
+            };
+            k.threads.remove(&oldest);
+        }
+    });
+}
+
+/// `thread` as an earlier run kept it with the stamp `stamp`, which the
+/// chat list, current, still gives it. This run's own stays.
+pub fn restore(client: &TeamsClient, thread: &str, stamp: &str, view: serde_json::Value) {
+    let key = key(client, &thread_url(client, thread));
+    with_kept(|k| {
+        if k.threads.get(&key).is_some_and(|t| t.stamp == stamp) {
+            return;
+        }
+        let losses = k.losses;
+        k.threads.insert(
+            key,
+            KeptThread {
+                view: Arc::new(view),
+                stamp: stamp.to_string(),
+                asked: 0,
+                losses,
+                live: false,
+            },
+        );
+    });
+}
+
+/// What the next run needs of the thread kept with `stamp`: who is in it
+/// (their ids alone) and its properties, without a call's liveness.
+pub fn for_next_run(client: &TeamsClient, thread: &str, stamp: &str) -> Option<serde_json::Value> {
+    let key = key(client, &thread_url(client, thread));
+    let view = with_kept(|k| {
+        let t = k.threads.get(&key)?;
+        (!stamp.is_empty() && t.stamp == stamp && !t.live).then(|| t.view.clone())
+    })?;
+    let members: Vec<_> = view["members"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| serde_json::json!({ "id": m["id"] }))
+        .collect();
+    let mut properties = view["properties"].clone();
+    if let Some(p) = properties.as_object_mut() {
+        p.retain(|k, _| !k.starts_with("awareness_"));
+    }
+    Some(serde_json::json!({ "members": members, "properties": properties }))
+}
+
+/// A new start, for tests: nothing of `thread` kept or being opened.
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub fn forget_for_tests(thread: &str) {
+    changed(thread);
+    opened(thread);
+}
+
+/// Something changed `thread` (or may have): what is kept of it goes, and a
+/// read on its way isn't kept.
+fn changed(thread: &str) {
+    let part = thread_part(thread);
+    with_kept(|k| {
+        *k.changes.entry(thread.to_string()).or_default() += 1;
+        k.threads.retain(|key, _| !key.contains(&part));
+    });
+    super::missing::changed(super::missing::What::Thread(thread));
+}
+
+fn thread_part(thread: &str) -> String {
+    format!("/v1/threads/{}?", super::path_segment(thread))
+}
+
+fn status_of(e: &anyhow::Error) -> Option<u16> {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<HttpError>())
+        .map(|h| h.status)
+}
+
 /// `url`'s answer, read once for everyone asking while a read of it is on
 /// its way.
 async fn shared(
@@ -209,6 +516,13 @@ async fn shared(
             answer.clone().into_result()
         }
         _ => {
+            // (Once this reader's turn has come: a thread read for its open
+            // meanwhile, by one that let go of the slot, is this one's too.)
+            if let (Kind::Thread, Some(view)) = (kind, kept_for_open(client, id)) {
+                return Ok(view);
+            }
+            let from = ask(id);
+            let missing = super::missing::asked(super::missing::What::Thread(id));
             // (With "… read shared", what a run's log needs to tell a
             // reader that shared a read from one that sent its own.)
             match kind {
@@ -231,6 +545,14 @@ async fn shared(
                 Ok(Arc::new(v))
             }
             .await;
+            match (kind, &read) {
+                (Kind::Thread, Ok(view)) => keep(client, id, from, view),
+                (Kind::Thread, Err(e)) if status_of(e) == Some(404) => {
+                    let what = super::missing::What::Thread(id);
+                    super::missing::found_missing(client, what, missing);
+                }
+                _ => {}
+            }
             *last = Some(Answer::of(&read));
             slot.finished.fetch_add(1, Ordering::SeqCst);
             read
@@ -273,17 +595,19 @@ pub fn wrote(client: &TeamsClient, method: &reqwest::Method, url: &str) {
 /// Every account's next read of `thread` sends a request of its own, even
 /// while one is on its way: its roster changed (a pushed AddMember or
 /// DeleteMember, a thread update), and a read asked before that isn't
-/// shared after it (Codex on #980).
+/// shared after it (Codex on #980), nor is what was kept of it.
 pub fn read_afresh_everywhere(thread: &str) {
-    let part = format!("/v1/threads/{}?", super::path_segment(thread));
+    changed(thread);
+    let part = thread_part(thread);
     if let Some(map) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         map.retain(|k, _| !k.contains(&part));
     }
 }
 
 /// The next read of `thread` sends a request of its own, even while one is
-/// on its way (a read before a write: a pin's list).
+/// on its way (a read before a write: a pin's list), or one is kept.
 pub fn read_afresh(client: &TeamsClient, thread: &str) {
+    changed(thread);
     let key = key(client, &thread_url(client, thread));
     if let Some(map) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
         map.remove(&key);
@@ -479,5 +803,222 @@ mod tests {
         let (a, b) = tokio::join!(first, second);
         assert!(a.is_ok() && b.is_ok());
         assert_eq!(server.requests_to(&url_of(thread)).len(), 2);
+    }
+
+    /// The opens' tests' turn: pushes lost and the list read again reach
+    /// every open.
+    static OPENS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    /// The thread as the service gives it from now on.
+    fn thread_says(server: &MockServer, thread: &str, topic: &str) {
+        server.json(
+            "GET",
+            &url_of(thread),
+            200,
+            json!({ "members": [{ "id": "8:orgid:aaaa", "role": "Admin" }],
+                    "properties": { "topic": topic, "awareness_x": "1" } }),
+        );
+    }
+
+    async fn topic(client: &TeamsClient, thread: &str) -> String {
+        let v = thread_view(client, thread).await.unwrap();
+        v["properties"]["topic"].as_str().unwrap().to_string()
+    }
+
+    /// TASK-0935: an open takes the thread as it was read for an earlier one
+    /// while the chat list gives it the same stamp; a new stamp, a push
+    /// naming the chat, a write of ours and pushes lost have it read again,
+    /// once for all the open's readers. Outside an open each read is a new
+    /// one.
+    #[tokio::test]
+    async fn an_open_takes_the_thread_as_kept_while_nothing_changed_it() {
+        let _turn = OPENS.lock().await;
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:kept-net0935@thread.v2";
+        let reads = || server.requests_to(&url_of(thread)).len();
+        let opens = |stamp: &'static str, current: bool| {
+            let client = &client;
+            async move {
+                let open = begin_opening(thread, stamp, current);
+                open.ready();
+                let first = topic(client, thread).await;
+                assert_eq!(topic(client, thread).await, first, "its other readers");
+                opened(thread);
+                first
+            }
+        };
+        thread_says(&server, thread, "one");
+        assert_eq!(opens("5/7", true).await, "one");
+        assert_eq!(
+            reads(),
+            1,
+            "an open's readers share a read that has finished"
+        );
+        thread_says(&server, thread, "two");
+        assert_eq!(opens("5/7", true).await, "one");
+        // (The list's rows not known to be current: no push was lost since
+        // the read, so it stands all the same.)
+        assert_eq!(opens("5/7", false).await, "one");
+        assert_eq!(reads(), 1);
+        assert_eq!(topic(&client, thread).await, "two", "no open: read");
+        assert_eq!(opens("6/7", true).await, "two", "another stamp: read");
+        assert_eq!(reads(), 3);
+        // Without a stamp, only what was read for the open itself.
+        assert_eq!(opens("", true).await, "two");
+        assert_eq!(opens("", true).await, "two");
+        assert_eq!(reads(), 5);
+        assert_eq!(opens("6/7", true).await, "two");
+        assert_eq!(reads(), 6);
+        read_afresh_everywhere(thread);
+        assert_eq!(opens("6/7", true).await, "two");
+        assert_eq!(reads(), 7, "a push named it");
+        wrote(
+            &client,
+            &reqwest::Method::PUT,
+            &format!("{}x", url_of(thread)),
+        );
+        assert_eq!(opens("6/7", true).await, "two");
+        assert_eq!(reads(), 8, "a write of ours");
+        pushes_lost();
+        assert_eq!(opens("6/7", true).await, "two");
+        assert_eq!(reads(), 8, "the list, read since, still gives its stamp");
+        assert_eq!(opens("6/7", false).await, "two");
+        assert_eq!(reads(), 9, "pushes lost since, and no list read");
+    }
+
+    /// The change that comes while a read is on its way: that answer is from
+    /// before it, and isn't kept.
+    #[tokio::test]
+    async fn a_thread_changed_while_it_was_read_isnt_kept() {
+        let _turn = OPENS.lock().await;
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:kept-late-net0935@thread.v2";
+        slow_thread(&server, thread, 200);
+        let open = begin_opening(thread, "5/7", true);
+        open.ready();
+        let change = async {
+            while server.requests_to(&url_of(thread)).is_empty() {
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+            read_afresh_everywhere(thread);
+        };
+        let (read, ()) = tokio::join!(thread_view(&client, thread), change);
+        assert!(read.is_ok());
+        thread_view(&client, thread).await.unwrap();
+        assert_eq!(server.requests_to(&url_of(thread)).len(), 2);
+        // The list read again meanwhile: what was read for this open still
+        // serves it, what an earlier one kept doesn't.
+        list_read_again();
+        thread_view(&client, thread).await.unwrap();
+        assert_eq!(server.requests_to(&url_of(thread)).len(), 2);
+        let again = begin_opening(thread, "5/7", true);
+        again.ready();
+        list_read_again();
+        thread_view(&client, thread).await.unwrap();
+        assert_eq!(server.requests_to(&url_of(thread)).len(), 3);
+        opened(thread);
+    }
+
+    /// An open's readers wait for its look at the disk, however it ends, and
+    /// what an earlier run kept serves them; the ids and the properties are
+    /// all that is kept for the next run.
+    #[tokio::test]
+    async fn an_opens_readers_wait_for_what_an_earlier_run_kept() {
+        let _turn = OPENS.lock().await;
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let thread = "19:kept-disk-net0935@thread.v2";
+        thread_says(&server, thread, "one");
+        begin_opening(thread, "5/7", true).ready();
+        topic(&client, thread).await;
+        opened(thread);
+        assert!(for_next_run(&client, thread, "6/7").is_none());
+        let kept = for_next_run(&client, thread, "5/7").unwrap();
+        assert_eq!(
+            kept,
+            json!({ "members": [{ "id": "8:orgid:aaaa" }], "properties": { "topic": "one" } })
+        );
+        forget_for_tests(thread);
+        // The members asked before the load began.
+        expect_opening(thread);
+        let load = async {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            let open = begin_opening(thread, "5/7", true);
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            restore(&client, thread, "5/7", kept);
+            open.ready();
+        };
+        let (read, ()) = tokio::join!(topic(&client, thread), load);
+        assert_eq!(read, "one");
+        assert_eq!(server.requests_to(&url_of(thread)).len(), 1);
+        // A load that ends without a word, and an open that never began.
+        drop(begin_opening(thread, "9/9", true));
+        topic(&client, thread).await;
+        opened(thread);
+        expect_opening(thread);
+        tokio::join!(topic(&client, thread), async { opened(thread) });
+        assert_eq!(server.requests_to(&url_of(thread)).len(), 3);
+    }
+
+    /// A 1:1 chat without a thread (404) isn't asked for it again on each
+    /// open, until a push names it. A call going on isn't kept past its
+    /// open, and another account gets nothing of this one's.
+    #[tokio::test]
+    async fn no_thread_a_live_call_and_another_account() {
+        let _turn = OPENS.lock().await;
+        let server = MockServer::start();
+        let client = server.sign_in();
+        let reads = |thread: &str| server.requests_to(&url_of(thread)).len();
+        let none = "19:kept-none-net0935@unq.gbl.spaces";
+        server.json("GET", &url_of(none), 404, json!({ "errorCode": 404 }));
+        for _ in 0..2 {
+            begin_opening(none, "", true).ready();
+            let e = thread_view(&client, none).await.unwrap_err();
+            assert!(format!("{e:#}").contains("HTTP 404"), "{e:#}");
+        }
+        assert_eq!(reads(none), 1);
+        read_afresh_everywhere(none);
+        assert!(thread_view(&client, none).await.is_err());
+        assert_eq!(reads(none), 2);
+        opened(none);
+        assert!(thread_view(&client, none).await.is_err());
+        assert_eq!(reads(none), 3, "no open: asked");
+
+        let live = "19:kept-live-net0935@thread.v2";
+        server.json(
+            "GET",
+            &url_of(live),
+            200,
+            json!({ "members": [], "properties": {
+                "awareness_conversationLiveState:1": "{\"status\":\"Active\",\"expiration\":1}" } }),
+        );
+        for n in 1..=2 {
+            begin_opening(live, "5/7", true).ready();
+            thread_view(&client, live).await.unwrap();
+            thread_view(&client, live).await.unwrap();
+            assert_eq!(reads(live), n);
+        }
+        assert!(for_next_run(&client, live, "5/7").is_none());
+        opened(live);
+
+        let both = "19:kept-account-net0935@thread.v2";
+        thread_says(&server, both, "mine");
+        begin_opening(both, "5/7", true).ready();
+        topic(&client, both).await;
+        let mut other = crate::test_support::signed_in_config();
+        other.set_identity(crate::identity::AccountIdentity::work(
+            "22222222-3333-4444-5555-666666666666",
+            Some(crate::test_support::TENANT.into()),
+            None,
+            None,
+        ));
+        let other = server.sign_in_with(other);
+        thread_says(&server, both, "theirs");
+        begin_opening(both, "5/7", true).ready();
+        assert_eq!(topic(&other, both).await, "theirs");
+        assert!(for_next_run(&other, "19:kept-none@thread.v2", "5/7").is_none());
+        opened(both);
     }
 }
