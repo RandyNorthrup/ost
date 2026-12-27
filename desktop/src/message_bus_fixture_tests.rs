@@ -36,15 +36,19 @@ impl Bus {
 
     /// In the folder `dir`, as `bus` (see `test_support::own_session`).
     pub(crate) async fn start_in(dir: PathBuf) -> Bus {
-        let daemon = Self::daemon(&dir).await;
-        Bus { dir, daemon }
+        let bus = Bus {
+            daemon: Self::daemon(&dir),
+            dir,
+        };
+        bus.up().await;
+        bus
     }
 
-    async fn daemon(dir: &std::path::Path) -> Child {
+    fn daemon(dir: &std::path::Path) -> Child {
         let root = std::env::var_os("CARGO_MANIFEST_DIR")
             .map(PathBuf::from)
             .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")));
-        let daemon = Command::new("dbus-daemon")
+        Command::new("dbus-daemon")
             .arg(format!(
                 "--config-file={}",
                 root.join("../tools/coverage/private-bus.conf").display()
@@ -52,10 +56,14 @@ impl Bus {
             .arg(format!("--address={}", Self::address(dir)))
             .args(["--nofork", "--nopidfile"])
             .spawn()
-            .expect("dbus-daemon (the Coverage job installs it)");
+            .expect("dbus-daemon (the Coverage job installs it)")
+    }
+
+    /// Until it listens.
+    async fn up(&self) {
         for _ in 0..200 {
-            if dir.join("bus").exists() {
-                return daemon;
+            if self.dir.join("bus").exists() {
+                return;
             }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
@@ -74,7 +82,8 @@ impl Bus {
     }
 
     pub(crate) async fn start_again(&mut self) {
-        self.daemon = Self::daemon(&self.dir).await;
+        self.daemon = Self::daemon(&self.dir);
+        self.up().await;
     }
 
     /// OST's connections to it.

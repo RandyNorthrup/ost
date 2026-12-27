@@ -68,7 +68,7 @@ async fn a_lost_connection_is_noticed_and_made_again() {
         assert!(others.try_recv().is_err(), "{n}: one connection at a time");
         other.close().await.unwrap();
     }
-    soon("a third", others.recv()).await.unwrap();
+    let _third = soon("a third", others.recv()).await.unwrap();
     soon("followed", followed.recv()).await.unwrap();
     task.abort();
 }
