@@ -225,7 +225,7 @@ Window {
         regenerate(t.id)
         // Teams' sound for it (Settings ▸ Notifications ▸ Sound).
         if (!t.silent && t.kind !== "call" && t.sound) {
-            root.readDevices(); soundLoader.active = true
+            soundLoader.active = true
             var sound = soundLoader.item as MediaPlayer
             sound.stop()
             // (Settings ▸ Devices' speaker as it is now, as Teams switches at
@@ -235,6 +235,7 @@ Window {
             if (speaker && sound.audioOutput.device.description !== speaker.description) sound.audioOutput.device = speaker
             sound.source = "../assets/sounds/" + t.sound + ".mp3"
             sound.play()
+            lateSound.restart()
         }
     }
     /// Teams' keys for the newest "meeting started" card (Ctrl+Shift+J
@@ -383,6 +384,17 @@ Window {
         }
     }
 
+    // A sound server that stands still takes no more than the player's
+    // buffer (0.1 s), and plays the rest once it answers. A notification's
+    // sound that late says nothing any more: dropped (TASK-1211).
+    Timer { id: lateSound; interval: 2000; onTriggered: root.dropLateSound() }
+    function dropLateSound() {
+        const sound = soundLoader.item as MediaPlayer
+        // (Played to its end, it is past that too.)
+        if (!sound || sound.position >= 200) return
+        console.info("BANNER sound dropped: not heard in time", sound.source)
+        sound.stop()
+    }
     // (Made for the first sound: a media player starts the media backend
     // when it's made; TASK-0505.)
     Loader {
@@ -400,9 +412,10 @@ Window {
     /// The speaker chosen in Settings ▸ Devices (Teams plays notification
     /// sounds there), else the default.
     // (Read just after the main window's first frame, which Main.qml asks
-    // for with readDevices(): reading the devices loads Qt Multimedia's
-    // backend, about 90 ms, which the first frame needn't wait for; and
-    // before the first sound if that comes sooner. TASK-0492.)
+    // for with readDevices(), or half a second after a start without a
+    // window; never for a sound or a ring, which take what is known then.
+    // TASK-0492, TASK-1211.)
+    Timer { interval: 500; running: !root.outputs; onTriggered: root.readDevices() }
     property MediaDevices outputs: null
     Component { id: outputsMaker; MediaDevices {} }
     function readDevices() {
@@ -413,9 +426,9 @@ Window {
         root.outputs.audioOutputsChanged.connect(root.keepDevices)
         console.info("BANNER devices", root.outputList.length)
     }
-    // The speakers as last listed, and the default: asking for them again
-    // asks the sound server each time (a sound read them twice, 3-5 ms;
-    // TASK-0492), so they're kept until they change.
+    // The speakers as last listed, and the default, for the banners' sounds
+    // and the ring (CallRinger): kept until they change (reading them twice
+    // for a sound took 3-5 ms; TASK-0492).
     property var outputList: []
     property var outputDefault: null
     function keepDevices() { root.outputList = root.outputs.audioOutputs; root.outputDefault = root.outputs.defaultAudioOutput }

@@ -4,7 +4,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtMultimedia
 import QtQuick.Window
 import QtQuick.Dialogs
 import com.ost.desktop
@@ -1537,48 +1536,12 @@ Window {
         const own = list && list.ringToneAssignments ? list.ringToneAssignments.find(a => a.type === kind) : null
         return own && own.value ? own.value : "Ring"
     }
-    MediaDevices { id: ringDevices }
-    function outputNamed(name) {
-        return ringDevices.audioOutputs.find(d => d.description === name || d.id == name) || null
-    }
-    // The ringers, made the first time a call rings (TASK-0505: a media
-    // player opens its file and the media backend when it's made).
-    component SecondRinger: MediaPlayer {
-        /// Settings' Secondary ringer: its speaker, nothing without one.
-        property var device
-    }
-    component Ringers: QtObject {
-        readonly property MediaPlayer ringer: MediaPlayer {
-            id: ringer
-            source: "../assets/sounds/" + window.ringtoneName.toLowerCase() + ".mp3"
-            loops: MediaPlayer.Infinite
-            audioOutput: AudioOutput { device: window.outputNamed(settingsBackend.setting("speakerDevice")) || ringDevices.defaultAudioOutput }
-            onErrorOccurred: (e, msg) => console.warn("RINGER error", source, msg)
-            onPlayingChanged: console.info("RINGER", playing ? "playing" : "stopped", source)
-        }
-        readonly property SecondRinger secondRinger: SecondRinger {
-            id: secondRinger
-            source: ringer.source
-            loops: MediaPlayer.Infinite
-            device: window.outputNamed(settingsBackend.setting("secondaryRinger"))
-            audioOutput: AudioOutput { device: secondRinger.device || ringDevices.defaultAudioOutput }
-        }
-    }
-    Loader {
+    // (On the speakers the banners keep: a ring never asks for them.)
+    CallRinger {
         id: ringers
-        active: false
-        sourceComponent: Component { Ringers {} }
-    }
-    Connections {
-        target: callBackend
-        function onRingerOnChanged() {
-            if (callBackend.ringerOn) {
-                ringers.active = true
-                const r = ringers.item as Ringers
-                r.ringer.play()
-                if (r.secondRinger.device) r.secondRinger.play()
-            } else if (ringers.item) { const r = ringers.item as Ringers; r.ringer.stop(); r.secondRinger.stop() }
-        }
+        ringtone: window.ringtoneName
+        speakers: banners.outputList
+        defaultSpeaker: banners.outputDefault
     }
     // The incoming call is a banner while it rings.
     readonly property bool ringing: callBackend.callState === "ringing"
