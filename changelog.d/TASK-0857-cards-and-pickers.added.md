@@ -14,3 +14,6 @@
 - Keyboard: Drafts works by keyboard: Tab reaches the Channels and Chats
   filters and the drafts, the arrows move along them, and Enter or Space
   opens a draft (TASK-0857).
+- Keyboard: a call's Call health pane works by keyboard: Tab reaches its
+  buttons, Up and Down move along a page's metrics, and each one's help shows
+  as the keyboard gets to it (TASK-0857).
