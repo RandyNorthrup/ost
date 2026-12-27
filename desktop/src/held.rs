@@ -134,7 +134,9 @@ pub(crate) fn with_leads(json: &str, known: &mut Leads) -> String {
 /// Whether `path`, a file of the held item `id`, still leads where it did
 /// when it was held (the same link to the same place counts). Where that
 /// isn't known, whether it's there and no link itself. True for a path the
-/// item doesn't have.
+/// item doesn't have: that's its clip's, which only the recorder and the
+/// renderer name, in OST's own owner-only folder and never through a link
+/// (`recorder_file`, `render_own_clip`; TASK-0995).
 pub(crate) fn stands(known: &Leads, id: &str, path: &str) -> bool {
     match known.get(id).and_then(|files| files.get(path)) {
         None => true,
