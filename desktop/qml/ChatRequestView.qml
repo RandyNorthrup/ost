@@ -5,6 +5,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "focus_onward.mjs" as FocusOnward
+import "focus_scroll.mjs" as FocusScroll
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Teams' chat request (a 1:1 chat someone outside your org, on Teams free,
 // started with you: your membership's relationshipState.inQuarantine).
@@ -31,6 +35,10 @@ import QtQuick.Controls.Basic
 // your organization" line and no disclaimer; its preview bar holds "{name}
 // wants to chat with you" (14/20 semibold) and the spam warning (14/20) at
 // the left, Block and Accept at the right, 16 from the bottom.
+// By keyboard (TASK-0857) the preview link, Block and Accept are a Tab stop
+// each, in the order they read, pressed by Enter or Space. The preview takes
+// the link away: the keyboard is on the bar's Block. Answered, the request
+// goes, and the keyboard goes on after it.
 Rectangle {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -52,6 +60,23 @@ Rectangle {
     signal accept()
     signal block()
     signal preview()
+    /// The keyboard was on something that went, with the page, its bar or the
+    /// whole request. (Hidden items keep the focus.)
+    onPreviewingChanged: Qt.callLater(root.leaveHidden)
+    onVisibleChanged: if (!visible) Qt.callLater(root.leaveHidden)
+    function leaveHidden() {
+        const f = root.Window.activeFocusItem
+        if (!f || f.visible || !FocusWithin.within(f, root)) return
+        if (!root.visible) FocusOnward.leave(root, f)
+        else (!previewing ? pageBlock : personal ? personalBlock : barBlock).forceActiveFocus(Qt.OtherFocusReason)
+    }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
 
     readonly property string personName: person && person.name ? person.name : ""
     readonly property string personMail: person && person.mail ? person.mail : ""
@@ -67,6 +92,8 @@ Rectangle {
         contentHeight: root.previewing ? height : Math.max(height, root.personal ? content.y + content.height + 24 : disclaimer.y + disclaimer.height + 12)
         boundsBehavior: Flickable.StopAtBounds
         clip: true
+        readonly property Item focusedItem: Window.activeFocusItem
+        onFocusedItemChanged: FocusScroll.reveal(scroller, focusedItem)
         interactive: !root.previewing && contentHeight > height
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         Column {
@@ -155,6 +182,12 @@ Rectangle {
                             color: root.th.brandForeground1
                             HoverHandler { id: previewHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.preview() }
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.preview() }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.preview() }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.preview() }
+                            FocusOutline { anchors.margins: -2 }
+                            Accessible.onPressAction: root.preview()
                             Accessible.role: Accessible.Link
                             Accessible.name: text
                         }
@@ -165,7 +198,7 @@ Rectangle {
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 spacing: 8
-                RequestButton { text: qsTr("Block"); onClicked: root.block() }
+                RequestButton { id: pageBlock; text: qsTr("Block"); onClicked: root.block() }
                 RequestButton { text: qsTr("Accept"); onClicked: root.accept() }
             }
         }
@@ -221,7 +254,7 @@ Rectangle {
             id: barButtons
             anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
             spacing: 10
-            RequestButton { text: qsTr("Block"); onClicked: root.block() }
+            RequestButton { id: personalBlock; text: qsTr("Block"); onClicked: root.block() }
             RequestButton { text: qsTr("Accept"); onClicked: root.accept() }
         }
     }
@@ -235,7 +268,7 @@ Rectangle {
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 8
-            RequestButton { text: qsTr("Block"); onClicked: root.block() }
+            RequestButton { id: barBlock; text: qsTr("Block"); onClicked: root.block() }
             RequestButton { text: qsTr("Accept"); onClicked: root.accept() }
         }
     }
@@ -257,6 +290,14 @@ Rectangle {
         }
         HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { enabled: !root.busy; onTapped: btn.clicked() }
+        // (Off while asking, it keeps the focus: Qt can't take a focused item
+        // out of the Tab order.)
+        activeFocusOnTab: !root.busy || activeFocus
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e, !root.busy)) btn.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e, !root.busy)) btn.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e, !root.busy)) btn.clicked() }
+        FocusOutline {}
+        Accessible.onPressAction: if (!root.busy) btn.clicked()
         Accessible.role: Accessible.Button
         Accessible.name: text
     }
