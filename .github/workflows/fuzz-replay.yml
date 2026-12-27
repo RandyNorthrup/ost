@@ -181,6 +181,7 @@ on:
       - src/calling/relays.rs
       - src/calling/remb.rs
       - src/calling/reoffer_pace.rs
+      - src/calling/room_devices.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
@@ -411,6 +412,7 @@ on:
       - src/calling/relays.rs
       - src/calling/remb.rs
       - src/calling/reoffer_pace.rs
+      - src/calling/room_devices.rs
       - src/calling/room_mode.rs
       - src/calling/roster.rs
       - src/calling/rtcp.rs
