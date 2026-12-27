@@ -1481,8 +1481,9 @@ fn open_chat_mocks(server: &MockServer, seg: &str, chat: &str) -> String {
 /// read: as Teams (its query answers null from the next open on), the next
 /// open shows no Seen, not the earlier open's, and a pushed receipt brings
 /// none back; switched on again, the next open reads them and receipts move
-/// Seen again. (The chat left open keeps what it shows until then, as
-/// Teams' open query isn't asked again when the setting changes.)
+/// Seen again. (Teams asks a chat's query again when the chat is shown
+/// again, after its Settings page; the open chat here follows the switch
+/// where Settings saves it: the_open_chats_seen_follows_your_own_switch.)
 #[tokio::test]
 async fn an_old_seen_doesnt_outlive_read_receipts_switched_off() {
     use teams_cli::api::messages::SeenRule;
@@ -1519,7 +1520,7 @@ async fn an_old_seen_doesnt_outlive_read_receipts_switched_off() {
     api::messages::set_read_receipts_enabled(&client, false)
         .await
         .unwrap();
-    // (Left open: as it was, until the next open.)
+    // (Saved alone, with nothing told to follow it.)
     assert_eq!(api::messages::kept_seen_rule(chat), Some(Some(rule)));
     assert_eq!(open().await, None);
     assert_eq!(horizons_asked(), 1);
@@ -4605,6 +4606,89 @@ async fn the_open_chats_seen_follows_a_messaging_policy_that_comes_later() {
     assert!(shown(), "no Seen under Everyone");
     assert_eq!(asked(), 2);
     server_timelines().lock().unwrap().remove(chat);
+}
+
+/// TASK-1263: your own switch turned off takes the open chat's Seen away
+/// at once, and a kept copy's, with no request; on again, the horizons are
+/// read once and it's back. Where the policy decides for everyone the
+/// switch turns nothing on or off, and nothing follows it.
+#[tokio::test]
+async fn the_open_chats_seen_follows_your_own_switch() {
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let server = MockServer::start();
+    server.mint_tokens();
+    let client = server.sign_in();
+    let chat = "19:switch-open-net1263@thread.v2";
+    let seg = "19%3Aswitch-open-net1263%40thread.v2";
+    let thread = open_chat_mocks(&server, seg, chat);
+    server.json(
+        "GET",
+        &format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}/messages"),
+        200,
+        json!({ "messages": [{ "id": "100", "messagetype": "RichText/Html", "content": "<p>mine</p>",
+                "from": format!("https://x/v1/users/ME/contacts/8:orgid:{ME_OID}"),
+                "imdisplayname": "Test User", "originalarrivaltime": "2026-12-20T10:00:00.000Z",
+                "version": "100" }], "_metadata": {} }),
+    );
+    let props = format!("{CHAT_SVC}/v1/users/ME/properties");
+    server.json("PUT", &props, 200, json!({}));
+    let asked = || {
+        server
+            .requests_to(&format!("{thread}/consumptionhorizons"))
+            .len()
+    };
+    let seen_in = |timeline: Vec<api::messages::MessageView>| {
+        with_lies(chat, timeline)
+            .iter()
+            .any(|m| m.id == "100" && m.seen)
+    };
+    let shown = || seen_in(server_timelines().lock().unwrap()[chat].clone());
+    load_messages(chat.into(), false, false, RowNow::default())
+        .await
+        .unwrap();
+    assert!(shown(), "Seen with receipts on");
+    assert_eq!(asked(), 1);
+    let before = server_timelines().lock().unwrap()[chat].clone();
+
+    assert!(settings::save_read_receipts(&client, false).await.unwrap());
+    assert!(!seen_in(before), "a copy from before still shows Seen");
+    chat::seen_after_policy(&client, chat).await;
+    assert!(chat::apply_kept_seen(chat), "the open chat didn't change");
+    assert!(!shown(), "Seen still shown with receipts off");
+    assert!(
+        !settings::save_read_receipts(&client, false).await.unwrap(),
+        "off already"
+    );
+    assert_eq!(asked(), 1, "read horizons asked with receipts off");
+
+    assert!(settings::save_read_receipts(&client, true).await.unwrap());
+    chat::seen_after_policy(&client, chat).await;
+    assert!(chat::apply_kept_seen(chat), "the open chat didn't change");
+    assert!(shown(), "no Seen with receipts on again");
+    assert_eq!(asked(), 2);
+    server_timelines().lock().unwrap().remove(chat);
+
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/effectivePolicies"),
+        200,
+        json!({ "teamsMessagingPolicy": { "value": { "readReceiptsEnabledType": "Everyone" } } }),
+    );
+    api::custom_emoji::messaging_policy(&client).await.unwrap();
+    let turned = settings::save_read_receipts(&client, false).await.unwrap();
+    assert!(!turned, "on for everyone, whatever your switch says");
+    // Not saved: nothing is told, and the switch is as it was.
+    server.json("PUT", &props, 400, json!({}));
+    assert!(settings::save_read_receipts(&client, true).await.is_err());
+
+    // The switch in Settings saves this way, and the open chat follows.
+    let src = include_str!("backend_settings.rs");
+    let at = src.find("pub fn change_read_receipts(").unwrap();
+    let body = &src[at..at + src[at..].find("\n    }\n").unwrap()];
+    let saves = body.find("save_read_receipts(&client, on).await").unwrap();
+    let turned = body.find("if result.is_ok_and(|turned| turned) {").unwrap();
+    let follows = body.find("follow_receipts_policy()").unwrap();
+    assert!(saves < turned && turned < follows, "{body}");
 }
 
 /// TASK-1177: every reader of the messaging policy goes through the one

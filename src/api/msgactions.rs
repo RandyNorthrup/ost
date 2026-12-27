@@ -627,16 +627,24 @@ pub async fn set_pinned(
 /// Who has read a message (298781 `l`): the chat's members other than me
 /// whose horizon has passed it and who could see it. Returns (readers'
 /// MRIs, total), total being the other members (with a horizon or not).
-/// Nobody of none, with no request, where the messaging policy turns read
-/// receipts off (TASK-1177).
+/// None where Teams doesn't read the chat's read horizons, decided before
+/// they're asked for by the rule Seen follows
+/// ([`super::messages::reads_horizons`]: read receipts off, by your policy
+/// or your own switch, a channel, a chat of one or of more than 20, a 1:1
+/// with a bot): its menu then has no Read by row (TASK-1263).
 pub async fn readers(
     client: &TeamsClient,
     conv: &str,
     arrival_ms: u64,
-) -> Result<(Vec<String>, usize)> {
-    let me = client.self_mri().unwrap_or_default();
-    if super::receipts_policy::of(&me) == super::receipts_policy::ReceiptsPolicy::Nobody {
-        return Ok((Vec::new(), 0));
+) -> Result<Option<(Vec<String>, usize)>> {
+    use super::messages::{not_read_for_members, not_read_whatever_the_members};
+    let receipts_on = super::messages::receipts_on_as_known(client);
+    if not_read_whatever_the_members(conv, receipts_on).is_some() {
+        return Ok(None);
+    }
+    let members = super::messages::chat_member_ids(client, conv).await?;
+    if not_read_for_members(&members).is_some() {
+        return Ok(None);
     }
     let url = format!(
         "{}/v1/threads/{}/consumptionhorizons",
@@ -644,8 +652,8 @@ pub async fn readers(
         path_segment(conv)
     );
     let v: serde_json::Value = client.chat_get(&url).await?.json().await?;
-    let members = super::messages::chat_member_ids(client, conv).await?;
-    Ok(readers_from(&v, &me, &members, arrival_ms))
+    let me = client.self_mri().unwrap_or_default();
+    Ok(Some(readers_from(&v, &me, &members, arrival_ms)))
 }
 
 pub fn readers_from(

@@ -101,8 +101,8 @@ pub(super) fn note(client: &TeamsClient, reply: &Value) {
     let own = super::messages::own_receipts_on(client);
     // (What the open chat shows: whether receipts are on, and whether
     // "None" hides everything. With your own switch off, a Read by list or
-    // a kept Seen can be drawn under "UserPreference" and must go when
-    // "None" comes, though receipts were off before and after.)
+    // a kept Seen can still be drawn from before that was known, and must go
+    // when "None" comes, though receipts were off before and after.)
     let shown = |p: ReceiptsPolicy| (p.on(own), p == ReceiptsPolicy::Nobody);
     with(|kept| {
         let k = kept.entry(key(&mri)).or_default();
@@ -116,12 +116,11 @@ pub fn of(mri: &str) -> ReceiptsPolicy {
     with(|kept| kept.get(&key(mri)).map(|k| k.policy)).unwrap_or_default()
 }
 
-/// Whether the account signed in now shows no Seen anywhere ("None").
+/// Whether the account signed in now shows no Seen and no Read by anywhere:
+/// its read receipts are off as far as known (no request), by its policy or
+/// by its own switch ([`super::messages::receipts_on_as_known`], TASK-1263).
 pub fn hides_seen() -> bool {
-    crate::config::Config::shared()
-        .ok()
-        .and_then(|c| c.self_mri())
-        .is_some_and(|me| of(&me) == ReceiptsPolicy::Nobody)
+    TeamsClient::as_stored().is_some_and(|c| !super::messages::receipts_on_as_known(&c))
 }
 
 /// Whether a policy read since the last call turned `client`'s receipts on

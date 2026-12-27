@@ -2165,6 +2165,120 @@ async fn everyones_read_receipts_still_need_a_chat_that_qualifies() {
     }
 }
 
+/// TASK-1263: Read by follows the whole rule Seen follows, decided before
+/// the read horizons are asked for. None of the chats Teams doesn't read
+/// them for has a list, and where receipts or the chat's kind decide it,
+/// nothing at all is asked, its members neither.
+#[tokio::test]
+async fn read_by_is_asked_only_where_seen_is() {
+    let bot = |n: usize| {
+        let mut m = group_of(n);
+        m.push("28:bot-1263".to_string());
+        m
+    };
+    let one_with_a_bot = bot(1);
+    // (Your policy, your own switch; what is asked: "" nothing, "members",
+    // or "horizons" too, with the readers and the total then.)
+    let rows = [
+        (
+            "your switch off",
+            None,
+            "false",
+            "g1",
+            group_of(3),
+            "",
+            None,
+        ),
+        (
+            "on",
+            None,
+            "true",
+            "g2",
+            group_of(3),
+            "horizons",
+            Some((2, 2)),
+        ),
+        (
+            "off, Everyone",
+            Some("Everyone"),
+            "false",
+            "g3",
+            group_of(3),
+            "horizons",
+            Some((2, 2)),
+        ),
+        (
+            "on, None",
+            Some("None"),
+            "true",
+            "g4",
+            group_of(3),
+            "",
+            None,
+        ),
+        (
+            "20 members",
+            None,
+            "true",
+            "g5",
+            group_of(20),
+            "horizons",
+            Some((19, 19)),
+        ),
+        (
+            "21 members",
+            None,
+            "true",
+            "g6",
+            group_of(21),
+            "members",
+            None,
+        ),
+        ("alone", None, "true", "g7", group_of(1), "members", None),
+        (
+            "you and a bot",
+            None,
+            "true",
+            "g8",
+            one_with_a_bot,
+            "members",
+            None,
+        ),
+        (
+            "a group with a bot",
+            None,
+            "true",
+            "g9",
+            bot(2),
+            "horizons",
+            Some((2, 2)),
+        ),
+        ("a channel", None, "true", "channel", group_of(3), "", None),
+    ];
+    for (case, policy, own, name, members, asks, list) in rows {
+        let server = MockServer::start();
+        server.mint_tokens();
+        let client = server.sign_in();
+        crate::api::user_props::note_saved(&client, "readReceiptsEnabled", own);
+        if policy.is_some() {
+            receipts_policy(&server, policy);
+            read_policy(&client).await;
+        }
+        let kind = if name == "channel" { "tacv2" } else { "v2" };
+        let chat = format!("19:{name}-1263@thread.{kind}");
+        let horizons = receipts_chat(&server, &chat, &members);
+        let before = server.requests().len();
+        let got = crate::api::msgactions::readers(&client, &chat, 100)
+            .await
+            .unwrap();
+        assert_eq!(got.map(|(who, total)| (who.len(), total)), list, "{case}");
+        let read = server.requests_to(&horizons).len();
+        assert_eq!(read, usize::from(asks == "horizons"), "horizons, {case}");
+        let all = server.requests().len() - before;
+        assert_eq!(all - read, usize::from(!asks.is_empty()), "members, {case}");
+    }
+}
+
 /// TASK-1177: the policy comes after chats were opened. "None" takes every
 /// Seen kept back, for a receipt or a roster change pushed since too, and
 /// Read by asks nothing; read again as "Everyone", the next read asks.
@@ -2196,7 +2310,7 @@ async fn a_policy_that_comes_later_takes_a_kept_seen_back() {
     let readers = crate::api::msgactions::readers(&client, chat, 100)
         .await
         .unwrap();
-    assert_eq!(readers, (vec![], 0), "Read by listed someone");
+    assert_eq!(readers, None, "Read by listed someone");
     assert_eq!(peer_read_horizon(&client, chat).await.unwrap(), None);
     assert_eq!(asked(), 1, "read horizons asked under None");
 
@@ -2343,5 +2457,7 @@ async fn going_into_none_is_told_with_your_own_switch_off() {
     receipts_policy(&server, Some("UserPreference"));
     read_policy(&client).await;
     assert!(take_changed(&client), "out of None");
+    assert!(hides_seen(), "your own switch is still off");
+    crate::api::user_props::note_saved(&client, "readReceiptsEnabled", "true");
     assert!(!hides_seen());
 }

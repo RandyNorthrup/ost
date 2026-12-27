@@ -215,6 +215,18 @@ impl TeamsClient {
         })
     }
 
+    /// The sign-in as it is stored, for what is known of the account without
+    /// a request: nothing is renewed, so its tokens may have run out. None
+    /// when the config can't be read.
+    pub(super) fn as_stored() -> Option<Self> {
+        let session = crate::auth::session();
+        Some(Self {
+            http: token_hosts::http_client(),
+            config: Config::shared().ok()?,
+            session,
+        })
+    }
+
     /// A client over `config` as it is (no refresh), through this thread's
     /// test server ([`crate::test_support::MockServer`]).
     #[cfg(any(test, feature = "test-support"))]

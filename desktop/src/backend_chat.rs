@@ -4056,7 +4056,8 @@ async fn seen_from_new_roster(qt: cxx_qt::CxxQtThread<qobject::ChatBackend>, cha
     let _ = qt.queue(move |this| this.show_kept_seen(&chat_id));
 }
 
-/// The chat's Seen as the messaging policy just read has it (TASK-1177):
+/// The chat's Seen as the messaging policy just read (TASK-1177), or your
+/// own switch just saved (TASK-1263), has it:
 /// what was kept before is let go (a load on its way shows the kept
 /// timeline after its own), then its read horizons are read if receipts are
 /// on and the chat qualifies; nothing is asked otherwise.
@@ -7935,7 +7936,8 @@ impl qobject::ChatBackend {
     /// Read by (`json`, as fetched for chat `chat`) shown as that chat's
     /// meeting allows when it is shown, not when it was fetched (Codex;
     /// TASK-0642).
-    /// (None while the messaging policy turns read receipts off, TASK-1177.)
+    /// (None while your read receipts are off, by the messaging policy,
+    /// TASK-1177, or your own switch, TASK-1263: the menu has no Read by.)
     pub(super) fn show_readers(mut self: Pin<&mut Self>, chat: &str, json: &str) {
         let json = if api::receipts_policy::hides_seen() {
             ""
@@ -12195,7 +12197,11 @@ impl qobject::ChatBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                let (mris, total) = api::msgactions::readers(&client, &chat_id, arrival).await?;
+                let read = api::msgactions::readers(&client, &chat_id, arrival).await?;
+                // (Not read for this chat, as Teams: no Read by row.)
+                let Some((mris, total)) = read else {
+                    return anyhow::Ok(String::new());
+                };
                 let mut readers = Vec::new();
                 for mri in mris {
                     let name = api::messages::person_name(&client, &mri)
@@ -12203,13 +12209,12 @@ impl qobject::ChatBackend {
                         .unwrap_or_else(|| tr("Unknown user"));
                     readers.push(json!({ "mri": mri, "name": name }));
                 }
-                anyhow::Ok(json!({ "message_id": id, "total": total, "readers": readers }))
+                Ok(json!({ "message_id": id, "total": total, "readers": readers }).to_string())
             }
             .await;
             match result {
-                Ok(v) => {
+                Ok(raw) => {
                     // As the chat's meeting allows when it is shown (Codex).
-                    let raw = v.to_string();
                     let _ = qt.queue(move |mut this| this.as_mut().show_readers(&chat_id, &raw));
                 }
                 Err(e) => tracing::warn!("read receipts unavailable: {}", short_error(&e)),
@@ -12725,9 +12730,9 @@ impl qobject::ChatBackend {
         }
     }
 
-    /// The messaging policy turned read receipts on or off (TASK-1177): the
-    /// open chat's Seen and the Read by list follow without a reload; every
-    /// other chat does when it's opened.
+    /// The messaging policy (TASK-1177) or your own switch (TASK-1263)
+    /// turned read receipts on or off: the open chat's Seen and the Read by
+    /// list follow without a reload; every other chat does when it's opened.
     pub(super) fn follow_receipts_policy(mut self: Pin<&mut Self>) {
         let (chat, readers) = self.rust().readers_raw.clone();
         if !readers.is_empty() {

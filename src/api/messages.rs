@@ -6696,7 +6696,7 @@ pub fn reads_horizons(chat_id: &str, members: &[String], receipts_on: bool) -> b
 /// request): your messaging policy first, "None" off and "Everyone" on
 /// whatever your own switch says (TASK-1177); else, or while the policy
 /// isn't known, your own switch ([`own_receipts_on`]).
-pub(super) fn receipts_on_as_known(client: &TeamsClient) -> bool {
+pub fn receipts_on_as_known(client: &TeamsClient) -> bool {
     receipts_policy_of(client).on(own_receipts_on(client))
 }
 

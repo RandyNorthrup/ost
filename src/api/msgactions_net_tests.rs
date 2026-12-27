@@ -555,7 +555,7 @@ async fn readers_are_the_members_whose_horizon_passed_the_message() {
         ]}),
     );
 
-    let (readers, total) = readers(&client, conv, 80).await.unwrap();
+    let (readers, total) = readers(&client, conv, 80).await.unwrap().unwrap();
     assert_eq!(readers, ["8:orgid:a"]);
     assert_eq!(total, 3);
     let sent = server.requests_to(&format!("{thread}/consumptionhorizons"));
@@ -579,7 +579,7 @@ async fn a_one_on_ones_readers_come_from_its_id() {
             { "id": format!("8:orgid:{other}"), "consumptionhorizon": "200;1;x", "messageVisibilityTime": 1 },
         ]}),
     );
-    let (readers, total) = readers(&client, &conv, 150).await.unwrap();
+    let (readers, total) = readers(&client, &conv, 150).await.unwrap().unwrap();
     assert_eq!(readers, [format!("8:orgid:{other}")]);
     assert_eq!(total, 1);
     // Only the horizons were read: the members are in the id.

@@ -10057,9 +10057,9 @@ fn apply_pushed_to_open(
     Some((changed, newest_ids(timeline)))
 }
 
-/// No Seen on any of these messages while your messaging policy turns read
-/// receipts off (TASK-1177): a timeline kept, in memory or on disk, from
-/// before the policy was known still has them.
+/// No Seen on any of these messages while your read receipts are off, by
+/// your messaging policy (TASK-1177) or your own switch (TASK-1263): a
+/// timeline kept, in memory or on disk, from before still has them.
 fn hide_seen_as_policy(timeline: &mut [api::messages::MessageView]) {
     if api::receipts_policy::hides_seen() {
         for m in timeline.iter_mut() {

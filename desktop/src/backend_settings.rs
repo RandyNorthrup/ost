@@ -277,6 +277,15 @@ fn hand_over_meeting_chat_settings(settings_json: &str) {
     }
 }
 
+/// Saves your own read receipts switch. Whether that turned read receipts
+/// on or off: not where your messaging policy decides them, nor when the
+/// switch was there already (TASK-1263).
+pub(super) async fn save_read_receipts(client: &TeamsClient, on: bool) -> anyhow::Result<bool> {
+    let before = api::messages::receipts_on_as_known(client);
+    api::messages::set_read_receipts_enabled(client, on).await?;
+    Ok(api::messages::receipts_on_as_known(client) != before)
+}
+
 impl qobject::SettingsBackend {
     pub fn meeting_chat_card_json(&self, flags_json: &QString) -> QString {
         let all: serde_json::Value =
@@ -1008,7 +1017,7 @@ impl qobject::SettingsBackend {
         runtime().spawn(async move {
             let result = async {
                 let client = TeamsClient::new().await?;
-                api::messages::set_read_receipts_enabled(&client, on).await
+                save_read_receipts(&client, on).await
             }
             .await;
             if let Err(e) = &result {
@@ -1018,6 +1027,10 @@ impl qobject::SettingsBackend {
             // Teams' settings app does, and settings_error names it as for
             // change_setting, TASK-1013.)
             let saved = result.is_ok();
+            // (Turned on or off by it: the open chat follows, TASK-1263.)
+            if result.is_ok_and(|turned| turned) {
+                CHAT.queue(|c| c.follow_receipts_policy());
+            }
             let _ = qt.queue(move |mut this| {
                 let show = (this.as_mut().rust_mut().read_receipts_saved).settled(n, on, saved);
                 if let Some(show) = show {
