@@ -6842,6 +6842,8 @@ struct CallIds {
     held_waiting: Vec<String>,
     /// The ringing call's group chat, when a group chat's call rings.
     ringing_group: Option<String>,
+    /// The meeting's thread, when someone in a meeting calls you into it.
+    ringing_meeting: Option<String>,
     /// Which call rings ([`call_waiting::waiting_key`]): the one an
     /// Accept is for.
     ringing: Option<(Option<String>, Option<String>)>,
@@ -6865,6 +6867,7 @@ impl CallIds {
                 .ringing
                 .as_ref()
                 .and_then(|c| c.group_thread().map(str::to_string)),
+            ringing_meeting: slot.ringing.as_ref().and_then(|c| c.meeting_thread()),
             ringing: slot.ringing.as_ref().map(call_waiting::waiting_key),
         }
     }
@@ -24469,6 +24472,39 @@ mod call_slot_tests {
         assert_eq!(*last_call_ids().lock().unwrap(), CallIds::default());
     }
 
+    /// Called into a running meeting from its People pane: the invitation
+    /// is answered as Teams' callee answers it, into the meeting's window,
+    /// never as a group chat's call (which refuses a meeting's thread and
+    /// ended the call at once).
+    #[test]
+    fn an_invitation_into_a_meeting_is_no_group_chats_call() {
+        let invite = |thread: &str| {
+            serde_json::json!({
+                "callNotification": { "from": { "id": "8:orgid:a", "displayName": "A" }, "links": { "attach": "https://cc.example/attach" } },
+                "conversationInvitation": { "isMultiParty": true, "conversationController": "https://cc.example/conv" },
+                "groupChat": { "threadId": thread, "messageId": null },
+            })
+            .to_string()
+        };
+        let ids = |thread: &str| {
+            let slot = CallSlot {
+                ringing: IncomingCall::parse(&invite(thread)),
+                ..Default::default()
+            };
+            assert!(slot.ringing.is_some());
+            let ids = CallIds::of(&slot);
+            (ids.ringing_group, ids.ringing_meeting)
+        };
+        // A meeting's own chat (a Meet now, a scheduled meeting) and a
+        // channel meeting's.
+        for meeting in ["19:meeting_Zm9vYmFy@thread.v2", "19:abc123@thread.tacv2"] {
+            assert_eq!(ids(meeting), (None, Some(meeting.to_string())), "{meeting}");
+        }
+        // A group chat's call still joins the chat's call.
+        let chat = "19:4f2a9c@thread.v2";
+        assert_eq!(ids(chat), (Some(chat.to_string()), None));
+    }
+
     #[test]
     fn placed_call_id_and_thread() {
         assert_eq!(
@@ -24548,7 +24584,7 @@ pub(crate) fn incoming_toast_json(call: &IncomingCall) -> String {
         &context,
         &call.caller_id().unwrap_or_default(),
         &call.caller_name(),
-        call.group_thread().is_some(),
+        call.rings_from_group(),
         false,
     )
     .to_string()

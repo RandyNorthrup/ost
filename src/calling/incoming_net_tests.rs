@@ -678,6 +678,40 @@ async fn a_forked_call_is_attached_with_our_callbacks_and_the_join() {
     assert_eq!(server.requests_to(&cc("attach")).len(), 1);
 }
 
+/// Called into a running meeting (its own chat's thread, or a channel
+/// meeting's @thread.tacv2): as Teams' callee does, the invitation is
+/// attached, joining its conversation controller, and answered as a call
+/// is, never as a group chat's call.
+#[tokio::test]
+async fn an_invitation_into_a_meeting_is_attached_joining_its_conversation() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.json(
+        "POST",
+        &cc("attach"),
+        200,
+        json!({
+            "callInvitation": { "links": { "acceptance": cc("accept2"), "mediaAnswer": cc("ma2") } },
+            "participants": { "from": { "id": "8:orgid:abc", "displayName": "Grace" } },
+        }),
+    );
+    for thread in ["19:meeting_Zm9vYmFy@thread.v2", "19:abc123@thread.tacv2"] {
+        let mut v = forked();
+        v["callNotification"]["conversationType"] = json!("groupCall");
+        v["conversationInvitation"]["isMultiParty"] = json!(true);
+        v["groupChat"] = json!({ "threadId": thread, "messageId": null });
+        let call = IncomingCall::parse(&v.to_string()).unwrap();
+        assert_eq!(call.group_thread(), None, "{thread}");
+        assert_eq!(call.meeting_thread().as_deref(), Some(thread));
+        attach(&auth().http, "test-skype", &v, &me()).await.unwrap();
+        let body = server.requests_to(&cc("attach")).last().unwrap().json();
+        let join = &body["additionalActions"][0];
+        assert_eq!(join["name"], "join");
+        assert_eq!(join["url"], cc("conv"));
+    }
+    assert_eq!(server.requests_to(&cc("attach")).len(), 2);
+}
+
 #[tokio::test]
 async fn a_personal_accounts_attach_names_its_application() {
     let server = MockServer::start();

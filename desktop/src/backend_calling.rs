@@ -4508,6 +4508,30 @@ impl qobject::CallBackend {
             );
             return;
         }
+        // Called into a running meeting (someone in it added you from its
+        // People pane): Teams' callee answers this invitation as a 1:1
+        // call's (the attach joining the meeting's conversation, then the
+        // media answer to the meeting's offer), and its window is the
+        // meeting's: its chat, roster and meeting controls.
+        if let Some(thread) = self
+            .rust()
+            .call_ids
+            .ringing_meeting
+            .clone()
+            .filter(|_| !room)
+        {
+            tracing::info!("answering an invitation into a meeting");
+            // Titled as the meeting's chat is (its topic), not with the
+            // names of the people in it.
+            if let Some(name) = chat::chat_name(&thread) {
+                calling::set_call_peer(QString::from(name.as_str()));
+            }
+            self.as_mut().rust_mut().call_title_from_chat = false;
+            calling::set_call_thread_id(QString::from(thread.as_str()));
+            calling::set_call_group(false);
+            calling::set_call_meeting(true);
+            self.as_mut().load_call_chat_members();
+        }
         calling::set_call_state(QString::from("connecting"));
         let qt = self.qt_thread();
         // Leave while the answer is on its way (it waits for the push

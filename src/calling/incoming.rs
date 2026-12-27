@@ -43,7 +43,16 @@ pub struct IncomingCall {
     key: super::call_account::CallKey,
 }
 
-/// A ringing call's group chat, when it is a group call.
+/// A meeting's thread: a meeting's own chat (`19:meeting_…@thread.v2`) or
+/// a channel's (`@thread.tacv2`, a channel meeting's).
+fn is_meeting_thread(t: &str) -> bool {
+    t.starts_with("19:")
+        && (t.ends_with("@thread.tacv2")
+            || t.starts_with("19:meeting_") && t.ends_with("@thread.v2"))
+}
+
+/// A ringing multi-party call's chat thread (a group chat's, or a
+/// meeting's: [`IncomingCall::group_thread`] tells them apart).
 fn group_thread_of(v: &serde_json::Value) -> Option<String> {
     let multi = v
         .pointer("/conversationInvitation/isMultiParty")
@@ -109,9 +118,30 @@ impl IncomingCall {
     }
 
     /// The group chat whose group call this is (Teams' group calls ring
-    /// everyone in the chat); `None` for a 1:1 call.
+    /// everyone in the chat); `None` for a 1:1 call, and for an invitation
+    /// into a meeting ([`Self::meeting_thread`]), which is no group chat's
+    /// call: Teams' callee answers that one as it answers a 1:1 call (the
+    /// attach joining its conversation, then the media answer).
     pub fn group_thread(&self) -> Option<&str> {
-        self.group_thread.as_deref()
+        self.group_thread
+            .as_deref()
+            .filter(|t| super::outgoing::is_group_chat(t))
+    }
+
+    /// The meeting this invitation calls you into (someone in a meeting
+    /// added you from its People pane): the meeting's thread, a
+    /// `19:meeting_…@thread.v2` one or a channel meeting's `@thread.tacv2`.
+    pub fn meeting_thread(&self) -> Option<String> {
+        self.thread_id()
+            .filter(|t| is_meeting_thread(t))
+            .filter(|_| self.is_conference())
+    }
+
+    /// Whether Teams' toast says the call comes "from a group": a
+    /// multi-party invitation naming its chat (a group chat's call, or a
+    /// meeting's invitation).
+    pub fn rings_from_group(&self) -> bool {
+        self.group_thread.is_some()
     }
 
     /// What Teams' incoming-call toast says about the call besides who
@@ -4642,6 +4672,45 @@ mod tests {
         // A 1:1 call names no chat.
         let one = serde_json::json!({"groupChat": null, "conversationInvitation": {"isMultiParty": false}});
         assert_eq!(group_thread_of(&one), None);
+    }
+
+    /// Someone in a running meeting adds you from its People pane: the
+    /// invitation names the meeting's thread, and is no group chat's call.
+    #[test]
+    fn an_invitation_into_a_meeting_names_the_meeting_not_a_group_chat() {
+        let invite = |thread: &str| {
+            serde_json::json!({
+                "callNotification": {"links": {"attach": "https://x/attach"}},
+                "conversationInvitation": {"isMultiParty": true, "conversationController": "https://x/conv"},
+                "groupChat": {"threadId": thread, "messageId": null},
+            })
+            .to_string()
+        };
+        for meeting in ["19:meeting_Zm9vYmFy@thread.v2", "19:abc123@thread.tacv2"] {
+            let call = IncomingCall::parse(&invite(meeting)).unwrap();
+            assert_eq!(call.group_thread(), None, "{meeting}");
+            assert_eq!(call.meeting_thread().as_deref(), Some(meeting));
+            assert_eq!(call.thread_id().as_deref(), Some(meeting));
+            assert!(call.is_conference());
+        }
+        // Teams' toast still says a meeting's invitation comes from a group.
+        assert!(
+            IncomingCall::parse(&invite("19:meeting_Zm9vYmFy@thread.v2"))
+                .unwrap()
+                .rings_from_group()
+        );
+        // A group chat's call is one, and no meeting's.
+        let chat = IncomingCall::parse(&invite("19:4f2a9c@thread.v2")).unwrap();
+        assert_eq!(chat.group_thread(), Some("19:4f2a9c@thread.v2"));
+        assert_eq!(chat.meeting_thread(), None);
+        // A 1:1 call that names a meeting's chat isn't an invitation into it.
+        let one = serde_json::json!({
+            "callNotification": {"links": {"attach": "https://x/attach"}},
+            "conversationInvitation": {"isMultiParty": false},
+            "groupChat": {"threadId": "19:meeting_Zm9vYmFy@thread.v2"},
+        });
+        let one = IncomingCall::parse(&one.to_string()).unwrap();
+        assert_eq!((one.group_thread(), one.meeting_thread()), (None, None));
     }
 
     use super::*;
