@@ -49,12 +49,16 @@ pub fn html(q: &Quote) -> String {
 /// go (its end tag when nothing but space is in it), so no text is lost to
 /// a card left open or with something inside.
 pub(super) fn split(content: &str) -> Option<(Quote, String)> {
+    // (Every message is asked, and almost none has one.)
+    if !content.contains(CARD_SCOPE) {
+        return None;
+    }
     let mut at = 0;
     while let Some(start) = content[at..].find('<').map(|i| at + i) {
         let end = tag_end(content, start)?;
         let tag = &content[start..end];
         if is_card(tag)
-            && super::tag_attr(tag, "itemscope") == Some("QuotedReplyCard")
+            && super::tag_attr(tag, "itemscope") == Some(CARD_SCOPE)
             && let Some(q) = super::tag_attr(tag, "data-itemprops").and_then(quote_of)
         {
             let after = &content[end..];
@@ -72,6 +76,8 @@ pub(super) fn split(content: &str) -> Option<(Quote, String)> {
     None
 }
 
+/// A quote card's `itemscope`, as written.
+const CARD_SCOPE: &str = "QuotedReplyCard";
 const CARD_END: &str = "</card>";
 
 /// Whether `tag` (`<...>`) opens a card: that name whole, in either case.

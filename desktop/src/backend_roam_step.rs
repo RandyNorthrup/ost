@@ -62,8 +62,9 @@ pub(super) enum RoamStep {
 ///
 /// First the draft this device shares: deleted elsewhere, or changed there
 /// since they were in step (taken when this one hasn't changed since, its
-/// quote alone when only that did, else a conflict). Then another device's own: taken when there's none here,
-/// marked when it's the same, else a conflict, once for each version.
+/// quote alone when only that did, else a conflict). Then another device's
+/// own: taken when there's none here, marked when it's the same, else a
+/// conflict, once for each version.
 ///
 /// The same text with no quote there is no other draft, whatever this one
 /// quotes: an OST from before TASK-1058 roams a draft without its quote, and
