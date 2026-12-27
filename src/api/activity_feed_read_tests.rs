@@ -78,6 +78,25 @@ async fn a_push_during_a_read_makes_the_next_one_ask() {
     assert_eq!(reads(&server), 2);
 }
 
+/// A sign-out while a read is on its way: its page isn't kept.
+#[tokio::test]
+async fn a_read_that_a_sign_out_overtakes_keeps_nothing() {
+    super::super::user_props::keep_in_this_test();
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.on("GET", FEED, |_| {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        Reply::json(200, json!({"messages": []}))
+    });
+    let page = url();
+    let mut read = std::pin::pin!(feed_read::newest(&client, &page));
+    assert!(futures::poll!(&mut read).is_pending());
+    assert_eq!(feed_read::held(), 1);
+    feed_read::forget();
+    assert!(read.await.unwrap().contains("messages"));
+    assert_eq!(feed_read::held(), 0);
+}
+
 #[tokio::test]
 async fn no_feed_yet_is_kept_and_a_failure_isnt() {
     super::super::user_props::keep_in_this_test();

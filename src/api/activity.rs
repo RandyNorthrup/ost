@@ -285,6 +285,28 @@ pub mod feed_read {
         }
     }
 
+    /// Every kept page goes, with the sign-in it was read in (a sign-out, a
+    /// new sign-in stored): it holds the beginnings of messages. A read on
+    /// its way keeps nothing either: its slot isn't asked any more.
+    pub fn forget() {
+        if let Some(slots) = SLOTS.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+            // (A key is whose page and its address, a space between them;
+            // in tests, this test's server's alone go.)
+            let mine = format!("{} ", scope());
+            slots.retain(|key, _| !key.contains(&mine));
+        }
+    }
+
+    /// How many pages this test's server's accounts have kept or asked for.
+    #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub(crate) fn held() -> usize {
+        let mine = format!("{} ", scope());
+        let slots = SLOTS.lock().unwrap_or_else(|e| e.into_inner());
+        let slots = slots.iter().flat_map(HashMap::keys);
+        slots.filter(|key| key.contains(&mine)).count()
+    }
+
     /// The page at `url`, asked now.
     pub async fn read(client: &TeamsClient, url: &str) -> Result<Arc<String>> {
         let text = client.chat_get(url).await?.text().await;

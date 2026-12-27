@@ -794,6 +794,37 @@ async fn another_tests_sign_out_keeps_this_tests_minted_tokens() {
     assert_eq!(server.requests().len(), 1);
 }
 
+/// The Activity feed's kept page holds the beginnings of messages: it goes
+/// from memory when the account signs out and when another sign-in is stored.
+#[tokio::test]
+async fn the_activity_feeds_page_goes_with_the_sign_in() {
+    use crate::api::activity::feed_read;
+    let _one = ONE_AT_A_TIME.lock().await;
+    crate::api::user_props::keep_in_this_test();
+    let server = MockServer::start();
+    let feed = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/48:notifications/messages";
+    server.json("GET", feed, 200, json!({"messages": []}));
+    let client = server.sign_in();
+    feed_read::newest(&client, feed).await.unwrap();
+    assert_eq!(feed_read::held(), 1);
+    // A sign-out: only the step that forgets what's in memory is run here,
+    // the whole would clear the keyring entry of whoever runs the tests.
+    forget_session_tokens();
+    assert_eq!(feed_read::held(), 0);
+    let src = include_str!("oauth.rs");
+    let body = &src[src.find("fn clear_tokens() -> Result<()> {").unwrap()..];
+    assert!(body[..body.find("\n}\n").unwrap()].contains("    forget_session_tokens();"));
+
+    let client = server.sign_in();
+    feed_read::newest(&client, feed).await.unwrap();
+    assert_eq!(feed_read::held(), 1);
+    token_endpoint(&server, WEB_TOKEN);
+    authz(&server);
+    let pending = crate::auth::spa::BrowserSignIn::new(Some("a@b.test"), false);
+    finish_browser_sign_in(&pending, "the-code").await.unwrap();
+    assert_eq!(feed_read::held(), 0);
+}
+
 /// Licence details fetched apart from a refresh are kept over the stored
 /// sign-in as it is when they're saved (a refresh token rotated meanwhile
 /// stays), and not at all once the account signed out or in again.

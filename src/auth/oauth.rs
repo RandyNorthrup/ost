@@ -97,9 +97,12 @@ fn forget_session_tokens() {
 }
 
 /// What the API kept of the account in memory, process-wide: Teams free's
-/// picture cookie, the licence details, the chat syncs' state and your
-/// apps for link previews (they'd be another account's after a sign-in).
+/// picture cookie, the licence details, the chat syncs' state, your apps
+/// for link previews and the Activity feed's newest page (they'd be another
+/// account's after a sign-in).
 pub(crate) fn forget_account_caches() {
+    // (In tests, this test's own: before the check below.)
+    crate::api::activity::feed_read::forget();
     // Tests sign in and out on many threads at once, and these caches
     // aren't per thread: only a test that asks for it clears them.
     #[cfg(any(test, feature = "test-support"))]

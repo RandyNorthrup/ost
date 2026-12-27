@@ -9,3 +9,9 @@ rc js settingsBackend.changeReadReceipts(false)
 expect 10 settingsBackend.readReceipts == false
 request GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties
 request PUT https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties?name=readReceiptsEnabled "readReceiptsEnabled":"false"
+# A sign-in in the window already open (TASK-0893): signed out, then the load
+# that a completed sign-in starts. The settings are loaded again, once.
+expect 30 !backend.busy && JSON.parse(settingsBackend.settingsJson || "{}").loaded == true
+rc js (backend.signedIn = false, settingsBackend.settingsJson = "{}", backend.refresh())
+expect 30 backend.signedIn && JSON.parse(settingsBackend.settingsJson).loaded == true
+requests GET https://teams.microsoft.com/api/mt/amer/beta/users/automaticRepliesSetting == 2
