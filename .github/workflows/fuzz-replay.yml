@@ -88,6 +88,7 @@ on:
       - src/api/recap_saved_template_prompt.txt
       - src/api/recap_speaker_summary_prompt.txt
       - src/api/recaps.rs
+      - src/api/receipts_policy.rs
       - src/api/recent_files.rs
       - src/api/regional.rs
       - src/api/regional_cultures.json
@@ -317,6 +318,7 @@ on:
       - src/api/recap_saved_template_prompt.txt
       - src/api/recap_speaker_summary_prompt.txt
       - src/api/recaps.rs
+      - src/api/receipts_policy.rs
       - src/api/recent_files.rs
       - src/api/regional.rs
       - src/api/regional_cultures.json
