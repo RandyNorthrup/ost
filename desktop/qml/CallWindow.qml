@@ -9,6 +9,7 @@ import com.ost.desktop
 import "raised_hands.mjs" as RaisedHands
 import "meeting_stage.mjs" as Stage
 import "call_bar.mjs" as CallBar
+import "collab_pane.mjs" as CollabPane
 
 // A 1:1 call, laid out as the Teams call screen (light theme, measured
 // from the Teams client at 1x): a 60 px meeting bar with the timer on the
@@ -5357,8 +5358,9 @@ Window {
             var mp = (win.appsTeam ? app.team_panel : app.chat_panel) || {}
             // An app installed in a chat whose own tab is a side panel is
             // never set up, one with a setup page neither (Teams 26334,
-            // TASK-1092). A channel meeting's tabs are added elsewhere.
-            if (mp.url && app.installed && win.appsThread && win.appsThread.indexOf("@thread.tacv2") < 0) {
+            // TASK-1092). A channel meeting's tabs are added elsewhere (a
+            // channel with a legacy id too).
+            if (mp.url && app.installed && win.appsThread && !CollabPane.isChannelIn(win.appsThread.split(";messageid=")[0], win.appChats.teamsJson)) {
                 win.openWithoutSetup(app, win.staticPanelTab(app, mp))
                 return
             }

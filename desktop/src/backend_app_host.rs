@@ -2362,7 +2362,11 @@ impl qobject::AppHostBackend {
                     return;
                 }
                 if let Err(e) = &result {
-                    tracing::warn!("open meeting app failed: {e:#}");
+                    // (A 1:1 call's chat id names both people: not in the log.)
+                    tracing::warn!(
+                        "open meeting app failed: {}",
+                        api::client::error_detail(e, 400)
+                    );
                 }
                 let pick = PICKS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let outcome = meeting_app_outcome(pick, &conv, &app, &name, &result).to_string();

@@ -2175,12 +2175,13 @@ async fn a_pick_whose_answer_is_lost_finds_its_tab_the_next_time() {
     );
     server.on("POST", &url, |_| Reply::hang_up());
     assert!(pick(&client, thread).await.is_err());
-    let asked = posts(&server).len();
+    // (Sent once: a lost answer isn't asked for again by itself.)
+    assert_eq!(posts(&server).len(), 1);
     assert_eq!(
         pick(&client, thread).await.unwrap(),
         AppPick::Tab("t-lost".into())
     );
-    assert_eq!(posts(&server).len(), asked);
+    assert_eq!(posts(&server).len(), 1);
 }
 
 #[tokio::test]

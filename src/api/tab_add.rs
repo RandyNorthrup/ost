@@ -1051,7 +1051,7 @@ pub async fn open_app_tab(
             if !not.duplicate {
                 return Err(not.error);
             }
-            tracing::info!("the app's tab is there already: {:#}", not.error);
+            tracing::info!("the app's tab is there already");
             Ok(tabs_now(client, chat_id)
                 .await
                 .ok()

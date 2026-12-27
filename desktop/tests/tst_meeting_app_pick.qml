@@ -227,5 +227,20 @@ Item {
             }
             compare(calls("openMeetingAppTab").length, 0)
         }
+
+        // A legacy "@thread.skype" id is a channel's when the teams list has
+        // it, else a chat's.
+        function test_a_legacy_channels_meeting_adds_no_tab() {
+            const legacy = "19:pick@thread.skype"
+            callBackend.callThreadId = legacy
+            compare(w.appsThread, legacy)
+            for (const listed of [true, false]) {
+                chatBackend.teamsJson = JSON.stringify([{ id: "team", thread_id: "19:team@thread.skype", channels: [{ id: listed ? legacy : "19:other@thread.skype" }] }])
+                openPane()
+                pane.addApp(app("c", true, true))
+                compare(setUp(), listed ? "c" : "")
+                compare(calls("openMeetingAppTab").length, listed ? 0 : 1)
+            }
+        }
     }
 }
