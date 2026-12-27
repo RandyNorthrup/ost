@@ -661,7 +661,7 @@ async fn portal_back(connection: &zbus::Connection, back: std::time::Duration) {
 
 #[cfg(test)]
 #[path = "global_shortcuts_fixture_tests.rs"]
-mod fixture_tests;
+pub(crate) mod fixture_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]

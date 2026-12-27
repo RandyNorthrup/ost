@@ -27,6 +27,10 @@ that may use the camera.
   another key; "" is a key nobody assigned); ListShortcuts gives the
   session's bound shortcuts; ConfigureShortcuts, from version 2 on, is the
   desktop's own page for them (SetConfigureAnswer says what happens there).
+- The Secret portal (org.freedesktop.portal.Secret, version 1):
+  RetrieveSecret writes the app's secret (here 64 bytes, 0 to 63) to the
+  file descriptor it's given and answers 0. It asks for no registration: a
+  sandboxed app, which it is for, has none.
 - The control interface (CONTROL), for tests: SetBindAnswer(response,
   triggers) sets the answer to the next binds (0 bound, 1 cancelled by the
   person, 2 refused, as a Request's Response; NEVER, no answer at all: the
@@ -68,6 +72,7 @@ REQUEST = "org.freedesktop.portal.Request"
 REGISTRY = "org.freedesktop.host.portal.Registry"
 SHORTCUTS = "org.freedesktop.portal.GlobalShortcuts"
 SESSION = "org.freedesktop.portal.Session"
+SECRET = "org.freedesktop.portal.Secret"
 CONTROL = "io.github.RandyNorthrup.ost.MockPortal"
 # SetBindAnswer's and SetConfigureAnswer's "no answer".
 NEVER = 99
@@ -192,6 +197,12 @@ class Portal(dbus.service.Object):
         if str(app_id) != APP_ID:
             raise refused("org.freedesktop.portal.Error.InvalidArgument", f"app ID {app_id!r}, not {APP_ID!r}")
         self.apps[sender] = APP_ID
+
+    @dbus.service.method(SECRET, in_signature="ha{sv}", out_signature="o", sender_keyword="sender")
+    def RetrieveSecret(self, fd, options, sender=None):  # noqa: N802
+        with os.fdopen(fd.take(), "wb") as secret:
+            secret.write(bytes(range(64)))
+        return self.respond(sender, options, 0, {})
 
     @dbus.service.method(CAMERA, in_signature="a{sv}", out_signature="o", sender_keyword="sender")
     def AccessCamera(self, options, sender=None):  # noqa: N802
@@ -341,7 +352,7 @@ class Portal(dbus.service.Object):
     def GetAll(self, interface):  # noqa: N802
         if interface == CAMERA:
             return {"IsCameraPresent": dbus.Boolean(True), "version": dbus.UInt32(1)}
-        if interface == REGISTRY:
+        if interface in (REGISTRY, SECRET):
             return {"version": dbus.UInt32(1)}
         if interface == SHORTCUTS:
             return {"version": dbus.UInt32(self.version)}

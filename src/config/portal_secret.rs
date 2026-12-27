@@ -11,11 +11,14 @@
 //! (`org.freedesktop.secrets`), which would show it every other app's
 //! secrets too.
 
+use std::io::Read as _;
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use aes::cipher::{KeyIvInit, StreamCipher};
+use ashpd::desktop::secret::Secret;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use hmac::{Hmac, KeyInit, Mac};
@@ -117,10 +120,7 @@ fn retrieve() -> Option<Vec<u8>> {
                 .enable_all()
                 .build()
                 .map_err(|e| e.to_string())
-                .and_then(|rt| {
-                    rt.block_on(ashpd::desktop::secret::retrieve())
-                        .map_err(|e| e.to_string())
-                });
+                .and_then(|rt| rt.block_on(ask_portal()));
             let _ = tx.send(got);
         })
         .ok()?;
@@ -142,6 +142,35 @@ fn retrieve() -> Option<Vec<u8>> {
             None
         }
     }
+}
+
+/// The secret, asked for on a connection of this call's own, which is closed
+/// after it. (ashpd's own `secret::retrieve` asks on the connection that all
+/// its portal calls share, and makes it when it's the first to need it. A
+/// connection works only as long as the runtime it was made on, and
+/// [`retrieve`]'s ends right here: screen sharing, the camera and the global
+/// call keys would have no portal for the rest of the run.)
+async fn ask_portal() -> Result<Vec<u8>, String> {
+    let bus = ashpd::zbus::Connection::session()
+        .await
+        .map_err(|e| e.to_string())?;
+    let secret = secret_on(&bus).await.map_err(|e| e.to_string());
+    let _ = bus.close().await;
+    secret
+}
+
+async fn secret_on(bus: &ashpd::zbus::Connection) -> ashpd::Result<Vec<u8>> {
+    let portal = Secret::with_connection(bus.clone()).await?;
+    let (mut ours, theirs) = UnixStream::pair()?;
+    let answer = portal.retrieve(&theirs, Default::default()).await?;
+    drop(theirs);
+    // A refusal comes without a secret, and the portal may keep its end of
+    // the pair open then: reading would wait for good.
+    answer.response()?;
+    // (This thread has nothing else to do; `retrieve` waits only so long.)
+    let mut secret = Vec::with_capacity(64);
+    ours.read_to_end(&mut secret)?;
+    Ok(secret)
 }
 
 /// One key made from the app's secret.
@@ -358,3 +387,7 @@ mod tests {
 #[cfg(test)]
 #[path = "portal_secret_edge_tests.rs"]
 mod edge_tests;
+
+#[cfg(test)]
+#[path = "portal_secret_bus_tests.rs"]
+mod bus_tests;

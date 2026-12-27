@@ -13,7 +13,8 @@ path, binds what it's asked (or nothing, when the control interface says
 the bind is refused), keeps one connection out of another's session, sends
 an activation to each session that bound the key (none for a key nobody
 assigned), says so when a key is assigned meanwhile, and has
-ConfigureShortcuts only from version 2 on. And that the
+ConfigureShortcuts only from version 2 on; that the Secret portal hands
+over its 64 bytes. And that the
 test bus itself starts nothing of the machine's own: a name nobody owns is
 ServiceUnknown there (private-bus.conf). Needs dbus-daemon, python3-dbus and python3-gi.
 
@@ -21,6 +22,7 @@ ServiceUnknown there (private-bus.conf). Needs dbus-daemon, python3-dbus and pyt
 """
 
 import os
+import socket
 import subprocess
 import sys
 import tempfile
@@ -34,6 +36,7 @@ PATH = "/org/freedesktop/portal/desktop"
 CAMERA = "org.freedesktop.portal.Camera"
 REGISTRY = "org.freedesktop.host.portal.Registry"
 SHORTCUTS = "org.freedesktop.portal.GlobalShortcuts"
+SECRET = "org.freedesktop.portal.Secret"
 CONTROL = "io.github.RandyNorthrup.ost.MockPortal"
 APP_ID = "io.github.RandyNorthrup.ost"
 
@@ -98,6 +101,13 @@ def checks(address):
         sys.exit("test_mock_portal: Registry version isn't 1")
     if int(props.Get(SHORTCUTS, "version")) != 1:
         sys.exit("test_mock_portal: GlobalShortcuts version isn't 1")
+
+    ours, theirs = socket.socketpair()
+    dbus.Interface(bus.get_object(NAME, PATH), SECRET).RetrieveSecret(dbus.types.UnixFd(theirs), options)
+    theirs.close()
+    with ours.makefile("rb") as secret:
+        if secret.read() != bytes(range(64)):
+            sys.exit("test_mock_portal: not the Secret portal's 64 bytes")
 
     shortcuts_checks(bus, address)
 

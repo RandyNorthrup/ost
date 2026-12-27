@@ -27,15 +27,15 @@ const CONTROL: &str = "io.github.RandyNorthrup.ost.MockPortal";
 
 /// A private session bus with the mock portal on it; both stop when it's
 /// dropped.
-struct Bus {
+pub(crate) struct Bus {
     dir: PathBuf,
     daemon: Child,
     portal: Option<Child>,
-    address: String,
+    pub(crate) address: String,
 }
 
 impl Bus {
-    async fn start() -> Bus {
+    pub(crate) async fn start() -> Bus {
         static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let dir = std::env::temp_dir().join(format!(
             "ost-shortcuts-bus-{}-{}",
