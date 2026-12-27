@@ -220,10 +220,12 @@ fn the_status_says_why_a_message_with_files_didnt_go() {
         files_not_sent_text(Returned::Box, false, true, &names, false, Some(&blank)),
         "Couldn't send the message with files. It's back in its box."
     );
-    // The send's own failure is what it's given.
+    // The send's own failure is what it's given; not when a file is gone,
+    // which is said instead.
     let src = include_str!("backend_chat.rs");
     assert!(
-        src.contains("files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, Some(&e))"),
+        src.contains("let why = Some(&e).filter(|_| gone.is_empty());")
+            && src.contains("files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, why)"),
         "the failed send passes its error"
     );
 }
