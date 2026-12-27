@@ -85,6 +85,7 @@ mod video_item;
 #[cfg(feature = "test-harness")]
 mod video_item_test;
 mod video_pace;
+mod web_gpu;
 mod web_sso;
 #[cfg(feature = "test-harness")]
 mod websso_redirect_test;
@@ -1155,8 +1156,9 @@ fn pass_on_handed_over(lines: &[String]) {
 }
 
 /// When OST is already running: ask it to show its window (and open
-/// `link`, a Teams link), and return true. Otherwise listen for later
-/// launches and return false.
+/// `link`, a Teams link), and return true. Otherwise return false, with the
+/// socket for later launches open: they wait in it until
+/// [`serve_waiting_instance`].
 ///
 /// The protocol is one line per connection: `activate`, `open\t<thread>\t<name>`
 /// (another account's hub) or `link\t<Teams link>` (TASK-0369). Only this
@@ -1181,8 +1183,19 @@ fn hand_over_to_running_instance(link: Option<&str>) -> bool {
             listener
         }
     };
-    serve_instance(listener);
+    if let Ok(mut l) = INSTANCE_LISTENER.lock() {
+        *l = Some(listener);
+    }
     false
+}
+
+/// Takes later launches from now on, where this start holds the instance
+/// socket ([`hand_over_to_running_instance`]).
+fn serve_waiting_instance() {
+    let listener = INSTANCE_LISTENER.lock().ok().and_then(|mut l| l.take());
+    if let Some(listener) = listener {
+        serve_instance(listener);
+    }
 }
 
 /// Lines other launches handed over before the backend started
@@ -2035,14 +2048,8 @@ fn main() {
                 }
             }
         }
-        // SAFETY: as above, while main is the only thread.
-        unsafe {
-            if flags.is_empty() {
-                std::env::remove_var("QTWEBENGINE_CHROMIUM_FLAGS");
-            } else {
-                std::env::set_var("QTWEBENGINE_CHROMIUM_FLAGS", flags);
-            }
-        }
+        // (Still the only thread. Theirs goes on to what OST starts.)
+        qt_env::set_web_flags(&flags);
     }
     let link = link_argument(&args).map(str::to_string);
     let single = single_instance(&args);
@@ -2052,6 +2059,13 @@ fn main() {
         pass_on_handed_over(&audio_start.handed_over);
         return;
     }
+    // Web views that would stay blank with this graphics driver get the
+    // flag that draws them (TASK-0970): decided only now that this start
+    // opens a window, and before the first other thread (the instance
+    // socket's, right below), as the flag goes into the environment. Logged
+    // once the log is open.
+    let (web_gpu_line, web_gpu_took) = web_gpu::choose(&args);
+    serve_waiting_instance();
     // Opened once the window is up and signed in.
     if let Some(l) = link.clone() {
         backend::request_open_link(l);
@@ -2155,6 +2169,18 @@ fn main() {
     }
     for what in ignored_env {
         tracing::warn!("ignored {what} (test-harness builds only)");
+    }
+    tracing::info!(
+        ms = web_gpu_took.as_millis() as u64,
+        "web views' graphics: {web_gpu_line}"
+    );
+    // (What Qt WebEngine will read, for a run with a made-up driver.)
+    #[cfg(feature = "test-harness")]
+    if args.iter().any(|a| a.starts_with(web_gpu::TEST_FLAG)) {
+        eprintln!(
+            "web-gpu-test: QTWEBENGINE_CHROMIUM_FLAGS={:?}",
+            std::env::var_os("QTWEBENGINE_CHROMIUM_FLAGS")
+        );
     }
     teams_cli::policy::log_in_force();
     // The TLS library and the key exchange it offers (post-quantum hybrid
