@@ -189,6 +189,8 @@ QtObject {
         c.setNextSchedule(p.scheduleAt > 0 ? String(Math.round(p.scheduleAt)) : "")
         // A new channel post: Teams' subject, headline and banner colour.
         c.setNextPost(box.post || "")
+        // (Not its chat's box: the chat's own draft stays, TASK-1071.)
+        c.setNextKeepsDraft(!!box.keepsDraft)
         if (p.path === "clip") {
             // (Refused at its send after all, its time passed since the
             // check: nothing went, and the box keeps it.)
@@ -227,5 +229,6 @@ QtObject {
         c.setNextImportance("")
         c.setNextSchedule("")
         c.setNextPost("")
+        c.setNextKeepsDraft(false)
     }
 }

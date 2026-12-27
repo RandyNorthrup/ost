@@ -4078,6 +4078,36 @@ fn a_finished_rich_send_leaves_a_draft_written_since() {
     assert!(!chat.sent_draft_is_done(&send));
 }
 
+/// New chat's first message into a chat with a kept draft isn't that draft
+/// (the box said so, set_next_keeps_draft): its finished send leaves the
+/// draft, though nothing wrote it since Send; the next message is the box's
+/// again (TASK-1071).
+#[test]
+fn a_rich_send_that_isnt_the_chats_draft_leaves_it() {
+    let a = "19:keeps-a-net1071@unq.gbl.spaces";
+    let mut chat = super::super::chat::ChatRust::showing_for_tests(a);
+    chat.drafts = Some(std::collections::HashMap::from([(
+        a.to_string(),
+        Draft {
+            text: "kept".into(),
+            html: "<p>kept</p>".into(),
+            time: 5,
+            ..Default::default()
+        },
+    )]));
+    chat.next_keeps_draft = true;
+    let first = chat.rich_send("<p>hello</p>".into(), Vec::new()).unwrap();
+    assert!(first.compose.keeps_draft);
+    assert!(!chat.sent_draft_is_done(&first), "the draft stays");
+    assert!(!chat.next_keeps_draft, "taken with that message");
+    let own = chat.rich_send("<p>kept</p>".into(), Vec::new()).unwrap();
+    assert!(!own.compose.keeps_draft);
+    assert!(
+        chat.sent_draft_is_done(&own),
+        "the box's own is done with it"
+    );
+}
+
 /// 0.6.1: a rich message with a Loop component whose pictures can't upload
 /// comes back with the component's link after its text, on its own line
 /// (the box can't take the component back: it would make a new one), so

@@ -853,6 +853,30 @@ fn a_clips_send_clears_only_the_draft_it_had_at_send() {
     assert!(rich.contains("draft_still_at_send("), "{rich}");
 }
 
+/// A message that isn't its chat's draft (New chat's first one) leaves the
+/// draft on the other ways out of the box too: plain text and a clip's
+/// message say so to the send, and opening another chat forgets it
+/// (TASK-1071; the rich way: a_rich_send_that_isnt_the_chats_draft_leaves_it).
+#[test]
+fn plain_text_and_a_clip_that_arent_the_draft_leave_it() {
+    let plain = body_of("send_message");
+    let clip = body_of("send_with_clip");
+    for (body, takes) in [
+        (
+            &plain,
+            "            compose,\n            done,\n            None,\n",
+        ),
+        (&clip, "media_json, compose, done)"),
+    ] {
+        let at = body.find("let done = !compose.keeps_draft;").unwrap();
+        assert!(at > body.find("take_compose()").unwrap(), "{body}");
+        assert!(body[at..].contains(takes), "{body}");
+    }
+    let src = include_str!("backend_chat.rs");
+    let reset = src.find(".next_schedule_ms = None;").unwrap();
+    assert!(src[reset..reset + 120].contains(".next_keeps_draft = false;"));
+}
+
 /// A message with a card picked from an app (no link: the box can't make
 /// it again from its text) that comes back to its box says so: rich and
 /// window messages (rich_back), clip messages (clip_back) and channel

@@ -37,6 +37,7 @@ Item {
         function setNextImportance() { rec("setNextImportance", arguments) }
         function setNextSchedule() { rec("setNextSchedule", arguments) }
         function setNextPost() { rec("setNextPost", arguments) }
+        function setNextKeepsDraft() { rec("setNextKeepsDraft", arguments) }
         // false: refused at the send itself (its time passed since the check).
         property bool clipGoes: true
         function sendWithClip() { rec("sendWithClip", arguments); return clipGoes }
@@ -635,6 +636,10 @@ Item {
                     const n = names()
                     verify(n.lastIndexOf(set) > Math.max(...["sendWithClip", "sendFiles", "sendFilesHtml", "sendRich", "sendRichMedia", "sendChatWindowFiles", "sendChatWindowFilesHtml", "sendChatWindowMessage"].map(x => n.lastIndexOf(x))), k + " " + set + " " + JSON.stringify(n))
                 }
+                // (The box's own message is its chat's draft; New chat's
+                // isn't: TASK-1071.)
+                const keeps = chats.calls.filter(c => c[0] === "setNextKeepsDraft").map(c => c[1])
+                compare(keeps, paths[k].popout ? [false] : [false, false], k + " setNextKeepsDraft")
             }
         }
         // A clip message refused at its send: what go() set for it is

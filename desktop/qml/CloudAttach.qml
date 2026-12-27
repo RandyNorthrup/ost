@@ -38,7 +38,8 @@ Item {
     readonly property bool hasFiles: pending.some(c => !!c.file)
     readonly property bool busy: pending.some(c => c.loading || c.linking)
     /// What the backend sends: "cloud:" and each read cloud file.
-    function lines() { return pending.filter(c => !!c.file).map(c => "cloud:" + JSON.stringify(c.file)) }
+    function lines() { return linesOf(pending) }
+    function linesOf(cards) { return cards.filter(c => !!c.file).map(c => "cloud:" + JSON.stringify(c.file)) }
     function clear() { pending = [] }
     function remove(key) { pending = pending.filter(c => c.key !== key) }
     /// Each chat's cards while another chat is open here (TASK-0978): they

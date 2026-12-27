@@ -1210,30 +1210,31 @@ Rectangle {
         if (firstClip.waitingIn === root.draftChat) root.sendAfterClip = true
     }
     // Its clip, held for its chat if you leave it first (TASK-0953).
-    FirstMessageClip { id: firstClip; chats: Backends.chat; renderer: Backends.core }
+    FirstMessageClip { id: firstClip; chats: Backends.chat; renderer: Backends.core; onApartBack: chat => { if (chat === root.clipChat) root.takeApart() } }
     /// The new chat form's message, once its chat is open here: what was
-    /// written ({text, html, media}), its delivery option, files from this
-    /// device, cloud files and a recorded clip go as from this chat's own
-    /// compose box (Teams makes the chat as the first message goes).
+    /// written ({text, html, media, preview}), its delivery option, files
+    /// from this device, cloud files and a recorded clip go into this chat
+    /// (Teams makes the chat as the first message goes). It goes with what
+    /// the form set and nothing else: an existing chat's box may hold its
+    /// kept draft (text, quote, schedule, files), which it never passes
+    /// through and never takes the place of (TASK-1071).
     function adoptAndSend(p) {
         // (No files into a chat with someone on Teams free: Teams turns
         // them off there, and their sharing would leave that person out.
         // A message with files or a clip that can't go here stays in the
         // box with Teams' sentence for the chat, and nothing goes:
         // TASK-1072. Before, it went without them.)
-        const files = compose.filesAllowed
-        compose.setDraftState({ text: p.text || "", html: p.html || "", media: p.media || [] })
-        compose.importance = p.importance || ""
-        if (!files && ((p.files || []).length || (p.cloud || []).length || p.clip)) {
-            root.pendingFiles = p.files || []
-            cloudAttach.pending = p.cloud || []
-            compose.videoClip = p.clip ? Object.assign({}, p.clip, { uploading: false }) : null
+        if (!compose.filesAllowed && ((p.files || []).length || (p.cloud || []).length || p.clip)) {
+            root.formInBox(p)
             root.filesRefused()
             return
         }
-        root.pendingFiles = files ? (p.files || []) : []
-        cloudAttach.pending = files ? (p.cloud || []) : []
-        if (p.clip && files) {
+        if (p.clip && root.boxFree()) {
+            // In the box, where you see it wait for its clip.
+            compose.setDraftState({ text: p.text || "", html: p.html || "", media: p.media || [] })
+            compose.importance = p.importance || ""
+            root.pendingFiles = p.files || []
+            cloudAttach.pending = p.cloud || []
             compose.videoClip = Object.assign({}, p.clip, { uploading: true, id: "", url: "", rendering: !!p.clip.spec && !p.clip.path })
             root.sendAfterClip = true
             firstClip.started(root.clipChat)
@@ -1243,7 +1244,63 @@ Rectangle {
             else Backends.chat.videoClipUpload(root.clipChat, compose.videoClip.path, compose.videoClip.thumb)
             return
         }
-        root.sendCompose()
+        if (p.clip) {
+            // Beside the box, which holds something of this chat's.
+            firstClip.sendApart(root.clipChat, { clip: p.clip, text: p.text || "", html: root.formHtml(p), media: p.media || [], importance: p.importance || "" })
+            // (A clip's message carries no files: they're the box's then,
+            // as after any clip's message, composeWent.)
+            root.addFormFiles(p)
+            root.composeSent()
+            return
+        }
+        const refused = composeSend.go(root.formState(p))
+        if (!refused) { root.composeSent(); return }
+        // (Refused: in the box, ahead of what it holds, and in its draft.)
+        root.formInBox(p)
+        root.boxRefused(refused)
+    }
+    /// The box holds nothing of its chat's: nothing written or attached,
+    /// no quote, delivery option or schedule.
+    function boxFree() { return root.boxEmpty() && !root.sendAfterClip && !compose.importance && !(compose.scheduleAt > 0) }
+    /// A message's HTML; one with only its text, that text as HTML.
+    function formHtml(p) { return p.html || (p.text ? "<p>" + root.th.esc(p.text) + "</p>" : "") }
+    /// The form's message as Send takes a box's (composeState).
+    function formState(p) {
+        const lines = (p.files || []).map(f => ReturnedFiles.lineFor(f, {}, {})).concat(cloudAttach.linesOf(p.cloud || []))
+        return {
+            popout: false, chatId: root.chatId, keepsDraft: true,
+            hasFiles: lines.length > 0, fileLines: lines.join("\n"),
+            text: p.text || "", formatted: p.html || "", media: p.media || [], picturesLost: false,
+            loop: false, loopJson: "", appCardFromApp: false, appCard: "", preview: lines.length > 0 ? "" : p.preview || "",
+            clip: null, quoting: null, importance: p.importance || "", scheduleAt: 0, postKept: null, post: ""
+        }
+    }
+    /// The form's message that can't go, in this chat's box ahead of what
+    /// it holds, as a message given back (returnToBox).
+    function formInBox(p) {
+        root.returnToBox({ text: p.text || "", html: p.html || "", media: p.media || [], importance: p.importance || "" })
+        root.addFormFiles(p)
+        if (p.clip) root.clipInBox(Object.assign({}, p.clip, { uploading: false }))
+    }
+    function addFormFiles(p) {
+        root.pendingFiles = root.pendingFiles.concat((p.files || []).filter(f => root.pendingFiles.indexOf(f) < 0))
+        cloudAttach.pending = cloudAttach.pending.concat((p.cloud || []).filter(c => !cloudAttach.pending.some(x => x.key === c.key)))
+    }
+    /// A clip back in the box; one the box has already stays, and this one
+    /// waits for the box with its chat.
+    function clipInBox(clip) {
+        if (!compose.videoClip) compose.videoClip = clip
+        else firstClip.keepApart(root.clipChat, { clip: clip, text: "", html: "", media: [], importance: "" })
+    }
+    /// A message that waited beside the box for its clip and couldn't go
+    /// (the clip wasn't stored, or its send was refused), back in the box
+    /// of its chat, if that is open and has no clip of its own.
+    function takeApart() {
+        if (root.popout || compose.videoClip) return
+        const m = firstClip.takeApart(root.clipChat)
+        if (!m) return
+        if (m.html || m.media.length) root.returnToBox({ text: m.text, html: m.html, media: m.media, importance: m.importance })
+        compose.videoClip = m.clip
     }
     function sendAfterClipForTest() { return root.sendAfterClip }
     /// The compose box holds nothing you're writing.
@@ -1501,7 +1558,7 @@ Rectangle {
         // (Qt's own HTML goes in as it is; RichText's export, a message
         // with files, through the importer with what's there since.)
         compose.media = (d.media || []).concat(compose.media)
-        compose.prependHtml(d.html || "", !!d.qtHtml)
+        compose.prependHtml(root.formHtml(d), !!d.qtHtml)
         root.restoreSendOptions(d, true)
     }
     Connections {
@@ -1853,6 +1910,7 @@ Rectangle {
         // Back in it before then: that message back in its box.
         const heldMessage = firstClip.arriving(draftChat)
         if (heldMessage) root.restoreFirstMessage(heldMessage)
+        root.takeApart()
         if (root.detailsPaneOpen) root.loadDetailsShared()
         if (root.perfOn) Backends.core.perfMark("qml: Conversation's onChatIdChanged", Date.now() - perfT, 0)
     }
@@ -7998,7 +8056,10 @@ Rectangle {
         // Refused (the backend's check, asked before anything goes), the
         // box keeps it all, with why (0.6.2).
         const refused = composeSend.sendFrom({ current: root.composeState, sent: root.composeWent })
-        if (!refused) return
+        if (refused) root.boxRefused(refused)
+    }
+    /// The box keeps a message that was refused, and says why (`refused`).
+    function boxRefused(refused) {
         // Its quote, delivery option and schedule in its chat's draft too
         // (saved first), or the box says the schedule stays only while the
         // chat is open (TASK-0978).

@@ -416,6 +416,10 @@ pub mod qobject {
         /// (epoch ms; "" for none), as Teams' Schedule message.
         #[qinvokable]
         fn set_next_schedule(self: Pin<&mut ChatBackend>, ms: &QString);
+        /// The next message sent isn't its chat's draft (New chat's first
+        /// message into a chat that has one): the draft stays as it is.
+        #[qinvokable]
+        fn set_next_keeps_draft(self: Pin<&mut ChatBackend>, keeps: bool);
         /// Cancel a scheduled message (Teams' Delete on it).
         #[qinvokable]
         fn cancel_scheduled(self: Pin<&mut ChatBackend>, id: &QString);
@@ -1932,6 +1936,8 @@ pub struct ChatRust {
     /// The next message from the compose goes at this time (Schedule
     /// message), epoch ms.
     pub(super) next_schedule_ms: Option<i64>,
+    /// The next message isn't its chat's draft, which stays (TASK-1071).
+    pub(super) next_keeps_draft: bool,
     compose_copilot_json: QString,
     thread_windows_json: QString,
     channel_action_result: QString,
@@ -2109,6 +2115,9 @@ pub(super) struct Compose {
     /// The device copies the message carries (a clip's recordings),
     /// deleted once it has gone (TASK-0995).
     pub(super) local_files: Vec<String>,
+    /// It isn't its chat's draft (a New chat form's first message into a
+    /// chat that has one): the draft stays once it goes (TASK-1071).
+    pub(super) keeps_draft: bool,
 }
 
 /// A rich message as Send left it while its pictures upload: the chat it
@@ -2169,6 +2178,7 @@ impl ChatRust {
             ams_refs: std::mem::take(&mut self.next_ams_refs),
             blur_hash: std::mem::take(&mut self.next_blur_hash),
             local_files: Vec::new(),
+            keeps_draft: std::mem::take(&mut self.next_keeps_draft),
         }
     }
 
@@ -2198,9 +2208,11 @@ impl ChatRust {
             return None;
         }
         let compose = self.take_compose();
+        // (None when the draft isn't this message: it stays.)
         let draft_at_send = self
             .drafts
             .as_ref()
+            .filter(|_| !compose.keeps_draft)
             .and_then(|all| all.get(&chat))
             .map(|d| d.time);
         Some(RichSend {
@@ -6169,7 +6181,8 @@ impl qobject::ChatBackend {
         // (What the box set, for this chat.)
         let compose = self.as_mut().rust_mut().take_compose();
         // (A refusal is shown by send_composed.)
-        self.send_clip(chat, clip_json, editor_html, media_json, compose, true)
+        let done = !compose.keeps_draft;
+        self.send_clip(chat, clip_json, editor_html, media_json, compose, done)
     }
 
     pub fn send_with_clip_to(
@@ -9501,6 +9514,7 @@ impl qobject::ChatBackend {
         self.as_mut().rust_mut().next_loop = None;
         self.as_mut().rust_mut().next_post = None;
         self.as_mut().rust_mut().next_schedule_ms = None;
+        self.as_mut().rust_mut().next_keeps_draft = false;
         self.as_mut().rust_mut().typing_generation += 1;
         self.as_mut().set_typing_text(QString::default());
         self.as_mut().set_typing_avatar(QString::default());
@@ -9819,6 +9833,10 @@ impl qobject::ChatBackend {
     pub fn set_next_schedule(mut self: Pin<&mut Self>, ms: &QString) {
         self.as_mut().rust_mut().next_schedule_ms =
             ms.to_string().parse::<i64>().ok().filter(|m| *m > 0);
+    }
+
+    pub fn set_next_keeps_draft(mut self: Pin<&mut Self>, keeps: bool) {
+        self.as_mut().rust_mut().next_keeps_draft = keeps;
     }
 
     pub fn compose_picture_copy(&self, path: &QString) -> QString {
@@ -10680,13 +10698,14 @@ impl qobject::ChatBackend {
         }
         // (What the box set, for this chat.)
         let compose = self.as_mut().rust_mut().take_compose();
+        let done = !compose.keeps_draft;
         self.send_composed(
             chat_id.clone(),
             chat_id,
             api::outbox::plain_html(&body),
             String::new(),
             compose,
-            true,
+            done,
             None,
         );
     }

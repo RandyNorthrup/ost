@@ -36,6 +36,7 @@ Item {
         property bool accepts: true
         property var sentClipFiles: []
         function draftJson(chat) { return drafts[chat] ? JSON.stringify(drafts[chat]) : "" }
+        function saveDraft(chat, text, html, media) { const d = Object.assign({}, drafts); d[chat] = Object.assign({}, d[chat], { text: text, html: html, media: JSON.parse(media) }); drafts = d }
         function setDraft(chat, text) { const d = Object.assign({}, drafts); if (text) d[chat] = { text: text, html: "<p>" + text + "</p>", media: [] }; else delete d[chat]; drafts = d }
         function sendWithClipTo(chat, clip, html, media, options) {
             if (!accepts) return false
@@ -571,6 +572,72 @@ Item {
             compare(first.heldFor(root.t1).html, "<p>for test1</p>")
             // (Read back by the importer: TASK-1020.)
             compare(first.heldFor(root.t1).richExport, true)
+        }
+        // New chat's first messages into a chat whose box holds something of
+        // yours (TASK-1071): beside the box, each sent into its own chat once
+        // its clip is stored, the chat's draft and the box's clip untouched.
+        function test_apart_each_goes_by_itself_and_the_draft_stays() {
+            chats.setDraft(root.t2, "kept"); conv.chat = root.t2; conv.text = "kept"
+            const m = n => ({ clip: { path: "/rec/f" + n + ".mp4", thumb: "" }, text: "first " + n, html: "<p>first " + n + "</p>", media: [], importance: n === 2 ? "high" : "" })
+            first.sendApart(root.t2, m(1)); first.sendApart(root.t2, m(2)); first.sendApart(root.t3, m(3))
+            compare(chats.uploads, [[root.t2, "/rec/f1.mp4"], [root.t2, "/rec/f2.mp4"], [root.t3, "/rec/f3.mp4"]])
+            compare(first.arriving(root.t2), null, "never in the box while they wait")
+            compare(first.takeApart(root.t2), null)
+            chats.videoClipUploaded("/rec/f2.mp4", JSON.stringify({ id: "f2", url: "u" }))
+            chats.videoClipUploaded("/rec/f1.mp4", JSON.stringify({ id: "f1", url: "u" }))
+            compare(chats.sentTo, [[root.t2, "f2", "<p>first 2</p>"], [root.t2, "f1", "<p>first 1</p>"]])
+            compare(chats.sentOptions, [{ quote: null, importance: "high", scheduleAt: 0 }, { quote: null, importance: "", scheduleAt: 0 }])
+            compare(chats.drafts[root.t2].text, "kept")
+            compare(conv.text, "kept")
+            compare(Object.keys(first.held).length, 1, "test3's still waits")
+            // (Its chat left: it never goes.)
+            chats.chatLeft(root.t3)
+            compare(first.held, ({}))
+            compare(renderer.removed, ["/rec/f3.mp4"])
+        }
+        // An edited one is made into one file first, then stored for its chat.
+        function test_apart_an_edited_clip_is_rendered_first() {
+            first.sendApart(root.t2, { clip: { spec: { segments: [{ path: "/rec/e.webm" }] }, thumb: "" }, text: "hi", html: "<p>hi</p>", media: [], importance: "" })
+            compare(renderer.renders, ["/rec/e.webm"])
+            renderer.clipRendered(JSON.stringify({ source: "/rec/e.webm", path: "/rec/e.mp4", duration: 2000 }))
+            compare(chats.uploads, [[root.t2, "/rec/e.mp4"]])
+        }
+        SignalSpy { id: back; target: first; signalName: "apartBack" }
+        // One that can't go is for its chat's box, told which, and isn't
+        // sent by itself any more: its clip not stored, or its send refused.
+        function test_apart_one_that_cant_go_is_for_its_chats_box() {
+            const m = n => ({ clip: { path: "/rec/f" + n + ".mp4", thumb: "" }, text: "first " + n, html: "<p>first " + n + "</p>", media: [], importance: "" })
+            back.clear()
+            first.sendApart(root.t2, m(1)); first.sendApart(root.t2, m(2))
+            chats.videoClipUploaded("/rec/f1.mp4", JSON.stringify({ error: "offline" }))
+            chats.accepts = false
+            chats.videoClipUploaded("/rec/f2.mp4", JSON.stringify({ id: "f2", url: "u" }))
+            compare(back.count, 2)
+            compare(back.signalArguments[0][0], root.t2)
+            const one = first.takeApart(root.t2), two = first.takeApart(root.t2)
+            compare([one.text, one.clip.error, two.text, two.clip.id], ["first 1", "offline", "first 2", "f2"])
+            compare(first.takeApart(root.t2), null)
+            compare(chats.sentTo, [])
+            // (Another account's never comes into this one's box.)
+            first.keepApart(root.t2, m(4))
+            renderer.userMri = "8:orgid:other"
+            compare(first.takeApart(root.t2), null)
+            renderer.userMri = "8:orgid:me"
+            verify(renderer.removed.indexOf("/rec/f4.mp4") >= 0)
+        }
+        // OST quits before it went: its text ahead of its chat's draft, for
+        // the next start; a draft from another device by its text.
+        function test_apart_is_in_the_draft_when_ost_quits() {
+            chats.setDraft(root.t2, "kept")
+            const d = Object.assign({}, chats.drafts); d[root.t3] = { text: "a < b", html: "", editHtml: "<p>a &lt; b</p>" }; chats.drafts = d
+            const m = n => ({ clip: { path: "/rec/f" + n + ".mp4", thumb: "" }, text: "first", html: "<p>first</p>", media: [{ src: "p" + n }], importance: "" })
+            first.sendApart(root.t2, m(1)); first.sendApart(root.t3, m(2)); first.sendApart(root.t1, m(3))
+            first.discardAll()
+            compare([chats.drafts[root.t2].text, chats.drafts[root.t2].html, chats.drafts[root.t2].media.length], ["first\nkept", "<p>first</p><p>kept</p>", 1])
+            compare([chats.drafts[root.t3].text, chats.drafts[root.t3].html], ["first\na < b", "<p>first</p><p>a &lt; b</p>"])
+            compare([chats.drafts[root.t1].text, chats.drafts[root.t1].html], ["first", "<p>first</p>"])
+            compare(first.held, ({}))
+            compare(renderer.removed, [], "their recordings stay for the next start")
         }
         function test_a_removed_clip_waits_for_nothing() {
             conv.adopt(root.t2, "hi test2", root.clip())

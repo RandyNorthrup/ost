@@ -79,6 +79,24 @@ Item {
             compare(gone, [top.clip.path, top.clip.thumb])
         }
 
+        // The form shows no link previews; the first link's is made as the
+        // message goes, as for a box that sends at once (a file on SharePoint
+        // goes as its card, with none).
+        function test_a_links_preview_is_asked_for_with_the_message() {
+            const f = form([top.colleague])
+            const box = f.composeForTest()
+            box.videoClip = null
+            box.setPlain("see this")
+            const link = url => "<p>see <a href=\"" + url + "\">this</a></p>"
+            for (const [html, want] of [[link("https://example.com/page"), "fetch"], ["<p>see this</p>", ""], [link("https://contoso.sharepoint.com/:w:/s/a/b.docx"), ""]]) {
+                // (RichText's export of the box, a stand-in here.)
+                box.richForTest().mockReturns = { exportHtml: html }
+                const m = JSON.parse(f.message())
+                compare(m.html, html)
+                compare(m.preview, want, html)
+            }
+        }
+
         function test_a_clip_with_no_one_external_goes() {
             const f = form([top.colleague])
             const box = f.composeForTest()

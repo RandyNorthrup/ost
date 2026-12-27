@@ -200,13 +200,13 @@ Rectangle {
     }
     function unpick(id) { picked = picked.filter(x => x.id !== id) }
     /// What the compose box holds, for the chat's own box to send
-    /// (Conversation.adoptAndSend): {text, html, media, importance, files,
-    /// cloud, clip}; "" when there is nothing to send.
+    /// (Conversation.adoptAndSend): {text, html, media, preview, importance,
+    /// files, cloud, clip}; "" when there is nothing to send.
     function message() {
         const d = compose.draftState()
         const text = compose.plainText()
         const m = {
-            text: text, html: text.trim() ? compose.formattedText() : "", media: compose.mediaInUse(),
+            text: text, html: text.trim() ? compose.formattedText() : "", media: compose.mediaInUse(), preview: compose.previewAtSend(),
             importance: compose.importance, files: root.externalPicked ? [] : root.pendingFiles, cloud: root.externalPicked ? [] : cloudAttach.pending, clip: root.externalPicked ? null : compose.videoClip
         }
         const empty = !text.trim() && m.media.length === 0 && m.files.length === 0 && m.cloud.length === 0 && !m.clip

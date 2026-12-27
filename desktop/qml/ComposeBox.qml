@@ -654,6 +654,12 @@ Item {
         // Not fetched yet (sent at once): Teams gets it as it sends.
         return "fetch"
     }
+    /// The same for a message that goes from another box than this one (New
+    /// chat's, whose box shows no previews): "fetch" with a link in it.
+    function previewAtSend() {
+        const link = firstLink()
+        return link && !sharePointFile(link) ? "fetch" : ""
+    }
     /// The app card that goes with the message (as its card, or collapsed as
     /// its preview), or "".
     function appCardForSend() {
