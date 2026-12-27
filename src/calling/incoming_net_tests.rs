@@ -71,6 +71,7 @@ fn legacy(media: Option<&str>) -> serde_json::Value {
 /// An answered call with no media.
 fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
     ActiveCall {
+        _open: crate::calling::open_calls::OpenCall::begin(),
         notification: n,
         call_leg: None,
         keep_alive: None,
@@ -437,16 +438,23 @@ async fn an_answer_waits_for_the_push_channel() {
 
 /// Leave while an answer waits for the push channel withdraws it: it
 /// fails as a cancelled call, then, with nothing sent (TASK-0803). A
-/// Leave that never comes changes nothing.
+/// Leave that never comes changes nothing. The answer counts as a call to
+/// be ended from its start until it is withdrawn or its call hung up
+/// (TASK-1153).
 #[tokio::test]
 async fn leaving_an_answer_waiting_for_the_push_channel_withdraws_it() {
+    let _here = crate::calling::open_calls::count_here();
+    let open = crate::calling::open_calls::count();
     let server = MockServer::start();
     server.sign_in();
     server.json("POST", &cc("accept"), 200, json!({}));
     let (leave, left) = tokio::sync::oneshot::channel::<()>();
-    tokio::spawn(async move {
+    let answering = open.clone();
+    let while_answered = tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let calls = *answering.borrow();
         let _ = leave.send(());
+        calls
     });
     let started = std::time::Instant::now();
     let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
@@ -459,14 +467,19 @@ async fn leaving_an_answer_waiting_for_the_push_channel_withdraws_it() {
     assert!(started.elapsed() >= std::time::Duration::from_millis(100));
     assert!(started.elapsed() < crate::trouter::ENDPOINT_WAIT);
     assert!(server.requests().is_empty());
+    assert_eq!(while_answered.await.unwrap(), 1, "counted while answering");
+    assert_eq!(*open.borrow(), 0, "withdrawn");
     let _ep = Endpoint::set();
     let (_leave, left) = tokio::sync::oneshot::channel::<()>();
     let call = IncomingCall::parse(&legacy(None).to_string()).unwrap();
-    auth()
+    let active = auth()
         .answer_unless_left(call, false, true, left)
         .await
         .unwrap();
     assert_eq!(server.requests_to(&cc("accept")).len(), 1);
+    assert_eq!(*open.borrow(), 1, "answered");
+    drop(active);
+    assert_eq!(*open.borrow(), 0);
 }
 
 #[tokio::test]

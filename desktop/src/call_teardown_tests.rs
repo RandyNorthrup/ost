@@ -4,10 +4,13 @@
 //! Every call of this process ended at exit (TASK-1153).
 
 use super::*;
+use std::sync::Arc;
+use teams_cli::calling::outgoing::test_call;
+use teams_cli::test_support::{MockServer, Reply};
 
-/// The tests of the exit's wait, one at a time: what it waits for is
-/// counted once for the process, and one test's guard would hide that
-/// another's is missing.
+/// The tests of the exit's wait, one at a time: what lands late is kept
+/// once for the process. (The calls each waits for are its own,
+/// `open_calls::count_here`.)
 static EXIT_WAITS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 fn invitation(id: &str) -> IncomingCall {
@@ -154,9 +157,14 @@ async fn the_exit_waits_for_its_leaves_at_most_three_seconds() {
         "\n}\n",
     );
     assert!(exit.contains("LEAVES_WITHIN"));
+    let none = exit
+        .find("if open == 0 {\n                return;")
+        .unwrap();
+    assert!(exit.contains("let open = *open_calls::count().borrow();"));
     assert!(
-        exit.find("leaving.is_empty() && !busy") < exit.find("leave_everything("),
-        "no call and nothing running: no wait"
+        exit.find("take_every_call(").unwrap() < none
+            && none < exit.find("leave_everything(").unwrap(),
+        "no call left to end: no wait"
     );
 }
 
@@ -219,7 +227,8 @@ fn every_exit_ends_its_calls_at_the_event_loops_return() {
 async fn an_exit_waits_for_a_placements_cancel_to_reach_the_service() {
     const CANCEL: &str = "https://api.flightproxy.teams.microsoft.com/api/v2/exit-test/cancel";
     let _turn = EXIT_WAITS.lock().await;
-    let server = teams_cli::test_support::MockServer::start();
+    let _here = open_calls::count_here();
+    let server = MockServer::start();
     server.json("POST", CANCEL, 200, serde_json::json!({}));
     let (cancel, told) = tokio::sync::oneshot::channel::<()>();
     let placing = running();
@@ -250,6 +259,7 @@ async fn an_exit_waits_for_a_placements_cancel_to_reach_the_service() {
 #[tokio::test]
 async fn a_call_landing_after_the_exit_took_the_slot_is_left_too() {
     let _turn = EXIT_WAITS.lock().await;
+    let _here = open_calls::count_here();
     let backend = include_str!("backend.rs");
     let guard = body(backend, "impl Drop for CallSlotGuard<'_> {", "\n}\n");
     let check = guard
@@ -285,10 +295,10 @@ fn every_placement_and_answer_holds_the_exits_guard() {
         calling
             .matches("let running = call_teardown::running();")
             .count(),
-        4,
-        "the answer and the three placements"
+        5,
+        "the answer, the three placements and the consult's"
     );
-    assert_eq!(calling.matches("let _running = running;").count(), 4);
+    assert_eq!(calling.matches("let _running = running;").count(), 5);
     let mut from = 0;
     while let Some(at) = calling[from..].find("let running = call_teardown::running();") {
         let at = from + at;
@@ -304,8 +314,9 @@ fn every_placement_and_answer_holds_the_exits_guard() {
         from = at + 1;
     }
     // Each set where a placement or answer keeps its cancel.
+    // (The consult keeps its own in the slot.)
     assert_eq!(
-        calling.matches("set_cancel_placing(").count(),
+        calling.matches("set_cancel_placing(").count() + 1,
         calling
             .matches("let running = call_teardown::running();")
             .count()
@@ -315,6 +326,102 @@ fn every_placement_and_answer_holds_the_exits_guard() {
                 .count(),
         "every task that keeps a cancel holds the guard"
     );
+}
+
+/// Leave, End consult or a hand-over just before Quit: the call is out of
+/// the slot already, in the task that hangs it up, and the exit waits
+/// until that is answered (Codex on #1170, the consult).
+#[tokio::test]
+async fn an_exit_waits_for_a_call_a_task_is_leaving() {
+    let _turn = EXIT_WAITS.lock().await;
+    let _here = open_calls::count_here();
+    let server = MockServer::start();
+    let leg = test_call::leg("callLeg");
+    let answered = Arc::new(AtomicBool::new(false));
+    let done = answered.clone();
+    server.on("DELETE", &leg, move |_| {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        done.store(true, Ordering::SeqCst);
+        Reply::json(200, serde_json::json!({}))
+    });
+    leave_dropped(Dropped {
+        active: None,
+        outgoing: Some(test_call::call()),
+    });
+    // The exit finds the slot empty.
+    let leaving = take_every_call(&mut CallSlot::default());
+    assert!(leaving.is_empty());
+    assert_eq!(*open_calls::count().borrow(), 1, "the call being left");
+    assert!(
+        within(leave_everything(leaving), LEAVES_WITHIN).await,
+        "within the limit"
+    );
+    assert_eq!(server.requests_to(&leg).len(), 1);
+    assert!(
+        answered.load(Ordering::SeqCst),
+        "the exit went on before the hang-up was answered"
+    );
+}
+
+/// Where a call isn't there to count itself for a moment, its task holds
+/// the exit's guard (Codex on #1170): a consult or a transfer to someone
+/// from before its call is placed, the main meeting between its leave and
+/// its conversation kept, a decline until it is answered. The transfer's
+/// call can be withdrawn by the exit like the others.
+#[test]
+fn the_moments_without_a_call_hold_the_exits_guard() {
+    let calling = include_str!("backend_calling.rs");
+    let first = |src: &str, name: &str, end: &str, held: &str| {
+        let f = body(src, name, end);
+        let lines = &f[f.find(" {\n").unwrap() + 3..];
+        let first = lines.lines().map(str::trim).find(|l| !l.starts_with("//"));
+        assert_eq!(first, Some(held), "{name}");
+    };
+    let held = "let _running = call_teardown::running();";
+    let backend = include_str!("backend.rs");
+    first(backend, "async fn leave_and_keep_main(", "\n}\n", held);
+    first(calling, "async fn take_transfer(", "\n}\n", held);
+    let waiting = include_str!("call_waiting.rs");
+    for (src, name) in [
+        (calling, "pub fn decline_call("),
+        (waiting, "pub fn decline_waiting_call("),
+    ] {
+        let f = body(src, name, "\n    }\n");
+        let guard = f.find("let declining = call_teardown::running();").unwrap();
+        let spawn = f.find("runtime().spawn(async move {").unwrap();
+        assert!(guard < spawn, "{name}");
+        let task = f[spawn..].lines().nth(1).unwrap().trim();
+        assert_eq!(task, "let _declining = declining;", "{name}");
+    }
+    let consult = body(calling, "pub fn consult_call(", "\n    }\n");
+    let guard = consult.find("let running = call_teardown::running();");
+    assert!(guard.unwrap() < consult.find("runtime().spawn(").unwrap());
+    // The transfer's cancel: in the slot while its call is placed.
+    let transfer = body(calling, "async fn take_transfer(", "\n}\n");
+    let kept = transfer
+        .find("slot.cancel_transfers.push(cancel_tx);")
+        .unwrap();
+    let placed = transfer.find("outgoing::place_transfer_call(").unwrap();
+    let gone = transfer.find("slot.cancel_transfers.retain(").unwrap();
+    assert!(kept < placed && placed < gone);
+}
+
+/// The exit withdraws a consult and every transfer still being placed.
+#[tokio::test]
+async fn an_exit_withdraws_a_consult_and_a_transfer_being_placed() {
+    let (consult, consult_told) = tokio::sync::oneshot::channel();
+    let (one, one_told) = tokio::sync::oneshot::channel();
+    let (two, two_told) = tokio::sync::oneshot::channel();
+    let mut slot = CallSlot {
+        cancel_consult: Some(consult),
+        cancel_transfers: vec![one, two],
+        ..CallSlot::default()
+    };
+    assert!(take_every_call(&mut slot).is_empty());
+    assert!(slot.cancel_consult.is_none() && slot.cancel_transfers.is_empty());
+    for told in [consult_told, one_told, two_told] {
+        assert_eq!(told.await, Ok(()), "told to go, not dropped");
+    }
 }
 
 /// The pre-join's call is one the exit waits for too (Codex on #1170):

@@ -4791,7 +4791,9 @@ impl qobject::CallBackend {
 
     pub fn decline_call(mut self: Pin<&mut Self>) {
         self.as_mut().end_call_ui();
-        runtime().spawn(async {
+        let declining = call_teardown::running();
+        runtime().spawn(async move {
+            let _declining = declining;
             let Some(call) = call_slot().lock().await.ringing.take() else {
                 return;
             };
@@ -9838,7 +9840,9 @@ call.mute_flag().as_ref(),
         let qt = self.qt_thread();
         let tag = outgoing::new_call_tag();
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+        let running = call_teardown::running();
         runtime().spawn(async move {
+            let _running = running;
             // The first call: the one held for the consult.
             let first = {
                 let mut slot = call_slot().lock().await;
@@ -12987,6 +12991,7 @@ pub(crate) async fn take_transfer(
     qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     request: teams_cli::calling::incoming::TransferRequest,
 ) {
+    let _running = call_teardown::running();
     // (The call we're transferred from: its own sign-in, TASK-1172.)
     let key = {
         let slot = call_slot().lock().await;
@@ -13009,11 +13014,12 @@ pub(crate) async fn take_transfer(
         .unwrap_or_default();
     let (chat, extras) = calling_logic::transfer_call(&my_oid, &request);
     let tag = outgoing::new_call_tag();
-    let (_cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
+    let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel();
     // The new call's mute: the call we're transferred from's, from its
     // first frame, and a click while it's placed reaches it (TASK-1131).
     let mute = {
-        let slot = call_slot().lock().await;
+        let mut slot = call_slot().lock().await;
+        slot.cancel_transfers.push(cancel_tx);
         begin_mute(slot.shown_mute())
     };
     let result = teams_cli::calling::webrtc_audio::with_call_mute(
@@ -13021,6 +13027,11 @@ pub(crate) async fn take_transfer(
         outgoing::place_transfer_call(&chat, &request.target_mri, &extras, &tag, cancel_rx),
     )
     .await;
+    {
+        let mut slot = call_slot().lock().await;
+        // (Ours is closed now: the placement is over.)
+        slot.cancel_transfers.retain(|c| !c.is_closed());
+    }
     if result.is_err() {
         end_start(&mute);
     }

@@ -26,6 +26,8 @@ const RING_TIMEOUT: Duration = Duration::from_secs(60);
 
 /// A placed call that the callee answered.
 pub struct OutgoingCall {
+    /// It counts as a call to be ended while it is there.
+    _open: super::open_calls::OpenCall,
     http: reqwest::Client,
     /// A meeting's updateMediaDescriptions link, and the last request id.
     media_descriptions: Option<(String, std::sync::atomic::AtomicU64)>,
@@ -6114,6 +6116,8 @@ pub struct KeptConversation {
     /// The meeting's join link.
     pub join_url: String,
     pub link: MeetingLink,
+    /// It counts as a call to be ended while it is there.
+    _open: super::open_calls::OpenCall,
     controller: String,
     leave_link: Option<String>,
     participant_id: String,
@@ -6197,6 +6201,8 @@ pub async fn keep_conversation(
     link: &MeetingLink,
     conversation_url: &str,
 ) -> Result<KeptConversation> {
+    // (Until it counts itself.)
+    let _open = super::open_calls::OpenCall::begin();
     let config = Config::load()?;
     let ic3_token = super::consumer::calling_token(&config).context("No calling (IC3) token")?;
     config.get_skype_token().context("Not signed in")?;
@@ -6256,6 +6262,7 @@ pub async fn keep_conversation(
     Ok(KeptConversation {
         join_url: join_url.to_string(),
         link: link.clone(),
+        _open: super::open_calls::OpenCall::begin(),
         controller,
         leave_link,
         me,
@@ -6342,6 +6349,8 @@ pub async fn resolve_meeting_id(meeting_id: &str, passcode: &str) -> Result<(Mee
     if code.is_empty() || !code.bytes().all(|b| b.is_ascii_digit()) {
         bail!("Not a meeting ID");
     }
+    // (Its conversation is joined and left again in here.)
+    let _open = super::open_calls::OpenCall::begin();
     let mut config = Config::load()?;
     if super::consumer::calling_token_stale(&config) {
         crate::auth::oauth::refresh()
@@ -6955,6 +6964,7 @@ impl Placed<'_> {
             capability,
         } = links;
         OutgoingCall {
+            _open: super::open_calls::OpenCall::begin(),
             media_descriptions: acceptance
                 .media_descriptions
                 .clone()
@@ -7190,6 +7200,8 @@ async fn start_tagged(
     call_tag: Option<String>,
     mut cancel: tokio::sync::oneshot::Receiver<()>,
 ) -> Result<OutgoingCall> {
+    // (Until it is answered, and then counts itself, or is withdrawn.)
+    let _open = super::open_calls::OpenCall::begin();
     let mut config = Config::load()?;
     if config.get_skype_token().is_none_or(|t| t.is_expired())
         || super::consumer::calling_token_stale(&config)

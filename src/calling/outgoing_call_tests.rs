@@ -54,6 +54,7 @@ pub fn me() -> Value {
 /// after [`MockServer::start`] (its client goes to the server).
 pub fn call() -> OutgoingCall {
     OutgoingCall {
+        _open: crate::calling::open_calls::OpenCall::begin(),
         http: crate::auth::token_hosts::http_client(),
         media_descriptions: Some((l("updateMediaDescriptions"), AtomicU64::new(1))),
         leg_move: LegMove::default(),

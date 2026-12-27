@@ -662,6 +662,50 @@ async fn hanging_up_deletes_our_leg() {
     assert!(server.requests_to(&l("leave")).is_empty());
 }
 
+/// How many calls count as still to be ended while the server answers
+/// `method` requests to `prefix`, one entry a request (TASK-1153).
+fn open_while_answered(
+    server: &MockServer,
+    method: &str,
+    prefix: &str,
+) -> std::sync::Arc<std::sync::Mutex<Vec<usize>>> {
+    let seen: std::sync::Arc<std::sync::Mutex<Vec<usize>>> = Default::default();
+    let (open, into) = (crate::calling::open_calls::count(), seen.clone());
+    server.on(method, prefix, move |_| {
+        into.lock().unwrap().push(*open.borrow());
+        crate::test_support::Reply::json(200, json!({}))
+    });
+    seen
+}
+
+/// A call counts as one still to be ended until its leave is answered,
+/// whoever took it out to leave it: quitting waits for that (TASK-1153).
+#[tokio::test]
+async fn a_call_counts_until_its_leave_is_answered() {
+    let _here = crate::calling::open_calls::count_here();
+    let open = crate::calling::open_calls::count();
+    let server = server();
+    let hung_up = open_while_answered(&server, "DELETE", &leg("callLeg"));
+    let left = open_while_answered(&server, "POST", &l("leave"));
+    let kept_left = open_while_answered(&server, "POST", &l("leaveKept"));
+
+    let c = call();
+    assert_eq!(*open.borrow(), 1, "a placed call");
+    c.hang_up().await.unwrap();
+    assert_eq!(*hung_up.lock().unwrap(), [1]);
+    assert_eq!(*open.borrow(), 0, "hung up");
+
+    call().leave().await.unwrap();
+    assert_eq!(*left.lock().unwrap(), [1]);
+    assert_eq!(*open.borrow(), 0, "its conversation left");
+
+    let k = kept(Some(l("leaveKept")), CONV);
+    assert_eq!(*open.borrow(), 1, "a conversation kept without a call");
+    k.leave().await.unwrap();
+    assert_eq!(*kept_left.lock().unwrap(), [1]);
+    assert_eq!(*open.borrow(), 0, "left");
+}
+
 #[tokio::test]
 async fn a_refused_leg_end_tries_the_end_link_then_leaves() {
     let server = server();
@@ -2848,6 +2892,7 @@ async fn the_late_answer_watch_ends_after_its_time_or_its_events() {
 
 fn kept(leave_link: Option<String>, controller: &str) -> KeptConversation {
     KeptConversation {
+        _open: crate::calling::open_calls::OpenCall::begin(),
         join_url: "https://teams.microsoft.com/l/meetup-join/x".into(),
         link: MeetingLink::by_code_at("https://teams.microsoft.com/meet/", "123", "p"),
         controller: controller.into(),
@@ -3107,15 +3152,21 @@ async fn a_call_placed_before_the_push_channel_connects_goes_on_once_it_does() {
 }
 
 /// Leave while the call waits for the push channel withdraws it then, as
-/// a cancelled call (no error shown), with nothing sent.
+/// a cancelled call (no error shown), with nothing sent. Until then it
+/// counts as a call to be ended (TASK-1153).
 #[tokio::test]
 async fn leaving_a_call_waiting_for_the_push_channel_stops_it() {
+    let _here = crate::calling::open_calls::count_here();
+    let open = crate::calling::open_calls::count();
     let server = MockServer::start();
     with_conversation_service(&server);
     let (leave, cancel) = tokio::sync::oneshot::channel();
-    tokio::spawn(async move {
+    let placing = open.clone();
+    let while_placed = tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        let calls = *placing.borrow();
         let _ = leave.send(());
+        calls
     });
     // (None on this thread, whatever another test published meanwhile.)
     crate::trouter::test_endpoint::set(None);
@@ -3125,6 +3176,8 @@ async fn leaving_a_call_waiting_for_the_push_channel_stops_it() {
     assert!(started.elapsed() >= std::time::Duration::from_millis(100));
     assert!(started.elapsed() < crate::trouter::ENDPOINT_WAIT);
     assert!(server.requests_to("https://api.flightproxy").is_empty());
+    assert_eq!(while_placed.await.unwrap(), 1, "counted while it is placed");
+    assert_eq!(*open.borrow(), 0, "withdrawn");
 }
 
 /// A placed call from its request to its answer (one without media, so

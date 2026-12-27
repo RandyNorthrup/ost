@@ -18,15 +18,19 @@
 //!   reach voicemail while the phone still rings).
 //! - Each leave goes with the call's own account's token (its CallKey,
 //!   TASK-1172), whoever signed in since.
-//! - A placement or answer still running is waited for (its cancel, or
-//!   the hang-up of the call it answered), the pre-join's too, and so is a
-//!   task that leaves the pre-join's call; and a call that lands in the
-//!   slot after the exit took it is taken out again as the slot is let go
+//! - Every other call is waited for: one being placed or answered (its
+//!   cancel, or the hang-up of the call it answered), and one a task has
+//!   already taken out of the slot to leave it (Leave or End consult just
+//!   before Quit, a call replaced or handed over). Each counts itself from
+//!   its first step until its object goes
+//!   ([`teams_cli::calling::open_calls`]). A call that lands in the slot
+//!   after the exit took it is taken out again as the slot is let go
 //!   ([`take_late`], from the slot guard's drop) and left too.
-//! - OST quits once every leave is answered and every placement or answer
-//!   has finished, after at most [`LEAVES_WITHIN`].
+//! - OST quits once every leave is answered and no call is left to end,
+//!   after at most [`LEAVES_WITHIN`].
 
 use super::*;
+use teams_cli::calling::open_calls::{self, OpenCall};
 
 /// The longest an exit waits for its leaves.
 pub(super) const LEAVES_WITHIN: std::time::Duration = std::time::Duration::from_secs(3);
@@ -40,27 +44,11 @@ pub(super) fn leaving() -> bool {
     LEAVING.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// How many placements and answers are running (each holds a
-/// [`Running`]).
-fn running_count() -> &'static tokio::sync::watch::Sender<usize> {
-    static COUNT: OnceLock<tokio::sync::watch::Sender<usize>> = OnceLock::new();
-    COUNT.get_or_init(|| tokio::sync::watch::Sender::new(0))
-}
-
-/// A placement or answer the exit waits for: held by its task until the
-/// task has finished, its cancel or hang-up included.
-pub(super) struct Running(());
-
-/// One more placement or answer running, until the guard goes.
-pub(super) fn running() -> Running {
-    running_count().send_modify(|n| *n += 1);
-    Running(())
-}
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        running_count().send_modify(|n| *n = n.saturating_sub(1));
-    }
+/// Work on a call the exit waits for, until this goes: held by a task from
+/// before it is spawned, for the moments its call isn't there to count
+/// itself (not begun yet, or between two requests).
+pub(super) fn running() -> OpenCall {
+    OpenCall::begin()
 }
 
 /// Calls stored in the slot after the exit took it, taken out again.
@@ -174,7 +162,8 @@ pub(super) fn take_every_call(slot: &mut CallSlot) -> Leaving {
         }
         push_placed(&mut out, p.call.take(), Leave::Conversation);
     }
-    if let Some(cancel) = slot.cancel_consult.take() {
+    let transfers = std::mem::take(&mut slot.cancel_transfers);
+    for cancel in slot.cancel_consult.take().into_iter().chain(transfers) {
         let _ = cancel.send(());
     }
     if let Some(mut c) = slot.active.take() {
@@ -239,17 +228,17 @@ async fn leave_all(leaving: Leaving) {
     futures::future::join_all(leaves).await;
 }
 
-/// Until every placement and answer has finished: what lands in the slot
-/// meanwhile ([`take_late`]) is left as it comes.
+/// Until no call is left to end: what lands in the slot meanwhile
+/// ([`take_late`]) is left as it comes.
 async fn leave_what_lands_late() {
-    let mut running = running_count().subscribe();
+    let mut open = open_calls::count();
     loop {
         let landed = late_landed().notified();
         tokio::pin!(landed);
         landed.as_mut().enable();
-        // (Read before the late calls: a task stores its call before its
-        // guard goes, so none is missed once all have finished.)
-        let idle = *running.borrow_and_update() == 0;
+        // (Read before the late calls: each of them counts while it is
+        // there, so none is missed once the count is zero.)
+        let idle = *open.borrow_and_update() == 0;
         let calls = std::mem::take(&mut *late());
         let none = calls.is_empty();
         for leaving in calls {
@@ -260,15 +249,15 @@ async fn leave_what_lands_late() {
         }
         if none {
             tokio::select! {
-                _ = running.changed() => {}
+                _ = open.changed() => {}
                 _ = &mut landed => {}
             }
         }
     }
 }
 
-/// Everything the exit took left, and everything still running waited
-/// for, together.
+/// Everything the exit took left, and every other call waited for,
+/// together.
 pub(super) async fn leave_everything(first: Leaving) {
     tokio::join!(leave_all(first), leave_what_lands_late());
 }
@@ -292,16 +281,17 @@ pub(crate) fn end_every_call_at_exit() {
                 LEAVING.store(true, std::sync::atomic::Ordering::SeqCst);
                 take_every_call(&mut guard)
             };
-            let busy = *running_count().borrow() > 0;
-            if leaving.is_empty() && !busy {
+            // (Every call of this process, those just taken included.)
+            let open = *open_calls::count().borrow();
+            if open == 0 {
                 return;
             }
             tracing::info!(
+                open,
                 leaves = leaving.leaves(),
                 held = leaving.held,
                 dropped = leaving.dropped,
                 withdrawn = leaving.withdrawn,
-                busy,
                 "exit: ending every call"
             );
             leave_everything(leaving).await;

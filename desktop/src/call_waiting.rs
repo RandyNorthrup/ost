@@ -1886,7 +1886,9 @@ impl calling::qobject::CallBackend {
     /// Decline the waiting call; the call goes on.
     pub fn decline_waiting_call(self: Pin<&mut Self>) {
         calling::set_call_waiting_json(QString::default());
-        runtime().spawn(async {
+        let declining = call_teardown::running();
+        runtime().spawn(async move {
+            let _declining = declining;
             let Some(call) = call_slot().lock().await.waiting.take() else {
                 return;
             };

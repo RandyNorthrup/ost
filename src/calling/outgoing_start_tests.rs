@@ -41,6 +41,7 @@ fn link(thread: &str, message: &str) -> MeetingLink {
 
 fn kept(tag: &str, participant: &str) -> KeptConversation {
     KeptConversation {
+        _open: crate::calling::open_calls::OpenCall::begin(),
         join_url: "https://teams.microsoft.com/l/meetup-join/main".into(),
         link: link("19:meeting_main@thread.v2", "0"),
         controller: CONV.into(),

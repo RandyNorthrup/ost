@@ -2062,6 +2062,9 @@ struct CallSlot {
     /// held call's person is in no other call, so a merge finds them here.
     roster_legs: std::collections::HashMap<String, serde_json::Value>,
     cancel_consult: Option<tokio::sync::oneshot::Sender<()>>,
+    /// Withdraws each call being placed because ours was transferred
+    /// (quitting meanwhile).
+    cancel_transfers: Vec<tokio::sync::oneshot::Sender<()>>,
     /// The screen picked to share, waiting for Teams to take our re-offer.
     share_pending: Option<PendingShare>,
     /// The meeting the pre-join window shows, joined hidden (Teams'
@@ -5267,12 +5270,7 @@ fn dispose_preheat(slot: &mut CallSlot, mut p: Preheat) {
     let Some(call) = p.call.take() else {
         return;
     };
-    // An exit waits for this leave (TASK-1153): closing the pre-join and
-    // quitting come together. (Counted before the caller lets the call
-    // slot go, so the exit sees the call there or this.)
-    let running = call_teardown::running();
     runtime().spawn(async move {
-        let _running = running;
         match call.leave().await {
             Ok(()) => tracing::info!("left the preheated call"),
             Err(e) => tracing::warn!("leaving the preheated call: {}", short_error(&e)),
@@ -5724,6 +5722,8 @@ async fn preheat_for_prejoin(
 /// without a call, so its updates keep coming and going back posts the
 /// call straight to it (captured 2026-11-17).
 async fn leave_and_keep_main(main: OutgoingCall, main_url: String) {
+    // (Between the leave and the conversation kept there is no call yet.)
+    let _running = call_teardown::running();
     let conversation = main.conversation_url();
     match main.leave_or_hang_up().await {
         Ok(()) => tracing::info!("left the main meeting for its breakout room"),
