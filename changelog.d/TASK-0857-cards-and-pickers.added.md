@@ -20,3 +20,6 @@
 - Keyboard: a group chat's Manage notifications, in the chat header's menu,
   opens with Right or Enter; Up and Down move along its choices, Enter or
   Space picks one, and Left or Esc goes back (TASK-0857).
+- Keyboard: a search result's preview works by keyboard: Tab reaches its
+  header's buttons before the conversation, Left and Right move along them,
+  and closing it goes back to the result (TASK-0857).
