@@ -30,6 +30,10 @@ Item {
         signalName: "respond"
     }
 
+    // (Notify organizer's kind of switch, on its own.)
+    Ost.MeetingForm.OutlookSwitch { id: loneSwitch; accessible: "Switch" }
+    SignalSpy { id: loneSpy; target: loneSwitch; signalName: "toggled" }
+
     TestCase {
         name: "RsvpKeys"
         when: windowShown
@@ -90,6 +94,20 @@ Item {
         function cleanup() {
             form.rsvpForTest(false)
             form.closeRsvpNoteForTest()
+        }
+
+        // A switch turned off while it has the focus: the keys do nothing,
+        // and once the focus moves on it is no stop.
+        function test_a_switch_turned_off_with_the_focus() {
+            loneSwitch.enabledState = true
+            loneSwitch.forceActiveFocus(Qt.TabFocusReason)
+            loneSpy.clear()
+            loneSwitch.enabledState = false
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Space)
+            compare(loneSpy.count, 0)
+            form.forceActiveFocus(Qt.TabFocusReason)
+            compare(loneSwitch.activeFocusOnTab, false, "no stop once the focus left")
         }
 
         function test_not_requested_starts_on_accept_and_esc_goes_back_to_rsvp() {

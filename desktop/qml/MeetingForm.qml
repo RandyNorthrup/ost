@@ -6960,7 +6960,10 @@ Item {
         // (By keyboard as by mouse, TASK-0857.01: a Tab stop while it can
         // be switched, Enter, Return or Space; its ring while `ring`.)
         property bool ring: true
-        activeFocusOnTab: osw.enabledState
+        // (Or while it has the focus: Qt keeps the active focus item a
+        // stop, so one greyed while focused stays one until the focus
+        // moves on, then goes; TASK-0857.02.)
+        activeFocusOnTab: osw.enabledState || osw.activeFocus
         Accessible.focusable: osw.enabledState
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, osw.enabledState)) osw.toggled() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, osw.enabledState)) osw.toggled() }
