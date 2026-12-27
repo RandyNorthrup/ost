@@ -15775,10 +15775,10 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // A blind transfer is done once it's accepted (Teams' BlindTransfer
     // resolves on transferAcceptance; a completion may never come); others
     // wait for the completion.
-    let outcome = match teams_cli::calling::incoming::transfer_outcome(json) {
-        Some(outcome) => Some(outcome),
-        None if teams_cli::calling::incoming::transfer_accepted(json) => {
-            if !call_slot().lock().await.blind_transfer_out {
+    let outcome = match call_handover_logic::TransferEvent::read(json) {
+        Some(call_handover_logic::TransferEvent::Outcome(outcome)) => Some(outcome),
+        Some(call_handover_logic::TransferEvent::Accepted) => {
+            if !call_handover_logic::acceptance_ends(&*call_slot().lock().await) {
                 tracing::info!("transfer accepted; its completion ends it");
                 return;
             }
@@ -15798,10 +15798,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 let mut slot = call_slot().lock().await;
                 leave_dropped(slot.drop_shown());
                 shared_call_gone(qt);
-                // A consult transfer replaced the consult call: it is over.
-                slot.consult_state = Default::default();
-                slot.consult_tag = None;
-                let consult = slot.consult.take();
+                let consult = call_handover_logic::consult_replaced(&mut slot);
                 publish_consult(qt, &slot);
                 // A call answered over another: back to the held one.
                 let restored = call_waiting::restore(qt, &mut slot);
@@ -15829,18 +15826,13 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 tracing::info!(%phrase, "transfer failed");
                 {
                     let mut slot = call_slot().lock().await;
-                    // (no longer out: a later transfer's acceptance isn't this one's)
-                    slot.blind_transfer_out = false;
-                    let (next, _) = slot
-                        .consult_state
-                        .step(teams_cli::calling::consult::Event::Failed);
-                    slot.consult_state = next;
+                    call_handover_logic::transfer_failed(&mut slot);
                     publish_consult(qt, &slot);
                 }
                 // The call stays (held) with us; the window says so (not
                 // once it's gone: left while the transfer was out).
                 let _ = qt.queue(move |_| {
-                    if calling::call_transfer() == "transferring" {
+                    if call_handover_logic::failure_shows(&calling::call_transfer()) {
                         calling::set_call_transfer("failed");
                     }
                 });

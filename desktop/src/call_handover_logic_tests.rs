@@ -333,3 +333,145 @@ fn the_status_line_says_the_share_before_the_camera() {
     assert_eq!(text(true, false), Some(tr("Your camera failed")));
     assert_eq!(text(false, false), None);
 }
+
+fn completion(v: serde_json::Value) -> Option<TransferEvent> {
+    TransferEvent::read(
+        &json!({
+            "callAgentPath": "call/transferCompletion/",
+            "body": { "transferCompletion": v },
+        })
+        .to_string(),
+    )
+}
+
+fn failed(phrase: &str) -> Option<TransferEvent> {
+    Some(TransferEvent::Outcome(Err(phrase.into())))
+}
+
+const TAKEN: Option<TransferEvent> = Some(TransferEvent::Outcome(Ok(())));
+
+/// The completion's code says whether they took the call; its phrase, why
+/// not, whatever the code.
+#[test]
+fn a_transfers_outcome_is_its_completions_code_and_phrase() {
+    assert_eq!(completion(json!({ "code": 0 })), TAKEN);
+    assert_eq!(completion(json!({ "code": 200, "phrase": "OK" })), TAKEN);
+    // No code: nothing says it failed.
+    assert_eq!(completion(json!({})), TAKEN);
+    assert_eq!(
+        completion(json!({ "code": 486, "phrase": "Busy" })),
+        failed("Busy")
+    );
+    // Failed without a reason: a phrase of our own.
+    assert_eq!(
+        completion(json!({ "code": 486 })),
+        failed("Transfer failed")
+    );
+    // A code nobody knows is a failure like the others.
+    assert_eq!(
+        completion(json!({ "code": 300 })),
+        failed("Transfer failed")
+    );
+    assert_eq!(
+        completion(json!({ "code": 987_654, "phrase": "New one" })),
+        failed("New one")
+    );
+}
+
+#[test]
+fn an_acceptance_is_told_from_the_outcome_and_other_events() {
+    let read = |v: serde_json::Value| TransferEvent::read(&v.to_string());
+    let acceptance = json!({
+        "callAgentPath": "call/transferAcceptance/",
+        "body": { "transferAcceptance": {} },
+    });
+    assert_eq!(read(acceptance), Some(TransferEvent::Accepted));
+    // Both in one: the outcome counts.
+    let both = json!({ "transferAcceptance": {}, "transferCompletion": { "code": 0 } });
+    assert_eq!(read(both), TAKEN);
+    let end = json!({ "callAgentPath": "call/end/", "body": { "callEnd": { "code": 0 } } });
+    assert_eq!(read(end), None);
+    assert_eq!(TransferEvent::read("not JSON"), None);
+}
+
+/// Only a blind transfer that is out ends with its acceptance; a consult's
+/// or voicemail's waits for the completion, and a failed one's comes too
+/// late.
+#[test]
+fn an_acceptance_ends_only_a_blind_transfer_that_is_out() {
+    let mut slot = CallSlot::default();
+    assert!(!acceptance_ends(&slot));
+    slot.blind_transfer_out = true;
+    assert!(acceptance_ends(&slot));
+    transfer_failed(&mut slot);
+    assert!(!acceptance_ends(&slot), "it failed: no longer out");
+}
+
+fn target() -> teams_cli::calling::consult::Person {
+    teams_cli::calling::consult::Person {
+        mri: "8:orgid:ann".into(),
+        name: "Ann".into(),
+    }
+}
+
+/// They took the call: the consult call it replaced is over with it and is
+/// left.
+#[test]
+fn a_transfer_taken_ends_the_consult_call() {
+    use teams_cli::calling::consult::Consult;
+    let _server = MockServer::start();
+    let mut slot = CallSlot {
+        consult: Some(test_call::call()),
+        consult_tag: Some("1234".into()),
+        consult_state: Consult::Transferring { target: target() },
+        ..Default::default()
+    };
+    let left = consult_replaced(&mut slot).expect("the consult call, to be hung up");
+    assert_eq!(left.call_tag(), "1234");
+    assert!(slot.consult.is_none());
+    assert_eq!(slot.consult_tag, None);
+    assert_eq!(slot.consult_state, Consult::Idle);
+}
+
+/// The consult call goes on when its transfer (or merge) failed; one that
+/// still rings goes on ringing (a failure that comes before the answer).
+#[test]
+fn a_failed_transfer_leaves_the_consult_call_as_it_can() {
+    use teams_cli::calling::consult::Consult;
+    let connected = || Consult::Connected { target: target() };
+    let placing = || Consult::Placing { target: target() };
+    for (state, then) in [
+        (Consult::Transferring { target: target() }, connected()),
+        (Consult::Merging { target: target() }, connected()),
+        (connected(), connected()),
+        (placing(), placing()),
+        (Consult::Idle, Consult::Idle),
+    ] {
+        let mut slot = CallSlot {
+            consult_tag: Some("1234".into()),
+            consult_state: state,
+            blind_transfer_out: true,
+            ..Default::default()
+        };
+        transfer_failed(&mut slot);
+        assert_eq!(slot.consult_state, then);
+        assert_eq!(slot.consult_tag.as_deref(), Some("1234"));
+        assert!(!slot.blind_transfer_out);
+    }
+}
+
+/// An outcome after the call's end: no call or consult is left to end, and
+/// a failure isn't said over a window that shows no transfer.
+#[test]
+fn an_outcome_after_the_end_finds_nothing_to_leave() {
+    let mut slot = CallSlot::default();
+    let dropped = slot.drop_shown();
+    assert!(dropped.active.is_none() && dropped.outgoing.is_none());
+    assert!(consult_replaced(&mut slot).is_none());
+    assert!(slot.left_tags.is_empty());
+
+    assert!(failure_shows("transferring"));
+    for shown in ["", "failed"] {
+        assert!(!failure_shows(shown), "{shown:?}");
+    }
+}
