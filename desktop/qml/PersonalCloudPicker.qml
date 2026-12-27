@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "key_press.mjs" as KeyPress
 
 // Attach cloud files for a personal account (Teams free embeds OneDrive's
 // consumer picker, onedrive.live.com/picker, seen on teams.live.com as OST
@@ -22,6 +23,11 @@ Popup {
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     parent: Overlay.overlay
+    // By keyboard (TASK-0857; the web picker's order isn't measured: reading
+    // order): the places are one Tab stop with Up / Down, the folders above
+    // the open one one with Left / Right, the files one with Up / Down, Home
+    // and End, then Attach and Cancel; Esc closes it and the Popup gives the
+    // focus back.
     modal: true; focus: true
     width: Math.round(Overlay.overlay.width * 0.76)
     height: Math.round(Overlay.overlay.height * 0.82)
@@ -55,7 +61,24 @@ Popup {
         items = []
         Backends.files.driveAction(tag + "personal_picker", "{}", JSON.stringify({ place: place, folder: path.length ? path[path.length - 1].id : "", drive: path.length ? path[path.length - 1].drive : "" }))
     }
-    onOpened: { picked = ({}); go("recent") }
+    onOpened: { picked = ({}); go("recent"); toPlace() }
+    // Tab lands on the place shown.
+    onPlaceChanged: toPlace()
+    function toPlace() { placeList.current = placeRepeater.itemAt(places.findIndex(p => p.key === place)) }
+    // Fluent's keyboard outline (strokeFocus2, 2 px), `out` round what has
+    // the focus: only the keyboard gives it to a button or a link here. A
+    // `filled` button's is #1AEBFF in High contrast, where its fill is white;
+    // on a selected one's #1AEBFF (`picked`) it is black.
+    component Ring: Rectangle {
+        property real corner: 4
+        property real out: 0
+        property bool filled: false
+        property bool picked: false
+        visible: parent.activeFocus
+        anchors.fill: parent; anchors.margins: -out
+        radius: corner + out; color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", filled ? "#1AEBFF" : picked ? "#000000" : "#FFFFFF")
+    }
     Connections {
         target: Backends.files
         function onDriveActionDone(op, result, error) {
@@ -103,6 +126,7 @@ Popup {
     function stateForTest() { return { place: place, path: path.map(p => p.name), items: items.map(i => i.name), picked: pickedItems.map(i => i.name) } }
     function tapForTest(name) { const it = items.find(i => i.name === name); if (it) tap(it); return !!it }
 
+    readonly property string placeName: (places.find(p => p.key === place) || {}).label || ""
     // Narrow (a chat window): a slimmer place list and fewer columns.
     readonly property real side: width < 700 ? 160 : 224
     // The places.
@@ -111,10 +135,13 @@ Popup {
         topLeftRadius: 8; bottomLeftRadius: 8
         color: root.th.pick("#F5F5F5", "#292929", "#000000")
         Text { x: 24; y: 22; text: qsTr("OneDrive"); font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight; color: root.th.text }
-        Column {
+        RovingColumn {
+            id: placeList
+            items: [placeRepeater]
             x: 16; y: 58; width: parent.width - 32
             spacing: 0
             Repeater {
+                id: placeRepeater
                 model: root.places
                 Rectangle {
                     id: pl
@@ -129,6 +156,9 @@ Popup {
                     TapHandler { onTapped: root.go(pl.modelData.key) }
                     Accessible.role: Accessible.PageTab
                     Accessible.name: pl.modelData.label
+                    Accessible.selected: pl.on
+                    Accessible.onPressAction: root.go(pl.modelData.key)
+                    Ring { picked: pl.on }
                 }
             }
         }
@@ -137,27 +167,50 @@ Popup {
     Item {
         id: listPane
         x: root.side; width: parent.width - root.side; height: parent.height
-        Row {
+        RovingRow {
             x: 23; y: 30
             spacing: 6
+            items: [crumbs]
+            activeFocusOnTab: root.path.length > 0
             Repeater {
-                model: [{ id: "", name: (root.places.find(p => p.key === root.place) || {}).label }].concat(root.path)
-                Row {
+                id: crumbs
+                model: root.path.length + 1
+                // (A focus scope: the arrows give it the focus, its name takes it.)
+                FocusScope {
                     id: crumb
-                    required property var modelData
                     required property int index
-                    spacing: 6
-                    Text {
-                        visible: crumb.index > 0
-                        text: ">"; font.family: root.th.font; font.pixelSize: 20; color: root.th.textSecondary
+                    readonly property string name: index === 0 ? root.placeName : (root.path[index - 1] || {}).name || ""
+                    /// The place shown: no stop, and it opens nothing.
+                    readonly property bool disabled: index >= root.path.length
+                    function go() {
+                        if (disabled) return
+                        // (The folders after it go, and it with them: the
+                        // keyboard goes on in the list it opens.)
+                        if (crumb.activeFocus) rows.forceActiveFocus(Qt.TabFocusReason)
+                        root.path = root.path.slice(0, crumb.index)
+                        root.load()
                     }
-                    Text {
-                        textFormat: Text.PlainText
-                        text: crumb.modelData.name || ""
-                        font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
-                        color: root.th.text
-                        HoverHandler { enabled: crumb.index < root.path.length; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: crumb.index < root.path.length; onTapped: { root.path = root.path.slice(0, crumb.index); root.load() } }
+                    width: crumbRow.width; height: crumbRow.height
+                    Row {
+                        id: crumbRow
+                        spacing: 6
+                        Text {
+                            visible: crumb.index > 0
+                            text: ">"; font.family: root.th.font; font.pixelSize: 20; color: root.th.textSecondary
+                        }
+                        Text {
+                            focus: true
+                            textFormat: Text.PlainText
+                            text: crumb.name
+                            font.family: root.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; lineHeight: 28; lineHeightMode: Text.FixedHeight
+                            color: root.th.text
+                            HoverHandler { enabled: !crumb.disabled; cursorShape: Qt.PointingHandCursor }
+                            TapHandler { enabled: !crumb.disabled; onTapped: crumb.go() }
+                            Accessible.role: crumb.disabled ? Accessible.Heading : Accessible.Link
+                            Accessible.name: crumb.name
+                            Accessible.onPressAction: crumb.go()
+                            Ring { corner: 0; out: 2 }
+                        }
                     }
                 }
             }
@@ -183,9 +236,25 @@ Popup {
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             model: root.items
+            // The list keeps the focus while a folder loads, and its current
+            // row has it.
+            // keyboard-group: the ListView's own Up / Down move its current row, the row takes Enter and Space.
+            activeFocusOnTab: true
+            highlightMoveDuration: 0
+            Keys.onPressed: e => {
+                if (e.key !== Qt.Key_Home && e.key !== Qt.Key_End || !count) return
+                e.accepted = true
+                currentIndex = e.key === Qt.Key_Home ? 0 : count - 1
+            }
+            Accessible.role: Accessible.List
+            Accessible.name: root.placeName
             delegate: Rectangle {
                 id: rw
                 required property var modelData
+                focus: ListView.isCurrentItem
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.tap(rw.modelData) }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.tap(rw.modelData) }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.tap(rw.modelData) }
                 readonly property bool sel: !!root.picked[modelData.id]
                 width: rows.width; height: 58
                 color: sel ? root.th.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : rwHover.hovered ? root.th.menuHover : "transparent"
@@ -205,6 +274,9 @@ Popup {
                 TapHandler { onTapped: root.tap(rw.modelData) }
                 Accessible.role: Accessible.Row
                 Accessible.name: rw.modelData.name
+                Accessible.selected: rw.sel
+                Accessible.onPressAction: root.tap(rw.modelData)
+                Ring { corner: 0; picked: rw.sel }
             }
         }
         Text {
@@ -219,12 +291,19 @@ Popup {
             anchors.bottom: parent.bottom; anchors.bottomMargin: 22
             spacing: 8
             Rectangle {
+                id: attachButton
                 readonly property bool ok: root.pickedItems.length > 0
                 width: 80; height: 32; radius: 4
                 color: !ok ? root.th.pick("#F0F0F0", "#3D3D3D", "#000000") : atHover.hovered ? root.th.brandHover : root.th.brandFill
                 Text { anchors.centerIn: parent; text: qsTr("Attach"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: parent.ok ? root.th.textOnBrand : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
                 HoverHandler { id: atHover; enabled: parent.ok; cursorShape: Qt.PointingHandCursor }
                 TapHandler { enabled: parent.ok; onTapped: root.attach() }
+                activeFocusOnTab: ok || activeFocus
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) if (attachButton.ok) root.attach() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) if (attachButton.ok) root.attach() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) if (attachButton.ok) root.attach() }
+                Accessible.onPressAction: if (attachButton.ok) root.attach()
+                Ring { filled: true; out: 2 }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Attach")
             }
@@ -236,6 +315,12 @@ Popup {
                 Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(cancelButton, root.th.text) }
                 HoverHandler { id: cnHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.close() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.close() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.close() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.close() }
+                Accessible.onPressAction: root.close()
+                Ring {}
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Cancel")
             }
