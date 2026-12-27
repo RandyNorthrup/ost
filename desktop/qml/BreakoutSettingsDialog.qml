@@ -77,7 +77,7 @@ Popup {
             }
         }
         HoverHandler { id: swHover; cursorShape: Qt.PointingHandCursor }
-        TapHandler { onTapped: { sw.checked = !sw.checked; sw.toggled(sw.checked) } }
+        TapHandler { onTapped: sw.toggled(!sw.checked) }
         Accessible.role: Accessible.CheckBox
         Accessible.name: sw.label
         Accessible.checked: sw.checked

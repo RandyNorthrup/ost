@@ -832,7 +832,15 @@ Item {
             id: tg
             property var e: ({})
             property string parentStyle
-            property bool on: e.value !== undefined ? String(e.value) === String(e.valueOn === undefined ? "true" : e.valueOn) : false
+            // Local flip only for an Input.Toggle with no id (setValue ignores empty ids).
+            property var localOn: undefined
+            onEChanged: localOn = undefined
+            readonly property var rawOn: e.valueOn === undefined ? "true" : e.valueOn
+            readonly property var rawOff: e.valueOff === undefined ? "false" : e.valueOff
+            readonly property bool on: e.id && card.values[e.id] !== undefined
+                ? String(card.values[e.id]) === String(rawOn)
+                : localOn !== undefined ? !!localOn
+                : e.value !== undefined && String(e.value) === String(rawOn)
             width: parent ? parent.width : 0
             height: 32
             Rectangle {
@@ -843,7 +851,14 @@ Item {
                 FluentIcon { visible: tg.on; anchors.centerIn: parent; name: "checkmark-12-filled"; size: 12; color: card.th.onFill(hcFill1, "white") }
             }
             Text { x: 36; anchors.verticalCenter: parent.verticalCenter; width: parent.width - 44; textFormat: Text.PlainText; text: tg.e.title || ""; font.family: card.th.font; font.pixelSize: 14; color: tg.on ? card.th.text : card.th.textSecondary; wrapMode: Text.Wrap }
-            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { tg.on = !tg.on; card.setValue(tg.e.id, tg.on ? (tg.e.valueOn === undefined ? "true" : tg.e.valueOn) : (tg.e.valueOff === undefined ? "false" : tg.e.valueOff)) } }
+            TapHandler {
+                gesturePolicy: TapHandler.ReleaseWithinBounds
+                onTapped: {
+                    const next = !tg.on
+                    if (tg.e.id) card.setValue(tg.e.id, next ? tg.rawOn : tg.rawOff)
+                    else tg.localOn = next
+                }
+            }
             Accessible.role: Accessible.CheckBox
             Accessible.checked: on
             Accessible.name: e.title || ""

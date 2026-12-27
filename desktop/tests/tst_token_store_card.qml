@@ -79,5 +79,23 @@ Item {
             verify(texts(c).indexOf("Your sign-in isn't saved") >= 0)
             verify(toggle(c) !== null, "the switch")
         }
+
+        function test_switch_follows_stored_opt_in_after_refusal_and_reopen() {
+            const c = make("memory")
+            const sw = toggle(c)
+            verify(sw, "the switch")
+            compare(sw.on, false)
+
+            // When saving refuses (fakeStore leaves optIn false), refresh keeps
+            // the switch aligned with the stored value instead of stuck on.
+            mouseClick(sw, sw.width - 10, sw.height / 2)
+            compare(sw.on, false, "refused write does not break binding to st.optIn")
+
+            // Leave and return after external storage turns optIn on: switch follows.
+            c.shown = false
+            fakeStore.json = JSON.stringify({ storage: "file", optIn: true, forced: false })
+            c.shown = true
+            compare(sw.on, true, "reopening shows updated stored optIn")
+        }
     }
 }

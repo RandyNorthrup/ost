@@ -248,7 +248,7 @@ Rectangle {
     // (Teams unmounts Settings when you leave it: Find in Settings starts
     // empty next time.)
     onVisibleChanged: {
-        if (visible) Backends.settings.loadSettings()
+        if (visible) { localOverrides = ({}); Backends.settings.loadSettings() }
         else if (find.text) { find.text = ""; searchDebounce.stop(); runSearch() }
     }
 
@@ -268,7 +268,13 @@ Rectangle {
     function patch(path, value) { const o = {}; let c = o; const ks = path.split("."); ks.slice(0, -1).forEach(k => { c[k] = {}; c = c[k] }); c[ks[ks.length - 1]] = value; return o }
     function setProp(name, path, value) { Backends.settings.changeSetting("prop", name, JSON.stringify(path ? patch(path, value) : value)) }
     function setMt(name, value) { Backends.settings.changeSetting("mt", name, JSON.stringify(value)) }
-    function local(name, dflt) { const v = Backends.settings.setting(name); return v === "" ? dflt : v }
+    // This device's settings as chosen since Settings was opened: a switch
+    // bound to local() shows a choice through these (reading a setting tells
+    // nobody that it changed). Opened again, all are read anew.
+    property var localOverrides: ({})
+    function local(name, dflt) { if (localOverrides[name] !== undefined) return localOverrides[name]; const v = Backends.settings.setting(name); return v === "" ? dflt : v }
+    function noteLocal(name, value) { const o = Object.assign({}, localOverrides); o[name] = value; localOverrides = o }
+    function setLocal(name, value) { Backends.settings.setSetting(name, value); noteLocal(name, value) }
     // What the organization's policy manages (TASK-0501, teams_cli::policy):
     // a locked setting reads as the policy sets it, its control is
     // disabled, and "Managed by your organization" shows under it.
@@ -962,18 +968,18 @@ Rectangle {
                     label: qsTr("Auto-start OST")
                     usable: !root.locked("autoStart")
                     checked: root.local("autoStart", "false") === "true"
-                    onToggled: on => { Backends.settings.setSetting("autoStart", on ? "true" : "false"); checked = on }
+                    onToggled: on => root.setLocal("autoStart", on ? "true" : "false")
                 }
                 SettingsParts.Managed { indent: 28; visible: root.locked("autoStart") }
                 SettingsParts.CheckRow {
                     label: qsTr("Open application in background")
                     checked: root.local("openInBackground", "false") === "true"
-                    onToggled: on => { Backends.settings.setSetting("openInBackground", on ? "true" : "false"); checked = on }
+                    onToggled: on => root.setLocal("openInBackground", on ? "true" : "false")
                 }
                 SettingsParts.CheckRow {
                     label: qsTr("On close, keep the application running")
                     checked: root.local("keepRunning", "true") !== "false"
-                    onToggled: on => { Backends.settings.setSetting("keepRunning", on ? "true" : "false"); checked = on }
+                    onToggled: on => root.setLocal("keepRunning", on ? "true" : "false")
                 }
             }
             // Teams' "Opening content in Teams windows" (measured on winpc
@@ -1059,21 +1065,18 @@ Rectangle {
                 visible: root.page === "general" && !root.subPage
                 icon: "video-20"; title: qsTr("Meeting")
                 SettingsParts.SwitchRow {
-                    id: newControlsRow
                     label: qsTr("New meeting controls")
                     sublabel: qsTr("Meetings are easier than ever with a simplified, organized, and intuitive experience.")
                     on: root.local("newMeetingControls", "false") === "true"
                     onToggled: v => {
-                        Backends.settings.setSetting("newMeetingControls", v ? "true" : "false")
-                        newControlsRow.on = v
+                        root.setLocal("newMeetingControls", v ? "true" : "false")
                         if (!v) root.feedbackRequested("problem", "New meeting controls", "Turned off New meeting controls")
                     }
                 }
                 SettingsParts.SwitchRow {
-                    id: leaveRow
                     label: qsTr("Ask me to confirm when I leave a meeting")
                     on: root.local("leaveConfirmation", "false") === "true"
-                    onToggled: v => { Backends.settings.setSetting("leaveConfirmation", v ? "true" : "false"); leaveRow.on = v }
+                    onToggled: v => root.setLocal("leaveConfirmation", v ? "true" : "false")
                 }
             }
             // Teams' Language and regional formats card (measured on winpc
@@ -1811,7 +1814,7 @@ Rectangle {
                     label: qsTr("Always allow urgent and priority contact notifications")
                     usable: muteAllCard.muted
                     checked: root.local("allowUrgentWhenMuted", "false") === "true"
-                    onToggled: v => { Backends.settings.setSetting("allowUrgentWhenMuted", v ? "true" : "false"); checked = v }
+                    onToggled: v => root.setLocal("allowUrgentWhenMuted", v ? "true" : "false")
                 }
             }
             // Teams' "When Windows Do not disturb is on, don't show Teams
@@ -1822,7 +1825,7 @@ Rectangle {
             SettingsParts.Card {
                 visible: root.page === "notifications" && !root.subPage && !root.personal
                 icon: "alert-snooze-20"; title: qsTr("When Do not disturb is on, don't show OST notifications")
-                trailing: Component { SettingsParts.Toggle { on: root.local("osDndBlock", "false") === "true"; accessibleName: qsTr("When Do not disturb is on, don't show OST notifications"); onToggled: v => { Backends.settings.setSetting("osDndBlock", v ? "true" : "false"); on = v } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("osDndBlock", "false") === "true"; accessibleName: qsTr("When Do not disturb is on, don't show OST notifications"); onToggled: v => root.setLocal("osDndBlock", v ? "true" : "false") } }
                 SettingsParts.Link {
                     visible: Backends.settings.hasOsSettings("notifications")
                     text: qsTr("Open Do not disturb settings"); font.pixelSize: 14
@@ -1870,7 +1873,7 @@ Rectangle {
                 trailing: Component { SettingsParts.Button { label: qsTr("Test notification"); onClicked: Backends.settings.testNotification() } }
                 SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Show message and content previews in notifications"); checked: notif.ts("ShowPreviewInToasts", "On") !== "Off"; onToggled: v => notif.setTs("ShowPreviewInToasts", v ? "On" : "Off") }
                 SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Show notifications during calls and meetings"); checked: notif.ts("MuteNotificationsDuringMeetings", "Off") !== "On"; onToggled: v => notif.setTs("MuteNotificationsDuringMeetings", v ? "Off" : "On") }
-                SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Flash taskbar when notifications are received"); checked: root.local("flashTaskbar", "true") !== "false"; onToggled: v => { Backends.settings.setSetting("flashTaskbar", v ? "true" : "false"); checked = v } }
+                SettingsParts.CheckRow { rowHeight: 44; label: qsTr("Flash taskbar when notifications are received"); checked: root.local("flashTaskbar", "true") !== "false"; onToggled: v => root.setLocal("flashTaskbar", v ? "true" : "false") }
                 // Dismiss notifications after: Teams puts its 293.3 dropdown
                 // at the row's end (67 in from the card's edge) in a page
                 // area 834 wide or more, and 10.6 under the label in a
@@ -3065,7 +3068,7 @@ Rectangle {
                 visible: root.page === "privacy" && !root.subPage
                 icon: "video-person-off-20"; title: qsTr("Turn off my camera and mic when my screen locks")
                 subtitle: qsTr("If your screen locks due to inactivity while you're in a meeting, your camera, mic, and screensharing will automatically turn off. Restart OST to apply this setting.")
-                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("turnOffMediaOnDeviceLock") === "true"; accessibleName: qsTr("Turn off my camera and mic when my screen locks"); onToggled: v => { Backends.settings.setSetting("turnOffMediaOnDeviceLock", v ? "true" : "false"); on = v } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("turnOffMediaOnDeviceLock", "false") === "true"; accessibleName: qsTr("Turn off my camera and mic when my screen locks"); onToggled: v => root.setLocal("turnOffMediaOnDeviceLock", v ? "true" : "false") } }
             }
             // Teams' "View Diagnostic Data" (settings-app FF/RF, measured on
             // winpc 2026-11-19): Manage opens Privacy › Diagnostic data
@@ -3171,7 +3174,7 @@ Rectangle {
                 visible: root.page === "privacy" && !root.subPage
                 icon: "data-area-20"; title: qsTr("Extended diagnostics data")
                 subtitle: qsTr("Enable the application to store a larger duration of diagnostics data for debugging purposes.")
-                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("shouldPersistLogsIntoIDB") === "true"; usable: !root.locked("shouldPersistLogsIntoIDB"); accessibleName: qsTr("Extended diagnostics data"); onToggled: v => { Backends.settings.setSetting("shouldPersistLogsIntoIDB", v ? "true" : "false"); on = v } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("shouldPersistLogsIntoIDB", "false") === "true"; usable: !root.locked("shouldPersistLogsIntoIDB"); accessibleName: qsTr("Extended diagnostics data"); onToggled: v => root.setLocal("shouldPersistLogsIntoIDB", v ? "true" : "false") } }
                 SettingsParts.Managed { visible: root.locked("shouldPersistLogsIntoIDB") }
             }
             SettingsParts.Card {
@@ -3607,7 +3610,7 @@ Rectangle {
                 visible: root.page === "accessibility" && !root.subPage
                 icon: "mic-off-20"; title: qsTr("Muted notification")
                 subtitle: qsTr("Show the 'You're muted' notification when audio is detected while your microphone is off.")
-                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("showMutedNotice") !== "false"; accessibleName: qsTr("Muted notification"); onToggled: v => { Backends.settings.setSetting("showMutedNotice", v ? "true" : "false"); on = v; if (callWindow) callWindow.showMutedNotice = v } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("showMutedNotice", "true") !== "false"; accessibleName: qsTr("Muted notification"); onToggled: v => { root.setLocal("showMutedNotice", v ? "true" : "false"); if (callWindow) callWindow.showMutedNotice = v } } }
             }
             // Teams' "Turn on single pointer controls" (measured on winpc
             // 2026-11-16, after Muted notification; clientPreferences
@@ -3618,7 +3621,7 @@ Rectangle {
                 visible: root.page === "accessibility" && !root.subPage
                 icon: "hand-point-20"; title: qsTr("Turn on single pointer controls")
                 subtitle: qsTr("Available: Start reordering, an alternate to drag and drop in the chats and channels list.")
-                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("singlePointReordering") === "true"; accessibleName: qsTr("Turn on single pointer controls"); onToggled: v => { Backends.settings.setSetting("singlePointReordering", v ? "true" : "false"); on = v; window.singlePointReordering = v } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("singlePointReordering", "false") === "true"; accessibleName: qsTr("Turn on single pointer controls"); onToggled: v => { root.setLocal("singlePointReordering", v ? "true" : "false"); window.singlePointReordering = v } } }
             }
             // Teams' Teletypewriter (TTY) mode (measured on winpc 2026-11-16:
             // the last card, 93.3 tall, Teams' accessibility glyph, the
@@ -3633,7 +3636,7 @@ Rectangle {
                 property bool changed: false
                 icon: "accessibility-20"; title: qsTr("Teletypewriter (TTY) mode")
                 subtitle: qsTr("Use the TTY mode to communicate using text over the phone. For this to work, you’ll need to connect a TTY device.")
-                trailing: Component { SettingsParts.Toggle { on: Backends.settings.setting("ttyMode") === "true"; accessibleName: qsTr("Teletypewriter (TTY) mode"); onToggled: v => { Backends.settings.setSetting("ttyMode", v ? "true" : "false"); on = v; ttyCard.changed = true } } }
+                trailing: Component { SettingsParts.Toggle { on: root.local("ttyMode", "false") === "true"; accessibleName: qsTr("Teletypewriter (TTY) mode"); onToggled: v => { root.setLocal("ttyMode", v ? "true" : "false"); ttyCard.changed = true } } }
                 // Measured on winpc 2026-11-17: the glyph 8 left of the
                 // text column, 16 under the subtitle; the text 10 after it;
                 // the card 129.3 tall then.
@@ -3709,10 +3712,9 @@ Rectangle {
                 }
                 SettingsParts.Gap { size: 22 }
                 SettingsParts.SwitchRow {
-                    id: agcRow
                     label: qsTr("Automatically adjust mic sensitivity")
                     on: root.local("autoGainControl", "on") !== "off"
-                    onToggled: v => { Backends.settings.setSetting("autoGainControl", v ? "on" : "off"); agcRow.on = v }
+                    onToggled: v => root.setLocal("autoGainControl", v ? "on" : "off")
                 }
                 // Teams' "Make a test call" (start-echo-bot-call, measured
                 // on winpc 2026-11-16): an outlined button with its glyph,
@@ -3790,12 +3792,11 @@ Rectangle {
                 }
                 SettingsParts.Gap { size: 22 }
                 SettingsParts.SwitchRow {
-                    id: syncRow
                     label: qsTr("Sync audio device buttons when in use on this app")
                     sublabel: qsTr("The Teams buttons will always work when this app is in use. (Recommended)")
                     centred: true
                     on: root.local("audioDeviceSyncEnabled", "true") !== "false"
-                    onToggled: v => { Backends.settings.setSetting("audioDeviceSyncEnabled", v ? "true" : "false"); syncRow.on = v }
+                    onToggled: v => root.setLocal("audioDeviceSyncEnabled", v ? "true" : "false")
                 }
                 SettingsParts.Gap { size: 23 }
                 Rectangle { x: -44.3; width: devices.width - 25.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#000000") }
@@ -3858,7 +3859,7 @@ Rectangle {
                         rowHeight: 36
                         usable: capable && !inOneToOne
                         on: usable && root.local("spatialAudio", "false") === "true"
-                        onToggled: v => { Backends.settings.setSetting("spatialAudio", v ? "true" : "false"); on = v }
+                        onToggled: v => root.setLocal("spatialAudio", v ? "true" : "false")
                         onLinkActivated: Backends.core.openExternal("https://support.microsoft.com/en-us/office/spatial-audio-in-teams-meetings-547b5f81-1825-4ee1-a1cf-f02e12db4fdb")
                     }
                 }
@@ -4106,7 +4107,6 @@ Rectangle {
                         videoCard.currentCamera = c.path
                         Backends.call.setCameraDevice(c.path)
                         if (videoCard.previewing) { Backends.call.setCameraPreview(false); Backends.call.setCameraPreview(true) }
-                        autoCamRow.on = videoCard.autoCamera()
                     }
                 }
                 SettingsParts.Gap { size: 30 }
@@ -4123,7 +4123,7 @@ Rectangle {
                     label: qsTr("Automatically adjust camera controls")
                     rowHeight: on ? 66 : 36
                     on: videoCard.showing && videoCard.autoCamera()
-                    onToggled: v => { Backends.call.setCameraAutoControls(videoCard.currentCamera, v); on = v }
+                    onToggled: v => { Backends.call.setCameraAutoControls(videoCard.currentCamera, v); root.noteLocal("autoCameraControls", v ? "true" : "false") }
                 }
                 SettingsParts.Link {
                     visible: !autoCamRow.on
@@ -4210,7 +4210,7 @@ Rectangle {
                     sublabel: msg.replace(/\s*<0>[\s\S]*<\/0>\s*/, " ").trim()
                     on: root.local("pushToRoomAudio", "true") !== "false"
                     usable: !root.locked("pushToRoomAudio")
-                    onToggled: v => Backends.settings.setSetting("pushToRoomAudio", v ? "true" : "false")
+                    onToggled: v => root.setLocal("pushToRoomAudio", v ? "true" : "false")
                     link: (msg.match(/<0>([\s\S]*)<\/0>/) || ["", qsTr("Learn More")])[1]; centred: true
                     onLinkActivated: Backends.core.openExternal("https://aka.ms/meetingroommode")
                 }
@@ -5901,7 +5901,7 @@ Rectangle {
                     label: qsTr("Always ask where to save downloaded file")
                     on: root.local("askDownloadLocation", "false") === "true"
                     usable: !root.locked("askDownloadLocation")
-                    onToggled: v => Backends.settings.setSetting("askDownloadLocation", v ? "true" : "false")
+                    onToggled: v => root.setLocal("askDownloadLocation", v ? "true" : "false")
                 }
                 SettingsParts.Managed { visible: root.locked("askDownloadLocation") }
                 FolderDialog {
@@ -6071,7 +6071,7 @@ Rectangle {
                     rowHeight: 32
                     label: qsTr("Public preview")
                     checked: root.local("publicPreview", "false") === "true"
-                    onToggled: on => { Backends.settings.setSetting("publicPreview", on ? "true" : "false"); checked = on; Backends.settings.checkForUpdates() }
+                    onToggled: on => { root.setLocal("publicPreview", on ? "true" : "false"); Backends.settings.checkForUpdates() }
                 }
             }
 

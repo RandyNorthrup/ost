@@ -173,5 +173,73 @@ Item {
             compare(v.page, "calls")
             compare(v.subPage, "")
         }
+
+        // Local-setting checkboxes and switches (TASK-1265): flip is seen at
+        // once even when the backend stub leaves setting() unchanged, reopening
+        // Settings reloads the stored value, and reactive bindings (Spatial
+        // audio's usable in a 1:1 call) stay alive after a toggle.
+        function test_local_checks_and_switches_keep_bindings_across_reopen() {
+            const v = view()
+            v.pageForTest("general")
+            waitForRendering(v)
+            const autoStart = find(v, i => i.visible && i.label === "Auto-start OST")
+            verify(autoStart, "Auto-start OST row")
+            compare(autoStart.checked, false)
+            // Stub setSetting doesn't change setting(), yet the flip shows at once.
+            mouseClick(autoStart, 16, 16)
+            compare(autoStart.checked, true, "flip seen at once even when setting() unchanged")
+            // Leave Settings and come back: reloads stored value (false).
+            v.visible = false
+            v.visible = true
+            compare(autoStart.checked, false, "reopen shows stored value")
+
+            // Spatial audio switch keeps its binding to usable (1:1 call disables it).
+            callBackend.mockReturns = Object.assign({}, callBackend.mockReturns, { spatialAudioCapable: true })
+            callBackend.callState = ""
+            v.pageForTest("devices")
+            waitForRendering(v)
+            const spatial = find(v, i => i.visible && i.label === "Spatial audio")
+            verify(spatial, "Spatial audio row")
+            verify(spatial.usable, "Spatial audio usable outside 1:1 call")
+            const spatialToggle = find(spatial, i => i.accessibleName === "Spatial audio")
+            verify(spatialToggle, "Spatial audio toggle")
+            v.scrollToForTest(spatialToggle.mapToItem(v, 0, 0).y - 200)
+            waitForRendering(v)
+            mouseClick(spatialToggle, spatialToggle.width - 10, 10)
+            compare(spatial.on, true, "Spatial audio flips at once")
+            callBackend.callState = "connected"
+            compare(spatial.usable, false, "1:1 call disables Spatial audio")
+            compare(spatial.on, false, "Spatial audio follows usable binding after toggle")
+            callBackend.callState = ""
+        }
+
+        // Every switch and check box that keeps its value on this device shows
+        // what was just chosen, and a second press takes it back. (Two of them
+        // only wrote it: they stood still until Settings was opened again.)
+        function test_every_local_switch_moves_both_ways() {
+            const kept = settingsBackend.mockReturns, store = {}
+            settingsBackend.mockReturns = Object.assign({}, kept, { setting: n => store[n] || "", setSetting: (n, v) => { store[n] = v } })
+            const v = view(), seen = [], stuck = []
+            const all = (item, out) => { if (typeof item.toggled === "function" && item.visible && item.usable !== false) out.push(item); for (const k of item.children) all(k, out); return out }
+            for (const p of v.pages) {
+                v.page = p.key
+                wait(0)
+                for (const it of all(v, [])) {
+                    const shown = () => it.on !== undefined ? it.on : it.checked
+                    const was = shown(), name = p.key + ": " + (it.label || it.accessibleName)
+                    settingsBackend.mockCalls = []
+                    it.toggled(!was)
+                    if (!settingsBackend.mockCalls.some(c => c[0] === "setSetting")) continue
+                    seen.push(name)
+                    const there = shown()
+                    it.toggled(!there)
+                    if (there === was || shown() !== was) stuck.push(name)
+                }
+            }
+            settingsBackend.mockReturns = kept
+            compare(stuck, [])
+            for (const n of ["general: Auto-start OST", "devices: Automatically activate meeting room mode when in a meeting", "files: Always ask where to save downloaded file"])
+                verify(seen.includes(n), n + " in " + seen.join(", "))
+        }
     }
 }
