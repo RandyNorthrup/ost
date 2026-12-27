@@ -14565,15 +14565,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // Who speaks now: the people whose audio sources are in the mix.
     if let Some(ids) = call_event_source_ids(json, "ost/activeSpeakers/") {
         let _ = qt.queue(move |this| {
-            let mris: Vec<&str> = this
-                .rust()
-                .roster
-                .iter()
-                .filter(|p| p.audio_source.is_some_and(|a| ids.contains(&a)))
-                .map(|p| p.id.as_str())
-                .collect();
-            let json = serde_json::to_string(&mris).unwrap_or_else(|_| "[]".into());
-            if calling::call_speaking_json().to_string() != json {
+            let shown = calling::call_speaking_json().to_string();
+            if let Some(json) = data_channel_logic::speaking_now(&this.rust().roster, &ids, &shown)
+            {
                 tracing::debug!(speaking = %json, "voice levels");
                 calling::set_call_speaking_json(QString::from(json.as_str()));
             }

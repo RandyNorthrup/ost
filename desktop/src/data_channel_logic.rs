@@ -133,6 +133,19 @@ pub(super) fn real_time_text(json: &str) -> Option<(u32, String)> {
     source.and_then(|s| u32::try_from(s).ok()).zip(text)
 }
 
+/// Who speaks now: the people whose audio sources (`ids`) are in the mix,
+/// in the roster's order, as call_speaking_json has them; None when that
+/// is what it shows already.
+pub(super) fn speaking_now(roster: &[Participant], ids: &[i64], shown: &str) -> Option<String> {
+    let mris: Vec<&str> = roster
+        .iter()
+        .filter(|p| p.audio_source.is_some_and(|a| ids.contains(&a)))
+        .map(|p| p.id.as_str())
+        .collect();
+    let json = serde_json::to_string(&mris).unwrap_or_else(|_| "[]".into());
+    (shown != json).then_some(json)
+}
+
 #[cfg(test)]
 #[path = "data_channel_logic_tests.rs"]
 mod tests;

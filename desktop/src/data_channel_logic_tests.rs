@@ -234,3 +234,41 @@ fn real_time_text_needs_its_source_and_its_words() {
     }
     assert_eq!(real_time_text("{\"callAgentPath\":\"ost/rtt/\""), None);
 }
+
+#[test]
+fn who_speaks_now_is_everyone_whose_audio_is_in_the_mix() {
+    let both = format!("[\"{ANN}\",\"{BO}\"]");
+    let ann = format!("[\"{ANN}\"]");
+    // In the roster's order, whatever the mix's.
+    assert_eq!(speaking_now(&roster(), &[301, 201], ""), Some(both.clone()));
+    assert_eq!(speaking_now(&roster(), &[201], &both), Some(ann.clone()));
+    // The same people again: nothing to publish.
+    assert_eq!(speaking_now(&roster(), &[201], &ann), None);
+    // Nobody, and sources that are no one's audio (a data stream, a bot).
+    assert_eq!(speaking_now(&roster(), &[], &ann).as_deref(), Some("[]"));
+    assert_eq!(speaking_now(&roster(), &[213, 999], "[]"), None);
+}
+
+#[test]
+fn a_speaker_who_left_or_a_call_that_ended_speaks_no_more() {
+    let ann = format!("[\"{ANN}\"]");
+    assert_eq!(
+        speaking_now(&without_ann(), &[201], &ann).as_deref(),
+        Some("[]")
+    );
+    // The call ended: a late event has no roster to find anyone in.
+    assert_eq!(speaking_now(&[], &[201, 301], "[]"), None);
+    assert_eq!(speaking_now(&[], &[201], &ann).as_deref(), Some("[]"));
+}
+
+#[test]
+fn of_two_mixes_the_one_that_came_last_is_shown() {
+    // The mixes carry no order of their own: each replaces the one before.
+    let after = |mixes: [&[i64]; 2]| {
+        mixes.iter().fold(String::from("[]"), |shown, ids| {
+            speaking_now(&roster(), ids, &shown).unwrap_or(shown)
+        })
+    };
+    assert_eq!(after([&[201], &[301]]), format!("[\"{BO}\"]"));
+    assert_eq!(after([&[301], &[201]]), format!("[\"{ANN}\"]"));
+}
