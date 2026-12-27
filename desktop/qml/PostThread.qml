@@ -819,6 +819,11 @@ Item {
                             lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                             color: win.th.textSecondary
                         }
+                        DeleteFailedNotice {
+                            visible: thost.deleteFailed(postItem.m)
+                            th: win.th
+                            lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+                        }
                         Text {
                             visible: !!postItem.m && postItem.m.edited === true
                             y: 0.5
@@ -1026,8 +1031,9 @@ Item {
         // A grouped reply keeps its status bar: "Edited"
         // on the name's line, the text under it.
         readonly property bool groupedEdited: grouped && modelData.edited === true && !modelData.deleted
-        // (And its Saved and reminder icons.)
-        readonly property bool groupedStatus: grouped && !modelData.deleted && (modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
+        readonly property bool deleteFailed: thost.deleteFailed(modelData)
+        // (And its Saved and reminder icons, and "Failed to delete.")
+        readonly property bool groupedStatus: grouped && !modelData.deleted && (deleteFailed || modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
         // A deleted reply is only Teams' tombstone: its
         // italic "This message has been deleted." 48 in and
         // 9 down, with no picture, name or time (38 tall).
@@ -1136,6 +1142,11 @@ Item {
         Row {
             visible: rep.groupedStatus && !rep.editing && !rep.callRow && !win.selecting
             x: 50; y: 8; spacing: 8
+            DeleteFailedNotice {
+                visible: rep.deleteFailed
+                th: win.th
+                lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+            }
             Text {
                 visible: rep.groupedEdited
                 text: qsTr("Edited")
@@ -1155,6 +1166,11 @@ Item {
                 font.family: win.th.font; font.pixelSize: 12
                 lineHeight: 17.14; lineHeightMode: Text.FixedHeight
                 color: win.th.textSecondary
+            }
+            DeleteFailedNotice {
+                visible: rep.deleteFailed
+                th: win.th
+                lineHeight: 17.14; lineHeightMode: Text.FixedHeight
             }
             Text {
                 visible: rep.modelData.edited === true

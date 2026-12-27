@@ -39,6 +39,7 @@ Item {
         property string chatId: "19:posts-edit-keep@thread.tacv2"
         function replyAttached(list, i) { return false }
         function dayLabel(t) { return "" }
+        function deleteFailed(m) { return false }
         function conversationStamp(t) { return "" }
         function highlight(id) {}
         function menuOpenFor(id) { return false }

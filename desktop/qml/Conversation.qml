@@ -1784,7 +1784,7 @@ Rectangle {
     function insertTextForTest(t) { compose.insertText(t) }
     onChatIdChanged: {
         if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
-        root.deleteFailedIds = ({})
+        msgHost.deleteFailedIds = ({})
         safeZone.end()
         const perfT = root.perfOn ? Date.now() : 0
         compose.storageFull = false
@@ -3673,16 +3673,9 @@ Rectangle {
         return qsTr("%1 at %2 after %3", "messaging:k8wz1fjxn").arg(what).arg(time).arg(full)
     }
     function editedTip(m) { return m && m.edit_time > 0 ? qsTr("Edited %1").arg(root.th.messageStampLong(m.edit_time)) : qsTr("Edited") }
-    /// Messages whose delete failed (Teams' "Delete failed", 436560 `Q`).
-    property var deleteFailedIds: ({})
-    // (A new attempt, or a chat change, takes the mark off: agy on #359.)
-    // (Every delete, from the menu or the keyboard, takes the mark off.)
-    onDeleteMessage: id => root.clearDeleteFailed(id)
-    function clearDeleteFailed(id) { if (root.deleteFailedIds[id]) { const o = Object.assign({}, root.deleteFailedIds); delete o[id]; root.deleteFailedIds = o } }
-    Connections {
-        target: Backends.chat
-        function onDeleteFailed(id) { const o = Object.assign({}, root.deleteFailedIds); o[id] = true; root.deleteFailedIds = o }
-    }
+    // (Every delete, from the menu or the keyboard, takes the "Delete
+    // failed" mark off, and its refusal is read out: MessageHost.)
+    onDeleteMessage: id => msgHost.deleteAsked(id)
     onLandOnLastReadChanged: navSoon()
     /// Test hooks (TASK-0614): the navigation state, what the list shows,
     /// the buttons' places, and a button by name.
@@ -4029,7 +4022,7 @@ Rectangle {
             readonly property bool sendFailed: modelData.send_state === "failed"
             // The name line shows for a failed message even within a group.
             // (A message whose delete failed shows it on its name line.)
-            readonly property bool deleteFailed: root.deleteFailedIds[modelData.id] === true && !modelData.deleted
+            readonly property bool deleteFailed: msgHost.deleteFailed(modelData)
             readonly property bool showMeta: (!grouped || sendFailed || deleteFailed) && !isRow && !scheduledMsg
             // The "Last read" line, then the day divider, sit above the message.
             readonly property int dividerH: (modelData.dayDivider ? 30 : 0) + (modelData.lastRead ? 28 : 0)

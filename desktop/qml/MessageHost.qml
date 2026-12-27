@@ -81,6 +81,32 @@ Item {
     signal quoteRequested(var message)
     signal reactRequested(string messageId, string key, bool on)
     signal deleteRequested(string messageId)
+    /// Messages whose delete was refused (Teams' deleteFailed), by id: a
+    /// chat's message says "Delete failed" (TASK-0616), a channel's post or
+    /// reply shows a DeleteFailedNotice (TASK-1166).
+    property var deleteFailedIds: ({})
+    function deleteFailed(m) { return !!m && root.deleteFailedIds[m.id] === true && !m.deleted }
+    /// A new attempt takes the mark off, as another chat does.
+    function clearDeleteFailed(id) { if (root.deleteFailedIds[id]) { const o = Object.assign({}, root.deleteFailedIds); delete o[id]; root.deleteFailedIds = o } }
+    /// The deletes asked for in this view: a refusal is read out once, by
+    /// the view that asked (Teams' useMessageDelete, chats and channels).
+    property var deletesAsked: Object.create(null)
+    function deleteAsked(id) { root.deletesAsked[id] = true; root.clearDeleteFailed(id) }
+    signal announce(string text)
+    onAnnounce: text => root.Accessible.announce(text)
+    onDeleteRequested: id => root.deleteAsked(id)
+    // (Deleted since from another view, whose attempt this one doesn't see:
+    // an Undo doesn't bring the mark back.)
+    onMessagesChanged: { for (const id in root.deleteFailedIds) if (root.messages.some(m => m.id === id && m.deleted)) root.clearDeleteFailed(id) }
+    Connections {
+        target: Backends.chat
+        function onDeleteFailed(id) {
+            const o = Object.assign({}, root.deleteFailedIds); o[id] = true; root.deleteFailedIds = o
+            if (!root.deletesAsked[id]) return
+            delete root.deletesAsked[id]
+            root.announce(qsTr("Message deletion failed. Please try again", "messaging:k6wgd5o3n"))
+        }
+    }
     function replyWithQuote(m) { root.quoteRequested(m) }
     /// Quick views ▸ Discover's cards: their ··· adds "Don't show …"
     /// (`discoverHide`: "POST", "AUTHOR" or "CHANNEL").
@@ -241,7 +267,7 @@ Item {
         if (!p || p.chat !== root.chatId || p.box !== (root.emojiTarget || root.defaultBox)) return
         root.insertPicked(root.gifMedia(p.gif, src || p.gif.preview))
     }
-    onChatIdChanged: { root.pendingGif = null; gifWait.stop(); root.messageApps = []; root.messageAppsFor = "" }
+    onChatIdChanged: { root.deleteFailedIds = ({}); root.pendingGif = null; gifWait.stop(); root.messageApps = []; root.messageAppsFor = "" }
     Connections {
         target: Backends.core
         enabled: root.pendingGif !== null
