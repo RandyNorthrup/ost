@@ -9,7 +9,8 @@ import "../qml" as Ost
 // Enter takes the one Up and Down marked, not whoever took its row when the
 // list changed by itself (TASK-1272, part B): New chat's To line, whose
 // interim list the service's answer replaces after the typing; the message
-// box's @mention picker, where the directory answers after the typing. Gone
+// box's @mention picker, where the directory answers after the typing; the
+// meeting options' people picker, whose invitees the options reload. Gone
 // from the new list, the first Enter only marks the first; a second Enter
 // takes it.
 // Real key events, offscreen (tools/ci/qml-tests.sh).
@@ -43,6 +44,8 @@ Item {
         id: t
         name: "ListMarks"
         when: windowShown
+        // (Who the meeting options' picker added.)
+        property var added: []
 
         function init() { failOnWarning(/TypeError|ReferenceError|is not a function/) }
 
@@ -134,6 +137,47 @@ Item {
             compare(picker.current, 0)
             keyClick(Qt.Key_Return)
             verify(said(b).indexOf("OST Test Z") >= 0, said(b))
+        }
+
+        function optionsPicker() {
+            const c = Qt.createComponent(Qt.resolvedUrl("../qml/MeetingPeoplePicker.qml"))
+            compare(c.status, Component.Ready, c.errorString())
+            const p = createTemporaryObject(c, top, { y: 300 })
+            verify(p)
+            p.names = { "8:orgid:a": "OST Test A", "8:orgid:b": "OST Test B", "8:orgid:c": "OST Test C", "8:orgid:x": "OST Test X" }
+            p.candidates = [{ mri: "8:orgid:a" }, { mri: "8:orgid:b" }, { mri: "8:orgid:c" }]
+            t.added = []
+            p.changed.connect(people => t.added = people.map(x => p.names[x.mri]))
+            p.typeForTest("ost")
+            return p
+        }
+
+        // The options reload while the arrows are on B, and B now stands
+        // third: Enter adds B.
+        function test_meeting_options_enter_adds_the_one_marked() {
+            const p = optionsPicker()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            compare(p.nameOf(p.matches[p.current]), "OST Test B")
+            p.candidates = [{ mri: "8:orgid:x" }, { mri: "8:orgid:a" }, { mri: "8:orgid:b" }]
+            compare(p.current, 2, "the mark stays on B")
+            keyClick(Qt.Key_Return)
+            compare(t.added, ["OST Test B"])
+        }
+
+        // B is gone from the reloaded options: Enter adds nobody, it marks
+        // the first; a second Enter adds that one.
+        function test_meeting_options_marked_one_gone_enter_marks_the_first() {
+            const p = optionsPicker()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            p.candidates = [{ mri: "8:orgid:x" }, { mri: "8:orgid:a" }]
+            compare(p.current, -1)
+            keyClick(Qt.Key_Return)
+            compare(t.added, [], "added somebody else than B")
+            compare(p.current, 0)
+            keyClick(Qt.Key_Return)
+            compare(t.added, ["OST Test X"])
         }
     }
 }

@@ -4909,7 +4909,7 @@ fn a_tightening_closes_every_popup_through_one_path() {
 
 /// Every QML copy of a person, by file and property, and how it stays as
 /// the meeting allows (every_qml_copy_of_names_is_classified; TASK-0898).
-const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
+const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
     (
         "AddMembersDialog.qml",
         &["channelName", "teamName"],
@@ -5415,6 +5415,13 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
             "meetingOptions.people",
         ],
         NotMeeting("the meeting form you fill in (your invitees)"),
+    ),
+    (
+        "MeetingPeoplePicker.qml",
+        &["marked"],
+        NotMeeting(
+            "the invitee the arrows went to in the organizer's own options, whose masking never tightens",
+        ),
     ),
     (
         "MeetingRecapsView.qml",
