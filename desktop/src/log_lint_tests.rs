@@ -14,7 +14,7 @@
 use crate::source_scan_tests::code_only;
 
 /// What marks a value that can be account content.
-const CONTENT: [&str; 14] = [
+const CONTENT: &[&str] = &[
     ".display()",
     "path=%",
     "%title",
@@ -136,7 +136,7 @@ fn log_lines_carry_no_account_content() {
     let mut found = std::collections::BTreeMap::new();
     for (rel, src) in sources() {
         for call in log_calls(&src, USUAL) {
-            for mark in CONTENT {
+            for &mark in CONTENT {
                 let n = call.matches(mark).count();
                 if n > 0 {
                     *found.entry((rel.clone(), mark)).or_insert(0) += n;
