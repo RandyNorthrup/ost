@@ -270,6 +270,15 @@ pub fn is_channel_thread(id: &str) -> bool {
                 .is_some_and(|s| s.contains(id)))
 }
 
+/// Whether a conversation id is a group chat's: not a meeting's, a
+/// one-on-one's or a channel's. One made in Skype is, once the chat list has
+/// named it ([`is_channel_thread`]).
+fn is_group_chat_id(id: &str) -> bool {
+    id.starts_with("19:")
+        && !id.starts_with("19:meeting_")
+        && (id.ends_with("@thread.v2") || (id.ends_with("@thread.skype") && !is_channel_thread(id)))
+}
+
 /// One-on-one chats the chat list knows as a bot's ([`ChatInfo::bot`]):
 /// their id has the same shape as a person's 1:1 (`19:{you}_{bot's app
 /// id}@unq.gbl.spaces`), so a call can't take its callee from the id.
@@ -1592,11 +1601,7 @@ fn save_kept_names(path: &std::path::Path, me: &str, chats: &[(String, String)])
 /// saved with the next list read (TASK-0868: named chats' members are read
 /// only then).
 fn note_title_members(thread: &str, members: &[String]) {
-    if members.is_empty()
-        || !thread.starts_with("19:")
-        || !thread.ends_with("@thread.v2")
-        || thread.starts_with("19:meeting_")
-    {
+    if members.is_empty() || !is_group_chat_id(thread) {
         return;
     }
     let roster = ROSTER_VERSIONS
@@ -5207,7 +5212,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 })
                 .unwrap_or(0)
         };
-        let group_chat = is_group && !id.starts_with("19:meeting_") && id.ends_with("@thread.v2");
+        let group_chat = is_group && is_group_chat_id(&id);
         let (member_names, member_count) = if group_chat {
             (title_member_names(&members), members.len())
         } else if let Some(m) = meeting_members.get(&id) {

@@ -92,3 +92,92 @@ async fn a_skype_group_is_a_chat_and_an_old_channel_is_not() {
         assert_eq!(pushed(id), !channel, "{id}: a push shown at once");
     }
 }
+
+/// Teams' go-to search matches a group chat on its members' names as well,
+/// and shows them under its topic; a group made in Skype is no different. A
+/// team's old channel, opened too, isn't kept as one.
+#[tokio::test]
+async fn a_skype_groups_members_are_known_once_read() {
+    let _sync = net_tests::chat_list_turn().await;
+    const NAMED: &str = "19:1317named@thread.skype";
+    const UNNAMED: &str = "19:1317unnamed@thread.skype";
+    const CHANNEL: &str = "19:1317oldchannel@thread.skype";
+    const ANN: &str = "8:orgid:00000000-0000-0000-1317-0000000000a1";
+    const BEN: &str = "8:orgid:00000000-0000-0000-1317-0000000000b1";
+    let server = MockServer::start();
+    let client = server.sign_in();
+    net_tests::mock_aad(&server, "test-mt");
+    let row = |id: &str, thread: serde_json::Value| {
+        json!({ "id": id, "threadProperties": thread, "lastMessage": {
+            "id": "1790000000001", "composetime": "2026-11-19T09:00:00.000Z",
+            "from": format!("https://example.test/contacts/{ANN}"), "imdisplayname": "Ann",
+            "messagetype": "Text", "content": "Hello",
+        } })
+    };
+    server.json(
+        "GET",
+        "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations?view=mychats",
+        200,
+        json!({ "conversations": [
+            row(NAMED, json!({ "threadType": "chat", "topic": "Old friends" })),
+            row(UNNAMED, json!({ "threadType": "chat" })),
+            row(CHANNEL, json!({ "threadType": "topic", "topic": "A channel" })),
+        ] }),
+    );
+    let me = net_tests::me_mri();
+    for id in [NAMED, UNNAMED, CHANNEL] {
+        server.json(
+            "GET",
+            &net_tests::thread_url(id),
+            200,
+            json!({ "members": [{ "id": me }, { "id": ANN }, { "id": BEN }] }),
+        );
+    }
+    let profile = |mri: &str, given: &str, surname: &str| {
+        json!({ "mri": mri, "displayName": format!("{given} {surname}"),
+            "givenName": given, "surname": surname })
+    };
+    net_tests::mock_short_profiles(
+        &server,
+        net_tests::SHORT_PROFILE,
+        vec![
+            profile(&me, "Test", "User"),
+            profile(ANN, "Ann", "Alpha"),
+            profile(BEN, "Ben", "Beta"),
+        ],
+    );
+    // (The two others' names and how many members there are. Your own name is
+    // whatever a test before this one left for you, or none: the names are
+    // the process's.)
+    let names = ["Ann Alpha", "Ben Beta"].map(String::from);
+    let members = |c: &ChatInfo| -> (Vec<String>, usize) {
+        let all = c.member_names.iter().cloned();
+        let (others, yours): (Vec<_>, Vec<_>) = all.partition(|n| names.contains(n));
+        assert!(yours.len() <= 1, "{yours:?}");
+        (others, c.member_count)
+    };
+
+    // One without a name is named after its members: they are read at once.
+    let chats = list_chats_data(&client, 10).await.unwrap();
+    let c = net_tests::find(&chats, UNNAMED);
+    assert_eq!(c.name, "Ann and Ben");
+    assert_eq!(members(c), (names.to_vec(), 3));
+    // One with a name has them once it's opened.
+    let c = net_tests::find(&chats, NAMED);
+    assert_eq!((c.member_names.len(), c.member_count), (0, 0));
+
+    for id in [NAMED, CHANNEL] {
+        thread_member_ids(&client, id).await.unwrap();
+    }
+    let read = [me, ANN.to_string(), BEN.to_string()];
+    assert_eq!(known_title_members(NAMED), read);
+    assert!(known_title_members(CHANNEL).is_empty(), "an old channel's");
+
+    let chats = list_chats_data(&client, 10).await.unwrap();
+    let c = net_tests::find(&chats, NAMED);
+    assert_eq!(members(c), (names.to_vec(), 3));
+    assert_eq!(
+        (c.name.as_str(), &c.member_title[..]),
+        ("Old friends", "Ann and Ben")
+    );
+}
