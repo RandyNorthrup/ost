@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-23T18:58:00Z'
-updated_date: '2026-12-27T02:26:00Z'
+updated_date: '2026-12-27T03:42:00Z'
 labels:
   - calendar
 dependencies: []
@@ -23,7 +23,7 @@ OST's this-and-following edit of a series (EventScope 2 on the occurrence) keeps
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [x] #1 In Teams 26334 on your own calendar, a numbered relative monthly series made through Graph (12 times) is edited this and all following from a later occurrence, once with only its title changed and once with its Start date moved; the UpdateCalendarEvent body Teams sends and Graph's masters afterwards (both series' ranges and counts) are recorded
-- [ ] #2 OST sends the same count Teams does, pinned by a request test with a red drill
+- [x] #2 Only the title changed: OST sends what Teams does (no Recurrence). Start date moved: OST sends the number of meetings left and shows it in the form before saving, where Teams silently sends no end (decision of 2026-12-25); pinned by request tests with red drills
 <!-- AC:END -->
 
 ## Implementation Notes
@@ -51,4 +51,11 @@ Decision (coordinator, 2026-12-25 12:2x UTC): for a this-and-following edit with
 - QML drills (2026-12-26, each red at its predicted assert, nothing else red): the time line without the count, the rule asked for without the split, the count said for the whole series.
 - Rust, cloud run on Ubuntu 26.04, 2026-12-27, on the tree with this and the form's words together: 1199 desktop and 4741 engine tests passed, clippy both ways, qmllint nothing above the baseline, all 168 QML test files on Qt 6.10.2. Six drills, each red at the values predicted before the run: the whole count sent, a Start past the last meeting still sent, the series' zone name not read, the split taken from the occurrence's current start, an all-day day read in the local zone, and the time line's rule with the whole count.
 - Not checked: no live save with this build. T1's capture of Teams and Exchange stands for what the service does with the count.
+
+2026-12-27 (finisher), #2 with the coordinator's new words (the note above, "Not ticked: its words need the coordinator's", is settled by them). Evidence:
+- Title only: this_and_following_keeps_the_series_own_rule_when_its_start_date_moves (calendar_moved_start_tests.rs), first half. Its first drill stayed green: the test's form carried no repeat, while MeetingForm always sends one, marked as not changed. The test now sends what the form sends; the same drill (an unchanged repeat sent for this and all following events) is then red at the title's assert alone, a monthly repeat where none may go (cloud run, 2026-12-27, all else green).
+- Start date moved: this_and_following_from_january_28_moved_to_february_4_sends_11_meetings (calendar_count_left_tests.rs) for the request, tst_calendar_kept_words.qml for the words before saving; their drills are listed above.
+- This branch alone, cloud run on Ubuntu 26.04, 2026-12-27: 1198 desktop and 4740 engine tests passed, clippy both ways, qmllint nothing above the baseline, all 173 QML test files (one commit before the changed title test; the test itself ran in the drill's run).
+- Open, not part of #2: a live save, read back through Graph. Its steps are written, not run.
+- Built so far: #1 and #2 whole; open is one live save read back through Graph.
 <!-- SECTION:NOTES:END -->
