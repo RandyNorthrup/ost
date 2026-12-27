@@ -232,6 +232,12 @@ unsafe extern "C" {
     /// The banner's last placement: its output (or the compositor's
     /// choice) and the rule (src/native.cpp).
     fn ost_banner_output() -> *const core::ffi::c_char;
+    /// Where the banner is under X11 and its monitor's work area
+    /// (src/native.cpp); false on Wayland.
+    fn ost_banner_placed(
+        title: *const core::ffi::c_char,
+        out: *mut crate::work_area::Placed,
+    ) -> bool;
     /// Whether the desktop names a primary output (src/native.cpp).
     fn ost_banner_has_primary() -> bool;
     /// The Sharing control bar's window as a layer-shell surface (Wayland).
@@ -1365,6 +1371,10 @@ pub mod qobject {
         /// ...)"); empty before the first.
         #[qinvokable]
         fn banner_output(self: &Backend) -> QString;
+        /// The banner's gap to its monitor's work area, measured under X11
+        /// (JSON: work_area.rs `gap_report`; --banner-screen-test).
+        #[qinvokable]
+        fn banner_gap(self: &Backend, corner: &QString) -> QString;
         /// Whether the desktop names a primary output (X11, KDE Plasma):
         /// where it doesn't (Hyprland, sway), Settings offers to pin the
         /// banner to one (desktop.json `bannerOutput`).

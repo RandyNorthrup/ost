@@ -543,9 +543,15 @@ extern "C" int ost_first_audio_devices() noexcept
 #include <QtGui/QScreen>
 #include <QtGui/QSurfaceFormat>
 #include <QtGui/qguiapplication_platform.h>
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <dlfcn.h>
+#include <iterator>
+#include <memory>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 // Teams' notification banners (its "custom notifications" window, measured
 // on winpc 2026-11-15): a 372-wide window flush with the screen's left or
@@ -1337,6 +1343,290 @@ extern "C" void ost_banner_keys(const char *title, bool on, bool exclusive) noex
     pressWatch = watch;
 }
 
+// Rust's work_area.rs, which these mirror: what the X server says about
+// panels, and a monitor's work area made of it (TASK-0801).
+struct OstRect
+{
+    int32_t x, y, w, h;
+};
+struct OstDock
+{
+    OstRect rect;
+    uint32_t desktop;
+    uint32_t partial[12];
+    uint32_t partial_len;
+    uint32_t strut[4];
+    uint32_t strut_len;
+};
+struct OstDesktop
+{
+    const OstRect *monitors;
+    const uint32_t *gtk;
+    const OstDock *docks;
+    double scale;
+    uint32_t monitor_count, gtk_count, dock_count, monitor;
+    int32_t root_w, root_h;
+    uint32_t current, xwayland;
+    OstRect geometry, available;
+};
+static_assert(sizeof(OstDock) == 92 && sizeof(OstDesktop) == 96);
+extern "C" bool ost_work_area(const OstDesktop *d, OstRect *out) noexcept;
+
+namespace {
+#if QT_CONFIG(xcb)
+// The libxcb calls (Qt's own copy, loaded with its xcb plugin) that read the
+// panels' properties, and the replies they answer with.
+struct XcbCookie
+{
+    unsigned int sequence;
+};
+struct XcbReplyHead
+{
+    uint8_t response_type, format; // (the format is a property's)
+    uint16_t sequence;
+    uint32_t length;
+};
+struct XcbPropertyReply
+{
+    XcbReplyHead head;
+    uint32_t type, bytes_after, value_len;
+    uint8_t pad[12];
+    // (the values follow)
+};
+struct XcbAtomReply
+{
+    XcbReplyHead head;
+    uint32_t atom;
+};
+struct XcbExtensionReply
+{
+    XcbReplyHead head;
+    uint8_t present;
+};
+struct XcbTreeReply
+{
+    XcbReplyHead head;
+    uint32_t root, parent;
+    uint16_t children;
+    uint8_t pad[14];
+    // (the children follow)
+};
+struct XcbAttributesReply
+{
+    XcbReplyHead head;
+    uint32_t visual;
+    uint16_t window_class;
+    uint8_t bit_gravity, win_gravity;
+    uint32_t backing_planes, backing_pixel;
+    uint8_t save_under, map_is_installed, map_state, override_redirect;
+};
+struct XcbGeometryReply
+{
+    XcbReplyHead head;
+    uint32_t root;
+    int16_t x, y;
+    uint16_t w, h, border;
+};
+struct XcbTranslateReply
+{
+    XcbReplyHead head;
+    uint32_t child;
+    int16_t x, y;
+};
+static_assert(sizeof(XcbPropertyReply) == 32 && sizeof(XcbTreeReply) == 32);
+struct XcbScreens
+{
+    const uint32_t *data; // (xcb_screen_t, whose first field is the root window)
+    int rem;
+    int index;
+};
+struct FreeReply
+{
+    void operator()(void *p) const { std::free(p); }
+};
+template<class T>
+using XcbReply = std::unique_ptr<T, FreeReply>;
+
+struct XPanels
+{
+    xcb_connection_t *c = nullptr;
+    XcbCookie (*intern_atom)(xcb_connection_t *, uint8_t, uint16_t, const char *) = nullptr;
+    XcbCookie (*get_property)(xcb_connection_t *, uint8_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) = nullptr;
+    XcbCookie (*query_extension)(xcb_connection_t *, uint16_t, const char *) = nullptr;
+    XcbCookie (*query_tree)(xcb_connection_t *, uint32_t) = nullptr;
+    XcbCookie (*get_attributes)(xcb_connection_t *, uint32_t) = nullptr;
+    XcbCookie (*get_geometry)(xcb_connection_t *, uint32_t) = nullptr;
+    XcbCookie (*translate)(xcb_connection_t *, uint32_t, uint32_t, int16_t, int16_t) = nullptr;
+    void *(*wait_for_reply)(xcb_connection_t *, unsigned int, void **) = nullptr;
+    const void *(*get_setup)(xcb_connection_t *) = nullptr;
+    XcbScreens (*roots)(const void *) = nullptr;
+
+    bool load()
+    {
+        auto *x11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
+        c = x11 ? x11->connection() : nullptr;
+        void *lib = c ? dlopen("libxcb.so.1", RTLD_NOW | RTLD_NOLOAD) : nullptr;
+        if (!lib)
+            return false;
+        auto sym = [lib](auto &call, const char *name) {
+            call = reinterpret_cast<std::remove_reference_t<decltype(call)>>(dlsym(lib, name));
+            return call != nullptr;
+        };
+        return sym(intern_atom, "xcb_intern_atom") && sym(get_property, "xcb_get_property")
+                && sym(query_extension, "xcb_query_extension") && sym(query_tree, "xcb_query_tree")
+                && sym(get_attributes, "xcb_get_window_attributes") && sym(get_geometry, "xcb_get_geometry")
+                && sym(translate, "xcb_translate_coordinates") && sym(wait_for_reply, "xcb_wait_for_reply")
+                && sym(get_setup, "xcb_get_setup") && sym(roots, "xcb_setup_roots_iterator");
+    }
+    // The answer to `k`; null for an error (a window gone since).
+    template<class T>
+    XcbReply<T> reply(XcbCookie k)
+    {
+        return XcbReply<T>(static_cast<T *>(wait_for_reply(c, k.sequence, nullptr)));
+    }
+    // (An atom nobody made yet is 0, "None": no window has the property.)
+    XcbCookie ask_atom(const QByteArray &name) { return intern_atom(c, 1, uint16_t(name.size()), name.constData()); }
+    uint32_t atom(XcbCookie k)
+    {
+        auto r = reply<XcbAtomReply>(k);
+        return r ? r->atom : 0;
+    }
+    // A property of 32-bit values of the predefined type `type`, and its
+    // values: none when it isn't set or is of another type or format.
+    XcbCookie ask(uint32_t window, uint32_t property, uint32_t type, uint32_t most = 4096)
+    {
+        return get_property(c, 0, window, property, type, 0, most);
+    }
+    std::vector<uint32_t> values(XcbCookie k, uint32_t type)
+    {
+        auto r = reply<XcbPropertyReply>(k);
+        if (!r || r->type != type || r->head.format != 32)
+            return {};
+        const auto *v = reinterpret_cast<const uint32_t *>(r.get() + 1);
+        return {v, v + r->value_len};
+    }
+};
+constexpr uint32_t xAtom = 4, xCardinal = 6, xWindow = 33; // (Xatom.h)
+
+// What the panels leave free of `screen`, in Qt's pixels, from what the
+// window manager and the docks say now (work_area.rs has the rules); Qt's
+// own availableGeometry() where the X server doesn't answer.
+QRect x11_work_area(QScreen *screen)
+{
+    const QRect available = screen->availableGeometry(), geometry = screen->geometry();
+    XPanels x;
+    if (!x.load())
+        return available;
+    // (More than one X screen, each a root of its own: which one Qt is on
+    // isn't told.)
+    const XcbScreens roots = x.roots(x.get_setup(x.c));
+    if (roots.rem != 1 || !roots.data)
+        return available;
+    const uint32_t root = *roots.data;
+
+    const XcbCookie names[]
+            = {x.ask_atom("_NET_SUPPORTED"),  x.ask_atom("_NET_CURRENT_DESKTOP"),  x.ask_atom("_NET_CLIENT_LIST"),
+               x.ask_atom("_NET_WM_DESKTOP"), x.ask_atom("_NET_WM_STRUT_PARTIAL"), x.ask_atom("_NET_WM_STRUT"),
+               x.ask_atom("_GTK_WORKAREAS")};
+    const XcbCookie xwl = x.query_extension(x.c, 8, "XWAYLAND");
+    const uint32_t supported = x.atom(names[0]), current = x.atom(names[1]), clients = x.atom(names[2]),
+                   desktop = x.atom(names[3]), partial = x.atom(names[4]), strut = x.atom(names[5]),
+                   workareas = x.atom(names[6]);
+    const auto extension = x.reply<XcbExtensionReply>(xwl);
+
+    const XcbCookie sizeAsked = x.get_geometry(x.c, root), supportedAsked = x.ask(root, supported, xAtom),
+                    currentAsked = x.ask(root, current, xCardinal, 1), clientsAsked = x.ask(root, clients, xWindow),
+                    treeAsked = x.query_tree(x.c, root);
+    const auto size = x.reply<XcbGeometryReply>(sizeAsked);
+    const std::vector<uint32_t> hints = x.values(supportedAsked, xAtom), now = x.values(currentAsked, xCardinal);
+    // The windows that can hold a strut: those the window manager manages,
+    // and the root's own children (a panel it doesn't manage).
+    std::vector<uint32_t> windows = x.values(clientsAsked, xWindow);
+    const auto tree = x.reply<XcbTreeReply>(treeAsked);
+    if (!size)
+        return available;
+    if (tree) {
+        const auto *v = reinterpret_cast<const uint32_t *>(tree.get() + 1);
+        windows.insert(windows.end(), v, v + tree->children);
+    }
+    std::sort(windows.begin(), windows.end());
+    windows.erase(std::unique(windows.begin(), windows.end()), windows.end());
+
+    // _GTK_WORKAREAS_D<n>, only while the window manager says it keeps them
+    // (one that ran before may have left its own).
+    std::vector<uint32_t> gtk;
+    const uint32_t desktopNow = now.empty() ? 0 : now.front();
+    if (workareas && std::find(hints.begin(), hints.end(), workareas) != hints.end()) {
+        const uint32_t name = x.atom(x.ask_atom("_GTK_WORKAREAS_D" + QByteArray::number(desktopNow)));
+        gtk = x.values(x.ask(root, name, xCardinal), xCardinal);
+    }
+
+    std::vector<std::pair<XcbCookie, XcbCookie>> strutsAsked;
+    if (partial || strut)
+        for (const uint32_t w : windows)
+            strutsAsked.emplace_back(x.ask(w, partial, xCardinal, 13), x.ask(w, strut, xCardinal, 5));
+    std::vector<OstDock> docks;
+    for (size_t i = 0; i < strutsAsked.size(); ++i) {
+        const std::vector<uint32_t> p = x.values(strutsAsked[i].first, xCardinal),
+                                    s = x.values(strutsAsked[i].second, xCardinal);
+        if (p.empty() && s.empty())
+            continue;
+        const uint32_t w = windows[i];
+        const XcbCookie shownAsked = x.get_attributes(x.c, w), sizeOf = x.get_geometry(x.c, w),
+                        placeAsked = x.translate(x.c, w, root, 0, 0), desktopAsked = x.ask(w, desktop, xCardinal, 1);
+        const auto shown = x.reply<XcbAttributesReply>(shownAsked);
+        const auto extent = x.reply<XcbGeometryReply>(sizeOf);
+        const auto place = x.reply<XcbTranslateReply>(placeAsked);
+        const std::vector<uint32_t> on = x.values(desktopAsked, xCardinal);
+        if (!shown || shown->map_state != 2) // (Viewable)
+            continue;
+        OstDock d {};
+        if (extent && place)
+            d.rect = {place->x, place->y, extent->w, extent->h};
+        d.desktop = on.empty() ? 0xFFFFFFFF : on.front();
+        d.partial_len = uint32_t(p.size());
+        std::copy_n(p.begin(), std::min(p.size(), std::size(d.partial)), d.partial);
+        d.strut_len = uint32_t(s.size());
+        std::copy_n(s.begin(), std::min(s.size(), std::size(d.strut)), d.strut);
+        docks.push_back(d);
+    }
+
+    // The monitors in X pixels: Qt keeps their place and divides the size.
+    std::vector<OstRect> monitors;
+    const QList<QScreen *> screens = QGuiApplication::screens();
+    for (const QScreen *sc : screens) {
+        const QRect g = sc->geometry();
+        const qreal scale = sc->devicePixelRatio();
+        monitors.push_back({g.x(), g.y(), qRound(g.width() * scale), qRound(g.height() * scale)});
+    }
+    auto rect = [](const QRect &r) { return OstRect {r.x(), r.y(), r.width(), r.height()}; };
+    const OstDesktop d {
+            monitors.data(),
+            gtk.data(),
+            docks.data(),
+            screen->devicePixelRatio(),
+            uint32_t(monitors.size()),
+            uint32_t(gtk.size()),
+            uint32_t(docks.size()),
+            uint32_t(screens.indexOf(screen)),
+            size->w,
+            size->h,
+            desktopNow,
+            extension && extension->present,
+            rect(geometry),
+            rect(available),
+    };
+    OstRect out {};
+    return ost_work_area(&d, &out) ? QRect(out.x, out.y, out.w, out.h) : available;
+}
+#else
+QRect x11_work_area(QScreen *screen)
+{
+    return screen->availableGeometry();
+}
+#endif
+} // namespace
+
 // Put the window titled `title` in `corner` ("BR", "TR", "BL", "TL"),
 // `margin` px from the top or bottom of the work area, on the output
 // banner_screen picks (`output`: the one Settings pins where the desktop has
@@ -1386,7 +1676,9 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
             return;
         if (w->screen() != screen)
             w->setScreen(screen);
-        const QRect area = screen->availableGeometry();
+        // (Not Qt's availableGeometry(): with several monitors it leaves
+        // the panels in.)
+        const QRect area = x11_work_area(screen);
         const int x = left ? area.left() : area.right() + 1 - w->width();
         const int y = top ? area.top() + margin : area.bottom() + 1 - margin - w->height();
         w->setPosition(x, y);
@@ -1432,6 +1724,25 @@ extern "C" void ost_banner_place(const char *title, const char *corner, int marg
 extern "C" const char *ost_banner_output() noexcept
 {
     return banner_output_line().constData();
+}
+
+// Where the window titled `title` is, its monitor and that monitor's work
+// area as it is now (--banner-screen-test). False off X11: a Wayland client
+// isn't told where its surface is.
+struct OstPlaced
+{
+    OstRect banner, monitor, area;
+};
+extern "C" bool ost_banner_placed(const char *title, OstPlaced *out) noexcept
+{
+    if (!onGuiThread() || !out || QGuiApplication::platformName() != QLatin1String("xcb"))
+        return false;
+    const QWindow *w = window_titled(title);
+    if (!w || !w->isVisible() || !w->screen())
+        return false;
+    auto rect = [](const QRect &r) { return OstRect {r.x(), r.y(), r.width(), r.height()}; };
+    *out = {rect(w->geometry()), rect(w->screen()->geometry()), rect(x11_work_area(w->screen()))};
+    return true;
 }
 
 // Whether the desktop names a primary output (desktop_has_primary): where

@@ -5893,6 +5893,19 @@ impl qobject::Backend {
         QString::from(&*unsafe { std::ffi::CStr::from_ptr(line) }.to_string_lossy())
     }
 
+    pub fn banner_gap(&self, corner: &QString) -> QString {
+        let mut placed = crate::work_area::Placed::default();
+        // SAFETY: on the Qt thread; the title is a C string and `placed` is
+        // written before the call returns.
+        let measured = unsafe { ost_banner_placed(BANNER_WINDOW_TITLE.as_ptr(), &mut placed) };
+        let report = crate::work_area::gap_report(
+            measured.then_some(&placed),
+            &corner.to_string(),
+            BANNER_EDGE_MARGIN,
+        );
+        QString::from(&report.to_string())
+    }
+
     pub fn banner_has_primary(&self) -> bool {
         // SAFETY: on the Qt thread.
         unsafe { ost_banner_has_primary() }
