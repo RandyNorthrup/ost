@@ -4048,6 +4048,7 @@ Rectangle {
                                 }
                                 HoverHandler { id: swatchHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler {
+                                    gesturePolicy: TapHandler.ReleaseWithinBounds
                                     onTapped: {
                                         videoCard.picking = !videoCard.picking
                                         Backends.core.setGreenScreenPicking(videoCard.picking)
@@ -6269,7 +6270,7 @@ Rectangle {
             color: delH.hovered ? root.th.pick("#E0E0E0", "#3D3D3D", "#1AEBFF") : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "delete-20"; size: 20; color: root.th.text }
             HoverHandler { id: delH; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: mr.remove() }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: mr.remove() }
             ToolTip.visible: delH.hovered
             ToolTip.text: qsTr("Delete")
             Accessible.role: Accessible.Button
