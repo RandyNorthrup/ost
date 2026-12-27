@@ -63,8 +63,7 @@
    "unqualified": 1
   },
   "desktop/qml/AppRail.qml": {
-   "missing-property": 9,
-   "unqualified": 11,
+   "unqualified": 2,
    "use-proper-function": 2
   },
   "desktop/qml/AppWindow.qml": {
