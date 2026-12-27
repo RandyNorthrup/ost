@@ -1621,7 +1621,9 @@ Rectangle {
     Menu {
         id: recapShareMenu
         property var ref: null
-        MenuItem { text: qsTr("Share recap access"); onTriggered: recapShare.openFor(recapShareMenu.ref) }
+        // (Closed first: the focus is back where the menu was opened before
+        // the dialog takes it, which so gives it back there.)
+        MenuItem { text: qsTr("Share recap access"); onTriggered: { recapShareMenu.close(); recapShare.openFor(recapShareMenu.ref) } }
         MenuItem { text: qsTr("Copy link"); onTriggered: recapShare.copyLink(recapShareMenu.ref) }
     }
     RecapShareDialog { id: recapShare }
