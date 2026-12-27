@@ -226,6 +226,21 @@ async fn this_and_following_from_january_28_moved_to_february_4_sends_11_meeting
         .filter(|r| r.method == "POST")
         .collect();
     assert_eq!(posts.len(), 1);
+    // (What the count is told from, and the people kept, is asked for: the
+    // server here answers with more than that.)
+    let asked = server.requests_to(&format!("{GRAPH}/me/events/OCC1?"));
+    let fields = asked[0].query("$select").unwrap_or_default();
+    for field in [
+        "originalStart",
+        "originalStartTimeZone",
+        "organizer",
+        "attendees",
+    ] {
+        assert!(
+            fields.split(',').any(|f| f == field),
+            "{field} isn't asked for: {fields}"
+        );
+    }
     let rec = sent_recurrence(&posts[0]);
     // The new start's place, as Teams sends it (TASK-1098) ...
     assert_eq!(rec["RecurrencePattern"]["DayOfWeekIndex"], "First");
