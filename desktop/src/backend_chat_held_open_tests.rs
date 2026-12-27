@@ -467,9 +467,14 @@ async fn a_push_during_the_load_reads_once_more_after_it() {
     w.settle().await;
     tell.send(fine()).unwrap();
     tell.send(fine()).unwrap();
-    w.until("loaded", |w| w.shown.len() > 1 && !w.loads(chat))
-        .await;
-    assert_eq!((w.asked(chat), most.load(Ordering::SeqCst)), (2, 1));
+    // (A third request, which there mustn't be, is answered at once.)
+    drop(tell);
+    w.until("loaded", |w| !w.loads(chat)).await;
+    assert_eq!(
+        (w.asked(chat), most.load(Ordering::SeqCst), w.shown.len()),
+        (2, 1, 2),
+        "asked, at once, shown"
+    );
 }
 
 /// Another account signed in with the first one's request still on its way:
