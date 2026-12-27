@@ -464,28 +464,38 @@ impl Recent<'_> {
     /// Its reaction went, with `client`: its emoticon goes into the list
     /// the service has now, through a hold and again after a 429, once more
     /// after any other failure. One that still isn't saved goes in with the
-    /// next press's.
+    /// next press's. Each try makes its own client, after the waits: the
+    /// token of `client` can have lapsed in them (Codex on #1155).
     pub(crate) async fn save(
         self,
         client: &teams_cli::api::client::TeamsClient,
     ) -> anyhow::Result<()> {
         use teams_cli::api::{client::user_action, emoticons::add_recent_reactions};
         let session = client.session();
+        let account = client.self_mri().unwrap_or_default();
         self.list
             .set(|p| p.n == self.n, RecentStage::Missing(session));
         let _turn = self.list.turn.lock().await;
+        // (Only which hold to wait out first: a try renewed into another
+        // region meets that one's as a 429, and waits it out.)
         let url = client.chat_service_url().to_string();
         let still = || teams_cli::auth::session() == session;
         let mut again = true;
         loop {
-            let list = self.list;
+            let (list, account) = (self.list, &account);
             let saved = user_action::run(&url, still, |_| async move {
                 let (put_in, keys) = list.missing(session);
                 // (None: a save before this one had it already.)
-                if !keys.is_empty() {
-                    add_recent_reactions(client, &keys).await?;
-                    list.set(|p| put_in.contains(&p.n), RecentStage::Saved(session));
+                if keys.is_empty() {
+                    return Ok(());
                 }
+                let client = crate::backend::cancel_client(account).await?;
+                // (Signed in anew since: that sign-in's list isn't ours.)
+                if client.session() != session {
+                    return Err(user_action::Stopped.into());
+                }
+                add_recent_reactions(&client, &keys).await?;
+                list.set(|p| put_in.contains(&p.n), RecentStage::Saved(session));
                 Ok(())
             })
             .await;

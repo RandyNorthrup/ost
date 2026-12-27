@@ -1300,6 +1300,66 @@ async fn a_recent_emoticon_not_saved_goes_with_the_next() {
     assert!(recent.lock().is_empty());
 }
 
+// A save of Recent that waited, for its turn or a hold, goes with the
+// sign-in as it is then: the token its reaction went with can have lapsed.
+// Another account signed in by then gets nothing in its list (TASK-1179;
+// Codex on #1155).
+#[tokio::test]
+async fn a_recent_save_after_a_wait_takes_the_sign_in_as_it_is_then() {
+    use teams_cli::api::client::{chat_gate, user_action};
+    use teams_cli::identity::AccountIdentity;
+    use teams_cli::test_support::{MockServer, TENANT, signed_in_config};
+    let _one = TEST_LOCK.lock().await;
+    open_gate().await;
+    let server = MockServer::start();
+    let service = RecentAtService::on(&server);
+    let recent = RecentWrites::new();
+    let with_token = |token: String, seconds| {
+        let mut c = signed_in_config();
+        c.set_skype_token(token, Some(seconds));
+        server.sign_in_with(c)
+    };
+    for (wait, key) in [("turn", "fire"), ("hold", "heart")] {
+        let client = with_token(format!("lapsed-{wait}"), 1);
+        let turn = match wait {
+            "turn" => Some(recent.turn.lock().await),
+            _ => {
+                let second = std::time::Duration::from_secs(1);
+                chat_gate::note(CHAT_SERVICE, 429, Some(second));
+                None
+            }
+        };
+        let renew = async {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            assert_ne!(service.list()[0], key, "{wait}: not yet");
+            with_token(format!("renewed-{wait}"), 3600);
+            drop(turn);
+        };
+        let (r, ()) = tokio::join!(recent.press(key).save(&client), renew);
+        assert!(r.is_ok(), "{wait}: {r:?}");
+        assert_eq!(service.list()[0], key, "{wait}");
+        let sent = server.requests_to(CHAT_SERVICE);
+        assert_eq!(
+            sent.last().and_then(|r| r.header("authentication")),
+            Some(format!("skypetoken=renewed-{wait}").as_str()),
+            "{wait}"
+        );
+    }
+    open_gate().await;
+    let (client, before) = (server.sign_in(), server.requests_to(CHAT_SERVICE).len());
+    let mut b = signed_in_config();
+    b.set_identity(AccountIdentity::work(
+        "99999999-8888-7777-6666-555555555555",
+        Some(TENANT.into()),
+        Some("Other User".into()),
+        Some("other.user@example.test".into()),
+    ));
+    server.sign_in_with(b);
+    let r = recent.press("party").save(&client).await;
+    assert!(r.is_err_and(|e| user_action::stopped(&e)));
+    assert_eq!(server.requests_to(CHAT_SERVICE).len(), before);
+}
+
 // Two actions on one message go in the order they were pressed, whatever
 // the service does with their tries: an edit pressed after another lands
 // after it, even when the first's request is the slower (TASK-1179,
