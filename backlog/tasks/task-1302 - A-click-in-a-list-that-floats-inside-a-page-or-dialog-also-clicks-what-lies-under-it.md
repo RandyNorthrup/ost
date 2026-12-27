@@ -6,6 +6,7 @@ title: >-
 status: To Do
 assignee: []
 created_date: '2026-12-27T14:41:00Z'
+updated_date: '2026-12-27T14:45:00Z'
 labels:
   - bug
   - qml
@@ -16,7 +17,7 @@ priority: medium
 ## Description
 
 <!-- SECTION:DESCRIPTION:BEGIN -->
-TASK-1288 gave every popup a shield: a press in it is its own. Some panels only look like popups: an Item with a FluentSurface that floats over other content of the same page or dialog, such as the list of people in the Add members dialog, the one in Choose moderators, the Tags dialog and Share a file, or the search suggestions (TASK-1005 was this fault there). A row with a TapHandler of the default gesture policy taps what lies beneath it as well: picking a person can press a button of the dialog. Seen by reading the code; none of them has been tried yet except the search suggestions. The lint for nested taps only looks at ancestors, and the one for popups only at popups.
+A popup is to get a shield, so that a press in it is its own (in work, not on main yet). Some panels only look like popups: an Item with a FluentSurface that floats over other content of the same page or dialog, such as the list of people in the Add members dialog, the one in Choose moderators, the Tags dialog and Share a file, or the search suggestions (TASK-1005 was this fault there). A row with a TapHandler of the default gesture policy taps what lies beneath it as well: picking a person can press a button of the dialog. Seen by reading the code; none of them has been tried yet except the search suggestions. The lint for nested taps only looks at ancestors, and the one for popups only at popups.
 <!-- SECTION:DESCRIPTION:END -->
 
 ## Acceptance Criteria

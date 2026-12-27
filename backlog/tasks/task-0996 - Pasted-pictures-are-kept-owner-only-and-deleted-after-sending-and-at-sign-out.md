@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-22T15:18:00Z'
-updated_date: '2026-12-27T04:44:00Z'
+updated_date: '2026-12-27T14:46:00Z'
 labels:
   - compose
   - privacy
@@ -38,7 +38,7 @@ Closing sweep 2026-12-24: on main: #1 9913019aa, beb312363 (private_fs.rs::each_
 
 Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run): #4 open (no end-to-end 'sent' test, no drills recorded). #5 NO TEST for calendar attachments, Recognition capture and voicemail (runtime wipe: every remove_account_root test passes runtime None); calendar attachments go through save_unique with umask rights. #7 NO TEST for 'once its message has gone' (send_rich_as local_files + settle); start and sign-out parts tested, at 1 h.
 
-2026-12-27, for its PR (branch task-0973-clip-files, with TASK-0995 and TASK-0973; written by a Claude cloud agent, reviewed here). Run 2026-12-27 on a cloud machine at c09343e8c (the same code, before the move to a newer main): 1213 desktop, 4733 engine and 166 other tests pass, the 18 new ones ten times in a row, clippy both ways, qmllint, every QML test and the nine coverage flows; every drill named here was red at the tests or the flow's step it should be:
+2026-12-27, #1126 (on main since that day, with TASK-0995 and TASK-0973; written by a Claude cloud agent, reviewed here). Run 2026-12-27 on a cloud machine at c09343e8c (the same code, before the move to a newer main): 1213 desktop, 4733 engine and 166 other tests pass, the 18 new ones ten times in a row, clippy both ways, qmllint, every QML test and the nine coverage flows; every drill named here was red at the tests or the flow's step it should be:
 - #4: backend_chat_sent_pictures_tests.rs, one test for each way a picture's file goes (sent, refused then retried, taken out of the box, a files message, a banner, sign-out) and for the rights; drills G1-G5, F2 and F3 of that order.
 - #5: sign_out_takes_the_accounts_other_files (attachments, a report's screenshot, Recognition's photo, the voicemail: 0600 in 0700, gone at sign-out, another profile's left) and the coverage flow chat_sent_files, which reads the same files' rights as the app makes them.
 - #7: a_pasted_pictures_file_goes_once_its_message_is_delivered and the flow (sent); one_taken_out_of_the_box_goes_at_a_later_start (left behind). Reworded 2026-12-27 from "goes at the next start" to "goes at the first start after 7 days" (coordinator): the same rule as #2, unnamed leftovers go once they are older than 7 days.

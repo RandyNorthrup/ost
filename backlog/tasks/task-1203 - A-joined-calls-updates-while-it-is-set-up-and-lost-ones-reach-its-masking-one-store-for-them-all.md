@@ -7,7 +7,7 @@ status: To Do
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-26T08:11:00Z'
-updated_date: '2026-12-27T03:10:00Z'
+updated_date: '2026-12-27T14:47:00Z'
 labels:
   - desktop
   - calling
@@ -39,4 +39,6 @@ Agreed with @calls-agent (2026-12-26): one store on main, after #803 and the pul
 - c) Bounds: kept while that call's set-up runs (cleared when the answer or join ends, either way) plus a size cap that never evicts the newest consent-bearing or capability-bearing entry per tag (or a separate cap per kind); not 8 entries and 30 s, which a large meeting's rosterUpdates or a slow answer (TASK-0803, ICE/DTLS) exceed.
 - d) Order to the window: no older state queued after a newer one; joined meetings take consent first under the lock, then the rosters (replay_early_rosters).
 @calls-agent reads the consent part of the PR.
+
+#3 (a call's roster and masking read anew after Lagged or MessageLoss) comes with the pull request for the updates lost while the pre-join is open, whose task takes it over (in work on 2026-12-27, not on main yet). This task keeps #1, #2 and #4, the one store for early updates.
 <!-- SECTION:NOTES:END -->

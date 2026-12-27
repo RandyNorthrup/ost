@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-22T06:41:00Z'
-updated_date: '2026-12-27T04:43:00Z'
+updated_date: '2026-12-27T14:46:00Z'
 labels:
   - compose
   - clips
@@ -43,8 +43,8 @@ Closing pass 2026-12-25 (meetx, main d32e915dd; code and tests read, nothing run
 coordinator, 2026-12-25: AC #3 replaced with the numbers the shared-folders clean-up on main uses (account_files.rs LEGACY_MIN_AGE). The old words were: "At start, recordings left in the old shared ~/.cache/ost/recordings by earlier versions, and recordings in the profile's own folder older than a day that no box or held message uses, are removed". Not ticked. account_files.rs earlier_versions_leftovers_go_once_and_only_those asserts the old shared folders' part: 7 days, OST's names only, a draft or outbox naming it keeps it. But its_own_unnamed_files_go_at_start asserts the profile's own folder drops unnamed files after OWN_MIN_AGE, 1 hour. That is sooner than 7 days for an unsent recording nothing names, so the new 'never sooner' wording isn't met by a test. Open question to the coordinator: whether the own folder's 1 h stays, or #3's last sentence is about the shared folders only.
 
 - #3 decided by the coordinator, 2026-12-27: the profile's own folder keeps what no draft and no message names for 7 days too, not one hour (OWN_MIN_AGE); a clip that was sent or taken out of its box goes at once, as before. Its test, its_own_unnamed_files_go_at_start, asks for that now (six days old stays, seven goes). This replaces the open question in the note above.
-- 2026-12-27, for its PR (branch task-0973-clip-files): #2 a_clips_files_go_once_its_message_is_delivered (from the box) and the coverage flow chat_sent_files (from the box, and as a new chat's held first message); #3 its_own_unnamed_files_go_at_start, a_start_takes_only_old_recordings_nothing_names, earlier_versions_leftovers_go_once_and_only_those; the recorder's pictures: tst_clip_recorder_files.qml. Run 2026-12-27 on a cloud machine at c09343e8c (the same code, before the move to a newer main): 1213 desktop, 4733 engine and 166 other tests pass, the 18 new ones ten times in a row, clippy both ways, qmllint, every QML test and the nine coverage flows; red as they should be: G1 (the start's sweep, 8 tests), G3 (the clean-up after a delivery, 7) and F1 (the held first message's files, the flow).
+- 2026-12-27, #1126 (on main since that day): #2 a_clips_files_go_once_its_message_is_delivered (from the box) and the coverage flow chat_sent_files (from the box, and as a new chat's held first message); #3 its_own_unnamed_files_go_at_start, a_start_takes_only_old_recordings_nothing_names, earlier_versions_leftovers_go_once_and_only_those; the recorder's pictures: tst_clip_recorder_files.qml. Run 2026-12-27 on a cloud machine at c09343e8c (the same code, before the move to a newer main): 1213 desktop, 4733 engine and 166 other tests pass, the 18 new ones ten times in a row, clippy both ways, qmllint, every QML test and the nine coverage flows; red as they should be: G1 (the start's sweep, 8 tests), G3 (the clean-up after a delivery, 7) and F1 (the held first message's files, the flow).
 - #5 stays open: nothing records which chat a kept recording belongs to, so nothing puts it back in its box; it now stays 7 days instead of one hour.
 
-Built so far: what the recorder records, draws or renders is owner-only, goes once its message has gone or it was thrown away, and after 7 days when it was never sent. Open: #5, a clip sent while it was still being stored, back in its chat's box after a quit.
+Built so far (#1126): what the recorder records, draws or renders is owner-only, goes once its message has gone or it was thrown away, and after 7 days when it was never sent. Open: #5, a clip sent while it was still being stored, back in its chat's box after a quit.
 <!-- SECTION:NOTES:END -->

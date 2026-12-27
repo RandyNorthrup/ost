@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-25T12:28:00Z'
-updated_date: '2026-12-27T07:21:00Z'
+updated_date: '2026-12-27T14:47:00Z'
 labels:
   - wayland
   - sharing
@@ -59,4 +59,6 @@ Built (2026-12-27; written with Gemini Neon, reviewed and corrected with Claude)
 - #5: tst_sharing_control_bar.qml; 12 single changes each turn it red at the check named beforehand.
 - The runs found two faults of place. A window without a position is shown on the first screen whatever its screen property says, so the menu of a bar on a second screen came up on the first (fixed before the PR). And a bar dragged on a second screen jumped to the first, on main too: its drag position counts from its screen's corner but was read as the desktop's coordinate (a commit of its own). Read in KWin with a second screen at 125 % (n1148d): hidden and shown again the bar stays there, while main's files put it on the first.
 - Open: a look on a real Plasma session, Teams' own bar beside it, Hyprland's menu legs, the probe of #1.
+
+Built so far (#1145): everything above under Built, on main since 2026-12-27 14:42 UTC. Open: a look on a real Plasma desktop beside Teams' own bar, Hyprland's menu legs, and criterion #1's probe without OST.
 <!-- SECTION:NOTES:END -->

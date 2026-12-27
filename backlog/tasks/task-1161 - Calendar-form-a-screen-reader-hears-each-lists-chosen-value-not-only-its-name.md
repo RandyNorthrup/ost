@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-25T16:51:00Z'
-updated_date: '2026-12-27T06:56:00Z'
+updated_date: '2026-12-27T14:46:00Z'
 labels:
   - calendar
   - accessibility
@@ -40,7 +40,7 @@ MeetingForm's lists are Accessible.ComboBox items that give a screen reader only
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Done in this PR (2026-12-26):
+Done in #1143 (on main since 2026-12-27):
 - Every Accessible.ComboBox in MeetingForm and DatePickerField gives its shown value as its Accessible.description, apart from its name. The lists: Recurrence, the time panel's fields, Interval, Unit of time, the time boxes, the option lists, Set recurrence's Repeat unit, RSVP's Response. Qt 6.11's QML Accessible has no value property (only role, name, description, id, ignored, labelledBy, labelFor), so the value goes in the description, as #1 allows. A response not yet chosen has none; 'Select an option' is its hint.
 - #2: the calendar picker keeps its value in its name. No Teams reading of that picker's name exists: Teams' form dumps for the test accounts (one calendar each) have no calendar picker among their comboboxes.
 - #3: desktop/tests/tst_meeting_form_list_values.qml walks every list of the new meeting's form and Outlook's form (time panel open), with the options pane open and closed, plus the two dialogs, and checks that Interval and Unit of time follow a change made with the keyboard.
@@ -50,5 +50,5 @@ Done in this PR (2026-12-26):
 - Seen on the way: Interval's and Unit of time's lists open on their first row, not on the chosen one (Unit of time 'week' opens on 'day'). Not changed here.
 - #4 open: needs OST running with Orca or Accessibility Inspector on a booked box; OST doesn't run on the laptop.
 
-Built so far: #1-#3 in this PR, rebased onto main on 2026-12-27. #4, Orca's reading, is open: its first run on linuxlt (2026-12-27 06:08 UTC) read no list by Tab (the keys went to the calendar's grid), and a second run with the focus proven before every key is booked for Monday 2026-12-28 07:45 UTC.
+Built so far (#1143): #1-#3. #4, Orca's reading, is open: its first run on linuxlt (2026-12-27 06:08 UTC) read no list by Tab (the keys went to the calendar's grid), and a second run with the focus proven before every key is booked for Monday 2026-12-28 07:45 UTC.
 <!-- SECTION:NOTES:END -->
