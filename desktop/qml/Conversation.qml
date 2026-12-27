@@ -1954,8 +1954,10 @@ Rectangle {
     // A chat's suggested replies; a channel has none. Asked for once the
     // switch is through: isChannel is bound to the open chat as chatId is,
     // and while chatId changes it may still be the last one's (a chat opened
-    // from a channel got none, TASK-0986).
-    function loadSmartReplies() { if (chatId && !isChannel) Backends.chat.loadSmartReplies(chatId) }
+    // from a channel got none, TASK-0986). Only where they can show (turned
+    // on while a chat is open: then; TASK-1099).
+    function loadSmartReplies() { if (chatId && !isChannel && !pane && smartRepliesOn) Backends.chat.loadSmartReplies(chatId) }
+    onSmartRepliesOnChanged: Qt.callLater(root.loadSmartReplies)
     // The chat's kept draft into the box, and another device's different
     // one (Teams' roamed-draft conflict) onto its banner. Whether the chat
     // has a draft (arriveBox: a draft that held the box's options at

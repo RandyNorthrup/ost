@@ -14367,6 +14367,7 @@ pub(crate) fn forget_run_loads(chat_id: &str) {
     f.row_at_load.remove(chat_id);
     drop(f);
     api::thread_read::forget_for_tests(chat_id);
+    open_kept::forget_for_tests(chat_id);
 }
 
 /// Whether `chat_id` was loaded in this run (not only shown from the copy
@@ -14516,13 +14517,16 @@ fn kept_older_link(kept: usize, older: Option<String>) -> Option<String> {
 /// since its syncState merged into it, its read horizons and saved marks
 /// read, its pins and members kept while its thread's version in the list
 /// is the one kept with them, else read. None (read in full) when the delta
-/// can't be read or may hold more than it says (TASK-0917).
+/// can't be read or may hold more than it says (TASK-0917). What the first
+/// picture doesn't need, the conversation and the saved marks, waits until it
+/// is on screen when `later` lets it (TASK-1099: `open_kept::after_load`).
 async fn delta_open(
     client: &TeamsClient,
     chat_id: &str,
     mut timeline: Vec<api::messages::MessageView>,
     k: KeptOpen,
     thread_same: bool,
+    later: bool,
 ) -> Option<(OpenReads, bool)> {
     use crate::open_timing::timed;
     let sync = k.sync.clone()?;
@@ -14554,21 +14558,42 @@ async fn delta_open(
     };
     // (The conversation too, for a history removed meanwhile, which no
     // message says: read at once with the open's own conversation read, it
-    // is one read; Codex on #824.)
+    // is one read; Codex on #824. Later, the kept facts and marks stand for
+    // the first picture; where you had read to is the chat list's.)
+    let state = async {
+        if later {
+            let facts = api::messages::ConversationFacts {
+                cleared_ms: k.cleared,
+                modality: k.modality.clone(),
+            };
+            Ok((facts, None))
+        } else {
+            timed(
+                "req: conversation",
+                retry_throttled(|| api::messages::conversation_state(client, chat_id)),
+            )
+            .await
+        }
+    };
+    let rc = async {
+        if later {
+            Ok(k.rc.clone())
+        } else {
+            timed(
+                "req: rc metadata",
+                retry_throttled(|| api::msgactions::rc_metadata(client, chat_id)),
+            )
+            .await
+        }
+    };
     let (delta, state, horizon, rc, pinned) = tokio::join!(
         timed(
             "req: messages delta",
             retry_throttled(|| api::messages::read_messages_delta(client, chat_id, &sync)),
         ),
-        timed(
-            "req: conversation",
-            retry_throttled(|| api::messages::conversation_state(client, chat_id))
-        ),
+        state,
         horizon,
-        timed(
-            "req: rc metadata",
-            retry_throttled(|| api::msgactions::rc_metadata(client, chat_id))
-        ),
+        rc,
         pinned,
     );
     let delta = match delta {
@@ -14823,12 +14848,17 @@ async fn load_messages(
         }
     }
     if let Some(b) = &begun {
-        b.ready();
+        b.thread.ready();
     }
+    let later =
+        begun.as_ref().is_some_and(|b| b.followed) && open_kept::conversation_waits(&chat_id, &row);
     let delta = match on_disk {
-        Some((timeline, k)) => delta_open(&client, &chat_id, timeline, k, thread_same).await,
+        Some((timeline, k)) => delta_open(&client, &chat_id, timeline, k, thread_same, later).await,
         None => None,
     };
+    // (The late reads wait for `after_load`; a full read makes them
+    // needless.)
+    let later = later && delta.is_some();
     let (page, state, horizon, rc, pinned) = match (extras, kept) {
         (None, Some((timeline, k))) => {
             tracing::info!(chat = %chat_id, "opened from what was kept");
@@ -14950,6 +14980,7 @@ async fn load_messages(
                 if let (true, Ok(page), Ok((facts, _)), Ok(seen), Ok(rc), Ok(pinned)) =
                     (all, &reads.0, &reads.1, &reads.2, &reads.3, &reads.4)
                 {
+                    open_kept::opened_from_disk(&chat_id, later);
                     open_extras().lock().unwrap().insert(
                         chat_id.clone(),
                         OpenExtras {
@@ -15023,14 +15054,10 @@ async fn load_messages(
             cleared_history().lock().unwrap().remove(&chat_id);
         }
     }
-    let (saved, follow, horizons, reminders) = rc.unwrap_or_default();
     let pinned = pinned.unwrap_or_default();
-    api::messages::apply_following(&mut timeline, &follow);
-    api::messages::apply_thread_horizons(&mut timeline, &horizons);
+    open_kept::apply_marks(&mut timeline, &rc.unwrap_or_default());
     for m in timeline.iter_mut() {
-        m.saved = saved.contains(&m.id);
         m.pinned = pinned.contains(&m.id);
-        m.reminder_due = reminders.get(&m.id).copied().unwrap_or(0);
     }
     mark("load: merge pages", merge_watch.ms(), timeline.len() as i64);
     // Teams' banner shows the newest pin, and In this chat's Pinned the

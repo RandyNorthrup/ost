@@ -6591,6 +6591,7 @@ impl qobject::ChatBackend {
     /// a shown chat's (the open one, or one in its own window) shown from
     /// it, as Teams does, with no read.
     pub(super) fn on_pushed_suggested_replies(self: Pin<&mut Self>, chat_id: String, set: String) {
+        api::smart_replies::note_pushed(&my_mri().unwrap_or_default(), &chat_id, &set);
         if !pushed_replies_shown(
             &self.rust().current_chat_id.to_string(),
             &self.rust().chat_window_refs,
@@ -6615,10 +6616,16 @@ impl qobject::ChatBackend {
     }
 
     /// Read the open chat's suggested replies (on opening it, TASK-0879);
-    /// a set pushed while the read is on its way wins over its answer.
+    /// a set pushed while the read is on its way wins over its answer. A
+    /// chat that is loading gets them with that (load_scheduled): from its
+    /// own read of the conversation, or as kept (TASK-1099).
     pub fn load_smart_replies(self: Pin<&mut Self>, chat_id: &QString) {
         let chat = chat_id.to_string();
         if chat.is_empty() {
+            return;
+        }
+        if self.rust().messages_loads.opening() == Some(chat.as_str()) {
+            super::open_kept::want_replies(&chat);
             return;
         }
         let qt = self.qt_thread();
@@ -10181,12 +10188,37 @@ impl qobject::ChatBackend {
             self.as_mut().rust_mut().scheduled_stale = false;
             self.as_mut().set_scheduled_json(QString::from("[]"));
         }
-        // (The chat's messages are there: its open is over, once what was
-        // asked with it has begun; TASK-0935.)
-        let opened = chat.clone();
-        let _ = self
-            .qt_thread()
-            .queue(move |_| api::thread_read::opened(&opened));
+        // (The chat's messages are there: what its open left for then goes
+        // once they're on screen, a turn later; TASK-1099.)
+        let left = super::open_kept::loaded(&chat);
+        let (qt, opened) = (self.qt_thread(), chat.clone());
+        let _ = self.qt_thread().queue(move |_| {
+            api::thread_read::opened(&opened);
+            if !left {
+                return;
+            }
+            runtime().spawn(async move {
+                let after = super::open_kept::after_load(&opened).await;
+                let _ = qt.queue(move |mut this| {
+                    if this.rust().current_chat_id.to_string() != opened {
+                        return;
+                    }
+                    if after.changed {
+                        this.as_mut().publish_open_timeline();
+                    }
+                    if after.replies {
+                        let me = my_mri().unwrap_or_default();
+                        let set = api::smart_replies::kept(&me, &opened).flatten();
+                        let json = serde_json::to_string(&set).unwrap_or_else(|_| "null".into());
+                        let json = identity_mask::scrub_chat_json(&opened, &json);
+                        let (chat, set) =
+                            (QString::from(opened.as_str()), QString::from(json.as_str()));
+                        // identity_mask: masked above
+                        this.as_mut().smart_replies_ready(chat, set);
+                    }
+                });
+            });
+        });
         self.load_scheduled_for((!chat.is_empty() && !chat.starts_with("48:")).then_some(chat));
     }
 

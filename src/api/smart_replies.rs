@@ -191,6 +191,69 @@ pub async fn for_chat(client: &TeamsClient, chat_id: &str) -> Result<Option<Sugg
         .and_then(parse))
 }
 
+/// Each chat's set as its conversation last had it, read or pushed (the
+/// property's text, None without one), by account, and how many had been
+/// pushed: an open of a chat with nothing new shows it with no read
+/// (TASK-1099), as Teams' store has it. In this run only.
+type Sets = std::collections::HashMap<String, (u64, Option<Option<String>>)>;
+static SETS: std::sync::Mutex<Option<Sets>> = std::sync::Mutex::new(None);
+
+fn with_set<R>(
+    owner: &str,
+    chat: &str,
+    f: impl FnOnce(&mut (u64, Option<Option<String>>)) -> R,
+) -> R {
+    let key = format!(
+        "{}{} {chat}",
+        owner.to_ascii_lowercase(),
+        super::missing::scope()
+    );
+    f(SETS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .entry(key)
+        .or_default())
+}
+
+/// How many sets were pushed for `chat`: taken before its conversation is
+/// read, for [`note_read`].
+pub(super) fn pushes(client: &TeamsClient, chat: &str) -> u64 {
+    with_set(&client.self_mri().unwrap_or_default(), chat, |s| s.0)
+}
+
+/// `chat`'s conversation was read: its set is kept, unless one was pushed
+/// since `pushes` (then the read's may be older).
+pub(super) fn note_read(client: &TeamsClient, chat: &str, pushes: u64, conversation: &Value) {
+    let set = conversation
+        .pointer("/properties/quickReplyAugmentation")
+        .and_then(|p| p.as_str())
+        .map(str::to_string);
+    with_set(&client.self_mri().unwrap_or_default(), chat, |s| {
+        if s.0 == pushes {
+            s.1 = Some(set);
+        }
+    });
+}
+
+/// A set pushed for `owner`'s `chat`, shown anywhere or not.
+pub fn note_pushed(owner: &str, chat: &str, set: &str) {
+    with_set(owner, chat, |s| *s = (s.0 + 1, Some(Some(set.to_string()))));
+}
+
+/// `owner`'s `chat`'s set as last read or pushed; None when neither was in
+/// this run.
+pub fn kept(owner: &str, chat: &str) -> Option<Option<SuggestionSet>> {
+    with_set(owner, chat, |s| s.1.clone()).map(|set| set.as_deref().and_then(parse))
+}
+
+/// A new start, for tests: no set of `owner`'s `chat`.
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub fn forget_for_tests(owner: &str, chat: &str) {
+    with_set(owner, chat, |s| *s = Default::default());
+}
+
 /// The issue OST opens for Teams' suggested-reply feedback (Teams sends it
 /// to Microsoft's OCV with `sendSmartRepliesOCVFeedback`): the categories
 /// chosen, the comment, the suggestion kinds, and — only when "Attach my
