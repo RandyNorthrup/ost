@@ -9,3 +9,7 @@
   Left and Right go along the filters, Up and Down along the results, and
   Right reaches a file's More options. In the From filter Enter takes the
   person marked, also when the list changes meanwhile (TASK-0857).
+- Keyboard: the event form's Graphics pane and its Accessibility checker
+  work by keyboard: the arrow keys go along the tabs, the categories and
+  the pictures, by row, and Enter or Space puts one in the text
+  (TASK-0857).

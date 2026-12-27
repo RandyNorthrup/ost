@@ -5,6 +5,10 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "focus_onward.mjs" as FocusOnward
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
+import "roving.mjs" as Roving
 
 // The right column's panes of Outlook's event form, in Tracking's place
 // (Teams desktop on winpc, 2026-11-24, CSS px): a white card 351 wide
@@ -29,6 +33,12 @@ import QtQuick.Controls.Basic
 //   accessibility issues." (12) or "Some issues were found" and "Fix the
 //   issues listed above, then check for accessibility issues again.", and
 //   Check again (102.28 x 31.33).
+// By keyboard (TASK-0857): Close, the tabs, the search box, the emoji's
+// categories, then what's found, each a Tab stop with the arrows inside (Up and
+// Down by row, as they lie); Enter or Space opens a tab or puts a picture in
+// the body. The checker's buttons are a stop each. The form's own Tab order
+// (MeetingForm's tabChain) doesn't lead here: opened from a button that has the
+// keyboard, the pane takes it, and Esc or Close gives it back there.
 FluentSurface {
     id: pane
     /// The window's theme, typed (one context lookup for the whole file).
@@ -42,6 +52,94 @@ FluentSurface {
     depth: 2; radius: 8; color: pane.th.surface
     width: 351; height: 510
 
+    // ── the keyboard ────────────────────────────────────────────────
+    // Fluent's outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: !!parent && parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: pane.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
+    readonly property Item focusedItem: Window.activeFocusItem
+    /// The button the pane was opened from by keyboard.
+    property Item opener: null
+    /// Shown, or on its other page, while a button of the form has the
+    /// keyboard: that button opened it. (A click there leaves the focus in the
+    /// text, and the pane takes none.)
+    function arrive() {
+        const f = focusedItem
+        if (!visible || !f || FocusWithin.within(f, pane) || f.Accessible.role !== Accessible.Button) return
+        opener = f
+        if (mode === "graphics") gtabs.forceActiveFocus(Qt.TabFocusReason)
+        else againButton.forceActiveFocus(Qt.TabFocusReason)
+    }
+    function leave() {
+        if (!FocusWithin.within(focusedItem, pane)) return
+        if (opener && opener.visible && opener.enabled) opener.forceActiveFocus(Qt.OtherFocusReason)
+        else FocusOnward.leave(pane, focusedItem)
+    }
+    /// What had the keyboard is hidden now (a tab's page, a fixed issue): on to
+    /// the tabs, or to Check again.
+    function keepKeys() {
+        if (!visible || !focusedItem || focusedItem.visible || !FocusWithin.within(focusedItem, pane)) return
+        if (mode === "graphics") gtabs.forceActiveFocus(Qt.OtherFocusReason)
+        else againButton.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    // (Else Esc would go on to the form, and close that.)
+    Keys.onEscapePressed: pane.closed()
+    onErrorsChanged: Qt.callLater(keepKeys)
+
+    // Cells in rows of `columns` as one Tab stop: Left and Right in reading
+    // order, Up and Down by row, stopping at the edges, Home and End, Enter or
+    // Space pressing the cell. A new answer makes the cells anew: the keyboard
+    // stays on its cell, found by its `cellKey`, or, if that's gone, goes back
+    // to the search box: a second Enter on the one in its place would put
+    // another picture in the body.
+    component CellGrid: FocusScope {
+        id: grid
+        property int columns: 1
+        /// How many cells there are to stop on.
+        property int count: 0
+        property string at: ""
+        property int atIndex: 0
+        function cells() {
+            const out = []
+            const go = it => { for (var c of it.children) { if (!c.visible) continue; if (c.cellKey !== undefined) out.push(c); else go(c) } }
+            go(grid)
+            return out
+        }
+        function goTo(all, i) {
+            atIndex = i
+            at = all[i].cellKey
+            all[i].forceActiveFocus(Qt.TabFocusReason)
+        }
+        function settle() {
+            if (pane.focusedItem !== grid) return
+            const all = cells(), i = all.findIndex(c => c.cellKey === at)
+            if (i >= 0) goTo(all, i)
+            else if (all.length && at === "") goTo(all, 0)
+            else { at = ""; findInput.forceActiveFocus(Qt.OtherFocusReason) }
+        }
+        onActiveFocusChanged: if (activeFocus) Qt.callLater(settle)
+        Connections { target: pane; function onFocusedItemChanged() { if (pane.focusedItem === grid) Qt.callLater(grid.settle) } }
+        width: childrenRect.width; height: childrenRect.height
+        activeFocusOnTab: count > 0 || activeFocus
+        // keyboard-group: the arrows go through the cells, Enter and Space press one
+        Keys.onPressed: e => {
+            if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+            const all = cells(), i = all.indexOf(pane.focusedItem)
+            if (i < 0) return
+            if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
+                if (KeyPress.acts(e)) all[i].Accessible.pressAction()
+            } else {
+                const to = Roving.gridStep(e.key, i, all.length, columns)
+                if (to < 0) return
+                goTo(all, to)
+            }
+            e.accepted = true
+        }
+    }
+
     Text {
         x: 20; y: 10; height: 32; verticalAlignment: Text.AlignVCenter
         text: pane.mode === "graphics" ? qsTr("Graphics") : qsTr("Accessibility checker")
@@ -54,6 +152,12 @@ FluentSurface {
         FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 20; color: pane.th.pick("#707070", "#ADADAD", "#FFFFFF") }
         HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pane.closed() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pane.closed() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pane.closed() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pane.closed() }
+        FocusOutline {}
+        Accessible.onPressAction: pane.closed()
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Close")
     }
@@ -108,12 +212,12 @@ FluentSurface {
         else if (tab === 2) { if (q) ask("Stock Images", q, 50, ""); else if (!themesAsked && form) { themesAsked = true; form.calendarCall("graphicsThemes", { kind: "Stock Images" }) } }
         else if (tab === 3) ask("Stickers", q, 100, "")
     }
-    onTabChanged: refresh()
-    onCategoryChanged: refresh()
+    onTabChanged: { refresh(); gtabs.current = gtabRep.itemAt(tab); Qt.callLater(keepKeys) }
+    onCategoryChanged: { refresh(); cats.current = catRep.itemAt(categories.findIndex(c => c[0] === category)) || moreTab }
     onQueryChanged: queryTimer.restart()
     Timer { id: queryTimer; interval: 500; onTriggered: pane.refresh() }
-    onVisibleChanged: refresh()
-    onModeChanged: refresh()
+    onVisibleChanged: { refresh(); Qt.callLater(visible ? arrive : leave) }
+    onModeChanged: { refresh(); Qt.callLater(arrive); Qt.callLater(keepKeys) }
     // All's first emoji (Outlook's initial twelve).
     readonly property var featured: [["🙂", qsTr("Slightly smiling face")], ["😂", qsTr("Face with tears of joy")], ["❤️", qsTr("Red heart")], ["🎉", qsTr("Party popper")],
                                      ["😯", qsTr("Hushed face")], ["🐶", qsTr("Dog face")], ["😺", qsTr("Grinning cat")], ["👍", qsTr("Thumbs up")],
@@ -145,23 +249,31 @@ FluentSurface {
     Item {
         visible: pane.mode === "graphics"
         anchors.fill: parent
+        RovingRow {
+        id: gtabs
+        items: [gtabRep]
+        x: 20; y: 64.67; spacing: 5
         Repeater {
+            id: gtabRep
             model: [["image-20", qsTr("All")], ["emoji-20", qsTr("Emoji")], ["briefcase-20", qsTr("Stock images")], ["sticker-20", qsTr("Stickers")]]
             Item {
                 id: gtab
                 required property var modelData
                 required property int index
-                x: 20 + index * 79; y: 64.67; width: 74; height: 52
+                width: 74; height: 52
                 FluentIcon { x: 25; y: 12; name: gtab.modelData[0]; size: 24; color: pane.tab === gtab.index ? pane.th.text : pane.th.textStrong }
                 Rectangle { visible: pane.tab === gtab.index; x: 17; y: 46; width: 40; height: 3; radius: 1.5; color: pane.th.brand }
                 HoverHandler { id: gtabHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: pane.tab = gtab.index }
+                FocusOutline {}
+                Accessible.onPressAction: pane.tab = gtab.index
                 ToolTip.visible: gtabHover.hovered
                 ToolTip.text: gtab.modelData[1]
                 Accessible.role: Accessible.PageTab
                 Accessible.name: gtab.modelData[1]
                 Accessible.selected: pane.tab === gtab.index
             }
+        }
         }
         Rectangle {
             x: 20; y: 128.67; width: 311; height: 32; radius: 4
@@ -174,6 +286,7 @@ FluentSurface {
                 verticalAlignment: TextInput.AlignVCenter; clip: true; selectByMouse: true; leftPadding: 6.67; rightPadding: 6.67
                 font.family: pane.th.font; font.pixelSize: 14; color: pane.th.text
                 text: pane.query
+                activeFocusOnTab: true
                 onTextEdited: pane.query = text
                 Accessible.name: qsTr("Find something fun")
                 Text { visible: !findInput.text; x: 6.67; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Find something fun"); font: findInput.font; color: pane.th.textSecondary }
@@ -185,19 +298,26 @@ FluentSurface {
             visible: pane.tab === 1 && !pane.q
             x: 20; y: 160.67; width: 311; height: 32.67
             Rectangle { y: 32; width: 311; height: pane.th.tableBorder; color: pane.th.stroke }
+            RovingRow {
+            id: cats
+            items: [catRep, moreTab]
+            spacing: 7.857
             Repeater {
+                id: catRep
                 model: pane.categories
                 Item {
                     id: ctab
                     required property var modelData
                     required property int index
                     readonly property bool picked: pane.category === modelData[0]
-                    x: index * 39.857; width: 32; height: 32
+                    width: 32; height: 32
                     Rectangle { anchors.fill: parent; radius: 4; color: ctabHover.hovered && !ctab.picked ? pane.th.rowHover : "transparent" }
                     FluentIcon { x: 6; y: 6; name: ctab.picked ? ctab.modelData[2] + "-filled" : ctab.modelData[2]; size: 20; color: ctab.picked ? pane.th.brand : pane.th.textStrong }
                     Rectangle { visible: ctab.picked; x: 6; y: 30; width: 20; height: 2; radius: 1; color: pane.th.brand }
                     HoverHandler { id: ctabHover; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: pane.category = ctab.modelData[0] }
+                    FocusOutline {}
+                    Accessible.onPressAction: pane.category = ctab.modelData[0]
                     ToolTip.visible: ctabHover.hovered
                     ToolTip.text: ctab.modelData[1]
                     Accessible.role: Accessible.PageTab
@@ -207,11 +327,14 @@ FluentSurface {
             }
             Item {
                 id: moreTab
-                x: 279; width: 32; height: 32
+                width: 32; height: 32
                 Rectangle { anchors.fill: parent; radius: 4; color: moreHover.hovered ? pane.th.rowHover : "transparent" }
                 FluentIcon { x: 6; y: 6; name: "more-horizontal-20"; size: 20; color: pane.th.textStrong }
                 HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: moreMenu.open() }
+                FocusOutline {}
+                // (The menu's own outline shows when a key opened it.)
+                Accessible.onPressAction: { moreMenu.open(); moreMenu.focusRing = true }
                 ToolTip.visible: moreHover.hovered && !moreMenu.opened
                 ToolTip.text: qsTr("More")
                 Accessible.role: Accessible.PageTab
@@ -224,9 +347,11 @@ FluentSurface {
                     onPicked: i => pane.category = pane.moreCategories[i][0]
                 }
             }
+            }
         }
         Flickable {
             id: gFlick
+            FocusFollow { view: gFlick }
             x: 20; y: catBar.visible ? 193.33 : 172.67; width: 321; height: pane.height - y - 10
             clip: true; contentHeight: gCol.height + 12
             boundsBehavior: Flickable.StopAtBounds
@@ -240,8 +365,7 @@ FluentSurface {
                     visible: pane.tab === 0
                     width: 311; height: visible ? 32 : 0
                     Text { x: 5; y: 13; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Emoji"); font.family: pane.th.font; font.pixelSize: 14; color: pane.th.text }
-                    Text { anchors.right: parent.right; anchors.rightMargin: 0; y: 13.67; height: 18.67; verticalAlignment: Text.AlignVCenter; text: qsTr("View more"); font.family: pane.th.font; font.pixelSize: 14; color: pane.th.brandLink
-                           TapHandler { onTapped: pane.tab = 1 } HoverHandler { cursorShape: Qt.PointingHandCursor } }
+                    ViewMore { y: 13.67; to: 1; Accessible.description: qsTr("Emoji") }
                 }
                 // Emoji: the category's name over its emoji.
                 Item {
@@ -249,19 +373,24 @@ FluentSurface {
                     width: 311; height: visible ? 33 : 0
                     Text { y: 13; width: 293; height: 20; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: pane.categoryLabel(pane.category); font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.textSecondary; Accessible.role: Accessible.Heading }
                 }
-                Flow {
+                CellGrid {
                     visible: pane.tab === 0 || pane.tab === 1
+                    columns: 7; count: pane.emojiShown.length
+                Flow {
                     width: 311; spacing: 2; topPadding: pane.tab === 0 ? 13 : pane.q ? 4 : 20
                     Repeater {
                         model: pane.emojiShown
                         Rectangle {
                             id: ecell
                             required property var modelData
+                            readonly property string cellKey: modelData[0]
                             width: 40.14; height: 40; radius: 4
                             color: ecellHover.hovered ? pane.th.rowHover : "transparent"
                             Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: ecell.modelData[0]; font.family: pane.th.font; font.pixelSize: 28 }
                             HoverHandler { id: ecellHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: if (pane.form) pane.form.insertEmoji(ecell.modelData[0]) }
+                            FocusOutline {}
+                            Accessible.onPressAction: if (pane.form) pane.form.insertEmoji(ecell.modelData[0])
                             ToolTip.visible: ecellHover.hovered && !!ecell.modelData[1]
                             ToolTip.text: ecell.modelData[1] || ""
                             Accessible.role: Accessible.Button
@@ -269,16 +398,18 @@ FluentSurface {
                         }
                     }
                 }
+                }
                 Item {
                     visible: pane.tab === 0
                     width: 311; height: visible ? 44 : 0
                     Text { x: 5; y: 20; height: 20; verticalAlignment: Text.AlignVCenter; text: qsTr("Stock images"); font.family: pane.th.font; font.pixelSize: 14; color: pane.th.text }
-                    Text { anchors.right: parent.right; y: 20.67; height: 18.67; verticalAlignment: Text.AlignVCenter; text: qsTr("View more"); font.family: pane.th.font; font.pixelSize: 14; color: pane.th.brandLink
-                           TapHandler { onTapped: { pane.tab = 2 } } HoverHandler { cursorShape: Qt.PointingHandCursor } }
+                    ViewMore { y: 20.67; to: 2; Accessible.description: qsTr("Stock images") }
                 }
                 // Stock images' category tiles (no search).
-                Column {
+                CellGrid {
                     visible: pane.tab === 2 && !pane.q
+                    columns: 2; count: pane.themes.length
+                Column {
                     topPadding: 5; spacing: 10
                     Repeater {
                         model: pane.tab === 2 && !pane.q ? pane.rowsOf(pane.themes, t => t.aspect || 98.46 / 141.5) : []
@@ -291,6 +422,7 @@ FluentSurface {
                                 Item {
                                     id: tile
                                     required property var modelData
+                                    readonly property string cellKey: modelData.id || modelData.name
                                     width: 141.5; height: trow.modelData.h
                                     FluentSurface { anchors.fill: parent; depth: 2; radius: 4; color: "transparent" }
                                     Image {
@@ -311,6 +443,9 @@ FluentSurface {
                                     RoundedCorners { anchors.fill: parent; radius: 4; background: pane.th.surface }
                                     HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: pane.query = tile.modelData.name }
+                                    // (The veil is dark in every theme.)
+                                    FocusOutline { border.color: "#FFFFFF" }
+                                    Accessible.onPressAction: pane.query = tile.modelData.name
                                     ToolTip.visible: tileHover.hovered
                                     ToolTip.text: tile.modelData.name
                                     Accessible.role: Accessible.Button
@@ -320,9 +455,12 @@ FluentSurface {
                         }
                     }
                 }
+                }
                 // Pictures: All's four, a search's, and the stickers.
+                CellGrid {
+                    visible: pane.tab === 0 || (pane.tab === 2 && pane.q !== "")
+                    columns: 2; count: pane.items("Stock Images", pane.q, "").length
                 Column {
-                    visible: pane.tab === 0 || (pane.tab === 2 && pane.q)
                     topPadding: pane.tab === 0 ? 12 : 5; spacing: pane.tab === 0 ? 4 : 10
                     Repeater {
                         model: pane.tab === 0 ? pane.rowsOf(pane.items("Stock Images", pane.q, "").slice(0, 4), p => 98.15 / 141.5)
@@ -336,6 +474,7 @@ FluentSurface {
                                 Item {
                                     id: pcell
                                     required property var modelData
+                                    readonly property string cellKey: modelData.url || modelData.thumb
                                     width: 141.5; height: prow.modelData.h
                                     clip: true
                                     Image {
@@ -348,33 +487,42 @@ FluentSurface {
                                     RoundedCorners { visible: pane.tab === 0; anchors.fill: parent; radius: 4; background: pane.th.surface }
                                     HoverHandler { id: pcellHover; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: pane.pickPicture(pcell.modelData, false) }
+                                    FocusOutline {}
+                                    Accessible.onPressAction: pane.pickPicture(pcell.modelData, false)
                                     ToolTip.visible: pcellHover.hovered && !!pcell.modelData.description
                                     ToolTip.text: pcell.modelData.description || ""
                                     Accessible.role: Accessible.Button
-                                    Accessible.name: pcell.modelData.description
+                                    Accessible.name: pcell.modelData.description || qsTr("Stock images")
                                 }
                             }
                         }
                     }
                 }
-                Grid {
+                }
+                CellGrid {
                     visible: pane.tab === 3
+                    columns: 3; count: pane.items("Stickers", pane.q, "").length
+                Grid {
                     topPadding: 5; columns: 3; columnSpacing: 10; rowSpacing: 10
                     Repeater {
                         model: pane.tab === 3 ? pane.items("Stickers", pane.q, "") : []
                         Item {
                             id: scell
                             required property var modelData
+                            readonly property string cellKey: modelData.url || modelData.thumb
                             width: 91; height: 75.33
                             Rectangle { anchors.fill: parent; radius: 4; color: scellHover.hovered ? pane.th.rowHover : "transparent" }
                             Image { x: 9.5; width: 72; height: 72; source: { Backends.core.emoticonsVersion; return Backends.core.picture(scell.modelData.thumb) }
                                 asynchronous: true; fillMode: Image.PreserveAspectFit }
                             HoverHandler { id: scellHover; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: pane.pickPicture(scell.modelData, true) }
+                            FocusOutline {}
+                            Accessible.onPressAction: pane.pickPicture(scell.modelData, true)
                             Accessible.role: Accessible.Button
-                            Accessible.name: scell.modelData.description
+                            Accessible.name: scell.modelData.description || qsTr("Stickers")
                         }
                     }
+                }
                 }
             }
         }
@@ -393,6 +541,24 @@ FluentSurface {
             Text { y: 249.47; width: 311; height: 18.67; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: qsTr("We didn't find anything"); font.family: pane.th.font; font.pixelSize: 14; color: pane.th.textSecondary }
             Text { y: 268.13; width: 311; height: 18.67; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter; text: qsTr("Try a different keyword"); font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.Bold; color: pane.th.textSecondary }
         }
+    }
+    // All's View more, to the tab with the rest.
+    component ViewMore: Text {
+        id: vm
+        property int to: 0
+        anchors.right: parent ? parent.right : undefined
+        height: 18.67; verticalAlignment: Text.AlignVCenter
+        text: qsTr("View more"); font.family: pane.th.font; font.pixelSize: 14; color: pane.th.brandLink
+        HoverHandler { cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: pane.tab = vm.to }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pane.tab = vm.to }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pane.tab = vm.to }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pane.tab = vm.to }
+        FocusOutline { anchors { leftMargin: -4; rightMargin: -2 } }
+        Accessible.role: Accessible.Button
+        Accessible.name: text
+        Accessible.onPressAction: pane.tab = vm.to
     }
     /// A category tile's picture shape, once loaded.
     function setThemeAspect(id, a) {
@@ -439,6 +605,8 @@ FluentSurface {
         errors = out
     }
     Flickable {
+        id: accFlick
+        FocusFollow { view: accFlick }
         visible: pane.mode === "accessibility"
         x: 20; y: 64.67; width: 311; height: pane.height - y - 10
         clip: true; contentHeight: accCol.height
@@ -461,12 +629,20 @@ FluentSurface {
                     Text { width: 311; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: issue.modelData[1]; font.family: pane.th.font; font.pixelSize: 12; color: pane.th.textSecondary; lineHeight: 16; lineHeightMode: Text.FixedHeight }
                     Item { width: 1; height: 4 }
                     Rectangle {
+                        id: fixButton
+                        function press() { if (issue.index === 0) altDialog.open(); else pane.addHeaderRow() }
                         visible: !!issue.modelData[2]
                         width: fixText.implicitWidth + 24; height: 31.33; radius: 4
                         color: fixHover.hovered ? pane.th.rowHover : pane.th.surface; border.width: 0.67; border.color: pane.th.stroke
                         Text { id: fixText; anchors.centerIn: parent; textFormat: Text.PlainText; text: issue.modelData[2]; font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.text }
                         HoverHandler { id: fixHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: issue.index === 0 ? altDialog.open() : pane.addHeaderRow() }
+                        TapHandler { onTapped: fixButton.press() }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) fixButton.press() }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) fixButton.press() }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) fixButton.press() }
+                        FocusOutline {}
+                        Accessible.onPressAction: fixButton.press()
                         Accessible.role: Accessible.Button
                         Accessible.name: issue.modelData[2]
                     }
@@ -487,11 +663,18 @@ FluentSurface {
             }
             Item { width: 1; height: 4 }
             Rectangle {
+                id: againButton
                 width: 102.28; height: 31.33; radius: 4
                 color: againHover.hovered ? pane.th.rowHover : pane.th.surface; border.width: 0.67; border.color: pane.th.stroke
                 Text { anchors.centerIn: parent; text: qsTr("Check again"); font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.text }
                 HoverHandler { id: againHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: pane.check() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pane.check() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pane.check() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pane.check() }
+                FocusOutline {}
+                Accessible.onPressAction: pane.check()
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Check again")
             }
@@ -517,35 +700,46 @@ FluentSurface {
         width: 480
         background: FluentSurface { depth: 64; radius: 8; color: pane.th.surface }
         onOpened: { altInput.text = ""; altInput.forceActiveFocus() }
+        function save() {
+            const alt = pane.th.esc(altInput.text.trim())
+            if (alt && pane.form) {
+                const html = pane.form.bodyHtml().replace(/<img\b(?![^>]*\balt\s*=\s*"[^"]+")([^>]*)>/gi, (all, rest) => "<img alt=\"" + alt + "\"" + rest.replace(/\balt\s*=\s*""/i, "") + ">")
+                pane.form.setBody(html); pane.form.markDirty(); pane.check()
+            }
+            altDialog.close()
+        }
         contentItem: Column {
             spacing: 12
             Text { text: qsTr("Alt text"); font.family: pane.th.font; font.pixelSize: 20; font.weight: Font.DemiBold; color: pane.th.text }
             Text { width: 432; wrapMode: Text.Wrap; text: qsTr("Inline images must have alt text"); font.family: pane.th.font; font.pixelSize: 14; color: pane.th.textSecondary }
             Rectangle {
                 width: 432; height: 32; radius: 4; color: pane.th.surface; border.width: 0.67; border.color: altInput.activeFocus ? pane.th.brand : pane.th.stroke
-                TextInput { id: altInput; x: 10; width: 412; height: 32; verticalAlignment: TextInput.AlignVCenter; clip: true; font.family: pane.th.font; font.pixelSize: 14; color: pane.th.text; Accessible.name: qsTr("Alt text") }
+                TextInput { id: altInput; activeFocusOnTab: true; x: 10; width: 412; height: 32; verticalAlignment: TextInput.AlignVCenter; clip: true; font.family: pane.th.font; font.pixelSize: 14; color: pane.th.text; Accessible.name: qsTr("Alt text") }
             }
             Row {
                 anchors.right: parent.right; spacing: 8
                 Rectangle {
                     width: 96; height: 32; radius: 4; color: pane.th.brandFill
                     Text { anchors.centerIn: parent; text: qsTr("Save"); font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: "white" }
-                    TapHandler {
-                        onTapped: {
-                            const alt = pane.th.esc(altInput.text.trim())
-                            if (alt && pane.form) {
-                                const html = pane.form.bodyHtml().replace(/<img\b(?![^>]*\balt\s*=\s*"[^"]+")([^>]*)>/gi, (all, rest) => "<img alt=\"" + alt + "\"" + rest.replace(/\balt\s*=\s*""/i, "") + ">")
-                                pane.form.setBody(html); pane.form.markDirty(); pane.check()
-                            }
-                            altDialog.close()
-                        }
-                    }
+                    TapHandler { onTapped: altDialog.save() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) altDialog.save() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) altDialog.save() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) altDialog.save() }
+                    FocusOutline {}
+                    Accessible.onPressAction: altDialog.save()
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Save")
                 }
                 Rectangle {
                     width: 96; height: 32; radius: 4; color: pane.th.surface; border.width: 0.67; border.color: pane.th.stroke
                     Text { anchors.centerIn: parent; text: qsTr("Cancel"); font.family: pane.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: pane.th.text }
                     TapHandler { onTapped: altDialog.close() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) altDialog.close() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) altDialog.close() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) altDialog.close() }
+                    FocusOutline {}
+                    Accessible.onPressAction: altDialog.close()
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Cancel")
                 }
             }
