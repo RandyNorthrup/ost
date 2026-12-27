@@ -135,8 +135,10 @@ Rectangle {
         if (to) focusMeeting(to.key)
         else barStart.forceActiveFocus(Qt.OtherFocusReason)
     }
-    /// An arrow, Home or End on the meeting `key`. (The days run left to right
-    /// whatever the language, as they are drawn.)
+    /// A right-to-left language: the window is drawn mirrored (src/i18n.cpp),
+    /// the days run right to left on screen, and so do Left and Right.
+    property bool rtl: Application.layoutDirection === Qt.RightToLeft
+    /// An arrow, Home or End on the meeting `key`.
     function arrow(e, key) {
         if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier | Qt.ShiftModifier)) return false
         const i = order.findIndex(o => o.key === key), at = order[i]
@@ -148,8 +150,9 @@ Rectangle {
             const o = order[i + (e.key === Qt.Key_Down ? 1 : -1)]
             if (o && o.day === at.day) to = o
         } else if (e.key === Qt.Key_Left || e.key === Qt.Key_Right) {
-            const days = order.filter(o => e.key === Qt.Key_Right ? o.day > at.day : o.day < at.day).map(o => o.day)
-            const day = e.key === Qt.Key_Right ? Math.min(...days) : Math.max(...days)
+            const later = (e.key === Qt.Key_Right) !== rtl
+            const days = order.filter(o => later ? o.day > at.day : o.day < at.day).map(o => o.day)
+            const day = later ? Math.min(...days) : Math.max(...days)
             for (const o of order) if (o.day === day && (!to || Math.abs(o.start - at.start) < Math.abs(to.start - at.start))) to = o
         } else return false
         if (to) focusMeeting(to.key)
