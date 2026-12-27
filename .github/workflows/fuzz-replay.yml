@@ -118,6 +118,7 @@ on:
       - src/auth/kept_aside.rs
       - src/auth/mod.rs
       - src/auth/oauth.rs
+      - src/auth/pin.rs
       - src/auth/skype.rs
       - src/auth/spa.rs
       - src/auth/token_cache.rs
@@ -357,6 +358,7 @@ on:
       - src/auth/kept_aside.rs
       - src/auth/mod.rs
       - src/auth/oauth.rs
+      - src/auth/pin.rs
       - src/auth/skype.rs
       - src/auth/spa.rs
       - src/auth/token_cache.rs

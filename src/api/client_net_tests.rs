@@ -868,3 +868,58 @@ fn the_backoff_steps_as_teams_does() {
     assert_eq!(s(6), 144.0);
     assert_eq!(s(40), 144.0);
 }
+
+/// A window loaded for one account while another's sign-in is stored
+/// (TASK-1205): no client, and nothing sent, its lapsed tokens not even
+/// refreshed. The same account, one that can't be told, or no window loaded
+/// (the command line): a client as before.
+#[tokio::test]
+async fn no_client_is_made_with_another_accounts_sign_in() {
+    use crate::auth::pin;
+    let _one = crate::auth::oauth::net_tests::ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    server.mint_tokens();
+    let other = |lapsed: bool| {
+        let mut c = signed_in_config();
+        c.set_identity(AccountIdentity::work(
+            "99999999-2222-3333-4444-555555555555",
+            None,
+            None,
+            None,
+        ));
+        if lapsed {
+            c.access_token = Some(crate::auth::StoredToken {
+                token: "old".into(),
+                expires_at: Some(1),
+            });
+        }
+        c
+    };
+    // Nothing loaded yet: whoever is signed in.
+    server.sign_in_with(other(false));
+    assert!(TeamsClient::new().await.is_ok());
+    // Loaded for the test account.
+    server.sign_in();
+    assert!(pin::load_begins(Some(crate::test_support::ME_OID), 1));
+    let before = TeamsClient::new().await.unwrap();
+    for lapsed in [false, true] {
+        server.sign_in_with(other(lapsed));
+        let e = TeamsClient::new().await.map(|_| ()).unwrap_err();
+        assert!(e.is::<pin::AnotherAccount>(), "lapsed {lapsed}: {e:#}");
+    }
+    assert!(server.requests().is_empty(), "nothing was sent");
+    // A client made before keeps its own account's token.
+    server.json("GET", &format!("{GRAPH}/me"), 200, json!({"id": "me"}));
+    before.graph_get("/me").await.unwrap();
+    assert_eq!(
+        server.requests()[0].header("authorization"),
+        Some("Bearer test-graph")
+    );
+    // One that can't be told, and the account itself: a client.
+    let mut unknown = signed_in_config();
+    unknown.identity = None;
+    server.sign_in_with(unknown);
+    assert!(TeamsClient::new().await.is_ok());
+    server.sign_in();
+    assert!(TeamsClient::new().await.is_ok());
+}

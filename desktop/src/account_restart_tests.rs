@@ -187,7 +187,7 @@ fn a_refused_accounts_urgent_reminders_end_before_its_restart() {
 #[test]
 fn a_policy_refusal_drops_the_sockets_pushes_until_the_same_account_signs_in() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    pin::forget_for_tests();
     assert_eq!(
         load_begins(Some(&A_OID.to_ascii_uppercase()), 1),
         LoadBegins::Go
@@ -212,7 +212,7 @@ fn a_policy_refusal_drops_the_sockets_pushes_until_the_same_account_signs_in() {
         after_sign_in(Some(A_OID), 1),
         AfterSignIn::Go { resumed: false }
     );
-    *SHOWN_FOR.lock().unwrap() = None;
+    pin::forget_for_tests();
 }
 
 #[test]
@@ -500,7 +500,7 @@ fn the_account_shown_decides_whether_the_push_socket_started_or_not() {
         ),
     ];
     for (row, now, does) in rows {
-        *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        pin::forget_for_tests();
         PUSHES_DROPPED.store(false, Ordering::SeqCst);
         // A load begins for A (refresh).
         if records {
@@ -508,7 +508,7 @@ fn the_account_shown_decides_whether_the_push_socket_started_or_not() {
         }
         assert_eq!(after_sign_in(Some(now), 1), does, "{row}");
     }
-    *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    pin::forget_for_tests();
 }
 
 /// The window's first load didn't know its account (the config unreadable
@@ -521,9 +521,9 @@ fn the_account_shown_decides_whether_the_push_socket_started_or_not() {
 #[test]
 fn an_unknown_first_load_never_becomes_another_sign_ins_account() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    let recorded = || SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let recorded = pin::shown;
     let unknown_first = || {
-        *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        pin::forget_for_tests();
         PUSHES_DROPPED.store(false, Ordering::SeqCst);
         assert_eq!(load_begins(None, 7), LoadBegins::Go, "the first load");
         assert_eq!(recorded(), Some(None));
@@ -558,7 +558,7 @@ fn an_unknown_first_load_never_becomes_another_sign_ins_account() {
         AfterSignIn::Go { resumed: false },
         "it signs in again: no restart"
     );
-    *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    pin::forget_for_tests();
 }
 
 /// The first load didn't know its account, and a browser sign-in renews
@@ -569,9 +569,9 @@ fn an_unknown_first_load_never_becomes_another_sign_ins_account() {
 fn a_renewal_after_an_unknown_first_load_is_no_other_sign_in() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let server = teams_cli::test_support::MockServer::start();
-    let recorded = || SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let recorded = pin::shown;
     let unknown_first = || {
-        *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        pin::forget_for_tests();
         PUSHES_DROPPED.store(false, Ordering::SeqCst);
         let begins = load_begins(None, teams_cli::auth::sign_in());
         assert_eq!(begins, LoadBegins::Go, "the first load");
@@ -614,7 +614,7 @@ fn a_renewal_after_an_unknown_first_load_is_no_other_sign_in() {
         LoadBegins::Restart,
         "a load after another sign-in"
     );
-    *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    pin::forget_for_tests();
 }
 
 /// A load asks before it records (refresh's load_begins): a reload with
@@ -627,10 +627,10 @@ fn a_renewal_after_an_unknown_first_load_is_no_other_sign_in() {
 fn a_reload_with_another_account_stored_restarts_and_an_unknown_one_keeps_the_record() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
     let fresh = || {
-        *SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        pin::forget_for_tests();
         PUSHES_DROPPED.store(false, Ordering::SeqCst);
     };
-    let recorded = || SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let recorded = pin::shown;
     // A loaded, then a reload with B stored.
     fresh();
     assert_eq!(
@@ -1406,15 +1406,15 @@ fn a_hold_lasts_while_it_lives() {
 #[test]
 fn a_refusal_restarts_only_once_an_account_was_loaded() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
-    *SHOWN_FOR.lock().unwrap() = None;
+    pin::forget_for_tests();
     assert!(!loaded());
     assert_eq!(load_begins(Some(A_OID), 1), LoadBegins::Go);
     assert!(loaded());
-    *SHOWN_FOR.lock().unwrap() = None;
+    pin::forget_for_tests();
     // (An account not known counts: something of it was loaded.)
     assert_eq!(load_begins(None, 1), LoadBegins::Go);
     assert!(loaded());
-    *SHOWN_FOR.lock().unwrap() = None;
+    pin::forget_for_tests();
 }
 
 /// Where the refusal's pieces stand in the backend (the Qt side can't run
@@ -1463,13 +1463,16 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
         .expect("the refused session");
     let page = refused.find("self.as_mut().begin_sign_in();").unwrap();
     let wait = refused
-        .find("self.restart_when_free(refused);")
+        .find("self.restart_when_free(refused, true);")
         .expect("the restart waits");
     assert!(loaded < drop && drop < views && views < decided && decided < words && words < wait);
     assert!(views < session && session < page);
     assert!(refused[..wait].contains("if restart {"));
     // The wait: a call, a send, what else holds it; ended by a cancel.
-    assert!(fn_body("fn restart_when_free(").contains("self.restart_once_free(refused, begun);"));
+    assert!(
+        fn_body("fn restart_when_free(")
+            .contains("self.restart_once_free(refused, begun, call_holds);")
+    );
     let free = fn_body("fn restart_once_free(");
     let still = free
         .find("still_restarting(begun)")
@@ -1496,7 +1499,9 @@ fn a_refusal_goes_one_way_and_restarts_once_nothing_holds_it() {
         .find("if crate::account_restart::held_now() {\n")
         .expect("held since the last look");
     assert!(decided < again && again < gone);
-    assert!(free[again..gone].contains("this.as_mut().restart_once_free(refused, begun);"));
+    assert!(
+        free[again..gone].contains("this.as_mut().restart_once_free(refused, begun, call_holds);")
+    );
     let arm = |head: &str| {
         let kept = &free[gone..restart];
         let at = kept.find(head).unwrap_or_else(|| panic!("{head}"));
@@ -1701,5 +1706,158 @@ fn only_a_plain_start_opens_another_accounts_window_never_a_restart_of_ours() {
         branch.contains("crate::account_restart::opens_another_accounts_window(")
             && branch.contains("crate::account_restart::restarted(),"),
         "the start asks the decision, with the restart: {branch}"
+    );
+}
+
+/// The engine refuses this window's requests while another account's
+/// sign-in is stored (teams_cli::auth::pin, TASK-1205). The restart's new
+/// process has nothing recorded and loads that account: nothing of it is
+/// refused, and only a third account's sign-in would restart it again,
+/// though it says it is a restart of ours.
+#[test]
+fn the_process_after_the_restart_is_the_new_accounts() {
+    use teams_cli::test_support::{MockServer, signed_in_config};
+    const C_OID: &str = "0c0c0c0c-0000-4000-8000-00000000000c";
+    let server = MockServer::start();
+    let stored = |oid: &str| {
+        let mut c = signed_in_config();
+        c.set_identity(AccountIdentity::work(oid, None, None, None));
+        server.sign_in_with(c);
+    };
+    stored(A_OID);
+    assert_eq!(load_begins(Some(A_OID), 1), LoadBegins::Go);
+    assert_eq!(shown_for().as_deref(), Some(A_OID));
+    assert!(!pin::another_is_stored());
+    stored(B_OID);
+    assert!(pin::another_is_stored());
+    let restart = Restart {
+        reason: Reason::AnotherAccount,
+        window: Window::Shown,
+    };
+    // The new process.
+    let restarted = Restart::from_env_value(&restart.env_value());
+    assert_eq!(restarted, Some(restart));
+    pin::forget_for_tests();
+    assert!(!pin::another_is_stored(), "before its first load");
+    assert_eq!(load_begins(Some(B_OID), 1), LoadBegins::Go);
+    assert!(!pin::another_is_stored(), "its own account");
+    stored(C_OID);
+    assert!(pin::another_is_stored(), "a third one's");
+}
+
+/// Where the pieces of a refused request stand in the backend (the Qt side
+/// can't run here): told at once and quiet at once; the sign-in settles;
+/// then, still stored and no restart under way, one restart, which a
+/// message being sent holds and a call doesn't; what is kept of the first
+/// account goes just before it. Called off, errors show again.
+#[test]
+fn a_refused_request_is_quiet_and_restarts_once() {
+    let src = include_str!("backend_qobject.rs");
+    let fn_body = |name: &str| {
+        let r = &src[src.find(name).unwrap_or_else(|| panic!("{name}"))..];
+        &r[..r.find("\n    }\n").unwrap()]
+    };
+    let in_order = |body: &str, steps: &[&str]| {
+        let mut from = 0;
+        for s in steps {
+            from += body[from..]
+                .find(s)
+                .unwrap_or_else(|| panic!("{s}, in this order: {body}"))
+                + s.len();
+        }
+    };
+    // Heard of from the start on, before anything of the account is asked.
+    in_order(
+        fn_body("    pub fn start("),
+        &[
+            "QT_THREAD.set(self.qt_thread());",
+            "teams_cli::auth::pin::on_refused(another_account_refused);",
+            "self.refresh();",
+        ],
+    );
+    let backend = include_str!("backend.rs");
+    let told = &backend[backend.find("fn another_account_refused() {").unwrap()..];
+    assert!(
+        told[..told.find("\n}\n").unwrap()]
+            .contains("qt.queue(|this| this.another_accounts_sign_in_stored())")
+    );
+    in_order(
+        fn_body("pub(super) fn another_accounts_sign_in_stored("),
+        &[
+            "if *self.errors_quiet() {",
+            "return;",
+            "self.as_mut().set_errors_quiet(true);",
+            "if crate::account_restart::restarting() {",
+            "return;",
+            "tokio::time::sleep(crate::account_restart::SIGN_IN_SETTLES)",
+            "this.restart_for_the_stored_account()",
+        ],
+    );
+    let stored = fn_body("fn restart_for_the_stored_account(");
+    in_order(
+        stored,
+        &[
+            "if crate::account_restart::restarting() {",
+            "return;",
+            "if !teams_cli::auth::pin::another_is_stored() {",
+            "self.errors_speak();",
+            "return;",
+            "if self.as_mut().refuse_by_policy() {",
+            "self.errors_speak();",
+            "return;",
+            "if !crate::account_restart::begin_restart() {",
+            "return;",
+            ".say_restart(",
+            "self.restart_when_free(teams_cli::auth::session(), false);",
+        ],
+    );
+    assert!(!stored.contains("quit_application"), "{stored}");
+    // The wait's end: only a refusal's waits for a call.
+    let free = fn_body("fn restart_once_free(");
+    assert!(free.contains("let call = call_holds && call_slot().lock().await.has_call();"));
+    in_order(
+        free,
+        &[
+            "if crate::account_restart::held_now() {",
+            "Reason::AnotherAccount {",
+            "drop_refused_sign_in(refused)",
+            "} else {",
+            "views_of_another_go();",
+            "forget_another_accounts_state();",
+            "RESTART.store(true",
+        ],
+    );
+    // A restart in this window for its own sign-in says only that, too.
+    in_order(
+        fn_body("fn restart_for_another_account("),
+        &[
+            "begin_restart()",
+            "self.as_mut().set_errors_quiet(true);",
+            ".say_restart(",
+            "RESTART.store(true",
+        ],
+    );
+    // Every restart called off ends the quiet.
+    let off: Vec<_> = src
+        .split("crate::account_restart::cancel_restart();\n")
+        .skip(1)
+        .map(|after| after.lines().next().unwrap_or_default().trim())
+        .collect();
+    assert_eq!(off.len(), 3);
+    for next in off {
+        assert!(next.ends_with(".as_mut().errors_speak();"), "{next}");
+    }
+    // The window: its status line, its sign-in page and its toasts.
+    let main = include_str!("../qml/Main.qml");
+    for shown in main.lines().filter(|l| l.contains("backend.statusText")) {
+        assert!(shown.contains("backend.errorsQuiet"), "{shown}");
+    }
+    let toast = &main[main.find("    function showToast(d) {").unwrap()..];
+    in_order(
+        &toast[..toast.find("\n    }\n").unwrap()],
+        &[
+            "if (backend.errorsQuiet && d.intent === \"error\") return",
+            "toast.toastData = d",
+        ],
     );
 }

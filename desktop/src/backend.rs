@@ -49,6 +49,15 @@ pub fn request_activate() {
     }
 }
 
+/// A request of this window was refused, another account's sign-in being
+/// stored (teams_cli::auth::pin, TASK-1205): the window hears of it before
+/// the request's own error gets there.
+fn another_account_refused() {
+    if let Some(qt) = QT_THREAD.get() {
+        let _ = qt.queue(|this| this.another_accounts_sign_in_stored());
+    }
+}
+
 /// Another account's "Activity in other accounts and orgs" picked one of
 /// this account's chats: the window comes forward and opens it.
 pub fn request_open_chat(thread_id: String, name: String) {
@@ -290,6 +299,11 @@ pub mod qobject {
         /// so every other change of the line drops it without clearing it.
         #[qproperty(QString, status_title)]
         #[qproperty(QString, status_title_for)]
+        /// Another account's sign-in is stored, so this window's requests
+        /// are refused and OST restarts (TASK-1205): no error of theirs is
+        /// shown, only what the restart says (`restart_status`).
+        #[qproperty(bool, errors_quiet)]
+        #[qproperty(QString, restart_status)]
         #[qproperty(bool, has_credentials)]
         /// Microsoft's sign-in page for the browser sign-in (Teams on the
         /// web's), shown in the sign-in screen's web view.
@@ -1811,6 +1825,8 @@ pub struct BackendRust {
     status_text: QString,
     status_title: QString,
     status_title_for: QString,
+    errors_quiet: bool,
+    restart_status: QString,
     has_credentials: bool,
     sign_in_page: QString,
     device_sign_in_json: QString,

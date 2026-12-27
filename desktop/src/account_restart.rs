@@ -24,13 +24,11 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+// The account the window's views were last loaded for (refresh) is recorded
+// in the engine, which refuses this process's requests with another's
+// sign-in (TASK-1205).
+use teams_cli::auth::pin;
 
-/// The account the window's views were last loaded for (refresh): None
-/// before the first load; then its object ID, None when it wasn't known.
-static SHOWN_FOR: Mutex<Option<Option<String>>> = Mutex::new(None);
-/// The sign-in ([`teams_cli::auth::sign_in`]) of a first load whose account
-/// wasn't known ([`load_begins`]).
-static UNKNOWN_IN: AtomicU64 = AtomicU64::new(0);
 /// Set from a policy refusal until the same account signs in again.
 static PUSHES_DROPPED: AtomicBool = AtomicBool::new(false);
 /// The restart is under way (once per process).
@@ -178,37 +176,26 @@ pub(crate) enum LoadBegins {
 
 /// refresh: a load begins with `now` stored (its object ID), in `sign_in`
 /// ([`teams_cli::auth::sign_in`], read after `now`), asked and recorded in
-/// one step. Another account than the one recorded, both known, restarts
-/// OST and records nothing: its sign-in was stored before its completion
-/// was handled (a reload in between), or by another process in this
-/// profile, and the window still shows the one before. `now` not known
-/// (the config unreadable for a moment) keeps the record: a known account
-/// is never overwritten by an unknown one. The start's first load records
-/// `now`, known or not, and never restarts. Not known then and known now,
-/// it is the same account only in the same sign-in, which its silent
-/// renewal leaves as it is: after another one it may be somebody else's, so
-/// OST restarts as that sign-in's completion would ([`after_sign_in`]; the
-/// push socket is the first load's). A sign-in by another process in this
-/// profile (`teams-cli login`) doesn't move this one's number: after an
-/// unknown first load, and only then, its account is taken for the first
-/// load's.
+/// one step ([`pin::load_begins`]). Another account than the one recorded,
+/// both known, restarts OST and records nothing: its sign-in was stored
+/// before its completion was handled (a reload in between), or by another
+/// process in this profile, and the window still shows the one before.
+/// `now` not known (the config unreadable for a moment) keeps the record: a
+/// known account is never overwritten by an unknown one. The start's first
+/// load records `now`, known or not, and never restarts. Not known then and
+/// known now, it is the same account only in the same sign-in, which its
+/// silent renewal leaves as it is: after another one it may be somebody
+/// else's, so OST restarts as that sign-in's completion would
+/// ([`after_sign_in`]; the push socket is the first load's). A sign-in by
+/// another process in this profile (`teams-cli login`) doesn't move this
+/// one's number: after an unknown first load, and only then, its account is
+/// taken for the first load's.
 pub(crate) fn load_begins(now: Option<&str>, sign_in: u64) -> LoadBegins {
-    let now = now
-        .map(|o| o.trim().to_ascii_lowercase())
-        .filter(|o| !o.is_empty());
-    let mut shown = SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner());
-    match (shown.as_ref(), now.as_ref()) {
-        (None, None) => UNKNOWN_IN.store(sign_in, Ordering::SeqCst),
-        (None, Some(_)) => {}
-        (Some(Some(was)), Some(now)) if was != now => return LoadBegins::Restart,
-        (Some(None), Some(_)) if UNKNOWN_IN.load(Ordering::SeqCst) != sign_in => {
-            return LoadBegins::Restart;
-        }
-        (Some(None), Some(_)) => {}
-        (Some(_), _) => return LoadBegins::Go,
+    if pin::load_begins(now, sign_in) {
+        LoadBegins::Go
+    } else {
+        LoadBegins::Restart
     }
-    *shown = Some(now);
-    LoadBegins::Go
 }
 
 /// The account loaded is a personal one.
@@ -227,10 +214,7 @@ pub(crate) fn personal_shown() -> bool {
 /// Whether anything of an account was loaded in this process: a refusal
 /// then restarts OST (TASK-1188 #3).
 pub(crate) fn loaded() -> bool {
-    SHOWN_FOR
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .is_some()
+    pin::shown().is_some()
 }
 
 /// The account the window's views were loaded for (its object ID), when
@@ -238,12 +222,16 @@ pub(crate) fn loaded() -> bool {
 /// account's sign-in restarts OST before anything of it loads, never
 /// recorded here (`load_begins`, `after_sign_in`).
 pub(crate) fn shown_for() -> Option<String> {
-    SHOWN_FOR
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .clone()
-        .flatten()
+    pin::shown().flatten()
 }
+
+/// How long a sign-in stored as another account has to settle, once a
+/// request of this window was refused for it (TASK-1205): one completed in
+/// this window says within moments what comes of it (refused, a second
+/// personal account's or the policy's, or a restart of its own). Still
+/// stored after that and no restart under way, nobody here handled it
+/// (another process signed in to this profile): OST restarts for it.
+pub(crate) const SIGN_IN_SETTLES: Duration = Duration::from_secs(2);
 
 /// How often a refusal's restart asks whether anything still holds it.
 pub(crate) const RESTART_POLL: Duration = Duration::from_millis(500);
@@ -272,10 +260,8 @@ pub(crate) enum AfterSignIn {
 /// `now`). After a first load that didn't know its account, only one that
 /// is still that load's sign-in (its silent renewal) goes on.
 pub(crate) fn after_sign_in(now: Option<&str>, sign_in: u64) -> AfterSignIn {
-    let shown = SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let renewed = shown == Some(None)
-        && now.is_some_and(|o| !o.trim().is_empty())
-        && UNKNOWN_IN.load(Ordering::SeqCst) == sign_in;
+    let shown = pin::shown();
+    let renewed = pin::first_loads_own(now, sign_in);
     if !renewed && restart_for(shown.as_ref().map(|p| p.as_deref()), now) {
         return AfterSignIn::Restart;
     }

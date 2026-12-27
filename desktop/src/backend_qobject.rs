@@ -31,6 +31,7 @@ static WEBENGINE_PRELOADED: std::sync::atomic::AtomicBool =
 impl qobject::Backend {
     pub fn start(mut self: Pin<&mut Self>) {
         let _ = QT_THREAD.set(self.qt_thread());
+        teams_cli::auth::pin::on_refused(another_account_refused);
         identity_mask::on_republish(republish_people_views_soon);
         let _ = GUI_THREAD.set(std::thread::current().id());
         // What other launches handed over while OST started (TASK-1202).
@@ -631,6 +632,7 @@ impl qobject::Backend {
             if crate::account_restart::restarting() {
                 tracing::info!("the same account signed in again: no restart");
                 crate::account_restart::cancel_restart();
+                self.as_mut().errors_speak();
             }
             return false;
         }
@@ -640,19 +642,79 @@ impl qobject::Backend {
             // process starts with its sign-in, stored now (TASK-1188).
             crate::account_restart::another_account_meanwhile();
             let words = restart_waits_words(crate::account_restart::waiting_for());
-            self.as_mut().set_status_text(QString::from(words.as_str()));
+            self.as_mut().say_restart(&words);
             return true;
         }
         tracing::info!("another account signed in: restarting");
-        self.as_mut().set_status_text(QString::from(tr(
-            "Restarting to sign in as another account…",
-        )));
+        self.as_mut().set_errors_quiet(true);
+        self.as_mut()
+            .say_restart(&tr("Restarting to sign in as another account…"));
         // (Every call of this process ends as OST quits, each with its own
         // account's token: main.rs, end_every_call_at_exit.)
         RESTART.store(true, Ordering::SeqCst);
         let qt = self.qt_thread();
         let _ = qt.queue(|_| quit_application());
         true
+    }
+
+    /// What the restart says: in the status line, and kept apart from it
+    /// for while errors are quiet (`errors_quiet`).
+    fn say_restart(mut self: Pin<&mut Self>, words: &str) {
+        self.as_mut().set_restart_status(QString::from(words));
+        self.as_mut().set_status_text(QString::from(words));
+    }
+
+    /// No restart after all: errors show again.
+    fn errors_speak(mut self: Pin<&mut Self>) {
+        self.as_mut().set_errors_quiet(false);
+        self.as_mut().set_restart_status(QString::default());
+    }
+
+    /// A request of this window was refused: another account's sign-in is
+    /// stored (TASK-1205). The errors that follow from it aren't shown, and
+    /// OST restarts, unless what is stored settles otherwise
+    /// ([`crate::account_restart::SIGN_IN_SETTLES`]).
+    pub(super) fn another_accounts_sign_in_stored(mut self: Pin<&mut Self>) {
+        if *self.errors_quiet() {
+            return;
+        }
+        self.as_mut().set_errors_quiet(true);
+        // (A restart waits already, for a refused sign-in: it goes, or ends
+        // the quiet when it is called off.)
+        if crate::account_restart::restarting() {
+            return;
+        }
+        let qt = self.qt_thread();
+        runtime().spawn(async move {
+            tokio::time::sleep(crate::account_restart::SIGN_IN_SETTLES).await;
+            let _ = qt.queue(|this| this.restart_for_the_stored_account());
+        });
+    }
+
+    /// [`Self::another_accounts_sign_in_stored`], the sign-in settled: still
+    /// another account's, and nothing here restarts for it yet, OST
+    /// restarts as a load that finds one does (refresh), but what the
+    /// person started first has its time (a message being sent). A call
+    /// doesn't hold it, as there: it ends as OST quits.
+    fn restart_for_the_stored_account(mut self: Pin<&mut Self>) {
+        if crate::account_restart::restarting() {
+            return;
+        }
+        if !teams_cli::auth::pin::another_is_stored() {
+            self.errors_speak();
+            return;
+        }
+        if self.as_mut().refuse_by_policy() {
+            self.errors_speak();
+            return;
+        }
+        if !crate::account_restart::begin_restart() {
+            return;
+        }
+        tracing::info!("another account's sign-in is stored: restarting");
+        self.as_mut()
+            .say_restart(&tr("Restarting to sign in as another account…"));
+        self.restart_when_free(teams_cli::auth::session(), false);
     }
 
     /// An account the organization's policy doesn't allow (a personal one
@@ -712,9 +774,9 @@ impl qobject::Backend {
                 tr("What you typed for a new event couldn't be kept.")
             );
         }
-        self.as_mut().set_status_text(QString::from(words.as_str()));
+        self.as_mut().say_restart(&words);
         if restart {
-            self.restart_when_free(refused);
+            self.restart_when_free(refused, true);
         }
     }
 
@@ -741,18 +803,20 @@ impl qobject::Backend {
     /// call we have (then the page says so), something the person started
     /// (account_restart::held_now). Called off when the same account signs
     /// in again meanwhile (cancel_restart). `refused`: the refused sign-in's
-    /// session ([`teams_cli::auth::session`] at the refusal).
-    fn restart_when_free(self: Pin<&mut Self>, refused: u64) {
+    /// session ([`teams_cli::auth::session`] at the refusal). `call_holds`:
+    /// a call we have holds it (a refusal's); a restart for another
+    /// account's sign-in waits for none.
+    fn restart_when_free(self: Pin<&mut Self>, refused: u64, call_holds: bool) {
         let begun = crate::account_restart::restart_now();
         crate::account_restart::waits_for(None);
-        self.restart_once_free(refused, begun);
+        self.restart_once_free(refused, begun, call_holds);
     }
 
     /// [`Self::restart_when_free`]'s wait for the restart `begun`
     /// ([`crate::account_restart::restart_now`]), and the restart; waiting
     /// again when something took a hold between its last look and the
     /// restart (a download from its click on).
-    fn restart_once_free(self: Pin<&mut Self>, refused: u64, begun: u64) {
+    fn restart_once_free(self: Pin<&mut Self>, refused: u64, begun: u64, call_holds: bool) {
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let mut said: Option<crate::account_restart::Waits> = None;
@@ -770,7 +834,7 @@ impl qobject::Backend {
                         crate::account_restart::HoldKind::Send,
                     ));
                 }
-                let call = call_slot().lock().await.has_call();
+                let call = call_holds && call_slot().lock().await.has_call();
                 if !call && !crate::account_restart::held_now() {
                     // (A message outside the outbox still on its way after
                     // its time: one line, its kind only.)
@@ -796,9 +860,7 @@ impl qobject::Backend {
                     said = Some(waits);
                     let _ = qt.queue(move |mut this| {
                         if !*this.signed_in() {
-                            this.as_mut().set_status_text(QString::from(
-                                restart_waits_words(waits).as_str(),
-                            ));
+                            this.as_mut().say_restart(&restart_waits_words(waits));
                         }
                     });
                 }
@@ -812,7 +874,7 @@ impl qobject::Backend {
                 };
                 // (Held since the wait's last look: it waits on.)
                 if crate::account_restart::held_now() {
-                    this.as_mut().restart_once_free(refused, begun);
+                    this.as_mut().restart_once_free(refused, begun, call_holds);
                     return;
                 }
                 // (The refused sign-in's tokens go, so the new process loads
@@ -836,6 +898,7 @@ impl qobject::Backend {
                             if !crate::account_restart::restart_goes(dropped, stored) {
                                 tracing::info!("signed in since the refusal: no restart");
                                 crate::account_restart::cancel_restart();
+                                this.as_mut().errors_speak();
                                 return;
                             }
                         }
@@ -845,6 +908,7 @@ impl qobject::Backend {
                                 short_error(&e)
                             );
                             crate::account_restart::cancel_restart();
+                            this.as_mut().errors_speak();
                             // (Nothing runs any more: the page says why again.)
                             this.as_mut().set_status_text(QString::from(
                                 refusal_words(decided.reason).as_str(),
@@ -852,6 +916,11 @@ impl qobject::Backend {
                             return;
                         }
                     }
+                } else {
+                    // (What is kept of the account before goes, as at a
+                    // load; after a sign-in in this window it went.)
+                    views_of_another_go();
+                    forget_another_accounts_state();
                 }
                 tracing::info!("refused sign-in: restarting");
                 RESTART.store(true, Ordering::SeqCst);

@@ -174,19 +174,23 @@ impl TeamsClient {
         let started = std::time::Instant::now();
         // (Before the config: the sign-in it belongs to.)
         let session = crate::auth::session();
-        let mut config = Config::shared()?;
+        // (Another account's than the window's: refused before a refresh
+        // spends or sends anything of it; TASK-1205.)
+        let mut config = Config::of_window()?;
 
         if crate::auth::oauth::needs_refresh(&config) {
             if config.get_refresh_token().is_some() {
                 tracing::info!("Tokens missing or expired, refreshing...");
                 match crate::auth::oauth::refresh_expired().await {
                     Ok(true) => {
-                        config = Config::shared()?;
+                        config = Config::of_window()?;
                         tracing::info!("Token refreshed");
                     }
                     Ok(false) => {
                         bail!("No refresh token available. {}", sign_in_again());
                     }
+                    // (Stored since the check above.)
+                    Err(e) if e.is::<crate::auth::pin::AnotherAccount>() => return Err(e),
                     Err(e) => {
                         bail!("Token refresh failed: {:#}. {}", e, sign_in_again());
                     }

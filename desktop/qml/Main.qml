@@ -2544,6 +2544,9 @@ Window {
                     body: title ? qsTr("Meeting: %1").arg(title) : "" })
     }
     function showToast(d) {
+        // (As the status line: an error of a request refused while OST
+        // restarts for another account's sign-in; TASK-1205.)
+        if (backend.errorsQuiet && d.intent === "error") return
         toast.toastData = d
         toastTimer.begin(d.duration || (d.intent === "error" ? 2000 : 5000))
     }
@@ -3193,7 +3196,7 @@ Window {
                 page: backend.signInPage
                 webProfile: webAppsProfile
                 busy: backend.busy
-                error: backend.statusText
+                error: backend.errorsQuiet ? backend.restartStatus : backend.statusText
                 onSignIn: backend.beginSignIn()
             }
         }
@@ -6130,9 +6133,11 @@ Window {
     StatusBanner {
         id: statusBar
         anchors { top: appBanner.bottom; left: parent.left; right: parent.right }
-        text: backend.statusText
+        // (OST restarts for another account's sign-in: only that is said,
+        // not the errors of the requests refused for it; TASK-1205.)
+        text: backend.errorsQuiet ? backend.restartStatus : backend.statusText
         // (Teams' title for this text's error, while it's the one shown.)
-        title: backend.statusTitleFor === backend.statusText ? backend.statusTitle : ""
+        title: !backend.errorsQuiet && backend.statusTitleFor === backend.statusText ? backend.statusTitle : ""
         th: theme
         // An error line (issue #671): it can be dismissed, and goes by itself
         // once a load or a read of the chat list works.

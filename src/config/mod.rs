@@ -641,6 +641,9 @@ pub(crate) mod test_config {
     /// (Another sign-in in place of the test's: its tasks see it too, as they
     /// see the profile's file change.)
     pub(crate) fn set(config: Option<Config>) {
+        if config.is_none() {
+            crate::auth::pin::forget_this_threads();
+        }
         match (config.map(Arc::new), slot()) {
             (Some(config), Some(slot)) => *lock(&slot) = config,
             (config, _) => CONFIG.with(|c| {
@@ -987,6 +990,15 @@ impl Config {
             keyring_disabled(),
             &keyring_account(),
         )
+    }
+
+    /// [`Config::shared`] for a request of this process's window: refused
+    /// ([`crate::auth::pin::AnotherAccount`]) when the sign-in stored is
+    /// surely another account's than the one the window was loaded for
+    /// (TASK-1205). The request goes by the config this returns, not by one
+    /// read again.
+    pub fn of_window() -> Result<Arc<Self>> {
+        Ok(crate::auth::pin::checked(Self::shared()?)?)
     }
 
     /// `load_locked` with a given store (tests).
