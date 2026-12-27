@@ -9312,7 +9312,7 @@ fn a_signed_out_account_isnt_taken_as_the_owner_again() {
     load_for_start_in("8:orgid:aaa", None);
     assert_eq!(owner("8:orgid:aaa"), canon("8:orgid:aaa"), "a start's load");
     forget_signed_out("8:orgid:aaa");
-    signed_in();
+    signed_in(None);
     assert_eq!(
         owner("8:orgid:aaa"),
         canon("8:orgid:aaa"),

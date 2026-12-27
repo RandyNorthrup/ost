@@ -3117,7 +3117,7 @@ fn load_kept_known(path: &std::path::Path, owner: &str) -> (HashMap<String, Mask
     }
 }
 
-/// The account signed out in this run (canonical): never taken as the
+/// The account signed out in this run (its MRI): never taken as the
 /// owner again, so nothing reads or writes its kept masks after its file
 /// went (TASK-1222); a start's load ([`load_for_start`]) lets it go.
 static SIGNED_OUT: Mutex<String> = Mutex::new(String::new());
@@ -3126,7 +3126,7 @@ static SIGNED_OUT: Mutex<String> = Mutex::new(String::new());
 /// again for it while the views still ask ([`SIGNED_OUT`]: said first, so
 /// none that asks between the two takes it).
 pub(crate) fn forget_signed_out(me: &str) {
-    *SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()) = canon(me);
+    *SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()) = me.to_string();
     forget();
 }
 
@@ -3143,20 +3143,24 @@ pub(crate) fn another_signs_in(me: &teams_cli::identity::AccountIdentity, last: 
         return;
     }
     if same == Some(false) {
-        let last = canon(last);
         let mut s = STATE.lock().unwrap_or_else(|e| e.into_inner());
-        if s.owner == last {
+        if s.owner == canon(last) {
             s.owner.clear();
         }
-        *SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()) = last;
+        *SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()) = last.to_string();
     }
     flush_kept(Some(std::time::Duration::from_secs(5)));
 }
 
-/// Signed in (an overview read for a sign-in): a sign-out's account may
-/// be taken as the owner again ([`SIGNED_OUT`]).
-pub(crate) fn signed_in() {
-    SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()).clear();
+/// An overview is in, `me` the account signed in (None: not known): a
+/// sign-out's account may be taken as the owner again ([`SIGNED_OUT`]),
+/// unless `me` is surely another. (The overview may be the last account's,
+/// asked for before another signed in: TASK-1293.)
+pub(crate) fn signed_in(me: Option<&teams_cli::identity::AccountIdentity>) {
+    let mut out = SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner());
+    if me.and_then(|me| me.same_account(&out)) != Some(false) {
+        out.clear();
+    }
 }
 
 /// Take `me` as the owner, with its kept masks from `path`, when no owner
@@ -3164,7 +3168,7 @@ pub(crate) fn signed_in() {
 fn own(s: &mut State, me: String, path: Option<&std::path::Path>) {
     if me.is_empty()
         || !s.owner.is_empty()
-        || *SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner()) == me
+        || canon(&SIGNED_OUT.lock().unwrap_or_else(|e| e.into_inner())) == me
     {
         return;
     }

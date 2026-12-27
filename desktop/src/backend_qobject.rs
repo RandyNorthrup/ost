@@ -2398,7 +2398,12 @@ impl qobject::Backend {
                         crate::account_restart::load_finished();
                         // (A sign-out's account may own its meetings' masking
                         // again, signed in anew in this run: TASK-1222.)
-                        identity_mask::signed_in();
+                        identity_mask::signed_in(
+                            teams_cli::config::Config::load()
+                                .ok()
+                                .as_ref()
+                                .and_then(|c| c.identity()),
+                        );
                         // (Sealed at a sign-out, or for another account not
                         // known then: opened now, for this account once it
                         // is known.)

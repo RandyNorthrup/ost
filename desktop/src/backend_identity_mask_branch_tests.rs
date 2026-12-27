@@ -1044,7 +1044,7 @@ fn another_account_signing_in_ends_the_last_ones_kept_masking() {
     let mut alone = alone();
     let path = alone.on_disk("another");
     forget();
-    signed_in();
+    signed_in(None);
     assert_eq!(owner_now(&path), canon(ME));
     another_signs_in(&work(ME), ME);
     another_signs_in(&work(HAL), "");
@@ -1059,8 +1059,12 @@ fn another_account_signing_in_ends_the_last_ones_kept_masking() {
     assert!(!path.exists(), "written again after it went");
     assert_eq!(chat_text(MEETING, "Ida Moss"), "Hi Attendee");
     assert_eq!(chat_text(SECOND, "Rae Voss"), "Hi Attendee");
+    // An overview that was asked for before comes in now: the account
+    // signed in is the other one.
+    signed_in(Some(&work(HAL)));
+    assert_eq!(owner_now(&path), "", "not taken again");
     // Its own sign-in, later in the same run.
-    signed_in();
+    signed_in(Some(&work(ME)));
     assert_eq!(owner_now(&path), canon(ME));
 }
 
@@ -1071,7 +1075,7 @@ fn another_account_signing_in_waits_for_the_last_ones_writes() {
     let mut alone = alone();
     let path = alone.on_disk("another-waits");
     forget();
-    signed_in();
+    signed_in(None);
     assert_eq!(owner_now(&path), canon(ME));
     let held = WRITER_HELD.lock().unwrap_or_else(|e| e.into_inner());
     assert!(keep_prejoin(attendee(MEETING, &[hidden(IDA, "Ida Moss")])));
@@ -1082,7 +1086,7 @@ fn another_account_signing_in_waits_for_the_last_ones_writes() {
         drop(held);
     });
     assert!(read_kept(&path).by_owner[&canon(ME)].contains_key(MEETING));
-    signed_in();
+    signed_in(None);
 }
 
 #[test]
