@@ -2241,6 +2241,19 @@ async fn a_pick_adds_nothing_when_the_tabs_cant_be_read_or_it_isnt_a_chats() {
     server.json("GET", &mt_tabs_url(thread), 429, json!({}));
     server.json("POST", MT, 201, json!({"value": {"id": "t"}}));
     assert!(pick(&client, thread).await.is_err());
+    // (A channel and its post that can be read, so that only what they are
+    // keeps the app out.)
+    let channel = "19:meet@thread.tacv2";
+    serve_tabs(&server, channel, &[]);
+    server.json(
+        "GET",
+        &format!(
+            "{CHAT}/v1/users/ME/conversations/{}/messages/1700000000123",
+            enc(channel)
+        ),
+        200,
+        json!({"properties": {}}),
+    );
     for not in [
         "19:meet@thread.tacv2",
         "19:meet@thread.tacv2;messageid=1700000000123",
