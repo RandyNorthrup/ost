@@ -9660,8 +9660,6 @@ const REQUESTS_STEM: &str = "chat-requests";
 const ACCOUNT_STEM: &str = "account";
 /// Scheduled messages' cancels still on their way (TASK-1178).
 pub(crate) const CANCELS_STEM: &str = "scheduled-cancels";
-/// A person's own actions still waiting out a hold (TASK-1179).
-pub(crate) const USER_ACTIONS_STEM: &str = "user-actions";
 /// The sign-in's own account (its token's identity, lowercased as my_mri
 /// is), or None while none is known (TASK-1178). Not my_mri: that copy
 /// may lag behind an account change.
@@ -9695,9 +9693,9 @@ const PROFILE_STATE_STEMS: &[&str] = &[
     crate::event_forms_kept::STEM,
     DRAFTS_STEM,
     REQUESTS_STEM,
+    USER_ACTIONS_STEM,
     ACCOUNT_STEM,
     CANCELS_STEM,
-    USER_ACTIONS_STEM,
 ];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
@@ -9752,12 +9750,6 @@ fn request_listed(chat_id: &str, request: bool) -> bool {
 /// another's.
 /// None without a state folder (no HOME): nothing is kept rather than
 /// kept in the shared temp folder.
-/// The kept actions' file (TASK-1179), for the code outside this module
-/// that opens the store.
-pub(crate) fn user_actions_file() -> Option<std::path::PathBuf> {
-    state_file(USER_ACTIONS_STEM)
-}
-
 fn state_file(stem: &str) -> Option<std::path::PathBuf> {
     let dir = teams_cli::private_fs::state_dir()?;
     Some(profile_state_path(
@@ -9765,6 +9757,15 @@ fn state_file(stem: &str) -> Option<std::path::PathBuf> {
         stem,
         teams_cli::config::profile().as_deref(),
     ))
+}
+
+/// A person's own actions still waiting out a hold (TASK-1179).
+pub(crate) const USER_ACTIONS_STEM: &str = "user-actions";
+
+/// The kept actions' file (TASK-1179), for the code outside this module
+/// that opens the store.
+pub(crate) fn user_actions_file() -> Option<std::path::PathBuf> {
+    state_file(USER_ACTIONS_STEM)
 }
 
 /// `dir` is OST's state folder (`private_fs::state_dir`).
