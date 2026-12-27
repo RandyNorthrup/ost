@@ -4315,7 +4315,7 @@ impl qobject::Backend {
                     // collections).
                     "policy" => {
                         let read = api::custom_emoji::effective_policies(&client, &["teamsEventsPolicy"]).await
-                            .inspect_err(|e| tracing::warn!("events: the policy wasn't read: {}", short_error(e))).ok();
+                            .inspect_err(|e| tracing::warn!("events: the policy wasn't read: {}", api::client::log_error(e, 200))).ok();
                         let access = api::event_access::rules(read.as_ref(), api::ecs::setting("virtualEvents", "enableTownHallEventAccessbyAdminPolicy").as_ref());
                         let pol = read.unwrap_or_default();
                         let find = |k: &str| -> Option<serde_json::Value> {
