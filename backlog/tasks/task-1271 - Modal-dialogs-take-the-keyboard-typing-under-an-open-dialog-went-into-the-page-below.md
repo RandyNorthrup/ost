@@ -26,6 +26,7 @@ While one of about 60 modal dialogs was open, the keyboard stayed where it was: 
 - [x] #2 With a dialog open a letter doesn't reach the field under it, Tab stays in the dialog and reaches a button that takes the focus, and the field has the focus again after closing: a test over twelve real dialogs, red without the line
 - [x] #3 A dialog that puts the focus on a field of its own still ends up on that field
 - [x] #4 Esc closes the dialogs whose closing rule allows it, which are all of them; those with a form are named for the live look
+- [x] #6 A dialog that opens with an answer, while somebody may be typing: Enter and Space press nothing in it
 - [ ] #5 Looked at live: the form dialogs below opened over a half-typed message, Esc before and after typing in them, against Teams
 <!-- AC:END -->
 
@@ -37,6 +38,8 @@ The rule is in tools/lint/qml_keyboard.py (`modals_without_focus`): each Popup, 
 Esc: every one of these dialogs already allowed it (Qt's default closing rule, or `Popup.CloseOnEscape` written out; none is set to stay open), and it worked as soon as something in the dialog had been clicked. So nothing typed can be lost that couldn't be before: a dialog with nothing clicked in it holds nothing typed.
 
 With a form, and no field that has the focus at the start, for the live look: Edit channel (ChannelEditDialog), Upload an image (BannerImageDialog), Register, the collection and Save this event as a template (EventsView), Email reminder (OutlookEmailReminder), the recap's styles (MeetingRecapsView), Create rooms (BreakoutTab), New folder (CloudPicker), Microsoft Editor Settings (OutlookEditorSettings). About a tab's app (TabAboutDialog) has text only.
+
+None of the 62 starts on a button. Six open with an answer and not under the click that asked: the last owner's notice (TeamActionDialog), Add members after a team or a private channel was made (AddMembersDialog), the notice after a code failed (JoinTeamPage), Share after publishing and an event's email (EventsView), Add to contacts (PeopleView). Enter and Space press nothing there (test_enter_presses_nothing_in_one_that_opens_by_itself; red when the notice's OK has the first focus).
 
 Most buttons in these dialogs still take the mouse only; they become Tab stops in TASK-0857's batches. Until then Tab does nothing in such a dialog, where it moved through the page under it before.
 

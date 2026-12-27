@@ -22,7 +22,7 @@ Item {
     AppHostBackend { id: appHost }
     // (The app window's part the shortcuts' dialog reads.)
     QtObject { id: window; property string shortcutProfile: ""; function setShortcutProfile() {} }
-    Component.onCompleted: { Backends.core = backend; Backends.chat = chatBackend; Backends.appHost = appHost }
+    Component.onCompleted: { Backends.core = backend; Backends.chat = chatBackend; Backends.appHost = appHost; Backends.settings = settingsBackend }
 
     TextInput { id: under; width: 300; height: 30; activeFocusOnTab: true }
 
@@ -38,6 +38,23 @@ Item {
     Component { id: recapShare; Ost.RecapShareDialog { function go() { openFor({}) } } }
     Component { id: shortcuts; Ost.KeyboardShortcuts { function go() { open() } } }
     Component { id: moderators; Ost.ModeratorsDialog { function go() { start() } } }
+    // (Those that open with an answer, not under the click that asked.)
+    SettingsBackend { id: settingsBackend }
+    QtObject { id: webAppsProfile }
+    Component { id: lastOwner; Ost.TeamActionDialog { function go() { start("lastOwner", "Team") } } }
+    Component { id: addMembers; Ost.AddMembersDialog { function go() { start("g1", "19:t", "Team") } } }
+    Component { id: joinTeam; Ost.JoinTeamPage {
+        function go() { chatBackend.channelActionResult = JSON.stringify({ op: "team-join-code", channel: "", ok: false, error: "404", n: 1 }) }
+    } }
+    Component { id: events; Ost.EventsView {
+        width: 1100; height: 900
+        property bool preview: false
+        function go() { if (preview) emailEditorForTest(0, true); else shareForTest(true) }
+    } }
+    Component { id: people; Ost.PeopleView {
+        width: 1100; height: 900
+        function go() { addPhoneContact("5550100") }
+    } }
 
     TestCase {
         id: t
@@ -97,6 +114,35 @@ Item {
             compare(top.Window.activeFocusItem, under, "back where it was")
             keyClick("c")
             compare(under.text, "ac")
+        }
+
+        /// Somebody types a message while the answer comes in: their next
+        /// Enter or Space meets the dialog, and must press nothing in it.
+        function test_enter_presses_nothing_in_one_that_opens_by_itself_data() {
+            return [
+                { tag: "leaving a team: you're the last owner", made: lastOwner },
+                { tag: "a team was made: add members", made: addMembers, field: true },
+                { tag: "joining by code failed", made: joinTeam },
+                { tag: "an event was published: share it", made: events, props: { current: { id: "e1", title: "Event", state: "Published" } } },
+                { tag: "an event's email", made: events, props: { preview: true, current: { id: "e1", title: "Event" }, emailTemplateList: [{ templateId: "t1", templateType: "EventRecording" }] } },
+                { tag: "add to contacts", made: people, field: true }
+            ]
+        }
+        function test_enter_presses_nothing_in_one_that_opens_by_itself(d) {
+            const it = createTemporaryObject(d.made, top, d.props || {})
+            under.forceActiveFocus()
+            keyClick("a")
+            it.go()
+            tryVerify(() => top.Window.activeFocusItem !== under, 2000, "it opened, with the keyboard")
+            wait(0)
+            const first = top.Window.activeFocusItem
+            compare(first instanceof TextInput, !!d.field, "" + first)
+            const asked = [chatBackend.mockCalls.length, backend.mockCalls.length]
+            for (const k of [Qt.Key_Return, Qt.Key_Space, Qt.Key_Enter]) keyClick(k)
+            wait(0)
+            compare(top.Window.activeFocusItem, first, "still open, with the focus where it was")
+            compare([chatBackend.mockCalls.length, backend.mockCalls.length], asked, "nothing was asked for")
+            compare(under.text, "a")
         }
     }
 }
