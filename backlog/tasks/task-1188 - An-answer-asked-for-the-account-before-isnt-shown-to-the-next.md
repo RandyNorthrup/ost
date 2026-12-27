@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T03:19:00Z'
-updated_date: '2026-12-27T05:34:00Z'
+updated_date: '2026-12-27T14:45:00Z'
 labels:
   - accounts
   - start
@@ -73,4 +73,8 @@ Built so far (#1074, 17c7f66cd; CI green, Coverage passed with 1734 app lines, C
 - Ticked by tests: #3 (a_refusal_restarts_only_once_an_account_was_loaded, a_refusal_goes_one_way_and_restarts_once_nothing_holds_it, a_refusals_restart_restarts_again_only_after_a_finished_load, a_refusals_drop_leaves_a_sign_in_stored_since); #4 (backend_helper_tests: a message given back while the restart waits is in its drafts file after it, one of A's after B's sign-in or a sign-out goes nowhere, the same account signing in again gets it back); #6 (a_restarts_reason_is_codes_only_and_reads_back; the audio-start CI case hands the whole value on).
 - #2's holds are tested (what_holds_a_refusals_restart, every_download_upload_clip_and_recording_holds_the_restart, a_download_holds_the_restart_until_it_has_run, every_way_a_message_leaves_its_box_goes_through_the_outbox_or_holds_the_restart), with drills W1 and W2 red in cloud run box9 and W4 and W5 red in run 1188w. Drill W3 (a writer's call unwrapped) stayed green: the scan every_file_written_for_the_person_holds_the_restart counted parentheses inside strings and comments. Its fix is the next PR (W3 and W6 red in run scan1188); all 15 writer calls were checked wrapped by hand meanwhile.
 - Open: #1, the sign-in page during #2's wait, and #5 are seen only live (the restart into the sign-in page with its reason, the window coming back as it was, the notification): a look of its own, to be booked (a refusal brought about with the harness's refusesession in a test build, on a desktop with a tray and notifications). A policy refusal goes through the same refused() (tested); its page is seen live only when a policy refuses.
+
+Built so far (#1133), tests only: the scan every_file_written_for_the_person_holds_the_restart (which drill W3 above didn't turn red) reads the code alone: strings, character literals and comments are blanked, and a writer's call counts as wrapped only while one of the parentheses open around it is account_restart::download's or download_now's. A test of its own, the_restart_scan_reads_only_code, covers each kind of literal and comment.
+- Cloud run on the branch's code: clippy and build clean, account_restart:: 25 passed. Drill W3 (the folder ZIP's call unwrapped) and W6 (the same call after an opener closed earlier on its line) are red only at the scan, naming backend_files.rs:1320; drill S1 (the blanking off) is red only at the new test. CI green at 57410b37c.
+- All 15 writer calls in the desktop's sources are wrapped, so the app doesn't change. #1, #2 and #5 stay open as above.
 <!-- SECTION:NOTES:END -->
