@@ -51,6 +51,14 @@ pub mod qobject {
         #[cxx_name = "layerPrepare"]
         fn layer_prepare(self: Pin<&mut WindowTool>, scope: &QString, layer: i32) -> bool;
 
+        /// Before the window first shows, on KWin: a layer-shell surface over
+        /// everything for another layer-shell window's menus, which takes the
+        /// keyboard as it shows; KWin gives it back when the window hides
+        /// (TASK-1148). False elsewhere: the menus stay in their own window.
+        #[qinvokable]
+        #[cxx_name = "layerMenuPrepare"]
+        fn layer_menu_prepare(self: Pin<&mut WindowTool>, scope: &QString) -> bool;
+
         /// Anchor the layer surface to the work area's edges in `anchors`
         /// (top 1, bottom 2, left 4, right 8) with these margins.
         #[qinvokable]
@@ -117,6 +125,12 @@ unsafe extern "C" {
     /// Its layer-shell window: exclusive zone -1, on its QWindow's screen
     /// (src/native.cpp).
     fn ost_item_layer_overlay(item: *mut core::ffi::c_void);
+    /// Make `item`'s window the surface of a layer-shell window's menus, on
+    /// KWin (src/native.cpp).
+    fn ost_item_layer_menu_prepare(
+        item: *mut core::ffi::c_void,
+        scope: *const core::ffi::c_char,
+    ) -> bool;
     /// A pointer move with no button to scene point (x, y) of `item`'s window (src/native.cpp).
     fn ost_item_window_hover(item: *mut core::ffi::c_void, x: f64, y: f64) -> bool;
     /// A Rectangle's existing border's width and ARGB colour; false when it has none (src/native.cpp).
@@ -174,6 +188,14 @@ impl qobject::WindowTool {
         // SAFETY: as in exposed; `scope` is NUL-terminated and outlives the
         // call (native.cpp copies it into a QString).
         unsafe { ost_item_layer_prepare(self.item(), scope.as_ptr(), layer) }
+    }
+
+    pub fn layer_menu_prepare(self: Pin<&mut Self>, scope: &QString) -> bool {
+        let Ok(scope) = std::ffi::CString::new(scope.to_string()) else {
+            return false;
+        };
+        // SAFETY: as in layer_prepare.
+        unsafe { ost_item_layer_menu_prepare(self.item(), scope.as_ptr()) }
     }
 
     pub fn layer_place(
