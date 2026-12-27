@@ -18,8 +18,8 @@ import com.ost.desktop
 //   32 px picture at 12, the name (14/20 #424242, the match bold) and
 //   Teams' second line (12/16 #616161). Picks become white 25.33 px pills
 //   (24 px picture, the name 14 px, a 12 px dismiss).
-// - Under the picker, OST's own line when the search finds something that
-//   can't join the picks (Teams' picker leaves it out without a word).
+// - Under the picker, OST's own line when all the search finds can't join
+//   the picks (Teams' picker leaves it out without a word).
 // - "Message preview" over a #F5F5F5 box (0.67 #E0E0E0, radius 6, 534.67
 //   x 329.33): "Add a message (optional)" (14/20, padding 10 16 8 12), the
 //   file card (320 x 236 at 13.67, 42.67: a #FAFAFA head 56.67 tall with the
@@ -163,9 +163,11 @@ Popup {
     // nothing is picked; people add up and go together to their chat.
     readonly property bool single: picked.some(p => p.kind === "chat")
     function canPick(s) { return !single && (s.kind !== "chat" || picked.length === 0) }
-    // What was found can't join the picks: said, or it looks as if there
+    // All that was found can't join the picks: said, or it looks as if there
     // were no such chat or person (the backend refuses it in the same words).
-    readonly property bool leftOut: found.some(s => !picked.some(p => same(p, s)) && !canPick(s))
+    // Not while something is offered: people are searched for by names that
+    // are in chats' names too.
+    readonly property bool leftOut: !suggestions.length && found.some(s => !picked.some(p => same(p, s)) && !canPick(s))
     readonly property string leftOutLine: leftOut ? qsTr("A chat or channel can only be shared to by itself") : ""
     onLeftOutLineChanged: if (opened && leftOutLine) contentItem.Accessible.announce(leftOutLine)
     function pick(s) {
@@ -538,11 +540,11 @@ Popup {
         }
     }
 
-    // The suggestions, over everything under the picker but its line.
+    // The suggestions, over everything under the picker.
     Rectangle {
         objectName: "suggestionList"
         visible: root.suggestions.length > 0 && pickerInput.activeFocus
-        x: picker.x; y: picker.y + picker.height + 4 + (leftOutText.visible ? leftOutText.height + 4 : 0); width: picker.width
+        x: picker.x; y: picker.y + picker.height + 4; width: picker.width
         height: Math.min(225, root.suggestions.length * 52 + 4)
         radius: 4; color: root.th.surface
         FluentSurface { anchors.fill: parent; depth: 16; radius: 4; color: root.th.surface; z: -1 }

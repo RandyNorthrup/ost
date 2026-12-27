@@ -16,9 +16,9 @@ Opened from Share in a search file card's ··· (Grid view). Measured on winpc 
 - **One conversation:** Teams' dialog shares to one destination: a chat or a channel alone, or
   people together (their 1:1 or group chat). Once something is picked its picker offers no more
   chats or channels, and says nothing about it; no text of Teams' for this is known. OST says it
-  in its own words when a search finds something that can't join the picks: "A chat or channel can
-  only be shared to by itself", under the picker, until the search or the picks change. The
-  backend refuses such a mix with the same words (TASK-1070).
+  in its own words when all a search finds can't join the picks: "A chat or channel can only be
+  shared to by itself", under the picker, until the search or the picks change. While somebody is
+  offered it says nothing. The backend refuses such a mix with the same words (TASK-1070).
 - **Access check:** picking a person runs SharePoint's `CheckPermissions`
   (`{"recipients":[{"email":"i:0#.f|membership|<upn>"}]}`, reply `hasAccess`). Anyone who
   can't open the file puts "The recipient can't access this item" and Give access under the

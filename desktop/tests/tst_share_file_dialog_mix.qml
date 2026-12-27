@@ -139,19 +139,21 @@ Item {
             compare(JSON.parse(post[3]).targets.map(t => t.id), ["19:launch@thread.v2"])
         }
 
-        // People and a chat found: the people are offered under the line,
-        // and Enter takes the first of them.
-        function test_the_list_stays_clear_of_the_line() {
+        // People and a chat found: the people are offered and nothing is
+        // said, until the search finds the chat alone.
+        function test_people_offered_nothing_said() {
             pick(root.ann)
             search("be", [root.design, root.ben])
-            compare(line(), root.why)
             compare(offered(), ["Ben Ito"])
-            const list = named("suggestionList"), text = named("leftOutLine")
-            verify(list.visible)
-            verify(list.y >= text.y + text.height, "the list covers the line")
+            compare(line(), "")
+            found([root.design])
+            compare(offered(), [])
+            compare(line(), root.why)
+            found([root.design, root.ben])
+            compare(line(), "")
+            verify(named("suggestionList").visible)
             keyClick(Qt.Key_Return)
             compare(picked(), ["Ann Lee", "Ben Ito"])
-            compare(line(), "")
             compare(input().text, "")
         }
 
