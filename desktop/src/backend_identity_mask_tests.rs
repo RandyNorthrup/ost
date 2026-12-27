@@ -2087,8 +2087,12 @@ fn card_inputs_come_back_from_the_version_shown() {
 /// through note_compliance before admission.
 #[test]
 fn a_lobby_return_keeps_the_recorders_changes() {
-    let src = include_str!("backend.rs");
-    let at = src.find("if let Some((pending, _, _)) = slot").unwrap();
+    assert!(
+        include_str!("backend.rs")
+            .contains("tagged_call_logic::lobby_return_event(&mut slot, &tag, json)")
+    );
+    let src = include_str!("tagged_call_logic.rs");
+    let at = src.find("let (pending, _, _) = slot").unwrap();
     let branch = &src[at..];
     let branch = &branch[..branch.find("lobby_admission(json)").unwrap()];
     assert!(branch.contains("pending.note_compliance(&v)"));
