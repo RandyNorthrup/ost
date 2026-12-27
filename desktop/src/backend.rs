@@ -4509,6 +4509,60 @@ mod join_audio_tests {
         assert_eq!(as_shown_step(false, false, true), AsShown::Nothing);
     }
 
+    // TASK-1324: a consult whose recording asks shuts the mic. The call held
+    // for it is muted with the window, in the same step and again before
+    // it's taken off hold: never an open mic under a window that shows
+    // "muted". A click then opens it.
+    #[test]
+    fn a_consult_that_asks_leaves_the_first_call_no_open_mic() {
+        use teams_cli::calling::consult::{Consult, Person};
+        let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        let window = || WINDOW_MUTED.load(std::sync::atomic::Ordering::SeqCst);
+        // You talk in the first call, then start a consult.
+        let talking = || {
+            window_shows_muted(false);
+            let slot = CallSlot {
+                active: Some(ActiveCall::invited_for_tests(
+                    serde_json::json!({ "links": {} }),
+                    None,
+                )),
+                consult_tag: Some("cccccccccccc".into()),
+                consult_state: Consult::Connected {
+                    target: Person {
+                        mri: "8:orgid:abc".into(),
+                        name: "Ada".into(),
+                    },
+                },
+                ..Default::default()
+            };
+            assert!(!mic_shut(&slot));
+            slot
+        };
+        fn mic_shut(slot: &CallSlot) -> bool {
+            slot.active.as_ref().unwrap().mic_muted_for_tests()
+        }
+        // Its recording asks while you consult.
+        let slot = talking();
+        shut_for_consult(&slot);
+        assert!(window() && mic_shut(&slot), "the first call's mic is open");
+        // It asked as it was answered: the window shows its mute.
+        let mut slot = talking();
+        window_shows_muted(true);
+        assert!(consult_over(&mut slot), "the first call isn't resumed");
+        assert!(
+            window() && mic_shut(&slot),
+            "the first call comes back with an open mic, shown muted"
+        );
+        // Nothing holds a click back now.
+        assert!(!consent_blocks(&slot) && !consult_blocks(&slot));
+        slot.active.as_ref().unwrap().set_muted(false);
+        assert!(!mic_shut(&slot));
+        // Nothing asked: the first call comes back as it was.
+        let mut slot = talking();
+        assert!(consult_over(&mut slot));
+        assert!(!window() && !mic_shut(&slot), "muted for nothing");
+    }
+
     // The mirror has one writer, where the mute is decided: a window update
     // queued earlier (a store's "unmuted") that runs after a click's task
     // mirrored "muted" leaves the mirror as the click set it, and the call
@@ -6245,26 +6299,74 @@ fn names_consent(json: &str) -> bool {
 /// A recording consent change of a call of ours that isn't the one shown,
 /// taken by that call where it is (TASK-1200): the main meeting on hold for
 /// a breakout room or waiting in its lobby, the meeting a move is leaving
-/// (it still sends), the pre-join's preheated call. Its mic, camera and
-/// sharing are shut with the change; the window asks once the call is
-/// shown. Whether it changed.
+/// (it still sends), the pre-join's preheated call, a consult (TASK-1324).
+/// Its mic, camera and sharing are shut with the change; the window asks
+/// once the call is shown. Whether it changed.
 fn consent_elsewhere(slot: &mut CallSlot, tag: &str, v: &serde_json::Value) -> bool {
     let held = slot.held_main.as_mut().map(|(c, _, _)| c);
     let lobby = slot.lobby_return.as_mut().map(|(c, _, _)| c);
     let preheat = slot.preheat.as_mut().and_then(|p| p.call.as_mut());
-    let Some(call) = [held, lobby, slot.moved_from.as_mut(), preheat]
+    let consult = slot.consult.as_mut();
+    let Some(call) = [held, lobby, slot.moved_from.as_mut(), preheat, consult]
         .into_iter()
         .flatten()
         .find(|c| c.call_tag().eq_ignore_ascii_case(tag))
     else {
-        // The preheated call still being placed: kept for it.
-        let placing = slot.preheat.as_ref();
-        if placing.is_some_and(|p| p.tag.eq_ignore_ascii_case(tag)) {
+        // The preheated call or the consult still being placed: kept for it.
+        let placing = slot.preheat.as_ref().map(|p| p.tag.as_str());
+        let own = |t: Option<&str>| t.is_some_and(|t| t.eq_ignore_ascii_case(tag));
+        if own(placing) || own(slot.consult_tag.as_deref()) {
             slot.keep_early_consent(tag.to_string(), v, &user_mri_any_thread());
         }
         return false;
     };
     placed_consent(call, v)
+}
+
+/// The consult's recording asks for our agreement: its mic stays shut until
+/// it's the call shown, whose window can ask (TASK-1324).
+fn consult_blocks(slot: &CallSlot) -> bool {
+    slot.consult
+        .as_ref()
+        .is_some_and(|c| c.recording_consent_required())
+}
+
+/// The mic is shut for the consult, whose recording asks: the window shows
+/// it (its mute is the consult's while that's up).
+fn show_consult_muted(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, slot: &CallSlot) {
+    shut_for_consult(slot);
+    let _ = qt.queue(|_| calling::set_call_muted_shown(true));
+}
+
+/// Its part under the slot's lock: the window's mute, and the first call's
+/// in the same step.
+fn shut_for_consult(slot: &CallSlot) {
+    window_shows_muted(true);
+    first_takes_window_mute(slot);
+}
+
+/// The first call of a consult, waiting on hold, is muted while the window
+/// says so: off hold it would else send with the window showing "muted".
+/// Never unmuted here (that's a click's, with its checks). The others are
+/// told, as after a click.
+fn first_takes_window_mute(slot: &CallSlot) {
+    if !WINDOW_MUTED.load(std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    let told = [
+        slot.active.as_ref().map(|call| mute_answered(call, true)),
+        slot.outgoing.as_ref().map(|call| {
+            call.set_muted(true);
+            call.publish_mute_request(true)
+        }),
+    ];
+    runtime().spawn(async move {
+        for told in told.into_iter().flatten() {
+            if let Err(e) = told.await {
+                tracing::warn!("mute state: {}", short_error(&e));
+            }
+        }
+    });
 }
 
 /// A conversation or roster update's recording consent: taken by the call
@@ -6354,7 +6456,8 @@ fn adopt_early_consent_placed(slot: &mut CallSlot, call: &mut OutgoingCall) {
 
 /// The window is told the consent the call just stored has now, queued
 /// while the slot is still ours: for the starts that don't go through
-/// `show_joined` (a placed call, a group call, a transfer's new call).
+/// `show_joined` (a placed call, a group call, a transfer's new call, a
+/// consult that becomes the call).
 fn tell_stored_consent(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     slot: &mut CallSlot,
@@ -7299,6 +7402,17 @@ fn consult_ended(
     qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>,
     slot: &mut CallSlot,
 ) -> Option<String> {
+    let resume = consult_over(slot);
+    publish_consult(qt, slot);
+    if !resume {
+        return None;
+    }
+    MediaCall::of(slot).and_then(|c| media_call_id(&c))
+}
+
+/// The slot's part of [`consult_ended`]: whether the first call is to be
+/// resumed.
+fn consult_over(slot: &mut CallSlot) -> bool {
     use teams_cli::calling::consult::{Action, Event};
     let (next, action) = slot.consult_state.step(Event::ConsultEnded);
     slot.consult_state = next;
@@ -7309,12 +7423,11 @@ fn consult_ended(
         // The reconnect watch read the consult call's media path: it reads
         // the first call's own session's again.
         watch_shown_media(slot);
+        // Before it's off hold: the window's mute, whatever the consult
+        // shut it for.
+        first_takes_window_mute(slot);
     }
-    publish_consult(qt, slot);
-    if !resume {
-        return None;
-    }
-    MediaCall::of(slot).and_then(|c| media_call_id(&c))
+    resume
 }
 
 /// The call shown's own media session's call health counts (an
@@ -15243,6 +15356,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         && consent_elsewhere(&mut *call_slot().lock().await, tag, &v)
     {
         tracing::info!("recording consent changed on a call not shown");
+        let slot = call_slot().lock().await;
+        let consult = slot.consult_tag.as_deref();
+        if consult.is_some_and(|t| t.eq_ignore_ascii_case(tag)) && consult_blocks(&slot) {
+            show_consult_muted(qt, &slot);
+        }
     }
     // Each call's roster pushes, counted whoever they're for (the
     // preheat's too): whether that call's pushes reach us (TASK-0876).
@@ -16792,6 +16910,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             slot.consult_tag = None;
             slot.outgoing = Some(consult);
             publish_consult(qt, &slot);
+            // Its own recording consent, which nobody was asked (TASK-1324).
+            tell_stored_consent(qt, &mut slot);
             drop(slot);
             let _ = qt.queue(move |_| {
                 calling::set_call_held(false);

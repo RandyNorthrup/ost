@@ -9209,6 +9209,12 @@ call.mute_flag().as_ref(),
                 });
                 return;
             }
+            // So with a consult's own; the window asks once it's the call.
+            if !muted && consult_blocks(&slot) {
+                tracing::info!("unmute held back: the consult's recording asks for consent");
+                show_consult_muted(&qt, &slot);
+                return;
+            }
             // The meeting muted us: unmuting asks it first; the mic opens
             // when the roster says it let us (on_call_event). During a move
             // the call being left still sends: it's set too (TASK-1131).
@@ -9924,6 +9930,7 @@ call.mute_flag().as_ref(),
                         |m| call.set_muted(m),
                     );
                     show_started_mute(&qt, shown);
+                    first_takes_window_mute(&slot);
                     window_shows_audio(call.audio_on());
                     slot.consult = Some(call);
                     let (next, _) = slot.consult_state.step(Event::Answered);
@@ -10138,6 +10145,9 @@ call.mute_flag().as_ref(),
                     }
                     slot.outgoing = slot.consult.take();
                     publish_consult(&qt, &slot);
+                    // Its own recording consent, which nobody was asked
+                    // while it was a consult (TASK-1324).
+                    tell_stored_consent(&qt, &mut slot);
                     drop(slot);
                     // A silent merge moves the person's leg out of the held
                     // call: leaving it before the service has done so loses

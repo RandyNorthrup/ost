@@ -2065,6 +2065,70 @@ mod tests {
         } } })
     }
 
+    // TASK-1324: a consult takes its own recording consent while it's a
+    // consult (nobody can be asked yet: its mic stays shut), and the window
+    // is told it in the step that makes the consult the call shown.
+    #[test]
+    fn a_consults_recording_consent_is_taken_and_told_when_its_the_call() {
+        let backend = include_str!("backend.rs");
+        let calling = include_str!("backend_calling.rs");
+        let body = |text: &'static str, start: &str, end: &str| {
+            let from = &text[text.find(start).unwrap()..];
+            &from[..from.find(end).unwrap()]
+        };
+        let in_order = |text: &str, steps: &[&str]| {
+            let mut from = 0;
+            for step in steps {
+                let at = text[from..].find(step);
+                from += at.unwrap_or_else(|| panic!("missing, or too early: {step}")) + step.len();
+            }
+        };
+        // Its events reach it, also while it rings.
+        let elsewhere = body(backend, "\nfn consent_elsewhere(", "\n}\n");
+        assert!(elsewhere.contains("let consult = slot.consult.as_mut();"));
+        assert!(elsewhere.contains("preheat, consult]"));
+        assert!(elsewhere.contains("own(slot.consult_tag.as_deref())"));
+        // Answered: what came while it rang, before its mic can open.
+        in_order(
+            body(calling, "    pub fn consult_call(", "\n    }\n"),
+            &[
+                "adopt_early_consent_placed(&mut slot, &mut call);",
+                "settle_start_gated(",
+                "first_takes_window_mute(&slot);",
+                "slot.consult = Some(call);",
+            ],
+        );
+        // A click on Unmute meanwhile, before any call is unmuted.
+        in_order(
+            body(calling, "    fn mute_to(", "\n    }\n"),
+            &[
+                "if !muted && consult_blocks(&slot) {",
+                "show_consult_muted(&qt, &slot);",
+                "return;",
+                "call.set_muted(muted);",
+            ],
+        );
+        // It becomes the call: merged, or the held call ended.
+        in_order(
+            body(calling, "    pub fn consult_merge(", "\n    }\n"),
+            &[
+                "slot.outgoing = slot.consult.take();",
+                "tell_stored_consent(&qt, &mut slot);",
+                "drop(slot);",
+            ],
+        );
+        in_order(
+            &backend[backend
+                .find("the held call ended; the consult call carries on")
+                .unwrap()..],
+            &[
+                "slot.outgoing = Some(consult);",
+                "tell_stored_consent(qt, &mut slot);",
+                "drop(slot);",
+            ],
+        );
+    }
+
     // TASK-1200: a meeting we were invited into (answered) takes its
     // recording consent as a joined one does. When the meeting asks our
     // agreement, the call is muted under the slot's lock, before the
