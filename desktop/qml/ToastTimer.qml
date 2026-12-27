@@ -4,11 +4,11 @@
 import QtQuick
 
 // The in-app toast's time (TASK-1022): until the main window has been
-// shown once in this run (OST started in the tray, or minimized at start),
-// a toast's time waits for it, so a message shown at start is still there
-// to read when someone first opens the window. After that a toast runs its
-// time at once, the window shown or not, as before: one raised while OST
-// sat in the tray all afternoon isn't kept for hours.
+// shown once in this run (OST started in the tray), a toast's time waits
+// for it, so a message shown at start is still there to read when someone
+// first opens the window. After that a toast runs its time at once, the
+// window shown or not, as before: one raised while OST sat in the tray all
+// afternoon isn't kept for hours.
 Timer {
     id: root
     /// Whether the window is shown (visible, not minimized).
