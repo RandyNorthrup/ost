@@ -1633,6 +1633,59 @@ pub fn kept_chat_list_path() -> Option<PathBuf> {
     Config::config_dir().ok().map(|d| d.join("chat-list.json"))
 }
 
+/// The desktop's device settings (`desktop.json`), every profile's:
+/// `$XDG_CONFIG_HOME/ost`, else `~/.config/ost`.
+pub fn desktop_settings_path() -> Option<PathBuf> {
+    use crate::private_fs::env_os;
+    env_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .map(|b| b.join("ost").join("desktop.json"))
+}
+
+/// Where downloads go, by the desktop's settings and the organization's
+/// policy as they are on disk (`teams-cli`; the desktop asks
+/// [`download_dir_in`] with the settings it holds).
+pub fn download_dir() -> Option<PathBuf> {
+    let mut settings: serde_json::Map<String, serde_json::Value> = desktop_settings_path()
+        .and_then(|p| fs::read(p).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let locked = crate::policy::current().locked_settings();
+    let by_policy = locked.contains_key("downloadDir");
+    settings.extend(locked);
+    download_dir_in(&settings, by_policy)
+}
+
+/// Where downloads go: Settings ▸ Files and links' location (`settings`'
+/// `downloadDir`), else $XDG_DOWNLOAD_DIR, else ~/Downloads. `by_policy`:
+/// the organization's policy sets the location.
+pub fn download_dir_in(
+    settings: &serde_json::Map<String, serde_json::Value>,
+    by_policy: bool,
+) -> Option<PathBuf> {
+    use crate::private_fs::env_os;
+    let set = settings.get("downloadDir").and_then(|d| d.as_str());
+    // The folder the organization's policy sets, made when it's missing;
+    // never another one (no download when it can't be made).
+    if by_policy {
+        let dir = PathBuf::from(set?);
+        if !dir.is_dir()
+            && let Err(e) = fs::create_dir_all(&dir)
+        {
+            tracing::warn!("the download folder the policy sets: {e}");
+            return None;
+        }
+        return Some(dir);
+    }
+    if let Some(dir) = set.filter(|d| !d.is_empty() && Path::new(d).is_dir()) {
+        return Some(PathBuf::from(dir));
+    }
+    env_os("XDG_DOWNLOAD_DIR")
+        .map(PathBuf::from)
+        .or_else(|| env_os("HOME").map(|h| PathBuf::from(h).join("Downloads")))
+}
+
 /// The files "Activity in other accounts and orgs" is read from: the
 /// device's accounts, the pinned orgs and every account's summary. A
 /// window checks when they last changed before reading them again.
@@ -1772,6 +1825,56 @@ mod web_wipe_marker_tests {
         let m = web_wipe_marker().expect("a config folder");
         assert!(m.ends_with(WEB_WIPE_MARKER));
         assert_eq!(m.parent(), Config::config_dir().ok().as_deref());
+    }
+}
+
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+mod download_dir_tests {
+    use super::*;
+    use crate::private_fs::test_home::TestHome;
+
+    fn set(dir: &Path) -> serde_json::Map<String, serde_json::Value> {
+        [("downloadDir".to_string(), serde_json::json!(dir))]
+            .into_iter()
+            .collect()
+    }
+
+    /// Downloads go to the folder set, when it's there, else to Downloads;
+    /// one the organization sets is made, and nothing else takes its place.
+    #[test]
+    fn downloads_go_where_the_settings_or_the_organization_say() {
+        let home = TestHome::new("download-dir");
+        let downloads = Some(home.path().join("Downloads"));
+        let mine = home.path().join("mine");
+        assert_eq!(download_dir_in(&Default::default(), false), downloads);
+        assert_eq!(download_dir_in(&set(Path::new("")), false), downloads);
+        assert_eq!(download_dir_in(&set(&mine), false), downloads);
+        std::fs::create_dir(&mine).unwrap();
+        assert_eq!(download_dir_in(&set(&mine), false), Some(mine));
+
+        let theirs = home.path().join("org/downloads");
+        assert_eq!(download_dir_in(&set(&theirs), true), Some(theirs.clone()));
+        assert!(theirs.is_dir());
+        // (A file where one of its folders should be.)
+        std::fs::write(home.path().join("file"), b"x").unwrap();
+        let cant = home.path().join("file/downloads");
+        assert_eq!(download_dir_in(&set(&cant), true), None);
+        assert_eq!(download_dir_in(&Default::default(), true), None);
+    }
+
+    /// `teams-cli` reads the folder from the desktop's settings file.
+    #[test]
+    fn the_command_line_reads_the_desktops_settings() {
+        let home = TestHome::new("download-dir-file");
+        let file = home.path().join(".config/ost/desktop.json");
+        assert_eq!(desktop_settings_path(), Some(file.clone()));
+        let mine = home.path().join("mine");
+        std::fs::create_dir(&mine).unwrap();
+        assert_eq!(download_dir(), Some(home.path().join("Downloads")));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, serde_json::to_vec(&set(&mine)).unwrap()).unwrap();
+        assert_eq!(download_dir(), Some(mine));
     }
 }
 

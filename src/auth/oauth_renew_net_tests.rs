@@ -347,46 +347,6 @@ async fn a_token_asked_before_a_sign_out_is_not_minted_after_it() {
     );
 }
 
-/// A sign-out removes the desktop's files for this profile (its kept
-/// timelines and every state file on the one list the desktop's own
-/// sign-out uses, `profile_state`, TASK-1222), keeps another profile's,
-/// and doesn't mind ones that aren't there.
-#[test]
-fn a_sign_out_removes_only_this_profiles_desktop_files() {
-    let dir = std::env::temp_dir().join(format!("ost-sign-out-files-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let (cache, state) = (dir.join("cache"), dir.join("state"));
-    for p in ["", "-work2"] {
-        std::fs::create_dir_all(cache.join(format!("timelines{p}/x"))).unwrap();
-        std::fs::write(cache.join(format!("timelines{p}/x/t.json")), "{}").unwrap();
-    }
-    std::fs::create_dir_all(&state).unwrap();
-    let stems: Vec<_> = crate::profile_state::ALL.iter().map(|f| f.stem()).collect();
-    assert!(stems.contains(&"meeting-masks"), "{stems:?}");
-    for stem in &stems {
-        for p in ["", "-work2"] {
-            std::fs::write(state.join(format!("{stem}{p}.json")), "[]").unwrap();
-        }
-    }
-    // (No drafts for the first account: it's fine.)
-    std::fs::remove_file(state.join("drafts.json")).unwrap();
-
-    remove_desktop_account_files(&cache, &state, None);
-    assert!(!cache.join("timelines").exists());
-    for stem in &stems {
-        assert!(!state.join(format!("{stem}.json")).exists(), "{stem}");
-        assert!(state.join(format!("{stem}-work2.json")).exists());
-    }
-    assert!(cache.join("timelines-work2/x/t.json").exists());
-
-    remove_desktop_account_files(&cache, &state, Some("work2"));
-    assert!(!cache.join("timelines-work2").exists());
-    assert_eq!(std::fs::read_dir(&state).unwrap().count(), 0);
-    // Again, with nothing left: no harm.
-    remove_desktop_account_files(&cache, &state, Some("work2"));
-    std::fs::remove_dir_all(&dir).unwrap();
-}
-
 /// A work account's renewal that Azure AD throttles, or that can't reach
 /// it, fails and keeps the sign-in whole: the refresh token and every
 /// token stay as they were, and nobody is signed out (only a refused

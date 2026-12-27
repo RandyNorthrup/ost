@@ -1748,48 +1748,85 @@ fn clear_stored_sign_in() -> Result<()> {
     cleared
 }
 
-/// Clear stored credentials
+/// `teams-cli logout`: the stored sign-in and what OST keeps of the account
+/// on this device go, as at the desktop's own sign-out. Refused, with
+/// nothing removed, while the desktop runs in this profile: it holds the
+/// sign-in, the drafts and the queued messages in memory and would write
+/// them again.
 pub async fn logout() -> Result<()> {
+    // (The lock is held to the end, so none starts meanwhile.)
+    let _none_runs = no_desktop_runs(crate::instance::claim(
+        &crate::config::profile().unwrap_or_default(),
+    ))?;
+    // (Its address first: signing out clears it.)
+    let upn = Config::load()
+        .ok()
+        .and_then(|c| c.identity().and_then(|i| i.upn.clone()));
     let signed_out = sign_out();
+    // Off the desktop's list of accounts, with its org's pin.
+    let me = crate::config::profile().unwrap_or_default();
+    if crate::config::accounts().iter().any(|a| a.profile == me)
+        && let Err(e) = crate::config::record_account(None)
+    {
+        tracing::warn!("couldn't take the account off the list: {e}");
+    }
+    if let Some(upn) = upn
+        && crate::config::hub_pins().contains(&upn.to_lowercase())
+        && let Err(e) = crate::config::set_hub_pin(&upn, false)
+    {
+        tracing::warn!("pinned org not removed: {e}");
+    }
     // The desktop app's web storage (the embedded pages' Microsoft
     // session) goes too, at its next start, as its own sign-out does.
     if let Err(e) = crate::config::request_web_storage_wipe() {
         tracing::warn!("couldn't leave the web storage wipe marker: {e}");
     }
-    // And what the desktop keeps of the account on disk goes now, as its
-    // own sign-out removes it: the kept timelines and the state files on
-    // the one list (`profile_state`: queued sends, drafts, answered chat
-    // requests, the account marker, scheduled cancels, meetings' masking).
-    if let (Some(cache), Some(state)) = (
-        crate::api::disk_cache::base(),
-        crate::private_fs::state_dir(),
-    ) {
-        remove_desktop_account_files(&cache, &state, crate::config::profile().as_deref());
+    // And what the desktop keeps of the account on disk goes now, by the
+    // one function its own sign-out uses too (TASK-1293).
+    if let Some(at) = crate::sign_out::Places::here() {
+        let downloads = crate::config::download_dir();
+        let removed = crate::sign_out::remove_account(&at, downloads.as_deref());
+        removed.deleting.wait();
+        for line in rescued_lines(&removed.rescue, downloads.as_deref()) {
+            println!("{line}");
+        }
     }
     signed_out?;
     println!("Logged out.");
     Ok(())
 }
 
-/// The desktop app's per-account files (its `timeline_cache` folder and
-/// its state files, `profile_state`), named as the desktop names them:
-/// under the cache
-/// folder `cache` (`…/ost`) and the state folder `state`, for `profile`
-/// (None: the first account). Another profile's stay.
-fn remove_desktop_account_files(
-    cache: &std::path::Path,
-    state: &std::path::Path,
-    profile: Option<&str>,
-) {
-    let suffix = profile.map(|p| format!("-{p}")).unwrap_or_default();
-    let timelines = cache.join(format!("timelines{suffix}"));
-    match std::fs::remove_dir_all(&timelines) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => tracing::warn!("couldn't remove {}: {e}", timelines.display()),
+/// [`logout`]'s go-ahead: the instance lock it holds, or why it can't.
+fn no_desktop_runs(claim: crate::instance::Claim) -> Result<Option<crate::private_fs::FileLock>> {
+    match claim {
+        crate::instance::Claim::Free(lock) => Ok(lock),
+        crate::instance::Claim::Running => anyhow::bail!(
+            "OST is running with this account. Sign out in OST, or quit it and try again. Nothing was removed."
+        ),
     }
-    // (The same list as the desktop's own sign-out, TASK-1222.)
-    crate::profile_state::remove_signed_out(state, profile);
+}
+
+/// Where documents edited in their app went, as [`logout`] says it.
+fn rescued_lines(
+    rescue: &crate::sign_out::Rescue,
+    downloads: Option<&std::path::Path>,
+) -> Vec<String> {
+    let mut lines = Vec::new();
+    if rescue.moved > 0
+        && let Some(d) = downloads
+    {
+        lines.push(format!(
+            "Documents you edited after opening them in their app were moved to {}.",
+            d.join(crate::sign_out::EDITED_COPIES).display()
+        ));
+    }
+    if let Some(kept) = &rescue.kept_in {
+        lines.push(format!(
+            "Some documents you edited couldn't be moved to Downloads. They're kept in {}.",
+            kept.display()
+        ));
+    }
+    lines
 }
 
 #[cfg(test)]
@@ -1839,50 +1876,42 @@ mod device_sign_in_failure_tests {
 #[cfg_attr(ost_coverage, coverage(off))]
 mod logout_tests {
     use super::*;
+    use crate::instance::Claim;
 
-    /// `teams-cli logout` removes the desktop's files of this account
-    /// only: its timelines and state files, not another profile's.
+    /// `teams-cli logout` goes ahead only when no desktop runs in the
+    /// profile, and says that nothing was removed otherwise.
     #[test]
-    fn logout_removes_this_accounts_desktop_files() {
-        let root = std::env::temp_dir().join(format!(
-            "ost-logout-files-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let (cache, state) = (root.join("cache/ost"), root.join("state/ost"));
-        for d in ["timelines", "timelines-test2"] {
-            std::fs::create_dir_all(cache.join(d)).unwrap();
-            std::fs::write(cache.join(d).join("x"), b"t").unwrap();
-        }
-        std::fs::create_dir_all(&state).unwrap();
-        for f in [
-            "outbox.json",
-            "event-forms.json",
-            "drafts.json",
-            "held.json",
-            "chat-requests.json",
-            "user-actions.json",
-            "outbox-test2.json",
-            "drafts-test2.json",
-            "ddv.json",
-        ] {
-            std::fs::write(state.join(f), b"[]").unwrap();
-        }
-        remove_desktop_account_files(&cache, &state, None);
-        assert!(!cache.join("timelines").exists());
-        assert!(cache.join("timelines-test2/x").exists());
-        let mut left: Vec<String> = std::fs::read_dir(&state)
-            .unwrap()
-            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        left.sort();
-        assert_eq!(left, ["ddv.json", "drafts-test2.json", "outbox-test2.json"]);
-        // A profile's own go the same way; nothing left is fine.
-        remove_desktop_account_files(&cache, &state, Some("test2"));
-        remove_desktop_account_files(&cache, &state, Some("test2"));
-        assert!(!cache.join("timelines-test2").exists());
-        assert!(!state.join("outbox-test2.json").exists());
-        std::fs::remove_dir_all(&root).unwrap();
+    fn logout_is_refused_while_the_desktop_runs() {
+        assert!(no_desktop_runs(Claim::Free(None)).unwrap().is_none());
+        let refused = no_desktop_runs(Claim::Running).err().unwrap().to_string();
+        assert!(refused.contains("OST is running"), "{refused}");
+        assert!(refused.contains("Nothing was removed"), "{refused}");
+        // (Asked before anything goes.)
+        let src = include_str!("oauth.rs");
+        let f = &src[src.find("pub async fn logout()").unwrap()..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        let pos = |what: &str| f.find(what).unwrap_or_else(|| panic!("no {what} in:\n{f}"));
+        assert!(pos("no_desktop_runs(") < pos("sign_out();"));
+        assert!(pos("sign_out();") < pos("crate::sign_out::remove_account("));
+    }
+
+    /// Logout names the folder edited documents went to, each case.
+    #[test]
+    fn logout_says_where_edited_documents_went() {
+        let downloads = std::path::Path::new("/home/u/Downloads");
+        let none = crate::sign_out::Rescue::default();
+        assert!(rescued_lines(&none, Some(downloads)).is_empty());
+        let both = crate::sign_out::Rescue {
+            moved: 2,
+            kept_in: Some("/c/accounts/kept-1".into()),
+        };
+        assert_eq!(
+            rescued_lines(&both, Some(downloads)),
+            [
+                "Documents you edited after opening them in their app were moved to /home/u/Downloads/OST edited copies.",
+                "Some documents you edited couldn't be moved to Downloads. They're kept in /c/accounts/kept-1.",
+            ]
+        );
     }
 }
 

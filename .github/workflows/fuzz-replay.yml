@@ -237,6 +237,7 @@ on:
       - src/html_safe.rs
       - src/i18n.rs
       - src/identity.rs
+      - src/instance.rs
       - src/lib.rs
       - src/message_bus.rs
       - src/net.rs
@@ -245,6 +246,7 @@ on:
       - src/private_fs.rs
       - src/profile_state.rs
       - src/redact.rs
+      - src/sign_out.rs
       - src/test_support.rs
       - src/text.rs
       - src/tls.rs
@@ -484,6 +486,7 @@ on:
       - src/html_safe.rs
       - src/i18n.rs
       - src/identity.rs
+      - src/instance.rs
       - src/lib.rs
       - src/message_bus.rs
       - src/net.rs
@@ -492,6 +495,7 @@ on:
       - src/private_fs.rs
       - src/profile_state.rs
       - src/redact.rs
+      - src/sign_out.rs
       - src/test_support.rs
       - src/text.rs
       - src/tls.rs

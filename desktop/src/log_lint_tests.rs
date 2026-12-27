@@ -50,7 +50,6 @@ const REVIEWED: &[(&str, &str, usize)] = &[
     ("src/api/calendar.rs", "answer=%", 1),
     ("src/api/meeting_notes.rs", "answer=%", 1),
     ("src/api/outbox.rs", ".display()", 1),
-    ("src/auth/oauth.rs", ".display()", 1),
     ("src/calling/outgoing.rs", "body=%", 1),
     ("src/calling/recording.rs", ".display()", 2),
     ("src/calling/sign_detection.rs", ".display()", 3),

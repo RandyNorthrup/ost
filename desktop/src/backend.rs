@@ -95,82 +95,7 @@ pub fn request_open_link(link: String) {
     }
 }
 
-/// Where a profile's instance socket lives (main.rs listens on it), ""
-/// for the default profile. Inside Flatpak, in the app's own runtime
-/// folder, the one every instance of the app shares.
-pub fn instance_socket_for(profile: &str) -> Option<std::path::PathBuf> {
-    let runtime = std::path::PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?);
-    instance_socket_in(&runtime, std::env::var_os("FLATPAK_ID"), profile)
-}
-
-/// [`instance_socket_for`] in runtime folder `runtime`: only when that is
-/// a real folder of this user's that no one else can enter (0700, as XDG
-/// requires), so nobody else can put a socket of theirs where another
-/// launch hands its links, or reach this one.
-fn instance_socket_in(
-    runtime: &std::path::Path,
-    flatpak_id: Option<std::ffi::OsString>,
-    profile: &str,
-) -> Option<std::path::PathBuf> {
-    if !teams_cli::private_files::users_own_dir(runtime) {
-        static WARNED: std::sync::Once = std::sync::Once::new();
-        WARNED.call_once(|| {
-            tracing::warn!(
-                "the runtime folder isn't this user's own or others can write to it: no single-instance socket"
-            )
-        });
-        return None;
-    }
-    let mut dir = runtime.to_path_buf();
-    if let Some(id) = flatpak_id.filter(|i| !i.is_empty()) {
-        dir = dir.join("app").join(id);
-    }
-    Some(if profile.is_empty() {
-        dir.join("ost-desktop.sock")
-    } else {
-        dir.join(format!("ost-desktop-{profile}.sock"))
-    })
-}
-
-#[cfg(test)]
-#[cfg_attr(ost_coverage, coverage(off))]
-mod instance_socket_tests {
-    use super::instance_socket_in;
-    use std::os::unix::fs::PermissionsExt;
-
-    /// The socket goes only in a runtime folder that is the user's own and
-    /// not writable by others: not a shared folder, a link or a file.
-    #[test]
-    fn the_socket_needs_the_users_own_runtime_folder() {
-        let base = std::env::temp_dir().join(format!("ost-instance-socket-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&base);
-        let run = base.join("run");
-        std::fs::create_dir_all(&run).unwrap();
-        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert_eq!(
-            instance_socket_in(&run, None, ""),
-            Some(run.join("ost-desktop.sock"))
-        );
-        assert_eq!(
-            instance_socket_in(&run, Some("io.github.ost".into()), "test2"),
-            Some(run.join("app/io.github.ost/ost-desktop-test2.sock"))
-        );
-        for mode in [0o777, 0o775, 0o757, 0o1777, 0o755, 0o750, 0o710, 0o701] {
-            std::fs::set_permissions(&run, std::fs::Permissions::from_mode(mode)).unwrap();
-            assert_eq!(instance_socket_in(&run, None, ""), None, "{mode:o}");
-        }
-        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let link = base.join("link");
-        std::os::unix::fs::symlink(&run, &link).unwrap();
-        assert_eq!(instance_socket_in(&link, None, ""), None);
-        let file = base.join("file");
-        std::fs::write(&file, "").unwrap();
-        assert_eq!(instance_socket_in(&file, None, ""), None);
-        assert_eq!(instance_socket_in(&base.join("missing"), None, ""), None);
-        assert_eq!(instance_socket_in(std::path::Path::new(""), None, ""), None);
-        std::fs::remove_dir_all(&base).unwrap();
-    }
-}
+pub use teams_cli::instance::socket_for as instance_socket_for;
 
 /// A running profile's instance socket (main.rs's), if one answers.
 fn profile_socket(profile: &str) -> Option<std::os::unix::net::UnixStream> {
@@ -9082,32 +9007,7 @@ fn graphics_data_uri(path: &std::path::Path, sticker: bool) -> anyhow::Result<(S
 /// Where downloads go: Settings ▸ Files and links' location, else
 /// $XDG_DOWNLOAD_DIR, else ~/Downloads.
 fn download_dir() -> Option<std::path::PathBuf> {
-    use teams_cli::private_fs::env_os;
-    // The folder the organization's policy sets, made when it's missing;
-    // never another one (no download when it can't be made).
-    if setting_locked("downloadDir") {
-        let dir = load_settings()
-            .get("downloadDir")
-            .and_then(|d| d.as_str().map(std::path::PathBuf::from))?;
-        if !dir.is_dir()
-            && let Err(e) = std::fs::create_dir_all(&dir)
-        {
-            tracing::warn!("the download folder the policy sets: {e}");
-            return None;
-        }
-        return Some(dir);
-    }
-    if let Some(dir) = load_settings()
-        .get("downloadDir")
-        .and_then(|d| d.as_str())
-        .filter(|d| !d.is_empty())
-        && std::path::Path::new(dir).is_dir()
-    {
-        return Some(std::path::PathBuf::from(dir));
-    }
-    env_os("XDG_DOWNLOAD_DIR")
-        .map(std::path::PathBuf::from)
-        .or_else(|| env_os("HOME").map(|h| std::path::PathBuf::from(h).join("Downloads")))
+    teams_cli::config::download_dir_in(&load_settings(), setting_locked("downloadDir"))
 }
 
 /// Teams' notification for a finished download, "1 file was downloaded."
@@ -13082,6 +12982,9 @@ pub fn wipe_web_storage_if_signed_out() {
     // timelines and listings and the account's state files too: they go
     // here, before anything can show or send them (a draft saved as the
     // window closed after signing out goes too).
+    // (Not forget_what_is_held: this runs before the application is made
+    // and once it has quit, and clearing the outbox wakes the window's
+    // listener, there at neither.)
     crate::timeline_cache::clear();
     forget_kept_listings_everywhere();
     remove_profile_state_files();
@@ -13115,41 +13018,54 @@ pub fn remove_profile_if_requested() {
     crate::timeline_cache::clear();
 }
 
-/// This profile's state files (outbox, drafts, answered chat requests),
-/// by their exact names (another profile's name may end in
-/// "-<this profile>"), and its cached GIFs and stickers (its own folder).
+/// This profile's part of the account on this device, as `teams-cli
+/// logout` removes it (`sign_out::remove_account`, TASK-1293): its state
+/// files (outbox, drafts, answered chat requests, ...) and what
+/// [`after_removal`] names.
 fn remove_profile_state_files() {
-    if let Some(dir) = teams_cli::private_fs::state_dir() {
-        remove_state_files_in(&dir, teams_cli::config::profile().as_deref());
+    if let Some(at) = teams_cli::sign_out::Places::here() {
+        let downloads = download_dir();
+        let removed = teams_cli::sign_out::remove_account(&at, downloads.as_deref());
+        after_removal(&at, removed.rescue, downloads.as_deref());
     }
-    api::emoticons::forget_fun_media(&cache_base());
-    // (Its clip recordings and pasted pictures, and its meetings in the
-    // launcher: TASK-0995/0996.)
-    remove_account_files();
     crate::launcher_badge::clear_own_up_next();
-    remove_fetchable_account_content();
 }
 
-/// This profile's own account files (`account_files`): documents edited
-/// in their app since they were opened are moved to Downloads first, or
-/// kept aside when they can't be. Where they went is kept for the next
-/// start of any profile, which tells the person ([`show_sign_out_notices`]):
-/// OST quits or restarts in the same turn as a sign-out.
-fn remove_account_files() {
-    use crate::account_files::{SignOutNotice, keep_sign_out_notice};
-    let downloads = download_dir();
-    let rescue = crate::account_files::remove_at_sign_out(downloads.as_deref());
-    let Some(state) = teams_cli::private_fs::state_dir() else {
+/// Another account's sign-in: what the profile kept of the account before
+/// goes as at a sign-out, but for the state files (already this account's).
+fn remove_account_content() {
+    if let Some(at) = teams_cli::sign_out::Places::here() {
+        let downloads = download_dir();
+        let removed = teams_cli::sign_out::remove_account_content(&at, downloads.as_deref());
+        after_removal(&at, removed.rescue, downloads.as_deref());
+    }
+    crate::launcher_badge::clear_own_up_next();
+}
+
+/// The desktop's own rest of a sign-out's removal: earlier versions' drawn
+/// pictures in Qt's cache, and where documents edited in their app went
+/// (moved to Downloads, or kept aside when they couldn't be), kept for the
+/// next start of any profile, which tells the person
+/// ([`show_sign_out_notices`]): OST quits or restarts in the same turn as
+/// a sign-out.
+fn after_removal(
+    at: &teams_cli::sign_out::Places,
+    rescue: teams_cli::sign_out::Rescue,
+    downloads: Option<&std::path::Path>,
+) {
+    use crate::account_files::{QT_CACHE_DIR, SignOutNotice, keep_sign_out_notice};
+    let Some(state) = at.state.as_deref() else {
         return;
     };
+    crate::account_files::remove_drawn_pictures(&at.cache.join(QT_CACHE_DIR), state);
     if rescue.moved > 0
         && let Some(d) = downloads
     {
-        let to = d.join(crate::account_files::EDITED_COPIES);
-        keep_sign_out_notice(&state, SignOutNotice::Moved(to));
+        let to = d.join(teams_cli::sign_out::EDITED_COPIES);
+        keep_sign_out_notice(state, SignOutNotice::Moved(to));
     }
     if let Some(kept) = rescue.kept_in {
-        keep_sign_out_notice(&state, SignOutNotice::Kept(kept));
+        keep_sign_out_notice(state, SignOutNotice::Kept(kept));
     }
 }
 
@@ -13291,23 +13207,6 @@ pub(crate) fn one_toast(notices: Vec<(String, &'static str)>) -> Option<(String,
     Some((texts.join(" "), intent))
 }
 
-/// What can be fetched again, the shared caches for every profile, and
-/// this profile's settings and lists (`account_files`, TASK-0995).
-fn remove_fetchable_account_content() {
-    let Some(cache) = teams_cli::private_fs::cache_base() else {
-        return;
-    };
-    let gone =
-        crate::account_files::remove_fetchable_at_sign_out(&crate::account_files::SignOutPlaces {
-            qt_cache: cache.join(crate::account_files::QT_CACHE_DIR),
-            cache,
-            config: teams_cli::config::Config::config_dir().ok(),
-            state: teams_cli::private_fs::state_dir(),
-            profile: teams_cli::config::profile(),
-        });
-    tracing::info!("signed out: {gone} cached folders and files removed");
-}
-
 /// At start: account files nothing names any more, and earlier versions'
 /// leftovers (`account_files`). Returns where earlier versions' documents
 /// opened in an app were moved, when any were (the person is told).
@@ -13335,7 +13234,7 @@ pub(crate) fn clean_up_account_files() -> Option<std::path::PathBuf> {
     (moved > 0)
         .then_some(downloads)
         .flatten()
-        .map(|d| d.join(crate::account_files::EDITED_COPIES))
+        .map(|d| d.join(teams_cli::sign_out::EDITED_COPIES))
 }
 
 /// `remove_profile_state_files` in the state folder `dir`: the files on
@@ -13502,10 +13401,7 @@ pub(crate) fn forget_another_accounts_state() {
     // (Its actions still waiting: said once at the next start, a count
     // only, never whose, nor their chats or words, TASK-1179.)
     keep_ended_actions_notice(&ended);
-    api::emoticons::forget_fun_media(&cache_base());
-    remove_account_files();
-    crate::launcher_badge::clear_own_up_next();
-    remove_fetchable_account_content();
+    remove_account_content();
     roam_slots().lock().unwrap().clear();
     CHAT.with(|c| c.forget_kept_drafts());
 }
@@ -20724,15 +20620,11 @@ fn set_held_at(path: &std::path::Path, json: &str) -> bool {
 /// test-harness run can have a file of its own (`OST_HARNESS_SETTINGS`),
 /// so a mode that changes a setting never writes the device's (TASK-0778).
 fn settings_path() -> Option<std::path::PathBuf> {
-    use teams_cli::private_fs::env_os;
     #[cfg(feature = "test-harness")]
     if let Some(own) = std::env::var_os("OST_HARNESS_SETTINGS").filter(|p| !p.is_empty()) {
         return Some(std::path::PathBuf::from(own));
     }
-    env_os("XDG_CONFIG_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| env_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
-        .map(|b| b.join("ost").join("desktop.json"))
+    teams_cli::config::desktop_settings_path()
 }
 
 /// Settings ▸ Privacy ▸ Extended diagnostics data (Teams' clientPreferences

@@ -189,26 +189,32 @@ model (TB1).
 - **Sign-out removes:**
   - the tokens;
   - the account's `accounts.json` entry;
-  - its changes and cancels still waiting out a hold (`user-actions.json`,
-    `scheduled-cancels.json`) and `account.json`, also with `teams-cli
-    logout`;
   - the account's web profile, before WebEngine next starts
     (`desktop/src/backend.rs:13356-13416`, `9003-9022`);
   - the account's state files on the one list both sign-outs use
     (`src/profile_state.rs`: `drafts.json`, `outbox.json`, `held.json`,
     `user-actions.json`, `chat-requests.json`, `account.json`,
     `scheduled-cancels.json`, `draft-deletes.json`, `missed-channels.json`,
-    `meeting-masks.json` and `event-forms.json`), and its kept timelines,
-    also with `teams-cli logout` (`desktop/src/backend.rs`
-    `forget_signed_out_account_state`, `src/auth/oauth.rs`
-    `remove_desktop_account_files`). A test fails when the code names a
-    per-profile file that is neither on it nor on its list of exceptions.
+    `meeting-masks.json` and `event-forms.json`). A test fails when the
+    code names a per-profile file that is neither on it nor on its list of
+    exceptions;
+  - its kept timelines (those set aside when a sign-in ended by itself
+    too), GIFs and stickers, and its folder of account files
+    (`~/.cache/ost/accounts/<first|p-name>` and the runtime folder's:
+    recordings, pasted pictures, documents opened in an app; one edited
+    there is moved to Downloads first);
+  - what can be fetched again: `~/.cache/ost`'s pictures, videos,
+    thumbnails and file listings (every profile's), the organization's
+    settings, `hub.json`, `topn-people.json` and `downloads.json`.
+
+  All but the first three go by one function, `src/sign_out.rs`
+  `remove_account`, for the desktop's sign-out and for `teams-cli logout`,
+  which refuses while the desktop runs in that profile.
 - **Removing an added account** also deletes its profile folder, web
   storage and its own state files (`desktop/src/backend.rs:9031-9059`).
 - **Sign-out leaves:**
-  - the rest of `~/.cache/ost`;
-  - `downloads.json`;
-  - `hub.json`, `topn-people.json` and `calling-endpoint-id`;
+  - anything else in `~/.cache/ost`;
+  - `calling-endpoint-id`;
   - the log;
   - support bundles on the Desktop;
   - feedback folders;
