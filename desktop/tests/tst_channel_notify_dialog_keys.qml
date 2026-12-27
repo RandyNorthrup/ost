@@ -45,7 +45,7 @@ Item {
         }
         function saves() { return chatBackend.mockCalls.filter(c => c[0] === "channelAction" && c[1] === "customize") }
 
-        function cleanup() { guarded(); dlg.close(); tryVerify(() => !dlg.visible) }
+        function cleanup() { guarded(); theme.highContrast = false; dlg.close(); tryVerify(() => !dlg.visible) }
 
         function test_tab_order_and_the_cards_one_stop() {
             start("mentions")
@@ -63,6 +63,19 @@ Item {
             on("@mentions and replies", "round to the cards")
             keyClick(Qt.Key_Backtab)
             on("Cancel")
+        }
+
+        // High contrast fills Save with its light blue, once it is on.
+        function test_the_outline_in_high_contrast() {
+            theme.highContrast = true
+            start("mentions")
+            keyClick(Qt.Key_Tab)
+            verify(Qt.colorEqual(outline(focused()).border.color, "#FFFFFF"), "on a black card")
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Space)
+            keyClick(Qt.Key_Backtab)
+            on("Save")
+            ringSeenOn(focused().color)
         }
 
         function test_backtab_from_a_box_is_back_on_its_card() {

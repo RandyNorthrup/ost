@@ -68,6 +68,15 @@ QtObject {
         }
         return normal
     }
+    /// The keyboard's outline (Fluent's strokeFocus2, 2 px) drawn on `over`:
+    /// black, or white in dark and High contrast, but black there too on a
+    /// light fill (a white primary button). `over` is one item or a list of
+    /// them, as in onFill; only a Rectangle's colour is a fill, not a Text's
+    /// or an icon's own. Null: it lies around the item, on the page.
+    function focusRing(over: var): color {
+        const fills = (Array.isArray(over) ? over : [over]).filter(it => it instanceof Rectangle)
+        return onFill(fills, pick("#000000", "#FFFFFF", "#FFFFFF"))
+    }
     /// A colour that is fixed outside High contrast (`normal`) and `hc` in it.
     // OneDrive's sixteen folder colours, in the picker's order, with their
     // codes and the shades its folder drawing uses (main, background,

@@ -114,10 +114,12 @@ Rectangle {
 
     // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
     component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
         anchors.fill: parent; radius: 4
         visible: parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: page.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.width: 2; border.color: page.th.focusRing(over)
     }
     // Header.
     Rectangle {

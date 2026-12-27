@@ -71,10 +71,12 @@ Item {
 
     // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
     component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
         anchors.fill: parent; radius: 4
         visible: parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: view.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.width: 2; border.color: view.th.focusRing(over)
     }
     /// The person of the grids the keyboard is on ({ grid, mri, index }), or
     /// null: the rows are made anew when the roster comes in.

@@ -32,6 +32,18 @@ TestCase {
             if (c.border && c.border.width === 2 && c.color.a === 0) return c
         return null
     }
+    /// Whether the outline of what has the focus stands out from the fill it
+    /// is drawn on, 3:1 or more (WCAG 1.4.11): white on High contrast's light
+    /// blue or on a white button doesn't.
+    function ringSeenOn(fill) {
+        const light = c => {
+            const f = v => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+            return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b)
+        }
+        const a = light(outline(focused()).border.color), b = light(Qt.color(fill))
+        const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05)
+        verify(ratio >= 3, "the outline of \"" + focusName() + "\" on " + fill + ": " + ratio.toFixed(1) + " to 1")
+    }
     /// The focus is on `name`, and shows.
     function on(name, why) {
         tryVerify(() => focusName() === name, 1000, (why ? why + ": " : "") + "on \"" + name + "\"")
