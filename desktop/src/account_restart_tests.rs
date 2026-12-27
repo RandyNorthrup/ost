@@ -1745,6 +1745,77 @@ fn the_process_after_the_restart_is_the_new_accounts() {
     assert!(pin::another_is_stored(), "a third one's");
 }
 
+/// A request refused while a sign-in of this window is between its store
+/// and its checks: no restart before they are through, however long they
+/// take, and none at all when they refuse it. One that never gets there
+/// holds the restart for 30 s.
+#[test]
+fn a_restart_waits_until_this_windows_sign_in_is_checked() {
+    use teams_cli::test_support::{MockServer, signed_in_config};
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let server = MockServer::start();
+    let stored = |oid: Option<&str>| {
+        let mut c = signed_in_config();
+        c.identity = oid.map(|o| AccountIdentity::work(o, None, None, None));
+        server.sign_in_with(c);
+    };
+    let clock = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .start_paused(true)
+        .build()
+        .unwrap();
+    // (what, this window's sign-in: how long its checks take and whether
+    // they refuse it; the seconds until it settled; a restart then)
+    let rows = [
+        ("signed in by another process", None, 2, true),
+        ("checked within the 2 s", Some((1, false)), 2, true),
+        ("checks that take 5 s", Some((5, false)), 5, true),
+        (
+            "checks that take 5 s and refuse it",
+            Some((5, true)),
+            5,
+            false,
+        ),
+        ("checks that don't end", Some((100, false)), 30, true),
+    ];
+    for (what, check, settles_after, restarts) in rows {
+        RESTARTING.store(false, Ordering::SeqCst);
+        pin::forget_for_tests();
+        stored(Some(A_OID));
+        assert_eq!(load_begins(Some(A_OID), 1), LoadBegins::Go, "{what}");
+        stored(Some(B_OID));
+        let (after, goes) = clock.block_on(async {
+            let began = tokio::time::Instant::now();
+            let checks = async {
+                let Some((secs, refuses)) = check else {
+                    return;
+                };
+                let here = sign_in_here();
+                tokio::time::sleep(Duration::from_secs(secs)).await;
+                if refuses {
+                    stored(None);
+                }
+                drop(here);
+            };
+            let restart = async {
+                sign_in_settles().await;
+                (began.elapsed().as_secs(), pin::another_is_stored())
+            };
+            tokio::join!(checks, restart).1
+        });
+        assert_eq!((after, goes), (settles_after, restarts), "{what}");
+        assert!(!sign_in_open(), "{what}");
+    }
+    // A check that panics is through as well.
+    let ended: std::thread::Result<()> = std::panic::catch_unwind(|| {
+        let _here = sign_in_here();
+        assert!(sign_in_open());
+        std::panic::resume_unwind(Box::new("a check"));
+    });
+    assert!(ended.is_err());
+    assert!(!sign_in_open());
+}
+
 /// Where the pieces of a refused request stand in the backend (the Qt side
 /// can't run here): told at once and quiet at once; the sign-in settles;
 /// then, still stored and no restart under way, one restart, which a
@@ -1789,10 +1860,33 @@ fn a_refused_request_is_quiet_and_restarts_once() {
             "self.as_mut().set_errors_quiet(true);",
             "if crate::account_restart::restarting() {",
             "return;",
-            "tokio::time::sleep(crate::account_restart::SIGN_IN_SETTLES)",
+            "crate::account_restart::sign_in_settles().await;",
             "this.restart_for_the_stored_account()",
         ],
     );
+    // Both sign-ins of this window hold it from before their store until
+    // their completion is done, whichever way it ends.
+    for (finish, call) in [
+        ("pub fn begin_device_sign_in(", "finish_sign_in(pending)"),
+        (
+            "pub fn sign_in_navigated(",
+            "finish_browser_sign_in(&pending, &code)",
+        ),
+    ] {
+        in_order(
+            fn_body(finish),
+            &[
+                "let here = crate::account_restart::sign_in_here();\n            let result = teams_cli::auth::",
+                call,
+                "let _ = qt.queue(move |mut this| {",
+                "let _here = here;",
+                "refuse_second_personal()",
+                "refuse_by_policy()",
+                "restart_for_another_account()",
+            ],
+        );
+    }
+    assert_eq!(src.matches("teams_cli::auth::finish_").count(), 2);
     let stored = fn_body("fn restart_for_the_stored_account(");
     in_order(
         stored,
@@ -1802,7 +1896,7 @@ fn a_refused_request_is_quiet_and_restarts_once() {
             "if !teams_cli::auth::pin::another_is_stored() {",
             "self.errors_speak();",
             "return;",
-            "if self.as_mut().refuse_by_policy() {",
+            "if self.as_mut().refuse_second_personal() || self.as_mut().refuse_by_policy() {",
             "self.errors_speak();",
             "return;",
             "if !crate::account_restart::begin_restart() {",

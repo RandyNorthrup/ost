@@ -22,7 +22,7 @@
 //! Skype name's `8:<name>`).
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 // The account the window's views were last loaded for (refresh) is recorded
 // in the engine, which refuses this process's requests with another's
@@ -225,13 +225,61 @@ pub(crate) fn shown_for() -> Option<String> {
     pin::shown().flatten()
 }
 
-/// How long a sign-in stored as another account has to settle, once a
-/// request of this window was refused for it (TASK-1205): one completed in
-/// this window says within moments what comes of it (refused, a second
-/// personal account's or the policy's, or a restart of its own). Still
-/// stored after that and no restart under way, nobody here handled it
-/// (another process signed in to this profile): OST restarts for it.
+/// How long a sign-in stored as another account has to settle at least,
+/// once a request of this window was refused for it (TASK-1205).
 pub(crate) const SIGN_IN_SETTLES: Duration = Duration::from_secs(2);
+
+/// How long that waits at most for a sign-in of this window that is still
+/// open ([`sign_in_here`]).
+pub(crate) const SIGN_IN_CHECKS_MAX: Duration = Duration::from_secs(30);
+
+/// This window's sign-ins under way ([`sign_in_here`]).
+static SIGN_INS_HERE: AtomicUsize = AtomicUsize::new(0);
+
+/// One sign-in of this window, while it lives.
+#[must_use = "the sign-in counts as checked when this is dropped"]
+pub(crate) struct SignInHere(());
+
+impl Drop for SignInHere {
+    fn drop(&mut self) {
+        SIGN_INS_HERE.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// A sign-in of this window, from before it is stored until its checks are
+/// through (a second personal account's, the policy's, whose it is): only
+/// they say what comes of it, however long the store takes on a slow
+/// machine. Dropped on every way out.
+pub(crate) fn sign_in_here() -> SignInHere {
+    SIGN_INS_HERE.fetch_add(1, Ordering::SeqCst);
+    SignInHere(())
+}
+
+/// Whether a sign-in of this window isn't through its checks yet.
+pub(crate) fn sign_in_open() -> bool {
+    SIGN_INS_HERE.load(Ordering::SeqCst) > 0
+}
+
+/// Another account's sign-in is stored: waits until it has settled. One of
+/// this window is refused by its own checks or restarts OST itself; still
+/// stored after them and no restart under way, nobody here handled it
+/// (another process signed in to this profile), and OST restarts for it.
+/// A sign-in still open after [`SIGN_IN_CHECKS_MAX`] (a device code nobody
+/// enters) holds it no longer.
+pub(crate) async fn sign_in_settles() {
+    let began = tokio::time::Instant::now();
+    tokio::time::sleep(SIGN_IN_SETTLES).await;
+    while sign_in_open() {
+        if began.elapsed() >= SIGN_IN_CHECKS_MAX {
+            tracing::warn!(
+                "a sign-in of this window is still open after {} s: not waited for any longer",
+                SIGN_IN_CHECKS_MAX.as_secs()
+            );
+            return;
+        }
+        tokio::time::sleep(RESTART_POLL).await;
+    }
+}
 
 /// How often a refusal's restart asks whether anything still holds it.
 pub(crate) const RESTART_POLL: Duration = Duration::from_millis(500);

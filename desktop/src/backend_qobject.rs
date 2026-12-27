@@ -326,11 +326,14 @@ impl qobject::Backend {
                         .set_device_sign_in_json(QString::from(v.as_str()));
                 }
             });
+            let here = crate::account_restart::sign_in_here();
             let result = teams_cli::auth::finish_sign_in(pending).await.map_err(|e| {
                 tracing::warn!("device sign-in failed: {}", short_error(&e));
                 failed(&e)
             });
             let _ = qt.queue(move |mut this| {
+                // (Until its checks below are through, TASK-1205.)
+                let _here = here;
                 if !current() {
                     return;
                 }
@@ -536,8 +539,11 @@ impl qobject::Backend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let here = crate::account_restart::sign_in_here();
             let result = teams_cli::auth::finish_browser_sign_in(&pending, &code).await;
             let _ = qt.queue(move |mut this| {
+                // (Until its checks below are through, TASK-1205.)
+                let _here = here;
                 if !silent {
                     this.as_mut().set_busy(false);
                 }
@@ -673,7 +679,7 @@ impl qobject::Backend {
     /// A request of this window was refused: another account's sign-in is
     /// stored (TASK-1205). The errors that follow from it aren't shown, and
     /// OST restarts, unless what is stored settles otherwise
-    /// ([`crate::account_restart::SIGN_IN_SETTLES`]).
+    /// ([`crate::account_restart::sign_in_settles`]).
     pub(super) fn another_accounts_sign_in_stored(mut self: Pin<&mut Self>) {
         if *self.errors_quiet() {
             return;
@@ -686,7 +692,7 @@ impl qobject::Backend {
         }
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            tokio::time::sleep(crate::account_restart::SIGN_IN_SETTLES).await;
+            crate::account_restart::sign_in_settles().await;
             let _ = qt.queue(|this| this.restart_for_the_stored_account());
         });
     }
@@ -704,7 +710,9 @@ impl qobject::Backend {
             self.errors_speak();
             return;
         }
-        if self.as_mut().refuse_by_policy() {
+        // (The checks of a sign-in in this window: one cancelled as it was
+        // stored had none.)
+        if self.as_mut().refuse_second_personal() || self.as_mut().refuse_by_policy() {
             self.errors_speak();
             return;
         }
