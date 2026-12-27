@@ -217,14 +217,16 @@ fn a_share_is_not_offered_to_a_call_we_hold() {
     let at = src.find("async fn offer_capture(").unwrap();
     let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
     let pos = |s: &str| body.find(s).unwrap_or_else(|| panic!("{s}"));
-    // A meeting's, looked at in the lock that starts it.
-    let held = pos("ensure!(!call.is_held()");
-    assert!(held < pos("call.start_share("));
+    // A meeting's, looked at in the lock that starts it (what follows from
+    // it: offer_capture_logic's on_turn and its test).
+    let held = pos("held: c.is_held(),");
+    assert!(held < pos("offer_capture_logic::on_turn("));
+    assert!(pos("offer_capture_logic::on_turn(") < pos("call.start_share("));
     assert!(!body[held..pos("call.start_share(")].contains(".await"));
     // A 1:1 call's, looked at in the lock that offers it.
     let held = pos("&& !c.is_held()");
     assert!(pos("media_op(") < held && held < pos("Reoffer::Share(true)"));
-    assert!(pos("Reoffer::Share(true)") < pos("slot.share_pending = share.take()"));
+    assert!(pos("Reoffer::Share(true)") < pos("stage_reoffer_share("));
 }
 
 /// TASK-1220: the call takes our screen after our hold ended the share that

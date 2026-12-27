@@ -3407,10 +3407,13 @@ mod tests {
         );
         let backend = include_str!("backend.rs");
         let share = &backend[backend.find("async fn offer_capture(").unwrap()..];
-        assert!(
-            share.find("if consent_blocks(slot) {").unwrap()
-                < share.find("call.start_share(capture, frames)?;").unwrap()
-        );
+        let share = &share[..share.find("\n}\n").unwrap()];
+        let consent = share
+            .find("let consent_required = consent_blocks(slot);")
+            .unwrap();
+        let decides = share.find("offer_capture_logic::on_turn(").unwrap();
+        assert!(consent < decides);
+        assert!(decides < share.find("call.start_share(capture, frames)?;").unwrap());
         let undo = &backend[backend.find("async fn undo_unconsented(").unwrap()..];
         assert!(
             undo[..undo.find("\n}\n").unwrap()]

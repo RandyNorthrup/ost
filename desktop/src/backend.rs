@@ -1972,6 +1972,9 @@ mod media_call_logic;
 /// Copilot's execute_plan in OneDrive's knowledge agent (odsp_ka_run, TASK-0943.08).
 #[path = "odsp_ka_logic.rs"]
 mod odsp_ka_logic;
+/// Screen and content-camera capture offer decisions (offer_capture, TASK-0943.09).
+#[path = "offer_capture_logic.rs"]
+mod offer_capture_logic;
 /// The pre-join's preheated call (preheat_for_prejoin, TASK-0943.07).
 #[path = "prejoin_call_logic.rs"]
 mod prejoin_call_logic;
@@ -3168,48 +3171,46 @@ async fn offer_capture(
         // Nothing is shared while the meeting needs our agreement to be
         // recorded (it may have started while the picker was open; the
         // call's own consent, placed or answered: TASK-1200).
-        if consent_blocks(slot) {
-            return Err(anyhow::Error::new(ConsentNeeded));
-        }
+        let consent_required = consent_blocks(slot);
         // Only to the call it was asked for (the picker and a token
         // refresh are awaited first).
-        let mut call = MediaCall::of(slot)
-            .filter(|c| is_expected(c, expected) && c.queue().same(&queue))
-            .context("The call has ended")?;
-        // Held by us meanwhile: our hold ends a share that is starting too,
-        // and Resume doesn't bring it back (TASK-1220).
-        anyhow::ensure!(!call.is_held(), "The call is on hold");
-        if call.describes_media() {
-            // The policy as it is now: it may have changed while the token
-            // and the call's turn were awaited (TASK-0642).
-            if !calling::share_still_allowed() {
-                tracing::info!("share: your meeting policy doesn't allow it");
-                anyhow::bail!("Your meeting policy doesn't allow sharing this");
+        let call_state = MediaCall::of(slot).map(|c| offer_capture_logic::TurnCall {
+            id: media_call_id(&c),
+            same_queue: c.queue().same(&queue),
+            held: c.is_held(),
+            describes_media: c.describes_media(),
+        });
+        match offer_capture_logic::on_turn(
+            consent_required,
+            call_state.as_ref(),
+            expected,
+            calling::share_still_allowed,
+        )? {
+            offer_capture_logic::TurnAction::StartAndDescribe => {
+                let (capture, frames) = share.take().context("Nothing to share")?;
+                let mut call = MediaCall::of(slot).context("The call has ended")?;
+                call.start_share(capture, frames)?;
+                let queue = call.queue().clone();
+                Some((describe_of(slot), queue))
             }
-            let (capture, frames) = share.take().context("Nothing to share")?;
-            call.start_share(capture, frames)?;
-            let queue = call.queue().clone();
-            Some((describe_of(slot), queue))
-        } else {
-            None
+            offer_capture_logic::TurnAction::Reoffer => None,
         }
     };
     // A re-offer below takes the turn itself.
     drop(turn);
     if let Some((describe, queue)) = describe {
-        if let Err(e) = describe_media(describe).await {
-            // The share stops on the call that started it (another may
-            // have taken its place meanwhile).
-            if let Some(mut call) = media_by_queue(&mut *call_slot().lock().await, &queue) {
-                call.stop_share();
-            }
-            return Err(e);
-        }
-        return match undo_unconsented(&queue, false, true).await {
-            Started::Runs => Ok(true),
-            Started::Asks => Err(anyhow::Error::new(ConsentNeeded)),
-            Started::Stopped => Ok(false),
-        };
+        return offer_capture_logic::complete_described(
+            describe_media(describe),
+            || async {
+                // The share stops on the call that started it (another may
+                // have taken its place meanwhile).
+                if let Some(mut call) = media_by_queue(&mut *call_slot().lock().await, &queue) {
+                    call.stop_share();
+                }
+            },
+            || undo_unconsented(&queue, false, true),
+        )
+        .await;
     }
     // The call whose capture waits for its answer.
     let mut waiting = None;
@@ -3217,29 +3218,32 @@ async fn offer_capture(
         let mut call =
             shown_media(slot, queue).filter(|c| is_expected(c, expected) && !c.is_held())?;
         let op = call.offer_media_op(&auth, Reoffer::Share(true));
+        let goes_out = media_call_logic::awaits_answer(&op);
+        let call_queue = goes_out.then(|| call.queue().clone());
         // What the answer starts waits from now: the answer may come
         // before the request's own reply. A re-offer that couldn't be made
         // (another one still waits for its answer) leaves that one's alone.
-        if !op.is_failed() {
-            waiting = Some(call.queue().clone());
-            slot.share_pending = share.take().map(|media| PendingShare {
-                queue: queue.clone(),
-                media,
-            });
+        let of = queue.clone();
+        let keep = |media| PendingShare { queue: of, media };
+        if offer_capture_logic::stage_reoffer_share(
+            goes_out,
+            &mut share,
+            &mut slot.share_pending,
+            keep,
+        ) {
+            waiting = call_queue;
         }
         Some(op)
     })
-    .await
-    .context("The call has ended or is on hold")?;
-    if offered.is_err()
-        && let Some(queue) = waiting
-    {
-        let mut slot = call_slot().lock().await;
-        if MediaCall::of(&mut slot).is_some_and(|c| c.queue().same(&queue)) {
-            slot.share_pending = None;
+    .await;
+    offer_capture_logic::complete_reoffer(offered, waiting.is_some(), || async {
+        if let Some(queue) = waiting {
+            let mut slot = call_slot().lock().await;
+            let same_queue = MediaCall::of(&mut slot).is_some_and(|c| c.queue().same(&queue));
+            offer_capture_logic::clear_pending_share(same_queue, &mut slot.share_pending);
         }
-    }
-    offered.map(|()| false)
+    })
+    .await
 }
 
 /// What became of a camera or share that started, once its meeting has
@@ -6675,7 +6679,7 @@ fn shown_call_id(rust: &calling::CallRust) -> Option<String> {
 
 /// Whether `call` is the one a click was for (None: any).
 fn is_expected(call: &MediaCall<'_>, expected: Option<&str>) -> bool {
-    expected.is_none_or(|e| media_call_id(call).as_deref() == Some(e))
+    offer_capture_logic::matches_expected(media_call_id(call).as_deref(), expected)
 }
 
 /// The connected call shown, if its operations go through `queue`: what
