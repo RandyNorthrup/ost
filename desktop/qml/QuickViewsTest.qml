@@ -26,6 +26,8 @@ import QtTest
 // "QUICKVIEWS done, failures: N". With --shots=<dir>: quickviews-*.png.
 Item {
     id: root
+    /// The window's theme, typed: read it as root.th.<token> (TASK-0666).
+    readonly property Theme th: theme
     property var win
     // The window's views by name (HarnessTests.qml).
     property var refs
@@ -79,15 +81,15 @@ Item {
             if (s === 0) {
                 // C-13: Teams' slice times.
                 const now = new Date()
-                root.check("a time today is the time", theme.sliceStamp(now) === theme.time(now))
+                root.check("a time today is the time", root.th.sliceStamp(now) === root.th.time(now))
                 for (const back of [1, 3, 6]) {
                     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - back, 10, 30)
                     if (d.getFullYear() !== now.getFullYear()) continue
-                    const st = theme.sliceStamp(d)
-                    root.check(back + " days ago is month/day (" + st + "), no weekday", st === theme.dateNoYear(d) && root.weekdays.indexOf(st) < 0)
+                    const st = root.th.sliceStamp(d)
+                    root.check(back + " days ago is month/day (" + st + "), no weekday", st === root.th.dateNoYear(d) && root.weekdays.indexOf(st) < 0)
                 }
                 const old = new Date(now.getFullYear() - 1, 10, 26, 9)
-                root.check("last year's carries a 2-digit year (" + theme.sliceStamp(old) + ")", theme.sliceStamp(old) === theme.fmtDate(old, theme.shortYearPattern) && theme.sliceStamp(old).indexOf(String(old.getFullYear() % 100)) >= 0)
+                root.check("last year's carries a 2-digit year (" + root.th.sliceStamp(old) + ")", root.th.sliceStamp(old) === root.th.fmtDate(old, root.th.shortYearPattern) && root.th.sliceStamp(old).indexOf(String(old.getFullYear() % 100)) >= 0)
                 // A card's More options: end-aligned under its button.
                 const b = { x: 500, y: 100, w: 24, h: 24 }
                 const f = tmenu.fluentPlace(b, 200, 80, 1000, 700)
@@ -152,7 +154,7 @@ Item {
                     else if (!m.channel && !pic.meeting) root.check(tag + ": a group chat's row shows its merged picture and 'Name: '", pic.photoId === "chat:" + m.thread_id && prev.text.indexOf(": ") > 0)
                     if (i === 0) root.check(tag + ": the focused first row shows Save and More options, not its time", r.actions && !time.visible)
                     // (a row under the pointer shows its actions instead)
-                    else root.check(tag + ": its time as Teams' (" + time.text + ")" + (r.actions ? ", hovered: its actions instead" : ""), time.text === theme.sliceStamp(m.time) && root.weekdays.indexOf(time.text) < 0 && time.visible === !r.actions)
+                    else root.check(tag + ": its time as Teams' (" + time.text + ")" + (r.actions ? ", hovered: its actions instead" : ""), time.text === root.th.sliceStamp(m.time) && root.weekdays.indexOf(time.text) < 0 && time.visible === !r.actions)
                 })
                 root.shot("mentions")
                 root.switchTo = "saved"
@@ -173,7 +175,7 @@ Item {
                     var tag = "saved row " + i + " (" + qv.titleOf(m) + ")"
                     if (!m.channel && !r.dm && !r.meetingChat) root.check(tag + ": a group chat's merged picture, as the chat list (C-14)", pic.photoId === "chat:" + m.thread_id)
                     if (r.dm) root.check(tag + ": a 1:1 chat's person", pic.photoId.indexOf("8:") === 0 && !pic.group)
-                    if (i > 0 || !r.actions) root.check(tag + ": its time (" + time.text + ")", time.visible && time.text === theme.sliceStamp(m.time))
+                    if (i > 0 || !r.actions) root.check(tag + ": its time (" + time.text + ")", time.visible && time.text === root.th.sliceStamp(m.time))
                 })
                 root.check("Saved rows checked (" + rs.length + ")", true)
                 root.shot("saved")
@@ -187,7 +189,7 @@ Item {
                 const rs = root.rows(qv, "").filter(r => r.dm !== undefined && r.chat !== undefined)
                 rs.forEach((r, i) => {
                     var time = root.child(r, "quickTime")
-                    if (time.visible) root.check("followed row " + i + ": month/day, not a weekday (" + time.text + ") (C-13)", time.text === theme.sliceStamp(r.modelData.time) && root.weekdays.indexOf(time.text) < 0)
+                    if (time.visible) root.check("followed row " + i + ": month/day, not a weekday (" + time.text + ") (C-13)", time.text === root.th.sliceStamp(r.modelData.time) && root.weekdays.indexOf(time.text) < 0)
                 })
                 root.shot("followed")
                 root.step++
@@ -249,7 +251,7 @@ Item {
             }
             if (s === 10) {
                 const usage = JSON.parse(chatBe.messageActionUsageJson || "[]")
-                const l = root.labels(conv0().messageMenuForTest().items)
+                const l = root.labels(root.conv0().messageMenuForTest().items)
                 const share = l.indexOf("Share to Outlook"), unread = l.indexOf("Mark as unread")
                 console.warn("QUICKVIEWS menu", JSON.stringify(l), "usage", JSON.stringify(usage.slice(0, 4)))
                 const sFirst = usage.indexOf("share-to-outlook"), uFirst = usage.indexOf("unread")
@@ -260,7 +262,7 @@ Item {
                 return
             }
             if (s === 11) {
-                conv0().closeMessageMenuForTest()
+                root.conv0().closeMessageMenuForTest()
                 if (Qt.application.arguments.indexOf("--quick-views-write") < 0) { done(); return }
                 // --quick-views-write: pick the newest unread mention (it's
                 // marked read where Teams keeps it), then Mark as unread

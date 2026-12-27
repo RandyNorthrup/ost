@@ -741,8 +741,7 @@
    "unqualified": 1
   },
   "desktop/qml/PostBody.qml": {
-   "missing-property": 3,
-   "unqualified": 6
+   "unqualified": 1
   },
   "desktop/qml/PostFiles.qml": {
    "unqualified": 8
@@ -783,7 +782,7 @@
    "unqualified": 1
   },
   "desktop/qml/QuickViewsTest.qml": {
-   "unqualified": 14
+   "unqualified": 1
   },
   "desktop/qml/QuoteCard.qml": {
    "unqualified": 1
