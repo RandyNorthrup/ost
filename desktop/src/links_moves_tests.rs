@@ -3,6 +3,7 @@
 
 //! Which calls of the slot are told of a new push address (links_moves.rs).
 
+use super::call_waiting::Held;
 use super::*;
 use serde_json::json;
 use teams_cli::calling::outgoing::test_call;
@@ -59,8 +60,21 @@ async fn each_call_of_the_slot_is_told_once_wherever_it_is() {
     slot.consult = Some(test_call::call());
     slot.lobby_return = Some((test_call::call(), QString::default(), QString::default()));
     slot.outgoing = Some(test_call::call());
+    // Held for a waiting call, one of each kind, and a preheated one.
+    slot.waiting_held = Some(Held::for_tests(Some(answered()), None));
+    slot.held_more = vec![Held::for_tests(None, Some(test_call::call()))];
+    slot.preheat = Some(Preheat {
+        url: String::new(),
+        tag: String::new(),
+        call: Some(test_call::call()),
+        cancel: None,
+        stop: Default::default(),
+        breakout: None,
+        joining: false,
+        early: Vec::new(),
+    });
     let moves = take(&mut slot, SESSION, EP);
-    assert_eq!(legs(&moves), 5);
+    assert_eq!(legs(&moves), 8);
     assert!(!behind(&slot));
     assert_eq!(legs(&take(&mut slot, SESSION, EP)), 0);
     // Taken with the slot; sent without it.
@@ -70,8 +84,8 @@ async fn each_call_of_the_slot_is_told_once_wherever_it_is() {
     assert_eq!(server.requests_to(test_call::LEG).len(), 1);
     moves.send_leg("no such call", || true).await;
     moves.send_rest(|| true).await;
-    assert_eq!(server.requests_to(test_call::LEG).len(), 4);
-    assert_eq!(server.requests_to(LEG).len(), 1);
+    assert_eq!(server.requests_to(test_call::LEG).len(), 6);
+    assert_eq!(server.requests_to(LEG).len(), 2);
 }
 
 #[tokio::test]

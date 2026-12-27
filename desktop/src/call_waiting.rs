@@ -60,6 +60,21 @@ impl Held {
     pub(super) fn placed(&self) -> Option<&OutgoingCall> {
         self.outgoing.as_ref()
     }
+
+    /// A call put on hold for a waiting one, for the tests of what is done
+    /// for each call of the slot.
+    #[cfg(test)]
+    pub(super) fn for_tests(active: Option<ActiveCall>, outgoing: Option<OutgoingCall>) -> Self {
+        Self {
+            active,
+            outgoing,
+            ui: Ui::default(),
+            second: None,
+            superseded_untagged: false,
+            since_ms: 0,
+            mute_untold: false,
+        }
+    }
 }
 
 /// How many calls can be on hold at once (Teams desktop: up to three held
