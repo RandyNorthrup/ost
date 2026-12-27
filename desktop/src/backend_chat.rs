@@ -6217,8 +6217,7 @@ impl qobject::ChatBackend {
     ) -> bool {
         let clip: serde_json::Value =
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // Its pasted pictures and captioned stickers go to the media store
         // first, as a rich message's (0.6.4 sent them as empty pictures):
         // then the clip message goes with them; if they can't, or it's
@@ -8294,8 +8293,7 @@ impl qobject::ChatBackend {
         let id = message_id.to_string();
         // The emoticons, custom emoji and pictures in the box go out in
         // Teams' own form (the edit form gave them back; the picker adds).
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         let (html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         if html.trim().is_empty() {
@@ -8348,8 +8346,7 @@ impl qobject::ChatBackend {
                 })
                 .unwrap_or_default()
         };
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         let (mut html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         // (In the chat the edited message shows in: a pop-out's too; Codex.)
@@ -10229,8 +10226,7 @@ impl qobject::ChatBackend {
         let Ok(at_ms) = send_at_ms.to_string().parse::<i64>() else {
             return;
         };
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         let (html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         let chat_id = self.rust().current_chat_id.to_string();
@@ -10888,8 +10884,7 @@ impl qobject::ChatBackend {
         if !is_chat_id(&chat) {
             return;
         }
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         let box_media: Vec<serde_json::Value> =
             serde_json::from_str(&media_json.to_string()).unwrap_or_default();
         let quote = self.quote_from_view(&chat, quote_json);
@@ -10933,8 +10928,7 @@ impl qobject::ChatBackend {
         if !is_chat_id(&chat) {
             return;
         }
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // (Its formatting, mentions, pictures and quote, and the window's
         // own delivery option, set just before: 0.6.4 sent its text only.
         // The quote rebuilt from the stored message, TASK-0642.)
@@ -11020,8 +11014,7 @@ impl qobject::ChatBackend {
         if !self.is_channel_conversation(&channel) {
             return;
         }
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // (A picture the box shows that wouldn't go, or a quote that can't
         // be read: not sent. Its box asked first, send_refusal, and kept it.)
         if let Some(why) = compose_loss(
@@ -11152,8 +11145,7 @@ impl qobject::ChatBackend {
         quote_json: &QString,
         also_channel: bool,
     ) {
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // The link preview and app card set for this reply, kept with it:
         // another send could change them while its pictures upload.
         let reply = ThreadReply {
@@ -11213,8 +11205,7 @@ impl qobject::ChatBackend {
         let Some((html, id)) = clip_message_html(&clip) else {
             return;
         };
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         let reply = ThreadReply {
             channel: channel_id.to_string(),
             root: root_id.to_string(),
@@ -13776,8 +13767,7 @@ impl qobject::ChatBackend {
         schedule_ms: &QString,
         clip_json: &QString,
     ) -> QString {
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // (Measured as it would be sent: rebuilt from the stored message by
         // its id, TASK-0642.)
         let quote = self.quote_from_view(&self.rust().current_chat_id.to_string(), quote_json);
@@ -13805,8 +13795,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn compose_too_large(&self, editor_html: &QString, media_json: &QString) -> bool {
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         let (html, _) = api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         html.len() > api::outbox::MAX_MESSAGE_CONTENT_SIZE
     }
@@ -16079,8 +16068,7 @@ impl qobject::ChatBackend {
         media_json: &QString,
     ) {
         let chat_id = self.rust().current_chat_id.to_string();
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // (What the box set goes with this message, its quote too, and with
         // no other: 0.6.1, a quote left set went with the next quick reply.)
         let (quote, importance) = self.as_mut().rust_mut().take_files_compose();
@@ -16215,8 +16203,7 @@ impl qobject::ChatBackend {
         {
             return;
         }
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // (Its delivery option, set just before, waits with it through the
         // pictures' upload.)
         let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
@@ -16728,8 +16715,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn send_rich_media(mut self: Pin<&mut Self>, editor_html: &QString, media_json: &QString) {
-        let media: Vec<api::messages::ComposeMedia> =
-            serde_json::from_str(&media_json.to_string()).unwrap_or_default();
+        let media = crate::compose_pictures::read(&media_json.to_string());
         // Where it goes and what its box set: as at Send, carried through
         // the pictures' upload (0.6.1).
         let box_media: Vec<serde_json::Value> =
@@ -17795,6 +17781,9 @@ mod clip_tests;
 #[cfg(test)]
 #[path = "backend_chat_files_back_tests.rs"]
 mod files_back_tests;
+#[cfg(test)]
+#[path = "backend_chat_picture_list_tests.rs"]
+mod picture_list_tests;
 #[cfg(test)]
 #[path = "backend_chat_refusal_tests.rs"]
 mod refusal_tests;

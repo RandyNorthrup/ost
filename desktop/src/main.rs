@@ -27,6 +27,7 @@ mod cargo_profile_dir;
 mod clip_edit;
 mod clip_frames;
 mod clip_mask;
+mod compose_pictures;
 mod desktop_dnd;
 mod edit_drafts;
 mod failed_actions;
