@@ -3,10 +3,11 @@ id: TASK-1238
 title: >-
   Calls: answering when you're called into a running meeting ends the call at
   once
-status: To Do
+status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-27T01:23:00Z'
+updated_date: '2026-12-27T03:46:00Z'
 labels:
   - bug
   - calling
@@ -23,7 +24,23 @@ When someone in a running meeting (a Meet now) adds you from its People pane, OS
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 Answering a ringing invitation into a running meeting puts you in that meeting as Teams does: its call window, roster, and its lobby and consent rules; the invitation's end is not taken as our call's end
-- [ ] #2 An invitation whose thread is a meeting's (19:meeting_..., also a channel meeting's @thread.tacv2) never goes to the group-chat call path; a test, red on the old code, holds this
-- [ ] #3 What Teams' callee does with such an invitation (the coordinates it joins with) is written in the task's notes, with where it was read
+- [x] #2 An invitation whose thread is a meeting's (19:meeting_..., also a channel meeting's @thread.tacv2) never goes to the group-chat call path; a test, red on the old code, holds this
+- [x] #3 What Teams' callee does with such an invitation (the coordinates it joins with) is written in the task's notes, with where it was read
 - [ ] #4 Live: Teams calls OST into a Meet now from its People pane; OST answers and is in the meeting with sound both ways
+- [ ] #5 An answered meeting call follows the meeting's lobby and recording-consent rules as a placed or joined one does (recording consent: TASK-1200's answered-call consent on main)
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+What Teams' callee does with an invitation into a running meeting (read in Teams' web calling bundle, its calling-platform chunk, 2026-12-26):
+- acknowledge() sets the call type from the invitation, setCallType(isMultiParty ? 2 : 1), then sends the attach.
+- The attach carries additionalActions: [{ name: "join", url: conversationInvitation.conversationController }]; the media answer to the meeting's offer then goes out as in a 1:1 call.
+- Nothing there branches on groupChat.threadId: no group-chat join.
+
+OST's attach already sends that body and its answer already answers a meeting processor's offer, so the fix is the routing: group_thread() names group chats only (outgoing::is_group_chat); meeting_thread() names the meeting's thread (19:meeting_...@thread.v2, or a channel meeting's @thread.tacv2) and the desktop gives the answered call the meeting's window.
+
+Evidence (cloud run at 8373ae782, rebased unchanged as c0a7cafda): CI's test command 4735 teams-cli and 1197 ost-desktop tests passed, 0 failed; both clippy commands 0. Drill D1 (the old routing: the is_group_chat filter taken out) turned all three new tests red at their own asserts; D2 (the desktop's meeting mirror emptied) turned only the backend test red.
+
+Open for AC #5: the lobby list (refresh_lobby asks only the placed call's lobby_request), the meeting capability (apply_capability only on the placed call) and join-time checks (enforceConsentToJoin, captcha: only on the join path) don't reach an answered call. Recording consent for answered calls comes with TASK-1200's port to main.
+<!-- SECTION:NOTES:END -->
