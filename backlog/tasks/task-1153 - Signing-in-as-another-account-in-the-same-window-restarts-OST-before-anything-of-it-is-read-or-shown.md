@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-25T13:50:00Z'
-updated_date: '2026-12-26T12:51:00Z'
+updated_date: '2026-12-27T16:05:00Z'
 labels:
   - security
   - accounts
@@ -54,4 +54,8 @@ Built so far (#1036): proven by tests: #1 (the_restart_is_once_per_process), #6 
 (The ticks and the note above were on main from c569bddfd and went with c2b196e25's edit; put back here, 2026-12-26.)
 
 Built so far (#1051): #4's roaming part: a roamed draft's request goes only with its own account's sign-in, asked after every wait, last before the request; a drafts list is read and taken in only while the window's account is signed in (backend_chat_roam_account_tests, four drills). With seal_drafts_for_sign_in for the files, the drafts of #4 are covered; #4 stays open until the unsent messages (the outbox) are read for the same rule. A draft that never roamed still goes only at its next change (its own task).
+
+Built for #2 (2026-12-27): every way out of OST, this restart included, ends at the event loop's return in main.rs, and one step there (desktop/src/call_teardown.rs) ends every call of the process: our devices first, then each leg's leave with its call's own account's token, at most 3 seconds. An invitation is never declined.
+Evidence: desktop/src/call_teardown_tests.rs. CI's whole test set on a branch of the fork: 6106 passed, 0 failed; six faults put in one at a time, each red only in the tests of its rule (the leave by the stored sign-in instead of the call's own, one held call left out, a way out without the step, the devices not first, no wait for a placement's cancel, a real decline). Rebased onto main bed765d0e, cloud run td1153a: the exit's, the restart's and the call slot's 53 tests passed, clippy clean.
+#2 stays open until the live check of 2026-12-27, 18:20 UTC (a call quit, one still ringing, one shown with one held, SIGTERM, each seen from the other side) is read.
 <!-- SECTION:NOTES:END -->
