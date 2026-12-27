@@ -64,6 +64,7 @@ impl Held {
     /// A call put on hold for a waiting one, for the tests of what is done
     /// for each call of the slot.
     #[cfg(test)]
+    #[cfg_attr(ost_coverage, coverage(off))]
     pub(super) fn for_tests(active: Option<ActiveCall>, outgoing: Option<OutgoingCall>) -> Self {
         Self {
             active,

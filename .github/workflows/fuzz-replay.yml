@@ -128,6 +128,7 @@ on:
       - src/calling/breakout.rs
       - src/calling/call_account.rs
       - src/calling/call_health.rs
+      - src/calling/call_links.rs
       - src/calling/call_request.rs
       - src/calling/call_test.rs
       - src/calling/call_toast.rs
@@ -358,6 +359,7 @@ on:
       - src/calling/breakout.rs
       - src/calling/call_account.rs
       - src/calling/call_health.rs
+      - src/calling/call_links.rs
       - src/calling/call_request.rs
       - src/calling/call_test.rs
       - src/calling/call_toast.rs
