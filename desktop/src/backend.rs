@@ -5675,8 +5675,10 @@ async fn preheat_for_prejoin(
     let mut asking = None;
     // After lost updates, while names show by what was known before: the
     // meeting asked how it stands (calling::ask_prejoin_meeting, with the
-    // losses it was asked at), and when to ask next (TASK-1221).
+    // losses it was asked at), whether that went, and when to ask next
+    // (TASK-1221).
     let mut answer: Option<(u64, tokio::sync::oneshot::Receiver<calling::MeetingAnswer>)> = None;
+    let mut went = teams_cli::calling::after_loss::Went::default();
     let mut askings = teams_cli::calling::after_loss::Askings::default();
     let fallback_at = opened + PSTN_CAPABILITIES_TIMEOUT;
     loop {
@@ -5684,10 +5686,23 @@ async fn preheat_for_prejoin(
             .masking()
             .filter(|m| answer.is_none() && m.losses() > 0 && m.unanswered(&user_mri_any_thread()))
             .and_then(|m| Some((m.losses(), askings.next(m.losses())?)));
+        // (By when it has to have gone, else names are hidden until then.)
+        let asked = answer.as_ref().map(|(losses, _)| *losses);
+        let late_at = feed
+            .masking()
+            .and_then(|m| m.ask_by(asked.filter(|_| went.get()), &user_mri_any_thread()));
         tokio::select! {
+            () = tokio::time::sleep_until(late_at.unwrap_or(opened)), if late_at.is_some() => {
+                // (It may have gone since: then its own time runs.)
+                if let Some(m) = feed.masking().filter(|m| !(went.get() && asked == Some(m.losses()))) {
+                    m.not_asked_in_time();
+                    m.apply(&qt, request.id());
+                }
+            }
             () = tokio::time::sleep_until(ask_at.map_or(opened, |(_, at)| at.into())), if ask_at.is_some() => {
                 let asked = ask_at.map_or(0, |(losses, _)| losses);
-                let asking = calling::ask_prejoin_meeting(tag.clone(), link.clone(), user_mri_any_thread());
+                went = Default::default();
+                let asking = calling::ask_prejoin_meeting(tag.clone(), link.clone(), user_mri_any_thread(), went.clone());
                 answer = Some((asked, asking));
             }
             said = async {
@@ -19454,20 +19469,27 @@ async fn call_after_loss() {
 /// join), at once, then as after_loss::asked_again_after says until its
 /// word on hiding names is known again, the call is gone or another loss
 /// starts over. Its answer doesn't name your role: that counts again with
-/// the next update that does.
+/// the next update that does. A question still in line for its turn
+/// after_loss::TURN_WAIT after the loss hides the names until its answer
+/// ([`not_asked_in_time`]).
 fn ask_shown_meeting(id: String) {
     use teams_cli::calling::after_loss;
-    static ASKED: std::sync::Mutex<Option<(String, u64)>> = std::sync::Mutex::new(None);
-    fn asked_last() -> std::sync::MutexGuard<'static, Option<(String, u64)>> {
-        ASKED.lock().unwrap_or_else(|e| e.into_inner())
-    }
-    let this = Some((id.clone(), after_loss::losses()));
+    let lost = after_loss::losses();
+    let this = Some((id.clone(), lost));
     if std::mem::replace(&mut *asked_last(), this.clone()) == this {
         return;
     }
+    let by = after_loss::ask_by();
     runtime().spawn(async move {
         for n in 1.. {
-            let (asked, reply) = meeting_state(&id).await;
+            let went = after_loss::Went::default();
+            let question = meeting_state(&id, &went);
+            let (asked, reply) = if n == 1 {
+                after_loss::in_line(&went, by, question, not_asked_in_time(&id, lost)).await
+            } else {
+                // (Hidden since the first was over.)
+                question.await
+            };
             let reply = reply
                 .inspect_err(|e| {
                     tracing::info!("calls: how the meeting stands: {}", short_error(e));
@@ -19499,16 +19521,54 @@ fn ask_shown_meeting(id: String) {
     });
 }
 
+/// The call shown last asked how its meeting stands, and after how many
+/// losses ([`ask_shown_meeting`]).
+fn asked_last() -> std::sync::MutexGuard<'static, Option<(String, u64)>> {
+    static ASKED: std::sync::Mutex<Option<(String, u64)>> = std::sync::Mutex::new(None);
+    ASKED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Call `id` isn't the one shown any more: its meeting is asked anew once
+/// it is again.
+fn ask_when_shown_again(id: &str) {
+    asked_last().take_if(|(asked, _)| asked == id);
+}
+
+/// The question on how the meeting shown (call `id`) stands after loss
+/// `lost` is still in line for its turn (after_loss::TURN_WAIT): its names
+/// are hidden, as not known, until its answer. It wasn't asked yet, so this
+/// is never "asked, no answer" (OutgoingCall::asking_over).
+async fn not_asked_in_time(id: &str, lost: u64) {
+    let Some(qt) = CALL.thread() else {
+        return;
+    };
+    let mut slot = call_slot().lock().await;
+    let Some(call) = slot.outgoing.as_mut().filter(|c| c.call_id() == id) else {
+        return ask_when_shown_again(id);
+    };
+    call.not_asked_in_time(lost);
+    tracing::info!(
+        "calls: how the meeting stands: not asked yet, other requests are out; what isn't known is hidden until it answers"
+    );
+    queue_after_loss(&qt, call);
+}
+
 /// The conversation of the call shown (`id`) as it answers a registering
 /// of the call's callbacks where they are, and how often updates had been
 /// lost when it was asked; in the turn of the other requests that do (never
 /// two at once). It has after_loss::ANSWER_WAIT to answer, from when the
 /// question goes: a question never sent must never count as "asked, no
 /// answer", however long the calls' other requests hold the turn or
-/// wherever the call moves meanwhile (call_links::ask_conversation). (A
-/// call without a conversation to ask is an error at once: nothing will
-/// say how it stands.)
-async fn meeting_state(id: &str) -> (u64, anyhow::Result<serde_json::Value>) {
+/// wherever the call moves meanwhile (call_links::ask_conversation, which
+/// says when it `went`).
+///
+/// A call with no link to its conversation, or one whose link is gone for
+/// good, is the exception: an error at once, and so hidden at once, though
+/// no question went. Nothing would ever answer there.
+async fn meeting_state(
+    id: &str,
+    went: &teams_cli::calling::after_loss::Went,
+) -> (u64, anyhow::Result<serde_json::Value>) {
     let _turn = links_update::turn().lock().await;
     let asked = teams_cli::calling::after_loss::losses();
     let question = move || async move {
@@ -19520,7 +19580,7 @@ async fn meeting_state(id: &str) -> (u64, anyhow::Result<serde_json::Value>) {
     };
     let limit = teams_cli::calling::after_loss::ANSWER_WAIT;
     let Some((update, asked, reply)) =
-        teams_cli::calling::call_links::ask_conversation(question, limit).await
+        teams_cli::calling::call_links::ask_conversation(question, limit, went).await
     else {
         return (asked, Err(anyhow::anyhow!("no conversation to ask")));
     };
@@ -19531,16 +19591,16 @@ async fn meeting_state(id: &str) -> (u64, anyhow::Result<serde_json::Value>) {
 }
 
 /// Whether the call shown (`id`)'s word on hiding names is from after the
-/// last loss (true too when the call is gone: nothing to ask).
+/// last loss (true too when the call is gone: nothing to ask, until it is
+/// shown again).
 async fn meeting_known(id: &str) -> bool {
     let slot = call_slot().lock().await;
-    slot.outgoing
-        .as_ref()
-        .filter(|c| c.call_id() == id)
-        .is_none_or(|c| {
-            c.after_loss()
-                .word_known(teams_cli::calling::after_loss::losses())
-        })
+    let Some(call) = slot.outgoing.as_ref().filter(|c| c.call_id() == id) else {
+        ask_when_shown_again(id);
+        return true;
+    };
+    call.after_loss()
+        .word_known(teams_cli::calling::after_loss::losses())
 }
 
 /// One look at the watched call `call_id` (tagged `tag`).

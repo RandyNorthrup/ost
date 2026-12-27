@@ -11,11 +11,16 @@
 //! Times here are counts of losses: what was named at count 3 is known
 //! until the fourth loss.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::future::Future;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// How often the calls' updates may have been lost since OST started.
 static LOSSES: AtomicU64 = AtomicU64::new(0);
+
+/// When they last may have been.
+static LAST_LOSS: Mutex<Option<tokio::time::Instant>> = Mutex::new(None);
 
 /// Tests that note a loss, or need none noted meanwhile, run one at a time
 /// (the count is the whole process's).
@@ -24,6 +29,7 @@ pub(crate) static LOSS_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const
 
 /// The calls' updates may have been lost.
 pub fn note_loss() {
+    *LAST_LOSS.lock().unwrap_or_else(|e| e.into_inner()) = Some(tokio::time::Instant::now());
     LOSSES.fetch_add(1, Ordering::SeqCst);
 }
 
@@ -35,6 +41,55 @@ pub fn losses() -> u64 {
 /// How long an answer on a meeting's state is waited for, from when the
 /// question goes out.
 pub const ANSWER_WAIT: Duration = Duration::from_secs(20);
+
+/// How long after a loss names show at most by what was known before it
+/// while the question on it waits for its turn behind the calls' other
+/// requests: then they are hidden, as not known ([`Taken::Unasked`]).
+pub const TURN_WAIT: Duration = Duration::from_secs(60);
+
+/// By when a question on the last loss has to have gone ([`TURN_WAIT`]).
+pub fn ask_by() -> tokio::time::Instant {
+    let last = *LAST_LOSS.lock().unwrap_or_else(|e| e.into_inner());
+    last.unwrap_or_else(tokio::time::Instant::now) + TURN_WAIT
+}
+
+/// Whether a question has gone: not while it waits for its turn.
+#[derive(Clone, Debug, Default)]
+pub struct Went(Arc<AtomicBool>);
+
+impl Went {
+    /// It goes now.
+    pub fn set(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    pub fn get(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+/// `question`, in line for its turn (`went` once it goes), as it ends. When
+/// it hasn't gone by `by`, `late` runs, once; the question stays in line,
+/// and its answer counts whenever it comes.
+pub async fn in_line<T>(
+    went: &Went,
+    by: tokio::time::Instant,
+    question: impl Future<Output = T>,
+    late: impl Future<Output = ()>,
+) -> T {
+    let late = async {
+        tokio::time::sleep_until(by).await;
+        if !went.get() {
+            late.await;
+        }
+        std::future::pending().await
+    };
+    tokio::select! {
+        biased;
+        end = question => end,
+        end = late => end,
+    }
+}
 
 /// How long after asking number `asked` (from 1) without an answer a
 /// meeting is asked again: 60 s, twice as long each time, three times.
@@ -82,9 +137,21 @@ pub enum Taken {
     /// It lets you see names only by what was known before a loss: nothing
     /// may show more than it does until the meeting was asked.
     Waiting,
+    /// As [`Self::Waiting`], and the question on it hasn't gone in time
+    /// ([`TURN_WAIT`]): not known, so as [`Self::Strict`] until its answer.
+    /// The meeting wasn't asked yet: never "asked, no answer".
+    Unasked,
     /// As [`Self::Waiting`], and the asking is over without a word on it:
     /// as a meeting that hides names, you an attendee.
     Strict,
+}
+
+impl Taken {
+    /// Whether it is taken as a meeting that hides names, you an attendee,
+    /// whatever was known before the loss.
+    pub fn hides(self) -> bool {
+        matches!(self, Self::Unasked | Self::Strict)
+    }
 }
 
 /// When a meeting's word on its masking and your role in it were last
@@ -95,6 +162,7 @@ pub struct AfterLoss {
     word: u64,
     role: u64,
     asked: u64,
+    unasked: u64,
 }
 
 impl AfterLoss {
@@ -105,6 +173,7 @@ impl AfterLoss {
             word: now,
             role: now,
             asked: 0,
+            unasked: 0,
         }
     }
 
@@ -122,6 +191,12 @@ impl AfterLoss {
     /// the strict side from here on ([`Taken::Strict`]).
     pub fn asking_over(&mut self, at: u64) {
         self.asked = self.asked.max(at);
+    }
+
+    /// The question on loss `at` hasn't gone in time ([`TURN_WAIT`]): what
+    /// isn't known since is hidden until it is ([`Taken::Unasked`]).
+    pub fn not_asked_in_time(&mut self, at: u64) {
+        self.unasked = self.unasked.max(at);
     }
 
     /// Whether the meeting's word on the masking is from after the last
@@ -153,6 +228,7 @@ impl AfterLoss {
             None => Taken::Known,
             Some(at) if at >= now => Taken::Known,
             Some(at) if at < self.asked => Taken::Strict,
+            Some(at) if at < self.unasked => Taken::Unasked,
             Some(_) => Taken::Waiting,
         }
     }

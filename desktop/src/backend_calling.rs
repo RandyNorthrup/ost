@@ -1937,8 +1937,8 @@ pub(crate) fn forget_after_loss() {
 /// Whether the meeting shown (`hides`: whether it hides names, as last
 /// known), its people (`list`) and how its state is taken, for you (`me`)
 /// with what is `known` of it after `losses` losses: whom its masking is
-/// made from. Asked for in vain ([`Taken::Strict`]) it hides names and you
-/// are an attendee; and once updates were lost, an attendee's view goes by
+/// made from. Asked for in vain, or not in time ([`Taken::hides`]), it
+/// hides names and you are an attendee; and once updates were lost, an attendee's view goes by
 /// people's roles alone ([`hide_attendees`]).
 pub(crate) fn after_lost_updates(
     hides: bool,
@@ -1954,7 +1954,7 @@ pub(crate) fn after_lost_updates(
             && teams_cli::calling::roster::privileged(p["role"].as_str().unwrap_or_default())
     });
     let taken = known.taken(losses, !hides, privileged);
-    let strict = taken == Taken::Strict;
+    let strict = taken.hides();
     if !strict && (!hides || privileged || !known.lost(losses)) {
         return (hides, list, taken);
     }
@@ -2085,6 +2085,8 @@ pub(crate) struct PrejoinMasking {
     /// meeting's word and your role still counts after that (TASK-1221).
     losses: u64,
     known: AfterLoss,
+    /// Since when names show by what was known before a loss.
+    waits_since: Option<tokio::time::Instant>,
 }
 
 /// What [`PrejoinMasking`] asks for now.
@@ -2135,6 +2137,7 @@ impl PrejoinMasking {
             shown: std::collections::HashMap::new(),
             losses: 0,
             known: AfterLoss::new(0),
+            waits_since: None,
         }
         .with_roster(roster)
     }
@@ -2282,6 +2285,31 @@ impl PrejoinMasking {
         self.losses > 0 && self.taken(me) != Taken::Known
     }
 
+    /// By when the question on the last loss has to have gone, while names
+    /// show for you (`me`) by what was known before it: after_loss::
+    /// TURN_WAIT after they began to, on the first look after the loss.
+    /// None: they don't, or it went (`gone`: at how many losses).
+    pub(crate) fn ask_by(&mut self, gone: Option<u64>, me: &str) -> Option<tokio::time::Instant> {
+        if self.taken(me) != Taken::Waiting {
+            self.waits_since = None;
+            return None;
+        }
+        let since = *self
+            .waits_since
+            .get_or_insert_with(tokio::time::Instant::now);
+        (gone != Some(self.losses)).then(|| since + after_loss::TURN_WAIT)
+    }
+
+    /// The question is still in line for its turn ([`Self::ask_by`]): names
+    /// are hidden, as not known, until its answer ([`Taken::Unasked`],
+    /// never "asked, no answer").
+    pub(crate) fn not_asked_in_time(&mut self) {
+        self.known.not_asked_in_time(self.losses);
+        tracing::info!(
+            "pre-join: how the meeting stands: not asked yet, other requests are out; what isn't known is hidden until it answers"
+        );
+    }
+
     /// What the meeting said when asked ([`ask_prejoin_meeting`]) after
     /// `asked` losses, for you (`me`): its word on the masking and your
     /// role, each unless an update named it since that loss. What is still
@@ -2317,8 +2345,8 @@ impl PrejoinMasking {
     /// Codex). A role not known yet keeps what was kept. After lost updates
     /// nothing shows more than it does ([`Taken::Waiting`]: no Lift or
     /// Forget comes, the step given last stands) until what lets you see
-    /// names is named again; asked for in vain ([`Taken::Strict`]), the
-    /// chat is masked, you taken for an attendee (TASK-1221).
+    /// names is named again; asked for in vain or not in time
+    /// ([`Taken::hides`]), the chat is masked, you taken for an attendee (TASK-1221).
     pub(crate) fn step(&self, me: &str) -> Option<PrejoinMaskStep> {
         if self.thread.is_empty() {
             return None;
@@ -2327,7 +2355,7 @@ impl PrejoinMasking {
         // (Known by your role alone: the word from before a loss counts as
         // hiding, so what was kept is held, not dropped.)
         let hides = match self.named {
-            _ if taken == Taken::Strict => true,
+            _ if taken.hides() => true,
             None => return None,
             Some(hides) => hides || (taken == Taken::Known && !self.known.word_known(self.losses)),
         };
@@ -2335,11 +2363,11 @@ impl PrejoinMasking {
         let (t, p) = (self.thread.clone(), self.post.clone());
         let step = if !hides {
             PrejoinMaskStep::Forget(t, p)
-        } else if taken != Taken::Strict && teams_cli::calling::roster::privileged(&role) {
+        } else if !taken.hides() && teams_cli::calling::roster::privileged(&role) {
             PrejoinMaskStep::Lift(t, p)
         } else {
             let mut people = serde_json::to_value(&self.roster).unwrap_or_default();
-            if taken == Taken::Strict || (self.losses > 0 && !role.is_empty()) {
+            if taken.hides() || (self.losses > 0 && !role.is_empty()) {
                 hide_attendees(&mut people, me);
             }
             PrejoinMaskStep::Keep(t, p, people, self.shown.clone())
@@ -2432,6 +2460,7 @@ pub(crate) fn ask_prejoin_meeting(
     tag: String,
     link: outgoing::MeetingLink,
     me: String,
+    went: after_loss::Went,
 ) -> tokio::sync::oneshot::Receiver<MeetingAnswer> {
     let (answered, answer) = tokio::sync::oneshot::channel();
     runtime().spawn(async move {
@@ -2450,7 +2479,7 @@ pub(crate) fn ask_prejoin_meeting(
         };
         let mut said = MeetingAnswer::default();
         if let Some(update) = update {
-            match update.send_within(after_loss::ANSWER_WAIT).await {
+            match update.send_within(after_loss::ANSWER_WAIT, &went).await {
                 Ok(reply) => {
                     said.hides = teams_cli::calling::meeting_options::masking_named(&reply);
                 }
@@ -2463,6 +2492,8 @@ pub(crate) fn ask_prejoin_meeting(
             let _ = answered.send(said);
             return;
         }
+        // (Asked this way, whether or not the conversation could be.)
+        went.set();
         let (cancel, cancelled) = tokio::sync::oneshot::channel();
         let again = outgoing::new_call_tag();
         // (Its events are no call's we show.)

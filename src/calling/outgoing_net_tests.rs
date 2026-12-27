@@ -3896,7 +3896,7 @@ fn a_held_meeting_takes_its_capability_updates_and_comes_back_with_them() {
 /// sent since, which an update since that loss outweighs.
 #[test]
 fn after_lost_updates_a_call_knows_what_was_named_since() {
-    use crate::calling::after_loss::{LOSS_TESTS, losses, note_loss};
+    use crate::calling::after_loss::{LOSS_TESTS, TURN_WAIT, ask_by, losses, note_loss};
     let _one = LOSS_TESTS.blocking_lock();
     let word = |hides: bool| {
         json!({ "meetingDetails": { "meetingCapability": {
@@ -3905,6 +3905,8 @@ fn after_lost_updates_a_call_knows_what_was_named_since() {
     let mut c = call();
     assert!(c.after_loss().word_known(losses()) && c.after_loss().role_known(losses()));
     note_loss();
+    let left = ask_by().saturating_duration_since(tokio::time::Instant::now());
+    assert!(left <= TURN_WAIT && left > TURN_WAIT / 2, "from the loss");
     let asked = losses();
     assert!(!c.after_loss().word_known(asked) && !c.after_loss().role_known(asked));
     // An answer that says nothing of it leaves it open.
@@ -4510,6 +4512,7 @@ async fn a_recording_that_asks_stops_a_placed_calls_camera_and_share() {
 /// (TASK-1221).
 #[tokio::test]
 async fn a_question_never_sent_goes_where_the_conversation_is_by_then() {
+    use crate::calling::after_loss::Went;
     use crate::calling::call_links::{NotSent, ask_conversation};
     let limit = std::time::Duration::from_secs(20);
     let server = server();
@@ -4532,17 +4535,23 @@ async fn a_question_never_sent_goes_where_the_conversation_is_by_then() {
         let _ = c.borrow().links_update_here();
         std::future::ready(update)
     };
-    let (update, _, answer) = ask_conversation(question, limit).await.expect("asked");
+    let went = Went::default();
+    let asked = ask_conversation(question, limit, &went).await;
+    let (update, _, answer) = asked.expect("asked");
+    assert!(went.get());
     assert_eq!(answer.unwrap(), json!({ "from": "there" }));
     assert_eq!(update.call_tag(), c.borrow().call_tag());
     assert_eq!(asks.get(), 2);
     assert!(server.requests_to(&before).is_empty());
     // Asked and refused is an answer that failed, not a question unsent.
-    let (_, _, refused) = ask_conversation(question, limit).await.expect("asked");
+    let asked = ask_conversation(question, limit, &went).await;
+    let (_, _, refused) = asked.expect("asked");
     assert!(!refused.unwrap_err().is::<NotSent>());
     assert_eq!(asks.get(), 3);
     // That link is gone now: nowhere to ask, and no asking without end.
-    assert!(ask_conversation(question, limit).await.is_none());
+    let went = Went::default();
+    let asked = ask_conversation(question, limit, &went).await;
+    assert!(asked.is_none() && !went.get());
     assert_eq!(asks.get(), 5);
     assert_eq!(server.requests_to(&now).len(), 2);
 }

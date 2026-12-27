@@ -6,7 +6,7 @@
 //! HTTPS test server.
 
 use super::*;
-use crate::calling::after_loss::{LOSS_TESTS, losses, note_loss};
+use crate::calling::after_loss::{LOSS_TESTS, in_line, losses, note_loss};
 use crate::calling::outgoing::test_call;
 use crate::test_support::{MockServer, Reply};
 use std::collections::VecDeque;
@@ -323,19 +323,30 @@ async fn a_question_never_sent_never_counts_as_asked_without_an_answer() {
         takes: Duration::from_secs(5),
         ..slow.clone()
     };
-    let answer = k.keeper.send_within(&question, limit).await;
+    // (Said once it isn't out in time, and only then.)
+    let late = Mutex::new(0);
+    let (went, by) = (Went::default(), Instant::now() + Duration::from_secs(60));
+    let asked = k.keeper.send_within(&question, limit, &went);
+    let answer = in_line(&went, by, asked, async {
+        assert!(!went.get() && slow.times() == [0], "still in line");
+        *lock(&late) += 1;
+    })
+    .await;
     assert!(answer.is_ok(), "{answer:?}");
+    assert!(went.get());
+    assert_eq!(*lock(&late), 1);
     assert!(before.await.unwrap().is_ok());
     assert_eq!(slow.times(), [0, 90]);
     let unanswered = Noted {
         takes: Duration::from_secs(21),
         ..slow.clone()
     };
-    let e = k
-        .keeper
-        .send_within(&unanswered, limit)
+    let (went, by) = (Went::default(), Instant::now() + Duration::from_secs(10));
+    let asked = k.keeper.send_within(&unanswered, limit, &went);
+    let e = in_line(&went, by, asked, async { *lock(&late) += 1 })
         .await
         .expect_err("it takes longer than that");
+    assert_eq!(*lock(&late), 1, "it had gone");
     assert_eq!(e.to_string(), "no answer in time");
     assert_eq!(slow.times(), [0, 90, 95]);
 }

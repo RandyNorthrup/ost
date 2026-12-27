@@ -3159,6 +3159,12 @@ impl OutgoingCall {
         self.after_loss.asking_over(asked);
     }
 
+    /// The question on loss `lost` hasn't gone in time
+    /// (after_loss::AfterLoss::not_asked_in_time).
+    pub fn not_asked_in_time(&mut self, lost: u64) {
+        self.after_loss.not_asked_in_time(lost);
+    }
+
     pub fn apply_capability(&mut self, json: &serde_json::Value) -> bool {
         self.after_loss.hear(json, super::after_loss::losses());
         // (An update that leaves Hide attendee names out keeps it.)
@@ -4937,10 +4943,14 @@ impl LinksUpdate {
     }
 
     /// [`Self::send`], its answer waited for `limit` at most, from when it
-    /// goes: the wait for the conversation's turn isn't in it.
-    pub async fn send_within(&self, limit: Duration) -> Result<serde_json::Value> {
+    /// goes (`went`): the wait for the conversation's turn isn't in it.
+    pub async fn send_within(
+        &self,
+        limit: Duration,
+        went: &super::after_loss::Went,
+    ) -> Result<serde_json::Value> {
         match self.keeper.upgrade() {
-            Some(k) => k.send_within(self, Some(limit)).await,
+            Some(k) => k.send_within(self, Some(limit), went).await,
             None => Err(super::call_links::NotSent("the call ended").into()),
         }
     }

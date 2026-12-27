@@ -22,6 +22,7 @@
 //! sends one request at a time, counts the time to the next from each
 //! answer, and sends nothing once the call has ended.
 
+use super::after_loss::Went;
 use super::call_account::CallKey;
 use super::outgoing::{LinksUpdate, Relinked};
 use super::signaling::{Refused, trouter_callback};
@@ -128,9 +129,11 @@ impl std::error::Error for NotSent {}
 /// as "asked, no answer" (TASK-1221). What was asked, how often updates had
 /// been lost before it went (after_loss), and the answer; none when there
 /// was nowhere to ask.
+/// (`went`: once it goes.)
 pub async fn ask_conversation<F: Future<Output = Option<LinksUpdate>>>(
     question: impl Fn() -> F,
     limit: Duration,
+    went: &Went,
 ) -> Option<(LinksUpdate, u64, Result<Value>)> {
     let mut unsent: Option<String> = None;
     loop {
@@ -139,7 +142,7 @@ pub async fn ask_conversation<F: Future<Output = Option<LinksUpdate>>>(
         let update = question()
             .await
             .filter(|u| unsent.as_deref() != Some(u.url()))?;
-        let answer = update.send_within(limit).await;
+        let answer = update.send_within(limit, went).await;
         if answer.as_ref().is_err_and(|e| e.is::<NotSent>()) {
             unsent = Some(update.url().to_string());
             continue;
@@ -209,14 +212,19 @@ impl<R: Kept> Keeper<R> {
     /// `request`, once no other is out. Not sent when the call ends first
     /// or its link is no longer the one in use.
     pub(crate) async fn send(&self, request: &R) -> Result<Value> {
-        self.send_within(request, None).await
+        self.send_within(request, None, &Went::default()).await
     }
 
     /// [`Self::send`], its answer waited for `limit` at most (none: as long
     /// as the request takes). The time starts when it goes, not while it
     /// waits for its turn: a question never sent must never count as
-    /// "asked, no answer" (TASK-1221).
-    pub(crate) async fn send_within(&self, request: &R, limit: Option<Duration>) -> Result<Value> {
+    /// "asked, no answer" (TASK-1221). `went`: once it goes.
+    pub(crate) async fn send_within(
+        &self,
+        request: &R,
+        limit: Option<Duration>,
+        went: &Went,
+    ) -> Result<Value> {
         let mut over = self.over.subscribe();
         let ended = async move {
             let _ = over.wait_for(|o| *o).await;
@@ -230,6 +238,7 @@ impl<R: Kept> Keeper<R> {
                 if !in_use {
                     return Err(NotSent("the call has another link now, or none").into());
                 }
+                went.set();
                 match limit {
                     None => self.out(request).await,
                     Some(limit) => tokio::time::timeout(limit, self.out(request))

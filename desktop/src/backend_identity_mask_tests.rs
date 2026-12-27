@@ -8050,6 +8050,92 @@ fn a_joined_calls_names_wait_for_a_word_from_after_a_loss() {
     assert!(m.active && !m.identity_hidden(ANN));
 }
 
+/// TASK-1221: the question after a loss waits for its turn behind another
+/// request of the calls. Names show as before for 60 s from the loss, then
+/// they are hidden as not known (a question never sent must never count as
+/// "asked, no answer"); it stays in line, and its answer sets them right.
+#[tokio::test(start_paused = true)]
+async fn names_are_hidden_while_a_question_waits_too_long_for_its_turn() {
+    use teams_cli::calling::after_loss::{AfterLoss, TURN_WAIT, Taken, Went, in_line};
+    let secs = std::time::Duration::from_secs;
+    let known = Mutex::new(AfterLoss::new(0));
+    let change = |f: fn(&mut AfterLoss)| f(&mut known.lock().unwrap());
+    // How the meeting's state is taken, and whether a name of it shows.
+    let now = || {
+        let k = *known.lock().unwrap();
+        let (_, _, taken) =
+            crate::backend::calling::after_lost_updates(false, roster("attendee"), ME, k, 1);
+        let mask = call_mask_after(false, roster("attendee"), k, 1);
+        (taken, !mask.active || !mask.identity_hidden(BOB))
+    };
+    let turn = std::sync::Arc::new(tokio::sync::Mutex::new(()));
+    let held = turn.clone().lock_owned().await;
+    tokio::spawn(async move {
+        tokio::time::sleep(secs(90)).await;
+        drop(held);
+    });
+    let went = Went::default();
+    let question = async {
+        let _turn = turn.lock().await;
+        went.set();
+        tokio::time::sleep(secs(5)).await;
+        // It doesn't hide names: known from after the loss.
+        change(|k| k.word_named(1));
+    };
+    let by = tokio::time::Instant::now() + TURN_WAIT;
+    let late = async { change(|k| k.not_asked_in_time(1)) };
+    let looks = async {
+        tokio::time::sleep(secs(59)).await;
+        assert_eq!(now(), (Taken::Waiting, true), "as before the loss");
+        tokio::time::sleep(secs(2)).await;
+        assert_eq!(now(), (Taken::Unasked, false), "not known");
+        tokio::time::sleep(secs(32)).await;
+        assert_eq!(now(), (Taken::Unasked, false), "asked, not answered yet");
+        tokio::time::sleep(secs(3)).await;
+        assert_eq!(now(), (Taken::Known, true), "answered");
+    };
+    tokio::join!(in_line(&went, by, question, late), looks);
+    // Asked in vain is another state, and stays the one taken.
+    let mut k = AfterLoss::new(0);
+    k.asking_over(1);
+    k.not_asked_in_time(1);
+    assert_eq!(k.taken(1, true, false), Taken::Strict);
+}
+
+/// TASK-1221: the pre-join's question the same: names show for 60 s at most
+/// while it waits for its turn, counted from the first loss that left them
+/// open; then the chat is masked until the answer.
+#[tokio::test(start_paused = true)]
+async fn the_prejoin_masks_while_its_question_waits_too_long_for_its_turn() {
+    use crate::backend::calling::{MeetingAnswer, PrejoinMaskStep, PrejoinMasking};
+    use teams_cli::calling::after_loss::TURN_WAIT;
+    let (_, j) = prejoin_roster(&[(ME, "attendee", false, ""), (ANN, "attendee", false, "")]);
+    let people = teams_cli::calling::roster::roster_delta(&j).unwrap();
+    let mut m = PrejoinMasking::new(THREAD, "0", Some(false), people);
+    let start = tokio::time::Instant::now();
+    assert_eq!(m.ask_by(None, ME), None, "nothing lost");
+    assert!(matches!(m.next(ME), Some(PrejoinMaskStep::Forget(..))));
+    m.lost();
+    assert_eq!(m.ask_by(None, ME), Some(start + TURN_WAIT));
+    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+    m.lost();
+    // (The question on the first loss went; the second's hasn't.)
+    assert_eq!(m.ask_by(Some(1), ME), Some(start + TURN_WAIT));
+    assert_eq!(m.ask_by(Some(2), ME), None, "it went");
+    assert!(m.next(ME).is_none(), "as before the loss");
+    m.not_asked_in_time();
+    assert!(matches!(m.next(ME), Some(PrejoinMaskStep::Keep(..))));
+    assert_eq!(m.ask_by(None, ME), None);
+    assert!(m.unanswered(ME), "still to be asked");
+    let shows = MeetingAnswer {
+        hides: Some(false),
+        you: None,
+    };
+    m.asked_again(shows, 2, ME);
+    assert!(matches!(m.next(ME), Some(PrejoinMaskStep::Forget(..))));
+    assert!(!m.unanswered(ME));
+}
+
 /// TASK-1221: a presenter whose role was unknown for a while after lost
 /// updates, and is known again: the names given them are back in the text,
 /// as beside the people.
@@ -8129,13 +8215,21 @@ fn every_loss_and_every_answer_reaches_the_calls_state() {
     let turn = state.find("links_update::turn().lock().await;").unwrap();
     assert!(
         turn < state
-            .find("call_links::ask_conversation(question, limit).await")
+            .find("call_links::ask_conversation(question, limit, went).await")
             .unwrap()
     );
     for waits in ["fn ask_shown_meeting(", "async fn meeting_state("] {
         assert!(!body(backend, waits).contains("timeout("), "{waits}");
     }
-    assert!(calling.contains("match update.send_within(after_loss::ANSWER_WAIT).await {"));
+    assert!(calling.contains("match update.send_within(after_loss::ANSWER_WAIT, &went).await {"));
+    // Still in line 60 s after the loss, it hides names as not known yet: a
+    // state of its own, on the call shown and in the pre-join.
+    let shown = body(backend, "fn ask_shown_meeting(");
+    assert!(shown.contains("let by = after_loss::ask_by();"));
+    assert!(shown.contains("in_line(&went, by, question, not_asked_in_time(&id, lost)).await"));
+    let late = body(backend, "async fn not_asked_in_time(");
+    assert!(late.contains("call.not_asked_in_time(lost);") && !late.contains("asking_over("));
+    assert!(body(backend, "async fn preheat_for_prejoin(").contains("m.not_asked_in_time();"));
     let remask = body(calling, "pub(crate) fn remask_call_views()");
     assert!(remask.contains("after_lost_updates(hides, list, &me, known, after_loss::losses())"));
     assert!(remask.contains("ask_shown_meeting(call);"));
