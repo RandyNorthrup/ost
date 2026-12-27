@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@ci-agent'
 created_date: '2026-12-27T15:26:00Z'
-updated_date: '2026-12-27T17:58:00Z'
+updated_date: '2026-12-27T19:04:00Z'
 labels:
   - bug
   - accessibility
@@ -33,11 +33,10 @@ Built 2026-12-27. The name was read from the delegate's parent, the row, which h
 
 - #2: tst_banner_reactions.qml reads all of them: Teams' four, with a skin tone, and a choice of one's own. On the code before: "React with undefined" for each.
 - #1 is open until it is heard with a screen reader, on the look of TASK-1309 (2026-12-28).
-- For 0.6.11 too: the same line stands in v0.6.9.
 
 Built so far (#1166): both criteria.
 
-#1: heard on 2026-12-27 in Orca 50.2 (Qt 6.11.2, NotificationBanners.qml of this PR in a small test window, not the whole app). With the menu open, Orca's object navigation says "Like emoji, button", "Heart emoji, button", "Laugh emoji, button", "Surprised emoji, button". The words are Teams' own ("%1 emoji" with its emoticon names). The menu around them says only "dialog" (TASK-1290). Other screen readers weren't tried.
+#1: heard on 2026-12-27 in Orca 50.2 (Qt 6.11.2, NotificationBanners.qml of this PR in a small test window, not the whole app). With the menu open, Orca's object navigation says "Like emoji, button", "Heart emoji, button", "Laugh emoji, button", "Surprised emoji, button". The words are Teams' own ("%1 emoji" with its emoticon names). The menu around them says only "dialog", as most of OST's dialogs do; that is a task of its own. Other screen readers weren't tried.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary

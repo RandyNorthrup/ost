@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@ci-agent'
 created_date: '2026-12-27T15:20:00Z'
-updated_date: '2026-12-27T17:58:00Z'
+updated_date: '2026-12-27T19:04:00Z'
 labels:
   - accessibility
   - notifications
@@ -44,7 +44,6 @@ Built 2026-12-27. The card's colors in High contrast are Teams 26334's (its noti
 - #3: pictures of all six kinds in both sizes, before and after, are the same byte for byte in light and dark (24 of 24).
 - #5: 22 small windows and four kinds of tooltip drawn in High contrast, dark and light. Faults found and fixed: Give control, Take control (white on light blue at rest, 1.5 to 1) and Deny with the pointer on it (ControlAlert.qml); what is switched on in the sharing bar and the chosen layout in the share tray (1.4 to 1.5 at rest), their buttons, rows and menus with the pointer on them; a status banner's Dismiss with the pointer on it; the hint "Give control of your screen to", which had the desktop's color (1.0 in High contrast, 1.2 in dark). tst_small_windows_in_high_contrast.qml: 35 of 35, on the code before 2 of ControlAlert's 9 and 10 of the 35 fail. No fault in High contrast: the lobby notice, the Channel Agent's, muted, no microphone, room device, call alerts, breakout invitation, missing updates, Avatars, unsent quick messages, the undo button, the compact call window, the call monitor's suggestion, the captions window, Outlook's email reminder, the custom reminder, the camera hint, the tooltips, the app's message bar ("Your item has been saved").
 - #6 is open: booked for 2026-12-28 11:40 UTC on linuxlt.
-- For 0.6.11: the notification's colors and ControlAlert, on v0.6.9's files.
 
 Built so far (#1166): #1 to #5, the notifications, the control questions, the sharing bar, the share tray and the status banner. #6, a look at a message's, a meeting's and a call's notification on a real PC in High contrast, is open; it is booked for 2026-12-28 11:40 UTC on linuxlt.
 <!-- SECTION:NOTES:END -->
