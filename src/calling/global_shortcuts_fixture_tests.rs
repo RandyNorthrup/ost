@@ -158,6 +158,68 @@ impl Bus {
     }
 }
 
+/// The mock's "no answer" (NEVER): the person leaves the desktop's dialog
+/// open, or its settings never say they opened.
+const NEVER: u32 = 99;
+
+/// The rest of the mock's control interface (TASK-1100).
+impl Bus {
+    /// Calls the control interface's `method`.
+    async fn control<B>(&self, method: &str, body: &B) -> zbus::Message
+    where
+        B: serde::Serialize + zbus::wire::Type,
+    {
+        self.connect()
+            .await
+            .call_method(Some(PORTAL_NAME), PATH, Some(CONTROL), method, body)
+            .await
+            .unwrap_or_else(|e| panic!("{method}: {e}"))
+    }
+
+    /// The desktop's GlobalShortcuts version.
+    async fn set_version(&self, version: u32) {
+        self.control("SetVersion", &(version,)).await;
+    }
+
+    /// What ConfigureShortcuts does: answers (0; the person then assigns
+    /// `picked` in the settings it opened), fails (2) or NEVER answers.
+    async fn set_configure_answer(&self, answer: u32, picked: &[(&str, &str)]) {
+        let picked: std::collections::HashMap<&str, &str> = picked.iter().copied().collect();
+        self.control("SetConfigureAnswer", &(answer, picked)).await;
+    }
+
+    /// How often the desktop's settings for the keys were asked for.
+    async fn configured(&self) -> u32 {
+        let count = self.control("Configured", &()).await;
+        count.body().deserialize().expect("Configured's count")
+    }
+
+    /// How many sessions are open.
+    async fn sessions(&self) -> usize {
+        let sessions = self.control("Sessions", &()).await;
+        let sessions: Vec<(String, Vec<String>)> =
+            sessions.body().deserialize().expect("Sessions' list");
+        sessions.len()
+    }
+
+    /// The person changes keys in the desktop's settings ("" takes one
+    /// away): ShortcutsChanged, to the sessions it returns the count of.
+    async fn assign_outside(&self, triggers: &[(&str, &str)]) -> u32 {
+        let triggers: std::collections::HashMap<&str, &str> = triggers.iter().copied().collect();
+        self.control("ChangeTriggers", &(triggers,))
+            .await
+            .body()
+            .deserialize()
+            .expect("ChangeTriggers' count")
+    }
+}
+
+/// Every call key's id with no key: what a desktop answers when nobody
+/// assigned any.
+fn unassigned() -> Vec<(&'static str, &'static str)> {
+    CALL_KEYS.iter().map(|k| (k.id, "")).collect()
+}
+
 impl Drop for Bus {
     fn drop(&mut self) {
         if let Some(p) = self.portal.as_mut() {
@@ -206,6 +268,7 @@ struct Heard {
 const TEST_PACE: Pace = Pace {
     first: Duration::from_millis(200),
     most: Duration::from_millis(1600),
+    assign: Duration::from_secs(10),
 };
 
 /// `serve_on` on its own connection to `bus`, in the background, with what
@@ -216,28 +279,36 @@ async fn serve_in_background(
 ) -> (Arc<Mutex<Heard>>, tokio::task::JoinHandle<Result<()>>) {
     let heard = Arc::new(Mutex::new(Heard::default()));
     let connection = bus.connect().await;
-    let (b, a, l) = (heard.clone(), heard.clone(), heard.clone());
+    let h = heard.clone();
     let task = tokio::spawn(async move {
+        // (Nobody presses Assign: run_in_background's tests do.)
+        let (_, mut assign) = tokio::sync::mpsc::unbounded_channel();
+        let report = move |r: Report| {
+            let mut h = h.lock().unwrap();
+            match r {
+                Report::Assigned(keys) => {
+                    h.bound.push(keys.into_iter().map(|(id, _)| id).collect());
+                    h.bound_at.push(std::time::Instant::now());
+                }
+                Report::Activated(id) => {
+                    h.activated.push(id);
+                    let n = h.bound.len();
+                    h.binds_before.push(n);
+                }
+                Report::Lost => {
+                    h.lost += 1;
+                    h.lost_at.push(std::time::Instant::now());
+                }
+                Report::Asking { .. } | Report::Configured(_) => {}
+            }
+        };
         serve_on(
             Some(connection),
             back,
             TEST_PACE,
-            &move |ids| {
-                let mut h = b.lock().unwrap();
-                h.bound.push(ids);
-                h.bound_at.push(std::time::Instant::now());
-            },
-            &move |id| {
-                let mut h = a.lock().unwrap();
-                h.activated.push(id);
-                let n = h.bound.len();
-                h.binds_before.push(n);
-            },
-            &move || {
-                let mut h = l.lock().unwrap();
-                h.lost += 1;
-                h.lost_at.push(std::time::Instant::now());
-            },
+            &mut assign,
+            false,
+            &report,
         )
         .await
     });
@@ -470,4 +541,344 @@ async fn a_key_pressed_while_the_keys_are_bound_still_reaches_ost() {
     eventually("a later press", &heard, |h| h.activated.len() == 2).await;
     assert_eq!(heard.lock().unwrap().activated, ["accept-audio", "decline"]);
     task.abort();
+}
+
+// KDE binds a key nobody assigned like any other, with an empty trigger
+// (TASK-1100): it isn't active, so it doesn't count as bound.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn a_key_nobody_assigned_isnt_bound() {
+    let bus = Bus::start().await;
+    bus.set_bind_answer(0, &[("decline", ""), ("accept-audio", "")])
+        .await;
+    let (heard, task) = serve_in_background(&bus, PORTAL_BACK).await;
+    eventually("the bind's answer", &heard, |h| h.bound.len() == 1).await;
+    assert_eq!(
+        heard.lock().unwrap().bound[0],
+        [
+            "sharing-toolbar",
+            "accept-video",
+            "join-from-toast",
+            "chat-from-toast"
+        ],
+        "only the keys somebody assigned are bound"
+    );
+    task.abort();
+}
+
+// The person assigns a key in the desktop's settings, and takes another
+// away, while OST runs (in a call or not: nothing here depends on one).
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn a_key_assigned_or_taken_away_while_ost_runs_changes_whats_bound() {
+    let bus = Bus::start().await;
+    bus.set_bind_answer(0, &unassigned()).await;
+    let (heard, task) = serve_in_background(&bus, PORTAL_BACK).await;
+    eventually("the bind's answer", &heard, |h| h.bound.len() == 1).await;
+    assert_eq!(bus.press("decline").await, 0, "nobody can press it yet");
+    assert_eq!(bus.assign_outside(&[("decline", "Ctrl+Shift+D")]).await, 1);
+    eventually("the key assigned meanwhile", &heard, |h| {
+        h.bound.len() == 2 && h.bound[1] == ["decline"]
+    })
+    .await;
+    assert_eq!(bus.press("decline").await, 1);
+    eventually("its press", &heard, |h| h.activated == ["decline"]).await;
+    assert_eq!(bus.assign_outside(&[("decline", "")]).await, 1);
+    eventually("the key taken away", &heard, |h| {
+        h.bound.len() == 3 && h.bound[2].is_empty()
+    })
+    .await;
+    task.abort();
+}
+
+/// What `run_on` showed and the presses it passed on.
+#[derive(Default)]
+struct Shown {
+    states: Vec<CallKeysStatus>,
+    activated: Vec<String>,
+}
+
+impl Shown {
+    fn now(&self) -> &CallKeysStatus {
+        self.states.last().expect("shown from the start")
+    }
+
+    /// The shortcuts list's JSON.
+    fn json(&self) -> serde_json::Value {
+        serde_json::to_value(self.now()).unwrap()
+    }
+}
+
+/// `run_on` on its own connection to `bus`, in the background: what it
+/// shows, and the Assign button.
+async fn run_in_background(
+    bus: &Bus,
+    pace: Pace,
+) -> (
+    Arc<Mutex<Shown>>,
+    tokio::sync::mpsc::UnboundedSender<()>,
+    tokio::task::JoinHandle<()>,
+) {
+    let shown = Arc::new(Mutex::new(Shown::default()));
+    let connection = bus.connect().await;
+    let (press, assign) = tokio::sync::mpsc::unbounded_channel();
+    let (s, a) = (shown.clone(), shown.clone());
+    let task = tokio::spawn(async move {
+        run_on(
+            Some(connection),
+            PORTAL_BACK,
+            pace,
+            CallKeysStatus::new("KDE"),
+            assign,
+            &move |status| s.lock().unwrap().states.push(status.clone()),
+            &move |id| a.lock().unwrap().activated.push(id),
+        )
+        .await
+    });
+    (shown, press, task)
+}
+
+async fn shows(what: &str, shown: &Arc<Mutex<Shown>>, check: impl Fn(&CallKeysStatus) -> bool) {
+    for _ in 0..200 {
+        if shown.lock().unwrap().states.last().is_some_and(&check) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("{what}: {:?}", shown.lock().unwrap().states);
+}
+
+/// Decline is pressed, and reaches OST.
+async fn presses_decline(bus: &Bus, shown: &Arc<Mutex<Shown>>) {
+    assert_eq!(bus.press("decline").await, 1);
+    wait_until("the press", || !shown.lock().unwrap().activated.is_empty()).await;
+    assert_eq!(shown.lock().unwrap().activated, ["decline"]);
+}
+
+// GNOME's portal leaves the trigger out for a key nobody assigned, where
+// KDE's gives an empty one: the other keys are bound all the same.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn a_key_listed_without_any_trigger_isnt_bound_and_spoils_no_other() {
+    let bus = Bus::start().await;
+    bus.control("SetOmitEmpty", &(true,)).await;
+    bus.set_bind_answer(0, &[("decline", "")]).await;
+    let (heard, task) = serve_in_background(&bus, PORTAL_BACK).await;
+    eventually("the bind's answer", &heard, |h| {
+        h.bound.len() == 1 && h.bound[0].len() == 5 && !h.bound[0].contains(&"decline".into())
+    })
+    .await;
+    assert_eq!(bus.assign_outside(&[("accept-audio", "")]).await, 1);
+    eventually("one more taken away", &heard, |h| {
+        h.bound.len() == 2 && h.bound[1].len() == 4
+    })
+    .await;
+    task.abort();
+}
+
+// Assign (TASK-1100): the desktop's own page for the keys, and what the
+// person assigns there shows and works at once.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn assign_opens_the_desktops_page_and_shows_whats_assigned_there() {
+    let bus = Bus::start().await;
+    bus.set_version(2).await;
+    bus.set_bind_answer(0, &unassigned()).await;
+    bus.set_configure_answer(0, &[("decline", "Meta+D")]).await;
+    let (shown, press, task) = run_in_background(&bus, TEST_PACE).await;
+    shows("bound, nothing assigned", &shown, |s| s.state == "bound").await;
+    assert_eq!(
+        shown.lock().unwrap().json(),
+        serde_json::json!({"state": "bound", "version": 2, "keys": {}, "assign_failed": false, "kde": true})
+    );
+    assert_eq!(bus.configured().await, 0, "nothing opens by itself");
+    press.send(()).unwrap();
+    shows("the key assigned there", &shown, |s| {
+        s.bound() == ["decline"]
+    })
+    .await;
+    assert_eq!(bus.configured().await, 1);
+    assert_eq!(
+        shown.lock().unwrap().json()["keys"],
+        serde_json::json!({"decline": "Meta+D"})
+    );
+    presses_decline(&bus, &shown).await;
+    task.abort();
+}
+
+// The desktop's page doesn't open, or it never says so: the list says that,
+// and the keys go on working meanwhile.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn assign_says_when_the_desktops_page_doesnt_open() {
+    for answer in [2, NEVER] {
+        let bus = Bus::start().await;
+        bus.set_version(2).await;
+        bus.set_configure_answer(answer, &[]).await;
+        let pace = Pace {
+            assign: Duration::from_millis(300),
+            ..TEST_PACE
+        };
+        let (shown, press, task) = run_in_background(&bus, pace).await;
+        shows("the keys bound", &shown, |s| s.bound().len() == 6).await;
+        press.send(()).unwrap();
+        shows("it didn't open", &shown, |s| s.assign_failed).await;
+        assert_eq!(shown.lock().unwrap().now().bound().len(), 6);
+        // Pressed again, it asks again.
+        bus.set_configure_answer(0, &[]).await;
+        press.send(()).unwrap();
+        shows("it opened", &shown, |s| !s.assign_failed).await;
+        assert_eq!(bus.configured().await, 2);
+        task.abort();
+    }
+}
+
+// A key works while the desktop's page is opening and doesn't answer.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn a_page_that_doesnt_answer_holds_up_no_key() {
+    let bus = Bus::start().await;
+    bus.set_version(2).await;
+    bus.set_configure_answer(NEVER, &[]).await;
+    let pace = Pace {
+        assign: Duration::from_secs(3600),
+        ..TEST_PACE
+    };
+    let (shown, press, task) = run_in_background(&bus, pace).await;
+    shows("the keys bound", &shown, |s| s.bound().len() == 6).await;
+    press.send(()).unwrap();
+    // Pressed again meanwhile: the one that's opening is enough.
+    press.send(()).unwrap();
+    for _ in 0..200 {
+        if bus.configured().await > 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    presses_decline(&bus, &shown).await;
+    assert_eq!(bus.configured().await, 1);
+    task.abort();
+}
+
+// The person closes the desktop's dialog: nothing asks again by itself.
+// Assign does, and where the desktop then binds without a dialog and with
+// no key (KDE), its page for them opens too.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn after_the_dialog_was_closed_only_assign_asks_again() {
+    let bus = Bus::start().await;
+    bus.set_version(2).await;
+    bus.set_bind_answer(1, &[]).await;
+    let (shown, press, task) = run_in_background(&bus, TEST_PACE).await;
+    // (Pressed before the desktop answered: it asks nothing later.)
+    press.send(()).unwrap();
+    shows("refused", &shown, |s| s.state == "refused").await;
+    assert_eq!(shown.lock().unwrap().now().version, 2);
+    assert_eq!(bus.sessions().await, 0, "the refused session is closed");
+    // KDE's next answer.
+    bus.set_bind_answer(0, &unassigned()).await;
+    assert_eq!(bus.sessions().await, 0, "nothing asks by itself");
+    bus.set_configure_answer(0, &[("accept-audio", "F9")]).await;
+    press.send(()).unwrap();
+    shows("the key assigned there", &shown, |s| {
+        s.bound() == ["accept-audio"]
+    })
+    .await;
+    assert_eq!(bus.configured().await, 1);
+    let asked = |s: &&CallKeysStatus| s.state == "asking" && s.version == 2;
+    assert_eq!(
+        shown.lock().unwrap().states.iter().filter(asked).count(),
+        2,
+        "asked at the start and by Assign, never by itself"
+    );
+    task.abort();
+}
+
+// The dialog brought back by Assign, and answered there: no page on top.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn a_dialog_answered_after_assign_opens_no_page_too() {
+    let bus = Bus::start().await;
+    bus.set_version(2).await;
+    bus.set_bind_answer(1, &[]).await;
+    let (shown, press, task) = run_in_background(&bus, TEST_PACE).await;
+    shows("refused", &shown, |s| s.state == "refused").await;
+    bus.set_bind_answer(0, &[]).await;
+    press.send(()).unwrap();
+    shows("the keys bound", &shown, |s| s.bound().len() == 6).await;
+    // A press goes through the loop that would have opened the page.
+    presses_decline(&bus, &shown).await;
+    assert_eq!(bus.configured().await, 0);
+    task.abort();
+}
+
+// The portal restarts while the person has its dialog open: that answer
+// never comes, and the new portal is asked. Assign pressed while there was
+// none opens nothing later.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn a_portal_that_restarts_before_it_answered_is_asked_again() {
+    let mut bus = Bus::start().await;
+    bus.set_version(2).await;
+    bus.set_bind_answer(NEVER, &[]).await;
+    let (shown, press, task) = run_in_background(&bus, TEST_PACE).await;
+    shows("asked", &shown, |s| s.version == 2).await;
+    assert_eq!(shown.lock().unwrap().now().state, "asking");
+    bus.stop_portal().await;
+    press.send(()).unwrap();
+    bus.start_portal().await;
+    shows("the new portal's keys", &shown, |s| s.bound().len() == 6).await;
+    presses_decline(&bus, &shown).await;
+    // (The new portal is a version 1, where Assign would have failed.)
+    assert!(
+        !shown.lock().unwrap().states.iter().any(|s| s.assign_failed),
+        "Assign from before opens nothing now"
+    );
+    task.abort();
+}
+
+// No portal at all: said so, and nothing else goes on.
+#[tokio::test]
+#[cfg_attr(
+    not(ost_coverage),
+    ignore = "needs dbus-daemon and Python's D-Bus bindings (the Coverage job's fixtures)"
+)]
+async fn without_a_portal_the_list_says_there_is_none() {
+    let mut bus = Bus::start().await;
+    bus.stop_portal().await;
+    let (shown, press, task) = run_in_background(&bus, TEST_PACE).await;
+    shows("none", &shown, |s| s.state == "none").await;
+    assert!(shown.lock().unwrap().now().bound().is_empty());
+    drop(press);
+    tokio::time::timeout(Duration::from_secs(10), task)
+        .await
+        .expect("it ends with the app")
+        .unwrap();
 }

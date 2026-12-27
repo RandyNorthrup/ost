@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Keyboard shortcuts (Ctrl+.), laid out as Teams desktop's dialog
 // (measured at 1x): a 900 px card with the title, "Use shortcuts from other
@@ -14,6 +15,10 @@ import QtQuick.Controls.Basic
 // highlighted, or brought to the top); Apply saves it as Teams does, in the
 // synced keyboardShortcutsSettings.shortcutProfile (measured on winpc
 // 2026-11-19).
+// The call keys Teams makes global are listed once more, as the desktop has
+// them (TASK-1100): on Linux the person assigns those in the desktop's
+// settings, so each row shows the key really assigned, or that none is, and
+// Assign opens those settings where the desktop's portal can.
 Popup {
     id: root
     // (No meeting's people: shortcuts; what is typed in it stays when a
@@ -74,6 +79,13 @@ Popup {
             [qsTr("Start audio call"), "Alt+Shift+A", "StartAudioCallInChat"], [qsTr("Accept audio call"), "Ctrl+Shift+S", "AcceptIncomingCallWithAudio"],
             [qsTr("Accept video call"), "Ctrl+Shift+A", "AcceptIncomingCallWithVideo"], [qsTr("Decline call"), "Ctrl+Shift+D", "RejectIncomingCall"],
             [qsTr("Schedule a meeting"), "Alt+N", "ScheduleMeeting"] ] },
+        // The global call keys (global_shortcuts.rs' CALL_KEYS, by id): no
+        // key of their own here, the desktop's (assignedKey).
+        { title: qsTr("Calls while you use another app"), global: true, items: [
+            [qsTr("Accept audio call"), "", "accept-audio"], [qsTr("Accept video call"), "", "accept-video"],
+            [qsTr("Decline call"), "", "decline"], [qsTr("Go to the sharing toolbar"), "", "sharing-toolbar"],
+            [qsTr("Join meeting from meeting started notification"), "", "join-from-toast"],
+            [qsTr("Open meeting chat from meeting started notification"), "", "chat-from-toast"] ] },
         // Teams 26304's Activity feed section (testpc2 2026-12-09).
         { title: qsTr("Activity feed"), items: [
             [qsTr("See all unread activities"), "Ctrl+Alt+U", "ActivityUnreadFilter"], [qsTr("Filter Activity by @mentions only"), "Ctrl+Alt+M", "ActivityMentionsFilter"],
@@ -109,7 +121,34 @@ Popup {
         for (const s of sections) for (const i of s.items) if (k[i[2]] && k[i[2]] !== i[1]) n++
         return n
     }
-    function keysOf(item) { return chosenKeys[item[2]] || item[1] }
+    function keysOf(item) { return item[1] ? chosenKeys[item[2]] || item[1] : assignedKey(item[2]) || qsTr("Not assigned") }
+
+    /// Where the global call keys stand with the desktop
+    /// (CallBackend.global_shortcuts_json; {} before it was asked).
+    readonly property var callKeys: {
+        const json = Backends.call ? Backends.call.globalShortcutsJson : ""
+        return json ? JSON.parse(json) : ({})
+    }
+    /// The key the desktop has for a global call key, in its own words; ""
+    /// for none.
+    function assignedKey(id) { return (callKeys.keys || {})[id] || "" }
+    /// The desktop can open its settings for them (its portal's version 2),
+    /// or could once it has answered (Assign is off until then).
+    readonly property bool hasAssign: callKeys.version >= 2 && callKeys.state !== "none"
+    readonly property bool canAssign: hasAssign && (callKeys.state === "bound" || callKeys.state === "refused")
+    /// Where to assign them by hand.
+    readonly property string assignByHand: callKeys.kde
+        ? qsTr("To assign these keys, go to System Settings → Keyboard → Shortcuts → OST.")
+        : qsTr("To assign these keys, go to the keyboard shortcuts in your desktop's settings.")
+    /// What the section says over its rows.
+    readonly property string callKeysNote: {
+        if (callKeys.state === "none") return qsTr("Your desktop has no keys that work while you use another app. In OST's windows, the call keys work.")
+        if (callKeys.state !== "bound" && callKeys.state !== "refused") return qsTr("Your desktop hasn't answered yet. Until it does, the call keys work in OST's windows only.")
+        if (callKeys.assign_failed) return qsTr("Your desktop didn't open its settings.") + " " + assignByHand
+        if (!canAssign) return callKeys.state === "refused" ? assignByHand + " " + qsTr("OST uses them the next time it starts.") : assignByHand
+        if (callKeys.state === "refused") return qsTr("Your desktop didn't give OST these keys. Assign asks it again.")
+        return qsTr("You assign these keys in your desktop's settings.")
+    }
     function changed(item) { return !!chosenKeys[item[2]] && chosenKeys[item[2]] !== item[1] }
     // View options (Teams' defaults: highlight on, bring to top off).
     property bool highlightChanges: true
@@ -127,7 +166,13 @@ Popup {
         return all.filter(i => changed(i)).concat(all.filter(i => !changed(i)))
     }
 
+    /// Scrolls the list by `dy`, as far as it goes.
+    function scrollBy(dy: real) { flick.contentY = Math.max(0, Math.min(flick.contentHeight - flick.height, flick.contentY + dy)) }
+
     contentItem: Item {
+        // The list by keyboard: its rows take no focus.
+        Keys.onDownPressed: root.scrollBy(44)
+        Keys.onUpPressed: root.scrollBy(-44)
         Text {
             x: 25; y: 28
             text: qsTr("Keyboard shortcuts")
@@ -270,6 +315,7 @@ Popup {
                         id: sec
                         required property var modelData
                         readonly property var shown: root.shownItems(modelData)
+                        readonly property bool global: modelData.global === true
                         readonly property bool open: root.collapsed[modelData.title] !== true
                         visible: shown.length > 0
                         width: col.width
@@ -298,9 +344,45 @@ Popup {
                             Accessible.role: Accessible.Button
                             Accessible.name: sec.open ? qsTr("%1, expanded").arg(sec.modelData.title) : qsTr("%1, collapsed").arg(sec.modelData.title)
                         }
+                        // Over the global call keys: what to know, and Assign.
+                        Item {
+                            id: callKeysHead
+                            visible: sec.global && sec.open
+                            readonly property bool stacked: width < 420
+                            width: sec.width
+                            height: stacked && assignBtn.visible ? noteText.height + 8 + assignBtn.height + 8 : Math.max(noteText.height, assignBtn.visible ? assignBtn.height : 0) + 8
+                            Text {
+                                id: noteText
+                                x: 18
+                                width: parent.width - 36 - (assignBtn.visible && !callKeysHead.stacked ? assignBtn.width + 16 : 0)
+                                wrapMode: Text.Wrap; textFormat: Text.PlainText
+                                text: root.callKeysNote
+                                font.family: root.th.font; font.pixelSize: root.th.base; lineHeight: 20; lineHeightMode: Text.FixedHeight
+                                color: root.th.textSecondary
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: text
+                            }
+                            SettingsParts.Button {
+                                id: assignBtn
+                                visible: sec.global && root.hasAssign
+                                enabled: root.canAssign
+                                x: callKeysHead.stacked ? 18 : parent.width - width - 1
+                                y: callKeysHead.stacked ? noteText.height + 8 : 0
+                                label: qsTr("Assign")
+                                Accessible.description: root.callKeysNote
+                                onClicked: Backends.call.assignGlobalShortcuts()
+                                // Tab may reach it out of sight.
+                                onActiveFocusChanged: if (activeFocus) root.scrollBy(callKeysHead.mapToItem(flick, 0, 0).y - 44)
+                            }
+                            // (Only after Assign was pressed here.)
+                            Connections {
+                                target: sec.global ? root : null
+                                function onCallKeysChanged() { if (root.opened && root.callKeys.assign_failed) noteText.Accessible.announce(root.callKeysNote) }
+                            }
+                        }
                         Grid {
                             visible: sec.open
-                            columns: 2
+                            columns: sec.global && sec.width < 560 ? 1 : 2
                             columnSpacing: 24
                             Repeater {
                                 model: sec.shown
@@ -311,11 +393,14 @@ Popup {
                                     // does (colorBrandBackground2Hover, 600).
                                     readonly property bool marked: root.highlightChanges && root.changed(modelData)
                                     readonly property color markFill: root.th.pick("#DCE0FA", "#383966", "#000000")
-                                    width: (sec.width - 24) / 2; height: 44
+                                    // A global call key's own words may be long.
+                                    width: sec.global && sec.width < 560 ? sec.width : (sec.width - 24) / 2
+                                    height: sec.global ? Math.max(44, rowLabel.implicitHeight + 8) : 44
                                     Text {
+                                        id: rowLabel
                                         x: 18; anchors.verticalCenter: parent.verticalCenter
                                         width: parent.width - pill.width - 36
-                                        wrapMode: Text.Wrap; maximumLineCount: 2
+                                        wrapMode: Text.Wrap; maximumLineCount: sec.global ? 100 : 2
                                         textFormat: srow.marked ? Text.RichText : Text.PlainText
                                         text: srow.marked ? "<span style=\"background-color:" + srow.markFill + "\"><b>" + srow.modelData[0] + "</b></span>" : srow.modelData[0]
                                         font.family: root.th.font; font.pixelSize: root.th.base
@@ -324,10 +409,13 @@ Popup {
                                     Rectangle {
                                         id: pill
                                         anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                                        width: 141; height: 32; radius: 16
+                                        width: sec.global ? Math.max(141, Math.min(pillText.implicitWidth + 24, parent.width / 2)) : 141; height: 32; radius: 16
                                         color: root.th.searchFill; border.color: root.th.transparentStroke
                                         Text {
+                                            id: pillText
                                             anchors.centerIn: parent
+                                            width: sec.global ? Math.min(implicitWidth, parent.width - 16) : undefined
+                                            elide: sec.global ? Text.ElideRight : Text.ElideNone
                                             textFormat: srow.marked ? Text.RichText : Text.PlainText
                                             text: srow.marked
                                                 ? root.keysOf(srow.modelData).split("+").map(k => "<span style=\"background-color:" + srow.markFill + "\"><b>" + root.th.esc(k) + "</b></span>").join(" + ")

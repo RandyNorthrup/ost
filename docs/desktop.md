@@ -469,6 +469,12 @@ ost-desktop '<link>'` opens it in another account's.
 | Messaging | `Ctrl+F` find in chat, `Ctrl+J` newest message, `Shift+Esc` mark all read (asks first, with "Don't ask again"), `Alt+Q` collapse all sections, `Ctrl+Alt+U` / `C` / `A` unread, chats, channels, `Ctrl+Alt+Z` clear filters, `Alt+P` details pane, `Alt+1`–`Alt+5` header tabs |
 | Calls and calendar | `Ctrl+Shift+M` mute, `Ctrl+Shift+O` camera, `Ctrl+Shift+H` leave, `Alt+Shift+A` start an audio call, `Ctrl+Shift+S` / `Ctrl+Shift+A` accept with audio / video, `Ctrl+Shift+D` decline, `Alt+N` schedule a meeting |
 
+The call keys Teams makes global (accept, decline, the sharing toolbar, a
+started meeting's Join and chat) work while another app is in use only once
+the desktop has a key for them. "Calls while you use another app" in the
+same list shows the key each one really has, or "Not assigned"; **Assign**
+opens the desktop's settings for them, or a sentence says where they are.
+
 ## Test harness
 
 The app doubles as its own end-to-end test driver. The harness is compiled
