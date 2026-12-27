@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-23T18:58:00Z'
-updated_date: '2026-12-27T03:42:00Z'
+updated_date: '2026-12-27T06:13:00Z'
 labels:
   - calendar
 dependencies: []
@@ -57,5 +57,9 @@ Decision (coordinator, 2026-12-25 12:2x UTC): for a this-and-following edit with
 - Start date moved: this_and_following_from_january_28_moved_to_february_4_sends_11_meetings (calendar_count_left_tests.rs) for the request, tst_calendar_kept_words.qml for the words before saving; their drills are listed above.
 - This branch alone, cloud run on Ubuntu 26.04, 2026-12-27: 1198 desktop and 4740 engine tests passed, clippy both ways, qmllint nothing above the baseline, all 173 QML test files (one commit before the changed title test; the test itself ran in the drill's run).
 - Open, not part of #2: a live save, read back through Graph. Its steps are written, not run.
+
+2026-12-27 (finisher), put on top of #1117, which changed which fields of an event are asked for:
+- One more check in this_and_following_from_january_28_moved_to_february_4_sends_11_meetings: the fields the count is told from (originalStart, originalStartTimeZone) and the people kept (organizer, attendees) are asked for. Red when originalStart isn't, at that check and nowhere else. The title-only drill was run again, red as before.
+- Cloud run on Ubuntu 26.04, 2026-12-27, on #1117's branch: 1288 desktop and 4775 engine tests passed, clippy both ways.
 - Built so far: #1 and #2 whole; open is one live save read back through Graph.
 <!-- SECTION:NOTES:END -->
