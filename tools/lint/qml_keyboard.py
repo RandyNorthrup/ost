@@ -87,12 +87,19 @@ keyboard reaches another way says how, on its line or in it:
 tools/lint/qml-field-baseline.json holds the count per file of those not
 fixed yet, which may only shrink, as for the buttons.
 
+And a press in any popup, modal or not, must be the popup's alone (TASK-1288):
+Qt hands it to the pointer handlers of what lies beneath as well. The
+background sees to that too: a FluentSurface, or another one with a PopupStart
+or a PopupShield in it. The page's drags do their part: each is an AppDrag, no
+bare DragHandler. No baseline and no exemption for either.
+
 Usage: tools/lint/qml_keyboard.py            check against the baselines
        tools/lint/qml_keyboard.py --report   every finding, and the count by file
        tools/lint/qml_keyboard.py --update   write the baselines from the tree
 """
 
 import argparse
+import collections
 import functools
 import json
 import os
@@ -923,6 +930,13 @@ def scope(objs, o):
 
 
 POPUPS = {"Popup", "Dialog", "Drawer", "Menu"}
+# (Never modal; a ComboBox's `background` is its button's, its popup has one.)
+SMALL_POPUPS = {"ToolTip"}
+
+# One popup: where it is written, its object, the Controls type it comes to, its
+# text with its components' (Tree.base), and the types its background and the
+# background's own children have ([] without one).
+Popup_ = collections.namedtuple("Popup_", "path line obj kind text background")
 
 
 def is_set(text, name):
@@ -968,26 +982,75 @@ def background(tree, path, o):
     return None
 
 
-def modals_that_keep_their_place(tree):
-    """[(path, line, type)]: each modal popup that opens where the keyboard was
-    when it closed, where its `modal:` or its `background:` is written."""
+def popups(tree):
+    """[Popup_]: every popup in the tree, a component's use as well as the
+    component, with what its background is made of. The checks below go by
+    this list, each with its own say on which of a component and its uses it
+    names."""
     out = []
     for path, (src, objs) in sorted(tree.files.items()):
         for o in objs:
             base, text = tree.base(path, o)
-            if base.rsplit(".", 1)[-1] not in POPUPS or not is_set(text, "modal"):
+            kind = base.rsplit(".", 1)[-1]
+            if kind not in POPUPS and kind not in SMALL_POPUPS:
                 continue
-            if binding(o["text"], "modal") is None and binding(o["text"], "background") is None:
-                continue  # (its component's finding)
-            found = background(tree, path, o)
+            found, parts_ = background(tree, path, o), []
             if found:
                 bg, others = found[1], tree.files[found[0]][1]
-                kinds = [bg["type"], *(others[k]["type"] for k in bg["children"])]
-                kinds = [k.rsplit(".", 1)[-1] for k in kinds]
-                if kinds[0] == "FluentSurface" or "PopupStart" in kinds[1:]:
-                    continue
-            out.append((path, line_of(src, o["start"]), o["type"]))
+                parts_ = [bg["type"], *(others[k]["type"] for k in bg["children"])]
+                parts_ = [k.rsplit(".", 1)[-1] for k in parts_]
+            out.append(Popup_(path, line_of(src, o["start"]), o, kind, text, parts_))
     return out
+
+
+def modals_that_keep_their_place(tree):
+    """[(path, line, type)]: each modal popup that opens where the keyboard was
+    when it closed, where its `modal:` or its `background:` is written."""
+    out = []
+    for p in popups(tree):
+        if p.kind not in POPUPS or not is_set(p.text, "modal"):
+            continue
+        if binding(p.obj["text"], "modal") is None and binding(p.obj["text"], "background") is None:
+            continue  # (its component's finding)
+        if p.background[:1] == ["FluentSurface"] or "PopupStart" in p.background[1:]:
+            continue
+        out.append((p.path, p.line, p.obj["type"]))
+    return out
+
+
+def popups_that_let_presses_through(tree):
+    """[(path, line, type)]: each popup without a PopupShield in its background,
+    where its `background:` is written, or where the popup is when it has none
+    (a component's is fine when each use of it brings its own). And one that is
+    made open, `visible: true`: FluentSurface makes its shield as it opens. (A
+    tooltip with a `delay` does open later.)"""
+    out = []
+    for p in popups(tree):
+        o = p.obj
+        shown = (binding(o["text"], "visible") or "").split(";")[0].split("\n")[0].strip()
+        if shown == "true" and binding(o["text"], "delay") is None:
+            out.append((p.path, p.line, o["type"]))
+            continue
+        if p.background[:1] == ["FluentSurface"] or {"PopupStart", "PopupShield"} & set(p.background[1:]):
+            continue
+        if binding(o["text"], "background") is None:
+            if p.background:
+                continue  # (its component's finding)
+            if (o["parent"] is None or o["inline"]) and tree.instances(o):
+                continue  # (its uses' finding)
+        out.append((p.path, p.line, o["type"]))
+    return out
+
+
+def drags_that_take_a_popups_press(tree):
+    """[(path, line)]: each DragHandler that isn't an AppDrag."""
+    return [
+        (path, line_of(src, o["start"]))
+        for path, (src, objs) in sorted(tree.files.items())
+        for o in objs
+        if o["type"].rsplit(".", 1)[-1] == "DragHandler"
+        and os.path.basename(path) not in ("AppDrag.qml", "PopupShield.qml")
+    ]
 
 
 FOCUS_STOP = re.compile(r"//\s*focus-stop:\s*(\S.{2,})")
@@ -1164,6 +1227,15 @@ def main(argv=None):
         print(f"{path}:{line}: `activeFocusOnTab: {expr}` stays on when it goes false with the focus in it:")
         print("    `|| <id>.activeFocus` lets it go (TASK-1223);")
         print("    in a RovingRow or RovingColumn say `// focus-stop: <why>` instead")
+    through = popups_that_let_presses_through(tree)
+    for path, line, typ in through:
+        print(
+            f"{path}:{line}: a click in this {typ} also clicks what lies beneath: "
+            "PopupShield {} in its background, and open() instead of `visible: true`"
+        )
+    bare = drags_that_take_a_popups_press(tree)
+    for path, line in bare:
+        print(f"{path}:{line}: a bare DragHandler takes drags out of a popup above it: AppDrag")
     with open(BASELINE, encoding="utf-8") as f:
         over, under = compare(current, json.load(f))
     with open(FIELD_BASELINE, encoding="utf-8") as f:
@@ -1180,7 +1252,7 @@ def main(argv=None):
         print(fields_over)
         print("qml_keyboard: a TextInput or TextEdit is no Tab stop by itself: `activeFocusOnTab: true`, or")
         print("  `// field-stop: <how the keyboard gets there>` (TASK-1419). --report lists each")
-    if over or fields_over or unfocused or kept or stuck:
+    if over or fields_over or unfocused or kept or stuck or through or bare:
         return 1
     print(f"qml_keyboard: {len(found)} pointer-only buttons, {len(fields)} {FIELDS_SAID}, none above the baselines")
     return 0

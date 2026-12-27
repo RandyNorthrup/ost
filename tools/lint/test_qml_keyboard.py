@@ -955,8 +955,53 @@ class Modals(unittest.TestCase):
         bare = "Popup {\n    modal: true\n}\n"
         self.assertEqual(self.kept({"Dlg": bare, "B": "Item { Dlg { id: a } }\n"}), [("Dlg.qml", 1, "Popup")])
 
+    def through(self, files):
+        tree = qk.Tree({f"desktop/qml/{name}.qml": src for name, src in files.items()})
+        return [(os.path.basename(p), line, typ) for p, line, typ in qk.popups_that_let_presses_through(tree)]
+
+    def test_one_whose_presses_go_through(self):
+        src = "Item {\n    KIND {\n        BACK\n        Item { PopupShield {} }\n    }\n}\n"
+        for kind in ("Popup", "Dialog", "Drawer", "Menu", "ToolTip", "QC.Popup"):
+            a = src.replace("KIND", kind)
+            for back in (
+                "",
+                "background: null",
+                "background: Rectangle { radius: 4; Item { PopupShield {} } }",
+                "background: FluentSurface {}; visible: true",
+            ):
+                self.assertEqual(self.through({"A": a.replace("BACK", back)}), [("A.qml", 2, kind)], back)
+            for back in (
+                "background: FluentSurface {}",
+                "background: Ost.FluentSurface { depth: 16 }; visible: false",
+                "background: FluentSurface {}; visible: a.shown",
+                "background: FluentSurface {}; visible: true; delay: 500",
+                "background: Rectangle { PopupStart {} }",
+                "background: Item {\n    PopupShield {}\n    Rectangle {}\n}",
+            ):
+                self.assertEqual(self.through({"A": a.replace("BACK", back)}), [], back)
+        self.assertEqual(self.through({"A": "Item { Button { background: Rectangle {} } }\n"}), [])
+
+    def test_a_component_or_each_use_of_it_has_the_shield(self):
+        bare, good = "Popup {\n    width: 9\n}\n", "Popup {\n    background: FluentSurface {}\n}\n"
+        use, own = "Item { Fly {} }\n", "Item { Fly { background: FluentSurface {} } }\n"
+        other = "Item { Fly { background: Rectangle {} } }\n"
+        self.assertEqual(self.through({"Fly": good, "B": use}), [])
+        self.assertEqual(self.through({"Fly": good, "B": other}), [("B.qml", 1, "Fly")])
+        self.assertEqual(self.through({"Fly": bare, "B": own}), [])
+        self.assertEqual(self.through({"Fly": bare, "B": own, "C": use}), [("C.qml", 1, "Fly")])
+        self.assertEqual(self.through({"Fly": bare}), [("Fly.qml", 1, "Popup")])
+        rect = "Popup {\n    background: Rectangle {}\n}\n"
+        self.assertEqual(self.through({"Fly": rect, "B": use}), [("Fly.qml", 1, "Popup")])
+
+    def test_a_drag_that_takes_a_popups_press(self):
+        src = "Item {\n    DragHandler { target: null }\n    AppDrag {}\n    QQ.DragHandler {}\n}\n"
+        tree = qk.Tree({f"desktop/qml/{n}.qml": src for n in ("A", "AppDrag", "PopupShield")})
+        self.assertEqual(qk.drags_that_take_a_popups_press(tree), [("desktop/qml/A.qml", 2), ("desktop/qml/A.qml", 4)])
+
     def test_every_one_in_the_tree_takes_it(self):
         tree = qk.load_tree()
+        self.assertEqual(qk.popups_that_let_presses_through(tree), [])
+        self.assertEqual(qk.drags_that_take_a_popups_press(tree), [])
         self.assertEqual(qk.modals_without_focus(tree), [])
         self.assertEqual(qk.modals_that_keep_their_place(tree), [])
 
