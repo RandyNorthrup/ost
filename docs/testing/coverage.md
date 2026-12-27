@@ -387,7 +387,8 @@ driver call is given, JPEG headers, NV12 and other surface layouts). What
 is left is the GPU session itself, which needs a VA-API device: CI's
 runners have none, so these lines count as missed. Their tests (bit-exact
 against OpenH264 and the CPU JPEG decoder) run where a device is and skip
-without one.
+without one; with `OST_GPU_TESTS=1` they fail instead
+([gpu-tests.md](gpu-tests.md) says how to run them on a machine with a GPU).
 
 | File | What needs the GPU |
 |------|--------------------|
