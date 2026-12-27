@@ -3,10 +3,11 @@ id: TASK-1291
 title: >-
   Calendar: a monthly or yearly series' day choices in Set recurrence are one
   Tab stop that Tab enters and leaves
-status: To Do
+status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-27T06:18:00Z'
+updated_date: '2026-12-27T21:42:00Z'
 labels:
   - calendar
   - accessibility
@@ -23,7 +24,17 @@ In Set recurrence with Month (or Year), the day choices ("On day 21", "On the th
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 In Set recurrence with Month and with Year, Tab from Repeat unit lands on the picked day choice, and the next Tab leaves the choices for the next stop; Shift+Tab the same way back. Up and Down move between the choices, Space or Enter picks, as now
-- [ ] #2 A test of the Tab round through the day choices (Month and Year), red on both Qt versions before the fix (6.10 sticks on the choice, 6.11 skips it) and green on both after, with a red drill
+- [x] #1 In Set recurrence with Month and with Year, Tab from Repeat unit lands on the picked day choice, and the next Tab leaves the choices for the next stop; Shift+Tab the same way back. Up and Down move between the choices, Space or Enter picks, as now
+- [x] #2 A test of the Tab round through the day choices (Month and Year), red on both Qt versions before the fix (6.10 sticks on the choice, 6.11 skips it) and green on both after, with a red drill
 - [ ] #3 Only if TASK-1161's second Orca run confirms it: a changed Start date is announced (its new value spoken), as End date's is
 <!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+- Cause: not the group of day choices. Set recurrence had no other Tab stop (Repeat every, the unit list, End date, Remove, Cancel and Save weren't stops), so Tab from the choices came round to them again: Orca's "stays on On day 21". TASK-0857.01's stops fix it; the group was right.
+- #2's words "6.11 skips it" were wrong: that came from a fault in my first test, which opened a new meeting, and that offers no day choices. Qt 6.10 and 6.11 did the same thing, Tab stayed on the choice.
+- Test: tst_calendar_repeat_choices, test_set_recurrence_day_choices_are_one_tab_stop (month by place, month by date, year). On main without the fix it is red on 6.10 and on 6.11, 3 of 3 rows each; with it green on both.
+- Drills with the fix in: the choices as stops of their own, and the group no stop at all; both red in all three rows and in test_the_choices_are_one_keyboard_group.
+- #3 waits for TASK-1161's second Orca run.
+<!-- SECTION:NOTES:END -->
