@@ -3,11 +3,11 @@ id: TASK-1320
 title: >-
   Calls: after the lobby the others can see the wrong mute, the mute's numbers
   start again
-status: In Progress
+status: Done
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-27T16:21:00Z'
-updated_date: '2026-12-27T20:47:00Z'
+updated_date: '2026-12-27T23:18:00Z'
 labels:
   - calling
   - audio
@@ -68,3 +68,11 @@ Who is affected: a call whose mute was told before admission, by a change in the
 
 **#3's wording changed** (the coordinator's decision, 2026-12-27): it said "read by Teams on another PC". Teams ran on the test PC's Windows and both OSTs in that PC's WSL, each signed in to its own account. What the criterion is for is a reader that isn't OST's own code, and Teams was that.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+On admission from the lobby the call takes the meeting's own link and its mute's number now goes on instead of starting again, so the first changes made after being let in aren't dropped (#1194). The mute that holds at that moment, on or off, is told once right after admission; an open microphone is left out while the meeting has the guest muted.
+
+Shown by tests with the test service for both ways, four drills that turn them red, and a live meeting with Teams on Windows and two OSTs: the old build was wrong once in each direction, the fixed build right in all readings. The other counts in the calling code were checked; none starts again with a new link.
+<!-- SECTION:FINAL_SUMMARY:END -->
