@@ -408,12 +408,8 @@ Item {
     function replyRowsForTest() {
         const out = []
         for (let i = 0; i < replyRepeater.count; i++) {
-            const slot = replyRepeater.itemAt(i)
-            const r = slot ? slot.repForTest : null
-            if (!r) continue
-            const p = r.mapToItem(card, 0, 0)
-            out.push({ id: r.modelData.id, deleted: !!r.modelData.deleted, tomb: r.tomb, scheduled: r.scheduled, kind: r.modelData.kind,
-                       y: Math.round(p.y * 10) / 10, h: Math.round(r.height * 10) / 10, bodyY: r.bodyY, text: String(r.modelData.text || "").slice(0, 50) })
+            const slot = replyRepeater.itemAt(i) as ReplySlot
+            if (slot) out.push(slot.rowForTest())
         }
         return out
     }
@@ -708,7 +704,7 @@ Item {
     }
     function deeplinkBarForTest() { return deeplinkBar }
     /// A reply's row (its slot's reply item), for the harness to hover.
-    function replyRowForTest(i) { const s = replyRepeater.itemAt(i); return s ? s.repForTest : null }    /// The harness's look at the view: header, card, deep link, replies.
+    function replyRowForTest(i) { const s = replyRepeater.itemAt(i) as ReplySlot; return s ? s.repForTest : null }    /// The harness's look at the view: header, card, deep link, replies.
     function stateForTest() {
         return { channel: win.channelName, title: win.headerTitle, goToChannel: win.inPane, wide: win.wide,
                  viewW: Math.round(win.viewW), card: [Math.round(win.cardX), win.cardY, Math.round(win.cardW)],
@@ -718,7 +714,7 @@ Item {
                  bannerShown: deeplinkBar.visible, contentY: Math.round(flick.contentY), centered: win.centeredId,
                  name: [postName.x, postName.y], time: [Math.round(postTime.x * 10) / 10, postTime.y],
                  lastReadBefore: win.lastReadBefore, readAtOpen: win.readAtOpen,
-                 rows: win.replies.map((m, i) => { var r = replyRepeater.itemAt(i); return [m.id, r ? Math.round(r.y * 10) / 10 : -1, r ? Math.round(r.height * 10) / 10 : -1, !!m.deleted, r ? r.lastRead : false, m.kind === "call" ? m.call_state : m.kind] }),
+                 rows: win.replies.map((m, i) => { var r = replyRepeater.itemAt(i) as ReplySlot; return [m.id, r ? Math.round(r.y * 10) / 10 : -1, r ? Math.round(r.height * 10) / 10 : -1, !!m.deleted, r ? r.lastRead : false, m.kind === "call" ? m.call_state : m.kind] }),
                  // Each file card: post or reply index, name, size, preview.
                  files: win.filesForTest() }
     }
@@ -726,7 +722,7 @@ Item {
         const out = []
         const add = (where, f) => { for (var c of f.cardsForTest()) out.push([where, c.name, Math.round(c.width * 10) / 10, Math.round(c.height * 10) / 10, c.hasPreview, c.previewArea, c.thumbnail !== ""]) }
         add("post", postFiles)
-        for (let i = 0; i < win.replies.length; i++) { const r = replyRepeater.itemAt(i); if (r) add("reply " + i, r.filesForTest) }
+        for (let i = 0; i < win.replies.length; i++) { const r = replyRepeater.itemAt(i) as ReplySlot; if (r) add("reply " + i, r.filesForTest) }
         return out
     }
 
@@ -947,288 +943,296 @@ Item {
                     // A reply, under a day divider where the day changes
                     // (Teams' timestamp-divider: 16 tall, the day 12/16
                     // #424242 in the middle).
-                    Column {
-                        id: repSlot
-                        required property string rowKey
-                        required property int rowRev
-                        required property int index
-                        // Its reply, read again when it changes (rowRev).
-                        readonly property var modelData: { rowRev; return win.replyStore.get(rowKey) || ({}) }
-                        readonly property var prev: index === 0 ? win.post : win.replies[index - 1]
-                        // (None over a tombstone, as Teams: winpc 2026-11-30.)
-                        // (Nor over a scheduled reply, which shows when it goes.)
-                        readonly property string divider: prev && !modelData.deleted && !modelData.scheduled_at && new Date(prev.time).toDateString() !== new Date(modelData.time).toDateString() ? thost.dayLabel(modelData.time) : ""
-                        readonly property bool lastRead: win.lastReadBefore !== "" && win.lastReadBefore === modelData.id
-                        readonly property Item filesForTest: repFiles
-                        readonly property Item repForTest: rep
-                        width: card.width
-                        z: rep.z
-                        // Teams' last-read-line: 16 tall, "Last read" 12/16
-                        // bold brand in the middle between 0.67 brand lines
-                        // 20 from it (measured on winpc 2026-11-30).
-                        Item {
-                            visible: repSlot.lastRead
-                            width: card.width; height: visible ? 16 : 0
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: lastReadText.x - 20; height: win.th.tableBorder; color: win.th.brand }
-                            Text {
-                                id: lastReadText
-                                anchors.centerIn: parent
-                                text: qsTr("Last read")
-                                font.family: win.th.font; font.pixelSize: 12; font.weight: Font.Bold
-                                lineHeight: 16; lineHeightMode: Text.FixedHeight
-                                color: win.th.brand
-                            }
-                            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: lastReadText.x + lastReadText.width + 20; width: parent.width - x; height: win.th.tableBorder; color: win.th.brand }
-                            Accessible.role: Accessible.Separator
-                            Accessible.name: qsTr("Last read")
-                        }
-                        // (After the "Last read" line the day divider has 8
-                        // more at its top: timestampDividerWithExtraTopPadding.)
-                        Item {
-                            visible: repSlot.divider !== "" && !win.selecting
-                            width: card.width; height: visible ? (repSlot.lastRead ? 24 : 16) : 0
-                            Text {
-                                anchors.horizontalCenter: parent.horizontalCenter
-                                anchors.bottom: parent.bottom
-                                textFormat: Text.PlainText
-                                text: repSlot.divider
-                                font.family: win.th.font; font.pixelSize: 12
-                                lineHeight: 16; lineHeightMode: Text.FixedHeight
-                                color: win.th.textStrong
-                            }
-                            Accessible.role: Accessible.Separator
-                            Accessible.name: repSlot.divider
-                        }
-                    Item {
-                        id: rep
-                        readonly property var modelData: repSlot.modelData
-                        readonly property bool editing: thost.editingId === modelData.id
-                        // Teams groups a person's replies sent minutes apart
-                        // (MessageHost.replyAttached): the later ones drop
-                        // the avatar, the indicator bar and the name and
-                        // time lines; the text sits at the reply's top
-                        // padding. A day divider starts a new group.
-                        readonly property bool grouped: repSlot.divider === "" && !modelData.scheduled_at && thost.replyAttached(win.replies, repSlot.index)
-                        // A scheduled reply (as the posts list's, Teams on
-                        // winpc 2026-12-01): its row on #FAFAFA across the
-                        // card, "Sending on {day} at {time}" for its time.
-                        readonly property bool scheduled: !!modelData.scheduled_at && !editing
-                        // A grouped reply keeps its status bar: "Edited"
-                        // on the name's line, the text under it.
-                        readonly property bool groupedEdited: grouped && modelData.edited === true && !modelData.deleted
-                        // (And its Saved and reminder icons.)
-                        readonly property bool groupedStatus: grouped && !modelData.deleted && (modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
-                        // A deleted reply is only Teams' tombstone: its
-                        // italic "This message has been deleted." 48 in and
-                        // 9 down, with no picture, name or time (38 tall).
-                        readonly property bool tomb: modelData.deleted === true && !callRow && !editing
-                        // Wide, the time sits on the name's line (the name
-                        // 9.4 down, the time 8 after it) and the text 28
-                        // down (winpc 2026-11-30, 832 wide).
-                        readonly property real bodyY: tomb ? 9 : win.selecting ? (grouped ? 5 : 24) : grouped ? (groupedStatus ? 25.1 : 8) : win.wide ? 28 : 42.2
-                        // (A call's row is Teams' control message: no
-                        // message chrome, so no mark beside it either.)
-                        readonly property var mark: editing || grouped || callRow ? null : thost.highlight(modelData)
-                        width: card.width
-                        readonly property bool callRow: modelData.kind === "call"
-                        // Teams' Attendance card under the end, at the text (54), 32 down.
-                        readonly property bool attendanceCard: callRow && win.canSeeAttendance && modelData.call_state !== "missed" && modelData.call_state !== "started" && !!modelData.call_id
-                        // (A start's row is 48 tall, an end's 52.)
-                        readonly property bool callStart: callRow && modelData.call_state === "started"
-                        height: callRow ? (attendanceCard ? 32 + 49.3 + 12 : callStart ? 48 : 52) : editing ? (repEdit.item ? (repEdit.item as Item).height : 0) + 8
-                            : tomb ? bodyY + repBody.height + 9
-                            : win.selecting ? bodyY + repBody.height + repFiles.height + (grouped ? 5 : 6)
-                            : bodyY + repBody.height + repFiles.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (win.wide && !grouped ? 8 : 8.1) + (scheduled ? 1.3 : 0)
-                        FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: win.th.surface }
-                        // (Teams' scheduled row, measured in its post view on
-                        // winpc 2026-12-01: padded 8 18 where a reply has 4 18
-                        // and a 4 margin, inside a 0.67 line above and below,
-                        // so its content sits 0.7 lower and the row is 1.3
-                        // taller. A 588 wide window is the same: the name 8.7
-                        // down, "Sending on" 25.8, the text 42.9, 71.6 tall.)
-                        transform: Translate { y: rep.scheduled && !win.selecting ? 0.7 : 0 }
-                        Item {
-                            visible: rep.scheduled && !win.selecting
-                            y: -0.7; z: -1
-                            width: parent.width; height: parent.height
-                            // Its 0.67 px NeutralStroke1 lines above and
-                            // below (the border inside Teams' 8 18 padding),
-                            // square at the card's end too (winpc
-                            // 2026-12-02, 588 and 900 wide, TASK-0448).
-                            Rectangle { anchors.fill: parent; color: win.th.pick("#FAFAFA", "#1F1F1F", "#000000") }
-                            // (At least a device pixel, as Chromium draws a
-                            // thin border: a 0.67 line on a row at a fractional
-                            // y could miss every pixel.)
-                            Rectangle { width: parent.width; height: win.th.tableBorder; color: win.th.stroke }
-                            Rectangle { y: parent.height - height; width: parent.width; height: win.th.tableBorder; color: win.th.stroke }
-                        }
-                        SelectCheck { anchors.fill: parent; selection: psel; message: rep.modelData }
-                        // Picking: the name and time on one line, 52 in.
-                        Row {
-                            visible: win.selecting && !rep.grouped && !rep.callRow
-                            x: 52; y: 7; spacing: 8
-                            Text { textFormat: Text.PlainText; text: rep.modelData.sender; font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: win.th.text }
-                            Text { textFormat: Text.PlainText; text: thost.conversationStamp(rep.modelData.time); font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: win.th.textSecondary }
-                            Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: win.th.textSecondary }
-                        }
-                        // A call's start or end (Teams' call rows): a start
-                        // has the filled video glyph in the brand colour,
-                        // an end the outline one in #616161.
-                        FluentIcon {
-                            visible: rep.callRow
-                            x: 18; y: 16; size: 20; name: rep.callStart ? "video-20-filled" : "video-20"
-                            color: rep.callStart ? win.th.brand : win.th.textSecondary
-                        }
-                        Text {
-                            visible: rep.callRow
-                            x: 54; y: 14
-                            textFormat: Text.StyledText
-                            text: {
-                                if (!rep.callRow) return ""
-                                const m = rep.modelData, s = m.call_seconds || 0
-                                const parts = Backends.core.durationText("call", s)
-                                // (Its time as a reply's header writes it:
-                                // "Yesterday 9:23 AM", winpc 2026-12-02,
-                                // TASK-0450.)
-                                return thost.conversationStamp(m.time) + "&nbsp;&nbsp;&nbsp;" + (rep.callStart ? qsTr("Meeting started", "messaging:k3eqdu5b0") : m.call_state === "missed" ? qsTr("Call missed") : qsTr("Meeting ended:") + "&nbsp;<b>" + parts + "</b>")
-                            }
-                            font.family: win.th.font; font.pixelSize: 12
-                            lineHeight: 16; lineHeightMode: Text.FixedHeight
-                            color: win.th.text
-                        }
-                        AttendanceCard {
-                            visible: rep.attendanceCard
-                            x: 54; y: 32
-                            onClicked: win.openAttendance(win.meetingOrganizer, win.rootId, rep.modelData.call_id)
-                        }
-                        z: repHover.hovered || repBar.hovered ? 2 : 1
-                        Rectangle {
-                            visible: !!rep.mark && !win.selecting && !rep.tomb
-                            x: 4; y: 8; width: 4; height: 20; radius: 2
-                            color: rep.mark ? rep.mark.color : "transparent"
-                        }
-                        Avatar {
-                            visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting && !rep.tomb
-                            x: 18; y: 8; size: 20
-                            name: rep.modelData.sender; photoId: rep.modelData.sender_mri
-                            presence: win.presenceOf(rep.modelData)
-                        }
-                        Text {
-                            id: repName
-                            visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting && !rep.tomb
-                            x: 50; y: win.wide ? 9.4 : 8
-                            textFormat: Text.PlainText
-                            text: rep.modelData.sender
-                            font.family: win.th.font; font.pixelSize: 12
-                            lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                            color: win.th.text
-                        }
-                        Row {
-                            visible: rep.groupedStatus && !rep.editing && !rep.callRow && !win.selecting
-                            x: 50; y: 8; spacing: 8
-                            Text {
-                                visible: rep.groupedEdited
-                                text: qsTr("Edited")
-                                font.family: win.th.font; font.pixelSize: 12
-                                lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                                color: win.th.textSecondary
-                            }
-                            MessageStatusIcons { y: 0.5; message: rep.modelData }
-                        }
-                        Row {
-                            visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting && !rep.tomb
-                            x: win.wide ? 50 + repName.implicitWidth + 8 : 50; y: win.wide ? 9.4 : 25.1
-                            spacing: 8
-                            Text {
-                                textFormat: Text.PlainText
-                                text: rep.modelData.scheduled_at ? win.th.scheduleLine(rep.modelData) : thost.conversationStamp(rep.modelData.time)
-                                font.family: win.th.font; font.pixelSize: 12
-                                lineHeight: 17.14; lineHeightMode: Text.FixedHeight
-                                color: win.th.textSecondary
-                            }
-                            Text {
-                                visible: rep.modelData.edited === true
-                                y: 0.5
-                                text: qsTr("Edited")
-                                font.family: win.th.font; font.pixelSize: 12
-                                lineHeight: 16; lineHeightMode: Text.FixedHeight
-                                color: win.th.textSecondary
-                            }
-                            MessageStatusIcons { y: 0.5; message: rep.modelData }
-                        }
-                        PostBody {
-                            id: repBody
-                            actions: botCards; postId: win.rootId
-                            visible: !rep.editing && !rep.callRow
-                            x: rep.tomb ? 48 : win.selecting ? 52 : 50; y: rep.bodyY; width: card.width - 20 - x - (repUndo.visible ? repUndo.reserve : 0)
-                            message: rep.modelData
-                            mark: win.markFor(rep.modelData ? rep.modelData.id : "")
-                        }
-                        // Your reply deleted here: Undo after its tombstone
-                        // (TASK-0418).
-                        UndoDeleteButton {
-                            id: repUndo
-                            room: card.width - 20 - repBody.x
-                            visible: rep.tomb && !win.selecting && rep.modelData.undoable === true
-                            tombX: repBody.x; y: repBody.y
-                            messageId: rep.modelData.id
-                        }
-                        PostFiles {
-                            id: repFiles
-                            x: repBody.x; y: repBody.y + repBody.height; width: repBody.width
-                            files: repBody.visible ? rep.modelData.files || [] : []
-                            canOpenInViewer: win.canOpenFiles
-                            onOpenFileRequested: f => win.openFileRequested(f)
-                        }
-                        ReactionSummary {
-                            visible: !rep.editing && (rep.modelData.reactions || []).length > 0 && !win.selecting
-                            x: 50; y: repBody.y + repBody.height + repFiles.height + 8
-                            host: thost
-                            messageId: rep.modelData.id
-                            reactions: rep.modelData.reactions || []
-                        }
-                        Loader {
-                            id: repEdit
-                            active: rep.editing
-                            x: 0; y: 0; width: card.width
-                            sourceComponent: editComponent
-                            onLoaded: item.message = rep.modelData
-                        }
-                        HoverHandler { id: repHover }
-                        // (Made the first time it's wanted, then kept.)
-                        Loader {
-                            id: repBar
-                            readonly property bool hovered: !!item && (item as HoverBar).hovered
-                            readonly property bool wanted: !rep.modelData.deleted && !rep.editing && !rep.callRow && !win.selecting
-                                && (repHover.hovered || hovered || thost.menuOpenFor(rep.modelData.id, "reply"))
-                            property bool made: false
-                            onWantedChanged: if (wanted) made = true
-                            active: made || wanted
-                            // Flush with the card's end, 28 above the reply
-                            // (its bottom 4 into it), as measured.
-                            x: item ? HoverPlace.barX(0, rep.width, (item as HoverBar).width, rep.width) : 0; y: -28; z: 5
-                            sourceComponent: HoverBar {
-                                visible: repBar.wanted
-                                host: thost
-                                message: rep.modelData
-                                context: "reply"
-                                acts: rep.modelData.mine
-                                    ? (win.th.scheduledEditable(rep.modelData) ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }] : [])
-                                    : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
-                            }
-                        }
-                        TapHandler {
-                            acceptedButtons: Qt.RightButton
-                            enabled: !win.selecting
-                            onTapped: point => thost.openMessageMenu(rep.modelData, rep, true, point.position.x, point.position.y, "reply")
-                        }
-                    }
-                    }
+                    delegate: ReplySlot {}
                 }
             }
             Accessible.role: Accessible.Grouping
             Accessible.name: win.post ? qsTr("Post by %1").arg(win.senderOf(win.post)) : qsTr("Post")
         }
+    }
+
+    component ReplySlot: Column {
+        id: repSlot
+        required property string rowKey
+        required property int rowRev
+        required property int index
+        // Its reply, read again when it changes (rowRev).
+        readonly property var modelData: { rowRev; return win.replyStore.get(rowKey) || ({}) }
+        readonly property var prev: index === 0 ? win.post : win.replies[index - 1]
+        // (None over a tombstone, as Teams: winpc 2026-11-30.)
+        // (Nor over a scheduled reply, which shows when it goes.)
+        readonly property string divider: prev && !modelData.deleted && !modelData.scheduled_at && new Date(prev.time).toDateString() !== new Date(modelData.time).toDateString() ? thost.dayLabel(modelData.time) : ""
+        readonly property bool lastRead: win.lastReadBefore !== "" && win.lastReadBefore === modelData.id
+        readonly property PostFiles filesForTest: repFiles
+        readonly property Item repForTest: rep
+        // (A function: nothing of it is kept up to date outside a test.)
+        function rowForTest() {
+            const m = rep.modelData, p = rep.mapToItem(card, 0, 0)
+            return { id: m.id, deleted: !!m.deleted, tomb: rep.tomb, scheduled: rep.scheduled, kind: m.kind,
+                     y: Math.round(p.y * 10) / 10, h: Math.round(rep.height * 10) / 10, bodyY: rep.bodyY, text: String(m.text || "").slice(0, 50) }
+        }
+        width: card.width
+        z: rep.z
+        // Teams' last-read-line: 16 tall, "Last read" 12/16
+        // bold brand in the middle between 0.67 brand lines
+        // 20 from it (measured on winpc 2026-11-30).
+        Item {
+            visible: repSlot.lastRead
+            width: card.width; height: visible ? 16 : 0
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: lastReadText.x - 20; height: win.th.tableBorder; color: win.th.brand }
+            Text {
+                id: lastReadText
+                anchors.centerIn: parent
+                text: qsTr("Last read")
+                font.family: win.th.font; font.pixelSize: 12; font.weight: Font.Bold
+                lineHeight: 16; lineHeightMode: Text.FixedHeight
+                color: win.th.brand
+            }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; x: lastReadText.x + lastReadText.width + 20; width: parent.width - x; height: win.th.tableBorder; color: win.th.brand }
+            Accessible.role: Accessible.Separator
+            Accessible.name: qsTr("Last read")
+        }
+        // (After the "Last read" line the day divider has 8
+        // more at its top: timestampDividerWithExtraTopPadding.)
+        Item {
+            visible: repSlot.divider !== "" && !win.selecting
+            width: card.width; height: visible ? (repSlot.lastRead ? 24 : 16) : 0
+            Text {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                textFormat: Text.PlainText
+                text: repSlot.divider
+                font.family: win.th.font; font.pixelSize: 12
+                lineHeight: 16; lineHeightMode: Text.FixedHeight
+                color: win.th.textStrong
+            }
+            Accessible.role: Accessible.Separator
+            Accessible.name: repSlot.divider
+        }
+    Item {
+        id: rep
+        readonly property var modelData: repSlot.modelData
+        readonly property bool editing: thost.editingId === modelData.id
+        // Teams groups a person's replies sent minutes apart
+        // (MessageHost.replyAttached): the later ones drop
+        // the avatar, the indicator bar and the name and
+        // time lines; the text sits at the reply's top
+        // padding. A day divider starts a new group.
+        readonly property bool grouped: repSlot.divider === "" && !modelData.scheduled_at && thost.replyAttached(win.replies, repSlot.index)
+        // A scheduled reply (as the posts list's, Teams on
+        // winpc 2026-12-01): its row on #FAFAFA across the
+        // card, "Sending on {day} at {time}" for its time.
+        readonly property bool scheduled: !!modelData.scheduled_at && !editing
+        // A grouped reply keeps its status bar: "Edited"
+        // on the name's line, the text under it.
+        readonly property bool groupedEdited: grouped && modelData.edited === true && !modelData.deleted
+        // (And its Saved and reminder icons.)
+        readonly property bool groupedStatus: grouped && !modelData.deleted && (modelData.edited === true || modelData.saved === true || (modelData.reminder_due || 0) > 0)
+        // A deleted reply is only Teams' tombstone: its
+        // italic "This message has been deleted." 48 in and
+        // 9 down, with no picture, name or time (38 tall).
+        readonly property bool tomb: modelData.deleted === true && !callRow && !editing
+        // Wide, the time sits on the name's line (the name
+        // 9.4 down, the time 8 after it) and the text 28
+        // down (winpc 2026-11-30, 832 wide).
+        readonly property real bodyY: tomb ? 9 : win.selecting ? (grouped ? 5 : 24) : grouped ? (groupedStatus ? 25.1 : 8) : win.wide ? 28 : 42.2
+        // (A call's row is Teams' control message: no
+        // message chrome, so no mark beside it either.)
+        readonly property var mark: editing || grouped || callRow ? null : thost.highlight(modelData)
+        width: card.width
+        readonly property bool callRow: modelData.kind === "call"
+        // Teams' Attendance card under the end, at the text (54), 32 down.
+        readonly property bool attendanceCard: callRow && win.canSeeAttendance && modelData.call_state !== "missed" && modelData.call_state !== "started" && !!modelData.call_id
+        // (A start's row is 48 tall, an end's 52.)
+        readonly property bool callStart: callRow && modelData.call_state === "started"
+        height: callRow ? (attendanceCard ? 32 + 49.3 + 12 : callStart ? 48 : 52) : editing ? (repEdit.item ? (repEdit.item as Item).height : 0) + 8
+            : tomb ? bodyY + repBody.height + 9
+            : win.selecting ? bodyY + repBody.height + repFiles.height + (grouped ? 5 : 6)
+            : bodyY + repBody.height + repFiles.height + ((modelData.reactions || []).length > 0 ? 8 + 26 : 0) + (win.wide && !grouped ? 8 : 8.1) + (scheduled ? 1.3 : 0)
+        FluentSurface { visible: win.selecting; anchors.fill: parent; z: -1; depth: 2; radius: 4; color: win.th.surface }
+        // (Teams' scheduled row, measured in its post view on
+        // winpc 2026-12-01: padded 8 18 where a reply has 4 18
+        // and a 4 margin, inside a 0.67 line above and below,
+        // so its content sits 0.7 lower and the row is 1.3
+        // taller. A 588 wide window is the same: the name 8.7
+        // down, "Sending on" 25.8, the text 42.9, 71.6 tall.)
+        transform: Translate { y: rep.scheduled && !win.selecting ? 0.7 : 0 }
+        Item {
+            visible: rep.scheduled && !win.selecting
+            y: -0.7; z: -1
+            width: parent.width; height: parent.height
+            // Its 0.67 px NeutralStroke1 lines above and
+            // below (the border inside Teams' 8 18 padding),
+            // square at the card's end too (winpc
+            // 2026-12-02, 588 and 900 wide, TASK-0448).
+            Rectangle { anchors.fill: parent; color: win.th.pick("#FAFAFA", "#1F1F1F", "#000000") }
+            // (At least a device pixel, as Chromium draws a
+            // thin border: a 0.67 line on a row at a fractional
+            // y could miss every pixel.)
+            Rectangle { width: parent.width; height: win.th.tableBorder; color: win.th.stroke }
+            Rectangle { y: parent.height - height; width: parent.width; height: win.th.tableBorder; color: win.th.stroke }
+        }
+        SelectCheck { anchors.fill: parent; selection: psel; message: rep.modelData }
+        // Picking: the name and time on one line, 52 in.
+        Row {
+            visible: win.selecting && !rep.grouped && !rep.callRow
+            x: 52; y: 7; spacing: 8
+            Text { textFormat: Text.PlainText; text: rep.modelData.sender; font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: win.th.text }
+            Text { textFormat: Text.PlainText; text: thost.conversationStamp(rep.modelData.time); font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: win.th.textSecondary }
+            Text { visible: rep.modelData.edited === true; text: qsTr("Edited"); font.family: win.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: win.th.textSecondary }
+        }
+        // A call's start or end (Teams' call rows): a start
+        // has the filled video glyph in the brand colour,
+        // an end the outline one in #616161.
+        FluentIcon {
+            visible: rep.callRow
+            x: 18; y: 16; size: 20; name: rep.callStart ? "video-20-filled" : "video-20"
+            color: rep.callStart ? win.th.brand : win.th.textSecondary
+        }
+        Text {
+            visible: rep.callRow
+            x: 54; y: 14
+            textFormat: Text.StyledText
+            text: {
+                if (!rep.callRow) return ""
+                const m = rep.modelData, s = m.call_seconds || 0
+                const parts = Backends.core.durationText("call", s)
+                // (Its time as a reply's header writes it:
+                // "Yesterday 9:23 AM", winpc 2026-12-02,
+                // TASK-0450.)
+                return thost.conversationStamp(m.time) + "&nbsp;&nbsp;&nbsp;" + (rep.callStart ? qsTr("Meeting started", "messaging:k3eqdu5b0") : m.call_state === "missed" ? qsTr("Call missed") : qsTr("Meeting ended:") + "&nbsp;<b>" + parts + "</b>")
+            }
+            font.family: win.th.font; font.pixelSize: 12
+            lineHeight: 16; lineHeightMode: Text.FixedHeight
+            color: win.th.text
+        }
+        AttendanceCard {
+            visible: rep.attendanceCard
+            x: 54; y: 32
+            onClicked: win.openAttendance(win.meetingOrganizer, win.rootId, rep.modelData.call_id)
+        }
+        z: repHover.hovered || repBar.hovered ? 2 : 1
+        Rectangle {
+            visible: !!rep.mark && !win.selecting && !rep.tomb
+            x: 4; y: 8; width: 4; height: 20; radius: 2
+            color: rep.mark ? rep.mark.color : "transparent"
+        }
+        Avatar {
+            visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting && !rep.tomb
+            x: 18; y: 8; size: 20
+            name: rep.modelData.sender; photoId: rep.modelData.sender_mri
+            presence: win.presenceOf(rep.modelData)
+        }
+        Text {
+            id: repName
+            visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting && !rep.tomb
+            x: 50; y: win.wide ? 9.4 : 8
+            textFormat: Text.PlainText
+            text: rep.modelData.sender
+            font.family: win.th.font; font.pixelSize: 12
+            lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+            color: win.th.text
+        }
+        Row {
+            visible: rep.groupedStatus && !rep.editing && !rep.callRow && !win.selecting
+            x: 50; y: 8; spacing: 8
+            Text {
+                visible: rep.groupedEdited
+                text: qsTr("Edited")
+                font.family: win.th.font; font.pixelSize: 12
+                lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+                color: win.th.textSecondary
+            }
+            MessageStatusIcons { y: 0.5; message: rep.modelData }
+        }
+        Row {
+            visible: !rep.editing && !rep.callRow && !rep.grouped && !win.selecting && !rep.tomb
+            x: win.wide ? 50 + repName.implicitWidth + 8 : 50; y: win.wide ? 9.4 : 25.1
+            spacing: 8
+            Text {
+                textFormat: Text.PlainText
+                text: rep.modelData.scheduled_at ? win.th.scheduleLine(rep.modelData) : thost.conversationStamp(rep.modelData.time)
+                font.family: win.th.font; font.pixelSize: 12
+                lineHeight: 17.14; lineHeightMode: Text.FixedHeight
+                color: win.th.textSecondary
+            }
+            Text {
+                visible: rep.modelData.edited === true
+                y: 0.5
+                text: qsTr("Edited")
+                font.family: win.th.font; font.pixelSize: 12
+                lineHeight: 16; lineHeightMode: Text.FixedHeight
+                color: win.th.textSecondary
+            }
+            MessageStatusIcons { y: 0.5; message: rep.modelData }
+        }
+        PostBody {
+            id: repBody
+            actions: botCards; postId: win.rootId
+            visible: !rep.editing && !rep.callRow
+            x: rep.tomb ? 48 : win.selecting ? 52 : 50; y: rep.bodyY; width: card.width - 20 - x - (repUndo.visible ? repUndo.reserve : 0)
+            message: rep.modelData
+            mark: win.markFor(rep.modelData ? rep.modelData.id : "")
+        }
+        // Your reply deleted here: Undo after its tombstone
+        // (TASK-0418).
+        UndoDeleteButton {
+            id: repUndo
+            room: card.width - 20 - repBody.x
+            visible: rep.tomb && !win.selecting && rep.modelData.undoable === true
+            tombX: repBody.x; y: repBody.y
+            messageId: rep.modelData.id
+        }
+        PostFiles {
+            id: repFiles
+            x: repBody.x; y: repBody.y + repBody.height; width: repBody.width
+            files: repBody.visible ? rep.modelData.files || [] : []
+            canOpenInViewer: win.canOpenFiles
+            onOpenFileRequested: f => win.openFileRequested(f)
+        }
+        ReactionSummary {
+            visible: !rep.editing && (rep.modelData.reactions || []).length > 0 && !win.selecting
+            x: 50; y: repBody.y + repBody.height + repFiles.height + 8
+            host: thost
+            messageId: rep.modelData.id
+            reactions: rep.modelData.reactions || []
+        }
+        Loader {
+            id: repEdit
+            active: rep.editing
+            x: 0; y: 0; width: card.width
+            sourceComponent: editComponent
+            onLoaded: item.message = rep.modelData
+        }
+        HoverHandler { id: repHover }
+        // (Made the first time it's wanted, then kept.)
+        Loader {
+            id: repBar
+            readonly property bool hovered: !!item && (item as HoverBar).hovered
+            readonly property bool wanted: !rep.modelData.deleted && !rep.editing && !rep.callRow && !win.selecting
+                && (repHover.hovered || hovered || thost.menuOpenFor(rep.modelData.id, "reply"))
+            property bool made: false
+            onWantedChanged: if (wanted) made = true
+            active: made || wanted
+            // Flush with the card's end, 28 above the reply
+            // (its bottom 4 into it), as measured.
+            x: item ? HoverPlace.barX(0, rep.width, (item as HoverBar).width, rep.width) : 0; y: -28; z: 5
+            sourceComponent: HoverBar {
+                visible: repBar.wanted
+                host: thost
+                message: rep.modelData
+                context: "reply"
+                acts: rep.modelData.mine
+                    ? (win.th.scheduledEditable(rep.modelData) ? [{ key: "edit", icon: "edit-20", tip: qsTr("Edit") }] : [])
+                    : [{ key: "reply", icon: "quote-reply-20", tip: qsTr("Reply with quote") }]
+            }
+        }
+        TapHandler {
+            acceptedButtons: Qt.RightButton
+            enabled: !win.selecting
+            onTapped: point => thost.openMessageMenu(rep.modelData, rep, true, point.position.x, point.position.y, "reply")
+        }
+    }
     }
 
     // The in-place editor for the post or a reply (Teams' compose).

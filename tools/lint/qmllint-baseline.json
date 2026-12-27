@@ -740,11 +740,7 @@
   "desktop/qml/PostBody.qml": {
    "unqualified": 1
   },
-  "desktop/qml/PostFiles.qml": {
-   "unqualified": 8
-  },
   "desktop/qml/PostThread.qml": {
-   "missing-property": 4,
    "unqualified": 5
   },
   "desktop/qml/PptLiveStage.qml": {
