@@ -5,6 +5,8 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
+import "focus_scroll.mjs" as FocusScroll
+import "key_press.mjs" as KeyPress
 
 // Loop's formatting toolbar ("commanding surface") as Teams draws it for a
 // Loop page or component (docs/spec/loop-host.md): Loop hands its commands
@@ -110,13 +112,20 @@ Popup {
     // Keyboard: the focused button (top bar) or row (the rest), as Teams'
     // arrow navigation: left / right in the top bar, up / down in the menu,
     // down from the top bar to the menu. Disabled buttons stay focusable
-    // (Fluent's disabledFocusable).
+    // (Fluent's disabledFocusable). The button or row it is on has the focus
+    // itself, so that a screen reader says it (TASK-0857); its keys come up
+    // to the surface.
     property string area: "top"
     property int cur: 0
     property bool keyboard: false
     readonly property var topFocusable: top.map((t, i) => t.kind === "divider" ? -1 : i).filter(i => i >= 0)
     readonly property var rowFocusable: rows.map((r, i) => r.kind === "item" ? i : -1).filter(i => i >= 0)
 
+    function focusCurrent() {
+        if (!keyboard || !opened) return
+        const it = area === "top" ? topRep.itemAt(cur) : menuRowsItem.itemAt(cur)
+        if (it) it.forceActiveFocus(Qt.TabFocusReason)
+    }
     function show(d, ax, ay) {
         if (!Object.keys(icons).length) loadIcons()
         closeSubs()
@@ -152,7 +161,16 @@ Popup {
         if (view && !keepFocus) view.forceActiveFocus()
         dismissed(s)
     }
-    function toggleMore() { mini = !mini; Qt.callLater(place) }
+    function toggleMore() {
+        const inside = within(contentItem.Window.activeFocusItem)
+        mini = !mini
+        // (The rows went, the keyboard's too: on to More.)
+        if (mini && area === "main" && top.length) {
+            area = "top"; cur = top.length - 1
+            if (inside) focusCurrent()
+        }
+        Qt.callLater(place)
+    }
 
     // Below the point, start-aligned; above it when it doesn't fit below
     // (Fluent's fallback), kept in the window by the margins.
@@ -172,7 +190,7 @@ Popup {
     Connections {
         target: pop.parent ? pop.parent.Window.window : null
         function onActiveFocusItemChanged() {
-            if (!pop.opened || !pop.surface) return
+            if (!pop.opened || !pop.surface || pop.closingSubs) return
             const f = pop.parent.Window.window.activeFocusItem
             if (!f || pop.within(f)) return
             if (f === pop.view && !pop.surface.focus) return
@@ -189,11 +207,17 @@ Popup {
     // Submenus (a top-bar menu button's or a row's own commands): Fluent
     // menus with the same surface, below the button or beside the row.
     property var subs: []
+    property bool closingSubs: false
     function closeSubs(from) {
         const keep = from === undefined ? 0 : from
-        const l = subs.slice()
-        while (l.length > keep) { const s = l.pop(); s.close(); s.destroy() }
-        subs = l
+        const gone = subs.slice(keep)
+        if (!gone.length) return
+        subs = subs.slice(0, keep)
+        // (Closing one moves the focus through what holds it: not a click
+        // elsewhere, which would close the surface.)
+        closingSubs = true
+        while (gone.length) { const s = gone.pop(); s.close(); s.destroy() }
+        closingSubs = false
     }
     function openSub(cmd, item, level, below, byKeys) {
         closeSubs(level)
@@ -228,15 +252,18 @@ Popup {
                 iconsShown: pop.anyOf(sm.cmd ? sm.cmd.sub : [], c => !!c.icon)
                 current: sm.byKeys ? sm.focusable[sm.cur] : -1
                 level: sm.level + 1
+                /// The keyboard's row takes the focus.
+                function focusCurrent() { const it = smRows.itemAt(sm.focusable[sm.cur]); if (it) it.forceActiveFocus(Qt.TabFocusReason) }
+                onActiveFocusChanged: if (activeFocus && sm.byKeys) focusCurrent()
                 Keys.onPressed: e => {
                     const f = sm.focusable
-                    if (e.key === Qt.Key_Down) sm.cur = (sm.cur + 1) % f.length
-                    else if (e.key === Qt.Key_Up) sm.cur = (sm.cur + f.length - 1) % f.length
+                    if (e.key === Qt.Key_Down) { sm.cur = (sm.cur + 1) % f.length; focusCurrent() }
+                    else if (e.key === Qt.Key_Up) { sm.cur = (sm.cur + f.length - 1) % f.length; focusCurrent() }
                     else if (e.key === Qt.Key_Left || e.key === Qt.Key_Escape) {
                         const back = sm.level > 0 ? pop.subs[sm.level - 1].contentItem : bodyItem
                         pop.closeSubs(sm.level)
                         back.forceActiveFocus()
-                    } else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space || e.key === Qt.Key_Right) smRows.activateRow(f[sm.cur], e.key === Qt.Key_Right)
+                    } else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space || e.key === Qt.Key_Right) { if (KeyPress.acts(e)) smRows.activateRow(f[sm.cur], e.key === Qt.Key_Right) }
                     else return
                     e.accepted = true
                 }
@@ -275,6 +302,7 @@ Popup {
     // The rest of the surface, a submenu: Fluent menu rows.
     component Rows: Item {
         id: rowsCol
+        // keyboard-group: the surface's and a submenu's keys go through the rows, Enter and Space pick one
         property var rows: []
         property bool checks: false
         property bool iconsShown: false
@@ -285,6 +313,7 @@ Popup {
         onRowsChanged: naturalWidth = 0
         implicitWidth: naturalWidth
         implicitHeight: rowsColumn.implicitHeight
+        function itemAt(i) { return rep.itemAt(i) }
         function activateRow(i, openOnly) {
             const r = rows[i]
             if (!r || r.kind !== "item" || r.cmd.disabled) return
@@ -406,6 +435,8 @@ Popup {
         implicitWidth: Math.max(pop.top.length ? topRow.naturalWidth + 8 : 0, pop.rows.length ? menuRowsItem.naturalWidth : 0)
         implicitHeight: body.implicitHeight
         Accessible.role: Accessible.Dialog
+        // (Given the focus, as the surface opens or a submenu closes.)
+        onActiveFocusChanged: if (activeFocus) pop.focusCurrent()
         Column {
             id: body
             width: parent.width
@@ -507,6 +538,8 @@ Popup {
                 contentHeight: menuRowsItem.implicitHeight
                 clip: contentHeight > height
                 boundsBehavior: Flickable.StopAtBounds
+                readonly property Item focusedItem: Window.activeFocusItem
+                onFocusedItemChanged: FocusScroll.reveal(menuFlick, focusedItem, 0)
                 Rows {
                     id: menuRowsItem
                     width: menuFlick.width
@@ -518,6 +551,7 @@ Popup {
                 }
             }
         }
+        // keyboard-group: the arrows go through the top bar and the rows, Enter and Space pick
         Keys.onPressed: e => {
             pop.keyboard = true
             const tf = pop.topFocusable, rf = pop.rowFocusable
@@ -536,9 +570,13 @@ Popup {
                     else pop.cur = rf[(k + rf.length - 1) % rf.length]
                 }
             } else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space || (pop.area === "main" && e.key === Qt.Key_Right)) {
+                e.accepted = true
+                if (!KeyPress.acts(e)) return
                 if (pop.area === "top") pop.activateTop(pop.cur, true)
                 else menuRowsItem.activateRow(pop.cur, e.key === Qt.Key_Right)
+                return
             } else return
+            pop.focusCurrent()
             e.accepted = true
         }
     }

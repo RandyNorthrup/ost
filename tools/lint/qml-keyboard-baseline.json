@@ -121,7 +121,6 @@
  "desktop/qml/LockMeetingDialog.qml": 2,
  "desktop/qml/LoopCard.qml": 3,
  "desktop/qml/LoopChromeBar.qml": 5,
- "desktop/qml/LoopCommandingSurface.qml": 2,
  "desktop/qml/Main.qml": 8,
  "desktop/qml/ManageAppsView.qml": 8,
  "desktop/qml/MeetView.qml": 10,

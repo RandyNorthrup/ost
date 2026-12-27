@@ -38,3 +38,6 @@
 - Keyboard: Settings' searchable language lists open with Enter as well as
   Down, filter from the first letter typed, and close with Esc or Tab
   (TASK-0857).
+- Keyboard: in Loop's formatting toolbar a screen reader says the button or
+  command the arrows are on, long lists scroll along, and Left or Esc in a
+  command's menu goes back to the command (TASK-0857).
