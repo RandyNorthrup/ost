@@ -2524,6 +2524,10 @@ fn main() {
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // Every way out ends here (Quit, the tray's, the window closed, a
+    // signal, Sign out, Refresh license, another account's restart): every
+    // call of this process is ended before anything goes (TASK-1153).
+    backend::end_every_call_at_exit();
     // Main.qml didn't load (a damaged install, TASK-1137): from here on
     // another launch starts by itself, as this one has no window to show. It
     // waits for this process's instance lock, so the rest of the way out
@@ -2532,10 +2536,6 @@ fn main() {
     if load_failed && single {
         load_failure::give_up_instance_socket();
     }
-    // Every way out ends here (Quit, the tray's, the window closed, a
-    // signal, Sign out, Refresh license, another account's restart): every
-    // call of this process is ended before anything goes (TASK-1153).
-    backend::end_every_call_at_exit();
     // --quit-signal-slow-test (with --quit-signal-test): a quit that takes
     // 12 s after the event loop took it (a hang-up, held cancels, drafts on
     // their way), which the stuck-quit guard must not cut off (TASK-1202).
