@@ -12,9 +12,10 @@ use crate::calling::global_shortcuts::fixture_tests::Bus;
 
 /// The Flatpak reads its sign-in with the Secret portal's secret at every
 /// start, before anything else asks a portal. The screen share, the camera
-/// and the call keys, which ask on ashpd's one shared connection, still get
-/// their portal after it. In a child process: that connection is made once
-/// per process, and the session bus is the environment's.
+/// and the call keys, which ask on one shared connection
+/// (`calling::portal_bus`), still get their portal after it. In a child
+/// process: that connection is one per process, and the session bus is the
+/// environment's.
 #[tokio::test]
 #[cfg_attr(
     not(ost_coverage),

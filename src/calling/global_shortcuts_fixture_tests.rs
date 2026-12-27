@@ -44,15 +44,20 @@ impl Bus {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a scratch directory");
+        let mut bus = Self::start_in(dir).await;
+        bus.start_portal().await;
+        bus
+    }
+
+    /// The bus alone, in the folder `dir`, as `bus` (see `test_support::own_session`).
+    pub(crate) async fn start_in(dir: PathBuf) -> Bus {
         let address = format!("unix:path={}", dir.join("bus").display());
-        let mut bus = Bus {
+        Bus {
             daemon: Self::daemon(&dir, &address).await,
             dir,
             portal: None,
             address,
-        };
-        bus.start_portal().await;
-        bus
+        }
     }
 
     /// The message bus itself, listening at `address` in `dir`.
@@ -132,7 +137,7 @@ impl Bus {
         }
     }
 
-    async fn connect(&self) -> zbus::Connection {
+    pub(crate) async fn connect(&self) -> zbus::Connection {
         zbus::connection::Builder::address(self.address.as_str())
             .build()
             .await

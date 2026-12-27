@@ -23995,6 +23995,12 @@ async fn follow_shared_window(
                 Some(f) => out(f),
                 None => break,
             },
+            // KWin reaches this follower no more (nor does the share go on:
+            // the portal ends it with its own connection).
+            () = conn.closed() => {
+                out(serde_json::json!({}));
+                return Ok(());
+            }
         }
     }
     kwin_unload_script(&conn, &follow_name).await;

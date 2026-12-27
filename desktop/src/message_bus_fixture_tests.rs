@@ -31,6 +31,11 @@ impl Bus {
         ));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a scratch directory");
+        Self::start_in(dir).await
+    }
+
+    /// In the folder `dir`, as `bus` (see `test_support::own_session`).
+    pub(crate) async fn start_in(dir: PathBuf) -> Bus {
         let daemon = Self::daemon(&dir).await;
         Bus { dir, daemon }
     }

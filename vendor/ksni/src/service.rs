@@ -6,7 +6,10 @@ use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use futures_util::{future::Either, StreamExt};
+use futures_util::{
+    future::{ready, Either},
+    stream, StreamExt,
+};
 use pastey::paste;
 use zbus::fdo::DBusProxy;
 use zbus::object_server::SignalEmitter;
@@ -117,15 +120,26 @@ pub(crate) async fn run<T: Tray>(
     let dbus_object = DBusProxy::new(&conn)
         .await
         .expect("built-in Proxy should be valid");
-    let mut name_changed_signal = dbus_object
+    let name_changed_signal = dbus_object
         .receive_name_owner_changed_with_args(&[(0, "org.kde.StatusNotifierWatcher")])
         .await
         .map_err(|e| Error::Dbus(e))?;
+    // The signals end only with the connection: then `None`, once.
+    let mut name_changed_signal = name_changed_signal
+        .map(Some)
+        .chain(stream::once(ready(None)));
 
     let service_task = async move {
         loop {
             select! {
                 Some(event) = name_changed_signal.next() => {
+                    let Some(event) = event else {
+                        // The connection to the message bus was lost, and the tray with it.
+                        let lost = std::io::Error::from(std::io::ErrorKind::ConnectionReset);
+                        let reason = OfflineReason::Error(Error::Dbus(lost.into()));
+                        let _ = state.lock().await.tray.watcher_offline(reason);
+                        break;
+                    };
                     let args = event.args().expect("dbus daemon should follow the specification");
                     let service = state.lock().await;
                     match args.new_owner.as_ref() {

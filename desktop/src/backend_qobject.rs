@@ -2091,49 +2091,37 @@ impl qobject::Backend {
         status_label: &QString,
         name_line: &QString,
     ) {
-        let (kind, label, name) = (
-            kind.to_string(),
-            status_label.to_string(),
-            name_line.to_string(),
-        );
-        static TRAY: std::sync::OnceLock<
-            tokio::sync::OnceCell<Option<ksni::Handle<crate::tray::OstTray>>>,
-        > = std::sync::OnceLock::new();
+        let shown = crate::tray::Shown {
+            name_line: name_line.to_string(),
+            kind: kind.to_string(),
+            status_label: status_label.to_string(),
+        };
+        static SHOWN: std::sync::OnceLock<tokio::sync::watch::Sender<crate::tray::Shown>> =
+            std::sync::OnceLock::new();
+        if let Some(tx) = SHOWN.get() {
+            tx.send_replace(shown);
+            return;
+        }
+        let (tx, rx) = tokio::sync::watch::channel(shown);
+        let _ = SHOWN.set(tx);
+        let (actions, mut asked) = tokio::sync::mpsc::unbounded_channel();
+        let qt = self.qt_thread();
+        // (No tray host: closing the window quits instead.)
+        runtime().spawn(crate::tray::keep(rx, actions, move |missing| {
+            let _ = qt.queue(move |this| this.set_tray_missing(missing));
+        }));
+        // The tray's requests, done on the Qt thread.
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let cell = TRAY.get_or_init(tokio::sync::OnceCell::new);
-            let handle = cell
-                .get_or_init(|| async {
-                    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-                    let handle = crate::tray::spawn(crate::tray::OstTray::new(tx)).await;
-                    // (No tray host: closing the window quits instead.)
-                    let missing = handle.is_none();
-                    let _ = qt.queue(move |this| this.set_tray_missing(missing));
-                    // The tray's requests, done on the Qt thread.
-                    tokio::spawn(async move {
-                        while let Some(action) = rx.recv().await {
-                            let _ = qt.queue(move |mut this| match action {
-                                crate::tray::Action::Show => this.as_mut().tray_show(),
-                                crate::tray::Action::Quit => this.as_mut().tray_quit(),
-                                crate::tray::Action::CollectSupportFiles => {
-                                    this.collect_support_files()
-                                }
-                                crate::tray::Action::Status(key) => {
-                                    this.as_mut().set_my_status(&QString::from(key))
-                                }
-                            });
-                        }
-                    });
-                    handle
-                })
-                .await;
-            if let Some(h) = handle {
-                h.update(|t| {
-                    t.kind = kind;
-                    t.status_label = label;
-                    t.name_line = name;
-                })
-                .await;
+            while let Some(action) = asked.recv().await {
+                let _ = qt.queue(move |mut this| match action {
+                    crate::tray::Action::Show => this.as_mut().tray_show(),
+                    crate::tray::Action::Quit => this.as_mut().tray_quit(),
+                    crate::tray::Action::CollectSupportFiles => this.collect_support_files(),
+                    crate::tray::Action::Status(key) => {
+                        this.as_mut().set_my_status(&QString::from(key))
+                    }
+                });
             }
         });
     }
