@@ -444,6 +444,8 @@ mod tests {
         "<ol><li>one<ol><li>two</li></ol></li><li>three</li></ol>",
         "<ol><li>one<ul><li>dot</li></ul></li><li>two</li></ol>",
         "<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li><li>d</li></ul>",
+        // (A bulleted list in a numbered one, three levels.)
+        "<ol><li>one<ul><li>dot<ol><li>deep</li><li>deeper</li></ol></li></ul></li><li>two</li></ol>",
         "<ol start=\"3\"><li>three</li><li>four</li></ol>",
         "<ul><li>a<ul><li>b</li></ul></li></ul><p>between</p><ol><li>one</li></ol>",
         // (Text around it: a table at the very start or end gets an empty
@@ -924,6 +926,142 @@ mod tests {
         assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     }
 
+    const ME: &str = "8:orgid:00000000-0000-4000-8000-000000000001";
+
+    /// A message of yours with `content`, as the chat service gives it.
+    fn stored(content: &str) -> serde_json::Value {
+        serde_json::json!({
+            "id": "1797900000002",
+            "clientmessageid": "1797900000002001",
+            "messagetype": "RichText/Html",
+            "contenttype": "Text",
+            "content": content,
+            "from": format!("https://amer.ng.msg.teams.microsoft.com/v1/users/ME/contacts/{ME}"),
+            "imdisplayname": "OST Test 1",
+            "conversationid": "19:lists@thread.v2",
+            "originalarrivaltime": "2026-12-25T10:00:00.000Z",
+            "composetime": "2026-12-25T10:00:00.000Z",
+        })
+    }
+
+    /// `html` with its tables and cells bare (a message read back has Teams'
+    /// borders and padding on them).
+    fn bare_tables(html: &str) -> String {
+        let mut out = String::new();
+        let mut rest = html;
+        while let Some(i) = rest.find("<ta").into_iter().chain(rest.find("<td")).min() {
+            let end = i + rest[i..].find('>').unwrap();
+            let name = rest[i..end].split(' ').next().unwrap();
+            out.push_str(&rest[..i]);
+            out.push_str(name);
+            rest = &rest[end..];
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// What is sent for the box's own export.
+    fn sent(exported: &str) -> String {
+        teams_cli::api::messages::teams_html_with_media(exported, &[]).0
+    }
+
+    /// What the box sends for `html`, put in it as an edit puts it.
+    fn sent_from_box(html: &str) -> String {
+        sent(&edit_html(html))
+    }
+
+    /// TASK-1171 #2, the ways a list leaves OST as (part of) a message that
+    /// comes back: scheduled, then listed and edited there; in a reply with
+    /// a quote, then shown and edited; and forwarded. (Called from
+    /// exported_code_blocks: Qt's GUI parts on one thread.)
+    fn nested_lists_come_back_scheduled_quoted_and_forwarded() {
+        use teams_cli::api::{messages, outbox::Outgoing, scheduled};
+        let mut wrong = Vec::new();
+        let mut check = |way: &str, shape: &str, got: &str| {
+            let got = bare_tables(got);
+            if got != shape {
+                wrong.push(format!("{way}: {shape}\n   -> {got}"));
+            }
+        };
+        // (Nesting only: where a numbered list starts isn't looked at here.)
+        for shape in NESTED.iter().filter(|s| !s.contains(" start=")) {
+            let content = sent_from_box(shape);
+
+            // Scheduled: the draft Teams keeps, read back from its list.
+            let o: Outgoing = serde_json::from_value(serde_json::json!({
+                "conversation_id": "19:lists@thread.v2",
+                "client_message_id": "1797900000002001",
+                "content": content,
+                "display_name": "OST Test 1",
+                "sender_mri": ME,
+                "compose_time": "2026-12-25T10:00:00.000Z",
+                "arrival_ms": 1_797_900_000_002_i64,
+                "created_ms": 0,
+                "state": "Sending",
+                "pipeline_status": null,
+                "failures": 0,
+                "queued": false,
+                "server_id": null,
+            }))
+            .unwrap();
+            let body = scheduled::schedule_body(&o, 1_797_990_000_000);
+            let mut draft = stored(body["message"]["content"].as_str().unwrap());
+            for k in ["draftType", "draftDetails", "innerThreadId"] {
+                draft[k] = body[k].clone();
+            }
+            let list =
+                scheduled::scheduled_from(&serde_json::json!({ "drafts": [draft] }), ME, "OST");
+            assert_eq!(list.len(), 1, "{body}");
+            check("scheduled, shown", shape, &list[0].message.html);
+            let back = &list[0].message.edit_html;
+            check("scheduled, edited", shape, &sent_from_box(back));
+
+            // A reply with a quote: the quote's card, then the lists.
+            let quote = messages::Quote {
+                message_id: "1797900000001".into(),
+                sender_mri: "8:orgid:00000000-0000-4000-8000-00000000000a".into(),
+                sender_name: "Ay".into(),
+                preview: "the question".into(),
+            };
+            let reply = stored(&format!("{}{content}", messages::quote_html(&quote)));
+            let v = messages::message_view(&reply, ME, "OST").expect("shown");
+            assert_eq!(v.quote.as_ref(), Some(&quote));
+            check("quoted, shown", shape, &v.html);
+            let edited = messages::edit_body(
+                &reply,
+                &sent_from_box(&v.edit_html),
+                v.quote.as_ref(),
+                1_797_900_000_003,
+            );
+            let (kept, rest) = messages::split_quote(edited["content"].as_str().unwrap());
+            assert_eq!(kept.as_ref(), Some(&quote));
+            check("quoted, edited", shape, &rest);
+
+            // Forwarded: the service puts the message in its forward card.
+            let mut fwd = stored(&format!(
+                "<p>fyi</p><blockquote itemtype=\"http://schema.skype.com/Forward\">{content}</blockquote>"
+            ));
+            fwd["properties"] = serde_json::json!({ "originalMessageContext": {
+                "originalSender": ME, "originalSentTime": 1_797_900_000_002_i64,
+                "messageId": "1797900000002", "originalThreadId": "19:lists@thread.v2",
+            } });
+            let v = messages::message_view(&fwd, ME, "OST").expect("shown");
+            check("forwarded", shape, &v.forward.expect("its card").html);
+
+            // Quoted text of your own (the box's Quote format) with the
+            // lists inside it, as a kept draft brings it back. (A table in a
+            // quote splits the quote in two, lists or not.)
+            if shape.contains("<table") {
+                continue;
+            }
+            let q = format!("<blockquote>{shape}</blockquote>");
+            let draft = draft_html(&q);
+            check("in a quote, a draft", &q, &draft);
+            check("in a quote, sent", &q, &sent(&draft));
+        }
+        assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+    }
+
     /// Teams' autoformat on a document of `text` with the cursor at `pos`
     /// (see ost_rich_test_autoformat).
     fn autoformat(text: &str, pos: i32) -> serde_json::Value {
@@ -1156,6 +1294,7 @@ mod tests {
         an_edited_reply_keeps_its_reply_quote_as_sent();
         a_message_put_in_front_keeps_its_quotes_and_the_typed_text_its_own();
         nested_lists_keep_their_structure_every_way_out();
+        nested_lists_come_back_scheduled_quoted_and_forwarded();
         // A code block right before a table: the table follows the code
         // (its first cell isn't also sent as a paragraph).
         let html = blocks_to_html(
