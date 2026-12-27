@@ -2461,7 +2461,8 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
         .unwrap();
     assert_eq!(pages(), 9);
     server.json("PUT", &format!("{conv}/properties"), 200, json!({}));
-    api::msgactions::clear_chat_history(&_client, chat)
+    let at = 1_797_800_000_160;
+    api::msgactions::clear_chat_history(&_client, chat, at)
         .await
         .unwrap();
     load_messages(chat.into(), false, false, row(newest.clone()))
@@ -2477,7 +2478,7 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     }
     assert!(crate::timeline_cache::load(chat, &owner).is_some());
     let late = crate::timeline_cache::snapshot();
-    forget_removed_history(chat);
+    forget_removed_history(chat, at);
     assert!(!server_timelines().lock().unwrap().contains_key(chat));
     assert!(!older_pages().lock().unwrap().contains_key(chat));
     assert!(!open_extras().lock().unwrap().contains_key(chat));
@@ -2501,6 +2502,140 @@ async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
 
     *crate::timeline_cache::TEST_DIR.lock().unwrap() = None;
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A history removed while the chat service holds calls goes with the time
+/// of its press at every try, through the hold and a second 429: a message
+/// that comes meanwhile isn't removed with it. The chat is listed again for
+/// it, its push stays, and the chat shows it, without what was removed
+/// (TASK-1179; Codex on #1155).
+#[tokio::test]
+async fn a_message_that_comes_while_a_removal_waits_stays() {
+    use crate::user_actions::{Kind, TEST_LOCK, Waiting, press, reset_for_test, run_as};
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+    let _turn = KEPT_OPEN_TURN.lock().await;
+    let _one = TEST_LOCK.lock().await;
+    reset_for_test(None);
+    let server = MockServer::start();
+    server.sign_in();
+    let chat = "19:cleared-net1179@thread.v2";
+    let seg = "19%3Acleared-net1179%40thread.v2";
+    let conv = format!("{CHAT_SVC}/v1/users/ME/conversations/{seg}");
+    let thread = format!("{CHAT_SVC}/v1/threads/{seg}");
+    let message = |id: i64, words: &str| {
+        json!({ "id": id.to_string(), "messagetype": "RichText/Html", "content": format!("<p>{words}</p>"),
+                "from": "https://x/v1/users/ME/contacts/8:orgid:bbbb", "imdisplayname": "Bee",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "version": id.to_string() })
+    };
+    let view = |id: i64| api::messages::MessageView {
+        id: id.to_string(),
+        kind: "message".into(),
+        ..Default::default()
+    };
+    let before = teams_cli::clock::now_ms() - 60_000;
+    let page = Arc::new(Mutex::new(vec![message(before, "the old words")]));
+    let cleared = Arc::new(Mutex::new(None::<i64>));
+    // The service: throttled at the first request, then it takes the cutoff.
+    let (cutoff, tries) = (cleared.clone(), std::sync::atomic::AtomicUsize::new(0));
+    server.on("PUT", &format!("{conv}/properties"), move |r| {
+        if tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+            return Reply::status(429).header("Retry-After", "1");
+        }
+        *cutoff.lock().unwrap() = r.json()["clearHistoryTime"].as_i64();
+        Reply::status(200)
+    });
+    let shown = page.clone();
+    server.on("GET", &format!("{conv}/messages"), move |_| {
+        Reply::json(
+            200,
+            json!({ "messages": *shown.lock().unwrap(), "_metadata": {} }),
+        )
+    });
+    let facts = cleared.clone();
+    server.on("GET", &format!("{conv}?"), move |_| {
+        let at = facts.lock().unwrap().map(|t| t.to_string());
+        Reply::json(
+            200,
+            json!({ "id": chat, "properties": { "clearHistoryTime": at } }),
+        )
+    });
+    server.json(
+        "GET",
+        &format!("{conv}/rcmetadata"),
+        200,
+        json!({ "rcMetadataList": [] }),
+    );
+    server.json(
+        "GET",
+        &thread,
+        200,
+        json!({ "id": chat, "version": "1", "consumptionhorizons": [], "members": [], "properties": {} }),
+    );
+
+    // The chat service holds calls; the history is removed; a message comes.
+    api::client::chat_gate::note(&conv, 429, Some(Duration::from_secs(1)));
+    let account = crate::user_actions::me().unwrap();
+    let pressed = press(Some(Waiting::new(
+        Kind::ClearHistory,
+        chat,
+        "Team A",
+        "",
+        &account,
+    )));
+    let at = pressed.at_ms();
+    let run = run_as(pressed, |c| async move {
+        api::msgactions::clear_chat_history(&c, chat, at).await
+    });
+    let comes = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(server.requests_to(&conv).is_empty(), "held");
+        let new = teams_cli::clock::now_ms();
+        page.lock()
+            .unwrap()
+            .insert(0, message(new, "the new words"));
+        pushed_messages().lock().unwrap().insert(
+            chat.into(),
+            vec![(Instant::now(), view(before)), (Instant::now(), view(new))],
+        );
+        new
+    };
+    let (done, new) = tokio::join!(run, comes);
+    assert!(done.is_ok(), "{done:?}");
+    let sent: Vec<serde_json::Value> = server
+        .requests_to(&format!("{conv}/properties"))
+        .iter()
+        .map(|r| r.json())
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            json!({ "clearHistoryTime": at }),
+            json!({ "clearHistoryTime": at })
+        ],
+        "every try has the time of the press"
+    );
+    // Listed again for the new message: the list's own rule, hidden until
+    // something newer than the cutoff (hidden_until_newer).
+    assert!(cleared.lock().unwrap().is_some_and(|cutoff| cutoff < new));
+    // Its push stays, the removed one's goes.
+    forget_removed_history(chat, at);
+    let pushed: Vec<String> = pushed_messages()
+        .lock()
+        .unwrap()
+        .remove(chat)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(_, m)| m.id)
+        .collect();
+    assert_eq!(pushed, [new.to_string()]);
+    // Opened: the new message alone.
+    let (json, _, _) = load_messages(chat.into(), false, false, RowNow::default())
+        .await
+        .unwrap();
+    assert!(json.contains("the new words"), "{json}");
+    assert!(!json.contains("the old words"), "{json}");
+    cleared_history().lock().unwrap().remove(chat);
 }
 
 /// TASK-0917 (Codex on #824): an edit pushed before a warm open began but

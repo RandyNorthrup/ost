@@ -13532,12 +13532,21 @@ pub(super) fn forget_open_extras(chat_id: &str) {
 /// pages, open's extras, pushes waiting for a page and its file, or a warm
 /// open (or one after a restart whose conversation read fails) would show
 /// the removed messages again. (A chat has no posts kept under keys of
-/// their own: those are a channel's.)
-pub(super) fn forget_removed_history(chat_id: &str) {
+/// their own: those are a channel's.) `at_ms`: what the removal took is up
+/// to then; a message pushed since stays until a page has it (TASK-1179).
+pub(super) fn forget_removed_history(chat_id: &str, at_ms: i64) {
     server_timelines().lock().unwrap().remove(chat_id);
     older_pages().lock().unwrap().remove(chat_id);
     open_extras().lock().unwrap().remove(chat_id);
-    pushed_messages().lock().unwrap().remove(chat_id);
+    let removed_to = u64::try_from(at_ms).ok();
+    let mut pushed = pushed_messages().lock().unwrap();
+    if let Some(p) = pushed.get_mut(chat_id) {
+        p.retain(|(_, m)| after_cleared(&m.id, removed_to));
+        if p.is_empty() {
+            pushed.remove(chat_id);
+        }
+    }
+    drop(pushed);
     crate::timeline_cache::forget(chat_id);
 }
 

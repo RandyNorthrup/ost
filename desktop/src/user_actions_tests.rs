@@ -4,11 +4,6 @@
 use super::*;
 use teams_cli::api::messages::{MessageView, Reaction};
 
-/// The store is the process's own: one test at a time touches it.
-// (A tokio mutex: the async tests hold it across their awaits; the plain ones
-// take it with blocking_lock.)
-static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 fn temp_path() -> PathBuf {
     std::env::temp_dir()
         .join(format!(
@@ -544,15 +539,15 @@ fn a_persons_actions_wait_out_a_hold() {
         "api::msgactions::set_saved(&client, chat_id",
         "api::msgactions::set_following(&client, &chat",
         "api::msgactions::set_thread_horizon(&client",
-        "api::msgactions::add_chat_members(&client",
+        "api::msgactions::add_chat_members(&client, chat_id, mris, history, at",
         "api::msgactions::remove_chat_member(&client",
         "api::msgactions::set_chat_muted(&client",
         "api::msgactions::set_chat_topic(&client",
         "api::msgactions::answer_chat_request(&client",
-        "api::msgactions::mark_unread(&client",
+        "api::msgactions::mark_unread(&client, chat_id, arrival, cmid, at",
         "api::msgactions::set_pinned(&client",
-        "api::msgactions::set_chat_hidden(&client",
-        "api::msgactions::clear_chat_history(&client",
+        "api::msgactions::set_chat_hidden(&client, id, hidden, at",
+        "api::msgactions::clear_chat_history(&client, id, at",
         "api::msgactions::leave_chat(&client",
         "api::url_preview::remove_from_message(&client",
         "api::msgactions::forward(&client",
@@ -575,6 +570,117 @@ fn a_persons_actions_wait_out_a_hold() {
             );
         }
         assert!(seen > 0, "no {call}");
+    }
+    // (The four that carry a time: the press's, as its entry keeps it.)
+    for (what, kind) in [
+        ("add_chat_members", "AddMembers"),
+        ("mark_message_unread", "MarkUnread"),
+        ("set_chat_hidden", "Hide"),
+        ("remove_chat_history", "ClearHistory"),
+    ] {
+        let f = item(chat, &format!("    pub fn {what}("), "\n    }\n");
+        let press = f
+            .find(&format!(
+                "self.waiting_action(crate::user_actions::Kind::{kind},"
+            ))
+            .expect(f);
+        let at = f.find("let at = waiting.at_ms();").expect(f);
+        assert!(
+            press < at && at < f.find("runtime().spawn(").expect(f),
+            "{f}"
+        );
+        assert!(!f.contains("now_ms()"), "{f}");
+    }
+    // A removed history: pressed first of all, and what is kept of the chat
+    // goes up to that time; the chat, open again since, is read again.
+    let f = item(chat, "    pub fn remove_chat_history(", "\n    }\n");
+    assert!(
+        f.find("waiting.at_ms()") < f.find(".chat_removed("),
+        "the time is the press's: {f}"
+    );
+    assert!(f.contains("forget_removed_history(&id, at);"), "{f}");
+    assert!(
+        f.contains("Ok(()) => this.as_mut().reload_where(&id),"),
+        "{f}"
+    );
+}
+
+// A request that carries a time carries its press's at every try, however
+// long it waits: a chat hidden, a message marked unread, and people added
+// with the past days' history (TASK-1179; Codex on #1155, on a removed
+// history: a_message_that_comes_while_a_removal_waits_stays).
+#[tokio::test]
+async fn every_try_carries_the_time_of_the_press() {
+    use teams_cli::api::msgactions;
+    use teams_cli::test_support::{MockServer, Reply};
+    let _one = TEST_LOCK.lock().await;
+    for kind in [Kind::Hide, Kind::MarkUnread, Kind::AddMembers] {
+        let server = MockServer::start();
+        server.sign_in();
+        server.sequence(
+            "PUT",
+            CHAT_SERVICE,
+            vec![
+                Reply::status(429).header("Retry-After", "1"),
+                Reply::status(200),
+            ],
+        );
+        let path = temp_path();
+        reset_for_test(Some(path.clone()));
+        let pressed = press(Some(kept(kind)));
+        let at = pressed.at_ms();
+        assert_eq!(waiting()[0].at_ms, at, "{kind:?}: kept with its entry");
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        let on_file = std::sync::Mutex::new(Vec::new());
+        let r = run_as(pressed, |c| {
+            on_file
+                .lock()
+                .unwrap()
+                .extend(on_disk(&path).iter().map(|w| w.at_ms));
+            async move {
+                match kind {
+                    Kind::Hide => msgactions::set_chat_hidden(&c, CHAT, true, at).await,
+                    Kind::MarkUnread => msgactions::mark_unread(&c, CHAT, 1_000, "7", at).await,
+                    _ => {
+                        let days = msgactions::SharedHistory::Days(1);
+                        let who = ["8:orgid:ann".to_string()];
+                        msgactions::add_chat_members(&c, CHAT, &who, days, at).await
+                    }
+                }
+            }
+        })
+        .await;
+        assert!(r.is_ok(), "{kind:?}: {r:?}");
+        assert_eq!(on_file.into_inner().unwrap(), [at, at], "{kind:?}: on disk");
+        let times: Vec<String> = server
+            .requests_to(CHAT_SERVICE)
+            .iter()
+            .map(|r| {
+                let b = r.json();
+                match kind {
+                    Kind::Hide => b["unpinnedTime"]
+                        .as_i64()
+                        .map(|t| t.to_string())
+                        .or_else(|| b["historyHiddenTime"].as_str().map(str::to_string)),
+                    Kind::MarkUnread => b["consumptionHorizonBookmark"]
+                        .as_str()
+                        .and_then(|v| v.split(';').nth(1))
+                        .map(str::to_string),
+                    _ => b["members"][0]["shareHistoryTime"]
+                        .as_i64()
+                        .map(|t| (t + 86_400_000).to_string()),
+                }
+                .unwrap_or_else(|| panic!("{kind:?}: no time in {b}"))
+            })
+            .collect();
+        // (A hide is two writes; its first is the one that went twice.)
+        assert_eq!(times.len(), if kind == Kind::Hide { 3 } else { 2 });
+        assert!(
+            times.iter().all(|t| *t == at.to_string()),
+            "{kind:?}: {times:?}, pressed {at}"
+        );
+        open_gate().await;
+        let _ = std::fs::remove_dir_all(path.parent().unwrap());
     }
 }
 

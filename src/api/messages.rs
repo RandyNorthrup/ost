@@ -7711,7 +7711,8 @@ pub async fn mark_chat_read_to_latest(client: &TeamsClient, chat_id: &str) -> Re
 pub async fn mark_chat_unread_from_latest(client: &TeamsClient, chat_id: &str) -> Result<()> {
     let (id, client_id) = latest_message(client, chat_id).await?;
     let arrival = id.parse::<i64>().context("Message id is not a time")?;
-    super::msgactions::mark_unread(client, chat_id, arrival, &client_id).await
+    let now = crate::clock::now_ms();
+    super::msgactions::mark_unread(client, chat_id, arrival, &client_id, now).await
 }
 
 /// Whether read receipts are on (the `readReceiptsEnabled` user property;

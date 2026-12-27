@@ -81,8 +81,11 @@ pub(crate) struct Waiting {
     pub key: String,
     #[serde(default)]
     pub on: bool,
-    /// When it was made (ms since the epoch, this PC's clock: for the
-    /// note only, never compared with the service's).
+    /// When it was pressed (ms since the epoch, this PC's clock). A request
+    /// that carries a time (a history removed up to then, a chat hidden or
+    /// marked unread then, history shared from then) carries this one at
+    /// every try, never the try's own (Codex on #1155); nothing is judged
+    /// by it.
     pub at_ms: i64,
     /// A short piece of the message it was made on; an edit's new text
     /// whole, as the view reads what it sent (`shown_text`).
@@ -245,6 +248,15 @@ impl Drop for Turn {
 /// signed in.".
 pub(crate) struct Pressed {
     kept: Option<(Token, Turn)>,
+    at_ms: i64,
+}
+
+impl Pressed {
+    /// When it was pressed, as its entry keeps it ([`Waiting::at_ms`]): the
+    /// time its requests carry, however long they wait.
+    pub(crate) fn at_ms(&self) -> i64 {
+        self.at_ms
+    }
 }
 
 impl Drop for Pressed {
@@ -264,6 +276,9 @@ impl Drop for Pressed {
 /// its target. None: nobody was signed in when it was made.
 pub(crate) fn press(w: Option<Waiting>) -> Pressed {
     Pressed {
+        at_ms: w
+            .as_ref()
+            .map_or_else(teams_cli::clock::now_ms, |w| w.at_ms),
         kept: w.map(|w| {
             let turn = Turn::take(&w.chat, &w.message);
             (begin(w), turn)
@@ -904,6 +919,12 @@ pub(crate) fn ended_line(count: usize) -> String {
             .replace("%n", &count.to_string())
     }
 }
+
+/// The store is the process's own: one test at a time touches it.
+// (A tokio mutex: the async tests hold it across their awaits; the plain ones
+// take it with blocking_lock.)
+#[cfg(test)]
+pub(crate) static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]

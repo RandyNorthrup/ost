@@ -351,7 +351,10 @@ async fn a_chat_or_message_not_marked_read_or_unread_says_so() {
         "PUT",
         "/v1/users/ME/conversations/",
         "Couldn't mark the message as unread",
-        |c| async move { api::msgactions::mark_unread(&c, CHAT, 1_700_000_000_000, "8811").await },
+        |c| async move {
+            api::msgactions::mark_unread(&c, CHAT, 1_700_000_000_000, "8811", 1_797_000_000_000)
+                .await
+        },
     )
     .await;
 }
@@ -367,7 +370,9 @@ async fn a_chat_not_hidden_or_unhidden_says_so() {
             "PUT",
             "/v1/users/ME/conversations/",
             told,
-            move |c| async move { api::msgactions::set_chat_hidden(&c, CHAT, hidden).await },
+            move |c| async move {
+                api::msgactions::set_chat_hidden(&c, CHAT, hidden, 1_797_000_000_000).await
+            },
         )
         .await;
     }

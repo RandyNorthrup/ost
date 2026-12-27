@@ -392,7 +392,7 @@ async fn mark_unread_moves_the_known_read_position_back_to_its_bookmark() {
     let client = server.sign_in();
     server.json("PUT", CHAT, 200, json!({}));
     crate::api::messages::remember_read_position("19:bookmarked@thread.v2", 3000);
-    mark_unread(&client, "19:bookmarked@thread.v2", 2000, "1")
+    mark_unread(&client, "19:bookmarked@thread.v2", 2000, "1", 5000)
         .await
         .unwrap();
     assert_eq!(
@@ -404,7 +404,7 @@ async fn mark_unread_moves_the_known_read_position_back_to_its_bookmark() {
     let client = failing.sign_in();
     failing.json("PUT", CHAT, 400, json!({}));
     assert!(
-        mark_unread(&client, "19:bookmarked@thread.v2", 1000, "1")
+        mark_unread(&client, "19:bookmarked@thread.v2", 1000, "1", 5000)
             .await
             .is_err()
     );
@@ -420,17 +420,16 @@ async fn mark_unread_writes_the_horizon_bookmark() {
     let client = server.sign_in();
     server.json("PUT", CHAT, 200, json!({}));
 
-    let before = crate::clock::now_ms();
-    mark_unread(&client, "19:u@thread.v2", 1000, "abc_42")
+    let at = 1_797_000_000_000;
+    mark_unread(&client, "19:u@thread.v2", 1000, "abc_42", at)
         .await
         .unwrap();
-    mark_unread(&client, "19:u@thread.v2", 1000, "")
+    mark_unread(&client, "19:u@thread.v2", 1000, "", at)
         .await
         .unwrap();
-    mark_unread(&client, "19:u@thread.v2", 1000, "77")
+    mark_unread(&client, "19:u@thread.v2", 1000, "77", at)
         .await
         .unwrap();
-    let after = crate::clock::now_ms();
 
     let sent = server.requests();
     assert_eq!(
@@ -449,8 +448,7 @@ async fn mark_unread_writes_the_horizon_bookmark() {
     };
     let p = parts(0);
     assert_eq!(p[0], "999");
-    let now: i64 = p[1].parse().unwrap();
-    assert!((before..=after).contains(&now));
+    assert_eq!(p[1], at.to_string(), "when it was asked for");
     // The client message id after its "_", "0" when there's none.
     assert_eq!(p[2], "42");
     assert_eq!(parts(1)[2], "0");
@@ -974,11 +972,11 @@ async fn hiding_and_showing_a_chat_writes_both_times() {
     let client = server.sign_in();
     server.json("PUT", CHAT, 200, json!({}));
 
-    let before = crate::clock::now_ms();
-    set_chat_hidden(&client, "19:h@thread.v2", true)
+    let at = 1_797_000_000_000_i64;
+    set_chat_hidden(&client, "19:h@thread.v2", true, at)
         .await
         .unwrap();
-    set_chat_hidden(&client, "19:h@thread.v2", false)
+    set_chat_hidden(&client, "19:h@thread.v2", false, at)
         .await
         .unwrap();
 
@@ -987,22 +985,24 @@ async fn hiding_and_showing_a_chat_writes_both_times() {
     let base = format!("{CHAT}/v1/users/ME/conversations/19%3Ah%40thread.v2/properties");
     assert_eq!(sent[0].url, format!("{base}?name=unpinnedTime"));
     assert_eq!(sent[1].url, format!("{base}?name=historyHiddenTime"));
-    let unpinned = sent[0].json()["unpinnedTime"].as_i64().unwrap();
-    assert!(unpinned >= before);
+    assert_eq!(sent[0].json(), json!({ "unpinnedTime": at }));
     assert_eq!(
-        sent[1].json()["historyHiddenTime"],
-        json!(unpinned.to_string())
+        sent[1].json(),
+        json!({ "historyHiddenTime": at.to_string() })
     );
     assert_eq!(sent[2].json(), json!({ "unpinnedTime": null }));
     assert_eq!(sent[3].json(), json!({ "historyHiddenTime": null }));
 }
 
 #[tokio::test]
-async fn clearing_history_sets_the_clear_time_it_returns() {
+async fn clearing_history_sets_the_clear_time_it_is_given() {
     let server = MockServer::start();
     let client = server.sign_in();
     server.json("PUT", CHAT, 200, json!({}));
-    let at = clear_chat_history(&client, "19:c@thread.v2").await.unwrap();
+    let at = 1_797_000_000_000_i64;
+    clear_chat_history(&client, "19:c@thread.v2", at)
+        .await
+        .unwrap();
     let sent = server.requests();
     assert_eq!(
         sent[0].url,
@@ -1013,7 +1013,11 @@ async fn clearing_history_sets_the_clear_time_it_returns() {
     assert_eq!(sent[0].json(), json!({ "clearHistoryTime": at }));
 
     server.json("PUT", CHAT, 404, json!({}));
-    assert!(clear_chat_history(&client, "19:c@thread.v2").await.is_err());
+    assert!(
+        clear_chat_history(&client, "19:c@thread.v2", at)
+            .await
+            .is_err()
+    );
 }
 
 /// A chat's members as read before go when someone is added or removed
@@ -1034,6 +1038,7 @@ async fn the_members_kept_of_a_chat_go_with_a_change_of_them() {
         chat,
         std::slice::from_ref(&ann),
         SharedHistory::None,
+        1_797_000_000_000,
     )
     .await
     .unwrap();
@@ -1055,6 +1060,17 @@ async fn members_are_added_and_removed_on_the_thread() {
         "19:m@thread.v2",
         &["8:orgid:a".to_string(), "8:orgid:b".to_string()],
         SharedHistory::None,
+        1_797_000_000_000,
+    )
+    .await
+    .unwrap();
+    // The past two days, counted from when it was asked for (TASK-1179).
+    add_chat_members(
+        &client,
+        "19:m@thread.v2",
+        &["8:orgid:c".to_string()],
+        SharedHistory::Days(2),
+        1_797_000_000_000,
     )
     .await
     .unwrap();
@@ -1076,15 +1092,19 @@ async fn members_are_added_and_removed_on_the_thread() {
             { "id": "8:orgid:b", "role": "Admin", "shareHistoryTime": -1 },
         ]})
     );
-    assert_eq!(sent[1].method, "DELETE");
     assert_eq!(
-        sent[1].url,
-        format!("{CHAT}/v1/threads/19%3Am%40thread.v2/members/8%3Aorgid%3Aa")
+        sent[1].json()["members"][0]["shareHistoryTime"],
+        1_797_000_000_000_i64 - 2 * 86_400_000
     );
-    assert_eq!(sent[1].json(), json!({}));
     assert_eq!(sent[2].method, "DELETE");
     assert_eq!(
         sent[2].url,
+        format!("{CHAT}/v1/threads/19%3Am%40thread.v2/members/8%3Aorgid%3Aa")
+    );
+    assert_eq!(sent[2].json(), json!({}));
+    assert_eq!(sent[3].method, "DELETE");
+    assert_eq!(
+        sent[3].url,
         format!(
             "{CHAT}/v1/threads/19%3Am%40thread.v2/members/{}",
             path_segment(&me())

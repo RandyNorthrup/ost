@@ -12198,16 +12198,16 @@ impl qobject::ChatBackend {
         core_status(QString::from(tr("Adding people…")));
         // (Through a hold, as Teams', TASK-1179.)
         let waiting = self.waiting_action(crate::user_actions::Kind::AddMembers, &chat_id, "", "");
+        let at = waiting.at_ms();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result =
-                crate::user_actions::run_as(waiting, |client| {
-                    let (chat_id, mris) = (&chat_id, &mris);
-                    async move {
-                        api::msgactions::add_chat_members(&client, chat_id, mris, history).await
-                    }
-                })
-                .await;
+            let result = crate::user_actions::run_as(waiting, |client| {
+                let (chat_id, mris) = (&chat_id, &mris);
+                async move {
+                    api::msgactions::add_chat_members(&client, chat_id, mris, history, at).await
+                }
+            })
+            .await;
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => {
                     core_status(QString::from(""));
@@ -12586,13 +12586,17 @@ impl qobject::ChatBackend {
         }
         // (Through a hold, as Teams', TASK-1179.)
         let waiting = self.waiting_action(crate::user_actions::Kind::MarkUnread, &chat_id, &id, "");
+        let at = waiting.at_ms();
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = crate::user_actions::run_as(waiting, |client| {
-                let (chat_id, cmid) = (&chat_id, &cmid);
-                async move { api::msgactions::mark_unread(&client, chat_id, arrival, cmid).await }
-            })
-            .await;
+            let result =
+                crate::user_actions::run_as(waiting, |client| {
+                    let (chat_id, cmid) = (&chat_id, &cmid);
+                    async move {
+                        api::msgactions::mark_unread(&client, chat_id, arrival, cmid, at).await
+                    }
+                })
+                .await;
             if let Err(e) = &result {
                 tracing::warn!("mark as unread failed: {}", short_error(e));
             }
@@ -14495,6 +14499,10 @@ impl qobject::ChatBackend {
 
     pub fn set_chat_hidden(mut self: Pin<&mut Self>, chat_id: &QString, hidden: bool) {
         let id = chat_id.to_string();
+        // (Through a hold, as Teams', TASK-1179: hidden as of now, so what
+        // is said while it waits lists the chat again.)
+        let waiting = self.waiting_action(crate::user_actions::Kind::Hide, &id, "", "");
+        let at = waiting.at_ms();
         // Show it at once, as Teams does.
         if let Some(c) = self
             .as_mut()
@@ -14506,16 +14514,14 @@ impl qobject::ChatBackend {
             c["hidden"] = json!(hidden);
         }
         // (As Mute's: yours from now, against earlier wakes.)
-        let (session, at) = (teams_cli::auth::session(), teams_cli::clock::now_ms());
+        let session = teams_cli::auth::session();
         api::meeting_wake::own_act(session, &id, api::meeting_wake::Field::Hidden, at);
         self.as_mut().publish_chats();
-        // (Through a hold, as Teams', TASK-1179.)
-        let waiting = self.waiting_action(crate::user_actions::Kind::Hide, &id, "", "");
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = crate::user_actions::run_as(waiting, |client| {
                 let id = &id;
-                async move { api::msgactions::set_chat_hidden(&client, id, hidden).await }
+                async move { api::msgactions::set_chat_hidden(&client, id, hidden, at).await }
             })
             .await;
             if result.is_err() {
@@ -14544,6 +14550,10 @@ impl qobject::ChatBackend {
 
     pub fn remove_chat_history(mut self: Pin<&mut Self>, chat_id: &QString) {
         let id = chat_id.to_string();
+        // (Through a hold, as Teams', TASK-1179: the history up to now,
+        // whatever comes while it waits; Codex on #1155.)
+        let waiting = self.waiting_action(crate::user_actions::Kind::ClearHistory, &id, "", "");
+        let at = waiting.at_ms();
         self.as_mut().chat_removed(chat_id.clone());
         if let Some(c) = self
             .as_mut()
@@ -14579,27 +14589,30 @@ impl qobject::ChatBackend {
                     .select_chat(&QString::from(nid.as_str()), &QString::from(name.as_str()));
             }
         }
-        // (Through a hold, as Teams', TASK-1179.)
-        let waiting = self.waiting_action(crate::user_actions::Kind::ClearHistory, &id, "", "");
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let result = crate::user_actions::run_as(waiting, |client| {
                 let id = &id;
-                async move { api::msgactions::clear_chat_history(&client, id).await }
+                async move { api::msgactions::clear_chat_history(&client, id, at).await }
             })
             .await;
             // (Removed: what is kept of its messages goes too. On a failed
             // removal nothing does.)
             if result.is_ok() {
-                forget_removed_history(&id);
+                forget_removed_history(&id, at);
             }
             let _ = qt.queue(move |mut this| {
-                if let Err(e) = &result {
-                    tracing::warn!("remove chat history failed: {}", short_error(e));
-                    core_toast(
-                        &tr("Something went wrong on our end. Please try again."),
-                        "error",
-                    );
+                match &result {
+                    // (Open again since, as after a message that came while
+                    // it waited: read again, without what was removed.)
+                    Ok(()) => this.as_mut().reload_where(&id),
+                    Err(e) => {
+                        tracing::warn!("remove chat history failed: {}", short_error(e));
+                        core_toast(
+                            &tr("Something went wrong on our end. Please try again."),
+                            "error",
+                        );
+                    }
                 }
                 this.as_mut().reload_chats();
             });

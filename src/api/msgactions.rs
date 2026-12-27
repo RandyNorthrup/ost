@@ -530,11 +530,15 @@ pub fn saved_from(v: &serde_json::Value) -> HashSet<String> {
 
 /// Mark a message unread (L1): Teams writes the consumption-horizon
 /// bookmark `"{arrival−1};{now};{clientMessageId}"`, not the horizon.
+/// `at_ms`: when it was asked for. The chat is unread while the bookmark's
+/// time is later than its horizon's, so what is read after the press, while
+/// the request waits, stays read (TASK-1179).
 pub async fn mark_unread(
     client: &TeamsClient,
     conv: &str,
     arrival_ms: i64,
     client_message_id: &str,
+    at_ms: i64,
 ) -> Result<()> {
     let url = format!(
         "{}/v1/users/ME/conversations/{}/properties?name=consumptionHorizonBookmark",
@@ -546,7 +550,7 @@ pub async fn mark_unread(
         None if client_message_id.is_empty() => "0",
         None => client_message_id,
     };
-    let value = format!("{};{};{}", arrival_ms - 1, crate::clock::now_ms(), cmid);
+    let value = format!("{};{at_ms};{cmid}", arrival_ms - 1);
     client
         .chat_request(
             reqwest::Method::PUT,
@@ -1377,16 +1381,24 @@ pub async fn set_chat_muted(client: &TeamsClient, chat_id: &str, muted: bool) ->
 /// Hide a chat from the list until something newer is said, or show it
 /// again, as Teams does (measured on winpc): Hide writes the conversation
 /// properties `unpinnedTime` (ms) and `historyHiddenTime` (ms, as a
-/// string); Unhide writes both as null.
-pub async fn set_chat_hidden(client: &TeamsClient, chat_id: &str, hidden: bool) -> Result<()> {
-    let now = crate::clock::now_ms();
+/// string); Unhide writes both as null. `at_ms`: when it was asked for, so
+/// what is said while the request waits lists the chat again (TASK-1179).
+pub async fn set_chat_hidden(
+    client: &TeamsClient,
+    chat_id: &str,
+    hidden: bool,
+    at_ms: i64,
+) -> Result<()> {
     let base = format!(
         "{}/v1/users/ME/conversations/{}/properties",
         client.chat_service_url(),
         path_segment(chat_id)
     );
     let (unpinned, history) = if hidden {
-        (serde_json::json!(now), serde_json::json!(now.to_string()))
+        (
+            serde_json::json!(at_ms),
+            serde_json::json!(at_ms.to_string()),
+        )
     } else {
         (serde_json::Value::Null, serde_json::Value::Null)
     };
@@ -1409,10 +1421,12 @@ pub async fn set_chat_hidden(client: &TeamsClient, chat_id: &str, hidden: bool) 
 
 /// Remove a chat's history for you, as Teams' Remove chat history does
 /// (captured from Teams desktop 2026-11-11): the conversation property
-/// `clearHistoryTime` (ms) set to now. The chat leaves your list and its
-/// messages up to then are no longer shown; others keep theirs.
-pub async fn clear_chat_history(client: &TeamsClient, chat_id: &str) -> Result<i64> {
-    let now = crate::clock::now_ms();
+/// `clearHistoryTime` (ms) set to `at_ms`, when it was asked for. The chat
+/// leaves your list and its messages up to then are no longer shown; others
+/// keep theirs. The time is the caller's, never read here: a request that
+/// waits, or goes again, must not remove what came since (TASK-1179; Codex
+/// on #1155).
+pub async fn clear_chat_history(client: &TeamsClient, chat_id: &str, at_ms: i64) -> Result<()> {
     let url = format!(
         "{}/v1/users/ME/conversations/{}/properties?name=clearHistoryTime",
         client.chat_service_url(),
@@ -1422,10 +1436,10 @@ pub async fn clear_chat_history(client: &TeamsClient, chat_id: &str) -> Result<i
         .chat_request(
             reqwest::Method::PUT,
             &url,
-            &serde_json::json!({ "clearHistoryTime": now }),
+            &serde_json::json!({ "clearHistoryTime": at_ms }),
         )
         .await?;
-    Ok(now)
+    Ok(())
 }
 
 /// Leave a group chat (Teams' chat service `DELETE v1/threads/{id}/members/{mri}`).
@@ -1472,27 +1486,25 @@ pub fn add_members_body(mris: &[String], history: SharedHistory, now_ms: i64) ->
 }
 
 /// Add people to a group chat as Teams does: `PUT /v1/threads/{id}/members`
-/// with `{"members": [{id, role: "Admin", shareHistoryTime}]}`.
+/// with `{"members": [{id, role: "Admin", shareHistoryTime}]}`. `at_ms`:
+/// when it was asked for, from which "the past n days" count (TASK-1179).
 pub async fn add_chat_members(
     client: &TeamsClient,
     chat_id: &str,
     mris: &[String],
     history: SharedHistory,
+    at_ms: i64,
 ) -> Result<()> {
     let url = format!(
         "{}/v1/threads/{}/members",
         client.chat_service_url(),
         path_segment(chat_id)
     );
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or_default();
     client
         .chat_request(
             reqwest::Method::PUT,
             &url,
-            &add_members_body(mris, history, now),
+            &add_members_body(mris, history, at_ms),
         )
         .await?;
     // (Its members as kept are from before: its picture shows the new ones.)
