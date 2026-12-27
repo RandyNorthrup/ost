@@ -342,6 +342,15 @@ pub struct PersonHit {
     pub title: String,
     pub department: String,
     pub company: String,
+    /// What Teams shows before the address: the first address up to its
+    /// "@", not for a guest or another organization's member; else "".
+    pub alias: String,
+    /// The first phone number, shown after the address, or "".
+    pub phone: String,
+    /// A guest (Teams' mark after the name).
+    pub guest: bool,
+    /// The office, a line of its own under the address, or "".
+    pub office: String,
 }
 
 /// A meeting found (the Event answer).
@@ -543,16 +552,28 @@ pub fn read_reply(page: &mut Page, reply: &serde_json::Value, images: bool) {
                     .flatten()
                     .map(|r| {
                         let src = &r["Source"];
-                        let mail = src["EmailAddresses"]
-                            .as_array()
-                            .and_then(|a| a.first())
-                            .map(s)
-                            .filter(|m| !m.is_empty())
-                            .unwrap_or_else(|| s(&src["UserPrincipalName"]));
+                        let first = src["EmailAddresses"][0]
+                            .as_str()
+                            .unwrap_or_default()
+                            .to_lowercase();
+                        let kind = s(&src["PeopleSubtype"]);
                         PersonHit {
                             mri: s(&src["MRI"]),
                             name: s(&src["DisplayName"]),
-                            mail,
+                            alias: match first.split_once('@') {
+                                Some((alias, _)) if kind != "Guest" && kind != "B2BMember" => {
+                                    alias.to_string()
+                                }
+                                _ => String::new(),
+                            },
+                            phone: s(&src["Phones"][0]["Number"]),
+                            guest: kind == "Guest",
+                            office: s(&src["OfficeLocation"]),
+                            mail: if first.is_empty() {
+                                s(&src["UserPrincipalName"])
+                            } else {
+                                first
+                            },
                             title: s(&src["JobTitle"]),
                             department: s(&src["Department"]),
                             company: s(&src["CompanyName"]),
