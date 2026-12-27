@@ -153,6 +153,24 @@ fn assigned(list: &ShortcutList) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The call keys assigned after a ShortcutsChanged: the portal's spec has it
+/// carry "some of the shortcuts", so a key it lists takes its trigger now
+/// (none: not assigned any more) and one it doesn't list keeps the one it had
+/// (TASK-1100).
+fn changed(now: &[(String, String)], list: &ShortcutList) -> Vec<(String, String)> {
+    let listed = assigned(list);
+    CALL_KEYS
+        .iter()
+        .filter_map(|k| {
+            if list.iter().any(|(i, _)| i == k.id) {
+                listed.iter().find(|(i, _)| i == k.id).cloned()
+            } else {
+                now.iter().find(|(i, _)| i == k.id).cloned()
+            }
+        })
+        .collect()
+}
+
 /// Where the call keys stand with the desktop, for the shortcuts list.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct CallKeysStatus {
@@ -527,6 +545,7 @@ async fn listen(
         tracing::info!(id = k.id, trigger, "global call key");
     }
     let nothing_assigned = keys.is_empty();
+    let mut keys_now = keys.clone();
     report(Report::Assigned(keys));
     // The desktop's own page for the keys, opening; at most one at a time.
     let open = || {
@@ -550,9 +569,9 @@ async fn listen(
             Some(change) = changes.next() => {
                 match change.body().deserialize::<(zbus::wire::OwnedObjectPath, ShortcutList)>() {
                     Ok((_, list)) => {
-                        let keys = assigned(&list);
-                        tracing::info!(?keys, "global call keys changed");
-                        report(Report::Assigned(keys));
+                        keys_now = changed(&keys_now, &list);
+                        tracing::info!(keys = ?keys_now, "global call keys changed");
+                        report(Report::Assigned(keys_now.clone()));
                     }
                     Err(e) => tracing::warn!("ShortcutsChanged: {e}"),
                 }
@@ -669,6 +688,28 @@ mod tests {
         assert_eq!(
             assigned(&list),
             want.map(|(i, t)| (i.to_string(), t.to_string()))
+        );
+    }
+
+    /// A ShortcutsChanged that lists some of the keys changes those alone: a
+    /// key it gives a trigger is assigned, one it lists without is not any
+    /// more, and one it doesn't list keeps its key (TASK-1100).
+    #[test]
+    fn a_change_of_some_keys_keeps_the_others() {
+        let now = vec![
+            ("decline".to_string(), "Meta+D".to_string()),
+            ("sharing-toolbar".to_string(), "F9".to_string()),
+        ];
+        let list = vec![
+            listed("accept-audio", Some("F1")),
+            listed("sharing-toolbar", Some("")),
+        ];
+        let want = [("accept-audio", "F1"), ("decline", "Meta+D")]
+            .map(|(i, t)| (i.to_string(), t.to_string()));
+        assert_eq!(
+            changed(&now, &list),
+            want,
+            "the keys it didn't list keep theirs"
         );
     }
 
