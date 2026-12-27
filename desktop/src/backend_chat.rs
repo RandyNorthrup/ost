@@ -10192,8 +10192,11 @@ impl qobject::ChatBackend {
         // once they're on screen, a turn later; TASK-1099.)
         let left = super::open_kept::loaded(&chat);
         let (qt, opened) = (self.qt_thread(), chat.clone());
-        let _ = self.qt_thread().queue(move |_| {
-            api::thread_read::opened(&opened);
+        let _ = self.qt_thread().queue(move |this| {
+            // (Asked for while the chat loads, for a scheduled message: its
+            // open goes on, and ends with that load.)
+            let running = this.rust().messages_loads.opening();
+            super::open_kept::over(&opened, running);
             if !left {
                 return;
             }
@@ -11265,14 +11268,15 @@ impl qobject::ChatBackend {
         if !chat_id.starts_with("19:meeting_") {
             return;
         }
+        let reader = api::thread_read::reader(&chat_id, "meeting");
         let qt = self.qt_thread();
         runtime().spawn(async move {
             let id = &chat_id;
-            let result = retry_throttled(|| async move {
+            let read = retry_throttled(|| async move {
                 let client = TeamsClient::new().await?;
                 api::chat_meeting(&client, id).await
-            })
-            .await;
+            });
+            let result = reader.read(read).await;
             let _ = qt.queue(move |mut this| {
                 if this.rust().current_chat_id.to_string() != chat_id {
                     return;
@@ -11297,11 +11301,22 @@ impl qobject::ChatBackend {
         if !chat_logic::loads_chat_members(&chat_id, || teams_value(&self.rust().teams_json)) {
             return;
         }
-        let loading = self.rust().messages_loads.opening() == Some(chat_id.as_str());
-        super::open_kept::expect(&chat_id, loading);
+        let reader = api::thread_read::reader(&chat_id, "members");
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let read = || retry_throttled(|| members_with_presence(&chat_id));
+            // (The open's reader for the first read; a later one, for a name
+            // still missing, isn't the open's.)
+            let (first, id) = (std::sync::Mutex::new(Some(reader)), &chat_id);
+            let read = || {
+                let reader = first.lock().unwrap_or_else(|e| e.into_inner()).take();
+                async move {
+                    let read = retry_throttled(|| members_with_presence(id));
+                    match reader {
+                        Some(reader) => reader.read(read).await,
+                        None => read.await,
+                    }
+                }
+            };
             let chat = chat_id.clone();
             member_names::read_until_named(&member_names::CHAT, turn, read, move |result| {
                 let chat_id = chat.clone();
@@ -13704,6 +13719,7 @@ impl qobject::ChatBackend {
         if let Some(start) = start {
             self.start_messages_load_as(chat_id, false, start);
         } else if !chat_id.is_empty() {
+            super::open_kept::resume(&chat_id, &self.row_now(&chat_id));
             crate::open_timing::mark("reload: a load of it runs", 0.0, 0);
         }
     }
@@ -13736,6 +13752,20 @@ impl qobject::ChatBackend {
         self.start_messages_load_as(chat_id, page_only, start);
     }
 
+    /// `chat`'s row's newest message and thread version: whether its kept
+    /// copy is current, and its kept pins and members (TASK-0917).
+    fn row_now(&self, chat: &str) -> super::RowNow {
+        self.rust()
+            .chats
+            .iter()
+            .find(|c| c["id"].as_str() == Some(chat))
+            .map(|c| super::RowNow {
+                last: c["lastId"].as_str().map(str::to_string),
+                thread: c["threadVersion"].as_str().map(str::to_string),
+            })
+            .unwrap_or_default()
+    }
+
     /// Run the load `start`, and show what it brings while its chat is
     /// still the open one.
     fn start_messages_load_as(
@@ -13747,18 +13777,10 @@ impl qobject::ChatBackend {
         let super::messages_loads::Start { number, leave } = start;
         let tombstones = channel_keeps_tombstones(&chat_id, self.channel_is_threads(&chat_id));
         let qt = self.qt_thread();
-        // (Its row's newest message and thread version: whether its kept
-        // copy is current, and its kept pins and members, TASK-0917.)
-        let row = self
-            .rust()
-            .chats
-            .iter()
-            .find(|c| c["id"].as_str() == Some(chat_id.as_str()))
-            .map(|c| super::RowNow {
-                last: c["lastId"].as_str().map(str::to_string),
-                thread: c["threadVersion"].as_str().map(str::to_string),
-            })
-            .unwrap_or_default();
+        let row = self.row_now(&chat_id);
+        // (Before anyone who reads its thread for this open is asked for,
+        // the views' tabs above all, and before this load begins it.)
+        super::open_kept::expect(&chat_id, !page_only);
         crate::open_timing::mark("reload: spawn", 0.0, 0);
         // (A Seen taken back from here on: the kept timeline, which has it
         // right, is shown after this load's own; Codex on #980.)

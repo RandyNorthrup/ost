@@ -5,6 +5,8 @@
 # time. (A 429 here would hold every chat behind the gate for up to 144 s:
 # the throttle itself is the engine tests'.)
 timeout 240
+# (Each read of a chat's thread, with who asked for it.)
+log teams_cli::api::thread_read=debug
 rc js backend.statusText = "The connection timed out"
 expect 5 backend.statusText == "The connection timed out"
 rc js chatBackend.selectChat("19:flow671a@thread.v2", "Failing chat")
