@@ -4156,7 +4156,7 @@ impl qobject::CallBackend {
         let Some(dir) = download_dir() else { return };
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
+            let result = crate::account_restart::download(async {
                 let client = TeamsClient::new().await?;
                 let zip = api::biometric::Biometric::new(&client)
                     .await?
@@ -4168,7 +4168,7 @@ impl qobject::CallBackend {
                 teams_cli::private_fs::write_private(&path, &zip)?;
                 api::downloads::record(&path);
                 anyhow::Ok(path)
-            }
+            })
             .await;
             let text = match result {
                 Ok(p) => tr("Downloaded %1").replace(
@@ -12183,17 +12183,18 @@ impl qobject::CallBackend {
         let Some(dir) = download_dir() else { return };
         let bytes =
             teams_cli::calling::meeting_options::utf16le_with_bom(&self.rust().attendance.tsv());
-        let msg =
-            match teams_cli::api::files::save_unique(&dir, "meetingAttendanceList.csv", &bytes) {
-                Ok(_) => {
-                    tracing::info!("attendance list saved");
-                    file_downloaded(true)
-                }
-                Err(e) => {
-                    tracing::warn!("attendance list: {}", short_error(&e));
-                    teams_cli::i18n::tr_id("The file didn't download.", "calling:k7tmqi8qv")
-                }
-            };
+        let msg = match crate::account_restart::download_now(|| {
+            teams_cli::api::files::save_unique(&dir, "meetingAttendanceList.csv", &bytes)
+        }) {
+            Ok(_) => {
+                tracing::info!("attendance list saved");
+                file_downloaded(true)
+            }
+            Err(e) => {
+                tracing::warn!("attendance list: {}", short_error(&e));
+                teams_cli::i18n::tr_id("The file didn't download.", "calling:k7tmqi8qv")
+            }
+        };
         core_status(QString::from(msg.as_str()));
     }
 

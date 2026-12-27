@@ -6346,7 +6346,11 @@ impl qobject::ChatBackend {
         };
         let result = std::fs::read(&path)
             .map_err(anyhow::Error::from)
-            .and_then(|bytes| api::files::save_unique(&dir, &file_name, &bytes));
+            .and_then(|bytes| {
+                crate::account_restart::download_now(|| {
+                    api::files::save_unique(&dir, &file_name, &bytes)
+                })
+            });
         let msg = match result {
             Ok(_) => file_downloaded(false),
             Err(e) => short_error(&e),
@@ -9893,7 +9897,8 @@ impl qobject::ChatBackend {
                 let item = api::drive::item_by_url(&client, &url).await?;
                 match dir {
                     Some(dir) => {
-                        let path = api::drive::download(&client, &item, &dir).await?;
+                        // (A refused sign-in's restart waits for it, TASK-1188.)
+                        let path = crate::account_restart::download(api::drive::download(&client, &item, &dir)).await?;
                         tracing::info!(kind = %path.extension().and_then(|e| e.to_str()).unwrap_or(""), "file downloaded");
                         Ok(file_downloaded(false))
                     }

@@ -4631,7 +4631,7 @@ impl qobject::Backend {
                     "highlightsDownload" => {
                         let dir = download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?;
                         let docx = p.get("docx").and_then(|d| d.as_bool()).unwrap_or(false);
-                        let path = api::event_highlights::download(&s("location"), docx, &s("name"), &dir).await?;
+                        let path = crate::account_restart::download(api::event_highlights::download(&s("location"), docx, &s("name"), &dir)).await?;
                         tracing::info!("event highlights: downloaded");
                         Ok(json!({ "path": path.display().to_string() }))
                     }
@@ -6599,8 +6599,11 @@ impl qobject::Backend {
                     std::io::Read::read_to_end(&mut f, &mut b).map(|_| b)
                 })
                 .map_err(anyhow::Error::from)
-                .and_then(|b| api::files::save_unique(&dir, RECORDING_DOWNLOAD_NAME, &b))
-            {
+                .and_then(|b| {
+                    crate::account_restart::download_now(|| {
+                        api::files::save_unique(&dir, RECORDING_DOWNLOAD_NAME, &b)
+                    })
+                }) {
                 Ok(p) => tr("Saved %1 to %2")
                     .replace(
                         "%1",

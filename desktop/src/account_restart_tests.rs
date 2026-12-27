@@ -721,7 +721,8 @@ fn every_download_upload_clip_and_recording_holds_the_restart() {
     let files = include_str!("backend_files.rs");
     let chat = include_str!("backend_chat.rs");
     let qobject = include_str!("backend_qobject.rs");
-    assert_eq!(held(files, "Download"), 4, "drive, file, clip, zip");
+    // (Downloads: through account_restart::download, below.)
+    assert_eq!(held(files, "Download"), 0, "a download's own hold");
     assert_eq!(held(files, "Upload"), 1, "a Files tab's");
     assert_eq!(held(chat, "Upload"), 2, "an attachment's, a video clip's");
     for (src, at) in [
@@ -742,6 +743,125 @@ fn every_download_upload_clip_and_recording_holds_the_restart() {
         );
     }
     assert!(held(qobject, "Clip") + held(qobject, "Recording") >= 2);
+}
+
+/// A download holds the restart from its call until it has run, the
+/// future's from before it is first polled (spawned or awaited later).
+#[test]
+fn a_download_holds_the_restart_until_it_has_run() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    let downloads = || {
+        HOLDS
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, k, _)| *k == HoldKind::Download)
+            .count()
+    };
+    let none = downloads();
+    let work = download(async { downloads() });
+    assert_eq!(downloads(), none + 1, "held at the call");
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    assert_eq!(rt.block_on(work), none + 1, "held while it runs");
+    assert_eq!(downloads(), none, "let go once it has run");
+    assert_eq!(download_now(downloads), none + 1);
+    assert_eq!(downloads(), none);
+}
+
+/// Every file the desktop writes for the person (a file or a folder's
+/// ZIP, a picture, a clip, a recording, an export, a report) is written
+/// inside account_restart::download or download_now, so a refusal's
+/// restart waits for it (Codex on #1074: a folder's ZIP and a chat file's
+/// download went round the single holds). The writers are teams-cli's
+/// functions that put a file in Downloads (through save_unique,
+/// save_unique_stream or downloads::record), found in its source: a new
+/// writer there, or a new caller here outside the two, is red.
+#[test]
+fn every_file_written_for_the_person_holds_the_restart() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let sources = |dir: &std::path::Path| -> Vec<(String, String)> {
+        let mut v: Vec<(String, String)> = std::fs::read_dir(dir)
+            .unwrap()
+            .filter_map(|e| {
+                let p = e.ok()?.path();
+                let n = p.file_name()?.to_str()?.to_string();
+                let m = n.strip_suffix(".rs").filter(|m| !m.ends_with("_tests"))?;
+                Some((m.to_string(), std::fs::read_to_string(&p).unwrap()))
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    let api = sources(&root.join("../src/api"));
+    let marks = ["save_unique(", "save_unique_stream(", "downloads::record("];
+    let mut writers: Vec<String> = vec!["downloads::record(".into()];
+    loop {
+        let found = writers.len();
+        for (m, src) in &api {
+            for head in ["\npub fn ", "\npub async fn "] {
+                for (at, _) in src.match_indices(head) {
+                    let rest = &src[at + head.len()..];
+                    let name: String = rest
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect();
+                    let key = format!("{m}::{name}(");
+                    let body = &rest[..rest.find("\n}\n").unwrap_or(rest.len())];
+                    let writes = marks.iter().any(|k| body.contains(k))
+                        || writers.iter().any(|w| body.contains(w.as_str()));
+                    if writes && !writers.contains(&key) {
+                        writers.push(key);
+                    }
+                }
+            }
+        }
+        if writers.len() == found {
+            break;
+        }
+    }
+    // (The search reads teams-cli as it is: these it must find.)
+    for w in [
+        "files::save_unique(",
+        "files::download(",
+        "drive::download(",
+        "zip_download::download(",
+        "event_highlights::download(",
+    ] {
+        assert!(writers.iter().any(|x| x == w), "{w} not found: {writers:?}");
+    }
+    let openers = [
+        "crate::account_restart::download(",
+        "crate::account_restart::download_now(",
+    ];
+    let mut calls = 0;
+    for (file, src) in sources(&root.join("src")) {
+        if file == "account_restart" {
+            continue;
+        }
+        for w in &writers {
+            for (at, _) in src.match_indices(w.as_str()) {
+                if src[..at].ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+                    continue;
+                }
+                calls += 1;
+                // (Inside one: its parenthesis still open here.)
+                let inside = openers.iter().any(|o| {
+                    src[..at].match_indices(o).any(|(o_at, _)| {
+                        let between = &src[o_at + o.len()..at];
+                        between.matches('(').count() >= between.matches(')').count()
+                    })
+                });
+                assert!(
+                    inside,
+                    "{file}.rs:{}: {w} outside account_restart::download",
+                    src[..at].lines().count()
+                );
+            }
+        }
+    }
+    assert!(calls >= 14, "the writers' calls weren't found: {calls}");
 }
 
 /// Every way a message leaves a compose box (chat, pop-out, reply, thread,

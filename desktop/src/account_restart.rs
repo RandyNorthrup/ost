@@ -512,6 +512,29 @@ pub(crate) fn holds_restart(
     })
 }
 
+/// A download the person asked for (TASK-1188 #2): `work`, its requests and
+/// its file's write, holds a refusal's restart from this call until it has
+/// run. Every file the desktop writes for the person is written inside one
+/// of these or [`download_now`]; a writer outside is red in
+/// `every_file_written_for_the_person_holds_the_restart` (Codex on #1074:
+/// a folder's ZIP and a chat file's download went round the holds).
+pub(crate) fn download<F: std::future::Future>(
+    work: F,
+) -> impl std::future::Future<Output = F::Output> {
+    let held = hold(HoldKind::Download);
+    async move {
+        let _held = held;
+        work.await
+    }
+}
+
+/// [`download`] for a file written here and now (from bytes already in
+/// hand, on a worker or the Qt thread).
+pub(crate) fn download_now<T>(work: impl FnOnce() -> T) -> T {
+    let _held = hold(HoldKind::Download);
+    work()
+}
+
 /// How many messages on their way outside the outbox are still open (for
 /// the line when a restart goes all the same).
 pub(crate) fn unkept_open() -> usize {

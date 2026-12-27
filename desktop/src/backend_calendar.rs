@@ -440,13 +440,13 @@ impl qobject::CalendarBackend {
         );
         let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result = async {
+            let result = crate::account_restart::download(async {
                 let client = TeamsClient::new().await?;
                 let (name, bytes) =
                     api::attendance::file(&client, &thread, &call, &organizer).await?;
                 let name = name.unwrap_or_else(|| "Attendance report.csv".to_string());
                 api::files::save_unique(&dir, &name, &bytes)
-            }
+            })
             .await;
             let msg = match result {
                 Ok(_) => {
@@ -916,7 +916,7 @@ impl qobject::CalendarBackend {
                         if !download && !crate::link_gate::previewable_locally(&s("name")) {
                             anyhow::bail!(tr("This file can't be previewed. Download it to open it."));
                         }
-                        let bytes = api::event_form::attachment_bytes(&client, &s("id"), &s("attachmentId")).await?;
+                        let bytes = crate::account_restart::download(api::event_form::attachment_bytes(&client, &s("id"), &s("attachmentId"))).await?;
                         let dir = if download {
                             download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?
                         } else {
@@ -926,7 +926,7 @@ impl qobject::CalendarBackend {
                             // TASK-0996.)
                             teams_cli::private_fs::account_dir("attachments")?
                         };
-                        let path = teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?;
+                        let path = crate::account_restart::download_now(|| teams_cli::api::files::save_unique(&dir, &s("name"), &bytes))?;
                         // (Opened in its app: what OST wrote is recorded, so
                         // one saved there since is kept at sign-out:
                         // TASK-0998.)
@@ -945,7 +945,7 @@ impl qobject::CalendarBackend {
                             .collect::<Vec<_>>()
                             .join("\r\n");
                         let dir = download_dir().ok_or_else(|| anyhow::anyhow!("No Downloads folder"))?;
-                        let path = teams_cli::api::files::save_unique(&dir, &s("name"), csv.as_bytes())?;
+                        let path = crate::account_restart::download_now(|| teams_cli::api::files::save_unique(&dir, &s("name"), csv.as_bytes()))?;
                         Ok(json!({ "path": path.display().to_string() }))
                     }
                     // Teams' calendar settings: Time scale, the day count,

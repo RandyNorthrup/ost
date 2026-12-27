@@ -3403,8 +3403,9 @@ async fn breakout_run_at(
         // Teams' Download CSV template: saved to Downloads.
         "csv_template" => {
             let dir = download_dir().context("No Downloads folder")?;
-            let path =
-                api::files::save_unique(&dir, br::CSV_TEMPLATE_NAME, br::CSV_TEMPLATE.as_bytes())?;
+            let path = crate::account_restart::download_now(|| {
+                api::files::save_unique(&dir, br::CSV_TEMPLATE_NAME, br::CSV_TEMPLATE.as_bytes())
+            })?;
             tracing::info!(path = %path.display(), "breakout CSV template saved");
         }
         // Teams' Import from CSV: the rooms and their people from the file,
