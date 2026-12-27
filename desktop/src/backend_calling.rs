@@ -3264,6 +3264,9 @@ pub struct CallRust {
         teams_cli::calling::recording_consent::Details,
         teams_cli::calling::recording_consent::Consent,
     ),
+    /// The call the consent question was put in: the answer goes to that
+    /// call only (`consent_answer_call`).
+    pub(super) consent_question: Option<WindowCall>,
     /// How wide each person's tile is drawn ({mri: px}), for the size of
     /// video to ask for.
     pub(super) video_widths: std::collections::HashMap<String, f64>,
@@ -7274,43 +7277,45 @@ call.mute_flag().as_ref(),
 
     /// The recording consent prompt, asked for `action` (what Yes then
     /// does: "mic", "camera", "share:<kind>", …).
-    pub(super) fn ask_recording_consent(self: Pin<&mut Self>, action: &str) {
+    pub(super) fn ask_recording_consent(mut self: Pin<&mut Self>, action: &str) {
         tracing::info!(action, "recording consent asked");
+        let question = WindowCall::shown(self.rust());
+        self.as_mut().rust_mut().consent_question = Some(question);
         self.recording_consent_asked(QString::from(action));
     }
 
     pub(super) fn reset_recording_consent(mut self: Pin<&mut Self>) {
         self.as_mut().rust_mut().recording_consent = Default::default();
+        self.as_mut().rust_mut().consent_question = None;
         self.as_mut().rust_mut().recording_names_asked.clear();
         calling::set_call_recording_consent_required(false);
         calling::set_call_recording_consent_enabled(false);
         calling::set_call_recording_notice(QString::default());
     }
 
-    pub fn recording_consent(self: Pin<&mut Self>, agree: bool, action: &QString) {
+    pub fn recording_consent(mut self: Pin<&mut Self>, agree: bool, action: &QString) {
         let action = action.to_string();
+        // Which call the answer is for is settled here, once: the one the
+        // question was put in, while the window still shows it. It's sent
+        // to that call only, and what was asked for follows only there
+        // (Codex on #1139).
+        let question = self.as_mut().rust_mut().consent_question.take();
+        let Some(asked) = consent_answer_call(question, WindowCall::shown(self.rust())) else {
+            tracing::info!("recording consent: the call it was asked in isn't shown; not sent");
+            return;
+        };
         let qt = self.qt_thread();
         runtime().spawn(async move {
+            let Some(result) = consent_answer_op(&asked, agree).await else {
+                tracing::info!("recording consent: the call it was for is gone; nothing turned on");
+                return;
+            };
             // The consent as the call that published it now stands; the
             // window shows it (and does what was asked) only while that
             // call is still the one shown (a waiting call may have been
             // taken meanwhile).
-            // The placed or joined call's, else the answered call's own
-            // (TASK-1200), as the consent was taken.
-            let mut asked = String::new();
-            let placed = outgoing_op(|call| {
-                asked = call.call_id().to_string();
-                call.publish_recording_consent_op(agree)
-            })
-            .await;
-            let result = match placed {
-                Some(result) => result,
-                None => answered_consent_op(&mut asked, agree).await,
-            };
             let shown = move |this: &Pin<&mut qobject::CallBackend>| {
-                let ids = &this.rust().call_ids;
-                ids.placed.as_ref().map(|p| p.0.as_str()) == Some(asked.as_str())
-                    || ids.answered.as_deref() == Some(asked.as_str())
+                this.rust().call_ids.call.as_ref() == Some(&asked)
             };
             let state = match result {
                 Ok(state) => state,

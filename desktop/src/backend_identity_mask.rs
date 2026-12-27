@@ -3701,6 +3701,10 @@ pub(crate) fn forget() {
 #[cfg_attr(ost_coverage, coverage(off))]
 #[path = "backend_identity_mask_tests.rs"]
 mod tests;
+/// Also held by a test that puts a call in the call slot: its post is the
+/// one shown ([`note_call_post`]).
+#[cfg(test)]
+pub(super) use tests::SHARED as MASKING_TESTS;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]

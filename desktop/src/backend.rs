@@ -6411,31 +6411,100 @@ async fn outgoing_op<T: 'static>(
     .await
 }
 
-/// Our answer to the recording consent of the answered call shown, over
-/// its own conversation link (TASK-1200); `asked` is that call's id. The
-/// consent as it then stands; "No call" without one.
-async fn answered_consent_op(
-    asked: &mut String,
+/// The call in the slot, by its queue: the placed or joined one, else the
+/// answered one, in the order its recording consent is taken
+/// ([`consent_update`]) and a mute is set.
+fn slot_call(slot: &CallSlot) -> Option<&OpQueue> {
+    slot.outgoing
+        .as_ref()
+        .map(OutgoingCall::queue)
+        .or_else(|| slot.active.as_ref().map(ActiveCall::queue))
+}
+
+/// The call something in the window is for, noted on the Qt thread as it
+/// happens: the slot's call as the window knows it ([`CallIds::call`]) and
+/// the call's generation. By its queue, not its id: an answered call may
+/// have none.
+#[derive(Clone, Debug)]
+struct WindowCall {
+    call: Option<OpQueue>,
+    generation: u64,
+}
+
+impl WindowCall {
+    /// The call the window shows now.
+    fn shown(rust: &calling::CallRust) -> Self {
+        Self {
+            call: rust.call_ids.call.clone(),
+            generation: call_generation(),
+        }
+    }
+
+    /// Whether `call`, with `generation` the one now, is still that call.
+    /// One that was in no slot yet as it was noted (being placed, joined or
+    /// answered) goes by its generation alone.
+    fn is(&self, call: Option<&OpQueue>, generation: u64) -> bool {
+        self.generation == generation && self.call.as_ref().is_none_or(|c| Some(c) == call)
+    }
+}
+
+/// The call an answer to the recording question goes to: the one the
+/// window shows as the person answers (`now`), if it's the one the
+/// `question` was put in. None once another call is shown or none is: the
+/// answer then goes to no call.
+fn consent_answer_call(question: Option<WindowCall>, now: WindowCall) -> Option<OpQueue> {
+    let question = question?;
+    now.call
+        .filter(|call| question.is(Some(call), now.generation))
+}
+
+/// Our answer to the recording consent of the call `asked` (as
+/// [`consent_answer_call`] settled it) and of no other: over the placed or
+/// joined call's link, or the answered call's own (TASK-1200). The consent
+/// as it then stands. None once that call isn't the one shown when its
+/// turn comes, or ended before the reply: never a reason to try another
+/// call in the slot, whose own question nobody answered (Codex on #1139).
+async fn consent_answer_op(
+    asked: &OpQueue,
     agree: bool,
-) -> anyhow::Result<(
-    teams_cli::calling::recording_consent::Details,
-    teams_cli::calling::recording_consent::Consent,
-)> {
+) -> Option<
+    anyhow::Result<(
+        teams_cli::calling::recording_consent::Details,
+        teams_cli::calling::recording_consent::Consent,
+    )>,
+> {
+    let placed = call_slot()
+        .lock()
+        .await
+        .outgoing
+        .as_ref()
+        .is_some_and(|c| c.queue().same(asked));
+    if placed {
+        return queued_op(
+            |s| s.outgoing.as_mut(),
+            OutgoingCall::queue,
+            outgoing_by_queue,
+            |call| {
+                let its = call.queue().same(asked);
+                its.then(|| call.publish_recording_consent_op(agree))
+            },
+        )
+        .await;
+    }
     let auth = answered_call_auth().await;
     queued_op(
         |s| s.active.as_mut(),
         ActiveCall::queue,
         active_by_queue,
         |call: &mut ActiveCall| {
-            *asked = call.call_id().unwrap_or_default();
-            Some(match loaded_auth(&auth) {
+            let its = call.queue().same(asked);
+            its.then(|| match loaded_auth(&auth) {
                 Ok(auth) => call.publish_recording_consent_op(auth, agree),
                 Err(e) => Op::fail(e),
             })
         },
     )
     .await
-    .unwrap_or_else(|| Err(anyhow::anyhow!("No call")))
 }
 
 /// A queued operation on the meeting `call_id` only (the next step of
@@ -6471,6 +6540,8 @@ struct CallIds {
     placed: Option<(String, String, String, String)>,
     /// The call we answered.
     answered: Option<String>,
+    /// The call in the slot ([`slot_call`]).
+    call: Option<OpQueue>,
     /// The main meeting held while we're in one of its breakout rooms.
     held_main: Option<String>,
     /// The calls held for waiting ones (call waiting), and one merged
@@ -6488,6 +6559,7 @@ impl CallIds {
         Self {
             placed: slot.outgoing.as_ref().map(placed_ids),
             answered: slot.active.as_ref().and_then(|c| c.call_id()),
+            call: slot_call(slot).cloned(),
             held_main: slot
                 .held_main
                 .as_ref()
@@ -6642,6 +6714,11 @@ fn cancel_placing() -> std::sync::MutexGuard<'static, PlacingCancel> {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
 }
+
+/// Tests that put calls in the one call slot, or read what it holds, run
+/// one at a time.
+#[cfg(test)]
+static CALL_SLOT_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Tests that set the placing call's cancel run one at a time.
 #[cfg(test)]
@@ -23777,6 +23854,7 @@ mod call_slot_tests {
     /// Letting go of the slot publishes its calls' ids (none here).
     #[test]
     fn letting_go_publishes_the_ids() {
+        let _serial = CALL_SLOT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         *last_call_ids().lock().unwrap() = CallIds {
             answered: Some("stale".into()),
             ..Default::default()

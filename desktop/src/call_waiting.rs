@@ -2694,6 +2694,175 @@ mod tests {
         );
     }
 
+    // TASK-1200: an answer to the recording question goes to the call it was
+    // given in and to no other (Codex on #1139). The placed call A ends
+    // while its Yes is out, and the answered call B is in the slot by then:
+    // B is told nothing, still asks, and its mic and camera stay shut. The
+    // same when A is gone before its turn. B's own answer reaches B, which
+    // has no id (an invitation may name none).
+    #[test]
+    fn a_consent_answer_goes_to_the_call_it_was_given_in_only() {
+        use super::super::{CALL_SLOT_TESTS, call_slot, consent_answer_op, identity_mask};
+        use std::time::Duration;
+        use teams_cli::calling::outgoing::test_call;
+        use teams_cli::calling::recording_consent::Consent;
+        use teams_cli::test_support::{MockServer, Reply};
+        let _serial = CALL_SLOT_TESTS.lock().unwrap_or_else(|e| e.into_inner());
+        let _masking = identity_mask::MASKING_TESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let server = MockServer::start();
+        server.sign_in();
+        let (link_a, link_b) = (
+            test_call::l("publishState"),
+            test_call::l("answeredPublishState"),
+        );
+        // A's reply waits until A has ended and B is in the slot.
+        let (reply, held) = std::sync::mpsc::channel::<()>();
+        let held = std::sync::Mutex::new(held);
+        server.on("POST", &link_a, move |_| {
+            let _ = held.lock().unwrap().recv_timeout(Duration::from_secs(20));
+            Reply::json(200, serde_json::json!({}))
+        });
+        server.json("POST", &link_b, 200, serde_json::json!({}));
+        let mut a = test_call::call();
+        assert!(a.apply_recording_consent(&recording_asks()));
+        let b = ActiveCall::invited_for_tests(
+            serde_json::json!({ "links": { "publishState": link_b } }),
+            Some(serde_json::json!({ "recordingConsentDetails": {
+                "explicitRecordingConsentEnabled": true,
+                "consentActivelyRequired": false,
+            } })),
+        );
+        assert_eq!(b.call_id(), None);
+        let (call_a, call_b) = (a.queue().clone(), b.queue().clone());
+        // B as it stands: what was published over its link, its consent,
+        // whether that still shuts its mic and camera, its mic.
+        let state_of_b = |slot: &CallSlot| {
+            let b = slot.active.as_ref().expect("B is in the slot");
+            (
+                server.requests_to(&link_b).len(),
+                b.recording_consent().1,
+                consent_blocks(slot),
+                b.mic_muted_for_tests(),
+            )
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (while_out, b_then, by_its_turn, b_after, own, b_own) = rt.block_on(async {
+            call_slot().lock().await.outgoing = Some(a);
+            let swap = async {
+                while server.requests_to(&link_a).is_empty() {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                let mut slot = call_slot().lock().await;
+                slot.outgoing = None;
+                slot.active = Some(b);
+                super::super::consent_update(&mut slot, &recording_asks());
+                drop(slot);
+                let _ = reply.send(());
+            };
+            let (while_out, swapped) = tokio::join!(
+                consent_answer_op(&call_a, true),
+                tokio::time::timeout(Duration::from_secs(20), swap)
+            );
+            swapped.expect("A's answer never went out");
+            let b_then = state_of_b(&*call_slot().lock().await);
+            let by_its_turn = consent_answer_op(&call_a, true).await;
+            let b_after = state_of_b(&*call_slot().lock().await);
+            let own = consent_answer_op(&call_b, true).await;
+            let mut slot = call_slot().lock().await;
+            let b_own = state_of_b(&slot);
+            slot.active = None;
+            (while_out, b_then, by_its_turn, b_after, own, b_own)
+        });
+        let shut = (0, Consent::None, true, true);
+        assert_eq!(b_then, shut, "A's Yes was given to B");
+        assert!(while_out.is_none(), "an answer whose call ended did more");
+        assert_eq!(b_after, shut, "the answer of a call that's gone went to B");
+        assert!(by_its_turn.is_none());
+        assert_eq!(server.requests_to(&link_a).len(), 1);
+        // B's own answer: over its link, and it opens.
+        assert_eq!(own.unwrap().unwrap().1, Consent::Agreed);
+        assert_eq!(b_own, (1, Consent::Agreed, false, true));
+    }
+
+    // TASK-1200: which call an answer is for is settled as the person
+    // answers: the one shown, if the question was put in it. A question
+    // still open from another call answers for no call (Codex on #1139).
+    #[test]
+    fn a_consent_answer_is_for_the_call_the_question_was_put_in() {
+        use super::super::{CallIds, WindowCall, consent_answer_call, consent_update, slot_call};
+        let _server = teams_cli::test_support::MockServer::start();
+        let placed = teams_cli::calling::outgoing::test_call::call();
+        let (a, b) = (placed.queue().clone(), invited(false).queue().clone());
+        let window = |call: Option<&OpQueue>, generation| WindowCall {
+            call: call.cloned(),
+            generation,
+        };
+        let put_in_a = || Some(window(Some(&a), 7));
+        let goes_to = consent_answer_call;
+        assert_eq!(goes_to(put_in_a(), window(Some(&a), 7)), Some(a.clone()));
+        assert_eq!(goes_to(put_in_a(), window(Some(&b), 7)), None);
+        assert_eq!(goes_to(put_in_a(), window(Some(&a), 8)), None);
+        assert_eq!(goes_to(put_in_a(), window(None, 7)), None);
+        // Put before the window knew its call: by the generation.
+        let early = || Some(window(None, 7));
+        assert_eq!(goes_to(early(), window(Some(&a), 7)), Some(a.clone()));
+        assert_eq!(goes_to(early(), window(Some(&b), 8)), None);
+        assert_eq!(goes_to(None, window(Some(&a), 7)), None);
+        // The window knows an answered call without an id too. With both
+        // kinds in the slot, the question and its answer are for the one
+        // whose consent is taken: the placed one.
+        let mut slot = CallSlot {
+            active: Some(invited(false)),
+            ..Default::default()
+        };
+        let answered = slot.active.as_ref().unwrap();
+        assert_eq!(answered.call_id(), None);
+        assert_eq!(CallIds::of(&slot).call.as_ref(), Some(answered.queue()));
+        slot.outgoing = Some(placed);
+        assert!(consent_update(&mut slot, &recording_asks()).is_some());
+        assert!(slot.outgoing.as_ref().unwrap().recording_consent_required());
+        assert!(!slot.active.as_ref().unwrap().recording_consent_required());
+        assert_eq!(slot_call(&slot), Some(&a));
+        assert_eq!(CallIds::of(&slot).call, Some(a));
+        // The window's side: the question notes its call before it's shown;
+        // the answer's call is settled before anything is awaited, is the
+        // only one it's sent to, and what was asked for follows only while
+        // that call is shown.
+        let calling = include_str!("backend_calling.rs");
+        let body = |from: &str| {
+            let f = &calling[calling.find(from).unwrap()..];
+            &f[..f.find("\n    }\n").unwrap()]
+        };
+        let ask = body("    pub(super) fn ask_recording_consent(");
+        assert!(
+            ask.find("let question = WindowCall::shown(self.rust());")
+                .unwrap()
+                < ask.find("self.recording_consent_asked(").unwrap()
+        );
+        let answer = body("    pub fn recording_consent(");
+        let steps = [
+            "consent_question.take()",
+            "consent_answer_call(question, WindowCall::shown(self.rust()))",
+            "runtime().spawn(",
+            "let Some(result) = consent_answer_op(&asked, agree).await else {",
+            "this.rust().call_ids.call.as_ref() == Some(&asked)",
+            "if !shown(&this) {",
+            "show_recording_consent(state)",
+            "match action.as_str() {",
+        ];
+        let at: Vec<_> = steps
+            .iter()
+            .map(|s| answer.find(s).unwrap_or_else(|| panic!("no {s}")))
+            .collect();
+        assert!(at.is_sorted(), "{at:?}");
+        assert_eq!(answer.matches("_op(").count(), 1, "sent a second way");
+    }
+
     // TASK-1200: the camera and sharing ask the call's own consent under the
     // slot's lock before they start: a turn on in the window's one hop, a
     // start that waited for the lock while the meeting began asking, or a
