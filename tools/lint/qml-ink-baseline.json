@@ -2,7 +2,6 @@
  "desktop/qml/AudioRecapPlayer.qml": 3,
  "desktop/qml/CalendarView.qml": 16,
  "desktop/qml/ChannelMeetingsPane.qml": 6,
- "desktop/qml/ChannelNotifyDialog.qml": 5,
  "desktop/qml/EventPeoplePicker.qml": 3,
  "desktop/qml/EventsView.qml": 15,
  "desktop/qml/MeetingForm.qml": 27,

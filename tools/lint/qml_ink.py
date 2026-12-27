@@ -36,7 +36,7 @@ Not seen: a fill that is a component of another file, a text handed into a
 component, a colour set from JavaScript or inside the text (`<font color=…>`),
 and a gradient. A finding that is none (the two are
 never shown together, say) is exempt with a comment on the line of its type or
-the line above it:
+the line above it, or on its component's for all that are made from it:
 
     // ink: <why it can be read>
 
@@ -74,6 +74,8 @@ APART = {"Popup", "Menu", "MenuPopup", "Dialog", "Drawer", "ToolTip", "PlainTip"
 EXEMPT = re.compile(r"//\s*ink:(.*)$")
 # What a colour asks onFill for, and its usual colour.
 ASKS = re.compile(r"[\w.]*onFill\((\[[^\]]*\]|[^,]*),(.*)\)", re.S)
+# (High contrast's green for what is off: nothing lights that.)
+OFF = "#3FF23F"
 NAMED = {"white": "#FFFFFF", "black": "#000000", "transparent": "#00000000"}
 HEX = re.compile(r"""^["'](#[0-9A-Fa-f]{3,8}|white|black|transparent)["']$""")
 # (First in the names already followed: the names are Theme.qml's own now.)
@@ -200,22 +202,32 @@ class Colors:
             out.setdefault(m.group(1), []).append(expression(text, m.end()))
         return out
 
-    def of(self, expr, seen=("",)):
+    @classmethod
+    def branches(cls, expr):
+        """What `expr` can be in High contrast, its conditions taken apart."""
         e = expr.strip()
         while e.startswith("(") and e.endswith(")") and len(split_top(e[1:-1], ")")) == 1:
             e = e[1:-1].strip()
         three = choice(e)
-        if three:
-            cond, yes, no = (x.strip() for x in three)
-            if re.fullmatch(HC, cond):
-                return self.of(yes, seen)
-            # (Never in High contrast: not it, or Teams' classic title bar.)
-            if any(re.fullmatch(r"!\s*" + HC + r"|classic", c.strip()) for c in split_and(cond)):
-                return self.of(no, seen)
-            return self.of(yes, seen) | self.of(no, seen)
+        if not three:
+            return [e]
+        cond, yes, no = (x.strip() for x in three)
+        if re.fullmatch(HC, cond):
+            return cls.branches(yes)
+        # (Never in High contrast: not it, or Teams' classic title bar.)
+        if any(re.fullmatch(r"!\s*" + HC + r"|classic", c.strip()) for c in split_and(cond)):
+            return cls.branches(no)
+        return cls.branches(yes) + cls.branches(no)
+
+    def of(self, expr, seen=("",)):
+        """{"light", "dark", "clear", "off", "?"}: which of them `expr` can
+        be ("off" comes with "light")."""
+        return set().union(*(self.of_one(e, seen) for e in self.branches(expr)))
+
+    def of_one(self, e, seen):
         m = HEX.match(e)
         if m:
-            return {shade(m.group(1))}
+            return {shade(m.group(1))} | ({"off"} if m.group(1).upper() == OFF else set())
         m = re.fullmatch(r"(?:[\w.]+\.)?(\w+)\((.*)\)", e, re.S)
         if m:
             return self.call(m.group(1), [a.strip() for a in split_top(m.group(2), ",")], seen)
@@ -315,7 +327,13 @@ def pairs(src, theme):
         return ink
 
     def stays_light(ink):
-        can = colors.of(ink) if ink is not None else {"dark"}
+        """It has no dark colour at all, or asks onFill in one of its cases and
+        is light in another (`open ? th.brand : th.onFill(box, …)`)."""
+        parts = colors.branches(ink) if ink is not None else []
+        cases = [colors.of(b) for b in parts]
+        if any(ASKS.match(b) for b in parts) and any("light" in c and not c & {"dark", "off"} for c in cases):
+            return True
+        can = set().union(*cases)
         return "dark" not in can and "light" in can
 
     @functools.cache
@@ -404,11 +422,15 @@ def findings(src, theme):
     """[(line, type, its colour, the fill's colour, exemption or None)]"""
     objs, on = pairs(src, theme)
     lines = src.split("\n")
+    roots = {o["inline"]: o["start"] for o in objs if o["inline"]}
     out = []
     for k in sorted(on):
         ink = on[k][0]
         at = line_of(src, objs[k]["start"])
-        out.append((at, kind(objs[k]), ink, on[k][2], reason(lines, at)))
+        why, own = reason(lines, at), roots.get(objs[k]["type"])
+        if why is None and own is not None:
+            why = reason(lines, line_of(src, own))
+        out.append((at, kind(objs[k]), ink, on[k][2], why))
     return out
 
 

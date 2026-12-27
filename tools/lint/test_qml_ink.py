@@ -14,6 +14,8 @@ THEME = """
 QtObject {
     readonly property color hcHighlight: "#1AEBFF"
     readonly property color menuHover: pick("#F5F5F5", "#3D3D3D", "#1AEBFF")   // hovered
+    readonly property color brand: pick("#5B5FC7", "#7F85F5", "#1AEBFF")
+    readonly property color disabled: pick("#BDBDBD", "#5C5C5C", "#3FF23F")
     readonly property color brandFill: pick("#5B5FC7", "#4F52B2", "#FFFFFF")
     readonly property color checkedFill: highContrast ? hcHighlight : brandFill
     readonly property color surface: pick("#FFFFFF", "#1F1F1F", "#000000")
@@ -118,6 +120,27 @@ class Findings(unittest.TestCase):
         self.assertEqual(found(row, AREA=clear, INK="root.th.onFill([button, row.under], root.th.text)"), [])
         # Its own fill is never see-through: that one is what it lies on.
         self.assertEqual(found(row, AREA="color: root.th.brandFill", INK=one), [])
+
+    def test_an_exemption_on_a_component_counts_for_all_made_from_it(self):
+        body = "Rectangle { LIT\nMark {}\nMark {}\nText { color: root.th.text } }"
+        head = "WHYcomponent Mark: Item { Text { color: root.th.text } }"
+        self.assertEqual(len(found(body, head, WHY="")), 3)
+        self.assertEqual(found(body, head, WHY="// ink: only shows where nothing is lit\n"), TEXT)
+
+    def test_every_case_of_a_colour_counts_once_one_asks(self):
+        body = "Rectangle { id: box; LIT; Text { color: INK } }"
+        for ink in (
+            "open ? root.th.brand : root.th.onFill(box, root.th.text)",
+            'off ? root.th.disabled : primary ? root.th.onFill(box, "white") : root.th.text',
+        ):
+            self.assertEqual(found(body, INK=ink), [("Text", ink)])
+        # (Nothing lights what is off.)
+        for ink in (
+            "off ? root.th.disabled : root.th.onFill(box, root.th.text)",
+            'off ? root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") : root.th.onFill(box, root.th.text)',
+            "root.th.onFill(box, open ? root.th.brand : root.th.text)",
+        ):
+            self.assertEqual(found(body, INK=ink), [], ink)
 
     def test_an_exemption_needs_its_reason(self):
         body = "Rectangle { LIT\n// ink:WHY\nText { color: root.th.text } }"
