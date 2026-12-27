@@ -2361,10 +2361,6 @@ async fn a_chat_open_reads_its_thread_once() {
 /// load) opens from it, as Teams opens a chat from
 /// its own store: only the read horizons are read. Changed while it wasn't
 /// open (the row's newest is another), or named by a push: read in full.
-/// The open tests' turn: they share the timelines' test folder and the
-/// opens' freshness (TASK-0917).
-pub(super) static KEPT_OPEN_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 #[tokio::test]
 async fn an_open_whose_kept_copy_is_current_reads_only_the_read_horizons() {
     let _turn = KEPT_OPEN_TURN.lock().await;

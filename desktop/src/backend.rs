@@ -14339,6 +14339,11 @@ fn pushed_since_load(chat_id: &str) -> bool {
         .contains_key(chat_id)
 }
 
+/// The open tests' turn: they share the timelines' test folder and the
+/// opens' freshness (TASK-0917).
+#[cfg(test)]
+pub(crate) static KEPT_OPEN_TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// A new start, for tests: what this run noted of `chat_id`'s loads and
 /// pushes goes.
 #[cfg(test)]

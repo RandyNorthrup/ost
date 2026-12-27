@@ -2185,6 +2185,10 @@ fn main() {
     // first or not), for diagnostics and audits (TASK-0520).
     tracing::info!(target: "ost_tls", "TLS: {}", teams_cli::tls::summary());
     backend::apply_policy_at_start();
+    // The timelines kept on disk follow the kept chat list's rules: set
+    // aside when the refresh token is refused, back for the same account
+    // (TASK-0917).
+    timeline_cache::follow_kept_aside();
     // Unsandboxed, OST names itself to xdg-desktop-portal before any portal
     // request (each waits for it): KDE's camera portal cancels an app it
     // can't name (TASK-0819).

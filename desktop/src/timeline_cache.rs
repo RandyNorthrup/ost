@@ -270,16 +270,15 @@ fn load_in(
     parse(&bytes, key, owner)
 }
 
-/// Forget every timeline of this profile (sign-out, profile removed).
+/// Forget every timeline of this profile (sign-out, profile removed), those
+/// set aside too: a `teams-cli logout` drops the tag they wait by, and only
+/// the next start gets here.
 pub fn clear() {
     let mut g = GENERATION.lock().unwrap_or_else(|e| e.into_inner());
     *g += 1;
     if let Some(dir) = dir() {
-        match std::fs::remove_dir_all(&dir) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => tracing::warn!("couldn't remove {}: {e}", dir.display()),
-        }
+        remove_folder(&dir);
+        remove_folder(&aside_of(&dir));
     }
 }
 
@@ -305,6 +304,108 @@ fn forget_at(dir: &Path, key: &str) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => tracing::warn!("couldn't remove a kept timeline: {e}"),
     }
+}
+
+/// Where the folder waits while it is set aside.
+fn aside_of(dir: &Path) -> PathBuf {
+    let mut name = dir.as_os_str().to_owned();
+    name.push(".aside");
+    PathBuf::from(name)
+}
+
+fn remove_folder(dir: &Path) {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => tracing::warn!("couldn't remove {}: {e}", dir.display()),
+    }
+}
+
+/// The kept timelines follow the kept chat list's rules
+/// (`teams_cli::auth::kept_aside`, TASK-0917): set aside with it when the
+/// refresh token is refused, back with it for the same account's sign-in
+/// within its 15 minutes, deleted with it otherwise.
+struct Timelines;
+
+impl Timelines {
+    fn set_aside_in(dir: &Path) {
+        let aside = aside_of(dir);
+        remove_folder(&aside);
+        if dir.exists() && std::fs::rename(dir, &aside).is_err() {
+            remove_folder(dir);
+        }
+    }
+
+    /// The same sign-in's end again: the files written since join those
+    /// aside, each replacing its older copy.
+    fn set_aside_again_in(dir: &Path) {
+        let aside = aside_of(dir);
+        if !aside.exists() {
+            Self::set_aside_in(dir);
+            return;
+        }
+        for file in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let _ = std::fs::rename(file.path(), aside.join(file.file_name()));
+        }
+        remove_folder(dir);
+    }
+
+    fn restore_in(dir: &Path) {
+        let aside = aside_of(dir);
+        // (A folder written since is newer: the aside one goes.)
+        if dir.exists() || std::fs::rename(&aside, dir).is_err() {
+            remove_folder(&aside);
+        }
+    }
+}
+
+impl teams_cli::auth::kept_aside::Keeper for Timelines {
+    fn set_aside(&self) {
+        // (A write decided before this never lands after it.)
+        let mut g = GENERATION.lock().unwrap_or_else(|e| e.into_inner());
+        *g += 1;
+        if let Some(dir) = dir() {
+            Self::set_aside_in(&dir);
+        }
+    }
+
+    fn set_aside_again(&self) {
+        let mut g = GENERATION.lock().unwrap_or_else(|e| e.into_inner());
+        *g += 1;
+        if let Some(dir) = dir() {
+            Self::set_aside_again_in(&dir);
+        }
+    }
+
+    fn restore(&self) {
+        let mut g = GENERATION.lock().unwrap_or_else(|e| e.into_inner());
+        *g += 1;
+        if let Some(dir) = dir() {
+            Self::restore_in(&dir);
+        }
+    }
+
+    fn wipe_aside(&self) {
+        if let Some(dir) = dir() {
+            remove_folder(&aside_of(&dir));
+        }
+    }
+
+    fn wipe(&self) {
+        // (What is aside stays: kept_aside says when it goes.)
+        let mut g = GENERATION.lock().unwrap_or_else(|e| e.into_inner());
+        *g += 1;
+        if let Some(dir) = dir() {
+            remove_folder(&dir);
+        }
+    }
+}
+
+/// Once, at the start: see [`Timelines`].
+pub fn follow_kept_aside() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    static T: Timelines = Timelines;
+    ONCE.call_once(|| teams_cli::auth::kept_aside::also_keep(&T));
 }
 
 /// Keep the `keep` most recently written files.
@@ -349,6 +450,75 @@ mod tests {
         ));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    /// TASK-0917: the kept timelines set aside on a refused token come back
+    /// for the same account; a folder written since wins over them.
+    #[test]
+    fn kept_timelines_set_aside_come_back_unless_newer_ones_were_written() {
+        let base = tmp();
+        let d = base.join("timelines-p");
+        std::fs::create_dir_all(&d).unwrap();
+        let timeline: Vec<_> = (0..3).map(|i| msg(&i.to_string())).collect();
+        save_in(&d, "19:a@thread.v2", "8:orgid:me", &timeline, None);
+        Timelines::set_aside_in(&d);
+        assert!(!d.exists());
+        assert!(load_in(&d, "19:a@thread.v2", "8:orgid:me").is_none());
+        assert!(aside_of(&d).is_dir());
+        Timelines::restore_in(&d);
+        assert!(!aside_of(&d).exists());
+        assert_eq!(
+            load_in(&d, "19:a@thread.v2", "8:orgid:me").unwrap().0.len(),
+            3
+        );
+        // Aside again, and a newer folder written meanwhile: that one stays.
+        Timelines::set_aside_in(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        save_in(&d, "19:b@thread.v2", "8:orgid:me", &timeline[..1], None);
+        Timelines::restore_in(&d);
+        assert!(!aside_of(&d).exists());
+        assert!(load_in(&d, "19:a@thread.v2", "8:orgid:me").is_none());
+        assert!(load_in(&d, "19:b@thread.v2", "8:orgid:me").is_some());
+        // The same sign-in's end again (dropped before its restart,
+        // TASK-1188): what waits stays, what was written since joins it,
+        // its newer copy in the older one's place.
+        Timelines::set_aside_in(&d);
+        save_in(&d, "19:a@thread.v2", "8:orgid:me", &timeline[..2], None);
+        save_in(&d, "19:b@thread.v2", "8:orgid:me", &timeline, None);
+        Timelines::set_aside_again_in(&d);
+        assert!(!d.exists());
+        Timelines::set_aside_again_in(&d);
+        Timelines::restore_in(&d);
+        let count = |key: &str| load_in(&d, key, "8:orgid:me").map(|(t, _)| t.len());
+        assert_eq!(count("19:a@thread.v2"), Some(2));
+        assert_eq!(count("19:b@thread.v2"), Some(3));
+        // (Nobody else reads them.)
+        assert!(load_in(&d, "19:b@thread.v2", "8:orgid:other").is_none());
+        // Nothing kept: nothing set aside, and a restore leaves nothing.
+        let e = base.join("timelines-q");
+        Timelines::set_aside_in(&e);
+        Timelines::restore_in(&e);
+        assert!(!e.exists() && !aside_of(&e).exists());
+        std::fs::remove_dir_all(&base).unwrap();
+    }
+
+    /// Every sign-out's clear (also `teams-cli logout`'s, whose wipe waits
+    /// for the next start) takes what is set aside with it.
+    #[test]
+    fn a_sign_outs_clear_takes_the_set_aside_ones_too() {
+        // (The folder the open tests share: their turn's.)
+        let _turn = crate::backend::KEPT_OPEN_TURN.blocking_lock();
+        let base = tmp();
+        let d = base.join("timelines");
+        *TEST_DIR.lock().unwrap() = Some(d.clone());
+        save_in(&d, "k", "me", &[msg("1")], None);
+        teams_cli::auth::kept_aside::Keeper::set_aside(&Timelines);
+        assert!(!d.exists() && aside_of(&d).is_dir());
+        save_in(&d, "k", "me", &[msg("1")], None);
+        clear();
+        assert!(!d.exists() && !aside_of(&d).exists());
+        *TEST_DIR.lock().unwrap() = None;
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]
