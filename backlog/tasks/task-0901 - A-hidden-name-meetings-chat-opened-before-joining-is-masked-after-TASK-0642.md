@@ -1,11 +1,11 @@
 ---
 id: TASK-0901
 title: A hidden-name meeting's chat opened before joining is masked (after TASK-0642)
-status: In Progress
+status: Done
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-19T05:54:00Z'
-updated_date: '2026-12-27T03:46:00Z'
+updated_date: '2026-12-27T15:23:00Z'
 labels:
   - meetings
   - chat
@@ -25,7 +25,7 @@ Teams' bundle (read-only pass, 2026-12-19, the Teams web chunks extracted 2026-1
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 If the service doesn't mask it: OST learns the meeting's maskIdentitiesForRole before any join, from the pre-join on (Teams learns it only from the call), and masks the chat by it, without masking chats of meetings that don't hide names
+- [x] #1 If the service doesn't mask it: OST learns the meeting's maskIdentitiesForRole before any join, from the pre-join on (Teams learns it only from the call), and masks the chat by it, without masking chats of meetings that don't hide names
 - [x] #2 A test covers a hidden-name meeting chat opened before joining
 <!-- AC:END -->
 
@@ -71,4 +71,17 @@ Codex on 5222e2353, three findings, one kind (the pre-join lacked steps the join
 
 Round 13 (#803, Codex, 2026-12-26): a participant list's names are learned for the masking whatever its filter drops, before the real ones go, in the pre-join and the joined call alike (1e2417220); a channel call whose post isn't known yet keeps the union of the channel's earlier masking and its own in what's kept for the channel, so a call that ends before its post, or a file written meanwhile, no longer weakens the channel's masking (166f082dc).
 Round 14 (#803, Codex, 2026-12-27): a masking a presenter's pre-join lifted is written to the kept file with the others, marked as lifted, so after a restart a demotion starts from it and not from the roster alone (1278ad6c7). #803 is on main since 2026-12-27 03:43 UTC.
+
+State check 2026-12-27 (main aa1caf8cd, with the coverage agent; the tests read, not run again): #1 is built and tested, all in desktop/src/backend_identity_mask_tests.rs.
+- Learned from the pre-join, the chat masked by it, other chats and meetings that don't hide names left alone: a_hidden_name_meetings_chat_is_masked_before_joining.
+- Learned from a later update while the pre-join is open: a_preheat_whose_capability_comes_in_the_second_update_masks_its_chat.
+- In a channel, a meeting that shows names doesn't take away another meeting's masking: a_channel_meeting_that_shows_names_leaves_another_meetings_masking_alone.
+#1 begins with "If the service doesn't mask it". Whether it does is unknown: the tenant doesn't offer Hide attendee names, so the live check is a blocked task of its own. OST masks either way.
+Updates lost while the pre-join is open have a task of their own, not on main yet.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A meeting that hides its attendees' names has its chat masked before you join: OST learns it from the pre-join on (#803). The live half and updates lost while the pre-join is open have tasks of their own.
+<!-- SECTION:FINAL_SUMMARY:END -->
