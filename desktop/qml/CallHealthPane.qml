@@ -6,7 +6,6 @@ import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
 import "focus_onward.mjs" as FocusOnward
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 
@@ -203,8 +202,7 @@ Rectangle {
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         readonly property bool overflows: contentHeight > height
         onContentHeightChanged: if (!overflows) contentY = 0
-        readonly property Item focusedItem: Window.activeFocusItem
-        onFocusedItemChanged: FocusScroll.reveal(flick, focusedItem)
+        FocusFollow { view: flick }
 
         // The root page.
         Column {

@@ -7,7 +7,6 @@ import com.ost.desktop
 import QtQuick.Controls.Basic
 import QtCore
 import "calendar_layout.js" as Layout
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 
@@ -291,9 +290,9 @@ Rectangle {
         contentWidth: width; contentHeight: 24 * tab.hourHeight
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { }
+        FocusFollow { view: grid }
         readonly property Item focusedItem: Window.activeFocusItem
         onFocusedItemChanged: {
-            FocusScroll.reveal(grid, focusedItem)
             // (Gone elsewhere; a meeting that goes leaves it on nothing, or
             // on what holds the hours.)
             if (focusedItem && !FocusWithin.within(focusedItem, grid) && !FocusWithin.within(grid, focusedItem)) tab.keysOn = ""

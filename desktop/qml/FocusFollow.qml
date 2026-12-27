@@ -15,6 +15,8 @@ import "focus_scroll.mjs" as FocusScroll
 Item {
     id: follow
     required property Flickable view
+    /// Room kept around it (a menu's rows: none).
+    property real margin: 8
     parent: view
     anchors.fill: parent
     z: 1
@@ -23,7 +25,7 @@ Item {
     property var shown: null
     /// A layout may have moved it since.
     property bool due: false
-    onFocusedItemChanged: { shown = press.active ? null : FocusScroll.reveal(view, focusedItem); due = shown !== null }
+    onFocusedItemChanged: { shown = press.active ? null : FocusScroll.reveal(view, focusedItem, margin); due = shown !== null }
     PointHandler { id: press; acceptedButtons: Qt.AllButtons; onActiveChanged: if (active) follow.shown = null }
     Connections {
         target: follow.view

@@ -6,7 +6,6 @@ import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
 import "focus_onward.mjs" as FocusOnward
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 
@@ -92,8 +91,7 @@ Rectangle {
         contentHeight: root.previewing ? height : Math.max(height, root.personal ? content.y + content.height + 24 : disclaimer.y + disclaimer.height + 12)
         boundsBehavior: Flickable.StopAtBounds
         clip: true
-        readonly property Item focusedItem: Window.activeFocusItem
-        onFocusedItemChanged: FocusScroll.reveal(scroller, focusedItem)
+        FocusFollow { view: scroller }
         interactive: !root.previewing && contentHeight > height
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
         Column {
