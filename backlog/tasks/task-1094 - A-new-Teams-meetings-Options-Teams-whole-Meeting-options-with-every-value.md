@@ -4,7 +4,7 @@ title: 'A new Teams meeting''s Options: Teams'' whole Meeting options, with ever
 status: In Progress
 assignee: []
 created_date: '2026-12-24T11:32:00Z'
-updated_date: '2026-12-27T06:07:00Z'
+updated_date: '2026-12-27T15:30:00Z'
 labels:
   - calendar
   - parity
@@ -45,4 +45,6 @@ Read in the code of Teams 26334.1703.5459.7547 on 2026-12-27 (file and character
 - OST at main 70a4378c9: the new meeting's pane lacks the value for trusted orgs (new_meeting_options.mjs, MeetingForm.qml) and offers only On and Off for recording; the options dialog knows all six lobby values but has no words for AutoRecordingOnly (MeetingOptionsDialog.qml). What is left of #1 is those three places.
 
 AC #1, cloud run 2026-12-27: the pane's lists have Teams' six and four values, and each pick sends Teams' value (desktop/tests/tst_new_meeting_options.qml, new_meeting_options.test.mjs). Four broken-on-purpose changes, each red in those tests only. The dialog has words for a meeting set to Record only now. The values are from the code of Teams 26334; of them only OrganizerOnly has been set on a real meeting (first note).
+
+Built so far: the lobby list has Teams' six values and the recording list its four, each sent as Teams' value (#1). Open: #2 to #4, a new meeting's form opening the whole Meeting options.
 <!-- SECTION:NOTES:END -->

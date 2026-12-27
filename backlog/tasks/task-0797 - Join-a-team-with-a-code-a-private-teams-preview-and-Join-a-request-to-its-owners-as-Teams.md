@@ -6,7 +6,7 @@ title: >-
 status: In Progress
 assignee: []
 created_date: '2026-12-14T01:28:00Z'
-updated_date: '2026-12-27T05:27:00Z'
+updated_date: '2026-12-27T15:30:00Z'
 labels:
   - qml
   - parity
@@ -43,4 +43,6 @@ AC #3: the same tests; test_a_refused_request_can_be_made_again has the refused 
 Cloud run 2026-12-27 on 141cfad25: 6,212 Rust tests and all 181 QML test files passed, the flow three times out of three. 18 broken-on-purpose changes, each red where predicted.
 
 An answer to a Join names its team when it was refused too: with two teams waiting, the wrong card could go back to Join.
+
+Built so far: a private team's code shows the team and asks its owners on Join, as Teams' code has it (#2, #3 ticked). Open: #1, the dialog looked at beside Teams.
 <!-- SECTION:NOTES:END -->
