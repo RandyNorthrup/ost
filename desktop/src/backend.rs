@@ -3595,6 +3595,18 @@ fn dial_plan() -> teams_cli::calling::phone_audio::DialPlan {
         .unwrap_or_default()
 }
 
+/// `tag-members`' argument: the tag's id, alone or as `{tag, req}` with the
+/// caller's own mark for the request, which the answer repeats.
+fn tag_members_arg(arg: &str) -> (String, Option<serde_json::Value>) {
+    match serde_json::from_str::<serde_json::Value>(arg) {
+        Ok(a) if a["tag"].is_string() => (
+            a["tag"].as_str().unwrap_or_default().trim().to_string(),
+            a.get("req").cloned(),
+        ),
+        _ => (arg.trim().to_string(), None),
+    }
+}
+
 /// A channel action's result for QML (`channelActionResult`): `{op,
 /// channel, ok, data | error}`. A priority or blocked list edit also names
 /// its list and the person it was about (`mri`, failed or not), so each of
@@ -3616,10 +3628,15 @@ fn channel_action_outcome(
         outcome["mri"] = json!(a["mri"].as_str().unwrap_or_default());
         outcome["list"] = a["list"].clone();
     }
-    // A tag's people name the tag, failed ones too: several tags' may be
-    // asked for at once (one for its chat, one for its page) (TASK-0963).
+    // A tag's people name the tag and the request they answer, failed ones
+    // too: the same tag's may be asked for twice at once, for its chat and
+    // for its page (TASK-0963).
     if op == "tag-members" {
-        outcome["tag"] = json!(arg);
+        let (tag, req) = tag_members_arg(arg);
+        outcome["tag"] = json!(tag);
+        if let Some(req) = req {
+            outcome["req"] = req;
+        }
     }
     // Discover's answers name the request they answer, failed ones too:
     // the main window's Discover and its own window both hear every answer.
@@ -22619,9 +22636,37 @@ mod channel_action_outcome_tests {
             &Ok(json!({ "tag": "tag-1", "people": [] })),
         );
         assert_eq!(ok["tag"], "tag-1");
+        assert!(ok.get("req").is_none());
         // Other actions are as before.
         let load = super::channel_action_outcome("tags-load", "", "", &Ok(json!({})));
         assert!(load.get("tag").is_none());
+    }
+
+    // The same tag's people asked for twice at once: each answer repeats its
+    // request's mark, failed or not, and names the tag alone (TASK-0963).
+    #[test]
+    fn a_tags_people_name_the_request_they_answer() {
+        let arg = json!({ "tag": "tag-1", "req": 7 }).to_string();
+        let failed = super::channel_action_outcome(
+            "tag-members",
+            "19:c@thread.tacv2",
+            &arg,
+            &Err(anyhow::anyhow!("HTTP 500")),
+        );
+        assert_eq!(failed["tag"], "tag-1");
+        assert_eq!(failed["req"], 7);
+        let ok = super::channel_action_outcome(
+            "tag-members",
+            "19:c@thread.tacv2",
+            &arg,
+            &Ok(json!({ "tag": "tag-1", "people": [] })),
+        );
+        assert_eq!(ok["tag"], "tag-1");
+        assert_eq!(ok["req"], 7);
+        // An id alone, whatever it looks like, is the tag.
+        for id in ["tag-1", "42", "\"x\""] {
+            assert_eq!(super::tag_members_arg(id), (id.to_string(), None));
+        }
     }
 
     // Each VIP edit's result names its person, failed or not, so the

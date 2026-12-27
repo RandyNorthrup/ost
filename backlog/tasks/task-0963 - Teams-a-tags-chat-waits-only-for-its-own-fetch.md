@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T01:12:00Z'
-updated_date: '2026-12-27T00:21:00Z'
+updated_date: '2026-12-27T01:41:00Z'
 labels:
   - teams
   - bug
@@ -30,14 +30,17 @@ Found in the TASK-0946 sweep (2026-12-22) of window- and backend-wide values the
 <!-- SECTION:PLAN:BEGIN -->
 1. A test that lets a tag's fetch fail and then opens the tag's page
 2. The failed answer names its tag and ends the wait for that tag; another team's tags end it too
+3. Codex on the PR: the same tag may be asked for twice at once, so each fetch has its own number, which the answer repeats
 <!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-AC #1: a failed fetch ends the wait for that tag's chat. A failed answer didn't name its tag, so channel_action_outcome (desktop/src/backend.rs) adds it: another tag's failure doesn't end the wait. Showing another team's tags before the answer ends it too, as the answer isn't heard there. Teams 26334 fetches for each press by itself, so a failed one leaves nothing waiting there either.
+AC #1: a failed fetch ends the wait of the chat that asked for it. Each fetch of a tag's people has a number of its own (discover_ids.js, the counter Discover's requests use), and the answer repeats it, failed or not (channel_action_outcome, desktop/src/backend.rs): the chat and the tag's page each take their own answer only, also when both asked for the same tag. The first version told answers apart by the tag alone, so the page's failed fetch ended the chat's wait (found by Codex on #1098). Showing another team's tags before the answer ends the wait too. Teams 26334 fetches for each press by itself, so a failed one leaves nothing waiting there either.
 
-AC #2: desktop/tests/tst_tags_view_chat.qml, 5 tests. On main's file 2 fail: opening the tag's page after a failed fetch, or after coming back from another team's tags, opens a chat (`[Ana,Bo]` for `[]`). With the fix all pass, here and on GitHub's Qt 6.10 (run 52022331182, all QML tests). Rust tests: 6096 passed (run 52027084772); a_tags_people_name_their_tag_failed_or_not fails without the tag's name in the answer (run 52023761682).
+New chat's To line and the tag dialog ask with the tag's id alone, as before; their answers carry no number and the tag view passes them over.
+
+AC #2: desktop/tests/tst_tags_view_chat.qml, 8 tests, 10 cases with the harness's own two. On main's file 3 fail: opening the tag's page after a failed fetch, or after coming back from another team's tags, opens a chat (`[Ana,Bo]` for `[]`), and the page's own answer opens the chat. On the first version 3 fail: the same tag's page failing, Chat with group picked twice, the page's answer first. Without the reset for another team's tags its one test fails.
 
 Not checked live in OST.
 <!-- SECTION:NOTES:END -->

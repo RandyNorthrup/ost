@@ -15044,11 +15044,12 @@ impl qobject::ChatBackend {
                         let list = api::teams::tag_list(&client, &tag_thread).await?;
                         Ok(json!(list))
                     }
-                    // arg: the tag id → its people.
+                    // arg: the tag id, or {tag, req} → its people.
                     "tag-members" => {
-                        let mris = api::teams::tag_members(&client, &tag_thread, arg.trim()).await?;
+                        let (tag, _) = tag_members_arg(&arg);
+                        let mris = api::teams::tag_members(&client, &tag_thread, &tag).await?;
                         let people = api::teams::tag_people(&client, &mris).await;
-                        Ok(json!({ "tag": arg, "people": people }))
+                        Ok(json!({ "tag": tag, "people": people }))
                     }
                     "tag-member-search" => {
                         let people = api::channels::search_team_members(&client, &tag_thread, arg.trim()).await?;

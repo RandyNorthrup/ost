@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "discover_ids.js" as RequestIds
 
 // Manage team ▸ Tags (a team's menu ▸ Manage tags; Teams' tab, measured on
 // winpc 2026-11-09; docs/spec/chat-list-and-header.md §5.6.2). Offsets are
@@ -40,11 +41,13 @@ Item {
     property bool mineOpen: true
     property bool otherOpen: false
     property bool deletedOpen: false
-    /// The tag whose people are fetched for a chat (··· ▸ Chat with group):
-    /// that fetch only. One that failed, or another team's tags shown
-    /// meanwhile, ends it, as nothing else would before the tag's page asks
-    /// for the same people (TASK-0963; tst_tags_view_chat.qml).
-    property string pendingChat: ""
+    /// The fetches of a tag's people waited for, by their request ids (0:
+    /// none): the one for a chat (··· ▸ Chat with group) and the tag's
+    /// page's. Each hears its own answer only, though both may ask for the
+    /// same tag at once; a failed one, or another team's tags shown
+    /// meanwhile, ends the wait (TASK-0963; tst_tags_view_chat.qml).
+    property int chatReq: 0
+    property int pageReq: 0
     signal chatWithGroup(var people)
     readonly property bool canChange: owner || (list !== null && !list.only_owners)
     readonly property string myMri: (Backends.core.userMri || "").toLowerCase()
@@ -57,10 +60,16 @@ Item {
     function load() { if (teamThread) Backends.chat.channelAction("tags-load", teamId, teamThread, "") }
     function show(tag) {
         open = tag; people = []; peopleLoaded = false
-        Backends.chat.channelAction("tag-members", teamId, teamThread, tag.id)
+        pageReq = askPeople(tag)
+    }
+    /// Fetches the tag's people; the request's id, which the answer repeats.
+    function askPeople(tag) {
+        const req = RequestIds.next()
+        act("tag-members", { tag: tag.id, req: req })
+        return req
     }
     function act(op, arg) { Backends.chat.channelAction(op, teamId, teamThread, typeof arg === "string" ? arg : JSON.stringify(arg)) }
-    onTeamThreadChanged: { list = null; open = null; pendingChat = ""; search.text = ""; load() }
+    onTeamThreadChanged: { list = null; open = null; chatReq = 0; pageReq = 0; search.text = ""; load() }
     Component.onCompleted: load()
 
     Connections {
@@ -71,13 +80,13 @@ Item {
             if (r.op === "tags-load" && r.ok) {
                 view.list = r.data
                 if (view.open) view.open = r.data.tags.find(t => t.id === view.open.id) || null
-            } else if (r.op === "tag-members" && r.ok && r.data.tag === view.pendingChat) {
+            } else if (r.op === "tag-members" && r.req && r.req === view.chatReq) {
                 // Chat with group: a new chat with the tag's people (you left out).
-                view.pendingChat = ""
-                view.chatWithGroup((r.data.people || []).filter(p => p.mri.toLowerCase() !== view.myMri).map(p => ({ id: p.mri.replace(/^8:orgid:/, ""), name: p.name })))
-            } else if (r.op === "tag-members" && !r.ok) {
-                if (r.tag === view.pendingChat) view.pendingChat = ""
-            } else if (r.op === "tag-members" && view.open && r.data.tag === view.open.id) {
+                view.chatReq = 0
+                if (r.ok) view.chatWithGroup((r.data.people || []).filter(p => p.mri.toLowerCase() !== view.myMri).map(p => ({ id: p.mri.replace(/^8:orgid:/, ""), name: p.name })))
+            } else if (r.op === "tag-members" && r.req && r.req === view.pageReq) {
+                view.pageReq = 0
+                if (!r.ok || !view.open) return
                 view.people = r.data.people || []
                 view.peopleLoaded = true
             } else if (["tag-create", "tag-update", "tag-delete", "tag-restore", "tag-add-members", "tag-remove-members"].indexOf(r.op) >= 0) {
@@ -307,7 +316,7 @@ Item {
         ].filter(i => view.canChange || i.key === "chat")
         onPicked: i => {
             const k = items[i].key, t = rowMenu.tag
-            if (k === "chat") { view.pendingChat = t.id; view.act("tag-members", t.id) }
+            if (k === "chat") view.chatReq = view.askPeople(t)
             else if (k === "copy") dialog.startCopy(t, null)
             else if (k === "delete") dialog.startDelete(t)
         }
