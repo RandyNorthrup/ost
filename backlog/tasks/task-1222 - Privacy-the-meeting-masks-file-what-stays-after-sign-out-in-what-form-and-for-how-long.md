@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@coverage-agent'
 created_date: '2026-12-26T16:49:00Z'
-updated_date: '2026-12-27T03:55:00Z'
+updated_date: '2026-12-27T15:50:00Z'
 labels:
   - privacy
 dependencies: []
@@ -29,10 +29,10 @@ Not settled (coordinator, 2026-12-26, for the joined call as much as the pre-joi
 <!-- AC:BEGIN -->
 - [ ] #1 A decision, written down: what happens to meeting-masks at sign-out, and whether the names are kept in clear text or as keyed hashes that still let the text be scrubbed (with the reason)
 - [ ] #2 An end for what's kept (by age or count, or why none is needed), written in the task and the code
-- [ ] #3 PRIVACY.md names meeting-masks with what it holds and when it goes
+- [x] #3 PRIVACY.md names meeting-masks with what it holds and when it goes
 - [ ] #4 Tests for whatever is decided (sign-out, the end), each red-drilled
 - [x] #5 A mask lifted for a presenter's pre-join (State::lifted, memory only, at most PREJOIN_ASKED_KEPT = 64) survives a restart, or a demotion afterwards hides at least as much as before
-- [ ] #6 One list of the files OST keeps per profile, in the engine crate, used by both sign-outs (the desktop's and teams-cli logout); a test fails when a file is written per profile and is neither on it nor on a named list of exceptions
+- [x] #6 One list of the files OST keeps per profile, in the engine crate, used by both sign-outs (the desktop's and teams-cli logout); a test fails when a file is written per profile and is neither on it nor on a named list of exceptions
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -57,4 +57,8 @@ Widened (coordinator, 2026-12-27): the command line's sign-out had the same faul
 Decided (coordinator, 2026-12-27): meeting-masks goes at sign-out. A sign-out takes other people's names off the disk; afterwards OST is where it is on any second computer, signed in new with nothing kept. Knowing from the service whether a meeting hides names when its chat is opened is the cure for both; it is a leg of the live look at what the chat service gives an attendee.
 
 Built so far on task-1222-profile-files (231b38276, on the kept-masks writer guard; not pushed, its PR after the guard is on main): the list (teams_cli::profile_state), both sign-outs on it, meeting-masks removed at sign-out, the masking forgotten and its writer flushed first, the signed-out account not taken as owner again until a sign-in, the source scan, PRIVACY.md and data-flows rows; cloud run 1222b: clippy and tests green, drills P1-P5 each red at its own test.
+
+AC #3: PRIVACY.md's table of ~/.local/state/ost/ and docs/security/data-flows.md name meeting-masks.json, what it holds (the names a masked meeting hides) and that it goes at sign-out, in OST and with teams-cli logout.
+AC #6: src/profile_state.rs is the one list (File, ALL, KEPT_AT_SIGN_OUT); the desktop's sign-out and teams-cli logout both call remove_signed_out. The test every_per_profile_file_the_code_names_is_on_the_list scans the source for per-profile file names and fails for one on neither list; it was red in cloud run 1222b's drill P2 (a name taken off the exceptions).
+Still open: AC #1's second half (clear text or keyed hashes) and AC #2 (when kept masks end). AC #4 stays open with them: the sign-out's tests are there and red-drilled, the end's can't be yet.
 <!-- SECTION:NOTES:END -->
