@@ -40,6 +40,7 @@ impl Log {
 
 /// This thread's log from here on (its loops run on this thread too).
 fn capture() -> (Log, tracing::subscriber::DefaultGuard) {
+    crate::test_support::keep_log_lines();
     let log = Log::default();
     let sink = log.clone();
     let subscriber = tracing_subscriber::fmt()

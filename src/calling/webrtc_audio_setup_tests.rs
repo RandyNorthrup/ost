@@ -862,6 +862,7 @@ async fn handshake(
     });
     let log = Log::default();
     let sink = log.clone();
+    crate::test_support::keep_log_lines();
     let result = tokio::task::spawn_blocking(move || {
         let subscriber = tracing_subscriber::fmt()
             .with_ansi(false)

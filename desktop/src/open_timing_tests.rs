@@ -28,6 +28,7 @@ impl Lines {
 }
 
 fn subscriber(filter: &str, out: Lines) -> impl tracing::Subscriber {
+    teams_cli::test_support::keep_log_lines();
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::new(filter))
         .with_writer(move || out.clone())

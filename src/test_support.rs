@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use openssl::asn1::Asn1Time;
 use openssl::bn::{BigNum, MsbOption};
@@ -939,6 +939,20 @@ fn reason(status: u16) -> &'static str {
 mod tests {
     use super::*;
 
+    /// A log line that another test's thread, which has no subscriber, comes
+    /// to first is still read by the test that listens (TASK-1343).
+    #[test]
+    fn a_line_another_thread_came_to_first_is_read() {
+        fn both() {
+            tracing::debug!("a line two tests come to");
+        }
+        let (log, _guard) = log_lines();
+        std::thread::spawn(both).join().unwrap();
+        assert_eq!(log.text(), "", "the other thread's isn't ours");
+        both();
+        assert!(log.text().contains("a line two tests come to"));
+    }
+
     /// The mock's certificates hold for a clock that steps back (TASK-0900):
     /// a leaf it issued verifies against its authority at a time ten
     /// minutes before both were made.
@@ -1117,9 +1131,19 @@ impl Write for LogLines {
     }
 }
 
+/// For a test that reads its thread's log: a second subscriber, which takes
+/// nothing, lives from here on. With only one, tracing asks the thread that
+/// comes to a log line first for its own subscriber; another test's thread
+/// has none, and the line is then never offered to anybody (TASK-1343).
+pub fn keep_log_lines() {
+    static SECOND: OnceLock<tracing::Dispatch> = OnceLock::new();
+    SECOND.get_or_init(|| tracing::Dispatch::new(tracing::subscriber::NoSubscriber::new()));
+}
+
 /// Keeps what this thread logs from OST's own code, at every level, until
 /// the guard is dropped.
 pub fn log_lines() -> (LogLines, tracing::subscriber::DefaultGuard) {
+    keep_log_lines();
     let lines = LogLines::default();
     let writer = lines.clone();
     let subscriber = tracing_subscriber::fmt()
