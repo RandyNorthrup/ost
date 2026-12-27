@@ -1858,7 +1858,7 @@ Rectangle {
                         Text { textFormat: Text.PlainText; text: collPerson.modelData.displayName; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
                         Text { textFormat: Text.PlainText; text: collPerson.modelData.userPrincipalName || ""; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } }
                     Text { x: 516; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: collPerson.modelData.jobTitle || ""; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
-                    ComboBox {
+                    PlainComboBox {
                         x: 716; anchors.verticalCenter: parent.verticalCenter; width: 120
                         model: [qsTr("Owner"), qsTr("Member")]; currentIndex: ct.owners ? 0 : 1
                         enabled: root.imOwner && !(ct.owners && ct.people.length <= 1)
@@ -4280,9 +4280,9 @@ Rectangle {
             Text { visible: emailTiming.locked; width: parent.width; wrapMode: Text.Wrap; text: qsTr("Reminder timing cannot be changed because the event starts in less than an hour."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             Row {
                 spacing: 8; enabled: !emailTiming.locked; opacity: enabled ? 1 : 0.5
-                ComboBox { width: 80; model: emailTiming.unit === "days" ? [1] : Array.from({ length: 23 }, (x, i) => i + 1); currentIndex: Math.max(0, emailTiming.amount - 1)
+                PlainComboBox { width: 80; model: emailTiming.unit === "days" ? [1] : Array.from({ length: 23 }, (x, i) => i + 1); currentIndex: Math.max(0, emailTiming.amount - 1)
                            onActivated: i => emailTiming.amount = i + 1; Accessible.name: qsTr("Reminder amount") }
-                ComboBox { width: 100; model: [qsTr("Hours"), qsTr("Days")]; currentIndex: emailTiming.unit === "days" ? 1 : 0
+                PlainComboBox { width: 100; model: [qsTr("Hours"), qsTr("Days")]; currentIndex: emailTiming.unit === "days" ? 1 : 0
                            onActivated: i => { emailTiming.unit = i === 1 ? "days" : "hours"; emailTiming.amount = 1 }; Accessible.name: qsTr("Reminder unit") }
                 Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("before the event starts."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
             }

@@ -867,7 +867,7 @@ Rectangle {
         }
     }
     function fileName(f) { return f.fileTitle || (f.type === "Notes" ? qsTr("Agenda and notes", "artifactsPlatform:k2yefijek") : String(f.location || "").split("/").pop()) }
-    Menu {
+    PlainMenu {
         id: fileMenu
         property var file: null
         MenuItem { text: qsTr("Copy link"); onTriggered: if (fileMenu.file) root.copyFileLink(fileMenu.file) }
@@ -1651,13 +1651,13 @@ Rectangle {
                 spacing: 20
                 Column { spacing: 8; width: (genDialog.availableWidth - 20) / 2
                     Text { text: qsTr("Style"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                    ComboBox { width: parent.width; model: genDialog.styles.map(s => s[2]); currentIndex: 0; onActivated: i => genDialog.style = genDialog.styles[i][0]; Accessible.name: qsTr("Style")
+                    PlainComboBox { width: parent.width; model: genDialog.styles.map(s => s[2]); currentIndex: 0; onActivated: i => genDialog.style = genDialog.styles[i][0]; Accessible.name: qsTr("Style")
                                delegate: ItemDelegate { id: styleItem; required property int index; width: parent ? parent.width : 300
                                    contentItem: Column { Text { textFormat: Text.PlainText; text: genDialog.styles[styleItem.index][2]; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
                                                          Text { textFormat: Text.PlainText; text: genDialog.styles[styleItem.index][1]; font.family: root.th.font; font.pixelSize: 12; color: root.th.textSecondary } } } } }
                 Column { spacing: 8; width: (genDialog.availableWidth - 20) / 2
                     Text { text: qsTr("Language"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                    ComboBox { width: parent.width; model: [qsTr("English (US)")]; Accessible.name: qsTr("Language") } }
+                    PlainComboBox { width: parent.width; model: [qsTr("English (US)")]; Accessible.name: qsTr("Language") } }
             }
             Item { width: 1; height: 24 }
             Row { spacing: 6

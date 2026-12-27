@@ -911,7 +911,7 @@ Item {
                 Accessible.name: text
                 Accessible.description: regionTip.text
                 Accessible.onPressAction: region.flipped = !region.flipped
-                ToolTip { id: regionTip; visible: region.pointed !== region.flipped; delay: 300; text: qsTr("Your region is set to %1.").arg(qsTr("United States")) }
+                PlainTip { id: regionTip; visible: region.pointed !== region.flipped; delay: 300; text: qsTr("Your region is set to %1.").arg(qsTr("United States")) }
             }
         }
         Rectangle {

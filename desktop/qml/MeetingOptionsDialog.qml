@@ -332,7 +332,7 @@ Popup {
         // (Cut off at the dialog's width: the whole line on hover; the
         // accessible name has all of it.)
         HoverHandler { id: picksLineHover }
-        ToolTip { objectName: "optionsBeingSetTip"; visible: picksLineHover.hovered && picksLine.truncated; text: picksLine.text }
+        PlainTip { objectName: "optionsBeingSetTip"; visible: picksLineHover.hovered && picksLine.truncated; text: picksLine.text }
         font.family: root.th.font; font.pixelSize: 12
         color: root.th.textSecondary
         Accessible.role: Accessible.StaticText
