@@ -43,9 +43,10 @@ Rectangle {
     /// yours), and how many wait for this one: the line over the box says
     /// so while any does.
     property var firstQueues: ({})
-    // (And those beside the box until their clip is stored, TASK-1071: no
-    // box shows them.)
-    readonly property int firstWaiting: (root.firstQueues[root.chatId] || []).length + (root.popout ? 0 : firstClip.apartKeys(root.chatId).filter(k => firstClip.held[k].send).length)
+    // (And those beside the box, TASK-1071, which nothing else shows: until
+    // their clip is stored or, when they couldn't go, until the box has no
+    // clip of its own.)
+    readonly property int firstWaiting: (root.firstQueues[root.chatId] || []).length + (root.popout ? 0 : firstClip.apartKeys(root.chatId).length)
     /// Messages you pressed Send on that hadn't gone when OST closed
     /// (Main's HeldMessages, TASK-1083): this chat's go into its box one at
     /// a time when the box is empty (a chat's own draft stays, and they

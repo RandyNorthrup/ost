@@ -751,6 +751,37 @@ Item {
             compare(text(conv), "my own")
         }
 
+        // New chat's clip couldn't be stored while the box holds a clip of
+        // your own: its message stays beside the box, and the line says so.
+        // Yours gone, it's in the box, and the line goes.
+        function test_one_that_couldnt_go_shows_until_the_box_has_it_data() { return [{ tag: "yours taken out", out: true, text: "the firstmy own" }, { tag: "yours sent", out: false, text: "the first" }] }
+        function test_one_that_couldnt_go_shows_until_the_box_has_it(d) {
+            const held = restart([], "")
+            realDrafts()
+            chatBackend.mockReturns = Object.assign({}, chatBackend.mockReturns, { sendWithClip: true })
+            const conv = conversation(held)
+            conv.heldLiveChanged.connect(() => held.setLive(conv.heldLiveItems()))
+            readsHtml(conv)
+            const box = conv.composeForTest(), line = () => [conv.waitingLineForTest().visible, conv.waitingLineForTest().text]
+            box.setDraftState({ text: "my own", html: "", media: [] })
+            box.videoClip = { path: "/rec/own.mp4", id: "v0", url: "https://x/v0", spec: null, thumb: "", uploading: false }
+            verify(conv.adoptAndSend(Object.assign({ heldId: "n1" }, top.m("the first"), { clip: { path: "/rec/a.mp4", spec: null, thumb: "" } })))
+            compare(line(), [true, "A message is waiting to be sent"])
+            chatBackend.videoClipUploaded("/rec/a.mp4", JSON.stringify({ error: "offline" }))
+            wait(50)
+            compare([text(conv), box.videoClip.path], ["my own", "/rec/own.mp4"])
+            compare(line(), [true, "A message is waiting to be sent"], "nothing shows it")
+            compare(file().map(i => i.id), ["n1"])
+            if (d.out) box.clipRemoved()
+            else conv.sendCompose()
+            tryVerify(() => !!box.videoClip && box.videoClip.path === "/rec/a.mp4", 2000, "not in the box")
+            // (The stand-in's editor has no paragraphs.)
+            compare([text(conv), conv.boxHeldId], [d.text, "n1"])
+            compare(sends().map(c => [c[0], JSON.parse(c[1]).path]), d.out ? [] : [["sendWithClip", "/rec/own.mp4"]])
+            compare(line()[0], false, "the line stays")
+            compare(conv.sendAfterClipForTest(), false)
+        }
+
         // A second one from New chat while the first waits in the box for
         // its clip: not over it (Main keeps it for the next turn).
         function test_a_second_first_message_waits_for_the_ones_clip() {
