@@ -22,7 +22,8 @@ import QtQuick.Controls.Basic
 //   the Events app's own form and event page (EventsView, `classic`), with
 //   its requests, pickers and dialogs.
 // Save keeps the window open on the draft it made; a save that fails says so
-// over the form and leaves it as it is. Closing asks "Unsaved changes" first
+// over the form and leaves it as it is. Before the first Save the navigation
+// asks to save the details first. Closing asks "Unsaved changes" first
 // when something isn't saved (UnsavedChangesDialog).
 Window {
     id: win
@@ -57,17 +58,38 @@ Window {
     // Another account, or a refused sign-in (accountGone): the form is the
     // account before's, so the window goes with it, nothing asked.
     Connections { target: Backends.chat; function onAccountGone() { win.leave() } }
-    Component.onCompleted: events.startFormKey(win.template)
+    // A refused sign-in, before anything is sealed: what isn't saved is kept
+    // for the same account's next sign-in (EventFormWindows brings it back).
+    // Another account's sign-in doesn't say this, so it never gets it.
+    Connections { target: Backends.chat; function onDraftsDue() { if (events.formChanged()) Backends.core.keepEventForm(win.template, events.formKept()) } }
+    /// What was kept of this window's form (EventsView.formKept), or "".
+    property string back: ""
+    Component.onCompleted: {
+        events.startFormKey(win.template)
+        if (!win.back) return
+        events.giveFormBack(win.back)
+        say({ text: qsTr("Your sign-in ended before this was saved. Here is what you had typed."), intent: "info" })
+    }
 
-    /// What was saved, or why it wasn't ({text, intent}); a success goes
-    /// after 5 s, as a toast.
+    /// What was saved, or why it wasn't, or that a form came back ({text,
+    /// intent}); a success goes after 5 s, as a toast.
     property var notice: null
     Timer { id: noticeTimer; interval: 5000; onTriggered: win.notice = null }
     function say(d) {
         notice = d
-        if (d.intent === "error") noticeTimer.stop(); else noticeTimer.restart()
+        if (d.intent === "success") noticeTimer.restart(); else noticeTimer.stop()
         noticeText.Accessible.announce(d.text)
-        unsaved.answered(d.intent !== "error")
+        unsaved.answered(d.intent !== "error", d.text)
+        saveFirst.answered(d.intent !== "error", d.text)
+    }
+    /// A page of the navigation; before the event is saved it asks to save
+    /// it first, as Teams' form (`next`: the page asked for).
+    property string next: ""
+    function go(part) {
+        if (part === events.part) return
+        if (events.formSaved) { events.showPart(part); return }
+        next = part
+        saveFirst.open()
     }
 
     Item {
@@ -172,11 +194,13 @@ Window {
             onNewExperience: key => win.newExperience(key)
             onOpenMeetingDetails: (url, start) => win.openMeetingDetails(url, start)
         }
+        UnsavedChangesDialog { id: saveFirst; first: true; th: win.th; canSave: events.formNamed && !events.formSaving; onSave: events.saveForm(); onSaved: Qt.callLater(() => events.showPart(win.next)) }
         UnsavedChangesDialog { id: unsaved; th: win.th; canSave: events.formNamed && !events.formSaving; onSave: events.saveForm(); onDiscarded: win.leave() }
     }
     /// For the tests: the form's view and the question on closing.
     readonly property alias view: events
     readonly property alias question: unsaved
+    readonly property alias saveQuestion: saveFirst
 
     // A button that says why it can't be used yet.
     component TipButton: EventButton {
@@ -205,11 +229,11 @@ Window {
             color: win.th.onFill(row, row.heading ? win.th.textSecondary : win.th.text)
         }
         HoverHandler { id: rowHover; enabled: !row.heading; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: !row.heading; onTapped: events.showPart(row.modelData.part) }
+        TapHandler { enabled: !row.heading; onTapped: win.go(row.modelData.part) }
         Rectangle { visible: row.activeFocus; anchors.fill: parent; radius: 4; color: "transparent"; border.width: 2; border.color: win.th.text }
         Accessible.role: heading ? Accessible.Heading : Accessible.PageTab
         Accessible.name: heading ? modelData.heading : modelData.label
         Accessible.selected: chosen
-        Accessible.onPressAction: if (!row.heading) events.showPart(row.modelData.part)
+        Accessible.onPressAction: if (!row.heading) win.go(row.modelData.part)
     }
 }

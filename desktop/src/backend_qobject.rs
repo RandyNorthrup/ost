@@ -700,8 +700,14 @@ impl qobject::Backend {
         if matches!(reason, crate::account_restart::Reason::SessionEnded { .. }) {
             self.as_mut().begin_sign_in();
         }
-        self.as_mut()
-            .set_status_text(QString::from(refusal_words(reason).as_str()));
+        let mut words = refusal_words(reason);
+        if crate::event_forms_kept::take_lost() {
+            words = format!(
+                "{words} {}",
+                tr("What you typed for a new event couldn't be kept.")
+            );
+        }
+        self.as_mut().set_status_text(QString::from(words.as_str()));
         if restart {
             self.restart_when_free(refused);
         }
@@ -3922,6 +3928,38 @@ impl qobject::Backend {
         QString::default()
     }
 
+    /// A refused sign-in (draftsDue, before anything is sealed): the form
+    /// kept as the drafts are, for the account the window was loaded for.
+    pub fn keep_event_form(&self, key: &QString, form: &QString) {
+        let kept = if drafts_sealed() {
+            Err(anyhow::anyhow!("the drafts are sealed"))
+        } else {
+            state_file(crate::event_forms_kept::STEM)
+                .ok_or_else(|| anyhow::anyhow!("no state directory"))
+                .and_then(|path| {
+                    let me = self.user_mri().to_string();
+                    crate::event_forms_kept::keep(&path, &me, &key.to_string(), &form.to_string())
+                })
+        };
+        if let Err(e) = kept {
+            tracing::warn!("an event's form wasn't kept: {}", short_error(&e));
+            crate::event_forms_kept::lost();
+        }
+    }
+
+    /// The forms kept for the account signed in now; none while it isn't
+    /// known, or for another.
+    pub fn take_event_forms(&self) -> QString {
+        let me = config_self_mri();
+        let forms = state_file(crate::event_forms_kept::STEM)
+            .map(|path| crate::event_forms_kept::take(&path, me.as_deref()))
+            .unwrap_or_default();
+        if !forms.is_empty() {
+            tracing::info!(forms = forms.len(), "unsaved event forms given back");
+        }
+        QString::from(serde_json::json!(forms).to_string().as_str())
+    }
+
     pub fn tenant_id(&self) -> QString {
         QString::from(
             teams_cli::config::Config::load()
@@ -4272,10 +4310,14 @@ impl qobject::Backend {
                     "saveEmailTemplate" => {
                         api::events::update_email_template(&client, &s("id"), &s("templateId"), p.get("template").unwrap_or(&json!({}))).await
                     }
-                    // Your events policy and Events' ECS gates (email
-                    // editing, immersive collections).
+                    // Your events policy (who an event may be open to) and
+                    // Events' ECS gates (email editing, immersive
+                    // collections).
                     "policy" => {
-                        let pol = api::custom_emoji::effective_policies(&client, &["teamsEventsPolicy"]).await.unwrap_or_default();
+                        let read = api::custom_emoji::effective_policies(&client, &["teamsEventsPolicy"]).await
+                            .inspect_err(|e| tracing::warn!("events: the policy wasn't read: {}", short_error(e))).ok();
+                        let access = api::event_access::rules(read.as_ref(), api::ecs::setting("virtualEvents", "enableTownHallEventAccessbyAdminPolicy").as_ref());
+                        let pol = read.unwrap_or_default();
                         let find = |k: &str| -> Option<serde_json::Value> {
                             fn walk(v: &serde_json::Value, k: &str) -> Option<serde_json::Value> {
                                 match v {
@@ -4290,8 +4332,9 @@ impl qobject::Backend {
                         let flag = api::ecs::setting("virtualEvents", "enableImmersiveContentManagementInMeetApp");
                         let immersive = find("immersiveEvents");
                         let editing = find("allowEmailEditing");
-                        tracing::info!(?flag, ?immersive, ?editing, "events: policy");
-                        Ok(json!({ "immersiveCollections": api::immersive::management_enabled(flag.as_ref(), immersive.as_ref()),
+                        tracing::info!(?flag, ?immersive, ?editing, %access, "events: policy");
+                        Ok(json!({ "access": access,
+                                   "immersiveCollections": api::immersive::management_enabled(flag.as_ref(), immersive.as_ref()),
                                    "emailEditing": editing.as_ref().and_then(|v| v.as_str()).is_some_and(|v| v.eq_ignore_ascii_case("enabled")) }))
                     }
                     "theme" => api::events::theme(&client, &s("id")).await,

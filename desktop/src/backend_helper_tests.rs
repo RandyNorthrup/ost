@@ -1951,9 +1951,11 @@ fn sign_out_removes_only_this_profiles_state_files() {
         "outbox.json",
         "drafts.json",
         "chat-requests.json",
+        "event-forms.json",
         "outbox-test2.json",
         "drafts-test2.json",
         "chat-requests-test2.json",
+        "event-forms-test2.json",
         "desktop.json",
     ];
     for n in names {
@@ -1971,6 +1973,7 @@ fn sign_out_removes_only_this_profiles_state_files() {
             "chat-requests-test2.json",
             "desktop.json",
             "drafts-test2.json",
+            "event-forms-test2.json",
             "outbox-test2.json"
         ]
     );
@@ -2216,6 +2219,9 @@ fn a_refused_accounts_drafts_never_reach_the_next_account() {
         save_drafts_at(&path, drafts.as_ref().unwrap()).unwrap(),
         DraftsSaved::Written
     );
+    // (And an event's form it closed, TASK-1245.)
+    let form = dir.join("event-forms.json");
+    crate::event_forms_kept::keep(&form, "8:orgid:a", "webinar", "A's form").unwrap();
     // The refusal seals; B's load seals again: still sealed, A's file as it was.
     seal_drafts(&mut drafts);
     seal_drafts(&mut drafts);
@@ -2224,6 +2230,7 @@ fn a_refused_accounts_drafts_never_reach_the_next_account() {
     // A's kept state goes, then B's own drafts are opened.
     assert!(forget_another_accounts_files_in(&dir, None, &b, &[]));
     assert!(!path.exists(), "A's drafts file went");
+    assert!(!form.exists(), "and A's event form");
     assert!(unseal_drafts(&mut drafts));
     assert!(drafts.is_none(), "read again from B's own file");
     assert!(

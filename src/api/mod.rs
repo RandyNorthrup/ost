@@ -50,6 +50,7 @@ pub mod ecs;
 pub mod editor;
 pub mod emoticons;
 pub mod engagement;
+pub mod event_access;
 pub mod event_form;
 pub mod event_highlights;
 pub mod events;

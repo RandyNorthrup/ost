@@ -1150,6 +1150,16 @@ pub mod qobject {
         #[qinvokable]
         fn tenant_id(self: &Backend) -> QString;
 
+        /// Keep an unsaved webinar or town hall form (its template key and
+        /// its fields as JSON) as a refused sign-in closes its window
+        /// (TASK-1245).
+        #[qinvokable]
+        fn keep_event_form(self: &Backend, key: &QString, form: &QString);
+        /// The forms kept for the account signed in, by template key (JSON);
+        /// each is given back once.
+        #[qinvokable]
+        fn take_event_forms(self: &Backend) -> QString;
+
         /// Tell the service you've done an engagement action (Teams'
         /// tracked actions), unless it knows already.
         #[qinvokable]
@@ -9726,12 +9736,13 @@ pub(crate) async fn cancel_client(account: &str) -> anyhow::Result<TeamsClient> 
     Ok(client)
 }
 
-const PROFILE_STATE_STEMS: [&str; 5] = [
+const PROFILE_STATE_STEMS: [&str; 6] = [
     OUTBOX_STEM,
     DRAFTS_STEM,
     REQUESTS_STEM,
     ACCOUNT_STEM,
     CANCELS_STEM,
+    crate::event_forms_kept::STEM,
 ];
 
 /// The chat requests you answered here, by chat id ("Accepted" or

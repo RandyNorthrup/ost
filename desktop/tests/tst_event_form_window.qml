@@ -11,14 +11,25 @@ import "../qml" as Ost
 // window of its own (EventFormWindow, TASK-0831): its size and title, its
 // header, navigation, bar and sections; what is typed kept over a failed
 // save and asked about on closing; two windows apart; another account's
-// sign-in. The events service is this file's: `asked` holds the requests,
-// `answer` answers one. Offscreen (tools/ci/qml-tests.sh).
+// sign-in; who may see the event by the organization's policy, saving before
+// the navigation goes on, and the form back after a refused sign-in
+// (TASK-1245). The events service is this file's: `asked` holds the requests,
+// `answer` answers one, `policy` answers the policy's at once (null: not
+// yet). Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
     width: 1225
     height: 712
 
     property var asked: []
+    property var policy: null
+    /// What the backend keeps of the forms a refused sign-in closed.
+    property var keptForms: ({})
+    // The policy's rules as the engine gives them (api::event_access).
+    function rules(webinar, townhall) {
+        const r = (p, none) => ({ policy: p, refused: !p ? none : p === "Everyone" ? [] : p.indexOf("Invited") === 0 ? ["Public", "Organization"] : ["Public"] })
+        return { access: { app: { webinar: r(webinar, []), townhall: r(townhall, []) }, classic: { webinar: r(webinar, ["Public"]), townhall: r(townhall, []) } } }
+    }
     Ost.Theme { id: theme }
     Backend {
         id: backend
@@ -26,7 +37,12 @@ Item {
         mockReturns: ({
             regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy", shortDateNoYear: "M/d", longDate: "dddd, MMMM d, yyyy", longDateNoYear: "dddd, MMMM d" }),
             tenantId: "t1",
-            eventsRequest: (kind, id, payload) => { top.asked = top.asked.concat([{ kind: kind, id: id, payload: JSON.parse(payload) }]) }
+            eventsRequest: (kind, id, payload) => {
+                top.asked = top.asked.concat([{ kind: kind, id: id, payload: JSON.parse(payload) }])
+                if (kind === "policy" && top.policy) backend.eventsReply(id, JSON.stringify(top.policy))
+            },
+            keepEventForm: (key, form) => { top.keptForms = Object.assign({}, top.keptForms, { [key]: form }) },
+            takeEventForms: () => { const k = top.keptForms; top.keptForms = {}; return JSON.stringify(k) }
         })
     }
     ChatBackend { id: chatBackend }
@@ -45,6 +61,9 @@ Item {
         function init() {
             failOnWarning(/TypeError|ReferenceError|is not a function|Unable to assign/)
             top.asked = []
+            top.policy = top.rules("Everyone", "Everyone")
+            top.keptForms = {}
+            backend.signedIn = true
             const c = Qt.createComponent("../qml/EventFormWindows.qml")
             compare(c.status, Component.Ready, "New ▸ Webinar has a window of its own " + c.errorString())
             opener = createTemporaryObject(c, top, { th: theme })
@@ -258,10 +277,12 @@ Item {
         // The Emails page opened before the first Save fills once it is saved.
         function test_the_emails_page_that_waited_is_filled() {
             const w = openForm("webinar")
-            w.view.showPart("emails")
+            nav(w, "Emails").Accessible.pressAction()
             compare(request("emailTemplates").length, 0, "no event yet")
-            press(w, "saveEvent")
+            tryCompare(w.saveQuestion, "opened", true)
+            find(w.saveQuestion.contentItem, it => it.objectName === "unsavedSave").clicked()
             answer(request("create")[0], { id: "e1", card: { id: "e1", title: "Webinar", state: "Draft" } })
+            tryVerify(() => request("emailTemplates").length > 0, 1000, "the page asked for opens")
             compare(request("emailTemplates").map(r => r.payload.id), ["e1"])
             answer(request("emailTemplates")[0], { emailTemplates: [{ templateType: "EventCancellation" }] })
             compare((w.view.emailTemplateList || []).length, 1)
@@ -461,7 +482,10 @@ Item {
         // The navigation is one Tab stop, the arrows go through its pages (its
         // groups' titles skipped), Enter opens one.
         function test_the_navigation_by_keyboard() {
-            const w = openForm("webinar"), page = here(w), at = () => String(top.Window.activeFocusItem.Accessible.name)
+            const w = openForm("webinar")
+            press(w, "saveEvent")
+            answer(request("create")[0], { id: "e1", card: { id: "e1", title: "Webinar", state: "Draft" } })
+            const page = here(w), at = () => String(top.Window.activeFocusItem.Accessible.name)
             const shows = t => all(page, it => it.text === t).length > 0
             const go = l => all(page, it => it.modelData !== undefined && it.modelData.label === l)[0]
             verify(go("Details").Accessible.selected)
@@ -473,7 +497,8 @@ Item {
             keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); compare(at(), "Configuration", "past Registration's title")
             keyClick(Qt.Key_Space); verify(shows("Turn on registration?"))
             keyClick(Qt.Key_Down); keyClick(Qt.Key_Down); compare(at(), "Emails")
-            keyClick(Qt.Key_Return); verify(shows("Available after you save."), "needs the event")
+            keyClick(Qt.Key_Return); verify(go("Emails").Accessible.selected)
+            compare(request("emailTemplates").length, 1, "the event's emails")
             keyClick(Qt.Key_Home); keyClick(Qt.Key_Return)
             compare(all(page, it => it.selectByMouse !== undefined && String(it.Accessible.name) === "Title")[0].text, "Webinar", "the form as it was left")
         }
@@ -528,6 +553,170 @@ Item {
             answer(r, { id: "e1" })
             wait(0)
             compare(field(openForm("webinar"), "Title").text, "Webinar", "a new one has nothing of it")
+            compare(top.keptForms, {}, "nor is it kept")
+        }
+
+        function choice(w, n) { const c = all(w.contentItem, it => it.Accessible.role === Accessible.RadioButton && String(it.Accessible.name) === n)[0]; verify(c, n); return c }
+        function chosen(w) { return all(w.contentItem, it => it.Accessible.role === Accessible.RadioButton && it.Accessible.checked).map(it => String(it.Accessible.name)) }
+        function sentAccess(w) { w.view.saveForm(); const c = request("create"); answer(c[c.length - 1], { error: "no" }); return c[c.length - 1].payload.access }
+
+        // A webinar is Public, from the start, only where the policy lets
+        // everyone in; else its two choices are fixed on Your organization.
+        // None of it is a change to ask about.
+        function test_a_webinar_is_open_to_whom_the_policy_says_data() {
+            return [{ tag: "Everyone", policy: "Everyone", first: "Public", free: true },
+                    { tag: "org", policy: "EveryoneInCompanyExcludingGuests", first: "Your organization", free: false }]
+        }
+        function test_a_webinar_is_open_to_whom_the_policy_says(d) {
+            top.policy = null
+            const w = openForm("webinar"), other = d.first === "Public" ? "Your organization" : "Public"
+            compare(chosen(w), ["Your organization"], "not Public before the policy says so")
+            choice(w, "Public").Accessible.pressAction()
+            compare(chosen(w), ["Your organization"], "nor can it be picked")
+            answer(request("policy")[0], top.rules(d.policy, "Everyone"))
+            compare(chosen(w), [d.first])
+            verify(!w.view.formChanged(), "not a change of yours")
+            verify(!named(w, "accessNote").visible)
+            compare(choice(w, "Public").usable, d.free)
+            compare(String(choice(w, "Public").Accessible.description).indexOf("restricted by your organization's webinar policy") >= 0, !d.free)
+            choice(w, other).Accessible.pressAction()
+            compare(chosen(w), [d.free ? other : d.first])
+            compare(sentAccess(w), d.free ? "Organization" : "Organization")
+        }
+
+        // The policy that comes late leaves what was picked, if it may be.
+        function test_a_late_policy_keeps_what_was_picked_data() {
+            return [{ tag: "allowed", policy: "Everyone", stays: "Public" }, { tag: "refused", policy: "EveryoneInOrganizationAndGuests", stays: "Your organization" }]
+        }
+        function test_a_late_policy_keeps_what_was_picked(d) {
+            top.policy = null
+            const w = openForm("townhall")
+            choice(w, "Public").Accessible.pressAction()
+            compare(chosen(w), ["Public"], "a town hall's policy isn't known yet")
+            answer(request("policy")[0], top.rules("Everyone", d.policy))
+            compare(chosen(w), [d.stays])
+            compare(w.view.formChanged(), d.stays === "Public", "what stayed of it is a change")
+        }
+
+        // Teams' words for what a town hall's policy rules out.
+        function test_a_town_halls_policy_is_told_data() {
+            return [{ tag: "EveryoneInOrganizationAndGuests", says: "The \"Public\" option has not been enabled by your IT Admin.", free: [false, true, true], first: "Your organization" },
+                    { tag: "EveryoneInOrganization", says: "The \"Public\" and \"guests of your organization\" options have not been enabled by your IT Admin.", free: [false, true, true], first: "Your organization" },
+                    { tag: "InvitedUsersInOrganizationAndGuests", says: "The \"Public\" and \"Your organization\" options have not been enabled by your IT Admin.", free: [false, false, true], first: "People and groups" }]
+        }
+        function test_a_town_halls_policy_is_told(d) {
+            top.policy = top.rules("Everyone", d.tag)
+            const w = openForm("townhall")
+            compare(["Public", "Your organization", "People and groups"].map(n => choice(w, n).usable), d.free)
+            compare(chosen(w), [d.first])
+            const note = named(w, "accessNote")
+            verify(note.visible); compare(note.words, d.says)
+            verify(!named(w, "policyAgain").visible, "nothing to try again")
+            named(w, "accessNoteClose").clicked()
+            verify(!note.visible)
+        }
+
+        // A policy that couldn't be read: said, and asked again.
+        function test_an_unread_policy_is_said() {
+            for (const unread of [{ error: "offline" }, top.rules("", "")]) {
+                top.policy = unread
+                const w = openForm("webinar"), t = openForm("townhall")
+                verify(named(w, "accessNote").visible && named(t, "accessNote").visible)
+                verify(named(w, "accessNote").words.indexOf("only be for your organization") >= 0)
+                verify(named(t, "accessNote").words.indexOf("Saving may fail") >= 0)
+                compare([chosen(w), choice(w, "Public").usable], [["Your organization"], false])
+                compare(choice(t, "Public").usable, true, "offered, and said so")
+                top.policy = top.rules("Everyone", "Everyone")
+                press(w, "policyAgain")
+                verify(!named(w, "accessNote").visible)
+                compare(chosen(w), ["Public"])
+                w.leave(); t.leave()
+                wait(0)
+            }
+        }
+
+        // Another page of the navigation before the first Save.
+        function test_the_navigation_asks_to_save_first() {
+            const w = openForm("webinar"), q = w.saveQuestion
+            const inside = name => find(q.contentItem, it => it.objectName === name)
+            nav(w, "Details").Accessible.pressAction()
+            wait(0); verify(!q.visible, "the page that shows asks nothing")
+            nav(w, "Presenter bios").Accessible.pressAction()
+            tryCompare(q, "opened", true)
+            compare(all(q.contentItem, it => typeof it.text === "string" && it.text !== "" && it.objectName === "").map(it => it.text),
+                    ["Save your details first", "Please fill out and save your details before continuing.", "Cancel", "Save"])
+            inside("unsavedDiscard").clicked()
+            tryCompare(q, "opened", false)
+            verify(w.visible, "Cancel only goes back"); compare(w.view.part, "details"); compare(request("create").length, 0)
+
+            // A save that fails: it stays, with the reason, the page as it was.
+            nav(w, "Presenter bios").Accessible.pressAction()
+            tryCompare(q, "opened", true)
+            inside("unsavedSave").clicked()
+            answer(request("create")[0], { error: "The service said no" })
+            verify(q.opened); compare(w.view.part, "details")
+            verify(inside("unsavedProblem").visible && inside("unsavedProblem").text.indexOf("The service said no") >= 0, inside("unsavedProblem").text)
+
+            // Closed while it saves: saved, and the page stays.
+            inside("unsavedSave").clicked()
+            q.close()
+            tryCompare(q, "opened", false)
+            answer(request("create")[1], { id: "e1", card: { id: "e1", title: "Webinar", state: "Draft" } })
+            wait(20); compare(w.view.part, "details", "nobody waits for the page any more")
+
+            nav(w, "Presenter bios").Accessible.pressAction()
+            compare(w.view.part, "bios", "saved: it opens at once"); verify(!q.visible)
+        }
+
+        // A refused sign-in closes the window; what wasn't saved is back, as
+        // it was, once the same account is signed in. (Another account finds
+        // nothing: the backend's own tests.)
+        function test_a_refused_sign_in_gives_the_form_back() {
+            const w = openForm("webinar"), t = openForm("townhall")
+            field(w, "Title").text = "Quarterly"
+            w.view.descriptionForTest("What we did")
+            // (The rich text's stand-in: what the description exports, and
+            // what the new window's is given.)
+            const rich = win => (field(win, "Description").data || []).find(c => typeof c.exportHtml === "function")
+            rich(w).mockReturns = { exportHtml: () => "<p>What we did</p>" }
+            choice(w, "Your organization").Accessible.pressAction()
+            named(w, "saveEvent").forceActiveFocus()
+            chatBackend.draftsDue()
+            compare(Object.keys(top.keptForms), ["webinar"], "the town hall has nothing unsaved")
+            chatBackend.accountGone()
+            compare(Object.keys(opener.windows), [], "gone with the sign-in")
+            backend.signedIn = false
+            wait(0); compare(Object.keys(opener.windows), [])
+            backend.signedIn = true
+            tryVerify(() => Object.keys(opener.windows).length === 1, 1000, "back")
+            const b = opener.windows["webinar"]
+            compare(field(b, "Title").text, "Quarterly")
+            compare(chosen(b), ["Your organization"])
+            verify(named(b, "eventNotice").text.indexOf("Your sign-in ended") === 0, "and it says why")
+            compare(rich(b).mockCalls.filter(c => c[0] === "importHtml").map(c => c[1]), ["<p>What we did</p>"])
+            verify(b.view.formChanged(), "still not saved")
+            press(b, "saveEvent")
+            const p = request("create")[0].payload
+            compare([p.title, p.access], ["Quarterly", "Organization"])
+            // Once: the next sign-in opens nothing.
+            answer(request("create")[0], { id: "e1", card: { id: "e1", title: "Quarterly", state: "Draft" } })
+            b.leave()
+            backend.signedIn = false; backend.signedIn = true
+            wait(20); compare(Object.keys(opener.windows), [])
+        }
+
+        // A saved draft's unsaved changes come back on that draft.
+        function test_a_drafts_changes_come_back_on_the_draft() {
+            const w = openForm("webinar")
+            press(w, "saveEvent")
+            answer(request("create")[0], { id: "e1", card: { id: "e1", title: "Webinar", state: "Draft" } })
+            field(w, "Title").text = "Renamed"
+            chatBackend.draftsDue(); chatBackend.accountGone()
+            backend.signedIn = false; backend.signedIn = true
+            tryVerify(() => Object.keys(opener.windows).length === 1, 1000, "back")
+            const b = opener.windows["webinar"]
+            const up = saveAgain(b)
+            compare([up.payload.id, up.payload.title, request("create").length], ["e1", "Renamed", 1])
         }
     }
 }

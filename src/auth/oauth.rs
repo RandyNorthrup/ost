@@ -1483,7 +1483,7 @@ fn remove_desktop_account_files(
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => tracing::warn!("couldn't remove {}: {e}", timelines.display()),
     }
-    for stem in ["outbox", "drafts", "chat-requests"] {
+    for stem in ["outbox", "drafts", "chat-requests", "event-forms"] {
         let f = state.join(format!("{stem}{suffix}.json"));
         match std::fs::remove_file(&f) {
             Ok(()) => {}
@@ -1560,6 +1560,7 @@ mod logout_tests {
             "outbox.json",
             "drafts.json",
             "chat-requests.json",
+            "event-forms.json",
             "outbox-test2.json",
             "drafts-test2.json",
             "ddv.json",

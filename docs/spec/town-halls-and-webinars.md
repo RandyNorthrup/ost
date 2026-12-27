@@ -38,6 +38,23 @@ Events app basics: docs/spec/events.md.
   - A new webinar is Public when your organization's policy lets everyone
     in, else Your organization; a town hall is Your organization. Attendee
     emails start on; a public webinar's sharing starts off.
+  - The policies are `teamsEventsPolicy.eventAccessType` (a webinar) and
+    `teamsEventsPolicy.townhallEventAttendeeAccess` (a town hall):
+    Everyone, EveryoneInOrganizationAndGuests, EveryoneInOrganization,
+    InvitedUsersInOrganizationAndGuests (a webinar's also EveryoneInCompany
+    and EveryoneInCompanyExcludingGuests). Where a webinar's isn't Everyone,
+    both of its choices are disabled, Your organization chosen. A town
+    hall's is asked where `enableTownHallEventAccessbyAdminPolicy` is on:
+    Public is disabled, with Your organization too for InvitedUsers…, and a
+    warning bar under the choices says so ("The "Public" option has not been
+    enabled by your IT Admin."; it can be closed).
+  - The Events app's form disables the same choices with a tooltip ("This
+    option is restricted by your organization's webinar policy.", "… town
+    hall policy.") and starts a webinar with the first that is left. A
+    policy it doesn't have restricts nothing there.
+  - Before the first Save another page of the navigation asks "Save your
+    details first", "Please fill out and save your details before
+    continuing.", Cancel and Save.
   - "Allow sharing to social media from event site" shows for a public
     webinar only. `isSocialShareEnabled` is null for every event that isn't
     public; choosing Public sets it to false for a webinar and true for a
@@ -55,15 +72,21 @@ Events app basics: docs/spec/events.md.
     isRegistrationEnabled, isDiscoverable}`, `communicationProperties` and
     `eventCapacityProperties {maxEventCapacity, isBaseEventExperience}`;
     `allowMeetingChat` is Enabled, Disabled or InMeeting.
-- **Where OST's window still differs from that code**: before the first
-  Save another page of the navigation asks "Save your details first" (OST
-  shows the page, "Available after you save." where it needs the event); a
-  published event's closing question offers to send updates; Publish site
-  asks "Ready to publish?" (OST: the Events app's own question); the
-  organizer is a presenter from the start; the policy isn't asked for a
-  webinar's first access; and a new event is sent as the Events app's form
-  sends it (`clientTags.version` "2.0", `enableOneEventsArtifacts` true)
-  where the classic form has "1.0" and false.
+- **OST and the policy** (TASK-1245; `api::event_access`): both forms
+  follow it as above. OST also asks a town hall's in the classic form where
+  that ECS setting isn't known; starts with Your organization, never Public,
+  until the policy is known; and says when it couldn't be read, with Try
+  again.
+- **A refused sign-in** closes OST's window. What wasn't saved is kept for
+  that account (`event-forms.json`) and its form opens again, with a note,
+  once the same account is signed in; another account's sign-in or a
+  sign-out removes it (TASK-1245).
+- **Where OST's window still differs from that code**: a published event's
+  closing question offers to send updates; Publish site asks "Ready to
+  publish?" (OST: the Events app's own question); the organizer is a
+  presenter from the start; and a new event is sent as the Events app's
+  form sends it (`clientTags.version` "2.0", `enableOneEventsArtifacts`
+  true) where the classic form has "1.0" and false.
 - **Town hall form** ("New town hall"), differences from Create from
   scratch:
   - Set up experience and options: capacity 1,000 / **3,000** (default) /

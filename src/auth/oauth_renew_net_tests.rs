@@ -360,7 +360,7 @@ fn a_sign_out_removes_only_this_profiles_desktop_files() {
         std::fs::write(cache.join(format!("timelines{p}/x/t.json")), "{}").unwrap();
     }
     std::fs::create_dir_all(&state).unwrap();
-    for stem in ["outbox", "drafts", "chat-requests"] {
+    for stem in ["outbox", "drafts", "chat-requests", "event-forms"] {
         for p in ["", "-work2"] {
             std::fs::write(state.join(format!("{stem}{p}.json")), "[]").unwrap();
         }
@@ -370,7 +370,7 @@ fn a_sign_out_removes_only_this_profiles_desktop_files() {
 
     remove_desktop_account_files(&cache, &state, None);
     assert!(!cache.join("timelines").exists());
-    for stem in ["outbox", "drafts", "chat-requests"] {
+    for stem in ["outbox", "drafts", "chat-requests", "event-forms"] {
         assert!(!state.join(format!("{stem}.json")).exists());
         assert!(state.join(format!("{stem}-work2.json")).exists());
     }

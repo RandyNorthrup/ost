@@ -30,6 +30,7 @@ mod clip_mask;
 mod compose_pictures;
 mod desktop_dnd;
 mod edit_drafts;
+mod event_forms_kept;
 mod failed_actions;
 mod ffi;
 #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]

@@ -262,14 +262,14 @@ Rectangle {
     function startFormKey(key) { const t = templates.find(x => x.key === key); if (t) { filtersOpen = false; startForm(t) } }
     /// Whether an event's person is a guest or in another organization.
     function isExternal(p) { return EventPeople.isExternal(p, Backends.core.tenantId()) }
-    /// The window's navigation: the form's own pages, the event's (once it
-    /// is saved; the form says so before), or a dialog over what shows.
+    /// The window's navigation: the form's own pages, the event's (the
+    /// window has it saved first), or a dialog over what shows.
     function showPart(p) {
         if (p === "apps") { connectApps.openNow(); return }
         if (p === "theming" && form.sourceId) { branding.openNow(); return }
         part = p
         previewOn = p === "draft"
-        if (!form.sourceId || ["details", "bios", "registration"].indexOf(p) >= 0) { form.contentY = 0; page = "form"; return }
+        if (["details", "bios", "registration"].indexOf(p) >= 0) { form.contentY = 0; page = "form"; return }
         eventTab = p === "reports" ? "insights" : p === "draft" ? "overview" : "people"
         page = "event"
         if (eventTab === "people") loadPeopleTab()
@@ -280,6 +280,13 @@ Rectangle {
     readonly property bool formSaved: form.sourceId !== ""
     readonly property bool formNamed: nameField.text.trim() !== ""
     function formChanged() { return form.changed() }
+    /// The classic form as it is, for the same account's next sign-in, and
+    /// back into a new window's form.
+    function formKept() { return JSON.stringify(form.keep()) }
+    function giveFormBack(text) {
+        form.giveBack(JSON.parse(text))
+        if (form.sourceId) loadEvent({ id: form.sourceId, title: nameField.text.trim() })
+    }
     function saveForm() { form.saveClassic() }
     function shareEvent() { shareDialog.openFor(current, false) }
     /// Publish: what changed is saved first, then "Ready to publish your
@@ -560,7 +567,7 @@ Rectangle {
     function duplicateEvent(card) {
         call("event", { id: card.id }, v => {
             if (v.error) { toast({ text: qsTr("Couldn't open the event.") + " " + v.error, intent: "error" }); return }
-            form.fill(v); form.mode = "duplicate"; form.sourceId = card.id; page = "form"
+            form.fill(v); form.mode = "duplicate"; form.sourceId = card.id; form.settleAccess(); page = "form"
         })
     }
     // A saved template's Schedule: a new event from it (Teams keeps
@@ -569,7 +576,7 @@ Rectangle {
         const now = new Date(), s = new Date(now)
         s.setMinutes(now.getMinutes() < 30 ? 30 : 60, 0, 0)
         const d = Object.assign({}, t.data, { start: s.toISOString(), end: new Date(s.getTime() + 30 * 60000).toISOString() })
-        form.fill(d); form.mode = "new"; page = "form"
+        form.fill(d); form.mode = "new"; form.settleAccess(); page = "form"
         if (!features) call("features", {}, f => { if (!f.error) features = f })
     }
     function editTemplate(t) {
@@ -613,7 +620,7 @@ Rectangle {
         if (!classic) reload()
         if (!classic) call("pinned", {}, v => { if (!v.error && v.pinned !== pinned) { pinned = v.pinned; pinToggled(v.pinned) } })
         call("zones", {}, v => { if (!v.error) { zones = v.zones || []; localZone = v.local || "" } })
-        call("policy", {}, v => { if (!v.error) eventsPolicy = v })
+        loadPolicy()
     }
     onVisibleChanged: if (visible && page === "" && !classic) reload()
     function stateForTest() {
@@ -624,7 +631,7 @@ Rectangle {
                                 pinned: pinned, zones: zones.length, localZone: localZone,
                                 seeMore: seeMore ? { title: seeMore.title, items: seeMore.items.length, total: seeMore.total } : null,
                                 templates: savedTemplates ? savedTemplates.map(t => t.name) : null,
-                                form: page === "form" ? { mode: form.mode, title: form.title, zone: form.zone, team: form.team.map(p => p.name), presenters: form.presenters.map(p => p.name),
+                                form: page === "form" ? { mode: form.mode, title: form.title, access: form.access, refused: form.accessRule.refused, zone: form.zone, team: form.team.map(p => p.name), presenters: form.presenters.map(p => p.name),
                                                           attendees: form.attendees.map(p => p.name), rooms: form.rooms.map(p => p.name), options: Object.keys(form.optionChanges),
                                                           stage: [stagePreview.visible, stagePreview.x, stagePreview.y, stagePreview.width, stagePreview.parent ? stagePreview.parent.width : -1, form.open] } : null,
                                 eventTab: page === "event" ? eventTab : "", preview: previewOn,
@@ -2271,7 +2278,39 @@ Rectangle {
         /// An access choice picked. In the classic form only a public event's
         /// site can be shared to social media: a webinar's switch starts off,
         /// a town hall has none and is always shareable (Teams 26334's own form).
-        function pickAccess(a) { access = a; if (root.classic) socialShare = a === "Public" && townHall }
+        function pickAccess(a) { if (!canBe(a)) return; setAccess(a); accessPicked = true }
+        function setAccess(a) { access = a; if (root.classic) socialShare = a === "Public" && townHall }
+        /// Who the organization's events policy lets an event be open to:
+        /// {policy, refused}. Until it is known ("") nothing is refused but
+        /// a classic webinar's Public, as in Teams.
+        readonly property var accessRule: {
+            const rules = (root.eventsPolicy.access || {})[root.classic ? "classic" : "app"]
+            return rules ? rules[townHall ? "townhall" : "webinar"] : { policy: "", refused: root.classic && !townHall ? ["Public"] : [] }
+        }
+        /// Whether the event can be open to `a`. (The classic webinar's two
+        /// choices are both fixed where it can't be Public; a draft that is
+        /// can still leave it.)
+        function canBe(a) {
+            const out = accessRule.refused
+            return out.indexOf(a) < 0 && !(root.classic && !townHall && out.length && out.indexOf(access) < 0)
+        }
+        /// The access was picked here, or came with the event or template.
+        property bool accessPicked: false
+        /// A new event's own first choice: the template's, but Public only
+        /// once the policy is known.
+        function ownAccess() { return template.access && (template.access !== "Public" || accessRule.policy) ? template.access : "Organization" }
+        /// A new event's access by the policy, once that was asked: its own
+        /// first choice, or the one picked, and never one the policy
+        /// refuses. An event that exists keeps what it has. Not a change to
+        /// ask about on closing.
+        function settleAccess() {
+            if (!root.policyAnswered || mode === "edit" || mode === "template") return
+            const want = [accessPicked ? access : ownAccess(), "Organization", "Public", "Private"].find(a => accessRule.refused.indexOf(a) < 0)
+            if (!want || want === access) return
+            const untouched = snapshot() === kept
+            setAccess(want)
+            if (untouched) kept = snapshot()
+        }
         /// The classic form's event is published: its access, registration and
         /// attendee emails stay as they are.
         readonly property bool published: root.classic && !!root.current && root.current.state === "Published"
@@ -2284,6 +2323,24 @@ Rectangle {
         /// before it closes with others.
         property string kept: ""
         function snapshot() { const p = payload(); delete p.sessionId; return JSON.stringify(p) }
+        /// What a kept form holds, as it is; beside these its title, its
+        /// description and its times.
+        readonly property var keptFields: ["access", "accessPicked", "registration", "greenRoom", "mic", "camera", "react", "chat", "qna", "capacity", "large", "attendeeView",
+            "attendeeEmails", "socialShare", "zone", "team", "presenters", "attendees", "rooms", "optionChanges", "eventOptions", "promo", "discoverable", "sessionId", "sourceId", "kept"]
+        function keep() {
+            const k = { title: nameField.text, description: payload().description, start: start.toISOString(), end: end.toISOString() }
+            for (const f of keptFields) k[f] = form[f]
+            return k
+        }
+        function giveBack(k) {
+            nameField.text = k.title
+            description.text = ""
+            if (k.description) rich.importHtml(k.description, root.th.brand)
+            start = new Date(k.start); end = new Date(k.end)
+            for (const f of keptFields) form[f] = k[f]
+            mode = sourceId ? "edit" : "new"
+            settleAccess()
+        }
         /// The event's own meeting options (Edit details), for All options.
         property var eventOptions: null
         property var richState: ({})
@@ -2291,13 +2348,15 @@ Rectangle {
         function reset(t, s, e) {
             const th = t.type === "Townhall"
             const big = th && t.large !== false
-            template = t; start = s; end = e; access = t.access || "Organization"; registration = !!t.registration; greenRoom = t.greenRoom !== undefined ? t.greenRoom : th
+            template = t; start = s; end = e; access = ownAccess(); registration = !!t.registration; greenRoom = t.greenRoom !== undefined ? t.greenRoom : th
             mic = !big; camera = !big; react = true; chat = true; qna = true; capacity = big ? 3000 : th ? 1000 : 0; large = big; attendeeView = "Off"
             open = [true, false, false, false]; nameField.text = root.classic ? t.title : qsTr("New event"); description.text = ""; contentY = 0
             mode = "new"; sourceId = ""; sessionId = ""; promo = ""; discoverable = false; zone = root.localZone; zoneOpen = false
             team = []; presenters = []; attendees = []; rooms = []; optionChanges = ({}); eventOptions = null
             attendeeEmails = true; socialShare = false
+            accessPicked = false; accessNote.closed = false
             kept = snapshot()
+            settleAccess()
         }
         // An event's or template's fields into the form (Edit details,
         // Duplicate, Schedule, Edit template).
@@ -2307,7 +2366,7 @@ Rectangle {
             reset(type, s, e)
             nameField.text = d.title || ""
             if (d.description) rich.importHtml(d.description, root.th.brand)
-            access = d.access === "Public" ? "Public" : d.inviteOnly ? "Private" : "Organization"
+            access = d.access === "Public" ? "Public" : d.inviteOnly ? "Private" : "Organization"; accessPicked = true
             registration = !!d.registration; discoverable = !!d.discoverable; promo = d.promoImage || ""
             zone = d.timeZone || root.localZone
             team = d.team || []; presenters = d.presenters || []; attendees = d.attendees || []; rooms = d.rooms || []
@@ -2370,8 +2429,6 @@ Rectangle {
                 if (made) { mode = "edit"; sourceId = v.id }
                 root.toast({ text: made ? qsTr("Draft event created") : qsTr("Changes saved", "virtualEvents:k4ghgpdja"), intent: "success" })
                 root.loadEvent(Object.assign({}, root.current || {}, v.card || {}, { id: sourceId, title: p.title }), ok => { if (!then) return; if (ok) then(); else failed("") })
-                // (A page that waited for the event shows it now.)
-                if (made && ["details", "bios", "registration"].indexOf(root.part) < 0) root.showPart(root.part === "theming" ? "details" : root.part)
             }
             if (made) { root.call("create", p, done); return }
             // What this form doesn't show goes back as the service has it now:
@@ -2492,10 +2549,6 @@ Rectangle {
                 Column { width: parent.width; Item { width: 1; height: 16 } RegistrationSwitch {} }
             }
             // What needs the event itself, before the first Save.
-            Text {
-                visible: root.classic && ["details", "bios", "registration"].indexOf(root.part) < 0
-                x: 5; text: qsTr("Available after you save."); font.family: root.th.font; font.pixelSize: 14; color: root.th.text
-            }
             // 1. Add event details.
             Section {
                 visible: !root.classic || root.part === "details"
@@ -2781,6 +2834,12 @@ Rectangle {
                                 id: opt
                                 required property var modelData
                                 readonly property bool chosen: form.access === modelData[0]
+                                readonly property bool usable: form.canBe(modelData[0])
+                                /// Why it can't be picked (Teams' words); "" where it can.
+                                readonly property string why: usable || !form.accessRule.policy ? ""
+                                    : form.townHall ? qsTr("This option is restricted by your organization's town hall policy.", "virtualEvents:k3tme75uj")
+                                    : qsTr("This option is restricted by your organization's webinar policy.", "virtualEvents:kdt3m8kaq")
+                                opacity: usable || !accessGrid.enabled ? 1 : 0.5
                                 width: accessGrid.narrow ? formCol.width - 50 : (formCol.width - 50 - 32) / 3; height: accessGrid.narrow ? 72 : 114
                                 FluentSurface { anchors.fill: parent; depth: 2; radius: 12; color: root.th.surface; borderColor: opt.chosen ? root.th.brand : root.th.stroke }
                                 Rectangle { x: 17; y: 17; width: 36; height: 36; radius: 18; color: opt.chosen ? root.th.brandTint : root.th.pick("#F5F5F5", "#292929", "#000000")
@@ -2789,14 +2848,50 @@ Rectangle {
                                 Text { x: 65; y: 39; width: parent.width - 102; textFormat: Text.PlainText; text: opt.modelData[2]; wrapMode: Text.Wrap; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
                                 Rectangle { x: parent.width - 37; y: 18; width: 16; height: 16; radius: 8; color: "transparent"; border.width: 1; border.color: opt.chosen ? root.th.brand : root.th.textSecondary
                                     Rectangle { visible: opt.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand } }
-                                HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: form.pickAccess(opt.modelData[0]) }
+                                HoverHandler { id: optHover; cursorShape: opt.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                ToolTip.visible: why !== "" && (optHover.hovered || activeFocus); ToolTip.text: why
+                                TapHandler { enabled: opt.usable; onTapped: form.pickAccess(opt.modelData[0]) }
                                 activeFocusOnTab: true
                                 Keys.onPressed: e => root.pressKey(e, () => form.pickAccess(opt.modelData[0]))
                                 FocusRing { visible: opt.activeFocus; radius: 14 }
-                                Accessible.role: Accessible.RadioButton; Accessible.name: opt.modelData[1]; Accessible.description: opt.modelData[2]; Accessible.checked: opt.chosen
+                                Accessible.role: Accessible.RadioButton; Accessible.name: opt.modelData[1]; Accessible.description: opt.modelData[2] + (opt.why ? " " + opt.why : ""); Accessible.checked: opt.chosen
                                 Accessible.onPressAction: form.pickAccess(opt.modelData[0])
                             }
+                        }
+                    }
+                    // What the policy rules out of a classic town hall (Teams'
+                    // bar and words), or that OST couldn't read the policy: a
+                    // choice the service may refuse is never offered unsaid.
+                    Item { visible: accessNote.visible; width: 1; height: 16 }
+                    Rectangle {
+                        id: accessNote
+                        objectName: "accessNote"
+                        property bool closed: false
+                        readonly property bool unread: root.policyAnswered && !form.accessRule.policy
+                        readonly property string words: unread ? (root.classic && !form.townHall
+                                ? qsTr("OST couldn't read your organization's events policy, so this webinar can only be for your organization.")
+                                : qsTr("OST couldn't read your organization's events policy. Saving may fail if the policy doesn't allow who you chose."))
+                            : !root.classic || !form.townHall || !form.accessRule.refused.length ? ""
+                            : form.accessRule.refused.length > 1 ? qsTr("The \"Public\" and \"Your organization\" options have not been enabled by your IT Admin.", "virtualEvents:kdu3dbl3v")
+                            : form.accessRule.policy.toLowerCase() === "everyoneinorganization" ? qsTr("The \"Public\" and \"guests of your organization\" options have not been enabled by your IT Admin.", "virtualEvents:kagc2y5xf")
+                            : qsTr("The \"Public\" option has not been enabled by your IT Admin.", "virtualEvents:k8xcryrna")
+                        visible: words !== "" && !closed && !form.published
+                        width: parent.width - 2; height: Math.max(36, noteText.implicitHeight + 16); radius: 4
+                        color: root.th.pick("#FFF9F5", "#411200", "#000000"); border.color: root.th.pick("#FDCFB4", "#8A3200", "#FFFFFF"); border.width: 1
+                        FluentIcon { x: 12; y: 8; name: "warning-20"; size: 20; color: root.th.pick("#BC4B09", "#FAB28C", "#FFFFFF") }
+                        Text {
+                            id: noteText
+                            x: 40; anchors.verticalCenter: parent.verticalCenter; width: noteButtons.x - x - 8
+                            wrapMode: Text.Wrap; textFormat: Text.PlainText; text: accessNote.words
+                            font.family: root.th.font; font.pixelSize: 14; color: root.th.text
+                            Accessible.role: Accessible.AlertMessage; Accessible.name: text
+                        }
+                        Row {
+                            id: noteButtons
+                            anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                            spacing: 4
+                            Btn { objectName: "policyAgain"; visible: accessNote.unread; height: 28; text: qsTr("Try again"); onClicked: root.loadPolicy() }
+                            Btn { objectName: "accessNoteClose"; width: 28; height: 28; pad: 4; icon: "dismiss-20"; text: ""; Accessible.name: qsTr("Close"); onClicked: accessNote.closed = true }
                         }
                     }
                     Item { width: 1; height: 24 }
@@ -3754,12 +3849,24 @@ Rectangle {
             var list = Array.isArray(v) ? v : (v.emailTemplates || v.value || [])
             emailTemplateList = emailOrder.map(k => list.find(t => t.templateType === k)).filter(t => !!t)
         })
-        call("policy", {}, v => { if (!v.error) eventsPolicy = v })
+        loadPolicy()
     }
     // People & emails ▸ Email notifications (Teams 26304: the rows in this
     // order, their labels and "When it's sent").
     property var emailTemplateList: null
+    /// Your organization's events policy (the backend's "policy"): email
+    /// editing, immersive collections, and `access`, who an event may be open
+    /// to (api::event_access).
     property var eventsPolicy: ({})
+    /// Whether the policy's question was answered, well or not.
+    property bool policyAnswered: false
+    function loadPolicy() {
+        call("policy", {}, v => {
+            if (!v.error) eventsPolicy = v
+            policyAnswered = true
+            form.settleAccess()
+        })
+    }
     readonly property var emailOrder: ["AttendeeRegistration", "AttendeePendingApproval", "AttendeeCancellation", "AttendeeCancellationRequest",
         "AttendeeRegisterAfterWaitlist", "AttendeeWaitlisting", "AttendeeRejection", "EventDateTimeUpdate", "EventCancellation",
         "EventAttendeeReminder", "EventInvite", "AttendeesEventInvite", "EventRecording"]
