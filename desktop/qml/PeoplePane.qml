@@ -7,7 +7,6 @@ import com.ost.desktop
 import QtQuick.Controls
 import "cell_rows.mjs" as CellRows
 import "focus_onward.mjs" as FocusOnward
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 import "keyed_rows.js" as KeyedRows
@@ -520,8 +519,7 @@ Rectangle {
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
-        readonly property Item focusedItem: Window.activeFocusItem
-        onFocusedItemChanged: FocusScroll.reveal(list, focusedItem)
+        FocusFollow { view: list }
         // (A scope: it has the focus itself when the row under the keyboard
         // goes.)
         FocusScope {
@@ -1212,21 +1210,45 @@ Rectangle {
         }
     }
 
+    // The pane's menus. Opened by keyboard one takes the focus, on its first
+    // row, and closing gives it back. The rows are kept by what they do (`k`;
+    // keyed_rows.js): a right that comes or goes meanwhile moves them, and the
+    // keyboard along with its own. That one gone, the menu shuts: Enter never
+    // does what took its place.
+    component KeyedMenu: Popup {
+        /// [{ k, t, icon, ... }], and a line as { sep: true }.
+        property var entries: []
+        property bool byKeys: false
+        /// The row the keyboard is on.
+        property string marked: ""
+        readonly property ListModel rows: ListModel {}
+        property var rowStore: new Map()
+        property var rowState: ({})
+        /// A row's entry (`_rev`: read again when that goes up).
+        function entryOf(key, _rev) { return rowStore.get(key) || { k: "", t: "", icon: "", sep: true } }
+        function syncRows() {
+            KeyedRows.sync(rows, rowStore, rowState, entries.map(e => Object.assign({}, e, { id: e.k || "line" })), "")
+            if (visible && byKeys && marked && !rowStore.has(marked)) close()
+        }
+        onEntriesChanged: syncRows()
+        Component.onCompleted: syncRows()
+        onAboutToShow: marked = ""
+        focus: byKeys
+    }
+
     // A participant's ··· menu (measured on winpc): 187.21 wide, padding
     // 4 inside a 0.67 edge, radius 4, flush under the ··· and right-aligned
     // to it; 177.88 x 32 items 2 apart, the 20 px glyph at 6 and the label
     // (14 px #424242) at 30; a separator before Remove; Report last (Report
     // this person); Mute is disabled (#BDBDBD) for someone already muted.
-    Popup {
+    KeyedMenu {
         id: participantMenu
         property var who: ({})
         property string forId: ""
         width: 187.21; padding: 4.67
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
-        // Opened by keyboard it takes the focus, on its first row, and
-        // closing gives it back (to the row, should its button have gone).
-        property bool byKeys: false
-        focus: byKeys
+        // (Closed by keyboard, the focus goes to the row, should its button
+        // have gone.)
         onOpened: if (byKeys) { personRows.current = null; personRows.lastIndex = -1; personRows.forceActiveFocus(Qt.TabFocusReason) }
         onClosed: {
             forId = ""
@@ -1247,7 +1269,7 @@ Rectangle {
             x = pt.x - width; y = pt.y + 6
             open()
         }
-        readonly property var items: {
+        entries: {
             const w = who
             const out = []
             // Yourself (Teams' Cg for myself): Pin for me, Hide me, your
@@ -1314,13 +1336,12 @@ Rectangle {
             Keys.onBacktabPressed: participantMenu.close()
             Repeater {
                 id: personRep
-                // (By number: somebody muting would make them anew, and lose
-                // the focus.)
-                model: participantMenu.items.length
+                model: participantMenu.rows
                 Item {
                     id: mi
-                    required property int index
-                    readonly property var modelData: participantMenu.items[index] || ({ sep: true })
+                    required property string rowKey
+                    required property int rowRev
+                    readonly property var modelData: participantMenu.entryOf(rowKey, rowRev)
                     /// (The arrows pass a line.)
                     readonly property bool disabled: sep
                     onActiveFocusChanged: if (activeFocus) hcFill3.forceActiveFocus(Qt.TabFocusReason)
@@ -1355,6 +1376,7 @@ Rectangle {
                         }
                         TapHandler { enabled: !mi.sep && !mi.off; onTapped: hcFill3.press() }
                         FocusOutline {}
+                        onActiveFocusChanged: if (activeFocus) participantMenu.marked = mi.rowKey
                         Accessible.description: mi.modelData.tip || ""
                         Accessible.onPressAction: hcFill3.press()
                         Accessible.role: Accessible.MenuItem
@@ -1369,18 +1391,15 @@ Rectangle {
     // the button and flush with its right edge: padding 8 x 4 inside a
     // 0.67 edge, radius 4; items 32 tall, 2 apart, as wide as the longest
     // label + 40 (icon 20 at 6, label at 32, 6 after it).
-    Popup {
+    KeyedMenu {
         id: moreMenu
+        entries: root.moreItems
         topPadding: 8.67; bottomPadding: 8.67; leftPadding: 4.67; rightPadding: 4.67
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
         // The button's bottom-right corner; the menu's right edge follows
         // it as the menu's width settles.
         property point corner: Qt.point(0, 0)
         x: corner.x - width; y: corner.y
-        // Opened by keyboard it takes the focus, on its first row, and
-        // closing gives it back.
-        property bool byKeys: false
-        focus: byKeys
         onOpened: if (byKeys) { moreRows.current = null; moreRows.lastIndex = -1; moreRows.forceActiveFocus(Qt.TabFocusReason) }
         onClosed: byKeys = false
         function openUnder(button) {
@@ -1404,11 +1423,12 @@ Rectangle {
             Keys.onBacktabPressed: moreMenu.close()
             Repeater {
                 id: moreRep
-                model: root.moreItems.length
+                model: moreMenu.rows
                 Rectangle {
                     id: mm
-                    required property int index
-                    readonly property var modelData: root.moreItems[index] || ({ k: "", t: "", icon: "" })
+                    required property string rowKey
+                    required property int rowRev
+                    readonly property var modelData: moreMenu.entryOf(rowKey, rowRev)
                     width: moreMenu.itemWidth; height: 32; radius: 4
                     color: mmHover.hovered ? root.th.menuHover : "transparent"
                     FluentIcon { x: 6; y: 6; size: 20; name: mm.modelData.icon; color: root.th.onFill(mm, mmHover.hovered ? root.th.text : root.th.textStrong) }
@@ -1423,6 +1443,7 @@ Rectangle {
                     function press() { const k = mm.modelData.k; moreMenu.close(); root.moreAction(k) }
                     TapHandler { onTapped: mm.press() }
                     FocusOutline {}
+                    onActiveFocusChanged: if (activeFocus) moreMenu.marked = rowKey
                     Accessible.onPressAction: mm.press()
                     Accessible.role: Accessible.MenuItem
                     Accessible.name: mm.modelData.t

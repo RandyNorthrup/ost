@@ -4451,6 +4451,7 @@ struct QmlScan {
     arrow: regex::Regex,
     assign: regex::Regex,
     push: regex::Regex,
+    keyed: regex::Regex,
     id: regex::Regex,
     object: regex::Regex,
     person: regex::Regex,
@@ -4469,6 +4470,7 @@ impl QmlScan {
             arrow: re(r"^(?:\(([\w\s,]*)\)|([A-Za-z_]\w*))\s*=>\s*(\{?)"),
             assign: re(r"^([A-Za-z_][\w.]*)(\[[^\]\n]*\])?\s*="),
             push: re(r"^([A-Za-z_][\w.]*)\.push\("),
+            keyed: re(r"^KeyedRows\.sync\(\s*[\w.]+\s*,\s*([A-Za-z_][\w.]*)"),
             id: re(r"^id\s*:\s*([A-Za-z_]\w*)"),
             object: re(r"(?:^|[^\w.])([A-Z]\w*(?:\.[A-Z]\w*)*)\s*$"),
             // A person's own fields, and the models that list people
@@ -4491,7 +4493,8 @@ impl QmlScan {
     /// a binding, a declaration or a comparison) or a `push` into a
     /// property or field (not a function's own variable) whose name looks
     /// like a person's, or of a value that reads a person's fields or a
-    /// model of people. `popups`: the popup types.
+    /// model of people; and every list of rows kept in place (keyed_rows.js
+    /// copies each row into its store). `popups`: the popup types.
     fn sites(&self, src: &str, popups: &std::collections::BTreeSet<String>) -> Vec<QmlSite> {
         let code = qml_code(src);
         let b = code.as_bytes();
@@ -4612,6 +4615,11 @@ impl QmlScan {
                     target.split('.').next().unwrap_or_default().to_string()
                 }
             };
+            if let Some(m) = self.keyed.captures(rest) {
+                found.push((key(&m[1]), line_of(i), in_popup));
+                i += m[0].len();
+                continue;
+            }
             if let Some(m) = self.assign.captures(rest)
                 && !matches!(code.as_bytes().get(i + m[0].len()), Some(b'=' | b'>'))
             {
@@ -4680,7 +4688,7 @@ impl QmlScan {
 /// is one (`files`: each file's type and its source).
 fn qml_popup_types(files: &[(String, String)]) -> std::collections::BTreeSet<String> {
     let root = regex::Regex::new(r"(?m)^([A-Z][\w.]*)\s*\{").unwrap();
-    let roots: Vec<(String, String)> = files
+    let mut roots: Vec<(String, String)> = files
         .iter()
         .filter_map(|(t, src)| {
             let code = qml_code(src);
@@ -4691,6 +4699,17 @@ fn qml_popup_types(files: &[(String, String)]) -> std::collections::BTreeSet<Str
             ))
         })
         .collect();
+    // (And a file's own components: `component KeyedMenu: Popup {`.)
+    let inline =
+        regex::Regex::new(r"(?m)^\s*component\s+([A-Z]\w*)\s*:\s*([A-Z][\w.]*)\s*\{").unwrap();
+    for (_, src) in files {
+        for c in inline.captures_iter(&qml_code(src)) {
+            roots.push((
+                c[1].to_string(),
+                c[2].rsplit('.').next().unwrap_or_default().to_string(),
+            ));
+        }
+    }
     let mut popups: std::collections::BTreeSet<String> =
         ["Popup", "Menu", "Dialog", "Drawer", "ToolTip"]
             .into_iter()
@@ -4901,6 +4920,7 @@ Item {
         function show(p) { held = p.email }
     }
     function open(p) { menu.who = p }
+    function sync() { KeyedRows.sync(rowModel, root.rowStore, rowState, rows, "") }
 }
 "#;
     let sites: Vec<(String, bool)> = scan
@@ -4919,6 +4939,7 @@ Item {
             ("box.title".to_string(), false),
             ("held".to_string(), true),
             ("menu.who".to_string(), true),
+            ("rowStore".to_string(), false),
         ]
     );
     assert!(qml_name_like("organizerName") && qml_name_like("who") && !qml_name_like("count"));
@@ -5158,6 +5179,13 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         ),
     ),
     (
+        "ChannelPosts.qml",
+        &["postStore", "card.shownStore"],
+        Reloaded(
+            "a channel's or a meeting chat's posts as published (masked), row by row: a changed one is read again",
+        ),
+    ),
+    (
         "ChannelWindow.qml",
         &["compose.quote"],
         NotMeeting("a channel post's quote (a channel's posts, not a meeting chat)"),
@@ -5315,6 +5343,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         "CustomEmojiAdd.qml",
         &["sourceName"],
         NotMeeting("an emoji's file"),
+    ),
+    (
+        "DetailsPane.qml",
+        &["feedStore"],
+        NotMeeting("a file's activity and comments"),
     ),
     (
         "DiscoverView.qml",
@@ -5555,6 +5588,18 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         InPopup("the participant menu's person"),
     ),
     (
+        "PeoplePane.qml",
+        &["rosterStore"],
+        Reloaded(
+            "the roster as published (masked), row by row: a changed name is read again (tst_people_pane_keys.qml)",
+        ),
+    ),
+    (
+        "PeoplePane.qml",
+        &["rowStore"],
+        InPopup("the menus' rows: what they do, nobody's name"),
+    ),
+    (
         "PeopleTagPicker.qml",
         &["picked", "marked"],
         NotMeeting("the people you pick for a tag, and the match the arrows went to"),
@@ -5564,7 +5609,6 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         &[
             "view",
             "catFlyout.contact",
-            "deleteDialog.contact",
             "addDialog.results",
             "person",
             "fFirst.text",
@@ -5609,6 +5653,11 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         "PostThread.qml",
         &["compose.quote"],
         NotMeeting("a channel post's quote (a channel's posts, not a meeting chat)"),
+    ),
+    (
+        "PostThread.qml",
+        &["win.replyStore"],
+        Reloaded("a post's replies as published (masked), row by row: a changed one is read again"),
     ),
     (
         "PreJoin.qml",
@@ -5795,6 +5844,11 @@ const QML_OPAQUE_COPIES: &[(&str, &[&str], QmlCopy)] = &[
             "w.reloadForMasking()",
             "every open recap loads again through the masking",
         ),
+    ),
+    (
+        "PeopleView.qml",
+        &["markedKey"],
+        NotMeeting("the directory's match the arrows went to, in Add to contacts"),
     ),
     (
         "MeetingRecapsView.qml",

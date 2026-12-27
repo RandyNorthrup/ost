@@ -158,6 +158,71 @@ Item {
             inRow("Ann, muted", "More options", "Tab shuts it")
         }
 
+        // A right that comes or goes while the menu is open moves its rows:
+        // the keyboard goes along with its own.
+        function test_a_right_taken_away_under_the_menu() {
+            v.canReport = true
+            toRoster()
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Return)
+            on("Mute participant")
+            keyClick(Qt.Key_End)
+            on("Report")
+            v.canManage = false
+            compare(named(v.Window.contentItem, "Mute participant").length, 0, "no more to manage")
+            on("Report", "five rows above it went")
+            v.canManage = true
+            on("Report", "and came back")
+            keyClick(Qt.Key_Up)
+            on("Remove from meeting")
+            v.canManage = false
+            inRow("Bob", "More options", "Remove went: the menu shuts")
+            compare(asked, [])
+            keyClick(Qt.Key_Return)
+            on("Pin for me", "opened again, on its first")
+            keyClick(Qt.Key_End)
+            keyClick(Qt.Key_Return)
+            compare(asked, [["report", "8:orgid:bob"]])
+        }
+
+        // A meeting that hides its attendees' names, or shows them again, says
+        // the same people's names anew: in the rows that stay, in the menu's
+        // person and to a screen reader.
+        function test_names_hidden_and_shown_again() {
+            v.canRequestJoin = true
+            v.lobby = [{ id: "x", name: "Xi" }]
+            v.invited = [{ id: "8:orgid:dee", name: "Dee", email: "", rsvp: "accepted" }]
+            keyClick(Qt.Key_Tab)
+            for (let i = 0; i < 4; i++) keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right)
+            inRow("Bob", "More options")
+            const button = focused()
+            // Every text and spoken word the pane shows.
+            const said = () => {
+                const out = []
+                const go = it => {
+                    if (!it || !it.visible) return
+                    out.push(String(it.Accessible.name), String(it.Accessible.description), typeof it.text === "string" ? it.text : "", typeof it.name === "string" ? it.name : "")
+                    for (const c of it.children) go(c)
+                }
+                go(v)
+                return out.join("\n")
+            }
+            verify(/Ann/.test(said()) && /Bob/.test(said()) && /Cat/.test(said()) && /Xi/.test(said()) && /Dee/.test(said()))
+            v.people = three.map((p, i) => Object.assign({}, p, { name: "Attendee (" + (i + 1) + ")" }))
+            v.lobby = [{ id: "x", name: "Attendee (4)" }]
+            v.invited = [{ id: "8:orgid:dee", name: "Attendee (5)", email: "", rsvp: "accepted" }]
+            inRow("Attendee (2)", "More options")
+            verify(focused() === button, "the same row, not one made anew")
+            compare(focused().Accessible.description, "Attendee (2)")
+            compare((said().match(/Ann|Bob|Cat|Xi|Dee/) || [""])[0], "", "no name left")
+            v.people = three
+            inRow("Bob", "More options", "shown again")
+            compare(focused().Accessible.description, "Bob")
+        }
+
         function test_people_mute_join_and_leave() {
             toRoster()
             keyClick(Qt.Key_Down)
@@ -265,9 +330,16 @@ Item {
             keyClick(Qt.Key_Space)
             keyClick(Qt.Key_Down)
             on("Attendance")
+            v.moreItems = [{ k: "admit", t: "Admit all", icon: "c" }].concat(v.moreItems)
+            on("Attendance", "one more above it")
             keyClick(Qt.Key_Return)
             compare(asked, [["more", "attendance"]])
             on("More actions")
+            keyClick(Qt.Key_Return)
+            on("Admit all")
+            v.moreItems = v.moreItems.slice(1)
+            on("More actions", "it went: the menu shuts")
+            compare(asked, [["more", "attendance"]], "Lock the meeting isn't pressed for it")
         }
 
         function test_closed() {
@@ -297,6 +369,7 @@ Item {
             compare(focused().Accessible.description, "", "De joined too: gone with the mark")
             keyClick(Qt.Key_Return)
             compare(asked, [], "nobody else is rung")
+            compare(focused().Accessible.description, "Di, DI", "marked first, and read out")
             keyClick(Qt.Key_Down)
             keyClick(Qt.Key_Return)
             compare(asked, [["invite", "8:orgid:di"]])
