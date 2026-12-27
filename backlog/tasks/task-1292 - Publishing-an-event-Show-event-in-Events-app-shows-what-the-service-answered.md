@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@lander2-agent'
 created_date: '2026-12-27T06:47:00Z'
-updated_date: '2026-12-27T19:47:00Z'
+updated_date: '2026-12-27T23:16:00Z'
 labels:
   - calendar
 dependencies: []
@@ -30,4 +30,6 @@ publish() in src/api/events.rs takes isDiscoverable only from the top of the ser
 <!-- SECTION:NOTES:BEGIN -->
 - #1 and #2, 2026-12-27 (cloud machine, main of 2026-12-27 with TASK-0893, 1087 and 1259): publishing_says_whether_the_events_app_shows_the_event asks the mock service with the flag in access, at the top, on, off and nowhere; all 4862 engine tests pass. With publish() as it was, that test is red at the answer with the flag in access; with the top not read, it is red at the answer with the flag there, and so are publishing_patches_the_state_and_gives_a_town_halls_embed_code and discoverability_is_patched_with_the_events_etag.
 - #3 is open: no publish reply of the live service has been captured. It needs a published test event.
+
+Built so far (#1195): after publishing an event, Show event in Events app takes the service's answer from access first, then from the top, with tests for either place, on, off and without it. Open: #3, a captured publish reply.
 <!-- SECTION:NOTES:END -->

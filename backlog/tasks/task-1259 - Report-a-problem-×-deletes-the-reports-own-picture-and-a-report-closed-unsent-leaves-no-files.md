@@ -7,7 +7,7 @@ status: Done
 assignee:
   - '@lander2-agent'
 created_date: '2026-12-27T03:17:00Z'
-updated_date: '2026-12-27T19:58:00Z'
+updated_date: '2026-12-27T23:16:00Z'
 labels:
   - bug
   - desktop
@@ -37,3 +37,9 @@ In Settings and more ▸ Feedback ▸ Report a problem, × on a screenshot or a 
 - #3: a_report_closed_unsent_leaves_nothing and a_report_open_at_quit_leaves_nothing; test_a_closed_report_is_told has a row for Cancel, Escape, the window's button, the account gone and a sent report. Another report opened in its place closes the first (openFeedback). The flow closes one report, sends one and leaves one open at a restart: only the sent one's two files are there afterwards. A folder stays only when somebody else put a file into it; that file is not the report's.
 - #4, 2026-12-27 (cloud machine): all 1425 desktop tests and the flow pass, the flow seven times. Red with one part taken out: the picture taken off (R1), told apart by name (R2), the closed report (R3), a sent one treated as unsent (R5). The quit's part (R4) shows only when the app quits without closing its windows, as a sign-out's restart and a signal do: with such a quit the flow passes, and without at_quit() it finds the open report's file after the restart.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+A picture the report made itself (a captured screenshot, a pasted picture) is deleted when it is taken off the list, and a report closed unsent or open when OST quits leaves no file or folder. A file attached from elsewhere is never touched, and a sent report's files stay for the user to attach. The report keeps a record of its own files (desktop/src/report_files.rs). Tested with desktop tests, a QML test and the flow chat_sent_files; not tried by hand in the running app.
+<!-- SECTION:FINAL_SUMMARY:END -->
