@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-23T23:46:00Z'
-updated_date: '2026-12-27T21:30:00Z'
+updated_date: '2026-12-27T23:23:00Z'
 labels:
   - calls
   - parity
@@ -32,7 +32,7 @@ TASK-0914's re-registration at a new Trouter address covers calls OST placed or 
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built (2026-12-27): an answered call's conversation, the one its attach joined, takes its callbacks at a new push address (UpdateConversationLinks), once per address, never two requests at once, one retry. An attach without a notificationLinks link has only its leg moved. A main meeting kept without a call while in a breakout room does the same.
+Built so far (#1196): an answered call's conversation, the one its attach joined, takes its callbacks at a new push address (UpdateConversationLinks), once per address, never two requests at once, one retry. An attach without a notificationLinks link has only its leg moved. A main meeting kept without a call while in a breakout room does the same.
 
 Tests: against the test server and over the desktop's real call slot, with drills, each red as predicted (cloud runs 1042 and 1042c).
 

@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-23T23:47:00Z'
-updated_date: '2026-12-27T21:30:00Z'
+updated_date: '2026-12-27T23:23:00Z'
 labels:
   - calls
   - parity
@@ -31,7 +31,7 @@ When its Trouter URL changes, Teams sends the call's keepAlive link a callPartic
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built (2026-12-27, one PR with TASK-1041): at a new push address the call's callLeg link gets Teams' callParticipantUpdate with every callback OST gave for that call, right after the conversation's update: once per address, one retry. A placed or joined call's leg is kept alive now as an answered one's was, at 0.9 x callKeepAliveInterval after each answer, with Teams' body for it. A retarget moves both to the new leg. Nothing goes once the call ended.
+Built so far (#1196): at a new push address the call's callLeg link gets Teams' callParticipantUpdate with every callback OST gave for that call, right after the conversation's update: once per address, one retry. A placed or joined call's leg is kept alive now as an answered one's was, at 0.9 x callKeepAliveInterval after each answer, with Teams' body for it. A retarget moves both to the new leg. Nothing goes once the call ended.
 
 #2: the body, link and callbacks as Teams 26334 has them; tested against the test server for placed, joined and answered calls. Drills, each red as predicted (cloud runs 1042 and 1042c).
 

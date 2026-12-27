@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-23T23:48:00Z'
-updated_date: '2026-12-27T21:30:00Z'
+updated_date: '2026-12-27T23:23:00Z'
 labels:
   - calls
   - parity
@@ -31,7 +31,7 @@ Teams sends a joined conversation's notificationLinks link a keep-alive every co
 ## Implementation Notes
 
 <!-- SECTION:NOTES:BEGIN -->
-Built (2026-12-27, one PR with TASK-1041 and TASK-1042): each joined conversation gets the whole UpdateConversationLinks again 2700 s less 10 to 20 % after its last answer, the share picked once per call, wherever the call is held. A failure that may pass waits for the next time; one for good drops the link. The end of the call ends it, a request that is out included. An answered one is in the debug log.
+Built so far (#1196): each joined conversation gets the whole UpdateConversationLinks again 2700 s less 10 to 20 % after its last answer, the share picked once per call, wherever the call is held. A failure that may pass waits for the next time; one for good drops the link. The end of the call ends it, a request that is out included. An answered one is in the debug log.
 
 #2: the timing on Tokio's paused clock, the request against the test server, with drills, each red as predicted (cloud runs 1042 and 1042c).
 
