@@ -172,7 +172,12 @@ and name). A radio group with a Save takes the arrow keys as Fluent's does:
 they choose. In one whose choice is written at once the arrows only move, and
 Space or Enter chooses, so that passing over a choice writes nothing. A
 decorative or pointer-only one says so
-with `// keyboard: <why>` on or above its handler. CI also starts the app (offscreen, with a
+with `// keyboard: <why>` on or above its handler. An icon or a text on a fill
+that is light in High contrast (what is hovered, picked or checked, a primary
+button) takes its colour from `Theme.onFill(<the fill>, <its colour>)`, or it
+stays white there ([tools/lint/qml_ink.py](tools/lint/qml_ink.py), with a
+[per-file baseline](tools/lint/qml-ink-baseline.json) that may only shrink;
+`// ink: <why>` for one that can be read). CI also starts the app (offscreen, with a
 fresh profile) and fails on any Qt or QML warning or error at start-up that
 main doesn't have ([tools/perf/startup-warnings.txt](tools/perf/startup-warnings.txt),
 which may only shrink), so a type that won't load or an import cycle that

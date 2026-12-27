@@ -1,0 +1,439 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: Copyright the OST contributors
+# SPDX-License-Identifier: MIT
+"""White icons and texts on a fill that is light in High contrast (TASK-1305).
+
+In High contrast what is under the pointer, open or checked is filled with the
+light blue #1AEBFF, and a primary button or a checked box with white, while
+icons and texts are white: 1.5 to 1 on the light blue, 1 to 1 on white. So a
+button's icon went away just when it was used. `Theme.onFill(<the fill>, <the
+usual colour>)` gives black there, and the usual colour everywhere else:
+
+    Rectangle {
+        id: box
+        color: hover.hovered ? root.th.menuHover : "transparent"
+        FluentIcon { name: "dismiss-20"; color: root.th.onFill(box, root.th.textStrong) }
+    }
+
+A finding is an icon (FluentIcon) or a text (Text, TextInput, TextEdit, Label)
+that lies on such a fill and whose colour can't turn dark in High contrast. It
+lies on a fill when it is inside it, or beside it where the fill covers their
+parent (`anchors.fill: parent`) or is a Control's `background:`; another fill
+between them that is never see-through takes its place. Theme.qml says which
+colours are light: its own names, `pick(light, dark, highContrast)`,
+`hc(normal, highContrast)` and a colour property of the same file are followed.
+A component of the same file on such a fill is one too when an icon or a text
+in it asks only the component's own fills (a row's button on the row that is
+picked): it needs to know the row, `onFill([button, button.under], …)`.
+
+Not seen: a fill that is a component of another file, a text handed into a
+component, a colour set from JavaScript or inside the text (`<font color=…>`),
+and a gradient. A finding that is none (the two are
+never shown together, say) is exempt with a comment on the line of its type or
+the line above it:
+
+    // ink: <why it can be read>
+
+The count per file may only shrink: tools/lint/qml-ink-baseline.json holds each
+file's count, and a file above it (or a file not in it with any) fails. A file
+below it only gets a notice (`--update` lowers the baseline), so a PR that
+removes some doesn't turn main's Lint red for the next one.
+
+Usage: tools/lint/qml_ink.py            check against the baseline
+       tools/lint/qml_ink.py --report [files...]   every finding, and the count by file
+       tools/lint/qml_ink.py --update   write the baseline from the tree
+"""
+
+import argparse
+import functools
+import glob
+import json
+import os
+import re
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from qml_keyboard import line_of, scan, skip_string, strip_comments  # noqa: E402
+
+ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
+QML = os.path.join(ROOT, "desktop", "qml")
+BASELINE = os.path.join(ROOT, "tools", "lint", "qml-ink-baseline.json")
+
+FILLS = {"Rectangle", "FluentSurface", "RoundedCorners"}
+INKS = {"FluentIcon", "Text", "TextInput", "TextEdit", "Label"}
+# A file type's picture (assets/icons/ft-*.svg) has no colour to set.
+OWN_COLORS = re.compile(r"""["']ft-|\b(?:typeIcon|fileIcon)\(""")
+# Windows of their own: they don't lie on what is around them in the file.
+APART = {"Popup", "Menu", "MenuPopup", "Dialog", "Drawer", "ToolTip", "PlainTip", "PlainMenu", "Window"}
+EXEMPT = re.compile(r"//\s*ink:(.*)$")
+NAMED = {"white": "#FFFFFF", "black": "#000000", "transparent": "#00000000"}
+HEX = re.compile(r"""^["'](#[0-9A-Fa-f]{3,8}|white|black|transparent)["']$""")
+# (First in the names already followed: the names are Theme.qml's own now.)
+THEME = "Theme.qml"
+HC = r"(?:[\w.]+\.)?(?:highContrast|hc)"
+COLOR_PROPERTY = re.compile(r"\bproperty\s+color\s+(\w+)\s*:\s*")
+
+
+def shade(value):
+    """ "light", "dark" or "clear" for a literal colour, as onFill splits them."""
+    v = NAMED.get(value, value)[1:]
+    if len(v) in (3, 4):
+        v = "".join(c * 2 for c in v)
+    if len(v) == 8:
+        if int(v[:2], 16) <= 127:
+            return "clear"
+        v = v[2:]
+    r, g, b = (int(v[i : i + 2], 16) / 255 for i in (0, 2, 4))
+    return "light" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.5 else "dark"
+
+
+def split_top(text, seps):
+    """`text` cut at the characters `seps` outside brackets and strings."""
+    out, depth, start, i = [], 0, 0, 0
+    while i < len(text):
+        c = text[i]
+        if c in "\"'`":
+            i += 1
+            while i < len(text) and text[i] != c:
+                i += 2 if text[i] == "\\" else 1
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        elif c in seps and depth == 0:
+            out.append(text[start:i])
+            start = i + 1
+        i += 1
+    return [*out, text[start:]]
+
+
+def choice(expr):
+    """(condition, yes, no) of a `a ? b : c`, or None. (`a?.b` and `a ?? b`
+    are no choice.)"""
+    masked = re.sub(r"\?\.|\?\?", lambda m: "\0" * len(m.group()), expr)
+    cut = split_top(masked, "?")
+    if len(cut) < 2:
+        return None
+    at = len(cut[0])
+    # The ":" of this "?": the first one no inner "?" takes.
+    depth, pos = 0, at + 1
+    for piece in split_top(masked[at + 1 :], "?:"):
+        pos += len(piece)
+        if pos >= len(masked):
+            return None
+        if masked[pos] == "?":
+            depth += 1
+        elif depth == 0:
+            return expr[:at], expr[at + 1 : pos], expr[pos + 1 :]
+        else:
+            depth -= 1
+        pos += 1
+    return None
+
+
+def expression(text, at=0):
+    """The expression that starts at text[at]: up to its `;`, its closing brace
+    or its line's end, unless the next line goes on with it (`? a : b`)."""
+    depth, i, n = 0, at, len(text)
+    while i < n:
+        c = text[i]
+        if c in "\"'`":
+            i = skip_string(text, i)
+            continue
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                break
+            depth -= 1
+        elif depth == 0 and c == ";":
+            break
+        elif depth == 0 and c == "\n" and text[at:i].strip():
+            goes_on = re.search(r"(?:[?:+,]|&&|\|\|)[ \t]*$", text[at:i]) or re.match(
+                r"\s*(?:[?:+]|&&|\|\|)", text[i : i + 200]
+            )
+            if not goes_on:
+                break
+        i += 1
+    return " ".join(text[at:i].split())
+
+
+def value_of(text, name):
+    """The expression of `name: …` in an object's own text, or None."""
+    m = re.search(r"(?:^|[;{\s])" + re.escape(name) + r"\s*:", text)
+    return None if m is None else expression(text, m.end())
+
+
+def split_and(cond):
+    """The parts of `a && b && c`; the whole where `||` joins any."""
+    return [cond] if "||" in cond else cond.split("&&")
+
+
+class Colors:
+    """What a colour expression can be in High contrast: a set of "light",
+    "dark", "clear" and "?" (not known)."""
+
+    def __init__(self, theme, objs=()):
+        self.theme = self.properties(strip_comments(theme))
+        self.own, self.by_id, self.themes = {}, {}, {"theme"}
+        for o in objs:
+            mine = self.properties(o["text"])
+            self.themes.update(re.findall(r"\bproperty\s+Theme\s+(\w+)", o["text"]))
+            for name, values in mine.items():
+                self.own.setdefault(name, []).extend(values)
+            m = re.search(r"(?:^|[;{\s])id\s*:\s*(\w+)", o["text"])
+            if m and mine:
+                self.by_id[m.group(1)] = mine
+
+    @staticmethod
+    def properties(text):
+        out = {}
+        for m in COLOR_PROPERTY.finditer(text):
+            out.setdefault(m.group(1), []).append(expression(text, m.end()))
+        return out
+
+    def of(self, expr, seen=("",)):
+        e = expr.strip()
+        while e.startswith("(") and e.endswith(")") and len(split_top(e[1:-1], ")")) == 1:
+            e = e[1:-1].strip()
+        three = choice(e)
+        if three:
+            cond, yes, no = (x.strip() for x in three)
+            if re.fullmatch(HC, cond):
+                return self.of(yes, seen)
+            # (Never in High contrast: not it, or Teams' classic title bar.)
+            if any(re.fullmatch(r"!\s*" + HC + r"|classic", c.strip()) for c in split_and(cond)):
+                return self.of(no, seen)
+            return self.of(yes, seen) | self.of(no, seen)
+        m = HEX.match(e)
+        if m:
+            return {shade(m.group(1))}
+        m = re.fullmatch(r"(?:[\w.]+\.)?(\w+)\((.*)\)", e, re.S)
+        if m:
+            return self.call(m.group(1), [a.strip() for a in split_top(m.group(2), ",")], seen)
+        m = re.fullmatch(r"(?:([\w.]+)\.)?(\w+)", e)
+        if m and e not in seen[1:]:
+            return self.name(m.group(1), m.group(2), (*seen, e))
+        return {"?"}
+
+    def call(self, name, args, seen):
+        if name == "pick" and len(args) == 3:
+            return self.of(args[2], seen)
+        if name == "pick" and len(args) == 2 and HEX.match(args[0]):
+            # (Theme.hcFor: a light background is black, all else white.)
+            was = shade(HEX.match(args[0]).group(1))
+            return {{"light": "dark", "dark": "light"}.get(was, was)}
+        if name == "hc" and len(args) == 2:
+            return self.of(args[1], seen)
+        if name in ("onFill", "ink"):
+            return {"dark"} | self.of(args[-1], seen)
+        return {"?"}
+
+    def name(self, holder, name, seen):
+        # A theme's colour is read through a `property Theme th` (or `theme`),
+        # the file's own through an id or by its name alone.
+        last = (holder or "").split(".")[-1]
+        if last in self.themes or last == "th" or (seen[0] == THEME and not last):
+            values, seen = self.theme.get(name), (THEME, *seen)
+        else:
+            values = self.by_id.get(last, {}).get(name) or self.own.get(name)
+        if not values:
+            return {"?"}
+        out = set()
+        for v in values:
+            out |= self.of(v, seen)
+        return out
+
+
+def reason(lines, line):
+    """The exemption's reason for an object on line `line` (1-based), "" for
+    one without a reason, None for none."""
+    here = EXEMPT.search(lines[line - 1])
+    above = lines[line - 2].strip() if line > 1 else ""
+    m = here or (EXEMPT.search(above) if above.startswith("//") else None)
+    return m.group(1).strip() if m else None
+
+
+def kind(o):
+    return o["type"].split(".")[-1]
+
+
+def pairs(src, theme):
+    """The objects of `src`, and {ink: (its colour, [the light fills it lies
+    on], the first one's colour)} for the inks that stay light there; ink and
+    fills as places in the list."""
+    objs = scan(src)
+    colors = Colors(theme, objs)
+    out = {}
+    components = {o["inline"]: o for o in objs if o["inline"]}
+
+    def fill(o):
+        """A fill's colour; one made from the file's own component has the
+        component's unless it sets another."""
+        own = components.get(o["type"])
+        if kind(o) not in FILLS and (own is None or kind(own) not in FILLS):
+            return None
+        return value_of(o["text"], "color") or (value_of(own["text"], "color") if own else None)
+
+    def covers(o):
+        """A fill's colour takes the place of the one under it: it is never
+        see-through."""
+        c = fill(o)
+        return c is not None and not colors.of(c) & {"clear", "?"}
+
+    def given_to(o, name=r"[\w.]+"):
+        """Whether an object is a property's value (`background: Rectangle {`)."""
+        before = src[max(0, o["start"] - 200) : o["start"]].rsplit(o["type"], 1)[0]
+        return re.search(r"(?:^|[\s;{])" + name + r"\s*:\s*$", before) is not None
+
+    def fills_parent(o):
+        own = components.get(o["type"])
+        texts = [o["text"], own["text"] if own else ""]
+        return any(re.search(r"\banchors\.fill\s*:\s*parent\b", t) for t in texts) or given_to(o, "background")
+
+    def ink_of(o):
+        """The colour an icon or a text asks for, or None for one without."""
+        if kind(o) not in INKS:
+            return None
+        ink = value_of(o["text"], "color")
+        if ink is None and kind(o) == "FluentIcon" and not OWN_COLORS.search(value_of(o["text"], "name") or ""):
+            return "th.icon"
+        return ink
+
+    def stays_light(ink):
+        can = colors.of(ink) if ink is not None else {"dark"}
+        return "dark" not in can and "light" in can
+
+    @functools.cache
+    def component_ink(name):
+        """The colour in the file's component `name` that doesn't ask what the
+        component lies on: one that stays light, or that asks only for fills
+        of the component (`onFill(box, …)`; a mark in plain white is meant for
+        its own box)."""
+        root = components[name]
+        inside = [o for o in objs if root["start"] <= o["start"] <= root["end"]]
+        ids = {value_of(o["text"], "id") for o in inside}
+
+        def look(o):
+            ink = ink_of(o)
+            if ink is not None:
+                asks = re.fullmatch(r"[\w.]*onFill\((\[[^\]]*\]|[^,]*),(.*)\)", ink, re.S)
+                own = asks and all(x.strip() in ids for x in asks.group(1).strip("[]").split(","))
+                if stays_light(asks.group(2) if own else ink) and not (own and HEX.match(asks.group(2).strip())):
+                    return ink
+            if o is not root and (covers(o) or kind(o) in APART):
+                return None
+            return next(filter(None, (look(objs[c]) for c in o["children"])), None)
+
+        return None if kind(root) in APART or covers(root) else look(root)
+
+    def inks(k, under, skip):
+        for c in objs[k]["children"]:
+            o = objs[c]
+            if c == skip or kind(o) in APART or o["inline"]:
+                continue
+            if o["type"] == "Component" and not given_to(o):
+                # (Kept to be drawn elsewhere.)
+                continue
+            if o["type"] in components:
+                ink = component_ink(o["type"]) if value_of(o["text"], "color") is None else None
+            else:
+                ink = ink_of(o)
+                ink = ink if stays_light(ink) else None
+            if ink:
+                fills = out.setdefault(c, (ink, [], fill(objs[under])))[1]
+                if under not in fills:
+                    fills.append(under)
+            if not covers(o):
+                inks(c, under, skip)
+
+    for k, o in enumerate(objs):
+        c = fill(o)
+        if c is None or "light" not in colors.of(c):
+            continue
+        inks(k, k, k)
+        if o["parent"] is not None and not o["inline"] and fills_parent(o):
+            inks(o["parent"], k, k)
+    return objs, out
+
+
+def findings(src, theme):
+    """[(line, type, its colour, the fill's colour, exemption or None)]"""
+    objs, on = pairs(src, theme)
+    lines = src.split("\n")
+    out = []
+    for k in sorted(on):
+        ink = on[k][0]
+        at = line_of(src, objs[k]["start"])
+        out.append((at, kind(objs[k]), ink, on[k][2], reason(lines, at)))
+    return out
+
+
+def qml_files():
+    return sorted(glob.glob(os.path.join(QML, "**", "*.qml"), recursive=True))
+
+
+def rel(path):
+    return os.path.relpath(path, ROOT).replace(os.sep, "/")
+
+
+def all_findings(files):
+    theme = open(os.path.join(QML, "Theme.qml"), encoding="utf-8").read()
+    return {rel(f): findings(open(f, encoding="utf-8").read(), theme) for f in files}
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--report", action="store_true")
+    g.add_argument("--update", action="store_true")
+    ap.add_argument("files", nargs="*")
+    a = ap.parse_args(argv)
+    if a.files and not a.report:
+        ap.error("files are for --report: the check and the baseline are the whole tree's")
+    found = all_findings([os.path.abspath(f) for f in a.files] or qml_files())
+    c = {f: n for f, n in ((f, sum(x[4] is None for x in xs)) for f, xs in found.items()) if n}
+    if a.update:
+        with open(BASELINE, "w", encoding="utf-8") as f:
+            json.dump(c, f, indent=1, sort_keys=True)
+            f.write("\n")
+        print(f"qml_ink: baseline written, {sum(c.values())} in {len(c)} files")
+        return 0
+    if a.report:
+        for f, xs in found.items():
+            for line, kind, ink, under, why in xs:
+                if why is None:
+                    print(f"{f}:{line}: {kind} {ink} on {' '.join(under.split())}")
+        for f, n in sorted(c.items(), key=lambda x: -x[1]):
+            print(f"{n:4} {f}")
+        print(f"qml_ink: {sum(c.values())} in {len(c)} files")
+        return 0
+    base = json.load(open(BASELINE, encoding="utf-8")) if os.path.exists(BASELINE) else {}
+    fails = [
+        f"{f}:{x[0]}: an `// ink:` exemption needs its reason" for f, xs in found.items() for x in xs if x[4] == ""
+    ]
+    for f, n in sorted(c.items()):
+        if n > base.get(f, 0):
+            fails.append(
+                f"{f}: {n} icons or texts stay white on a fill that is light in High contrast (baseline "
+                f"{base.get(f, 0)}): color: Theme.onFill(<the fill>, <its colour>); "
+                f"tools/lint/qml_ink.py --report {f} lists them"
+            )
+    lower = [f"{f}: {c.get(f, 0)} (baseline {n})" for f, n in sorted(base.items()) if c.get(f, 0) < n]
+    if lower:
+        more = f"; and {len(lower) - 10} more" if len(lower) > 10 else ""
+        print(
+            "qml_ink: notice: fewer than the baseline (tools/lint/qml_ink.py --update lowers it): "
+            + "; ".join(lower[:10])
+            + more
+        )
+    for x in fails:
+        print(f"qml_ink: {x}")
+    if fails:
+        return 1
+    print(f"qml_ink: {sum(c.values())} in {len(c)} files, none above the baseline")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

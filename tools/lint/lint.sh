@@ -8,8 +8,9 @@
 #   qml  the harness's modes in files of their own (tools/harness/harness_modes.py
 #        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
 #        over desktop/qml, against tools/lint/qmllint-baseline.json, then the
-#        keyboard, nested-tap and sub-pixel line baselines (qml_keyboard.py,
-#        qml_nested_taps.py, qml_hairlines.py) and three checks without one
+#        keyboard, nested-tap, sub-pixel line and High contrast ink baselines
+#        (qml_keyboard.py, qml_nested_taps.py, qml_hairlines.py, qml_ink.py)
+#        and three checks without one
 #        (asi_paren.py, qml_format_date.py, qml_checkable.py)
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
@@ -90,6 +91,12 @@ lint_qml() {
   echo "== sub-pixel lines"
   python3 -m unittest tools/lint/test_qml_hairlines.py || return 1
   python3 tools/lint/qml_hairlines.py || return 1
+  # In High contrast what is under the pointer, picked or checked is light: an
+  # icon or a text on it asks Theme.onFill for its colour, or it stays white
+  # there; the count per file may only shrink (TASK-1305).
+  echo "== icons and texts on High contrast's light fills"
+  python3 -m unittest tools/lint/test_qml_ink.py || return 1
+  python3 tools/lint/qml_ink.py || return 1
   # A line starting with "(", "[" or a backtick joins the line before it:
   # `copilotSent = true` then `(host.item as WebApp).send(...)` calls
   # true(...), with no qmllint finding (Codex on #929; TASK-1106; tools/lint/asi_paren.py,
