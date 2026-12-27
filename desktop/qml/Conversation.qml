@@ -1547,6 +1547,8 @@ Rectangle {
         // A channel post: its composer open again with its subject,
         // headline, banner and reply setting (TASK-1024).
         if (d.post && compose.post && !(keep && root.posting)) { compose.restorePost(d.post); root.posting = true }
+        // (A Threads channel's message with files: its subject.)
+        else if (d.post && d.post.threads && root.threadsLayout && !(keep && compose.subject)) { compose.subject = d.post.subject || ""; compose.formatting = true }
         if (d.quote || d.importance || d.scheduleAt > 0 || d.post) root.sendOptionsFromDraft = true
     }
     // Options a draft brought into the box stay with that chat: they go
@@ -8030,7 +8032,7 @@ Rectangle {
             appCard: root.hasFiles && !(compose.appCard && compose.appCard.fromApp) ? "" : compose.appCardForSend(),
             clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" } : null,
             quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, postKept: root.postKept(),
-            post: compose.post && !root.hasFiles ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : ""
+            post: compose.post ? compose.postFields() : root.threadsLayout ? JSON.stringify({ threads: true, subject: compose.formatting ? compose.subject : "" }) : ""
         }
     }
     ComposeSend {

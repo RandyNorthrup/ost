@@ -67,6 +67,7 @@ fn outgoing(id: &str) -> Outgoing {
         reply_permission: String::new(),
         cross_post_channels: Vec::new(),
         in_channel: false,
+        files: Vec::new(),
         local_files: Vec::new(),
     }
 }

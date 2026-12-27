@@ -77,26 +77,23 @@ QtObject {
         const set = k => String(p[k] || "").trim().length > 0
         return set("subject") || set("title") || set("theme") || set("image") || set("replyPermission") || (p.crossPost || []).length > 0
     }
-    /// Files can't carry a post's fields yet, nor a clip's message while
-    /// files are attached (the box gives a post's fields only without
-    /// files; a clip alone goes with them): said at Send, before anything
-    /// goes, so a post doesn't go without them unannounced (0.6.4); the box
-    /// keeps it all.
-    readonly property string filesWithPost: qsTr("Files can't go with a post's subject, headline, banner or reply setting yet. Remove the files or clear those, then send.")
     /// A scheduled message can't carry files yet (a clip's message carries
     /// none: it keeps its time, and the box keeps the files), and a chat's
     /// own window can't schedule (its sends take no schedule): said at
     /// Send, before anything goes; the box keeps it all (0.6.4: sent at
     /// once, without a word).
     readonly property string filesWithSchedule: qsTr("Files can't go with a scheduled message yet. Remove the files or the schedule, then send.")
+    /// A Loop component beside files goes after them as a message of its
+    /// own: with a post's fields or a Threads subject it would be a second
+    /// post without them. Said at Send, before anything goes; the box keeps
+    /// it all. (A clip's message carries the component, and its files stay
+    /// in the box.)
+    readonly property string filesWithLoop: qsTr("A Loop component can't go with files in a post with its own settings yet. Remove the files or the component, then send.")
     /// An app's own card (a poll) can't go with files yet: the files
     /// message can't carry it (0.6.4 showed it and dropped it).
     readonly property string filesWithAppCard: qsTr("An app's card can't go with files yet. Remove the files or the card, then send.")
-    /// A Threads channel's new message with a subject (`post`: the box's
-    /// {threads, subject}) and files: the files message can't carry the
-    /// subject (TASK-1079; a clip's message does), so Send says so before
-    /// anything goes and the box keeps it all.
-    readonly property string filesWithSubject: qsTr("Files can't go with a subject yet. Remove the files or the subject, then send.")
+    /// Whether a Threads channel's new message (`post`: the box's
+    /// {threads, subject}) has a subject.
     function threadsSubject(post) { try { const o = JSON.parse(post || "{}"); return !!o.threads && String(o.subject || "").trim().length > 0 } catch (e) { return false } }
     readonly property string pictureLost: qsTr("A picture in this message can't be sent. Remove it and add it again.")
     readonly property string windowSchedule: qsTr("A chat in its own window can't schedule messages yet. Send it from the main window, or clear the schedule.")
@@ -147,11 +144,10 @@ QtObject {
         // A picture the box shows that lost its picture (Conversation's
         // composeState, ComposeBox.picturesLost): nothing goes.
         if (box.picturesLost) return root.pictureLost
-        if (box.hasFiles && root.postFieldsSet(box.postKept)) return root.filesWithPost
         if (box.popout && box.scheduleAt > 0) return root.windowSchedule
         if (box.hasFiles && !box.clip && box.scheduleAt > 0) return root.filesWithSchedule
         if (box.hasFiles && !box.clip && box.appCardFromApp && box.appCard) return root.filesWithAppCard
-        if (box.hasFiles && !box.clip && root.threadsSubject(box.post)) return root.filesWithSubject
+        if (box.hasFiles && !box.clip && box.loopJson && (root.postFieldsSet(box.postKept) || root.threadsSubject(box.post))) return root.filesWithLoop
         if (box.scheduleAt > 0 && root.otherChannels(box.postKept)) return root.channelsSchedule
         const p = root.plan(box)
         const why = root.refusal(p)
@@ -223,9 +219,8 @@ QtObject {
         return ""
     }
     /// What go() set for its message and the send didn't take (a files
-    /// message takes no link preview, app card, Loop component, schedule
-    /// or post fields, a Threads subject among them; a send refused at
-    /// its send takes nothing): cleared, so no later send takes it, in
+    /// message takes no link preview, app card or Loop component; a send
+    /// refused at its send takes nothing): cleared, so no later send takes it, in
     /// this chat or another (0.6.4: a smart reply took a pop-out's).
     function clearNext() {
         const c = root.chats

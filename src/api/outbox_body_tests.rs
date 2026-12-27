@@ -7,7 +7,7 @@
 
 use super::*;
 
-fn chat_message() -> Outgoing {
+pub(super) fn chat_message() -> Outgoing {
     Outgoing {
         conversation_id: "19:a_b@unq.gbl.spaces".into(),
         client_message_id: "123".into(),
@@ -41,6 +41,7 @@ fn chat_message() -> Outgoing {
         reply_permission: String::new(),
         cross_post_channels: Vec::new(),
         in_channel: false,
+        files: Vec::new(),
         local_files: Vec::new(),
     }
 }

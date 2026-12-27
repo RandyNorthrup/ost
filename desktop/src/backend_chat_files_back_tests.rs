@@ -633,8 +633,11 @@ fn every_file_send_hands_a_failure_back() {
     }
     let f = body("send_files_in");
     assert!(f.contains("this.as_mut().give_back_to(RichBack {"));
-    assert!(f.contains("files_back_draft(&text, editor_html.as_ref(), &importance)"));
+    assert!(f.contains("files_back_draft(&text, editor_html.as_ref(), &with.importance)"));
     assert!(f.contains("returned_file_lines(&lines, &files, &stamps)"));
+    // (Its post's fields and time with it: FilesWith::onto.)
+    assert!(f.contains("with.onto(&mut back);"));
+    assert!(f.contains("message.send(&client, files.clone(), &mut posted)"));
     // A changed file's upload isn't sent: its record only while current.
     assert!(f.contains("match current_upload(&v) {"));
     assert!(f.contains("files_may_have_gone(&e, posted)"));

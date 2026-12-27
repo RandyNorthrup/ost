@@ -2182,8 +2182,8 @@ impl ChatRust {
     }
 
     /// What a files message takes of what its box set: its quote and
-    /// delivery option. A Loop component, link preview, app card and post
-    /// fields stay for the rich message QML sends after the files (a Loop
+    /// delivery option (its schedule and a post's fields: take_files_with).
+    /// A Loop component, link preview and app card stay for the rich message QML sends after the files (a Loop
     /// component goes on its own: `sendRich("")`); picture references
     /// don't (a files message carries its pictures in its HTML).
     pub(super) fn take_files_compose(&mut self) -> (Option<api::messages::Quote>, String) {
@@ -2528,6 +2528,7 @@ pub(super) fn new_outgoing(
         reply_permission: String::new(),
         cross_post_channels: Vec::new(),
         in_channel,
+        files: Vec::new(),
         local_files: Vec::new(),
     }
 }
@@ -3525,7 +3526,7 @@ pub(super) fn pictures_failed_files_draft(
 
 /// A message with files as its box had it at Send (draft_json's form, as
 /// [`RichBack`]'s): its text or formatted text with its pictures, quote
-/// and delivery option (files can't be scheduled).
+/// and delivery option (its time and post fields: [`FilesWith::onto`]).
 pub(super) fn files_back_draft(
     text: &str,
     rich: Option<&FilesText>,
@@ -11092,9 +11093,12 @@ impl qobject::ChatBackend {
             return QString::from(why.as_str());
         }
         // (A chat window's files take nothing the main window's box set,
-        // but the window's own delivery option, set just before.)
+        // but the window's own delivery option and schedule, set just
+        // before.)
         let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
-        self.send_files_in(chat.clone(), chat, paths, text, None, importance);
+        let schedule_ms = self.as_mut().rust_mut().next_schedule_ms.take();
+        let with = FilesWith::timed(importance, schedule_ms);
+        self.send_files_in(chat.clone(), chat, paths, text, None, with);
         QString::default()
     }
 
@@ -11112,10 +11116,13 @@ impl qobject::ChatBackend {
         }
         let media = crate::compose_pictures::read(&media_json.to_string());
         // (Its formatting, mentions, pictures and quote, and the window's
-        // own delivery option, set just before: 0.6.4 sent its text only.
-        // The quote rebuilt from the stored message, TASK-0642.)
+        // own delivery option and schedule, set just before: 0.6.4 sent
+        // its text only. The quote rebuilt from the stored message,
+        // TASK-0642.)
         let quote = self.quote_from_view(&chat, quote_json);
         let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
+        let schedule_ms = self.as_mut().rust_mut().next_schedule_ms.take();
+        let with = FilesWith::timed(importance, schedule_ms);
         self.send_chat_files_html_as(
             chat,
             paths.to_string(),
@@ -11124,7 +11131,7 @@ impl qobject::ChatBackend {
                 media,
                 quote,
             },
-            importance,
+            with,
             teams_cli::auth::session(),
         );
         QString::default()
@@ -16107,7 +16114,7 @@ impl qobject::ChatBackend {
     pub fn send_files(mut self: Pin<&mut Self>, paths: &QString, text: &QString) {
         let chat_id = self.rust().current_chat_id.to_string();
         // (What the box set goes with this message, and with no other.)
-        let (quote, importance) = self.as_mut().rust_mut().take_files_compose();
+        let (quote, with) = self.as_mut().rust_mut().take_files_with();
         // (A quote goes only in the files message's HTML, before its text:
         // 0.6.4 dropped it here. The box sends those as filesHtml.)
         let rich = quote.map(|q| FilesText {
@@ -16115,7 +16122,7 @@ impl qobject::ChatBackend {
             media: Vec::new(),
             quote: Some(q),
         });
-        self.send_files_in(chat_id.clone(), chat_id, paths, text, rich, importance);
+        self.send_files_in(chat_id.clone(), chat_id, paths, text, rich, with);
     }
 
     pub fn load_bot_messaging(self: Pin<&mut Self>, chat_id: &QString, bot: &QString) {
@@ -16341,7 +16348,7 @@ impl qobject::ChatBackend {
         let media = crate::compose_pictures::read(&media_json.to_string());
         // (What the box set goes with this message, its quote too, and with
         // no other: 0.6.1, a quote left set went with the next quick reply.)
-        let (quote, importance) = self.as_mut().rust_mut().take_files_compose();
+        let (quote, with) = self.as_mut().rust_mut().take_files_with();
         self.send_chat_files_html_as(
             chat_id,
             paths.to_string(),
@@ -16350,7 +16357,7 @@ impl qobject::ChatBackend {
                 media,
                 quote,
             },
-            importance,
+            with,
             teams_cli::auth::session(),
         );
     }
@@ -16367,7 +16374,7 @@ impl qobject::ChatBackend {
         chat: String,
         paths: String,
         text: FilesText,
-        importance: String,
+        with: FilesWith,
         session: u64,
     ) {
         // (Signed in again since Send: nothing of it goes under the other
@@ -16375,18 +16382,13 @@ impl qobject::ChatBackend {
         if session_changed(session, &text.media) {
             return;
         }
-        let waiting = (
-            chat.clone(),
-            paths.clone(),
-            text.clone(),
-            importance.clone(),
-        );
+        let waiting = (chat.clone(), paths.clone(), text.clone(), with.clone());
         // (Back only under the account it was sent under.)
         let back = (
             chat.clone(),
             paths.clone(),
             text.clone(),
-            importance.clone(),
+            with.clone(),
             session,
         );
         if self.as_mut().upload_compose_pictures_or(
@@ -16394,18 +16396,19 @@ impl qobject::ChatBackend {
             text.media.clone(),
             &text.html,
             move |this, media| {
-                let (chat, paths, text, importance) = waiting;
+                let (chat, paths, text, with) = waiting;
                 this.send_chat_files_html_as(
                     chat,
                     paths,
                     FilesText { media, ..text },
-                    importance,
+                    with,
                     session,
                 );
             },
             move |this| {
-                let (chat, paths, text, importance, session) = back;
-                let draft = pictures_failed_files_draft(&paths, &text, &importance);
+                let (chat, paths, text, with, session) = back;
+                let mut draft = pictures_failed_files_draft(&paths, &text, &with.importance);
+                with.onto(&mut draft);
                 let _ = this.give_back_to(RichBack {
                     chat,
                     open: false,
@@ -16419,10 +16422,9 @@ impl qobject::ChatBackend {
         ) {
             return;
         }
-        // (A message with files carries its pictures in its HTML only; the
-        // references set for them mustn't go with the next message.)
-        self.as_mut().rust_mut().next_ams_refs.clear();
-        self.as_mut().rust_mut().next_blur_hash.clear();
+        // (Its pictures' references are this message's, never the next's.)
+        let mut with = with;
+        with.pictures = self.as_mut().rust_mut().take_picture_refs();
         // (Its uploaded pictures' files go once it has: send_files_in.)
         self.send_files_in(
             chat.clone(),
@@ -16430,7 +16432,7 @@ impl qobject::ChatBackend {
             &QString::from(paths.as_str()),
             &QString::default(),
             Some(text),
-            importance,
+            with,
         );
     }
 
@@ -16451,7 +16453,7 @@ impl qobject::ChatBackend {
             return;
         }
         let thread = format!("{channel};messageid={root}");
-        self.send_files_in(channel, thread, paths, text, None, String::new());
+        self.send_files_in(channel, thread, paths, text, None, FilesWith::default());
     }
 
     /// Files into a post's thread with the reply box's formatted text (its
@@ -16471,9 +16473,11 @@ impl qobject::ChatBackend {
             return QString::from(why.as_str());
         }
         let media = crate::compose_pictures::read(&media_json.to_string());
-        // (Its delivery option, set just before, waits with it through the
-        // pictures' upload.)
+        // (Its delivery option and schedule, set just before, wait with it
+        // through the pictures' upload.)
         let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
+        let schedule_ms = self.as_mut().rust_mut().next_schedule_ms.take();
+        let with = FilesWith::timed(importance, schedule_ms);
         self.send_thread_files_html_as(
             channel,
             root,
@@ -16481,13 +16485,13 @@ impl qobject::ChatBackend {
             editor_html.to_string(),
             media,
             quote_json.to_string(),
-            importance,
+            with,
             teams_cli::auth::session(),
         );
         QString::default()
     }
 
-    /// [`Self::send_thread_files_html`] with its delivery option taken.
+    /// [`Self::send_thread_files_html`] with what its box set taken.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn send_thread_files_html_as(
         mut self: Pin<&mut Self>,
@@ -16497,7 +16501,7 @@ impl qobject::ChatBackend {
         html_in: String,
         media: Vec<api::messages::ComposeMedia>,
         quote_in: String,
-        importance: String,
+        with: FilesWith,
         session: u64,
     ) {
         // (Signed in again since Send: nothing of it goes under the other
@@ -16512,7 +16516,7 @@ impl qobject::ChatBackend {
             paths_in.clone(),
             html_in.clone(),
             quote_in.clone(),
-            importance.clone(),
+            with.clone(),
         );
         // Pictures that can't upload: the reply is back in its box (or its
         // post's draft) with its files, nothing of it sent (0.6.4 lost it).
@@ -16524,21 +16528,22 @@ impl qobject::ChatBackend {
                 media: media.clone(),
                 quote: serde_json::from_str(&quote_in).ok(),
             },
-            importance.clone(),
+            with.clone(),
         );
         if self.as_mut().upload_compose_pictures_or(
             channel.clone(),
             media.clone(),
             &html_in,
             move |this, media| {
-                let (channel, root, paths, html, quote, importance) = waiting;
+                let (channel, root, paths, html, quote, with) = waiting;
                 this.send_thread_files_html_as(
-                    channel, root, paths, html, media, quote, importance, session,
+                    channel, root, paths, html, media, quote, with, session,
                 );
             },
             move |this| {
-                let (thread, paths, text, importance) = back;
-                let draft = pictures_failed_files_draft(&paths, &text, &importance);
+                let (thread, paths, text, with) = back;
+                let mut draft = pictures_failed_files_draft(&paths, &text, &with.importance);
+                with.onto(&mut draft);
                 let _ = this.give_back_to(RichBack {
                     chat: thread,
                     open: false,
@@ -16552,10 +16557,9 @@ impl qobject::ChatBackend {
         ) {
             return;
         }
-        // (A message with files carries its pictures in its HTML only; the
-        // references set for them mustn't go with the next message.)
-        self.as_mut().rust_mut().next_ams_refs.clear();
-        self.as_mut().rust_mut().next_blur_hash.clear();
+        // (Its pictures' references are this message's, never the next's.)
+        let mut with = with;
+        with.pictures = self.as_mut().rust_mut().take_picture_refs();
         // (Its uploaded pictures' files go once it has: send_files_in.)
         let quote_view = self.quote_from_view(&thread, &QString::from(quote_in.as_str()));
         self.send_files_in(
@@ -16568,12 +16572,13 @@ impl qobject::ChatBackend {
                 media,
                 quote: quote_view,
             }),
-            importance,
+            with,
         );
     }
 
-    /// Upload `paths` for `chat_id`'s files and send them, with `text`, to
-    /// `conversation`.
+    /// Upload `paths` for `chat_id`'s files and send them, with `text` and
+    /// what its box set (`with`), to `conversation`: now, in other channels
+    /// too, or at its time ([`FilesMessage`]).
     pub(super) fn send_files_in(
         self: Pin<&mut Self>,
         chat_id: String,
@@ -16581,7 +16586,7 @@ impl qobject::ChatBackend {
         paths: &QString,
         text: &QString,
         editor_html: Option<FilesText>,
-        importance: String,
+        with: FilesWith,
     ) {
         let text = text.to_string();
         // Formatted text (the compose box's HTML) goes as Teams HTML, with
@@ -16661,7 +16666,8 @@ impl qobject::ChatBackend {
         }
         // Back where it was typed if it can't go (TASK-1014): its chat's
         // box or kept draft, under this sign-in only.
-        let back = files_back_draft(&text, editor_html.as_ref(), &importance);
+        let mut back = files_back_draft(&text, editor_html.as_ref(), &with.importance);
+        with.onto(&mut back);
         let session = teams_cli::auth::session();
         let lines: Vec<String> = parts.iter().map(|(l, _)| l.clone()).collect();
         // (A reply's pictures are uploaded already: their files go once it
@@ -16670,6 +16676,15 @@ impl qobject::ChatBackend {
             .as_ref()
             .map(|t| t.media.clone())
             .unwrap_or_default();
+        let mut message = FilesMessage::new(
+            &self.rust().teams_json,
+            &conversation,
+            &text,
+            rich,
+            editor_html.as_ref().and_then(|t| t.quote.clone()),
+            &with,
+            session,
+        );
         with_core(|b| b.set_busy(true));
         let names: Vec<String> = parts
             .iter()
@@ -16719,6 +16734,7 @@ impl qobject::ChatBackend {
             let result = async {
                 let client = TeamsClient::new().await?;
                 for (_, p) in &parts {
+                    message.still_ours()?;
                     // (A file's size and time as it's uploaded.)
                     stamps.push(match p {
                         Part::Local(p) => file_stamp(p),
@@ -16742,32 +16758,7 @@ impl qobject::ChatBackend {
                         Part::Uploaded(r) => r.clone(),
                     });
                 }
-                posted = true;
-                let files = files.clone();
-                match &rich {
-                    Some((html, mentions)) => {
-                        api::files::send_html_with_files_as(
-                            &client,
-                            &conversation,
-                            html,
-                            files,
-                            &importance,
-                            mentions,
-                        )
-                        .await
-                    }
-                    None if !importance.is_empty() => {
-                        api::files::send_with_files_marked(
-                            &client,
-                            &conversation,
-                            &text,
-                            files,
-                            &importance,
-                        )
-                        .await
-                    }
-                    None => api::files::send_with_files(&client, &conversation, &text, files).await,
-                }
+                message.send(&client, files.clone(), &mut posted).await
             }
             .await;
             let sent_to = chat_id.clone();
@@ -16779,7 +16770,7 @@ impl qobject::ChatBackend {
                     Ok(()) => {
                         core_status(QString::default());
                         Self::remove_uploaded_pictures(&pictures);
-                        this.as_mut().reload_where(&sent_to);
+                        this.as_mut().files_message_shown(&message, &sent_to);
                         // Teams' toast after sending a cloud file.
                         if let Some(name) = shared.first() {
                             core_toast(&tr("You've shared %1").replace("%1", name), "success");
@@ -16817,8 +16808,9 @@ impl qobject::ChatBackend {
                 let maybe_sent = files_may_have_gone(&e, posted);
                 // (A lost answer: if it went after all, it shows.)
                 if maybe_sent {
-                    this.as_mut().reload_where(&sent_to);
+                    this.as_mut().files_message_shown(&message, &sent_to);
                 }
+                let names = message.names_to_say(to, names);
                 // A full OneDrive: Teams free's compose banner.
                 if api::personal_files::is_storage_full(&e) {
                     core_status(QString::default());
@@ -16832,12 +16824,20 @@ impl qobject::ChatBackend {
                     });
                     return;
                 }
-                core_status(QString::from(
-                    files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, Some(&e))
-                        .as_str(),
-                ));
+                let said = files_not_sent_text(to, reply, in_drafts, &names, maybe_sent, Some(&e));
+                core_status(QString::from(message.not_sent_words(to, said).as_str()));
             });
         });
+    }
+
+    /// A files message that went, or may have: its chat's messages read
+    /// again, or the scheduled ones.
+    fn files_message_shown(self: Pin<&mut Self>, message: &FilesMessage, chat: &str) {
+        if message.is_scheduled() {
+            self.load_scheduled();
+        } else {
+            self.reload_where(chat);
+        }
     }
 
     pub fn send_rich(self: Pin<&mut Self>, editor_html: &QString) {
@@ -18170,6 +18170,9 @@ mod picture_prefetch_tests {
     }
 }
 
+#[path = "backend_chat_files_post.rs"]
+mod files_post;
+use files_post::{FilesMessage, FilesWith};
 #[cfg(test)]
 #[path = "backend_chat_clip_tests.rs"]
 mod clip_tests;

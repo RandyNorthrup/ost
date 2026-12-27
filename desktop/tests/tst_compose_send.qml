@@ -102,57 +102,62 @@ Item {
             compare(box.st, st)
         }
 
-        // 0.6.4: files can't carry a new post's subject, headline, banner,
-        // reply setting or other channels, nor a clip's message while files
-        // are attached, so with any of them set Send says so and nothing
-        // goes; the box keeps it all. An untouched post composer's files go
-        // as before; a post's fields without files go with it.
-        function test_files_dont_go_without_a_posts_fields_unannounced() {
+        // TASK-1030: a new post's files go with each field its composer
+        // set (0.6.4 refused them): given to the backend just before the
+        // files' send, as plain text and as HTML, and its other channels.
+        // An untouched post composer's files go too.
+        function test_files_go_with_a_posts_fields() {
             const post = { subject: "", title: "", theme: "", image: "", imageWidth: 0, imageHeight: 0, replyPermission: "", crossPost: [] }
-            const withFiles = q => boxState({ chatId: "19:p@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", postKept: q })
             for (const [k, v] of [["subject", "Plans"], ["title", "Headline"], ["theme", "0"], ["image", "/tmp/banner.png"],
-                                  ["replyPermission", "AuthorAndOwners"], ["crossPost", [{ id: "19:o@thread.tacv2" }]]]) {
-                const q = Object.assign({}, post); q[k] = v
-                const st = withFiles(q)
-                box.st = st
-                compare(sender.sendFrom(box), sender.filesWithPost, k)
-                compare(chats.calls, [], k)
-                compare(box.emptied, 0, k)
-                compare(box.st, st, k)
-                // With a clip too (with files attached the box gives it
-                // no post fields).
-                box.st = Object.assign({}, st, { clip: { id: "c1", url: "https://x/c1", duration: 3000, width: 640, height: 360 } })
-                compare(sender.sendFrom(box), sender.filesWithPost, k + " clip")
-                compare(chats.calls, [], k + " clip")
-            }
-            // An untouched post composer (a blank subject): the files go.
-            box.st = withFiles(Object.assign({}, post, { subject: "  " }))
-            compare(sender.sendFrom(box), "")
-            verify(names().indexOf("sendFiles") >= 0, JSON.stringify(names()))
-            compare(box.emptied, 1)
-            // A post's fields without files go with it as before.
-            chats.calls = []
-            box.st = boxState({ chatId: "19:p@thread.tacv2", postKept: Object.assign({}, post, { subject: "Plans" }), post: JSON.stringify(Object.assign({}, post, { subject: "Plans" })) })
-            compare(sender.sendFrom(box), "")
-            verify(chats.calls.some(c => c[0] === "setNextPost" && c[1].indexOf("Plans") >= 0), JSON.stringify(chats.calls))
+                                  ["replyPermission", "AuthorAndOwners"], ["crossPost", ["19:o@thread.tacv2"]], ["subject", "  "]])
+                for (const [send, formatted] of [["sendFiles", "<p>hello</p>"], ["sendFilesHtml", "<p><b>hello</b></p>"]]) {
+                    init()
+                    const q = Object.assign({}, post); q[k] = v
+                    box.st = boxState({ chatId: "19:p@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", formatted: formatted, postKept: q, post: JSON.stringify(q) })
+                    compare(sender.sendFrom(box), "", k)
+                    const n = names()
+                    compare(n.filter(x => x.startsWith("send")), [send], k)
+                    compare(chats.calls[n.indexOf("setNextPost")], ["setNextPost", JSON.stringify(q)], k)
+                    verify(n.indexOf("setNextPost") < n.indexOf(send), k)
+                    compare(box.emptied, 1, k)
+                }
         }
-        // TASK-1079 (F7): a Threads channel's new message with a subject
-        // and files. The files message can't carry the subject (it takes
-        // no post fields), so it went without it, unannounced: Send says
-        // so before anything goes and the box keeps it all. A clip's
-        // message carries the subject; a blank subject, or no files, goes.
-        function test_files_with_a_threads_subject_are_refused_and_kept() {
+        // A Loop component goes after the files as a message of its own: a
+        // second post without the first
+        // one's fields. Send says so, nothing goes, the box keeps it all.
+        function test_a_loop_beside_files_is_refused_with_a_posts_fields() {
+            const loop = { hasFiles: true, fileLines: "/tmp/a.txt", loop: true, loopJson: "{}" }
+            const fields = { subject: "Plans", crossPost: [] }
+            verify(sender.filesWithLoop.length > 0)
+            for (const extra of [{ postKept: fields, post: JSON.stringify(fields) },
+                                 { post: "{\"threads\":true,\"subject\":\"S\"}" }]) {
+                init()
+                const st = boxState(Object.assign({}, loop, extra))
+                box.st = st
+                compare(sender.sendFrom(box), sender.filesWithLoop, JSON.stringify(extra))
+                compare(chats.calls, [], JSON.stringify(extra))
+                compare(box.emptied, 0); compare(box.st, st)
+            }
+            // With neither, it goes after them, as before.
+            init()
+            box.st = boxState(loop)
+            compare(sender.sendFrom(box), "")
+            compare(names().filter(x => x.startsWith("send")), ["sendFiles", "sendRich"])
+        }
+        // A Threads channel's new message with files carries its subject
+        // (TASK-1030; refused before, TASK-1079), as a clip's message and
+        // one without files do.
+        function test_files_go_with_a_threads_subject() {
             const threads = subj => JSON.stringify({ threads: true, subject: subj })
             const st = boxState({ chatId: "19:t@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", post: threads("Plans") })
-            box.st = st
-            compare(sender.sendFrom(box), sender.filesWithSubject)
-            compare(chats.calls, [])
-            compare(box.emptied, 0)
-            compare(box.st, st)
-            // A blank subject: the files go.
-            box.st = boxState({ chatId: "19:t@thread.tacv2", hasFiles: true, fileLines: "/tmp/a.txt", post: threads("  ") })
-            compare(sender.sendFrom(box), "")
-            verify(names().indexOf("sendFiles") >= 0, JSON.stringify(names()))
+            for (const subj of ["Plans", "  "]) {
+                init()
+                box.st = Object.assign({}, st, { post: threads(subj) })
+                compare(sender.sendFrom(box), "")
+                const n = names()
+                compare(chats.calls[n.indexOf("setNextPost")], ["setNextPost", threads(subj)])
+                verify(n.indexOf("setNextPost") < n.indexOf("sendFiles"), JSON.stringify(n))
+            }
             // A clip with files: its message takes the subject.
             init()
             box.st = Object.assign({}, st, { clip: { id: "c1", url: "https://x/c1", duration: 3000, width: 640, height: 360 } })
@@ -652,9 +657,9 @@ Item {
             }
             for (const k in paths) {
                 init()
-                // (With files a Threads subject is refused at Send, TASK-1079:
-                // those paths take a blank one.)
-                const post = paths[k].hasFiles ? "{\"threads\":true,\"subject\":\"\"}" : "{\"threads\":true,\"subject\":\"S\"}"
+                // (A Loop component beside files is refused with a Threads
+                // subject: that path takes a blank one.)
+                const post = paths[k].loop ? "{\"threads\":true,\"subject\":\"\"}" : "{\"threads\":true,\"subject\":\"S\"}"
                 box.st = boxState(Object.assign({ preview: "fetch", appCard: "{\"url\":\"https://x\"}", quoting: root.quote, importance: "high", post: post }, paths[k]))
                 compare(sender.sendFrom(box), "", k)
                 for (const set of ["setNextUrlPreview", "setNextAppCard", "setNextLoop", "setReplyQuoteFromBox", "setNextImportance", "setNextSchedule", "setNextPost"]) {

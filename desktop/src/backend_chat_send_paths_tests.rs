@@ -124,7 +124,7 @@ fn a_reply_with_files_whose_pictures_cant_upload_comes_back() {
     let b = body_of("send_thread_files_html_as");
     assert!(b.contains("upload_compose_pictures_or("), "{b}");
     assert!(
-        b.contains("pictures_failed_files_draft(&paths, &text, &importance)"),
+        b.contains("pictures_failed_files_draft(&paths, &text, &with.importance)"),
         "{b}"
     );
     assert!(b.contains("chat: thread,"), "{b}");
@@ -238,7 +238,7 @@ fn files_with_the_boxs_html_upload_its_pictures_first() {
         assert!(b.contains("self.send_chat_files_html_as("), "{caller}");
         assert!(b.contains("media,"), "{caller}: its pictures");
         assert!(b.contains("quote"), "{caller}: its quote");
-        assert!(b.contains("importance"), "{caller}");
+        assert!(b.contains("            with,\n"), "{caller}: its options");
     }
     let f = body("send_chat_files_html_as");
     let up = f.find("upload_compose_pictures_or(").unwrap();
@@ -254,7 +254,7 @@ fn files_with_the_boxs_html_upload_its_pictures_first() {
         "{}",
         &f[gate..send]
     );
-    assert!(f.contains("pictures_failed_files_draft(&paths, &text, &importance)"));
+    assert!(f.contains("pictures_failed_files_draft(&paths, &text, &with.importance)"));
     assert!(f.contains("give_back_to(RichBack {"));
     // (The files message carries its pictures in its HTML.)
     assert!(f.contains("Some(text),"));

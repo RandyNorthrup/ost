@@ -119,6 +119,11 @@ pub struct Outgoing {
     /// told from a group chat's (`@thread.tacv2` ones need no mark).
     #[serde(default)]
     pub in_channel: bool,
+    /// The files' records (`properties.files`), each as its upload or its
+    /// sharing made it. A message with files is posted once
+    /// ([`post_once`]) or scheduled, never queued here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<serde_json::Value>,
     /// The device's own copies of what the message carries (a clip's
     /// recordings, its pasted pictures): deleted once it has gone, sent or
     /// out of the outbox, and never before (TASK-0995). Only files right
@@ -478,6 +483,16 @@ fn iso(ms: i64) -> String {
     crate::clock::iso_ms(crate::clock::from_ms(ms).unwrap_or_default())
 }
 
+/// The media-store ids of the files' previews (Teams free's pictures),
+/// which the message lists in its `amsreferences`.
+pub(super) fn file_preview_refs(files: &[serde_json::Value]) -> Vec<String> {
+    files
+        .iter()
+        .filter_map(|f| f.pointer("/filePreview/previewUrl")?.as_str())
+        .filter_map(super::personal_files::ams_object_id)
+        .collect()
+}
+
 /// The POST body: the whole lie, as Teams sends it (§7).
 pub fn post_body(o: &Outgoing) -> serde_json::Value {
     let mut body = serde_json::json!({
@@ -511,6 +526,12 @@ pub fn post_body(o: &Outgoing) -> serde_json::Value {
             "formatVariant": "TEAMS",
         },
     });
+    if !o.files.is_empty() {
+        body["properties"]["files"] = serde_json::Value::Array(o.files.clone()).to_string().into();
+        let mut refs = o.ams_references.clone();
+        refs.extend(file_preview_refs(&o.files));
+        body["amsreferences"] = serde_json::json!(refs);
+    }
     if !o.blur_hash.is_empty() {
         let list: Vec<serde_json::Value> = o
             .blur_hash
@@ -733,22 +754,8 @@ pub async fn post(o: &Outgoing) -> PostResult {
     let mut wake = super::meeting_wake::SendWake::before(&o.conversation_id)
         .map(|w| w.start_when_dropped(&client));
     let body = post_body(o);
-    // A post for other channels too (captured 2026-11-24, "OST TEST 265
-    // post edit"): Teams' cross-post call with the same message, less its
-    // crossPostChannels; the reply names the post in its channel.
-    if !o.cross_post_channels.is_empty() && is_channel_post(o) {
-        let mut m = body.clone();
-        if let Some(obj) = m.as_object_mut() {
-            obj.remove("crossPostChannels");
-        }
-        return match super::messages::new_cross_post(
-            &client,
-            &m,
-            &o.conversation_id,
-            &o.cross_post_channels,
-        )
-        .await
-        {
+    if is_cross_post(o) {
+        return match cross_post(&client, o, body).await {
             Ok(id) if !id.is_empty() => PostResult::Delivered {
                 id,
                 arrival_ms: o.arrival_ms,
@@ -860,6 +867,45 @@ pub async fn post(o: &Outgoing) -> PostResult {
         }
         attempt += 1;
     }
+}
+
+/// Whether `o` is a new channel post for other channels too.
+fn is_cross_post(o: &Outgoing) -> bool {
+    !o.cross_post_channels.is_empty() && is_channel_post(o)
+}
+
+/// Post `o` (its `body`) in its channel and the others (captured
+/// 2026-11-24, "OST TEST 265 post edit"): Teams' cross-post call with the
+/// same message, less its crossPostChannels; the reply names the post in
+/// its channel.
+async fn cross_post(
+    client: &TeamsClient,
+    o: &Outgoing,
+    mut body: serde_json::Value,
+) -> Result<String> {
+    if let Some(obj) = body.as_object_mut() {
+        obj.remove("crossPostChannels");
+    }
+    super::messages::new_cross_post(client, &body, &o.conversation_id, &o.cross_post_channels).await
+}
+
+/// Post `o`, a message with files, once: one that can't go goes back to
+/// its box whole (its error says whether it may have gone), never into the
+/// queue. Only as the account that wrote it.
+pub async fn post_once(client: &TeamsClient, o: &Outgoing) -> Result<()> {
+    anyhow::ensure!(sent_as_writer(client, o) == Some(true), NOT_THE_WRITER);
+    let body = post_body(o);
+    if is_cross_post(o) {
+        cross_post(client, o, body).await?;
+        return Ok(());
+    }
+    let url = format!(
+        "{}/v1/users/ME/conversations/{}/messages",
+        client.chat_service_url(),
+        super::path_segment(&o.conversation_id)
+    );
+    client.chat_post(&url, &body).await?;
+    Ok(())
 }
 
 /// On a replay, whether the message already arrived (worker 68245 `Ko`):
@@ -1464,6 +1510,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            files: Vec::new(),
             local_files: Vec::new(),
         };
         assert!(lie_view(&o).url_preview.is_none());
@@ -1628,6 +1675,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            files: Vec::new(),
             local_files: Vec::new(),
         };
         // An app's link card as Teams sent it (OST TEST 168a), and collapsed
@@ -1738,6 +1786,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            files: Vec::new(),
             local_files: Vec::new(),
             ..o.clone()
         };
@@ -1809,6 +1858,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            files: Vec::new(),
             local_files: Vec::new(),
         };
         let b = post_body(&o);
@@ -1950,6 +2000,7 @@ mod tests {
             reply_permission: String::new(),
             cross_post_channels: Vec::new(),
             in_channel: false,
+            files: Vec::new(),
             local_files: Vec::new(),
         }
     }
@@ -2125,3 +2176,7 @@ mod more_tests;
 #[cfg(test)]
 #[path = "outbox_body_tests.rs"]
 mod body_tests;
+
+#[cfg(test)]
+#[path = "outbox_files_tests.rs"]
+mod files_tests;

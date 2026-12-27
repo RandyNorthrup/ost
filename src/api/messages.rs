@@ -6536,13 +6536,33 @@ pub async fn new_cross_post(
     channel: &str,
     others: &[String],
 ) -> Result<String> {
-    let v = cross_post_request(
-        client,
-        reqwest::Method::POST,
-        "users/me/crossposts",
-        &serde_json::json!({ "message": message, "parentChannelId": channel, "channelIds": others, "amsStorageLocations": {} }),
-    )
-    .await?;
+    let (base, token) = super::teams::csa(client).await?;
+    let url = format!("{base}/v1/teams/users/me/crossposts");
+    let resp = client
+        .http()
+        .post(&url)
+        .bearer_auth(token)
+        .json(&serde_json::json!({ "message": message, "parentChannelId": channel, "channelIds": others, "amsStorageLocations": {} }))
+        .send()
+        .await?;
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        let said = format!(
+            "Cross-post: {status} {}",
+            text.chars().take(200).collect::<String>()
+        );
+        // (With its status, which says whether the post may have gone all
+        // the same: a message with files asks.)
+        return Err(anyhow::Error::from(super::client::HttpError {
+            status: status.as_u16(),
+            url,
+            body: text,
+            retry_after: None,
+        })
+        .context(said));
+    }
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
     Ok(v.get("parentMessageId")
         .and_then(|p| p.as_str())
         .unwrap_or_default()

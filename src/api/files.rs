@@ -702,14 +702,7 @@ pub async fn send_html_with_files_as(
         super::path_segment(chat_id)
     );
     // Pictures' media store previews go in amsreferences (Teams free).
-    let refs: Vec<String> = files
-        .iter()
-        .filter_map(|f| {
-            f.pointer("/filePreview/previewUrl")
-                .and_then(|u| u.as_str())
-        })
-        .filter_map(super::personal_files::ams_object_id)
-        .collect();
+    let refs = super::outbox::file_preview_refs(&files);
     let mut body = serde_json::json!({
         "content": content,
         "messagetype": "RichText/Html",
@@ -1008,3 +1001,7 @@ mod tests {
 #[cfg(test)]
 #[path = "files_net_tests.rs"]
 mod net_tests;
+
+#[cfg(test)]
+#[path = "files_wire_tests.rs"]
+mod wire_tests;
