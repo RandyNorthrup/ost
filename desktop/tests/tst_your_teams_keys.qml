@@ -222,6 +222,22 @@ Item {
             compare(answers().length, 1)
         }
 
+        function test_many_invites_scroll() {
+            v.tab = "pending"
+            invites(Array.from({ length: 40 }, (_, i) => "i" + i))
+            waitForRendering(v)
+            const inSight = () => { const y = focused().mapToItem(v, 0, 0).y; return y > 61 && y + focused().height <= v.height }
+            tabs(["Pending invites", "Create team", "More create team options"])
+            keyClick(Qt.Key_Tab)
+            inRow("i0", "Decline")
+            keyClick(Qt.Key_End)
+            inRow("i39", "Decline")
+            verify(inSight(), "the last one shows")
+            keyClick(Qt.Key_Home)
+            inRow("i0", "Decline")
+            verify(inSight(), "the first one again")
+        }
+
         function test_accept() {
             toInvites()
             keyClick(Qt.Key_Right)
