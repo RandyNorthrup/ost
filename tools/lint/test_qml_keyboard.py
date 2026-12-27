@@ -716,6 +716,63 @@ class FocusRings(unittest.TestCase):
                 self.assertEqual(self.rings(body), [])
 
 
+def stops(src):
+    """What stops_that_stick says about one file: [(line, expression)]."""
+    tree = qk.Tree({"desktop/qml/A.qml": src})
+    return [(line, expr) for _path, line, expr in qk.stops_that_stick(tree)]
+
+
+def item(binding, around=""):
+    return f"import QtQuick\nItem {{\n    id: root\n{around}    Item {{\n        id: b\n        {binding}\n    }}\n}}\n"
+
+
+class Stops(unittest.TestCase):
+    """A Tab stop bound to a state lets go once the focus leaves (TASK-1223)."""
+
+    def test_a_state_without_the_focus_in_it(self):
+        for expr in (
+            "root.on",
+            "checked",
+            "!root.grouped",
+            "!!modelData.stop",
+            "enabled && root.on",
+            "enabled || root.on",
+        ):
+            self.assertEqual(stops(item(f"activeFocusOnTab: {expr}")), [(6, expr)])
+
+    def test_with_its_own_active_focus(self):
+        for expr in ("root.on || b.activeFocus", "root.on || activeFocus", "root.tab && (root.on || b.activeFocus)"):
+            self.assertEqual(stops(item(f"activeFocusOnTab: {expr}")), [])
+
+    def test_another_items_active_focus_is_not_its_own(self):
+        self.assertEqual(len(stops(item("activeFocusOnTab: root.on || other.activeFocus"))), 1)
+        self.assertEqual(len(stops(item("activeFocusOnTab: root.on || root.activeFocus"))), 1)
+
+    def test_constants_and_enabled_and_visible_need_nothing(self):
+        for expr in ("true", "false", "enabled", "visible", "b.enabled", "root.enabled", "enabled && visible"):
+            self.assertEqual(stops(item(f"activeFocusOnTab: {expr}")), [])
+
+    def test_another_objects_enabled_is_a_state(self):
+        self.assertEqual(stops(item("activeFocusOnTab: field.enabled")), [(6, "field.enabled")])
+
+    def test_a_binding_over_two_lines_is_read_whole(self):
+        self.assertEqual(stops(item("activeFocusOnTab: root.on\n            || b.activeFocus")), [])
+        self.assertEqual(stops(item("activeFocusOnTab: root.on ||\n            b.activeFocus")), [])
+        # (The next line's own text isn't this binding's.)
+        self.assertEqual(stops(item("activeFocusOnTab: root.on\n        visible: b.activeFocus")), [(6, "root.on")])
+
+    def test_an_item_that_never_keeps_the_focus_says_why(self):
+        self.assertEqual(stops(item("activeFocusOnTab: root.on  // focus-stop: hands the focus on")), [])
+        self.assertEqual(len(stops(item("activeFocusOnTab: root.on  // focus-stop:"))), 1)
+
+    def test_the_line_is_the_items_own_not_that_of_one_inside_it(self):
+        inside = "TextInput { activeFocusOnTab: true }\n        // activeFocusOnTab: root.old\n        "
+        self.assertEqual(stops(item(inside + "activeFocusOnTab: root.on")), [(8, "root.on")])
+
+    def test_no_such_stop_in_the_tree(self):
+        self.assertEqual(qk.stops_that_stick(qk.load_tree()), [])
+
+
 class Baseline(unittest.TestCase):
     def test_above_fails_and_below_is_a_notice(self):
         self.assertEqual(qk.compare({"a.qml": 2}, {"a.qml": 2}), ("", ""))

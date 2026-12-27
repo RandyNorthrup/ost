@@ -880,7 +880,7 @@ Item {
         }
         HoverHandler { id: tbtHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tbt.clicked() }
-        activeFocusOnTab: tabStop
+        activeFocusOnTab: tabStop  // focus-stop: fixed per button
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) tbt.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) tbt.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) tbt.clicked() }

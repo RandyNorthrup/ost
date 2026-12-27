@@ -388,7 +388,7 @@ Rectangle {
                                         x: 4; anchors.verticalCenter: parent.verticalCenter; width: 32; height: 32
                                         opacity: hr.picked || hr.hot || pbh.hovered || activeFocus ? (hr.block ? 0.45 : 1) : 0
                                         Behavior on opacity { NumberAnimation { duration: 120; easing.type: Easing.InOutQuad } }
-                                        activeFocusOnTab: root.copilot
+                                        activeFocusOnTab: root.copilot || pickBox.activeFocus
                                         Rectangle {
                                             x: 8; y: 8; width: 16; height: 16; radius: 2
                                             color: hr.picked ? (pbh.hovered ? root.th.brandHover : root.th.brand) : "transparent"

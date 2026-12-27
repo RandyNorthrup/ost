@@ -589,7 +589,7 @@ Popup {
                         }
                         TapHandler { enabled: !cb.modelData.fixed; onTapped: cb.flip() }
                         // (Channels and Apps are always copied: no stops.)
-                        activeFocusOnTab: !cb.modelData.fixed
+                        activeFocusOnTab: !cb.modelData.fixed  // focus-stop: fixed per choice
                         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) cb.flip() }
                         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) cb.flip() }
                         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) cb.flip() }
@@ -710,7 +710,7 @@ Popup {
                     color: chRow.general ? dlg.th.disabled : dlg.th.text
                     clip: true; selectByMouse: true
                     onTextEdited: customPage.names[chRow.index] = text
-                    activeFocusOnTab: !chRow.general
+                    activeFocusOnTab: !chRow.general  // focus-stop: fixed per row while it shows
                     Accessible.role: Accessible.EditableText
                     Accessible.name: dlg.channelNames[chRow.index] || ""
                 }

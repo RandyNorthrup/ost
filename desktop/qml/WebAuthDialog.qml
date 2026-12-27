@@ -429,7 +429,7 @@ Popup {
                 // the Tab order, shown as unavailable to screen readers, and
                 // its keys and press action do nothing.)
                 enabled: root.primaryOn
-                activeFocusOnTab: root.primaryOn
+                activeFocusOnTab: root.primaryOn || primaryButton.activeFocus
                 Keys.onReturnPressed: if (root.primaryOn) root.primary()
                 Keys.onSpacePressed: if (root.primaryOn) root.primary()
                 Text {

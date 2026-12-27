@@ -2406,7 +2406,7 @@ Item {
     // (tabFromPage). Before the pages, and after them (pageEnd).
     Item {
         id: pageStart
-        activeFocusOnTab: true
+        activeFocusOnTab: true  // focus-stop: hands the focus on at once
         Accessible.ignored: true
         onActiveFocusChanged: if (activeFocus) root.tabFromPage(-1, pageStart)
     }
@@ -4434,7 +4434,7 @@ Item {
 
     Item {
         id: pageEnd
-        activeFocusOnTab: true
+        activeFocusOnTab: true  // focus-stop: hands the focus on at once
         Accessible.ignored: true
         onActiveFocusChanged: if (activeFocus) root.tabFromPage(1, pageEnd)
     }
@@ -7304,7 +7304,7 @@ Item {
         property bool tabStop: true
         Accessible.focusable: true
         property bool tabbable: false
-        activeFocusOnTab: tabbable
+        activeFocusOnTab: tabbable  // focus-stop: fixed per use, not a state
         Keys.onReturnPressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e, btn.enabledState)) btn.clicked() }

@@ -3373,7 +3373,7 @@ Item {
             required property var modelData
             icon: modelData.id === "send" && !root.editing && modelData.ready ? "send-20-filled" : modelData.icon
             label: modelData.label
-            activeFocusOnTab: !!modelData.stop
+            activeFocusOnTab: !!modelData.stop  // focus-stop: fixed per tool; a RovingRow's is never a stop
             pressedState: !!modelData.pressed
             accent: modelData.id === "send" && !root.editing && !!modelData.ready
             disabled: !!modelData.disabled || !!root.blockedText

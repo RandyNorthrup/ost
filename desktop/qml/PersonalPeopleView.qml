@@ -677,7 +677,7 @@ Item {
         FluentIcon { anchors.centerIn: parent; name: rt.icon; size: rt.small ? 16 : 20; color: root.th.onFill([rt, rt.row], rt.active ? root.th.brand : root.th.textStrong) }
         HoverHandler { id: rth; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: rt.clicked() }
-        activeFocusOnTab: tabStop
+        activeFocusOnTab: tabStop  // focus-stop: fixed per button
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) rt.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) rt.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) rt.clicked() }
@@ -701,7 +701,7 @@ Item {
         Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: db.label; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(db, root.th.text) }
         HoverHandler { id: dbh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: db.clicked() }
-        activeFocusOnTab: tabStop
+        activeFocusOnTab: tabStop  // focus-stop: fixed per button
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) db.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) db.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) db.clicked() }

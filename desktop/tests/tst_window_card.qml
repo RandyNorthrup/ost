@@ -47,7 +47,7 @@ Item {
         }
     }
 
-    Component { id: maker; Ost.WindowCard { width: 800; th: theme; settings: settingsBackend } }
+    Component { id: maker; Ost.WindowCard { width: 800; settings: settingsBackend } }
     property var card: null
     function make(key) {
         if (root.card) root.card.destroy()

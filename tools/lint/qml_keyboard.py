@@ -61,6 +61,20 @@ the focus back to the button used last, and an Enter typed at that moment
 presses it. Its background does that: a FluentSurface, or another one with a
 PopupStart in it.
 
+A Tab stop that comes and goes must let go of the focus (TASK-1223): Qt won't
+set activeFocusOnTab to false on the item that has the focus, warns and keeps
+true, so a button bound to its own state and turned off with the focus in it
+stays a Tab stop after the focus has left. `activeFocusOnTab: <state> ||
+<id>.activeFocus` goes false as the focus leaves. A constant and `enabled` or
+`visible` (the item's own or an enclosing one's) need nothing: Qt takes the
+focus from a disabled item first, and a hidden one is no stop. There is no
+baseline; an item that never keeps the focus, or whose binding never changes
+while it lives, says so on the binding's line. (An item of a RovingRow or
+RovingColumn has to: made a stop by its own focus, Shift+Tab goes from it to
+the row, which hands the focus back to it.)
+
+    activeFocusOnTab: root.paged  // focus-stop: <why it never keeps it>
+
 Usage: tools/lint/qml_keyboard.py            check against the baseline
        tools/lint/qml_keyboard.py --report   every finding, and the count by file
        tools/lint/qml_keyboard.py --update   write the baseline from the tree
@@ -963,6 +977,69 @@ def modals_that_keep_their_place(tree):
     return out
 
 
+FOCUS_STOP = re.compile(r"//\s*focus-stop:\s*(\S.{2,})")
+STOP = re.compile(r"(?:^|[;{\s])activeFocusOnTab\s*:")
+# (A line that goes on: it ends with an operator, or the next one starts with one.)
+GOES_ON = re.compile(r"(?:\|\||&&|[?:(!,])\s*$")
+GOES_ON_NEXT = re.compile(r"\s*(?:\|\||&&|[?:)])")
+
+
+def stop_expression(text):
+    """What an object's own `activeFocusOnTab:` is bound to, on one line, or
+    None. (`binding` gives its first line only.)"""
+    m = STOP.search(text)
+    if not m:
+        return None
+    lines = text[m.end() :].lstrip().split("\n")
+    expr = lines[0].split(";")[0]
+    for i, nxt in enumerate(lines[1:]):
+        if ";" in lines[i] or not (GOES_ON.search(expr) or GOES_ON_NEXT.match(nxt)):
+            break
+        expr += " " + nxt.split(";")[0]
+    return " ".join(expr.split())
+
+
+def stop_line(src, objs, o):
+    """The line of an object's own `activeFocusOnTab:`, past those of the
+    items in it and of comments."""
+    code = "".join(re.sub(r"[^\n]", " ", piece) if kind in ("//", "/*") else piece for kind, piece in pieces(src))
+    pos = o["start"]
+    for end in [*(objs[ch]["start"] for ch in o["children"]), o["end"]]:
+        if m := STOP.search(code, pos, end):
+            return line_of(src, m.end())
+        pos = next((objs[ch]["end"] + 1 for ch in o["children"] if objs[ch]["start"] == end), end)
+    return line_of(src, o["start"])
+
+
+def stops_that_stick(tree):
+    """[(path, line, expression)]: each `activeFocusOnTab:` bound to a state
+    that can turn false while its item has the focus, without the item's own
+    `activeFocus` in it."""
+    out = []
+    for path, (src, objs) in sorted(tree.files.items()):
+        for o in objs:
+            expr = stop_expression(o["text"])
+            if expr is None:
+                continue
+            # The item's own id, and those of the objects around it (theirs
+            # turned off turns it off too, the focus first).
+            around, i = [id_of(o)], o["parent"]
+            while i is not None:
+                around.append(id_of(objs[i]))
+                i = objs[i]["parent"]
+            ids = "|".join(re.escape(x) for x in around if x) or r"(?!)"
+            if all(
+                re.fullmatch(rf"true|false|(?:(?:{ids})\.)?(?:enabled|visible)", term.strip())
+                for term in expr.split("&&")
+            ):
+                continue
+            mine = rf"(?:{re.escape(around[0])}\.)?" if around[0] else ""
+            if re.search(rf"(?:^|[^.\w]){mine}activeFocus\b", expr) or FOCUS_STOP.search(o["comments"]):
+                continue
+            out.append((path, stop_line(src, objs, o), expr))
+    return out
+
+
 def load_tree(folder=QML):
     files = {}
     for dirpath, _dirs, names in os.walk(folder):
@@ -1021,6 +1098,11 @@ def main(argv=None):
     kept = modals_that_keep_their_place(tree)
     for path, line, typ in kept:
         print(f"{path}:{line}: a modal {typ} that opens on the button used last: PopupStart {{}} in its background")
+    stuck = stops_that_stick(tree)
+    for path, line, expr in stuck:
+        print(f"{path}:{line}: `activeFocusOnTab: {expr}` stays on when it goes false with the focus in it:")
+        print("    `|| <id>.activeFocus` lets it go (TASK-1223);")
+        print("    in a RovingRow or RovingColumn say `// focus-stop: <why>` instead")
     with open(BASELINE, encoding="utf-8") as f:
         baseline = json.load(f)
     over, under = compare(current, baseline)
@@ -1031,7 +1113,7 @@ def main(argv=None):
         print(over)
         print("qml_keyboard: pointer-only buttons need focus, Enter/Space and an accessible role and name (TASK-0857);")
         print("  a focus ring bound to visualFocus or focusReason needs a Control (TASK-0870). --report lists each")
-    if over or unfocused or kept:
+    if over or unfocused or kept or stuck:
         return 1
     print(f"qml_keyboard: {len(found)} pointer-only buttons, none above the baseline")
     return 0

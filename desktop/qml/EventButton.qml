@@ -41,7 +41,7 @@ Rectangle {
     }
     HoverHandler { id: bh; cursorShape: b.usable ? Qt.PointingHandCursor : Qt.ArrowCursor }
     TapHandler { enabled: b.usable; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: b.clicked() }
-    activeFocusOnTab: b.usable
+    activeFocusOnTab: b.usable || b.activeFocus
     Keys.onPressed: e => {
         if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.ShiftModifier)) return
         if (e.key !== Qt.Key_Space && e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter) return

@@ -237,7 +237,7 @@ Item {
             Keys.onTabPressed: e => { rowsCol.onRemove = false; e.accepted = false }
             Keys.onBacktabPressed: e => { rowsCol.onRemove = false; e.accepted = false }
             // (Only an owner has anything to change.)
-            activeFocusOnTab: view.owner && grid.people.length > 0
+            activeFocusOnTab: view.owner && grid.people.length > 0  // focus-stop: it hands the focus to a row
             y: 52.7; x: 4; width: parent.width - 22
             Repeater {
                 id: rowsRep

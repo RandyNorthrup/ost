@@ -266,7 +266,9 @@ Rectangle {
         readonly property bool hovered: hover.hovered
         // Tab reaches it and Enter or Space presses it, as Teams' title bar
         // buttons (tabIndex 0).
-        activeFocusOnTab: btn.usable
+        // (|| activeFocus: Qt won't end the focused item's Tab stop, and one
+        // turned off with the focus would stay one after it: TASK-1223.)
+        activeFocusOnTab: btn.usable || btn.activeFocus
         Keys.onPressed: e => { if (btn.usable && (e.key === Qt.Key_Space || e.key === Qt.Key_Return || e.key === Qt.Key_Enter)) { btn.clicked(); e.accepted = true } }
         Accessible.role: Accessible.Button
         Accessible.onPressAction: if (btn.usable) btn.clicked()

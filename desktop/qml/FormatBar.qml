@@ -330,7 +330,7 @@ Item {
             id: discardBtn
             objectName: "formatDiscard"
             visible: !root.post && root.discard
-            activeFocusOnTab: !root.discardInGroup
+            activeFocusOnTab: !root.discardInGroup  // focus-stop: fixed per bar; a RovingRow's is never a stop
             width: 32; height: 32; radius: 4
             color: "transparent"
             FluentIcon { anchors.centerIn: parent; size: root.editing ? 20 : 16; name: root.editing ? "dismiss-20" : "fmt-discard"; color: discardHover.hovered ? root.th.brand : root.th.textStrong }

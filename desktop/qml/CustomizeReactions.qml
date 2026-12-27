@@ -133,7 +133,7 @@ Popup {
                 required property int index
                 readonly property bool checked: root.tone === index
                 width: 42; height: 50
-                activeFocusOnTab: checked
+                activeFocusOnTab: checked || radio.activeFocus
                 Shape {
                     x: 6; y: 6; width: 30; height: 30
                     preferredRendererType: Shape.CurveRenderer

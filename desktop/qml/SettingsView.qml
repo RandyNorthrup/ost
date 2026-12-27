@@ -698,7 +698,7 @@ Rectangle {
             // (A click and an assistive technology's press: TASK-0662.)
             function select() { root.page = ni.def.key; root.subPage = "" }
             TapHandler { onTapped: ni.select() }
-            activeFocusOnTab: sel
+            activeFocusOnTab: sel || ni.activeFocus
             Keys.onPressed: e => {
                 const k = e.key === Qt.Key_Down ? "down" : e.key === Qt.Key_Up ? "up" : e.key === Qt.Key_Home ? "home" : e.key === Qt.Key_End ? "end" : ""
                 if (k) { nav.moveFocus(ni, k); e.accepted = true }
@@ -1046,7 +1046,7 @@ Rectangle {
                 model: root.page === "general" && !root.subPage && !root.windowCards.consolidated ? root.windowCards.rows : []
                 WindowCard {
                     required property string modelData
-                    key: modelData; th: root.th; settings: Backends.settings
+                    key: modelData; settings: Backends.settings
                 }
             }
             // Teams' Meeting card (measured on winpc 2026-11-16). "New

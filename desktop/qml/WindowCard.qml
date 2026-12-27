@@ -16,8 +16,7 @@ SettingsParts.Card {
     id: wc
     /// "content", "pages" or "chats".
     required property string key
-    /// The window's theme, typed, and Settings' backend (given by Settings).
-    required property Theme th
+    /// Settings' backend (given by Settings; the theme is Card's own `th`).
     required property SettingsBackend settings
     /// Saves made here: this device's settings don't notify, so the choice
     /// is read again after each.
@@ -61,7 +60,7 @@ SettingsParts.Card {
             imageHeight: 80; label: qsTr("Main window")
             image: "../assets/settings/new-chat-mainwindow-" + wc.variant + ".svg"
             checked: !wc.popout; onPicked: wc.choose(false)
-            activeFocusOnTab: checked
+            activeFocusOnTab: checked || mainTile.activeFocus
             function other() { newTile.forceActiveFocus(); newTile.picked() }
             Keys.onRightPressed: other(); Keys.onDownPressed: other()
             Keys.onLeftPressed: other(); Keys.onUpPressed: other()
@@ -71,7 +70,7 @@ SettingsParts.Card {
             imageHeight: 80; label: qsTr("New window")
             image: "../assets/settings/new-chat-popout-" + wc.variant + ".svg"
             checked: wc.popout; onPicked: wc.choose(true)
-            activeFocusOnTab: checked
+            activeFocusOnTab: checked || newTile.activeFocus
             function other() { mainTile.forceActiveFocus(); mainTile.picked() }
             Keys.onRightPressed: other(); Keys.onDownPressed: other()
             Keys.onLeftPressed: other(); Keys.onUpPressed: other()
