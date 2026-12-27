@@ -4750,7 +4750,7 @@ fn every_qml_copy_of_names_is_classified() {
             listed.insert((f.to_string(), k.to_string()), class);
         }
     }
-    for (f, keys, class) in &QML_NAME_COPIES {
+    for (f, keys, class) in QML_NAME_COPIES {
         for k in *keys {
             assert!(
                 listed
@@ -4909,7 +4909,7 @@ fn a_tightening_closes_every_popup_through_one_path() {
 
 /// Every QML copy of a person, by file and property, and how it stays as
 /// the meeting allows (every_qml_copy_of_names_is_classified; TASK-0898).
-const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 132] = [
+const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
     (
         "AddMembersDialog.qml",
         &["channelName", "teamName"],

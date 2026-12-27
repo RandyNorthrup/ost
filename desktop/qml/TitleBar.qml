@@ -6,9 +6,9 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "mark_key.mjs" as MarkKey
 import "mention_query.mjs" as MentionQuery
 import "title_nav.mjs" as TitleNav
-import "mark_key.mjs" as MarkKey
 
 // Top bar, laid out as Teams desktop's (measured from its DOM at 1x):
 // sidebar toggle, back/forward, search, settings-and-more, profile, and the
