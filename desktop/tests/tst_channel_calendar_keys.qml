@@ -132,6 +132,18 @@ Item {
             compare(asked, ["open wed-now", "open wed-now"], "each once")
         }
 
+        // (Right to left the window is drawn mirrored: the next day is on the left.)
+        function test_right_to_left() {
+            v.rtl = true
+            toMeetings()
+            keyClick(Qt.Key_Left)
+            at("wed-late", "Left: on to the next day")
+            keyClick(Qt.Key_Left)
+            at("fri")
+            keyClick(Qt.Key_Right)
+            at("wed-now", "Right: back a day, the nearest in time")
+        }
+
         function test_one_stop_and_join_the_next() {
             toMeetings()
             keyClick(Qt.Key_Tab)
