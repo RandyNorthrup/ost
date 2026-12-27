@@ -11,10 +11,12 @@
 //! reads it 0 times. Readers asking while a read is on its way wait for it
 //! and share its answer, and a read within [`KEPT_FOR`] of it uses it too.
 //! A change written here (`chat_request` of `…/users/ME/properties?name=…`)
-//! makes the next read ask again ([`wrote`]). The service's refusal (a
-//! 4xx such as an account's "UserProperties not found") is kept like an
-//! answer, as an [`HttpError`]; a throttle, a server error or a failed
-//! connection isn't kept.
+//! makes the next read ask again ([`wrote`]). An account's "UserProperties
+//! not found" (404) is kept like an answer, as an [`HttpError`]; any other
+//! refusal (400, 403, …) only answers the readers that waited for it, and a
+//! throttle, a server error or a failed connection isn't kept at all. A
+//! write made from what a property holds (the team order, the recent
+//! reactions) starts from a read of its own ([`change`]).
 
 use super::client::{HttpError, TeamsClient};
 use anyhow::{Context, Result};
@@ -35,6 +37,12 @@ enum Answer {
 }
 
 impl Answer {
+    /// Whether later readers use it too: the properties, or that there are
+    /// none (404). Another refusal may be over by the next read.
+    fn lasts(&self) -> bool {
+        matches!(self, Answer::Props(_) | Answer::Refused(404, ..))
+    }
+
     fn into_result(self) -> Result<Arc<serde_json::Value>> {
         match self {
             Answer::Props(v) => Ok(v),
@@ -67,6 +75,9 @@ struct Slot {
     /// the kept answer: a write of any property doesn't forget the others
     /// (TASK-0916, Codex on #980).
     known: Mutex<HashMap<String, String>>,
+    /// Held by a write made from what a property holds, from its fresh
+    /// read to its answer ([`change`]).
+    changing: tokio::sync::Mutex<()>,
 }
 
 static SLOTS: Mutex<Option<HashMap<String, Arc<Slot>>>> = Mutex::new(None);
@@ -182,17 +193,25 @@ pub fn wrote(client: &TeamsClient, method: &reqwest::Method, url: &str) {
 /// The user's properties as the chat service has them, shared and kept for
 /// [`KEPT_FOR`].
 pub async fn user_properties(client: &TeamsClient) -> Result<Arc<serde_json::Value>> {
+    read(client, false).await
+}
+
+/// [`user_properties`], or (`fresh`) as a request sent from now on answers,
+/// whatever was kept or is on its way.
+async fn read(client: &TeamsClient, fresh: bool) -> Result<Arc<serde_json::Value>> {
     let url = properties_url(client);
     let slot = slot(client);
     let asked = Instant::now();
     let mut kept = slot.kept.lock().await;
     let writes = slot.writes.load(Ordering::SeqCst);
-    // (Kept within the minute; in a test that doesn't keep answers, only
-    // one that came while this reader waited.)
+    // (Kept within the minute; a refusal that doesn't last, or in a test
+    // that doesn't keep answers, only one that came while this reader
+    // waited.)
     if let Some(k) = kept.as_ref()
+        && !fresh
         && k.writes == writes
         && k.at.elapsed() < KEPT_FOR
-        && (keeping() || k.at >= asked)
+        && (k.at >= asked || (keeping() && k.answer.lasts()))
     {
         tracing::debug!("user properties shared");
         return k.answer.clone().into_result();
@@ -226,6 +245,58 @@ pub async fn user_properties(client: &TeamsClient) -> Result<Arc<serde_json::Val
     });
     read
 }
+
+/// Change the property `name` from what it holds now: one fresh read of the
+/// properties (`{}` for an account that has none), then its write, the body
+/// `make` gives for them. One change of an account's at a time, so a second
+/// one starts from the first. When the read fails, or the sign-in `client`
+/// was made in has ended, nothing is written.
+pub(super) async fn change(
+    client: &TeamsClient,
+    name: &str,
+    make: impl FnOnce(&serde_json::Value) -> Result<serde_json::Value>,
+) -> Result<()> {
+    let slot = slot(client);
+    let _turn = slot.changing.lock().await;
+    let still = || {
+        anyhow::ensure!(
+            crate::auth::session() == client.session(),
+            "the sign-in has ended"
+        );
+        anyhow::Ok(())
+    };
+    still()?;
+    let now = match read(client, true).await {
+        Ok(v) => v,
+        Err(e) if none_yet(&e) => Arc::new(serde_json::json!({})),
+        Err(e) => return Err(e.context(format!("{name} not read, so not written"))),
+    };
+    let body = make(&now)?;
+    still()?;
+    client
+        .chat_request(
+            reqwest::Method::PUT,
+            &format!("{}?name={name}", properties_url(client)),
+            &body,
+        )
+        .await?;
+    Ok(())
+}
+
+/// Whether a read failed because the account never saved a property (404).
+fn none_yet(e: &anyhow::Error) -> bool {
+    e.chain()
+        .find_map(|c| c.downcast_ref::<HttpError>())
+        .is_some_and(|h| h.status == 404)
+}
+
+#[cfg(test)]
+#[path = "user_props_change_tests.rs"]
+mod change_tests;
+
+#[cfg(test)]
+#[path = "user_props_refusal_tests.rs"]
+mod refusal_tests;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]

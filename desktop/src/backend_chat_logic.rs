@@ -4,7 +4,7 @@
 //! The Chat domain's decisions, apart from its Qt glue (backend_chat.rs),
 //! so they're unit-tested.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 use serde_json::{Value, json};
 use teams_cli::{api::messages::MessageView, calling::outgoing};
@@ -430,6 +430,95 @@ pub(crate) fn settle_message_changes(
     }
     (changed, unsettled)
 }
+
+/// A team put elsewhere in the teams list: the list as shown after it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct TeamMove {
+    /// The sign-in it was made in.
+    pub(super) session: u64,
+    pub(super) shown: Vec<String>,
+    pub(super) moved: String,
+}
+
+/// The team moves on their way to the service, one at a time and in the
+/// order they were made (TASK-0883): each starts from what the one before
+/// it saved.
+#[derive(Default)]
+pub(super) struct TeamMoves {
+    session: u64,
+    saving: bool,
+    waiting: VecDeque<TeamMove>,
+    /// The order the service has, as far as known here: before the first
+    /// move, then as each saved it.
+    saved: Vec<String>,
+}
+
+impl TeamMoves {
+    /// A move made in the list that showed `before`: the move to save now,
+    /// or None while another is being saved (it follows that one). Moves
+    /// waiting from a sign-in that has ended are dropped.
+    pub(super) fn add(&mut self, before: Vec<String>, m: TeamMove) -> Option<TeamMove> {
+        if self.session != m.session {
+            *self = Self {
+                session: m.session,
+                ..Self::default()
+            };
+        }
+        if self.saving {
+            self.waiting.push_back(m);
+            return None;
+        }
+        self.saving = true;
+        self.saved = before;
+        Some(m)
+    }
+
+    /// A move of `session` ended, `saved` the order it left (None: not
+    /// saved): the order to show once no other move waits, else the next
+    /// move to save.
+    pub(super) fn ended(
+        &mut self,
+        session: u64,
+        saved: Option<Vec<String>>,
+    ) -> (Option<Vec<String>>, Option<TeamMove>) {
+        if self.session != session {
+            return (None, None);
+        }
+        if let Some(order) = saved {
+            self.saved = order;
+        }
+        let next = self.waiting.pop_front();
+        self.saving = next.is_some();
+        (next.is_none().then(|| self.saved.clone()), next)
+    }
+}
+
+/// The teams list's thread ids, as listed.
+pub(super) fn team_ids(teams: &Value) -> Vec<String> {
+    teams
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| t["thread_id"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// Sort the teams list by `order` (thread ids); the teams it lacks keep
+/// their place after them.
+pub(super) fn sort_teams(teams: &mut Value, order: &[String]) {
+    if let Some(teams) = teams.as_array_mut() {
+        teams.sort_by_key(|t| {
+            order
+                .iter()
+                .position(|o| Some(o.as_str()) == t["thread_id"].as_str())
+                .unwrap_or(usize::MAX)
+        });
+    }
+}
+
+#[cfg(test)]
+#[path = "team_moves_tests.rs"]
+mod team_moves_tests;
 
 #[cfg(test)]
 mod direct_title_tests;

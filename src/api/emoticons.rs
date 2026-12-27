@@ -474,23 +474,20 @@ pub fn note_recent(list: &[String], key: &str) -> Vec<String> {
     out
 }
 
-/// Roam the Recent list, as Teams writes it.
-pub async fn set_recent_reactions(
+/// Put `key` first in the roamed Recent list, as Teams writes it: from the
+/// list as a fresh read gives it, which another device may have changed.
+/// The list saved; nothing is written when that read fails.
+pub async fn add_recent_reaction(
     client: &super::client::TeamsClient,
-    list: &[String],
-) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/properties?name=recentReactions",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(
-            reqwest::Method::PUT,
-            &url,
-            &serde_json::json!({ "recentReactions": serde_json::to_string(list)? }),
-        )
-        .await?;
-    Ok(())
+    key: &str,
+) -> Result<Vec<String>> {
+    let mut saved = Vec::new();
+    super::user_props::change(client, "recentReactions", |now| {
+        saved = note_recent(&ReactionPrefs::from_properties(now).recent, key);
+        Ok(serde_json::json!({ "recentReactions": serde_json::to_string(&saved)? }))
+    })
+    .await?;
+    Ok(saved)
 }
 
 /// Save the quick reactions (Teams' Customize: `updateUserPreferences`

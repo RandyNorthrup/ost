@@ -586,13 +586,15 @@ Rectangle {
     function dragEnd() {
         if (drag && !dragCancelled && dropAt) {
             if (drag.slots) root.dropToSlot(drag)
-            else commitOrder(drag.group, dropAt.order)
+            else commitOrder(drag.group, dropAt.order, drag.key)
         }
         drag = null; dropAt = null; dragCancelled = false
     }
-    function commitOrder(group, order) {
+    /// (`key`: the row that moved. A team's move is made again in the
+    /// order the service has now, so its save says which team it was.)
+    function commitOrder(group, order, key) {
         console.warn("REORDER", group, JSON.stringify(order))
-        if (group === "teams") root.backendRef.reorderTeams(JSON.stringify(order))
+        if (group === "teams") root.backendRef.reorderTeams(JSON.stringify(order), key)
         else if (group === "sections") root.backendRef.folderAction("reorder-sections", JSON.stringify({ order: order }))
         else root.backendRef.folderAction("reorder", JSON.stringify({ id: group, order: order }))
     }
@@ -611,7 +613,7 @@ Rectangle {
         const i = o.indexOf(reorderKey), j = i + d
         if (i < 0 || j < 0 || j >= o.length) return
         o.splice(i, 1); o.splice(j, 0, reorderKey)
-        commitOrder(reorderGroup, o)
+        commitOrder(reorderGroup, o, reorderKey)
     }
     function reordering(group, key) { return reorderGroup === group && reorderKey === key && !!key }
     // Teams fold up while one moves (dragged, or Start reordering).
@@ -760,7 +762,7 @@ Rectangle {
         if (k.at === k.from || k.at < 0 || k.from < 0 || !k.slots[k.at] || !k.slots[k.from]) return
         const s = k.slots[k.at], from = k.slots[k.from]
         const fromId = from.folder && (from.folder.kind === "Favorites" || root.isUsers(from.folder)) ? from.folder.id : ""
-        if (k.kind === "team") { const o = s.order.slice(); o.splice(s.index, 0, k.key); root.commitOrder("teams", o); return }
+        if (k.kind === "team") { const o = s.order.slice(); o.splice(s.index, 0, k.key); root.commitOrder("teams", o, k.key); return }
         if (s.home) { root.backendRef.folderAction("remove", JSON.stringify({ item: k.key, from: fromId })); return }
         if (fromId === s.folder.id && s.group) { const o = s.order.slice(); o.splice(s.index, 0, k.key); root.commitOrder(s.group, o); return }
         root.backendRef.folderAction("move", JSON.stringify({ item: k.key, to: s.folder.id, from: fromId, index: s.whole ? 0 : s.index }))

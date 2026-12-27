@@ -567,19 +567,50 @@ pub fn teams_order_from(v: &serde_json::Value) -> std::collections::HashMap<Stri
         .collect()
 }
 
-/// Save your team order as Teams does when you drag a team or use Start
-/// reordering (measured on winpc 2026-11-16): `PUT {chatsvc}/v1/users/ME/
-/// properties?name=teamsOrder` with `{"teamsOrder": "[{teamId, order}]"}`
-/// (a JSON string), every team by thread id from 0.
-pub async fn set_teams_order(client: &TeamsClient, thread_ids: &[String]) -> Result<()> {
-    let url = format!(
-        "{}/v1/users/ME/properties?name=teamsOrder",
-        client.chat_service_url()
-    );
-    client
-        .chat_request(reqwest::Method::PUT, &url, &teams_order_body(thread_ids))
-        .await?;
-    Ok(())
+/// Move a team in your order, as Teams saves a drag or Start reordering
+/// (measured on winpc 2026-11-16): `PUT {chatsvc}/v1/users/ME/properties?
+/// name=teamsOrder` with `{"teamsOrder": "[{teamId, order}]"}` (a JSON
+/// string), every team by thread id from 0. `shown` is the list as shown
+/// with the team `moved` in its new place; the move is made in the order as
+/// a fresh read gives it ([`team_moved`]), which may have changed on another
+/// device. The order saved; nothing is written when that read fails.
+pub async fn move_team(client: &TeamsClient, shown: &[String], moved: &str) -> Result<Vec<String>> {
+    anyhow::ensure!(shown.iter().any(|t| t == moved), "No such team");
+    let mut saved = Vec::new();
+    super::user_props::change(client, "teamsOrder", |now| {
+        let order = teams_order_from(&serde_json::json!({ "teamsOrder": now.get("teamsOrder") }));
+        let mut order: Vec<(i64, String)> = order.into_iter().map(|(t, o)| (o, t)).collect();
+        order.sort();
+        let order: Vec<String> = order.into_iter().map(|(_, t)| t).collect();
+        saved = team_moved(&order, shown, moved);
+        Ok(teams_order_body(&saved))
+    })
+    .await?;
+    Ok(saved)
+}
+
+/// `order` with the team `moved` put where `shown` has it: first, or after
+/// the team it follows there. Teams shown that `order` lacks come after its
+/// own, as shown ([`apply_teams_order`]); its teams not shown here stay.
+pub fn team_moved(order: &[String], shown: &[String], moved: &str) -> Vec<String> {
+    let mut out: Vec<String> = order.iter().filter(|t| *t != moved).cloned().collect();
+    for t in shown.iter().filter(|t| *t != moved) {
+        if !out.contains(t) {
+            out.push(t.clone());
+        }
+    }
+    let Some(at) = shown.iter().position(|t| t == moved) else {
+        return order.to_vec();
+    };
+    let to = match at.checked_sub(1).and_then(|i| shown.get(i)) {
+        Some(before) => out
+            .iter()
+            .position(|t| t == before)
+            .map_or(out.len(), |i| i + 1),
+        None => 0,
+    };
+    out.insert(to, moved.to_string());
+    out
 }
 
 pub fn teams_order_body(thread_ids: &[String]) -> serde_json::Value {

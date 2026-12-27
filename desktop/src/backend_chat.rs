@@ -1135,7 +1135,7 @@ pub mod qobject {
         /// Put the teams in this order (a JSON array of team thread ids), as
         /// Teams' drag and drop and Start reordering save it.
         #[qinvokable]
-        fn reorder_teams(self: Pin<&mut ChatBackend>, thread_ids: &QString);
+        fn reorder_teams(self: Pin<&mut ChatBackend>, thread_ids: &QString, moved: &QString);
         /// Share an app (Teams' Share form): `targets_json` as the Forward
         /// dialog's picks.
         #[qinvokable]
@@ -2527,6 +2527,15 @@ pub(super) fn new_outgoing(
 /// The teams list (teams_json) as JSON.
 fn teams_value(teams: &QString) -> serde_json::Value {
     serde_json::from_str(&teams.to_string()).unwrap_or_default()
+}
+
+/// The team moves being saved ([`chat_logic::TeamMoves`]).
+fn team_moves() -> std::sync::MutexGuard<'static, chat_logic::TeamMoves> {
+    static MOVES: OnceLock<std::sync::Mutex<chat_logic::TeamMoves>> = OnceLock::new();
+    MOVES
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
 }
 
 /// [`new_outgoing`] with what its compose box set (`compose`, taken at
@@ -8822,17 +8831,15 @@ impl qobject::ChatBackend {
             .flatten();
         // Adding one moves it to the front of Recent, which roams (Teams'
         // addEmojisInRecent).
-        let recent = on.then(|| {
+        if on {
             let now: Vec<String> =
                 serde_json::from_str(&core_get(|b| b.recent_reactions_json().to_string()))
                     .unwrap_or_default();
-            api::emoticons::note_recent(&now, &key)
-        });
-        let mut this = self;
-        if let Some(r) = &recent {
-            let text = serde_json::to_string(r).unwrap_or_default();
+            let recent = api::emoticons::note_recent(&now, &key);
+            let text = serde_json::to_string(&recent).unwrap_or_default();
             with_core(|b| b.set_recent_reactions_json(QString::from(text.as_str())));
         }
+        let mut this = self;
         // Teams shows the change at once and puts it back if the write
         // fails (573742; TASK-0616).
         let me = my_mri().unwrap_or_default();
@@ -8858,9 +8865,9 @@ impl qobject::ChatBackend {
                 // The service keys a few emoticons differently (Teams' 77708).
                 let wire = api::emoticons::server_key(&key);
                 api::messages::set_reaction(&client, &chat_id, &message_id, wire, on).await?;
-                if let Some(r) = recent
-                    && let Err(e) = api::emoticons::set_recent_reactions(&client, &r).await
-                {
+                // (Saved into Recent as the service has it now: TASK-0883.
+                // The reaction itself stands when that fails.)
+                if on && let Err(e) = api::emoticons::add_recent_reaction(&client, &key).await {
                     tracing::warn!("recent reactions not saved: {}", short_error(&e));
                 }
                 anyhow::Ok(())
@@ -14653,36 +14660,75 @@ impl qobject::ChatBackend {
         });
     }
 
-    pub fn reorder_teams(mut self: Pin<&mut Self>, thread_ids: &QString) {
+    /// The team `moved` put where `thread_ids` has it: shown at once, and
+    /// saved as a move in the order the service has now (TASK-0883), one
+    /// move after another. A move that can't be saved is said, and the
+    /// order goes back to the last one saved.
+    pub fn reorder_teams(mut self: Pin<&mut Self>, thread_ids: &QString, moved: &QString) {
         let order: Vec<String> = serde_json::from_str(&thread_ids.to_string()).unwrap_or_default();
         if order.is_empty() {
             return;
         }
+        let before = chat_logic::team_ids(&teams_value(&self.rust().teams_json));
         // Shown at once (Teams' optimistic update), the rest after them.
-        let mut teams: Vec<serde_json::Value> =
-            serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default();
-        let rank = |t: &serde_json::Value| {
-            order
-                .iter()
-                .position(|o| Some(o.as_str()) == t["thread_id"].as_str())
-                .unwrap_or(usize::MAX)
-        };
-        teams.sort_by_key(rank);
-        let all: Vec<String> = teams
-            .iter()
-            .filter_map(|t| t["thread_id"].as_str().map(str::to_string))
-            .collect();
-        self.as_mut().set_teams_json(QString::from(
-            serde_json::Value::Array(teams).to_string().as_str(),
-        ));
+        self.as_mut().show_teams_order(&order);
+        let shown = chat_logic::team_ids(&teams_value(&self.rust().teams_json));
+        let first = team_moves().add(
+            before,
+            chat_logic::TeamMove {
+                session: teams_cli::auth::session(),
+                shown,
+                moved: moved.to_string(),
+            },
+        );
+        // (One being saved: this one goes after it.)
+        let Some(first) = first else { return };
+        let qt = self.qt_thread();
         runtime().spawn(async move {
-            let result =
-                async { api::teams::set_teams_order(&TeamsClient::new().await?, &all).await }.await;
-            match result {
-                Ok(()) => tracing::info!("team order saved"),
-                Err(e) => tracing::warn!("team order failed: {}", short_error(&e)),
+            let mut next = Some(first);
+            while let Some(m) = next.take() {
+                let result = async {
+                    let client = TeamsClient::new().await?;
+                    anyhow::ensure!(client.session() == m.session, "the sign-in has ended");
+                    api::teams::move_team(&client, &m.shown, &m.moved).await
+                }
+                .await;
+                match &result {
+                    Ok(_) => tracing::info!("team order saved"),
+                    Err(e) => tracing::warn!("team order failed: {}", short_error(e)),
+                }
+                let failed = result.is_err();
+                let show;
+                (show, next) = team_moves().ended(m.session, result.ok());
+                let _ = qt.queue(move |mut this| {
+                    // (Not in another account's window.)
+                    if teams_cli::auth::session() != m.session {
+                        return;
+                    }
+                    if failed {
+                        with_core(|b| {
+                            b.toast_with(
+                                &tr("We couldn't save your settings. Please try again."),
+                                "",
+                                "error",
+                                "",
+                            )
+                        });
+                    }
+                    if let Some(order) = show {
+                        this.as_mut().show_teams_order(&order);
+                    }
+                });
             }
         });
+    }
+
+    /// The teams list in `order` (thread ids), the rest after them.
+    fn show_teams_order(mut self: Pin<&mut Self>, order: &[String]) {
+        let mut teams = teams_value(&self.rust().teams_json);
+        chat_logic::sort_teams(&mut teams, order);
+        self.as_mut()
+            .set_teams_json(QString::from(teams.to_string().as_str()));
     }
 
     pub fn share_app(

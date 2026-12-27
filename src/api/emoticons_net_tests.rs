@@ -36,10 +36,9 @@ async fn reaction_settings_roam_as_user_properties() {
     let server = MockServer::start();
     let client = server.sign_in();
     server.on("PUT", PROPS, |_| Reply::status(200));
+    server.json("GET", PROPS, 200, json!({"recentReactions": "[\"like\"]"}));
 
-    set_recent_reactions(&client, &["fire".to_string(), "like".to_string()])
-        .await
-        .unwrap();
+    add_recent_reaction(&client, "fire").await.unwrap();
     set_default_reactions(
         &client,
         &["like".to_string(), "yes".to_string(), "heart".to_string()],
@@ -48,7 +47,8 @@ async fn reaction_settings_roam_as_user_properties() {
     .unwrap();
     set_skin_tone(&client, 9).await.unwrap();
 
-    let sent = server.requests_to(PROPS);
+    let mut sent = server.requests_to(PROPS);
+    sent.retain(|r| r.method == "PUT");
     assert_eq!(sent.len(), 3);
     assert!(
         sent.iter()
@@ -78,7 +78,7 @@ async fn reaction_settings_roam_as_user_properties() {
 
     server.on("PUT", PROPS, |_| Reply::status(500));
     assert!(set_skin_tone(&client, 1).await.is_err());
-    assert!(set_recent_reactions(&client, &[]).await.is_err());
+    assert!(add_recent_reaction(&client, "fire").await.is_err());
     assert!(set_default_reactions(&client, &[]).await.is_err());
 }
 
