@@ -78,4 +78,6 @@ The start-up time of Main.qml's two parts (#1083 and #1110), measured on 2026-12
 - user-space instructions to the first frame: 8,032 and 8,071 million.
 Two builds of the same code differ by up to 45 ms cold and 20 ms warm, so none of this is a measurable change (#4 for Main.qml). Another login on the machine fell into round 6, which is left out; with it the differences are +8 and -6 ms to the chat list, warm and cold. No QML error in any start.
 With the second part OST's binary grew by 212,496 bytes, not stripped (389,223,896 to 389,436,392).
+
+- 2026-12-27, small files, part 2 (written with Gemini Neon, reviewed and corrected with Claude): 26 more files read their theme, backends and loaded items by type; ConnectorCard's binding loop on its fact names is gone (tst_connector_card_facts_loop.qml). The PR has the counts per file. Still to come from the same patch, after the branches that touch them: TitleBar, DiscoverView, EmojiPicker, PeoplePane, NotificationBanners, TeamActionDialog, ChannelPosts, LoopCard, OneDriveShare, RecapWindow, ShareTray, BreakoutTab, ClipCanvasItems, FindPane, MeetingOptionsDialog, SearchView, TagDialog, PreJoin, CalendarView, MeetingForm.
 <!-- SECTION:NOTES:END -->
