@@ -10,3 +10,6 @@
 - Keyboard: a video's Add to playlist works by keyboard. Up and Down move
   along the places and the lists, Enter or Space opens a place or picks a
   list, and Tab goes on to Done and New playlist (TASK-0857).
+- Keyboard: Add an agent and Add a tab work by keyboard. The arrows move
+  along the apps, Enter or Space opens one, and Tab goes through the
+  collections, See all, Back and the buttons below (TASK-0857).

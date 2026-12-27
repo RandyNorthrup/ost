@@ -7,7 +7,6 @@
  "desktop/qml/AddPeopleDialog.qml": 3,
  "desktop/qml/AdmitSuspectedDialog.qml": 4,
  "desktop/qml/AgendaTimerRow.qml": 4,
- "desktop/qml/AgentStore.qml": 8,
  "desktop/qml/AiInterpreterDialog.qml": 8,
  "desktop/qml/AiInterpreterModeDialog.qml": 6,
  "desktop/qml/AnalyticsChart.qml": 1,
