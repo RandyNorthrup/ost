@@ -14305,22 +14305,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     // its updates (its meeting code, our assignments) and its end.
     if let Some(tag) = call_tag.clone() {
         let mut slot = call_slot().lock().await;
-        if slot.kept_main.as_ref().is_some_and(|k| k.call_tag() == tag) {
-            if teams_cli::calling::incoming::is_call_end_event(json) {
-                tracing::info!("the main meeting's kept conversation ended");
-                slot.kept_main = None;
-            } else if let Some(k) = slot.kept_main.as_mut() {
-                k.note_event(json);
-                if json.contains("breakoutDetails")
-                    && let Some(rooms) = teams_cli::calling::breakout::assigned_rooms(json)
-                {
-                    tracing::info!(
-                        rooms = rooms.len(),
-                        open = rooms.iter().filter(|r| r.open).count(),
-                        "main meeting (kept): breakout rooms"
-                    );
-                }
-            }
+        if tagged_call_logic::kept_main_event(&mut slot, &tag, json) {
             return;
         }
     }

@@ -46,3 +46,28 @@ pub(super) fn preheat_event(slot: &mut CallSlot, tag: &str, json: &str) -> bool 
     }
     true
 }
+
+/// The main meeting's conversation we keep while in a breakout room: its
+/// updates (its meeting code, our assignments) and its end, which leaves the
+/// room's call alone. Whether the event is its.
+pub(super) fn kept_main_event(slot: &mut CallSlot, tag: &str, json: &str) -> bool {
+    let Some(k) = slot.kept_main.as_mut().filter(|k| k.call_tag() == tag) else {
+        return false;
+    };
+    if teams_cli::calling::incoming::is_call_end_event(json) {
+        tracing::info!("the main meeting's kept conversation ended");
+        slot.kept_main = None;
+        return true;
+    }
+    k.note_event(json);
+    if json.contains("breakoutDetails")
+        && let Some(rooms) = teams_cli::calling::breakout::assigned_rooms(json)
+    {
+        tracing::info!(
+            rooms = rooms.len(),
+            open = rooms.iter().filter(|r| r.open).count(),
+            "main meeting (kept): breakout rooms"
+        );
+    }
+    true
+}
