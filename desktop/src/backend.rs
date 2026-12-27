@@ -19475,8 +19475,7 @@ async fn call_after_loss() {
 fn ask_shown_meeting(id: String) {
     use teams_cli::calling::after_loss;
     let lost = after_loss::losses();
-    let this = Some((id.clone(), lost));
-    if std::mem::replace(&mut *asked_last(), this.clone()) == this {
+    if !asked_last().unasked(&id, lost) {
         return;
     }
     let by = after_loss::ask_by();
@@ -19513,7 +19512,7 @@ fn ask_shown_meeting(id: String) {
                 return;
             };
             tokio::time::sleep(wait).await;
-            let newer = *asked_last() != this;
+            let newer = !asked_last().is(&id, lost);
             if newer || meeting_known(&id).await {
                 return;
             }
@@ -19521,17 +19520,12 @@ fn ask_shown_meeting(id: String) {
     });
 }
 
-/// The call shown last asked how its meeting stands, and after how many
-/// losses ([`ask_shown_meeting`]).
-fn asked_last() -> std::sync::MutexGuard<'static, Option<(String, u64)>> {
-    static ASKED: std::sync::Mutex<Option<(String, u64)>> = std::sync::Mutex::new(None);
+/// What [`ask_shown_meeting`] asked last. (Taken after the call slot's lock
+/// where both are.)
+fn asked_last() -> std::sync::MutexGuard<'static, conversation_update_logic::AskedLast> {
+    static ASKED: std::sync::Mutex<conversation_update_logic::AskedLast> =
+        std::sync::Mutex::new(conversation_update_logic::AskedLast::new());
     ASKED.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Call `id` isn't the one shown any more: its meeting is asked anew once
-/// it is again.
-fn ask_when_shown_again(id: &str) {
-    asked_last().take_if(|(asked, _)| asked == id);
 }
 
 /// The question on how the meeting shown (call `id`) stands after loss
@@ -19543,10 +19537,11 @@ async fn not_asked_in_time(id: &str, lost: u64) {
         return;
     };
     let mut slot = call_slot().lock().await;
-    let Some(call) = slot.outgoing.as_mut().filter(|c| c.call_id() == id) else {
-        return ask_when_shown_again(id);
+    let Some(call) =
+        conversation_update_logic::not_asked_in_time(&mut slot, id, lost, &mut asked_last())
+    else {
+        return;
     };
-    call.not_asked_in_time(lost);
     tracing::info!(
         "calls: how the meeting stands: not asked yet, other requests are out; what isn't known is hidden until it answers"
     );
@@ -19595,12 +19590,8 @@ async fn meeting_state(
 /// shown again).
 async fn meeting_known(id: &str) -> bool {
     let slot = call_slot().lock().await;
-    let Some(call) = slot.outgoing.as_ref().filter(|c| c.call_id() == id) else {
-        ask_when_shown_again(id);
-        return true;
-    };
-    call.after_loss()
-        .word_known(teams_cli::calling::after_loss::losses())
+    let losses = teams_cli::calling::after_loss::losses();
+    conversation_update_logic::meeting_known(&slot, id, losses, &mut asked_last())
 }
 
 /// One look at the watched call `call_id` (tagged `tag`).

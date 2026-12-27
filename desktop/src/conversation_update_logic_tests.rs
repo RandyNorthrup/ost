@@ -269,6 +269,35 @@ fn a_conversations_answer_is_noted_on_its_own_call() {
     );
 }
 
+/// A loss is asked about once for the call shown. When that call isn't
+/// shown as its question comes up (or has waited too long for its turn),
+/// nobody was asked: the loss is still unasked once the call is shown again
+/// (TASK-1221).
+#[test]
+fn a_loss_is_still_unasked_for_a_call_not_shown_as_its_question_came_up() {
+    use teams_cli::calling::after_loss::{losses, note_loss};
+    let _server = MockServer::start();
+    let id = test_call::CALL_ID;
+    let mut shown = placed();
+    note_loss();
+    let lost = losses();
+    let mut last = AskedLast::new();
+    assert!(last.unasked(id, lost) && !last.unasked(id, lost));
+    // Shown as it comes up: asked, and not a second time.
+    assert!(!meeting_known(&shown, id, lost, &mut last));
+    assert!(not_asked_in_time(&mut shown, id, lost, &mut last).is_some());
+    assert!(last.is(id, lost) && !last.unasked(id, lost));
+    // Another call is shown, or none: unasked again, either way.
+    let mut none = CallSlot::default();
+    assert!(meeting_known(&none, id, lost, &mut last), "nothing to ask");
+    assert!(!last.is(id, lost) && last.unasked(id, lost));
+    assert!(not_asked_in_time(&mut none, id, lost, &mut last).is_none());
+    assert!(last.unasked(id, lost));
+    // (What was asked for another call stands.)
+    assert!(meeting_known(&none, "someone-else", lost, &mut last));
+    assert!(!last.unasked(id, lost) && last.unasked(id, lost + 1));
+}
+
 /// The unmute link goes and comes back; an update without links, a broken
 /// one and an address that isn't the service's say so too, or nothing.
 #[test]

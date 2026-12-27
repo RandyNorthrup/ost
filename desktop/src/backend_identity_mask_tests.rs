@@ -8228,7 +8228,9 @@ fn every_loss_and_every_answer_reaches_the_calls_state() {
     assert!(shown.contains("let by = after_loss::ask_by();"));
     assert!(shown.contains("in_line(&went, by, question, not_asked_in_time(&id, lost)).await"));
     let late = body(backend, "async fn not_asked_in_time(");
-    assert!(late.contains("call.not_asked_in_time(lost);") && !late.contains("asking_over("));
+    assert!(late.contains("conversation_update_logic::not_asked_in_time(&mut slot, id, lost,"));
+    assert!(!late.contains("asking_over("));
+    assert!(shown.contains("if !asked_last().unasked(&id, lost) {"));
     assert!(body(backend, "async fn preheat_for_prejoin(").contains("m.not_asked_in_time();"));
     let remask = body(calling, "pub(crate) fn remask_call_views()");
     assert!(remask.contains("after_lost_updates(hides, list, &me, known, after_loss::losses())"));
