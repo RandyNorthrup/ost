@@ -14835,10 +14835,8 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     if let Some(links) = teams_cli::calling::outgoing::leg_retarget(json) {
         let mut slot = call_slot().lock().await;
-        if let Some(call) = slot.outgoing.as_mut()
-            && call.retarget(links)
-        {
-            let (camera, sharing) = (call.camera_on(), call.is_sharing());
+        if let Some((call, sent)) = call_handover_logic::leg_moved(&mut slot, links) {
+            let call_handover_logic::Sending { camera, sharing } = sent;
             tracing::info!(
                 camera,
                 sharing,
@@ -14850,44 +14848,34 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
             let request = call.describe_media_request(camera, sharing);
             let queue = call.queue().clone();
             let generation = call_generation();
-            // A camera or share turn after this (stopped, or another
-            // started) is newer than what this description was of: its
-            // failure leaves that alone.
-            let camera_turn = CAMERA_TURNS.load(Ordering::SeqCst);
-            let share_turn = SHARE_TURNS.load(Ordering::SeqCst);
+            let turns = call_handover_logic::Turns::now();
             drop(slot);
             if let Err(e) = request.await {
                 tracing::warn!("media descriptions (moved leg): {}", short_error(&e));
-                let camera = camera && CAMERA_TURNS.load(Ordering::SeqCst) == camera_turn;
-                let sharing = sharing && SHARE_TURNS.load(Ordering::SeqCst) == share_turn;
+                let sent = sent.unless_newer(turns, call_handover_logic::Turns::now());
                 if let Some(call) = outgoing_by_queue(&mut *call_slot().lock().await, &queue) {
-                    if camera {
+                    if sent.camera {
                         let _ = call.set_camera(false, None);
                     }
-                    if sharing {
+                    if sent.sharing {
                         call.stop_share();
                     }
                 }
                 let _ = qt.queue(move |mut this| {
                     // Shown only while that call is still the one shown,
                     // and no newer camera or share turn came.
-                    if call_generation() != generation {
-                        return;
-                    }
-                    let camera = camera && CAMERA_TURNS.load(Ordering::SeqCst) == camera_turn;
-                    let sharing = sharing && SHARE_TURNS.load(Ordering::SeqCst) == share_turn;
-                    if camera {
+                    let off = sent.shown_off(
+                        call_generation() == generation,
+                        turns,
+                        call_handover_logic::Turns::now(),
+                    );
+                    if off.camera {
                         this.as_mut().show_call_camera(false);
                     }
-                    if sharing {
+                    if off.sharing {
                         calling::set_call_sharing(false);
                     }
-                    let text = if sharing {
-                        tr("Couldn't share your content")
-                    } else {
-                        tr("Your camera failed")
-                    };
-                    if camera || sharing {
+                    if let Some(text) = off.failure_text() {
                         core_status(QString::from(text.as_str()));
                     }
                 });
