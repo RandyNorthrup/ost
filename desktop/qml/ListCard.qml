@@ -98,7 +98,7 @@ Rectangle {
                     }
                 }
                 HoverHandler { enabled: !!item.modelData.tap; cursorShape: Qt.PointingHandCursor }
-                TapHandler { enabled: !!item.modelData.tap; onTapped: card.act(item.modelData.tap) }
+                TapHandler { enabled: !!item.modelData.tap; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.act(item.modelData.tap) }
                 Accessible.role: item.modelData.tap ? Accessible.Link : Accessible.StaticText
                 Accessible.name: (item.modelData.title || "") + " " + (item.modelData.subtitle || "")
             }
@@ -127,7 +127,7 @@ Rectangle {
                     font.family: card.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: card.th.onFill(btn, card.th.brand)
                 }
                 HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: card.act(btn.modelData) }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.act(btn.modelData) }
                 Accessible.role: Accessible.Button
                 Accessible.name: modelData.title || ""
             }

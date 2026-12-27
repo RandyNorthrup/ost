@@ -162,6 +162,7 @@ Item {
             // The card's own selectAction: its body is the button.
             TapHandler {
                 enabled: !!(card.content && card.content.selectAction)
+                gesturePolicy: TapHandler.ReleaseWithinBounds
                 onTapped: card.run(card.content.selectAction)
             }
             HoverHandler { enabled: !!(card.content && card.content.selectAction); cursorShape: Qt.PointingHandCursor }
@@ -665,7 +666,7 @@ Item {
                             readonly property real natural: card.naturalWidth(colSlot.modelData.items || [])
                             Component.onCompleted: cs.noteAuto(colSlot.index, natural)
                             onNaturalChanged: cs.noteAuto(colSlot.index, natural)
-                            TapHandler { enabled: !!colSlot.modelData.selectAction; onTapped: card.run(colSlot.modelData.selectAction) }
+                            TapHandler { enabled: !!colSlot.modelData.selectAction; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.run(colSlot.modelData.selectAction) }
                         }
                     }
                 }
@@ -947,7 +948,7 @@ Item {
                     color: card.th.onFill(btn, btn.expanded ? "white" : card.th.text)
                 }
                 HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: card.run(btn.modelData) }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.run(btn.modelData) }
                 ToolTip {
                     visible: btnHover.hovered && card.lc(btn.modelData.type, "") === "action.openurl"; delay: 500
                     y: -height - 4; padding: 8

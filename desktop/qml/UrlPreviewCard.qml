@@ -92,7 +92,7 @@ Item {
                 x: cardBody.width - 64; y: 8; width: 20; height: 20
                 FluentIcon { anchors.centerIn: parent; name: "arrow-maximize-20"; size: 20; color: card.th.pick("#424242", "#D6D6D6", "#FFFFFF") }
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: card.expandRequested() }
+                TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.expandRequested() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Expand preview")
             }

@@ -150,7 +150,7 @@ Rectangle {
             }
         }
     }
-    TapHandler { enabled: !!(card.content && card.content.tap); onTapped: card.act(card.content.tap) }
+    TapHandler { enabled: !!(card.content && card.content.tap); gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: card.act(card.content.tap) }
     Accessible.role: Accessible.Grouping
     Accessible.name: (content.title || "") + " " + (content.subtitle || "")
 }
