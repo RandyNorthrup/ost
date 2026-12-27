@@ -138,3 +138,71 @@ fn the_meetings_own_language_heard_again_takes_the_question_back() {
         ""
     );
 }
+
+/// Ann and Bo as a roster update brings them, each with an audio and a
+/// data stream.
+fn roster() -> Vec<Participant> {
+    let person = |name: &str, audio: i64, data: i64| {
+        json!({ "state": "active", "details": { "displayName": name },
+            "endpoints": { "e": { "call": { "mediaStreams": [
+                { "direction": "sendrecv", "label": "main-audio", "sourceId": audio, "type": "audio" },
+                { "direction": "sendrecv", "label": "data", "sourceId": data, "type": "data" },
+            ] } } } })
+    };
+    update(
+        Vec::new(),
+        json!({ ANN: person("Ann", 201, 213), BO: person("Bo", 301, 313) }),
+    )
+}
+
+fn update(mut roster: Vec<Participant>, participants: serde_json::Value) -> Vec<Participant> {
+    let event = json!({ "callAgentPath": "conversation/rosterUpdate/",
+        "body": { "participants": participants } });
+    let delta = teams_cli::calling::roster::roster_delta(&event.to_string()).unwrap();
+    teams_cli::calling::roster::apply(&mut roster, delta);
+    roster
+}
+
+/// The roster once Ann left.
+fn without_ann() -> Vec<Participant> {
+    let left = update(roster(), json!({ ANN: { "state": "inactive" } }));
+    assert_eq!(left.len(), 1);
+    left
+}
+
+#[test]
+fn a_signing_event_names_its_sender_by_their_data_stream() {
+    let event = |body: serde_json::Value| {
+        json!({ "callAgentPath": "ost/signLanguage/", "body": body }).to_string()
+    };
+    let started = signing(&event(json!({ "sourceId": 213, "signDetected": true })));
+    assert_eq!(started, Some((213, true)));
+    let stopped = signing(&event(json!({ "sourceId": 213, "signDetected": false })));
+    assert_eq!(stopped, Some((213, false)), "a stop is an event too");
+    // Without a source or a yes or no, or with a source no stream can
+    // have, there is nobody to mark.
+    for broken in [
+        json!({ "sourceId": 213 }),
+        json!({ "signDetected": true }),
+        json!({ "sourceId": "213", "signDetected": true }),
+        json!({ "sourceId": 213, "signDetected": 1 }),
+        json!({ "sourceId": -1, "signDetected": true }),
+        json!({ "sourceId": 4_294_967_296_i64, "signDetected": true }),
+        json!(null),
+    ] {
+        assert_eq!(signing(&event(broken.clone())), None, "{broken}");
+    }
+    assert_eq!(signing("{\"callAgentPath\":\"ost/signLanguage/\""), None);
+}
+
+#[test]
+fn a_data_stream_is_its_senders_only_while_they_are_in_the_call() {
+    assert_eq!(sender_of(&roster(), 213).as_deref(), Some(ANN));
+    assert_eq!(sender_of(&roster(), 313).as_deref(), Some(BO));
+    // Their audio stream isn't their data stream.
+    assert_eq!(sender_of(&roster(), 201), None);
+    // Ann left: a late event of hers marks nobody.
+    assert_eq!(sender_of(&without_ann(), 213), None);
+    // The call ended (its roster is empty).
+    assert_eq!(sender_of(&[], 213), None);
+}

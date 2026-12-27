@@ -9,6 +9,7 @@
 //! reach (`calling::set_call_transcript_json`, `set_call_captions_json`)
 //! mask the names a meeting hides, never this module.
 
+use teams_cli::calling::roster::Participant;
 use teams_cli::calling::transcript;
 
 /// The event's `body`; None when the event isn't JSON or has none.
@@ -98,6 +99,27 @@ impl LanguageCheck {
             _ => String::new(),
         }
     }
+}
+
+/// A signer's "actively signing" event: the data source it came from and
+/// whether they sign now. None when it lacks either.
+pub(super) fn signing(json: &str) -> Option<(u32, bool)> {
+    let body = body(json);
+    let source = body
+        .as_ref()
+        .and_then(|b| b.get("sourceId")?.as_u64())
+        .and_then(|s| u32::try_from(s).ok());
+    let detected = body.as_ref().and_then(|b| b.get("signDetected")?.as_bool());
+    source.zip(detected)
+}
+
+/// Whose data stream `source` is (their MRI); None when nobody in the
+/// roster sends it.
+pub(super) fn sender_of(roster: &[Participant], source: u32) -> Option<String> {
+    roster
+        .iter()
+        .find(|p| p.data_sources.contains(&i64::from(source)))
+        .map(|p| p.id.clone())
 }
 
 #[cfg(test)]

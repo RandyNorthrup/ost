@@ -14520,22 +14520,9 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // A signer's "actively signing" event (Sign language mode).
     if json.contains("\"callAgentPath\":\"ost/signLanguage/\"") {
-        let body = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v.get("body").cloned());
-        let source = body
-            .as_ref()
-            .and_then(|b| b.get("sourceId")?.as_u64())
-            .and_then(|s| u32::try_from(s).ok());
-        let detected = body.as_ref().and_then(|b| b.get("signDetected")?.as_bool());
-        if let (Some(source), Some(detected)) = (source, detected) {
+        if let Some((source, detected)) = data_channel_logic::signing(json) {
             let _ = qt.queue(move |mut this| {
-                let mri = this
-                    .rust()
-                    .roster
-                    .iter()
-                    .find(|p| p.data_sources.contains(&i64::from(source)))
-                    .map(|p| p.id.clone());
+                let mri = data_channel_logic::sender_of(&this.rust().roster, source);
                 match mri {
                     Some(mri) => this.as_mut().set_signing(&mri, detected),
                     None => tracing::debug!(
