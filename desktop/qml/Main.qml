@@ -417,7 +417,19 @@ Window {
     /// teams list names (a group chat's ends the same way).
     function isChannelId(id) { return CollabPane.isChannelConversation(String(id), !!chatList.channelById(String(id))) }
     /// A conversation in its own window: a channel's pop-out, else a chat's.
-    function openConversationWindow(id, name) { if (isChannelId(id)) openChannelWindow(id); else openChatWindow(id, name, "", "") }
+    /// (null for a channel no listed team has: nothing opened.)
+    function openConversationWindow(id, name) { return isChannelId(id) ? openChannelWindow(id) : openChatWindow(id, name, "", "") }
+    /// A notification's conversation in a window of its own. A channel the
+    /// teams list doesn't have yet shows in the main window: a chat's window
+    /// can't load it nor send to it. (A meeting's thread can name its post,
+    /// "<channel>;messageid=<post>": its channel opens.)
+    function openNotifiedInWindow(thread, name) {
+        const id = String(thread).split(";")[0]
+        if (window.openConversationWindow(id, name)) return
+        window.showChatView()
+        chatBackend.selectChat(id, name)
+        window.show(); window.raise(); window.requestActivate()
+    }
     // Opening a channel shows the Teams app, a chat Chat.
     Connections {
         target: chatBackend
@@ -467,7 +479,7 @@ Window {
     /// (called for that chat only, never on a later switch: TASK-0960).
     function popOutNewChat(name) { window.openChatWindow(chatBackend.currentChatId, chatBackend.currentChatName || name, "", "") }
     // Settings ▸ General ▸ Opening content in OST windows: New window.
-    Connections { target: backend; function onOpenChatWindowRequested(id, name) { window.openChatWindow(id, name, "", "") } }
+    Connections { target: backend; function onOpenChatWindowRequested(id, name) { window.openNotifiedInWindow(id, name) } }
     // Teams + Slack: Ctrl+Shift+1… the app bar's apps, Ctrl+; shortcuts,
     // Ctrl+K Go to, Ctrl+. the info pane, Ctrl+Alt+A unread, Ctrl+Alt+U
     // channels.
@@ -2112,7 +2124,7 @@ Window {
                 threadId: callBackend.callThreadId
                 // The meeting chat pane's Open in new window (Teams' popoutContent
                 // for chats from the calling window).
-                onPopoutChat: (id, name) => window.openChatWindow(id, name, "", "")
+                onPopoutChat: (id, name) => window.openConversationWindow(id, name)
                 groupCall: callBackend.callGroup
                 invites: callBackend.callInvitesJson ? JSON.parse(callBackend.callInvitesJson) : []
                 onInvitePerson: (mri, name) => callBackend.inviteToCall(mri, name)
