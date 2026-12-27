@@ -35,8 +35,9 @@ Item {
         wantedSecond = Backends.settings.setting("secondaryRinger")
         loader.active = true
         item.ringer.play()
-        if (item.secondRinger.device) item.secondRinger.play()
+        startSecond()
     }
+    function startSecond() { if (Backends.call.ringerOn && item.secondRinger.device) item.secondRinger.play() }
     function stop() {
         if (!item) return
         item.ringer.stop()
@@ -71,6 +72,9 @@ Item {
             source: ringer.source
             loops: MediaPlayer.Infinite
             device: root.named(root.wantedSecond)
+            // (Known, or plugged in, only after the ring began: it joins in,
+            // once its output has the speaker too.)
+            onDeviceChanged: Qt.callLater(root.startSecond)
             audioOutput: Speaker { chosen: secondRinger.device || root.defaultSpeaker }
         }
     }

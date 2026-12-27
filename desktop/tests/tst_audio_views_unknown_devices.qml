@@ -18,7 +18,7 @@ Item {
     Ost.Theme { id: theme }
     Backend { id: backend }
     CallBackend { id: callBackend }
-    SettingsBackend { id: settingsBackend; mockReturns: ({ setting: name => ({ micDevice: "Test headset", speakerDevice: "Test headset" })[name] || "" }) }
+    SettingsBackend { id: settingsBackend; mockReturns: ({ setting: name => /^(mic|speaker)Device$/.test(name) ? devicesCase.now.saved : "" }) }
     Ost.VideoEffectsState { id: videoEffects }
     Component.onCompleted: { Backends.core = backend; Backends.call = callBackend; Backends.settings = settingsBackend }
 
@@ -29,6 +29,7 @@ Item {
     Component { id: voiceComponent; Ost.VoiceCaptureDialog { } }
 
     TestCase {
+        id: devicesCase
         name: "AudioViewsUnknownDevices"
         when: windowShown
 
@@ -37,11 +38,11 @@ Item {
         readonly property var none: ({ known: true, inputs: [], outputs: [], groups: [], inputDevices: [] })
         // (Kept in a plain object: the stand-in's answer changes without a
         // property changing, as the real one's does.)
-        readonly property var now: ({ list: "", spatial: false })
+        readonly property var now: ({ list: "", spatial: false, saved: "" })
         function initTestCase() { callBackend.mockReturns = ({ videoDevices: "{}", audioDevices: () => now.list, spatialAudioCapable: () => now.spatial }) }
         function list(d) { now.list = JSON.stringify(d) }
         function answer(d) { list(d); callBackend.audioDevicesRev++ }
-        function init() { list(unknown); now.spatial = false; settingsBackend.mockCalls = [] }
+        function init() { list(unknown); now.spatial = false; now.saved = "Test headset"; settingsBackend.mockCalls = [] }
         function cleanup() { compare(settingsBackend.mockCalls.filter(c => c[0] === "setSetting"), [], "nothing saved over") }
         function texts(item, out) {
             if (!item || !item.visible) return out
@@ -98,6 +99,64 @@ Item {
             compare(d.mic, "Test webcam")
             answer(none)
             verify(says(d.contentItem, /No speakers could be found/), "known to be none")
+        }
+
+        // "Yes, I can hear it" before the list is known: the sound was on the
+        // system's default, chosen as such ("") or since the saved device
+        // isn't there. The answer counts for it once it has a name.
+        function test_an_answer_before_the_list_counts_for_the_default_data() {
+            return [
+                { tag: "no device saved", saved: "", micFirst: false },
+                { tag: "no device saved, both answered", saved: "", micFirst: true },
+                { tag: "the saved one isn't there", saved: "Test dock", micFirst: false },
+                { tag: "the saved one isn't there, both answered", saved: "Test dock", micFirst: true },
+            ]
+        }
+        function test_an_answer_before_the_list_counts_for_the_default(data) {
+            now.saved = data.saved
+            const d = createTemporaryObject(testComponent, top)
+            d.start()
+            tryVerify(() => d.opened)
+            compare(d.speaker, data.saved)
+            d.proceedButton.run()
+            compare(d.page, "mic")
+            if (!data.micFirst) answer(both)
+            d.proceedButton.run()
+            compare(d.page, "summary")
+            if (data.micFirst) answer(both)
+            compare(d.speaker, "Test monitor", "the default")
+            compare(d.mic, "Test webcam")
+            verify(says(d.contentItem, /Your audio is ready for the meeting/), texts(d.contentItem, []).join(" | "))
+            verify(says(d.contentItem, /^Speaker: Test monitor$/))
+            // The saved one, plugged in now, wasn't heard.
+            answer({ known: true, inputs: ["Test dock"], outputs: ["Test dock"], defaultInput: "Test dock", defaultOutput: "Test dock" })
+            compare(d.result("speaker"), "untested")
+            compare(d.result("mic"), "untested")
+        }
+
+        function test_an_answer_before_the_list_counts_for_no_other_speaker() {
+            now.saved = ""
+            const d = createTemporaryObject(testComponent, top)
+            d.start()
+            tryVerify(() => d.opened)
+            d.proceedButton.run()
+            // (The default is one the list leaves out: that one was heard.)
+            answer({ known: true, inputs: ["Test webcam"], outputs: ["Test monitor"], defaultInput: "Test webcam", defaultOutput: "Test virtual speaker" })
+            compare(d.speaker, "Test monitor")
+            compare(d.result("speaker"), "untested")
+        }
+
+        function test_an_answer_stays_with_a_speaker_that_is_unplugged() {
+            const d = createTemporaryObject(testComponent, top)
+            list(both)
+            d.start()
+            tryVerify(() => d.opened)
+            compare(d.speaker, "Test headset")
+            d.proceedButton.run()
+            compare(d.result("speaker"), "ok")
+            answer({ known: true, inputs: ["Test webcam"], outputs: ["Test monitor"], defaultInput: "Test webcam", defaultOutput: "Test monitor" })
+            compare(d.speaker, "Test monitor")
+            compare(d.result("speaker"), "untested", "nobody has heard this one")
         }
 
         function test_the_test_calls_devices() {

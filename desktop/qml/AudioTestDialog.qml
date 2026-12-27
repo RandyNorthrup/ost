@@ -75,11 +75,25 @@ Popup {
         target: Backends.call
         enabled: root.opened
         function onAudioDevicesRevChanged() {
+            const first = root.unknown, speaker = root.speaker, mic = root.mic
             root.devices = JSON.parse(Backends.call.audioDevices())
             if (root.unknown) return
-            if ((root.devices.outputs || []).indexOf(root.speaker) < 0) root.speaker = root.chosen("speakerDevice", root.devices.outputs || [], root.devices.defaultOutput)
-            if ((root.devices.inputs || []).indexOf(root.mic) < 0) root.mic = root.chosen("micDevice", root.devices.inputs || [], root.devices.defaultInput)
+            if ((root.devices.outputs || []).indexOf(speaker) < 0) root.speaker = root.chosen("speakerDevice", root.devices.outputs || [], root.devices.defaultOutput)
+            if ((root.devices.inputs || []).indexOf(mic) < 0) root.mic = root.chosen("micDevice", root.devices.inputs || [], root.devices.defaultInput)
+            if (!first) return
+            root.testedSpeakers = root.renamed(root.testedSpeakers, speaker, root.speaker, root.devices.defaultOutput)
+            root.testedMics = root.renamed(root.testedMics, mic, root.mic, root.devices.defaultInput)
         }
+    }
+    // The results once the devices are known: a device heard before under a
+    // name the list doesn't have ("" or a saved one that isn't there) was the
+    // system's default, which the sound falls back to.
+    function renamed(tested, was, now, dflt) {
+        if (was === now) return tested
+        const t = Object.assign({}, tested), heard = t[was] === true
+        delete t[was]
+        if (heard && now === dflt) t[now] = true
+        return t
     }
     /// The devices aren't known yet, which isn't "none".
     readonly property bool unknown: devices.known === false

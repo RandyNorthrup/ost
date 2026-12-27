@@ -106,6 +106,47 @@ Item {
             compare(s.item.secondRinger.playbackState, MediaPlayer.StoppedState, "no secondary ringer now")
         }
 
+        // What the ringer does once this turn is over is done after this.
+        function nextTurn() {
+            let over = false
+            Qt.callLater(() => { over = true })
+            tryVerify(() => over)
+        }
+
+        function test_a_secondary_ringer_known_later_joins_the_ring() {
+            const monitor = { id: "m", description: "Test monitor" }, dock = { id: "d", description: "Test dock" }
+            const s = createTemporaryObject(ringerComponent, top)
+            verify(s)
+            let second = "Test dock"
+            settingsBackend.mockReturns = ({ setting: name => name === "secondaryRinger" ? second : "" })
+            callBackend.ringerOn = true
+            tryCompare(s.item.ringer, "playbackState", MediaPlayer.PlayingState)
+            compare(s.item.secondRinger.playbackState, MediaPlayer.StoppedState, "its speaker isn't known")
+            s.speakers = [monitor, dock]
+            tryCompare(s.item.secondRinger, "playbackState", MediaPlayer.PlayingState)
+            callBackend.ringerOn = false
+            compare(s.item.secondRinger.playbackState, MediaPlayer.StoppedState)
+            // The ring is over: a speaker that comes starts nothing.
+            s.speakers = []
+            s.speakers = [monitor, dock]
+            nextTurn()
+            compare(s.item.secondRinger.playbackState, MediaPlayer.StoppedState, "after the ring")
+            // Nor does one that comes just before the ring ends.
+            s.speakers = []
+            callBackend.ringerOn = true
+            s.speakers = [monitor, dock]
+            callBackend.ringerOn = false
+            nextTurn()
+            compare(s.item.secondRinger.playbackState, MediaPlayer.StoppedState, "as the ring ends")
+            // No secondary ringer chosen: the speakers' coming changes nothing.
+            second = "none"
+            s.speakers = []
+            callBackend.ringerOn = true
+            s.speakers = [monitor, dock]
+            nextTurn()
+            compare(s.item.secondRinger.playbackState, MediaPlayer.StoppedState, "none chosen")
+        }
+
         function test_a_banners_sound_that_comes_too_late_is_dropped() {
             const s = sounds()
             s.banners.add({ id: "b1", kind: "standard", title: "OST Test", text: "Late", chatId: "19:late@unq.gbl.spaces", messageId: "1", senderMri: "", senderName: "OST Test",
