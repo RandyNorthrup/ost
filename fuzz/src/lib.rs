@@ -149,10 +149,10 @@ pub fn srtp(data: &[u8]) {
         return;
     };
     let (a, b) = srtp_keys();
-    let mut rx = SrtpStreams::new(&b, &a).expect("keys");
+    let mut rx = SrtpStreams::new(b, a).expect("keys");
     let rtcp = mode & 2 != 0;
     if mode & 1 == 0 {
-        let mut ctx = create_context(&b, &a).expect("keys");
+        let mut ctx = create_context(b, a).expect("keys");
         for p in packets(rest) {
             if rtcp {
                 let _ = rx.unprotect_rtcp(p);
@@ -182,7 +182,7 @@ pub fn srtp(data: &[u8]) {
         };
         let tx = senders
             .entry(u32::from_be_bytes([s[0], s[1], s[2], s[3]]))
-            .or_insert_with(|| SrtpStreams::new(&a, &b).expect("keys"));
+            .or_insert_with(|| SrtpStreams::new(a, b).expect("keys"));
         let sealed = if rtcp {
             tx.protect_rtcp(p)
         } else {
@@ -560,10 +560,39 @@ pub fn trouter_frame(data: &[u8]) {
 /// output again changes nothing.
 fn check_safe_html(out: &str, policy: &teams_cli::html_safe::Policy) {
     const ATTRS: [&str; 33] = [
-        "href", "src", "style", "class", "id", "name", "title", "alt", "dir", "lang", "align",
-        "valign", "width", "height", "border", "cellpadding", "cellspacing", "colspan", "rowspan",
-        "span", "start", "value", "type", "color", "bgcolor", "face", "size", "nowrap", "target",
-        "rel", "itemtype", "itemid", "data-",
+        "href",
+        "src",
+        "style",
+        "class",
+        "id",
+        "name",
+        "title",
+        "alt",
+        "dir",
+        "lang",
+        "align",
+        "valign",
+        "width",
+        "height",
+        "border",
+        "cellpadding",
+        "cellspacing",
+        "colspan",
+        "rowspan",
+        "span",
+        "start",
+        "value",
+        "type",
+        "color",
+        "bgcolor",
+        "face",
+        "size",
+        "nowrap",
+        "target",
+        "rel",
+        "itemtype",
+        "itemid",
+        "data-",
     ];
     let mut open: Vec<String> = Vec::new();
     for (i, chunk) in out.split('<').enumerate() {
@@ -571,25 +600,42 @@ fn check_safe_html(out: &str, policy: &teams_cli::html_safe::Policy) {
             assert!(!chunk.contains('>'), "stray > in {out:?}");
             continue;
         }
-        let (tag, after) = chunk.split_once('>').unwrap_or_else(|| panic!("unclosed tag in {out:?}"));
+        let (tag, after) = chunk
+            .split_once('>')
+            .unwrap_or_else(|| panic!("unclosed tag in {out:?}"));
         assert!(!after.contains('>'), "stray > in {out:?}");
         if let Some(name) = tag.strip_prefix('/') {
             assert_eq!(open.pop().as_deref(), Some(name), "unbalanced {out:?}");
             continue;
         }
-        let name: String = tag.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-        assert!(policy.tags().contains(&name.as_str()), "tag {name:?} in {out:?}");
+        let name: String = tag
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect();
+        assert!(
+            policy.tags().contains(&name.as_str()),
+            "tag {name:?} in {out:?}"
+        );
         let mut rest = &tag[name.len()..];
         while !rest.is_empty() {
-            let r = rest.strip_prefix(' ').unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
-            let (attr, r) = r.split_once("=\"").unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
-            let (value, r) = r.split_once('"').unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
+            let r = rest
+                .strip_prefix(' ')
+                .unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
+            let (attr, r) = r
+                .split_once("=\"")
+                .unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
+            let (value, r) = r
+                .split_once('"')
+                .unwrap_or_else(|| panic!("attribute syntax in {tag:?}"));
             assert!(
                 ATTRS.contains(&attr) || attr.starts_with("data-"),
                 "attribute {attr:?} in {tag:?}"
             );
             match attr {
-                "href" => assert!(teams_cli::html_safe::link_ok(&value.replace("&amp;", "&")), "href {value:?}"),
+                "href" => assert!(
+                    teams_cli::html_safe::link_ok(&value.replace("&amp;", "&")),
+                    "href {value:?}"
+                ),
                 "src" => assert!(
                     name == "img"
                         && ["png", "jpeg", "jpg", "gif", "webp", "bmp"]

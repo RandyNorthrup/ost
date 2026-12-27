@@ -9,9 +9,10 @@ any input is a bug; some targets also check properties (an SRTP packet
 round-trips, a changed one fails authentication, our compressed SDP
 decompresses to what went in).
 
-`fuzz/` is a Cargo workspace of its own: normal builds, CI's clippy and
-`cargo deny` don't see it, and it is the only place that needs nightly
-Rust. The engine's private parsers are reached through `fuzzing` modules
+`fuzz/` is a Cargo workspace of its own: normal builds, CI's Format and
+Clippy jobs and `cargo deny` don't see it (the Fuzz corpus workflow checks
+its format and runs clippy on it), and it is the only place that needs
+nightly Rust. The engine's private parsers are reached through `fuzzing` modules
 that exist only with teams-cli's `fuzzing` feature, which only the fuzz
 crate turns on.
 
