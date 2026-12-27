@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 //! A compliance recorder's lookup (compliance_lookup_logic.rs,
-//! TASK-0943.10): whom it asks about, whose list, what the answer says.
+//! TASK-0943.10): whom it asks about, whose list, what the answer says, where it goes.
 
 use super::*;
 use serde_json::{Value, json};
@@ -260,4 +260,130 @@ fn an_empty_or_odd_answer_leaves_the_recorder_to_be_asked_about_again() {
             "{reply}"
         );
     }
+}
+
+/// The tag of a call placed in these tests, and of an answered one.
+const PLACED: &str = "1234";
+const ANSWERED: &str = "a1b2c3d4e5f6";
+
+fn recorder(bot: &str, state: &str) -> ComplianceRecording {
+    ComplianceRecording {
+        bot: bot.into(),
+        state: state.into(),
+        ..Default::default()
+    }
+}
+
+fn answered() -> ActiveCall {
+    ActiveCall::answered_for_tests(json!({}))
+}
+
+/// The call shown, placed or answered, takes its own answer, by its
+/// callback tag.
+#[test]
+fn an_answer_for_the_call_shown_goes_into_the_window() {
+    let _server = MockServer::start();
+    let found = [recorder(REC, "Active")];
+    let mut placed = CallSlot {
+        outgoing: Some(test_call::call()),
+        ..Default::default()
+    };
+    assert_eq!(goes_to(&mut placed, PLACED, &found), GoesTo::Shown);
+    let mut taken = CallSlot {
+        active: Some(answered()),
+        ..Default::default()
+    };
+    assert_eq!(goes_to(&mut taken, ANSWERED, &found), GoesTo::Shown);
+}
+
+/// The main meeting held during a breakout room has its answer, not the
+/// room shown.
+#[test]
+fn an_answer_for_the_held_main_meeting_stays_with_it() {
+    let _server = MockServer::start();
+    let mut slot = CallSlot {
+        active: Some(answered()),
+        held_main: Some((test_call::call(), QString::default(), QString::default())),
+        ..Default::default()
+    };
+    let found = [recorder(REC, "Active")];
+    assert_eq!(goes_to(&mut slot, PLACED, &found), GoesTo::HeldMain);
+    assert_eq!(goes_to(&mut slot, ANSWERED, &found), GoesTo::Shown);
+    // (Between the two calls none is shown: the held one is still found.)
+    slot.active = None;
+    assert_eq!(goes_to(&mut slot, PLACED, &found), GoesTo::HeldMain);
+}
+
+/// A call held for a waiting one has its answer at once, to show when it
+/// comes back; the call shown has none of it. The same answer again, or a
+/// late one, changes nothing the held call knows.
+#[test]
+fn an_answer_for_a_held_call_is_kept_with_it() {
+    let _server = MockServer::start();
+    let mut slot = CallSlot {
+        outgoing: Some(test_call::call()),
+        waiting_held: Some(call_waiting::Held::for_tests(Some(answered()), None)),
+        ..Default::default()
+    };
+    let kept = |slot: &CallSlot| slot.waiting_held.as_ref().unwrap().compliance();
+    let found = [recorder(REC, "Active")];
+    assert_eq!(goes_to(&mut slot, PLACED, &found), GoesTo::Shown);
+    assert_eq!(kept(&slot), "", "the call shown's isn't the held one's");
+    assert_eq!(goes_to(&mut slot, ANSWERED, &found), GoesTo::HeldCall);
+    let first = kept(&slot);
+    assert_eq!(
+        states(&compliance::bots_from_window_json(&first)),
+        [(REC, "Active")]
+    );
+    for again in [&found, &[recorder(REC, "Inactive")]] {
+        assert_eq!(goes_to(&mut slot, ANSWERED, again), GoesTo::HeldCall);
+        assert_eq!(kept(&slot), first);
+    }
+}
+
+/// Its call ended or was replaced meanwhile: the answer isn't shown in the
+/// other call, nor waited for. With no call at all it's looked for again.
+#[test]
+fn an_answer_for_a_call_no_longer_here_goes_nowhere() {
+    let _server = MockServer::start();
+    let found = [recorder(REC, "Active")];
+    let mut placed = CallSlot {
+        outgoing: Some(test_call::call()),
+        waiting_held: Some(call_waiting::Held::for_tests(Some(answered()), None)),
+        ..Default::default()
+    };
+    assert_eq!(goes_to(&mut placed, "ended", &found), GoesTo::Gone);
+    let held = placed.waiting_held.as_ref().unwrap();
+    assert_eq!(held.compliance(), "", "another held call's isn't touched");
+    let mut taken = CallSlot {
+        active: Some(answered()),
+        ..Default::default()
+    };
+    assert_eq!(goes_to(&mut taken, "ended", &found), GoesTo::Gone);
+    assert_eq!(
+        goes_to(&mut CallSlot::default(), "ended", &found),
+        GoesTo::NotSeen
+    );
+}
+
+/// The held main meeting's state takes an answer only for a recorder it
+/// knows nothing of: what its roster said since, a stop above all, stands.
+#[test]
+fn an_answer_only_fills_what_the_held_meeting_doesnt_know() {
+    let now = filled_window("", &[recorder(REC, "Active")]);
+    let bots = compliance::bots_from_window_json(&now);
+    assert_eq!(states(&bots), [(REC, "Active")]);
+    // Twice: once.
+    assert_eq!(filled_window(&now, &[recorder(REC, "Active")]), now);
+    // Stopped meanwhile: it stays stopped, and another one is added.
+    let stopped = compliance::window_json(&[recorder(REC, "Inactive")]);
+    let now = filled_window(
+        &stopped,
+        &[recorder(REC, "Active"), recorder(OTHER, "Active")],
+    );
+    let bots = compliance::bots_from_window_json(&now);
+    assert_eq!(states(&bots), [(REC, "Inactive"), (OTHER, "Active")]);
+    // Nothing found, or a state that isn't one: no recorder.
+    assert_eq!(filled_window("", &[]), "");
+    assert_eq!(filled_window("odd", &[]), "");
 }

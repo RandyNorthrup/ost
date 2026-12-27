@@ -17416,44 +17416,38 @@ async fn route_compliance_answer(
     generation: u64,
     call: &str,
 ) {
-    use teams_cli::calling::compliance;
+    use compliance_lookup_logic::GoesTo;
     let said: Vec<String> = found.iter().map(|b| b.bot.clone()).collect();
     let routed = until_asked(COMPLIANCE_CALL_WAIT, COMPLIANCE_CALL_POLL, || {
         let (qt, found, said, call) = (qt.clone(), found.clone(), said.clone(), call.to_string());
         async move {
             let mut slot = call_slot().lock().await;
-            if compliance_call_key(&slot).as_deref() == Some(call.as_str()) {
-                drop(slot);
-                publish_compliance_then(&qt, found, Some(generation), move || {
-                    compliance_resolved(&call, &said)
-                });
-                return true;
+            match compliance_lookup_logic::goes_to(&mut slot, &call, &found) {
+                GoesTo::Shown => {
+                    drop(slot);
+                    publish_compliance_then(&qt, found, Some(generation), move || {
+                        compliance_resolved(&call, &said)
+                    });
+                    true
+                }
+                GoesTo::HeldMain => {
+                    drop(slot);
+                    let mut held = calling::held_main_compliance();
+                    *held = compliance_lookup_logic::filled_window(&held, &found);
+                    drop(held);
+                    compliance_resolved(&call, &said);
+                    tracing::info!("compliance: an answer kept with the held main meeting");
+                    true
+                }
+                GoesTo::HeldCall => {
+                    drop(slot);
+                    compliance_resolved(&call, &said);
+                    tracing::info!("compliance: an answer kept with its held call");
+                    true
+                }
+                GoesTo::Gone => true,
+                GoesTo::NotSeen => false,
             }
-            if slot
-                .held_main
-                .as_ref()
-                .is_some_and(|(c, _, _)| c.call_tag() == call)
-            {
-                drop(slot);
-                let mut held = calling::held_main_compliance();
-                *held = compliance::window_json(&compliance::filled(
-                    &compliance::bots_from_window_json(&held),
-                    &found,
-                ));
-                drop(held);
-                compliance_resolved(&call, &said);
-                tracing::info!("compliance: an answer kept with the held main meeting");
-                return true;
-            }
-            if call_waiting::compliance_answer_for_held(&mut slot, &call, &found) {
-                drop(slot);
-                compliance_resolved(&call, &said);
-                tracing::info!("compliance: an answer kept with its held call");
-                return true;
-            }
-            // Another call shown: this one's gone. None at all: out of the
-            // slot for a moment, looked for again.
-            slot.outgoing.is_some() || slot.active.is_some()
         }
     })
     .await;

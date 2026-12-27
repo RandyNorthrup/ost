@@ -1946,6 +1946,16 @@ impl calling::qobject::CallBackend {
     }
 }
 
+/// A held call, for the tests of what goes to one.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+impl Held {
+    /// Its window's compliance state.
+    pub(super) fn compliance(&self) -> String {
+        self.ui.compliance.to_string()
+    }
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {

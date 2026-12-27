@@ -5,7 +5,8 @@
 //! reduced form: whom to ask about, which call's list, and what its answer
 //! says, decided apart from the live calls and the Qt thread, so it's
 //! measured and unit-tested (TASK-0943.10). fetch_compliance_of applies
-//! these under its own locks and does the asking and trying again.
+//! these under its own locks and does the asking and trying again;
+//! route_compliance_answer takes the answer where [`goes_to`] says.
 
 use super::*;
 use teams_cli::calling::compliance::{self, ComplianceRecording};
@@ -84,6 +85,56 @@ pub(super) fn answer(
             .is_some_and(|(d, n)| departures(d) != *n)
     });
     Answer { found, missing }
+}
+
+/// Where a lookup's answer goes: to its own call, wherever that is now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum GoesTo {
+    /// Its call is the one shown: into the window.
+    Shown,
+    /// Its call is the main meeting held during a breakout room.
+    HeldMain,
+    /// Its call is held for a waiting one, and has the answer now.
+    HeldCall,
+    /// Another call is shown: this one's gone, and the answer with it.
+    Gone,
+    /// No call at all: out of the slot for a moment, looked for again.
+    NotSeen,
+}
+
+/// Where the answer `found` for call `call` (its compliance key) goes. A
+/// call held for a waiting one takes it here, under the slot's lock.
+pub(super) fn goes_to(slot: &mut CallSlot, call: &str, found: &[ComplianceRecording]) -> GoesTo {
+    if compliance_call_key(slot).as_deref() == Some(call) {
+        return GoesTo::Shown;
+    }
+    if slot
+        .held_main
+        .as_ref()
+        .is_some_and(|(c, _, _)| c.call_tag() == call)
+    {
+        return GoesTo::HeldMain;
+    }
+    if call_waiting::compliance_answer_for_held(slot, call, found) {
+        return GoesTo::HeldCall;
+    }
+    // Another call shown: this one's gone. None at all: out of the
+    // slot for a moment, looked for again.
+    if slot.outgoing.is_some() || slot.active.is_some() {
+        GoesTo::Gone
+    } else {
+        GoesTo::NotSeen
+    }
+}
+
+/// The held main meeting's compliance state (`held`, as the window's JSON)
+/// with the answer `found`, which only fills in the recorders it has no
+/// state for.
+pub(super) fn filled_window(held: &str, found: &[ComplianceRecording]) -> String {
+    compliance::window_json(&compliance::filled(
+        &compliance::bots_from_window_json(held),
+        found,
+    ))
 }
 
 #[cfg(test)]
