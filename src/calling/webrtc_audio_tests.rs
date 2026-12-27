@@ -2991,6 +2991,61 @@ async fn a_call_held_from_its_start_sends_no_video_until_resumed() {
         .unwrap();
 }
 
+/// A picture split by the Hold press: its first parts (FU-A) are out, the
+/// next ones reach the forwarder while the call is held, the last one after
+/// the resume. None of those leaves, and as the peer is left with half a
+/// picture, a keyframe is asked for and goes first.
+#[cfg(feature = "video")]
+#[tokio::test]
+async fn a_picture_split_by_the_hold_press_stops_there_and_a_keyframe_follows() {
+    let (held, key) = (
+        Arc::new(AtomicBool::new(false)),
+        Arc::new(AtomicBool::new(false)),
+    );
+    let (tx, peer, mut srtp, _resend, fwd) = held_forwarder(&held, &key).await;
+    // One IDR slice in five parts: `fu` 0x85 its start, 0x05 a middle one,
+    // 0x45 its end.
+    let part = |seq: u16, fu: u8| {
+        let mut payload = [0u8; 40];
+        payload[..2].copy_from_slice(&[0x7c, fu]);
+        rtp::encode(PT_H264_OFFER, seq, 90_000, OUR_VIDEO, &payload)
+    };
+    tx.send(part(1, 0x85)).unwrap();
+    tx.send(part(2, 0x05)).unwrap();
+    let before: Vec<_> = arrivals(&peer, &mut srtp, Duration::from_millis(300))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(before, vec![0x7c, 0x7c], "the parts before the press");
+    held.store(true, Ordering::Relaxed);
+    tx.send(part(3, 0x05)).unwrap();
+    tx.send(part(4, 0x05)).unwrap();
+    let during = arrivals(&peer, &mut srtp, Duration::from_millis(300)).await;
+    assert!(during.is_empty(), "sent while held: {during:?}");
+    assert!(!key.load(Ordering::Relaxed), "asked for while held");
+    held.store(false, Ordering::Relaxed);
+    tx.send(part(5, 0x45)).unwrap();
+    let rest = arrivals(&peer, &mut srtp, Duration::from_millis(300)).await;
+    assert!(
+        rest.iter().all(Option::is_none),
+        "the split picture's end: {rest:?}"
+    );
+    assert!(key.load(Ordering::Relaxed), "a keyframe asked for");
+    tx.send(video_packet(6, 0x65)).unwrap();
+    let after: Vec<_> = arrivals(&peer, &mut srtp, Duration::from_millis(300))
+        .await
+        .into_iter()
+        .flatten()
+        .collect();
+    assert_eq!(after, vec![0x65]);
+    drop(tx);
+    tokio::time::timeout(Duration::from_secs(5), fwd)
+        .await
+        .unwrap()
+        .unwrap();
+}
+
 /// A keyframe's start, as the gate reads it: an SPS or IDR alone, first in
 /// a STAP-A, or a FU-A's first part of an IDR; past CSRCs and a header
 /// extension.
