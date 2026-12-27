@@ -561,11 +561,13 @@ Item {
         function sentAccess(w) { w.view.saveForm(); const c = request("create"); answer(c[c.length - 1], { error: "no" }); return c[c.length - 1].payload.access }
 
         // A webinar is Public, from the start, only where the policy lets
-        // everyone in; else its two choices are fixed on Your organization.
+        // everyone in; else its two choices are fixed on Your organization,
+        // also where the policy is for invited people only.
         // None of it is a change to ask about.
         function test_a_webinar_is_open_to_whom_the_policy_says_data() {
-            return [{ tag: "Everyone", policy: "Everyone", first: "Public", free: true },
-                    { tag: "org", policy: "EveryoneInCompanyExcludingGuests", first: "Your organization", free: false }]
+            return [{ tag: "Everyone", first: "Public", free: true }].concat(
+                ["EveryoneInCompany", "EveryoneInCompanyExcludingGuests", "EveryoneInOrganizationAndGuests", "EveryoneInOrganization", "InvitedUsersInOrganizationAndGuests"]
+                    .map(p => ({ tag: p, first: "Your organization", free: false })))
         }
         function test_a_webinar_is_open_to_whom_the_policy_says(d) {
             top.policy = null
@@ -573,8 +575,8 @@ Item {
             compare(chosen(w), ["Your organization"], "not Public before the policy says so")
             choice(w, "Public").Accessible.pressAction()
             compare(chosen(w), ["Your organization"], "nor can it be picked")
-            answer(request("policy")[0], top.rules(d.policy, "Everyone"))
-            compare(chosen(w), [d.first])
+            answer(request("policy")[0], top.rules(d.tag, "Everyone"))
+            compare(chosen(w), [d.first], "the one that is sent shows")
             verify(!w.view.formChanged(), "not a change of yours")
             verify(!named(w, "accessNote").visible)
             compare(choice(w, "Public").usable, d.free)

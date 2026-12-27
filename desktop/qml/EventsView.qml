@@ -2305,7 +2305,11 @@ Rectangle {
         /// ask about on closing.
         function settleAccess() {
             if (!root.policyAnswered || mode === "edit" || mode === "template") return
-            const want = [accessPicked ? access : ownAccess(), "Organization", "Public", "Private"].find(a => accessRule.refused.indexOf(a) < 0)
+            // (A classic webinar that can't be Public is for your organization,
+            // whatever else the policy says: it has no third choice, and Teams'
+            // form shows and sends it so.)
+            const want = root.classic && !townHall && accessRule.refused.length ? "Organization"
+                : [accessPicked ? access : ownAccess(), "Organization", "Public", "Private"].find(a => accessRule.refused.indexOf(a) < 0)
             if (!want || want === access) return
             const untouched = snapshot() === kept
             setAccess(want)

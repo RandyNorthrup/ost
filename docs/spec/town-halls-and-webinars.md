@@ -43,7 +43,8 @@ Events app basics: docs/spec/events.md.
     Everyone, EveryoneInOrganizationAndGuests, EveryoneInOrganization,
     InvitedUsersInOrganizationAndGuests (a webinar's also EveryoneInCompany
     and EveryoneInCompanyExcludingGuests). Where a webinar's isn't Everyone,
-    both of its choices are disabled, Your organization chosen. A town
+    both of its choices are disabled, Your organization chosen and sent
+    (`accessType` Private, `inviteOnly` false), for InvitedUsers… too. A town
     hall's is asked where `enableTownHallEventAccessbyAdminPolicy` is on:
     Public is disabled, with Your organization too for InvitedUsers…, and a
     warning bar under the choices says so ("The "Public" option has not been
