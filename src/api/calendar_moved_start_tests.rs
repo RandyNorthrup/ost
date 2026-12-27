@@ -378,11 +378,13 @@ fn this_and_following_keeps_the_series_own_rule_when_its_start_date_moves() {
             "range": {"type": "numbered", "startDate": "2027-01-04", "numberOfOccurrences": 12}
         }
     });
-    // Only its title, this and following: no Recurrence at all.
+    // Only its title, this and following: no Recurrence at all, though the
+    // form sends its repeat along as always, marked as not changed.
     let mut title = moved(
         "2027-02-01T10:00:00-08:00",
         "2027-02-01T10:30:00-08:00",
-        json!(null),
+        json!({"pattern": {"patternType": 3, "monthly": {"interval": 1, "dayOfMonth": 1}},
+               "range": {"startDate": "2027-02-01T00:00:00-08:00", "endDate": null}}),
         false,
     );
     title.subject = "Plan B".into();
