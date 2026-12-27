@@ -89,7 +89,6 @@ Popup {
         pickTeam = false; picking = false
         name = ""; description = ""; type = ""; recommend = false; layout = "Conversational"
         creating = false; failure = ""
-        layoutCards.current = layoutCards.selected
         open()
         nameField.forceActiveFocus()
     }

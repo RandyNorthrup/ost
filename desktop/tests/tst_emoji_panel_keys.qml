@@ -167,16 +167,17 @@ Item {
         function test_scrolled_away_and_on() {
             start()
             tabs([cust, "Smileys 0"])
-            keyClick(Qt.Key_Right)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Right); on("Smileys 1")
             const it = focused()
             let view = it
             while (view.contentY === undefined) view = view.parent
-            view.contentY += 1000
+            view.contentY = view.contentHeight - view.height
             waitForPolish(top.Window.window)
             compare(focused(), it, "still made")
             verify(it.mapToItem(picker.contentItem, 0, 0).y < 0, "out of sight")
             keyClick(Qt.Key_Right)
-            on("Smileys 0", "past Recent's last")
+            on("Smileys 2")
             inSight(focused())
         }
 

@@ -132,12 +132,17 @@ Item {
             compare(cards.map(c => outline(c).visible), [false, false])
             compare([cards[0].mapToItem(dlg.contentItem, 0, 0).y, cards[1].mapToItem(dlg.contentItem, 0, 0).y], [62.7, 139.7])
             verify(!outline(focused()), "nor anywhere")
+            keyClick("z")
+            compare(dlg.bodyForTest().name, "", "nor is anything typed into the form behind it")
             keyClick(Qt.Key_Tab)
             on("Private, People need permission to join", "Tab goes on in the page")
             mouseClick(cards[1])
             compare(dlg.page, "form")
             compare(dlg.isPublic, true)
             onField("Team name")
+            tabTo(typeName + "Public")
+            keyClick(Qt.Key_Return)
+            on("Public, Anyone in your org can join", "by keyboard then: on the one the mouse chose")
         }
 
         function test_general_from_the_menu() {

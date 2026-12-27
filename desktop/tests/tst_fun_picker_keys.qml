@@ -187,6 +187,7 @@ Item {
             on("Back", "its GIFs open on Back")
             // Two columns, each as tall as its pictures: 1 3 5 / 2 4.
             results("perfect", [gif(1, 100), gif(2, 300), gif(3, 100), gif(4, 100), gif(5, 100)])
+            waitForPolish(top.Window.window)
             keyClick(Qt.Key_Tab); onStop(searchName)
             tabs(["Gif 1"])
             keyClick(Qt.Key_Down); on("Gif 3")
@@ -250,6 +251,11 @@ Item {
             keyClick(Qt.Key_Return)
             compare(picker.openPack, "")
             on("Pack B")
+            keyClick(Qt.Key_Left)
+            keyClick(Qt.Key_Return)
+            on("Back")
+            keyClick(Qt.Key_Tab)
+            tabs(["A 0"])
             compare(stickers.count, 0)
         }
 
@@ -270,6 +276,8 @@ Item {
             keyClick(Qt.Key_Return)
             onStop("Caption")
             keyClick("x")
+            // (Done waits for the sticker's picture.)
+            tryVerify(() => named(picker.contentItem, "Done")[0].activeFocusOnTab)
             tabs(["Cancel", "Done"])
             keyClick(Qt.Key_Return)
             keyClick(Qt.Key_Return)
