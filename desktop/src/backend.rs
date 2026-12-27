@@ -19366,7 +19366,7 @@ async fn resend_call_links(call_id: String) {
                 answer = ?reply.as_object().map(|o| o.keys().cloned().collect::<Vec<_>>()),
                 "roster: the conversation took the call's callbacks again"
             );
-            links_answered(&call_id, Some(&reply), asked).await;
+            links_answered(&call_id, OutgoingCall::call_id, Some(&reply), asked).await;
         }
         Err(e) => {
             tracing::warn!(call = %call_id, "roster: registering the call's callbacks again: {}", short_error(&e))
@@ -19374,26 +19374,27 @@ async fn resend_call_links(call_id: String) {
     }
 }
 
-/// The conversation of call `call_id` answered (`reply`) a request sent
-/// when updates had been lost `asked` times: every such answer
-/// (UpdateConversationLinks, whatever it was sent for) comes through here,
-/// for what it says of the meeting's state after lost updates
-/// (OutgoingCall::apply_answer; TASK-1221).
-async fn links_answered(call_id: &str, reply: Option<&serde_json::Value>, asked: u64) {
+/// The conversation of a call (`key`, as `key_of` names it) answered
+/// (`reply`) a request sent when updates had been lost `asked` times: every
+/// such answer (UpdateConversationLinks, whatever it was sent for, a
+/// keep-alive too) comes through here, for what it says of the meeting's
+/// state after lost updates (conversation_update_logic::links_answer;
+/// TASK-1221).
+async fn links_answered(
+    key: &str,
+    key_of: fn(&OutgoingCall) -> &str,
+    reply: Option<&serde_json::Value>,
+    asked: u64,
+) {
     let Some(qt) = CALL.thread() else {
         return;
     };
     let mut slot = call_slot().lock().await;
-    let slot = &mut *slot;
-    let Some((shown, call)) = links_update::call_now(
-        slot.outgoing.as_mut(),
-        slot.held_main.as_mut().map(|(c, _, _)| c),
-        call_id,
-        |c| c.call_id(),
-    ) else {
+    let Some((call, shown, changed)) =
+        conversation_update_logic::links_answer(&mut slot, key, key_of, reply, asked)
+    else {
         return;
     };
-    let changed = reply.is_some_and(|r| call.apply_answer(r, asked));
     if shown && changed {
         let cap = call.capability();
         tracing::info!(
@@ -19405,6 +19406,20 @@ async fn links_answered(call_id: &str, reply: Option<&serde_json::Value>, asked:
     if shown {
         queue_after_loss(&qt, call);
     }
+}
+
+/// A keep-alive was answered (`reply`) by the conversation of the call
+/// tagged `tag`: read as every other such answer ([`links_answered`]). So a
+/// meeting that didn't answer when it was asked is known again by the next
+/// one. Nothing before the first loss.
+fn keep_alive_answered(tag: &str, reply: serde_json::Value, asked: u64) {
+    if teams_cli::calling::after_loss::losses() == 0 {
+        return;
+    }
+    let tag = tag.to_string();
+    runtime().spawn(async move {
+        links_answered(&tag, OutgoingCall::call_tag, Some(&reply), asked).await;
+    });
 }
 
 /// What of the call's state still counts after lost updates, told to the
@@ -19452,19 +19467,12 @@ fn ask_shown_meeting(id: String) {
     }
     runtime().spawn(async move {
         for n in 1.. {
-            let asked = after_loss::losses();
-            let reply =
-                match tokio::time::timeout(after_loss::ANSWER_WAIT, meeting_state(&id)).await {
-                    Ok(Ok(reply)) => Some(reply),
-                    Ok(Err(e)) => {
-                        tracing::info!("calls: how the meeting stands: {}", short_error(&e));
-                        None
-                    }
-                    Err(_) => {
-                        tracing::info!("calls: how the meeting stands: no answer in time");
-                        None
-                    }
-                };
+            let (asked, reply) = meeting_state(&id).await;
+            let reply = reply
+                .inspect_err(|e| {
+                    tracing::info!("calls: how the meeting stands: {}", short_error(e));
+                })
+                .ok();
             if let Some(call) = call_slot()
                 .lock()
                 .await
@@ -19475,7 +19483,7 @@ fn ask_shown_meeting(id: String) {
                 // (What the answer doesn't name counts as the strict side.)
                 call.asking_over(asked);
             }
-            links_answered(&id, reply.as_ref(), asked).await;
+            links_answered(&id, OutgoingCall::call_id, reply.as_ref(), asked).await;
             if meeting_known(&id).await {
                 return;
             }
@@ -19492,21 +19500,34 @@ fn ask_shown_meeting(id: String) {
 }
 
 /// The conversation of the call shown (`id`) as it answers a registering
-/// of the call's callbacks where they are; in the turn of the other
-/// requests that do (never two at once).
-async fn meeting_state(id: &str) -> anyhow::Result<serde_json::Value> {
+/// of the call's callbacks where they are, and how often updates had been
+/// lost when it was asked; in the turn of the other requests that do (never
+/// two at once). It has after_loss::ANSWER_WAIT to answer, from when the
+/// question goes: a question never sent must never count as "asked, no
+/// answer", however long the calls' other requests hold the turn or
+/// wherever the call moves meanwhile (call_links::ask_conversation). (A
+/// call without a conversation to ask is an error at once: nothing will
+/// say how it stands.)
+async fn meeting_state(id: &str) -> (u64, anyhow::Result<serde_json::Value>) {
     let _turn = links_update::turn().lock().await;
-    let (update, tag) = {
+    let asked = teams_cli::calling::after_loss::losses();
+    let question = move || async move {
         let slot = call_slot().lock().await;
         slot.outgoing
             .as_ref()
             .filter(|c| c.call_id() == id)
-            .and_then(|c| Some((c.links_update_here()?, c.call_tag().to_string())))
-            .ok_or_else(|| anyhow::anyhow!("no conversation to ask"))?
+            .and_then(|c| c.links_update_here())
     };
-    let reply = update.send().await?;
-    update.answered(roster_pushes_of(&tag));
-    Ok(reply)
+    let limit = teams_cli::calling::after_loss::ANSWER_WAIT;
+    let Some((update, asked, reply)) =
+        teams_cli::calling::call_links::ask_conversation(question, limit).await
+    else {
+        return (asked, Err(anyhow::anyhow!("no conversation to ask")));
+    };
+    if reply.is_ok() {
+        update.answered(roster_pushes_of(update.call_tag()));
+    }
+    (asked, reply)
 }
 
 /// Whether the call shown (`id`)'s word on hiding names is from after the
@@ -19548,6 +19569,7 @@ async fn look_at_watched_call(call_id: String, tag: String) -> roster_push_watch
 /// callbacks there ([`move_call_links`]).
 pub(super) fn start_links_update(qt: cxx_qt::CxxQtThread<calling::qobject::CallBackend>) {
     teams_cli::calling::call_links::count_roster_pushes_with(roster_pushes_of);
+    teams_cli::calling::call_links::tell_keep_alive_answers_to(keep_alive_answered);
     let catch_up = move |call_id, processing| caught_up(qt.clone(), call_id, processing);
     let made_good = teams_cli::calling::call_links::made_good();
     runtime().spawn(follow_made_good(made_good, catch_up.clone()));
@@ -19672,7 +19694,7 @@ async fn move_call_links<F: std::future::Future<Output = ()>>(
             roster = links_update::answer_roster(&reply).is_some(),
             "calls: the conversation took the call's callbacks at the new push address"
         );
-        links_answered(&call_id, Some(&reply), asked).await;
+        links_answered(&call_id, OutgoingCall::call_id, Some(&reply), asked).await;
         let shown = took_new_address(&call_id, |c| c.call_id(), &reply).await;
         if let Some((call_id, processing)) = shown {
             caught_up(call_id, processing).await;

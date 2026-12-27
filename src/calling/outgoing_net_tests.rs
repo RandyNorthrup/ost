@@ -3896,7 +3896,8 @@ fn a_held_meeting_takes_its_capability_updates_and_comes_back_with_them() {
 /// sent since, which an update since that loss outweighs.
 #[test]
 fn after_lost_updates_a_call_knows_what_was_named_since() {
-    use crate::calling::after_loss::{losses, note_loss};
+    use crate::calling::after_loss::{LOSS_TESTS, losses, note_loss};
+    let _one = LOSS_TESTS.blocking_lock();
     let word = |hides: bool| {
         json!({ "meetingDetails": { "meetingCapability": {
             "maskIdentitiesForRole": if hides { "Attendee" } else { "" }, "lockMeeting": true } } })
@@ -4501,4 +4502,47 @@ async fn a_recording_that_asks_stops_a_placed_calls_camera_and_share() {
     assert!(c.apply_recording_consent(&consent(true)));
     assert!(!c.camera_on() && !c.is_sharing());
     start(&mut c);
+}
+
+/// A question on how the meeting stands whose link is another by its turn
+/// was never sent: it goes where the conversation is by then, so it never
+/// counts as "asked, no answer". With nowhere left to ask there is none
+/// (TASK-1221).
+#[tokio::test]
+async fn a_question_never_sent_goes_where_the_conversation_is_by_then() {
+    use crate::calling::call_links::{NotSent, ask_conversation};
+    let limit = std::time::Duration::from_secs(20);
+    let server = server();
+    let (before, now) = (l("notificationLinks"), l("movedLinks"));
+    server.sequence(
+        "POST",
+        &now,
+        vec![
+            Reply::json(200, json!({ "from": "there" })),
+            Reply::json(404, json!({})),
+        ],
+    );
+    let c = std::cell::RefCell::new(call());
+    let asks = std::cell::Cell::new(0);
+    let question = || {
+        asks.set(asks.get() + 1);
+        let update = c.borrow().links_update_here();
+        // The call moves to another link while the first waits its turn.
+        c.borrow_mut().notification_link = Some(now.clone());
+        let _ = c.borrow().links_update_here();
+        std::future::ready(update)
+    };
+    let (update, _, answer) = ask_conversation(question, limit).await.expect("asked");
+    assert_eq!(answer.unwrap(), json!({ "from": "there" }));
+    assert_eq!(update.call_tag(), c.borrow().call_tag());
+    assert_eq!(asks.get(), 2);
+    assert!(server.requests_to(&before).is_empty());
+    // Asked and refused is an answer that failed, not a question unsent.
+    let (_, _, refused) = ask_conversation(question, limit).await.expect("asked");
+    assert!(!refused.unwrap_err().is::<NotSent>());
+    assert_eq!(asks.get(), 3);
+    // That link is gone now: nowhere to ask, and no asking without end.
+    assert!(ask_conversation(question, limit).await.is_none());
+    assert_eq!(asks.get(), 5);
+    assert_eq!(server.requests_to(&now).len(), 2);
 }

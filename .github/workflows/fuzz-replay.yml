@@ -131,6 +131,7 @@ on:
       - src/auth/tokens.rs
       - src/calling/abs_send_time.rs
       - src/calling/active_speakers.rs
+      - src/calling/after_loss.rs
       - src/calling/ai_interpreter.rs
       - src/calling/apm.rs
       - src/calling/audio.rs
@@ -377,6 +378,7 @@ on:
       - src/auth/tokens.rs
       - src/calling/abs_send_time.rs
       - src/calling/active_speakers.rs
+      - src/calling/after_loss.rs
       - src/calling/ai_interpreter.rs
       - src/calling/apm.rs
       - src/calling/audio.rs

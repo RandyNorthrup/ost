@@ -207,6 +207,68 @@ fn an_update_that_says_nothing_of_hidden_names_keeps_them_hidden() {
     );
 }
 
+/// What a conversation says when it's asked after lost updates is noted on
+/// its own call, shown or the main meeting held, told by its id or (a
+/// keep-alive's answer) by its tag; an answer that says nothing of hiding
+/// names, or none, leaves that open (TASK-1221).
+#[test]
+fn a_conversations_answer_is_noted_on_its_own_call() {
+    use teams_cli::calling::after_loss::{losses, note_loss};
+    /// Whether the call is the one shown, whether the answer changed it,
+    /// and whether its word on hiding names is known then.
+    fn heard(
+        slot: &mut CallSlot,
+        key: &str,
+        key_of: fn(&OutgoingCall) -> &str,
+        reply: Option<&Value>,
+        asked: u64,
+    ) -> Option<(bool, bool, bool)> {
+        links_answer(slot, key, key_of, reply, asked)
+            .map(|(c, shown, changed)| (shown, changed, c.after_loss().word_known(asked)))
+    }
+    let _server = MockServer::start();
+    let hides = json!({ "meetingDetails": { "meetingCapability": {
+        "maskIdentitiesForRole": "Attendee" } } });
+    let silent = json!({ "links": {} });
+    let mut shown = placed();
+    let mut held = CallSlot {
+        held_main: Some((test_call::call(), QString::default(), QString::default())),
+        ..Default::default()
+    };
+    note_loss();
+    let asked = losses();
+    let (id, tag) = (OutgoingCall::call_id, OutgoingCall::call_tag);
+    let tagged = test_call::call().call_tag().to_string();
+    assert_eq!(heard(&mut shown, "nobody", tag, Some(&hides), asked), None);
+    let open = Some((true, false, false));
+    assert_eq!(heard(&mut shown, test_call::CALL_ID, id, None, asked), open);
+    assert_eq!(heard(&mut shown, &tagged, tag, Some(&silent), asked), open);
+    assert_eq!(
+        heard(&mut shown, &tagged, tag, Some(&hides), asked),
+        Some((true, true, true))
+    );
+    assert!(
+        shown
+            .outgoing
+            .as_ref()
+            .unwrap()
+            .capability()
+            .mask_identities
+    );
+    assert_eq!(
+        heard(&mut held, test_call::CALL_ID, id, Some(&hides), asked),
+        Some((false, true, true))
+    );
+    assert!(
+        held.held_main
+            .as_ref()
+            .unwrap()
+            .0
+            .capability()
+            .mask_identities
+    );
+}
+
 /// The unmute link goes and comes back; an update without links, a broken
 /// one and an address that isn't the service's say so too, or nothing.
 #[test]

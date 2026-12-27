@@ -8102,18 +8102,40 @@ fn every_loss_and_every_answer_reaches_the_calls_state() {
     let told = "super::call_after_loss().await;";
     assert_eq!(after("super::note_pushes_lost();"), [told, told]);
     assert_eq!(after("on_call_event(&call, &ev.json).await;"), [told]);
-    for asks in [
-        "async fn resend_call_links(",
-        "async fn move_call_links(",
-        "fn ask_shown_meeting(",
+    for (asks, counted) in [
+        ("async fn resend_call_links(", "async fn resend_call_links("),
+        ("async fn move_call_links<", "async fn move_call_links<"),
+        ("fn ask_shown_meeting(", "async fn meeting_state("),
+        ("fn keep_alive_answered(", "async fn meeting_state("),
     ] {
-        let b = body(backend, asks);
-        assert!(b.contains("links_answered(&"), "{asks}: its answer is read");
         assert!(
-            b.contains("after_loss::losses();"),
-            "{asks}: when it was asked"
+            body(backend, asks).contains("links_answered(&"),
+            "{asks}: its answer is read"
+        );
+        assert!(
+            body(backend, counted)
+                .contains("let asked = teams_cli::calling::after_loss::losses();"),
+            "{counted}: when it was asked"
         );
     }
+    assert!(
+        body(backend, "pub(super) fn start_links_update(")
+            .contains("call_links::tell_keep_alive_answers_to(keep_alive_answered);")
+    );
+    // A question never sent must never count as "asked, no answer": its time
+    // runs from when it goes, never while it waits for its turn, and it goes
+    // where the call is by then (call_links::ask_conversation).
+    let state = body(backend, "async fn meeting_state(");
+    let turn = state.find("links_update::turn().lock().await;").unwrap();
+    assert!(
+        turn < state
+            .find("call_links::ask_conversation(question, limit).await")
+            .unwrap()
+    );
+    for waits in ["fn ask_shown_meeting(", "async fn meeting_state("] {
+        assert!(!body(backend, waits).contains("timeout("), "{waits}");
+    }
+    assert!(calling.contains("match update.send_within(after_loss::ANSWER_WAIT).await {"));
     let remask = body(calling, "pub(crate) fn remask_call_views()");
     assert!(remask.contains("after_lost_updates(hides, list, &me, known, after_loss::losses())"));
     assert!(remask.contains("ask_shown_meeting(call);"));

@@ -80,6 +80,30 @@ pub(super) fn capability_changed(
     }
 }
 
+/// What a conversation answered (`reply`, none when it didn't) to a request
+/// sent when updates had been lost `asked` times, noted on its call: the
+/// one `key` names (as `key_of` does), shown or the main meeting held. That
+/// call, whether it's the one shown, and whether the answer changed what the
+/// meeting says of hiding names (OutgoingCall::apply_answer; TASK-1221).
+/// None when the call is gone or held for a waiting one (it is asked how it
+/// stands once it's shown again).
+pub(super) fn links_answer<'a>(
+    slot: &'a mut CallSlot,
+    key: &str,
+    key_of: fn(&OutgoingCall) -> &str,
+    reply: Option<&serde_json::Value>,
+    asked: u64,
+) -> Option<(&'a OutgoingCall, bool, bool)> {
+    let (shown, call) = links_update::call_now(
+        slot.outgoing.as_mut(),
+        slot.held_main.as_mut().map(|(c, _, _)| c),
+        key,
+        key_of,
+    )?;
+    let changed = reply.is_some_and(|r| call.apply_answer(r, asked));
+    Some((call, shown, changed))
+}
+
 /// The meeting turned attendees' mics on or off: it gives or takes away
 /// the link that asks it to unmute us (TASK-1152). Whether it can be asked
 /// now, when the link changed.

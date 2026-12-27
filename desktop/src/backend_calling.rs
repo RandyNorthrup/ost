@@ -2450,14 +2450,13 @@ pub(crate) fn ask_prejoin_meeting(
         };
         let mut said = MeetingAnswer::default();
         if let Some(update) = update {
-            match tokio::time::timeout(after_loss::ANSWER_WAIT, update.send()).await {
-                Ok(Ok(reply)) => {
+            match update.send_within(after_loss::ANSWER_WAIT).await {
+                Ok(reply) => {
                     said.hides = teams_cli::calling::meeting_options::masking_named(&reply);
                 }
-                Ok(Err(e)) => {
+                Err(e) => {
                     tracing::info!("pre-join: how the meeting stands: {}", short_error(&e));
                 }
-                Err(_) => tracing::info!("pre-join: how the meeting stands: no answer in time"),
             }
         }
         if said.hides == Some(false) {

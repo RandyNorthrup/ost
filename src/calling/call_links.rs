@@ -103,8 +103,49 @@ pub(crate) trait Kept: Clone + Send + Sync + 'static {
     fn refreshed(self) -> Self {
         self
     }
-    /// The one the timer sent was answered, with `answer`.
-    fn kept_alive(&self, _answer: &Value) {}
+    /// The one the timer sent was answered (`answer`); updates had been lost
+    /// `asked` times when it went (after_loss).
+    fn kept_alive(&self, _answer: Value, _asked: u64) {}
+}
+
+/// Why a request never went: its call ended, or has another link by its
+/// turn.
+#[derive(Debug)]
+pub struct NotSent(pub(crate) &'static str);
+
+impl std::fmt::Display for NotSent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "not sent: {}", self.0)
+    }
+}
+
+impl std::error::Error for NotSent {}
+
+/// A question to a call's conversation (`question`: as the call is then;
+/// none when there is nowhere to ask), its answer waited for `limit` at
+/// most from when it goes. One whose link was another by its turn was never
+/// sent: it's asked anew where the conversation is now, so that never counts
+/// as "asked, no answer" (TASK-1221). What was asked, how often updates had
+/// been lost before it went (after_loss), and the answer; none when there
+/// was nowhere to ask.
+pub async fn ask_conversation<F: Future<Output = Option<LinksUpdate>>>(
+    question: impl Fn() -> F,
+    limit: Duration,
+) -> Option<(LinksUpdate, u64, Result<Value>)> {
+    let mut unsent: Option<String> = None;
+    loop {
+        let asked = super::after_loss::losses();
+        // (Not sent, and still the same link: it's gone, or the call is.)
+        let update = question()
+            .await
+            .filter(|u| unsent.as_deref() != Some(u.url()))?;
+        let answer = update.send_within(limit).await;
+        if answer.as_ref().is_err_and(|e| e.is::<NotSent>()) {
+            unsent = Some(update.url().to_string());
+            continue;
+        }
+        return Some((update, asked, answer));
+    }
 }
 
 struct Now<R> {
@@ -168,18 +209,33 @@ impl<R: Kept> Keeper<R> {
     /// `request`, once no other is out. Not sent when the call ends first
     /// or its link is no longer the one in use.
     pub(crate) async fn send(&self, request: &R) -> Result<Value> {
+        self.send_within(request, None).await
+    }
+
+    /// [`Self::send`], its answer waited for `limit` at most (none: as long
+    /// as the request takes). The time starts when it goes, not while it
+    /// waits for its turn: a question never sent must never count as
+    /// "asked, no answer" (TASK-1221).
+    pub(crate) async fn send_within(&self, request: &R, limit: Option<Duration>) -> Result<Value> {
         let mut over = self.over.subscribe();
         let ended = async move {
             let _ = over.wait_for(|o| *o).await;
         };
         tokio::select! {
             biased;
-            () = ended => anyhow::bail!("not sent: the call ended"),
+            () = ended => Err(NotSent("the call ended").into()),
             answer = async {
                 let _turn = self.turn.lock().await;
                 let in_use = self.request().is_some_and(|r| r.url() == request.url());
-                anyhow::ensure!(in_use, "not sent: the call has another link now, or none");
-                self.out(request).await
+                if !in_use {
+                    return Err(NotSent("the call has another link now, or none").into());
+                }
+                match limit {
+                    None => self.out(request).await,
+                    Some(limit) => tokio::time::timeout(limit, self.out(request))
+                        .await
+                        .unwrap_or_else(|_| Err(anyhow::anyhow!("no answer in time"))),
+                }
             } => answer,
         }
     }
@@ -246,8 +302,10 @@ impl<R: Kept> Keeper<R> {
         let Some(request) = request.map(R::refreshed) else {
             return;
         };
+        // (Before it goes: a loss while it's out may be newer than its answer.)
+        let asked = super::after_loss::losses();
         match self.out(&request).await {
-            Ok(answer) => request.kept_alive(&answer),
+            Ok(answer) => request.kept_alive(answer, asked),
             // (The message alone: a transport error under it names the URL.)
             Err(e) => tracing::warn!("calls: keep-alive: {e}"),
         }
@@ -711,6 +769,19 @@ pub fn made_good() -> broadcast::Receiver<MadeGood> {
     made_good_tx().subscribe()
 }
 
+/// Told of a conversation's answer: the call's tag, what it said, and how
+/// often updates had been lost when the request went (after_loss).
+type Answered = fn(&str, Value, u64);
+
+static KEEP_ALIVE_ANSWERS: OnceLock<Answered> = OnceLock::new();
+
+/// How the app hears what a conversation answers to a keep-alive: it says
+/// how the meeting stands, as the answer to any other
+/// UpdateConversationLinks does (TASK-1221).
+pub fn tell_keep_alive_answers_to(tell: Answered) {
+    let _ = KEEP_ALIVE_ANSWERS.set(tell);
+}
+
 impl Kept for LinksUpdate {
     fn url(&self) -> &str {
         &self.link
@@ -732,7 +803,7 @@ impl Kept for LinksUpdate {
         !may_pass(status)
     }
 
-    fn kept_alive(&self, answer: &Value) {
+    fn kept_alive(&self, answer: Value, asked: u64) {
         // (A leg's says so itself, with its status.)
         tracing::debug!("calls: keep-alive: UpdateConversationLinks answered");
         let pushes = ROSTER_PUSHES.get().map_or(0, |count| count(&self.tag));
@@ -745,6 +816,9 @@ impl Kept for LinksUpdate {
                 tag: self.tag.clone(),
                 answer: answer.clone(),
             });
+        }
+        if let Some(tell) = KEEP_ALIVE_ANSWERS.get() {
+            tell(&self.tag, answer, asked);
         }
     }
 }

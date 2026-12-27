@@ -4936,6 +4936,20 @@ impl LinksUpdate {
         }
     }
 
+    /// [`Self::send`], its answer waited for `limit` at most, from when it
+    /// goes: the wait for the conversation's turn isn't in it.
+    pub async fn send_within(&self, limit: Duration) -> Result<serde_json::Value> {
+        match self.keeper.upgrade() {
+            Some(k) => k.send_within(self, Some(limit)).await,
+            None => Err(super::call_links::NotSent("the call ended").into()),
+        }
+    }
+
+    /// The tag of its call.
+    pub fn call_tag(&self) -> &str {
+        &self.tag
+    }
+
     pub(super) async fn post_now(&self) -> Result<serde_json::Value> {
         cc_post(
             &self.http,

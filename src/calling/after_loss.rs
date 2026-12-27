@@ -17,6 +17,11 @@ use std::time::{Duration, Instant};
 /// How often the calls' updates may have been lost since OST started.
 static LOSSES: AtomicU64 = AtomicU64::new(0);
 
+/// Tests that note a loss, or need none noted meanwhile, run one at a time
+/// (the count is the whole process's).
+#[cfg(test)]
+pub(crate) static LOSS_TESTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// The calls' updates may have been lost.
 pub fn note_loss() {
     LOSSES.fetch_add(1, Ordering::SeqCst);
@@ -27,7 +32,8 @@ pub fn losses() -> u64 {
     LOSSES.load(Ordering::SeqCst)
 }
 
-/// How long an answer on a meeting's state is waited for.
+/// How long an answer on a meeting's state is waited for, from when the
+/// question goes out.
 pub const ANSWER_WAIT: Duration = Duration::from_secs(20);
 
 /// How long after asking number `asked` (from 1) without an answer a
