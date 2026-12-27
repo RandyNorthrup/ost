@@ -183,35 +183,40 @@ async fn access_token_with(scope: &str, force: bool) -> Result<(String, Option<u
 /// rotates with each use, so the mint runs in turn with the refreshes
 /// ([`REFRESHING`]) from the refresh token stored now, and the new refresh
 /// token is saved (review H3.1: it was dropped), unless the account signed
-/// out meanwhile. `started`: the session the caller asked in; a request
-/// queued behind a sign-out or another account's sign-in is refused, not
-/// answered with the new account's token.
+/// out meanwhile, whoever drops the caller ([`to_its_save`]). `started`: the
+/// session the caller asked in; a request queued behind a sign-out or
+/// another account's sign-in is refused, not answered with the new
+/// account's token.
 async fn mint_rotating(
     full_scope: &str,
     what: &str,
     started: u64,
 ) -> Result<(String, Option<u64>)> {
-    let _one = REFRESHING.lock().await;
-    anyhow::ensure!(
-        SESSION.current() == started,
-        "Signed out or signed in again before the {what} token was minted"
-    );
-    let mut config = Config::load()?;
-    let client = stored_client(&config);
-    let t = crate::net::timed(
-        &format!("token minted for {what}"),
-        mint_personal(&client, &mut config, full_scope),
-    )
-    .await
-    .with_context(|| format!("Failed to acquire {what} token"))?;
-    if t.refresh_token.is_some() {
-        match SESSION.commit(started, || config.save()) {
-            Ok(true) => {}
-            Ok(false) => anyhow::bail!("Signed out while the {what} token was minted"),
-            Err(e) => tracing::warn!("Couldn't keep the rotated refresh token: {e:#}"),
+    let one = REFRESHING.lock().await;
+    let (full_scope, what) = (full_scope.to_string(), what.to_string());
+    to_its_save(one, async move {
+        anyhow::ensure!(
+            SESSION.current() == started,
+            "Signed out or signed in again before the {what} token was minted"
+        );
+        let mut config = Config::load()?;
+        let client = stored_client(&config);
+        let t = crate::net::timed(
+            &format!("token minted for {what}"),
+            mint_personal(&client, &mut config, &full_scope),
+        )
+        .await
+        .with_context(|| format!("Failed to acquire {what} token"))?;
+        if t.refresh_token.is_some() {
+            match SESSION.commit(started, || config.save()) {
+                Ok(true) => {}
+                Ok(false) => anyhow::bail!("Signed out while the {what} token was minted"),
+                Err(e) => tracing::warn!("Couldn't keep the rotated refresh token: {e:#}"),
+            }
         }
-    }
-    Ok((t.access_token, t.expires_in))
+        Ok((t.access_token, t.expires_in))
+    })
+    .await
 }
 
 /// Store the primary (Skype-audience) AAD tokens.
@@ -311,6 +316,56 @@ pub fn take_sign_in_refused() -> bool {
     SIGN_IN_REFUSED.swap(false, Ordering::AcqRel)
 }
 
+/// Runs `renewal` as a task of its own, the refresh lock (`one`) held until
+/// it ends, and awaits it. A caller dropped meanwhile (a timeout, a
+/// cancelled sync, a hang-up) leaves it running to its save: a personal
+/// account's refresh token is spent once Azure AD answered, and the one
+/// that replaces it was lost with the caller (TASK-1192). A runtime that
+/// stops meanwhile ends it with an error, which signs nobody out.
+///
+/// (No async fn: `renewal` would be kept in the caller's future as well.)
+fn to_its_save<T: Send + 'static>(
+    one: tokio::sync::MutexGuard<'static, ()>,
+    renewal: impl Future<Output = Result<T>> + Send + 'static,
+) -> impl Future<Output = Result<T>> {
+    let task = tokio::spawn(with_the_test(Box::pin(async move {
+        let _one = one;
+        renewal.await
+    })));
+    async move {
+        match task.await {
+            Ok(renewed) => renewed,
+            Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
+            Err(e) => Err(anyhow::anyhow!("the token renewal was stopped: {e}")),
+        }
+    }
+}
+
+/// `renewal` with the sign-in and server of the test that asked for it,
+/// whichever thread of its runtime runs it; as it is in a release.
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(ost_coverage, coverage(off))]
+fn with_the_test<F: Future>(renewal: F) -> impl Future<Output = F::Output> {
+    crate::config::test_config::carried(super::token_hosts::test_route::carried(renewal))
+}
+
+#[cfg(not(any(test, feature = "test-support")))]
+fn with_the_test<F: Future>(renewal: F) -> F {
+    renewal
+}
+
+/// Waits, at most `limit`, until no renewal is under way: this process is
+/// about to end, and a renewal between Azure AD's answer and its save with
+/// it (TASK-1192).
+pub async fn renewal_saved(limit: std::time::Duration) {
+    if tokio::time::timeout(limit, REFRESHING.lock())
+        .await
+        .is_err()
+    {
+        tracing::warn!("a token renewal was still under way at the end");
+    }
+}
+
 /// The refresh lock, and a count of the refreshes it has run, so callers
 /// that find a token refused at once share one refresh (review H3.2: each
 /// ran a full one, one after the other).
@@ -336,25 +391,29 @@ impl Refreshes {
         self.done.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// Run `refresh` with the lock held, unless a refresh finished while
-    /// this caller waited for the lock: its tokens are this caller's too.
-    /// A refresh that gives `Ok(true)` counts.
-    async fn coalesced<F, Fut>(&self, refresh: F) -> Result<bool>
+    /// Run `refresh` with the lock held ([`to_its_save`]), unless a refresh
+    /// finished while this caller waited for the lock: its tokens are this
+    /// caller's too. A refresh that gives `Ok(true)` counts.
+    async fn coalesced<F, Fut>(&'static self, refresh: F) -> Result<bool>
     where
         F: FnOnce() -> Fut,
-        Fut: std::future::Future<Output = Result<bool>>,
+        Fut: Future<Output = Result<bool>> + Send + 'static,
     {
         let seen = self.done.load(Ordering::SeqCst);
-        let _one = self.lock().await;
+        let one = self.lock().await;
         if self.done.load(Ordering::SeqCst) != seen {
             tracing::debug!("token refresh shared with the one that just finished");
             return Ok(true);
         }
-        let renewed = refresh().await;
-        if matches!(renewed, Ok(true)) {
-            self.renewed();
-        }
-        renewed
+        let refresh = refresh();
+        to_its_save(one, async move {
+            let renewed = refresh.await;
+            if matches!(renewed, Ok(true)) {
+                self.renewed();
+            }
+            renewed
+        })
+        .await
     }
 }
 
@@ -507,34 +566,38 @@ pub fn needs_refresh(config: &Config) -> bool {
 /// Graph's); a work account refreshes them all ([`refresh`]). Waits for a
 /// refresh already running in this process and then only renews what is
 /// still lapsed, under the same lock (review H3.2: a work account's
-/// dropped it first, so each waiting caller refreshed again). `Ok(false)`
-/// when there is no refresh token, or the account signed out meanwhile.
+/// dropped it first, so each waiting caller refreshed again). It runs to
+/// its save whoever drops the caller ([`to_its_save`]). `Ok(false)` when
+/// there is no refresh token, or the account signed out meanwhile.
 pub async fn refresh_expired() -> Result<bool> {
-    let _one = REFRESHING.lock().await;
-    let started = SESSION.current();
-    let mut config = Config::load()?;
-    if config.get_refresh_token().is_none() {
-        return Ok(false);
-    }
-    if !needs_refresh(&config) {
-        return Ok(true);
-    }
-    // A personal account renews only its lapsed tokens here: not the full
-    // refresh a waiting `refresh()` asked for, so not shared with it.
-    let full = !super::is_personal_flow(config.auth_flow.as_deref());
-    let renewed = renew_locked(&SESSION, &mut config, started, Renew::Expired).await?;
-    if renewed && full {
-        REFRESHING.renewed();
-    }
-    Ok(renewed)
+    let one = REFRESHING.lock().await;
+    to_its_save(one, async {
+        let started = SESSION.current();
+        let mut config = Config::load()?;
+        if config.get_refresh_token().is_none() {
+            return Ok(false);
+        }
+        if !needs_refresh(&config) {
+            return Ok(true);
+        }
+        // A personal account renews only its lapsed tokens here: not the full
+        // refresh a waiting `refresh()` asked for, so not shared with it.
+        let full = !super::is_personal_flow(config.auth_flow.as_deref());
+        let renewed = renew_locked(&SESSION, &mut config, started, Renew::Expired).await?;
+        if renewed && full {
+            REFRESHING.renewed();
+        }
+        Ok(renewed)
+    })
+    .await
 }
 
 /// Refresh the AAD access token using a stored refresh_token, then
 /// re-exchange for a Skype token. Returns Ok(true) if refresh succeeded.
 /// Callers asking at once (each found a token refused) share one refresh:
-/// one that finished while a caller waited is that caller's too.
-/// `Ok(false)` when there is no refresh token, or the account signed out
-/// meanwhile.
+/// one that finished while a caller waited is that caller's too. It runs
+/// to its save whoever drops the caller ([`to_its_save`]). `Ok(false)` when
+/// there is no refresh token, or the account signed out meanwhile.
 pub async fn refresh() -> Result<bool> {
     REFRESHING
         .coalesced(|| async {
@@ -1810,11 +1873,11 @@ mod serialization_tests {
     /// refresh instead of each running one after the other.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn callers_at_once_share_one_refresh() {
-        let refreshes = Arc::new(Refreshes::new());
+        let refreshes: &'static Refreshes = Box::leak(Box::new(Refreshes::new()));
         let calls = Arc::new(AtomicUsize::new(0));
-        let run = |refreshes: Arc<Refreshes>, calls: Arc<AtomicUsize>, ok: bool| async move {
+        let run = |calls: Arc<AtomicUsize>, ok: bool| async move {
             refreshes
-                .coalesced(|| async {
+                .coalesced(|| async move {
                     tokio::time::sleep(Duration::from_millis(100)).await;
                     calls.fetch_add(1, Ordering::SeqCst);
                     Ok(ok)
@@ -1822,7 +1885,7 @@ mod serialization_tests {
                 .await
         };
         let tasks: Vec<_> = (0..8)
-            .map(|_| tokio::spawn(run(refreshes.clone(), calls.clone(), true)))
+            .map(|_| tokio::spawn(run(calls.clone(), true)))
             .collect();
         for t in tasks {
             assert!(t.await.unwrap().unwrap());
@@ -1830,12 +1893,12 @@ mod serialization_tests {
         assert_eq!(calls.load(Ordering::SeqCst), 1, "each caller refreshed");
         // A caller after that refresh finished refreshes again (its token
         // may be the one that refresh gave).
-        assert!(run(refreshes.clone(), calls.clone(), true).await.unwrap());
+        assert!(run(calls.clone(), true).await.unwrap());
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         // A refresh that renewed nothing (signed out, no refresh token)
         // isn't shared: the next waiter runs its own.
         let tasks: Vec<_> = (0..2)
-            .map(|_| tokio::spawn(run(refreshes.clone(), calls.clone(), false)))
+            .map(|_| tokio::spawn(run(calls.clone(), false)))
             .collect();
         for t in tasks {
             assert!(!t.await.unwrap().unwrap());
@@ -1899,13 +1962,13 @@ mod serialization_tests {
     ///   refresh of the earlier session saves nothing over the sign-in.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn work_queued_behind_a_sign_in_keeps_to_the_new_session() {
-        let refreshes = Arc::new(Refreshes::new());
+        let refreshes: &'static Refreshes = Box::leak(Box::new(Refreshes::new()));
         let session = Arc::new(Session::new());
         let calls = Arc::new(AtomicUsize::new(0));
         let earlier = session.current();
         let (signed_in, sign_in_done) = tokio::sync::oneshot::channel::<()>();
         let sign_in = {
-            let (refreshes, session) = (refreshes.clone(), session.clone());
+            let session = session.clone();
             tokio::spawn(async move {
                 let _one = refreshes.lock().await;
                 // (redeeming the code, minting the other audiences)
@@ -1919,7 +1982,7 @@ mod serialization_tests {
         tokio::time::sleep(Duration::from_millis(30)).await;
         // A service refused the earlier session's token: refresh().
         let forced = {
-            let (refreshes, calls) = (refreshes.clone(), calls.clone());
+            let calls = calls.clone();
             tokio::spawn(async move {
                 refreshes
                     .coalesced(|| async move {
@@ -1931,7 +1994,7 @@ mod serialization_tests {
         };
         // refresh_expired: the session is read once it has the lock.
         let expired = {
-            let (refreshes, session) = (refreshes.clone(), session.clone());
+            let session = session.clone();
             tokio::spawn(async move {
                 let _one = refreshes.lock().await;
                 let started = session.current();
@@ -1940,7 +2003,7 @@ mod serialization_tests {
         };
         // A rotating mint that asked before the sign-in (mint_rotating).
         let mint = {
-            let (refreshes, session) = (refreshes.clone(), session.clone());
+            let session = session.clone();
             tokio::spawn(async move {
                 let _one = refreshes.lock().await;
                 session.current() == earlier
@@ -2189,3 +2252,7 @@ mod status_tests;
 #[cfg(test)]
 #[path = "oauth_renew_net_tests.rs"]
 mod renew_net_tests;
+
+#[cfg(test)]
+#[path = "oauth_to_its_save_net_tests.rs"]
+mod to_its_save_net_tests;

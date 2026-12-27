@@ -449,22 +449,45 @@ static CACHE: ConfigCache = ConfigCache::new();
 
 /// A test's own configuration, in place of the user's file and keyring
 /// ([`crate::test_support::MockServer::sign_in`]): [`Config::shared`]
-/// returns it and [`Config::save`] replaces it, on this thread only, so a
-/// test that signs in, refreshes or signs out never reads or writes the
-/// real profile.
+/// returns it and [`Config::save`] replaces it, on this thread and in the
+/// tasks it was [`test_config::carried`] into only, so a test that signs in,
+/// refreshes or signs out never reads or writes the real profile.
 #[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) mod test_config {
     use super::Config;
     use std::cell::RefCell;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex, MutexGuard};
+
+    /// One test's configuration, which its thread and tasks share.
+    type Slot = Arc<Mutex<Arc<Config>>>;
 
     thread_local! {
-        static CONFIG: RefCell<Option<Arc<Config>>> = const { RefCell::new(None) };
+        static CONFIG: RefCell<Option<Slot>> = const { RefCell::new(None) };
+    }
+
+    tokio::task_local! {
+        static CARRIED: Option<Slot>;
+    }
+
+    /// `fut` with the configuration of the test that asks for it here,
+    /// whichever thread runs it (TASK-1192). It keeps it once the test let it
+    /// go, so what it still saves then never reaches the real profile.
+    pub(crate) fn carried<F: Future>(fut: F) -> impl Future<Output = F::Output> {
+        CARRIED.scope(slot(), fut)
+    }
+
+    fn slot() -> Option<Slot> {
+        let task = CARRIED.try_with(Clone::clone).ok().flatten();
+        task.or_else(|| CONFIG.with(|c| c.borrow().clone()))
+    }
+
+    fn lock(slot: &Slot) -> MutexGuard<'_, Arc<Config>> {
+        slot.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) fn get() -> Option<Arc<Config>> {
-        CONFIG.with(|c| c.borrow().clone())
+        slot().map(|s| lock(&s).clone())
     }
 
     /// Whether this thread's process-wide caches (minted tokens, Loop's,
@@ -475,21 +498,25 @@ pub(crate) mod test_config {
         cfg!(test) || get().is_some()
     }
 
+    /// (Another sign-in in place of the test's: its tasks see it too, as they
+    /// see the profile's file change.)
     pub(crate) fn set(config: Option<Config>) {
-        CONFIG.with(|c| *c.borrow_mut() = config.map(Arc::new));
+        match (config.map(Arc::new), slot()) {
+            (Some(config), Some(slot)) => *lock(&slot) = config,
+            (config, _) => CONFIG.with(|c| {
+                *c.borrow_mut() = config.map(|config| Arc::new(Mutex::new(config)));
+            }),
+        }
     }
 
-    /// Replaces this thread's test configuration with `config`; false when
-    /// there is none (a real save).
+    /// Replaces this test's configuration with `config`; false when there is
+    /// none (a real save).
     pub(crate) fn replace(config: &Config) -> bool {
-        CONFIG.with(|c| {
-            let mut c = c.borrow_mut();
-            let on = c.is_some();
-            if on {
-                *c = Some(Arc::new(config.clone()));
-            }
-            on
-        })
+        let Some(slot) = slot() else {
+            return false;
+        };
+        *lock(&slot) = Arc::new(config.clone());
+        true
     }
 }
 

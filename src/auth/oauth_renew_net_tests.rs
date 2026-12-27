@@ -12,7 +12,7 @@ use super::*;
 use crate::test_support::{MockServer, Reply, signed_in_config};
 use serde_json::json;
 
-const LIVE_TOKEN: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+pub(super) const LIVE_TOKEN: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
 const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
 const AUTHZ_PERSONAL: &str = "https://teams.live.com/api/auth/v2.0/authz/consumer";
 
@@ -67,7 +67,7 @@ fn token_endpoint_but(
     });
 }
 
-fn personal_authz(server: &MockServer) {
+pub(super) fn personal_authz(server: &MockServer) {
     server.json(
         "POST",
         AUTHZ_PERSONAL,
@@ -76,7 +76,7 @@ fn personal_authz(server: &MockServer) {
     );
 }
 
-fn personal_config() -> Config {
+pub(super) fn personal_config() -> Config {
     let mut c = signed_in_config();
     c.auth_flow = Some(super::super::TEAMS_LIVE_FLOW.into());
     c

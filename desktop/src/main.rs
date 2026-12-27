@@ -2525,6 +2525,11 @@ fn main() {
     if !backend::identity_mask::flush_kept(Some(std::time::Duration::from_secs(2))) {
         tracing::warn!("the meetings' name masking wasn't all kept in time");
     }
+    // A sign-in renewal under way reaches its save too: a personal account's
+    // refresh token is spent once Microsoft answered (TASK-1192).
+    backend::runtime().block_on(teams_cli::auth::renewal_saved(
+        std::time::Duration::from_secs(3),
+    ));
     // --check-web: its page's verdict is the exit status.
     if check_web {
         drop(engine);
