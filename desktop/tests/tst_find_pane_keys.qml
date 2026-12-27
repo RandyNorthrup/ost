@@ -333,6 +333,33 @@ Item {
             compare(v.person.name, "Bob")
         }
 
+        function test_a_long_from_list_scrolls_to_the_one_marked() {
+            v.members = Array.from({ length: 30 }, (_, i) => ({ mri: "8:orgid:p" + i, name: "Person " + i, mail: "p" + i + "@example.com" }))
+            toFilters()
+            keyClick(Qt.Key_Right); keyClick(Qt.Key_Right)
+            on("From filter")
+            keyClick(Qt.Key_Return)
+            onStop("Filter by person")
+            for (let i = 0; i < 25; i++) keyClick(Qt.Key_Down)
+            // (The field keeps the keyboard; its box's parent is the list's popup.)
+            const box = focused().parent.parent
+            const marked = []
+            const go = it => {
+                if (!it || !it.visible) return
+                if (it.Accessible.role === Accessible.ListItem && it.Accessible.selected) marked.push(it)
+                for (const c of it.children) go(c)
+            }
+            go(box)
+            compare(marked.length, 1, "one row marked")
+            compare(marked[0].Accessible.name, "Person 24 p24@example.com")
+            waitForRendering(box)
+            const y = marked[0].mapToItem(v, 0, 0).y
+            verify(y >= 0 && y + marked[0].height <= v.height, "the one marked in sight, inside the pane: " + y)
+            const b = box.mapToItem(v, 0, box.height).y
+            verify(b <= v.height, "the list ends inside the pane: " + b)
+            keyClick(Qt.Key_Return)
+            compare(v.person.name, "Person 24")
+        }
         function test_the_mouse_takes_no_focus() {
             v.runForTest("plan")
             answer(some)

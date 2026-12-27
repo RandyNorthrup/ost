@@ -754,6 +754,7 @@ Rectangle {
         function mark(i) {
             if (i < 0 || i >= people.length) return
             marked = people[i].mri
+            fromList.positionViewAtIndex(i, ListView.Contain)
             who.Accessible.announce(people[i].name || "")
         }
         function takeMarked() {
@@ -761,7 +762,10 @@ Rectangle {
             if (e) { if (e.take !== undefined) pick(people[e.take]); else mark(e.mark) }
         }
         width: 254; padding: 0
-        height: 66.7 + (people.length ? people.length * 50 + 8 : 0)
+        /// A big chat's people scroll inside the pane, as the Organizer list
+        /// of a channel's Meetings pane does.
+        readonly property real listHeight: Math.min(people.length * 50, Math.max(150, pane.height - y - 66.7 - 24))
+        height: 66.7 + (people.length ? listHeight + 8 : 0)
         onOpened: { who.text = ""; who.forceActiveFocus() }
         readonly property var people: {
             const q = who.text.trim().toLowerCase()
@@ -803,12 +807,15 @@ Rectangle {
             Timer { id: peopleTimer; interval: 250; onTriggered: Backends.chat.findPeople(pane.chatId, who.text) }
         }
         function pick(p) { pane.person = { name: p.name, mail: p.mail, mri: p.mri }; pane.setActive("from", true); close(); pane.run() }
-        Column {
-            x: 16.7; y: 54; width: 222
+        ListView {
+            id: fromList
+            x: 16.7; y: 54; width: 222; height: fromPop.listHeight
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
             // keyboard-group: the field above keeps the keyboard; Up and Down mark a row there, Enter takes it
-            Repeater {
-                model: fromPop.people
-                Rectangle {
+            model: fromPop.people
+            ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+            delegate: Rectangle {
                     id: prow
                     required property var modelData
                     required property int index
@@ -835,7 +842,6 @@ Rectangle {
                     Accessible.selected: fromPop.current === index
                     Accessible.onPressAction: fromPop.pick(prow.modelData)
                 }
-            }
         }
     }
     // The typed start of each word in bold.
@@ -1023,7 +1029,8 @@ Rectangle {
                         Accessible.name: qsTr("More options")
                         MenuPopup {
                             id: fileMenu
-                            x: parent.width - width; y: parent.height + 4; width: 180
+                            // (Its row goes while it is open when the results are made again: no parent then.)
+                            x: parent ? parent.width - width : 0; y: parent ? parent.height + 4 : 0; width: 180
                             readonly property bool loop: /\.(loop|fluid)$/i.test(hitRow.modelData.file_name || "")
                             items: [{ key: "browser", label: qsTr("Open in Browser"), icon: "globe-20" }]
                                 .concat(loop ? [] : [{ key: "download", label: qsTr("Download"), icon: "arrow-download-20" }])
