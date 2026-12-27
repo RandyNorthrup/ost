@@ -2004,6 +2004,15 @@ impl ActiveCall {
         self
     }
 
+    /// The same call accepted on leg `url` (for tests: where its hang-up
+    /// goes).
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(ost_coverage, coverage(off))]
+    pub fn with_leg_for_tests(mut self, url: &str) -> Self {
+        self.call_leg = Some(url.to_string());
+        self
+    }
+
     /// Our mic's own mute, whatever media the call has (for tests: one
     /// without media reports none in [`Self::is_muted`]).
     #[cfg(any(test, feature = "test-support"))]

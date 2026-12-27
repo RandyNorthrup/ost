@@ -712,6 +712,53 @@ async fn an_invitation_into_a_meeting_is_attached_joining_its_conversation() {
     assert_eq!(server.requests_to(&cc("attach")).len(), 2);
 }
 
+/// Called into a running meeting whose recording asks for our agreement:
+/// the meeting's consent comes with the attach's join answer, and the call
+/// is answered behind the same gate as any answered meeting (TASK-1200):
+/// muted, without video, our agreement needed before mic, camera or share
+/// go on (Codex on #1131).
+#[tokio::test]
+async fn an_invitation_into_a_meeting_whose_recording_asks_consent_is_answered_gated() {
+    let server = MockServer::start();
+    server.sign_in();
+    let _ep = Endpoint::set();
+    server.json(
+        "POST",
+        &cc("attach"),
+        200,
+        json!({
+            "callInvitation": { "links": { "acceptance": cc("accept-m") } },
+            "meetingDetails": consent_details(true),
+        }),
+    );
+    server.json("POST", &cc("accept-m"), 200, json!({}));
+    let mut v = forked();
+    v["callNotification"]["conversationType"] = json!("groupCall");
+    v["conversationInvitation"]["isMultiParty"] = json!(true);
+    v["groupChat"] = json!({ "threadId": "19:meeting_x@thread.v2", "messageId": null });
+    let call = IncomingCall::parse(&v.to_string()).unwrap();
+    assert_eq!(call.group_thread(), None, "answered as a group chat's call");
+    // Asked with video and the mic on.
+    let active = auth().answer(call, true, true).await.unwrap();
+    assert_eq!(server.requests_to(&cc("attach")).len(), 1);
+    assert!(
+        active.recording_consent_required(),
+        "the meeting's recording consent wasn't taken from the attach"
+    );
+    assert!(
+        active
+            .sdes_mic
+            .muted
+            .load(std::sync::atomic::Ordering::SeqCst),
+        "answered with the mic open while the recording asks consent"
+    );
+    assert_eq!(
+        server.requests_to(&cc("accept-m"))[0].json()["callAcceptance"]["acceptedCallModalities"],
+        json!(["Audio"]),
+        "answered with video while the recording asks consent"
+    );
+}
+
 #[tokio::test]
 async fn a_personal_accounts_attach_names_its_application() {
     let server = MockServer::start();
