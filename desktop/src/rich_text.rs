@@ -983,9 +983,16 @@ mod tests {
                 wrong.push(format!("{way}: {shape}\n   -> {got}"));
             }
         };
-        // (Nesting only: where a numbered list starts isn't looked at here.)
-        for shape in NESTED.iter().filter(|s| !s.contains(" start=")) {
+        for shape in NESTED {
             let content = sent_from_box(shape);
+
+            // Sent as it is: shown, and edited.
+            let mine = stored(&content);
+            let v = messages::message_view(&mine, ME, "OST").expect("shown");
+            check("shown", shape, &v.html);
+            let edited =
+                messages::edit_body(&mine, &sent_from_box(&v.edit_html), None, 1_797_900_000_003);
+            check("edited", shape, edited["content"].as_str().unwrap());
 
             // Scheduled: the draft Teams keeps, read back from its list.
             let o: Outgoing = serde_json::from_value(serde_json::json!({

@@ -37,6 +37,71 @@ fn scripts_and_styles_go_with_their_content_closed_or_not() {
     assert_eq!(sanitize_html("x</script>y"), "xy");
 }
 
+/// A numbered list keeps the number it starts at, and nothing else of its
+/// tag; a bulleted one and an item have none (TASK-1171).
+#[test]
+fn a_numbered_list_keeps_the_number_it_starts_at() {
+    for (html, shown) in [
+        (
+            r#"<ol start="3"><li>a</li></ol>"#,
+            r#"<ol start="3"><li>a</li></ol>"#,
+        ),
+        (
+            "<OL START=12><li>a</li></OL>",
+            r#"<ol start="12"><li>a</li></ol>"#,
+        ),
+        (
+            r#"<ol start="3" type="i" reversed style="color:red" onclick="x()"><li value="9">a</li></ol>"#,
+            r#"<ol start="3"><li>a</li></ol>"#,
+        ),
+        (
+            r#"<ol start="2"><li>a<ol start="9999"><li>b</li></ol></li></ol>"#,
+            r#"<ol start="2"><li>a<ol start="9999"><li>b</li></ol></li></ol>"#,
+        ),
+        // (1 is every list's own.)
+        (r#"<ol start="1"><li>a</li></ol>"#, "<ol><li>a</li></ol>"),
+        (r#"<ul start="3"><li>a</li></ul>"#, "<ul><li>a</li></ul>"),
+    ] {
+        assert_eq!(sanitize_html(html), shown, "{html}");
+    }
+}
+
+/// A start that isn't a whole number from 2 to 9999 is dropped, and no
+/// text of it gets through: the list then counts from 1.
+#[test]
+fn a_hostile_list_start_is_dropped() {
+    for start in [
+        "0",
+        "-3",
+        "3.5",
+        "1e9",
+        "0x10",
+        "10000",
+        "4294967298",
+        "99999999999999999999999999",
+        "",
+        " ",
+        "three",
+        "3 onclick=x()",
+        "3&quot; onclick=&quot;x()",
+        "3&quot;&gt;&lt;img src=x&gt;",
+        "3;color:red",
+        "\u{0663}",
+    ] {
+        assert_eq!(
+            sanitize_html(&format!(r#"<ol start="{start}"><li>a</li></ol>"#)),
+            "<ol><li>a</li></ol>",
+            "{start}"
+        );
+    }
+    // (A quote in it ends the attribute: what follows is dropped with the
+    // tag, and a number before it is one.)
+    assert_eq!(
+        sanitize_html(r#"<ol start="3" onclick="x()" "><li>a</li></ol>"#),
+        r#"<ol start="3"><li>a</li></ol>"#
+    );
+}
+
 /// A video clip's fallback text goes with it, also when its closing tag
 /// never comes; a self-closed one leaves what follows.
 #[test]

@@ -4267,10 +4267,11 @@ fn reactions_counted(
 /// Reduce Teams message HTML to the subset Qt's rich text renders safely:
 /// paragraphs, line breaks, emphasis, lists, code, quotes and links. Emoji
 /// images become their alt text, other tags and all attributes except a
-/// link's href are dropped. A web address that isn't in a link stays text,
-/// as Teams draws it: its message renderer only links `<a>` elements (its
-/// TextDeserializer, 721466, passes text through), and links come from the
-/// compose box's AutoLink when the message is written.
+/// link's href and a numbered list's start are dropped. A web address that
+/// isn't in a link stays text, as Teams draws it: its message renderer only
+/// links `<a>` elements (its TextDeserializer, 721466, passes text through),
+/// and links come from the compose box's AutoLink when the message is
+/// written.
 pub fn sanitize_html(html: &str) -> String {
     sanitize_html_marking(html, &[])
 }
@@ -4373,6 +4374,21 @@ pub fn sanitize_html_marking(html: &str, mine: &[String]) -> String {
 /// message is, with bare http(s) addresses made links.
 pub fn sanitize_note_html(html: &str) -> String {
     sanitize_core(html, &[], false, true).0
+}
+
+/// The most a list's first number may be. Qt draws the number left of the
+/// item's text: four digits reach 6 px past the text's edge, inside the
+/// bubble's padding (12 or 16); six reach 22, out of the bubble.
+const LIST_START_MAX: u32 = 9_999;
+
+/// The number a numbered list starts at, from its opening tag, when that is
+/// more than 1 (TASK-1171). Only the number is read: it is written anew, and
+/// nothing else of the tag is kept. Teams 26334's editor makes no other list
+/// attribute (its CKEditor's `list.properties`: startIndex on, `reversed`
+/// and styles off).
+pub(crate) fn list_start(tag: &str) -> Option<u32> {
+    let n: u32 = attr(tag, "start")?.trim().parse().ok()?;
+    (2..=LIST_START_MAX).contains(&n).then_some(n)
 }
 
 /// Where the sanitised HTML had a picture (an AMS image, GIF or sticker):
@@ -4793,6 +4809,11 @@ fn sanitize_core(
         out.push_str(&name);
         if name == "br" {
             out.push_str(" /");
+        } else if name == "ol"
+            && !closing
+            && let Some(n) = list_start(tag)
+        {
+            out.push_str(&format!(" start=\"{n}\""));
         }
         out.push('>');
     }
