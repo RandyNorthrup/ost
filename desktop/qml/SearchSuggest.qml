@@ -111,7 +111,7 @@ FluentSurface {
     /// "meetingchat", "join", "recap").
     signal action(var item, string act)
     signal feedback(string kind)
-    /// Escape while focus is on the pills or the chevron returns focus to
+    /// Escape while focus is on the pills, chevron or footer returns focus to
     /// the search box.
     signal dismiss()
 
@@ -825,15 +825,22 @@ FluentSurface {
                 Repeater {
                     model: [{ icon: "thumb-like-16", name: qsTr("This was helpful"), kind: "compliment" }, { icon: "thumb-dislike-16", name: qsTr("Didn't help"), kind: "problem" }]
                     Rectangle {
-                        id: hcFill4
+                        id: thumbBtn
                         required property var modelData
                         width: 21.3; height: 21.3; radius: 4
                         color: thh.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; size: 16; name: parent.modelData.icon; color: root.th.onFill(hcFill4, thh.hovered ? root.th.brand : root.th.textStrong) }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: root.feedback(thumbBtn.modelData.kind)
+                        Keys.onEnterPressed: root.feedback(thumbBtn.modelData.kind)
+                        Keys.onSpacePressed: root.feedback(thumbBtn.modelData.kind)
+                        Keys.onEscapePressed: root.dismiss()
+                        Rectangle { visible: thumbBtn.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 6; color: "transparent"; border.width: 2; border.color: root.focusRing }
+                        FluentIcon { anchors.centerIn: parent; size: 16; name: thumbBtn.modelData.icon; color: root.th.onFill(thumbBtn, thh.hovered ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: thh; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.feedback(parent.modelData.kind) }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.feedback(thumbBtn.modelData.kind) }
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData.name
+                        Accessible.onPressAction: root.feedback(thumbBtn.modelData.kind)
                     }
                 }
             }

@@ -8,10 +8,11 @@
 #   qml  the harness's modes in files of their own (tools/harness/harness_modes.py
 #        check), the typed theme (tools/qml/type_theme.py --check), then qmllint
 #        over desktop/qml, against tools/lint/qmllint-baseline.json, then the
-#        keyboard, nested-tap, sub-pixel line and High contrast ink baselines
-#        (qml_keyboard.py, qml_nested_taps.py, qml_hairlines.py, qml_ink.py)
-#        and four checks without one (asi_paren.py, qml_format_date.py,
-#        qml_checkable.py, qml_accumulator.py)
+#        keyboard, nested-tap, checked-assign, sub-pixel line and High contrast
+#        ink baselines (qml_keyboard.py, qml_nested_taps.py,
+#        qml_checked_assign.py, qml_hairlines.py, qml_ink.py) and four checks
+#        without one (asi_paren.py, qml_format_date.py, qml_checkable.py,
+#        qml_accumulator.py)
 #   cpp  clang-format (Qt style, .clang-format) and clang-tidy
 #        (desktop/src/.clang-tidy) over desktop/src/*.cpp and *.h;
 #        TIDY_FILES narrows clang-tidy to some of the .cpp files, or "none"
