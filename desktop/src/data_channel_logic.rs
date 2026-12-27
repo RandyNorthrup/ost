@@ -122,6 +122,17 @@ pub(super) fn sender_of(roster: &[Participant], source: u32) -> Option<String> {
         .map(|p| p.id.clone())
 }
 
+/// Someone's real-time text (Teams' RTT): the data source it came from
+/// and what was typed. None when it lacks either.
+pub(super) fn real_time_text(json: &str) -> Option<(u32, String)> {
+    let body = body(json);
+    let source = body.as_ref().and_then(|b| b.get("sourceId")?.as_u64());
+    let text = body
+        .as_ref()
+        .and_then(|b| b.get("s")?.as_str().map(str::to_string));
+    source.and_then(|s| u32::try_from(s).ok()).zip(text)
+}
+
 #[cfg(test)]
 #[path = "data_channel_logic_tests.rs"]
 mod tests;

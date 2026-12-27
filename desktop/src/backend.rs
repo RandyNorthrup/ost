@@ -14536,14 +14536,7 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     }
     // Someone's real-time text (Teams' RTT on the data channel).
     if json.contains("\"callAgentPath\":\"ost/rtt/\"") {
-        let body = serde_json::from_str::<serde_json::Value>(json)
-            .ok()
-            .and_then(|v| v.get("body").cloned());
-        let source = body.as_ref().and_then(|b| b.get("sourceId")?.as_u64());
-        let text = body
-            .as_ref()
-            .and_then(|b| b.get("s")?.as_str().map(str::to_string));
-        if let (Some(source), Some(text)) = (source.and_then(|s| u32::try_from(s).ok()), text) {
+        if let Some((source, text)) = data_channel_logic::real_time_text(json) {
             let own = call_slot()
                 .lock()
                 .await

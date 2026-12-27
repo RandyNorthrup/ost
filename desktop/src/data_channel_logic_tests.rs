@@ -206,3 +206,31 @@ fn a_data_stream_is_its_senders_only_while_they_are_in_the_call() {
     // The call ended (its roster is empty).
     assert_eq!(sender_of(&[], 213), None);
 }
+
+#[test]
+fn real_time_text_needs_its_source_and_its_words() {
+    let event =
+        |body: serde_json::Value| json!({ "callAgentPath": "ost/rtt/", "body": body }).to_string();
+    assert_eq!(
+        real_time_text(&event(json!({ "sourceId": 213, "s": "hi" }))),
+        Some((213, "hi".into()))
+    );
+    // Keys that aren't letters (a backspace, a line's end) and an empty
+    // chunk go on as they came: the line's own rules read them.
+    for keys in ["\u{8}", "\u{2028}", ""] {
+        assert_eq!(
+            real_time_text(&event(json!({ "sourceId": 213, "s": keys }))),
+            Some((213, keys.into()))
+        );
+    }
+    for broken in [
+        json!({ "sourceId": 213 }),
+        json!({ "s": "hi" }),
+        json!({ "sourceId": 213, "s": 7 }),
+        json!({ "sourceId": 4_294_967_296_i64, "s": "hi" }),
+        json!({}),
+    ] {
+        assert_eq!(real_time_text(&event(broken.clone())), None, "{broken}");
+    }
+    assert_eq!(real_time_text("{\"callAgentPath\":\"ost/rtt/\""), None);
+}
