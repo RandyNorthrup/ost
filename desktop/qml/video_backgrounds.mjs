@@ -116,6 +116,24 @@ export function quickImages(tenantShown, catalog, showCatalog, n) {
     return (tenantShown || []).concat(showCatalog ? (catalog || []) : []).slice(0, n);
 }
 
+/// The pre-join quick picker's columns (Teams 26334.1703.5459.7547, read
+/// from its code 2026-12-27; TASK-1048): one row of tiles, None, the blur
+/// tile and Decorate first, then the images; the Filters row has the same
+/// columns. Under the prejoin visual refresh (ECS enablePrejoinVisualRefresh,
+/// off live) as many as the picker's width holds, a 63 px tile (78 px from a
+/// 720 px window) and an 8 px gap each; without it 6 from a 500 px picker,
+/// else 4. (The Camera flyout's picker always has 4.)
+export function quickColumns(width, atLeast720, visualRefresh) {
+    if (!visualRefresh) return width >= 500 ? 6 : 4;
+    return Math.max(1, Math.floor((width + 8) / ((atLeast720 ? 78 : 63) + 8)));
+}
+
+/// How many images a quick picker of `columns` shows after its first
+/// tiles (`lead`: None, blur and Decorate, those it shows).
+export function quickImageCount(columns, lead) {
+    return Math.max(0, columns - lead);
+}
+
 // Where Teams offers backgrounds and effects at all, by the policy (Teams
 // 26334.1703.5459.7547, read from its code 2026-12-21; TASK-0721). Teams
 // counts your organization's images for these only while it reads them

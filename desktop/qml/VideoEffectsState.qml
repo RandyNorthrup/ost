@@ -70,6 +70,16 @@ QtObject {
         policy: policy.policySet ? policy.policy : "", orgImages: policy.mandatoryTenant && policy.tenantOn })
     /// The quick pickers' images (pre-join 4, the video flyout 2).
     function quickImages(n) { return VideoBackgrounds.quickImages(tenantShown, catalog, showCatalog, n) }
+    /// The tiles a quick picker shows before its images: None, the blur
+    /// tile and Decorate, those the policy shows.
+    readonly property int quickLead: (showNone ? 1 : 0) + (showOps ? 1 : 0) + (showStyleMyRoom ? 1 : 0)
+    /// The pre-join quick picker's columns at its `width` (Teams' rule,
+    /// video_backgrounds.mjs quickColumns; the prejoin visual refresh is
+    /// off live) and its images: what the columns leave after quickLead.
+    function prejoinColumns(width, atLeast720) { return VideoBackgrounds.quickColumns(width, atLeast720, false) }
+    function prejoinImages(width, atLeast720) {
+        return quickImages(VideoBackgrounds.quickImageCount(prejoinColumns(width, atLeast720), quickLead))
+    }
     /// The pane's policy banner (Teams' managed-background message).
     readonly property string bannerText: {
         var k = VideoBackgrounds.banner({ bannerOn: policy.bannerOn, mandatoryBlur: policy.mandatoryBlur, required: tenantOffer.required,
