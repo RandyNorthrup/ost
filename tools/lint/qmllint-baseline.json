@@ -332,7 +332,6 @@
    "unqualified": 1
   },
   "desktop/qml/CoreAppWindow.qml": {
-   "missing-property": 5,
    "unqualified": 3
   },
   "desktop/qml/CreateChannelDialog.qml": {
