@@ -531,7 +531,7 @@ Item {
                 EmojiCategoryIcon {
                     x: 3.6; y: 11.7
                     categoryId: tab.modelData.id
-                    color: tab.selected || tabHover.hovered ? root.th.brand : root.th.textSecondary
+                    color: root.th.onFill(tab, tab.selected || tabHover.hovered ? root.th.brand : root.th.textSecondary)
                 }
                 HoverHandler { id: tabHover; cursorShape: Qt.PointingHandCursor }
                 function open() {

@@ -20,7 +20,8 @@ Item {
     // (Theme reads the regional formats from it.)
     Backend {
         id: backend
-        mockReturns: ({ regionalFormatsJson: "{}", appPicture: "", picture: "" })
+        mockReturns: ({ regionalFormatsJson: "{}", appPicture: "", picture: "", emoticonCategoryIcon: "", emoticonCatalogJson: JSON.stringify([
+            { id: "smilies", title: "Smilies", emoticons: [] }, { id: "people", title: "People", emoticons: [] }]) })
     }
     ChatBackend { id: chatBackend }
     SettingsBackend { id: settingsBackend }
@@ -87,6 +88,30 @@ Item {
             const bar = rect(d.contentItem, 3, 20)
             verify(against(bar, 2, 0) >= 3, against(bar, 2, 0).toFixed(1))
             d.close()
+        }
+        function test_the_bar_under_an_emoji_tab() {
+            const d = make("GroupPictureDialog.qml", { th: theme, app: backend, chats: chatBackend })
+            d.start("19:a@thread.v2", "Plans")
+            d.open()
+            d.emojiPage = true
+            tryCompare(d, "opened", true)
+            let tab = null
+            tryVerify(() => { tab = find(d.contentItem, i => i.selected === true && i.width > 57); return !!tab }, 1000, "the picked tab")
+            lit(tab)
+            const bar = rect(tab, tab.width - 24, 3)
+            verify(against(bar, 0, -2) >= 3, against(bar, 0, -2).toFixed(1))
+            compare(String(find(tab, i => i.categoryId !== undefined).color), "#000000", "its icon")
+            d.close()
+        }
+        function test_the_picked_category_of_the_emoji_panel() {
+            const p = make("EmojiPanel.qml", { width: 317, height: 372, active: true })
+            let tab = null
+            tryVerify(() => { tab = find(p, i => i.selected === true && i.Accessible.role === Accessible.PageTab); return !!tab }, 1000, "the picked category")
+            waitForRendering(top, 200)
+            const fill = drawnFills(tab)[0], icon = find(tab, i => i.categoryId !== undefined)
+            compare(fill, "#1aebff")
+            const c = contrast(icon.color, Qt.color(fill))
+            verify(c >= 3, icon.color + " on " + fill + ": " + c.toFixed(1))
         }
         function test_a_ticked_box() {
             const v = make("PeopleView.qml", { width: 1100, height: 700 })

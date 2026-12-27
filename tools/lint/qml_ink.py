@@ -15,20 +15,20 @@ usual colour>)` gives black there, and the usual colour everywhere else:
         FluentIcon { name: "dismiss-20"; color: root.th.onFill(box, root.th.textStrong) }
     }
 
-A finding is an icon (FluentIcon) or a text (Text, TextInput, TextEdit, Label)
-that lies on such a fill and whose colour can't turn dark in High contrast. It
-lies on a fill when it is inside it, or beside it where the fill covers their
-parent, all of it or all but a margin (`width: parent.width - 16`), is a row's
-ground given in px (at least 90 x 20, nothing in it, lit only at times) or a
-Control's `background:`; another fill between them that is never see-through
-takes its place. Theme.qml says which colours are light: its own names,
-`pick(light, dark, highContrast)`, `hc(normal, highContrast)` and a colour
-property of the same file are followed. A component of the same file on such a
-fill is one too when an icon or a text in it asks only the component's own
-fills (a row's button on the row that is picked): it needs to know the row,
-`onFill([button, button.under], …)`, and each one made from it has to say which
-(`under: rowFill`). So does a plain icon that asks only for its own see-through
-button, `onFill([button, row], …)`.
+A finding is an icon (FluentIcon), a text (Text, TextInput, TextEdit, Label) or
+another file's component that is given a `color`, that lies on such a fill and
+whose colour can't turn dark in High contrast. It lies on a fill when it is
+inside it, or beside it where the fill covers their parent, all of it or all
+but a margin (`width: parent.width - 16`), is a row's ground given in px (at
+least 90 x 20, nothing in it, lit only at times) or a Control's `background:`;
+another fill between them that is never see-through takes its place. Theme.qml
+says which colours are light: its own names, `pick(light, dark, highContrast)`,
+`hc(normal, highContrast)` and a colour property of the same file are followed.
+A component of the same file on such a fill is one too when an icon or a text
+in it asks only the component's own fills (a row's button on the row that is
+picked): it needs to know the row, `onFill([button, button.under], …)`, and
+each one made from it has to say which (`under: rowFill`). So does a plain icon
+that asks only for its own see-through button, `onFill([button, row], …)`.
 
 The opposite is a finding too: one that asks for a fill (`onFill(row, …)`) but
 lies on an area of its own inside it that stays dark (a round slot in a row)
@@ -362,11 +362,19 @@ def pairs(src, theme):
         """Whether an icon or a text is in it."""
         return any(kind(objs[c]) in INKS or objs[c]["type"] in components or draws(objs[c]) for c in o["children"])
 
+    def elsewhere(o):
+        """Whether it is made from another file's component, which draws in
+        the colour it is given (`EmojiPanel.CategoryIcon { color: … }`)."""
+        name = o["type"].split(".")
+        return (
+            kind(o) not in FILLS and o["type"] not in components and os.path.exists(os.path.join(QML, name[0] + ".qml"))
+        )
+
     def ink_of(o):
         """The colour an icon or a text asks for, or None for one without."""
-        if kind(o) not in INKS:
-            return None
         ink = value_of(o["text"], "color")
+        if kind(o) not in INKS:
+            return ink if elsewhere(o) else None
         if ink is None and kind(o) == "FluentIcon" and not OWN_COLORS.search(value_of(o["text"], "name") or ""):
             return "th.icon"
         return ink

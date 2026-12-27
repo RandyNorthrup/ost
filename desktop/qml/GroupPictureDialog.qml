@@ -197,12 +197,12 @@ Popup {
                 EmojiCategoryIcon {
                     anchors.centerIn: parent
                     categoryId: et.modelData.id
-                    color: et.selected || etHover.hovered ? dlg.th.brand : dlg.th.textStrong
+                    color: dlg.th.onFill(et, et.selected || etHover.hovered ? dlg.th.brand : dlg.th.textStrong)
                 }
                 Rectangle {
                     visible: et.selected
                     x: 12; y: parent.height - 3; width: parent.width - 24; height: 3; radius: 1.5
-                    color: dlg.th.brand
+                    color: dlg.th.onFill(et, dlg.th.brand)
                 }
                 HoverHandler { id: etHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: dlg.openTab(et.index) }

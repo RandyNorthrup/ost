@@ -227,6 +227,13 @@ class OwnNames(unittest.TestCase):
         body = "Rectangle { id: row; LIT; Cell { color: root.th.onFill(row, root.th.text) } }"
         self.assertEqual(found(body, head), [])
 
+    def test_another_files_component_that_is_given_a_colour(self):
+        body = "Rectangle { id: tab; LIT; EmojiPanel.CategoryIcon { color: INK } }"
+        self.assertEqual(found(body, INK="root.th.brand"), [("CategoryIcon", "root.th.brand")])
+        self.assertEqual(found(body, INK="root.th.onFill(tab, root.th.brand)"), [])
+        # (A gradient's stop is no component.)
+        self.assertEqual(found(body.replace("EmojiPanel.CategoryIcon", "GradientStop"), INK="root.th.brand"), [])
+
     def test_a_component_kept_for_elsewhere_is_not_on_it(self):
         fill = "Rectangle { anchors.fill: parent; LIT }\n"
         kept = "Component { Text { color: root.th.text } }"
