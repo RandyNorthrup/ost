@@ -556,6 +556,26 @@ jobs:
       # dragging and clicking (src/webengine.cpp).
       - name: The C++ glue's QML items work (offscreen)
         run: QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --glue-test
+      # A screen reader's press (AT-SPI DoAction, UIA Invoke) on hand-made
+      # buttons (qml: src/a11y_press_test.qml; src/a11ypress.cpp, TASK-1225):
+      # a TapHandler's, a MouseArea's, a holder's, a check box's, a list
+      # row's, ones made after loading, scrolled into view; refused when
+      # covered, switched off, disabled or under a modal popup. Then the red
+      # drill: without the factory it must fail, and for the right reason
+      # (the TapHandler's case fails, the Controls Button's, which Qt
+      # presses itself, passes).
+      - name: A screen reader's press reaches hand-made buttons (offscreen)
+        run: |
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --a11y-press-test
+          set +e
+          QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 120 target/debug/ost-desktop --a11y-press-test=off > "$RUNNER_TEMP/a11y-off.log" 2>&1
+          status=$?
+          set -e
+          cat "$RUNNER_TEMP/a11y-off.log"
+          if [ "$status" != 1 ] || ! grep -q "A11Y FAIL case_01_" "$RUNNER_TEMP/a11y-off.log" || ! grep -q "A11Y ok case_03_" "$RUNNER_TEMP/a11y-off.log"; then
+            echo "::error::--a11y-press-test=off (no factory) must exit 1 with case_01 failing and case_03 passing (exit $status): the test no longer tells a working press from none"
+            exit 1
+          fi
       # Every harness mode file loads (TASK-0866): HarnessTimers.qml makes
       # each HarnessMode_*.qml HarnessModes.qml lists, as a run with its
       # flag would, and exits 1 naming any that doesn't load.

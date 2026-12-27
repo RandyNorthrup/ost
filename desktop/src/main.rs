@@ -87,6 +87,9 @@ use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 use tracing_subscriber::EnvFilter;
 
 unsafe extern "C" {
+    /// Answer a screen reader's press on items made into buttons by hand
+    /// (src/a11ypress.cpp, TASK-1225).
+    fn ost_install_a11y_press();
     /// The graphics API Qt WebEngine needs, as QtWebEngineQuick::initialize()
     /// sets it (src/webengine.cpp; Qt WebEngine itself is loaded when a web
     /// page is first shown).
@@ -2237,6 +2240,7 @@ fn main() {
             || a.starts_with("--video-item-")
             || a.starts_with("--net-guard-test")
             || a == "--glue-test"
+            || a.starts_with("--a11y-press-test")
             || a == "--quit-signal-test"
             || a == CHECK_WEB_FLAG
     }) {
@@ -2260,6 +2264,15 @@ fn main() {
     // --glue-test: the C++ glue QML calls, on their own (TASK-0591).
     #[cfg(feature = "test-harness")]
     let glue_test = args.iter().any(|a| a == "--glue-test");
+    // --a11y-press-test: a screen reader's press on hand-made buttons
+    // (TASK-1225); `=off` runs it without src/a11ypress.cpp's factory, the
+    // red drill, which must fail. Some(true): with the factory.
+    #[cfg(feature = "test-harness")]
+    let a11y_press_test = args
+        .iter()
+        .map(String::as_str)
+        .find(|a| *a == "--a11y-press-test" || *a == "--a11y-press-test=off")
+        .map(|a| a == "--a11y-press-test");
     // --quit-signal-test: --check-web's page, staying open, so a SIGTERM
     // can be checked to quit through the teardown below (TASK-0864).
     #[cfg(feature = "test-harness")]
@@ -2358,6 +2371,28 @@ fn main() {
                 as *mut QQmlApplicationEngine
                 as *mut core::ffi::c_void)
         };
+        // A screen reader's press on every button (src/a11ypress.cpp,
+        // TASK-1225): before the first QML file loads, as Qt looks up each
+        // item's accessible interface when the item is made, and again
+        // after it (below).
+        #[cfg(feature = "test-harness")]
+        if a11y_press_test.is_some() {
+            unsafe extern "C" {
+                /// Look up every object made, as a screen reader's bridge
+                /// does (src/a11ypress.cpp, test-harness builds).
+                fn ost_a11y_press_test_prepare();
+            }
+            // SAFETY: the GUI thread, before any QML; it keeps nothing.
+            unsafe { ost_a11y_press_test_prepare() };
+        }
+        #[cfg(feature = "test-harness")]
+        let a11y_press = a11y_press_test != Some(false);
+        #[cfg(not(feature = "test-harness"))]
+        let a11y_press = true;
+        if a11y_press {
+            // SAFETY: the GUI thread, before the event loop; it takes nothing.
+            unsafe { ost_install_a11y_press() };
+        }
         // --net-guard-test: rich text against the guards above;
         // --video-item-test / --video-item-bench: VideoFrame on its own;
         // --glue-test: the C++ glue's QML items.
@@ -2376,6 +2411,18 @@ fn main() {
                 &cxx_qt_lib::QByteArray::from(include_str!("glue_test.qml")),
                 &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/GlueTest.qml"),
             );
+        } else if a11y_press_test.is_some() {
+            engine.load_data(
+                &cxx_qt_lib::QByteArray::from(include_str!("a11y_press_test.qml")),
+                &QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/A11yPressTest.qml"),
+            );
+            unsafe extern "C" {
+                /// Run the cases once the window shows, then quit with
+                /// their status (src/a11ypress.cpp, test-harness builds).
+                fn ost_a11y_press_test_start();
+            }
+            // SAFETY: the GUI thread, the QML loaded; it keeps nothing.
+            unsafe { ost_a11y_press_test_start() };
         } else if check_web || quit_signal_test {
             load_check_web(engine.as_mut());
         } else {
@@ -2387,6 +2434,16 @@ fn main() {
         } else {
             engine.load(&QUrl::from("qrc:/qt/qml/com/ost/desktop/qml/Main.qml"));
         }
+    }
+    // The press factory again, newest: the first QML file installed Qt
+    // Quick Templates' factory, which Qt would ask first (src/a11ypress.cpp).
+    #[cfg(feature = "test-harness")]
+    let a11y_press = a11y_press_test != Some(false);
+    #[cfg(not(feature = "test-harness"))]
+    let a11y_press = true;
+    if a11y_press {
+        // SAFETY: the GUI thread, before the event loop; it takes nothing.
+        unsafe { ost_install_a11y_press() };
     }
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
@@ -2447,7 +2504,7 @@ fn main() {
         unsafe { libc::_exit(exit_status(status)) };
     }
     #[cfg(feature = "test-harness")]
-    if glue_test {
+    if glue_test || a11y_press_test.is_some() {
         drop(engine);
         drop(app);
         let _ = std::io::Write::flush(&mut std::io::stdout());
