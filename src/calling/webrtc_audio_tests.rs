@@ -1231,6 +1231,21 @@ async fn start_rx_bwe(
     recv_bwe: Option<(Arc<std::sync::Mutex<super::super::recv_bwe::RecvBwe>>, u8)>,
     bwe: super::super::send_bwe::Shared,
 ) -> Rx {
+    start_rx_ctx(twcc_id, recv_bwe, bwe, |_| {}).await
+}
+
+/// [`start_rx`] with the loop's context changed by `set` before it starts.
+async fn start_rx_set(set: impl FnOnce(&mut RecvCtx)) -> Rx {
+    let id = super::super::twcc::EXTENSION_ID;
+    start_rx_ctx(id, None, super::super::send_bwe::shared(id), set).await
+}
+
+async fn start_rx_ctx(
+    twcc_id: u8,
+    recv_bwe: Option<(Arc<std::sync::Mutex<super::super::recv_bwe::RecvBwe>>, u8)>,
+    bwe: super::super::send_bwe::Shared,
+    set: impl FnOnce(&mut RecvCtx),
+) -> Rx {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let peer = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let to = socket.local_addr().unwrap();
@@ -1269,7 +1284,7 @@ async fn start_rx_bwe(
     let resend = super::super::rtx::Resender::new(OUR_VIDEO);
     #[cfg(feature = "video")]
     resend.set_payload_type(PT_H264_OFFER, Some(PT_RTX_OFFER));
-    let task = tokio::spawn(recv_loop(RecvCtx {
+    let mut ctx = RecvCtx {
         health: Default::default(),
         reports: super::super::recv_report::shared(),
         socket: Arc::new(MediaSocket::from(socket)),
@@ -1302,7 +1317,9 @@ async fn start_rx_bwe(
         keyframe_req: vec![(OUR_VIDEO, slot)],
         #[cfg(feature = "video")]
         resend: vec![(OUR_VIDEO, resend.clone())],
-    }));
+    };
+    set(&mut ctx);
+    let task = tokio::spawn(recv_loop(ctx));
     Rx {
         peer,
         to,
@@ -1684,6 +1701,15 @@ struct Tx {
 }
 
 async fn start_tx(bwe: bool) -> Tx {
+    start_tx_set(|c| {
+        c.bwe = bwe.then(|| super::super::send_bwe::shared(super::super::twcc::EXTENSION_ID));
+    })
+    .await
+}
+
+/// The send loop of a call without an estimate, its context changed by
+/// `set` before it starts.
+async fn start_tx_set(set: impl FnOnce(&mut SendCtx)) -> Tx {
     let socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
     let peer = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let (ours, theirs) = (material(3), material(4));
@@ -1693,7 +1719,7 @@ async fn start_tx(bwe: bool) -> Tx {
     let held = Arc::new(AtomicBool::new(false));
     let no_audio = Arc::new(AtomicBool::new(false));
     let stats = Arc::new(Mutex::new(WebRtcStats::default()));
-    let task = tokio::spawn(send_loop(SendCtx {
+    let mut ctx = SendCtx {
         socket: Arc::new(MediaSocket::from(socket)),
         reports: super::super::recv_report::shared(),
         remote: Arc::new(Mutex::new(Some(peer.local_addr().unwrap().into()))),
@@ -1708,8 +1734,10 @@ async fn start_tx(bwe: bool) -> Tx {
         no_audio: no_audio.clone(),
         dtmf: Some((101, dtmf_rx)),
         encoder: super::super::audio_codec::Encoder::new(super::super::audio_codec::Codec::Pcmu),
-        bwe: bwe.then(|| super::super::send_bwe::shared(super::super::twcc::EXTENSION_ID)),
-    }));
+        bwe: None,
+    };
+    set(&mut ctx);
+    let task = tokio::spawn(send_loop(ctx));
     Tx {
         peer,
         peer_srtp: srtp::SrtpStreams::new(&theirs, &ours).unwrap(),
@@ -2782,3 +2810,8 @@ fn a_tone_on_the_audio_line_counts_as_received() {
         Some(8_000)
     );
 }
+
+/// The media loops, packet by packet (TASK-0657.04).
+#[cfg(feature = "video")]
+#[path = "webrtc_audio_loop_tests.rs"]
+mod loop_tests;
