@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // A drawer of the clip recorder's effects (Stream's .fgr-drawer, measured
@@ -63,7 +64,7 @@ Item {
     component DrawerButton: Rectangle {
         id: b
         /// The window's theme, typed: read it as b.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: dr.th
         property string icon
         property string label
         signal clicked()

@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Shapes
+import com.ost.desktop
 
 // One of Teams' video effect tiles (the Backgrounds grids of Camera ▾, the
 // pre-join picker and the Video effects pane; measured on winpc,
@@ -92,7 +93,7 @@ Item {
     Image {
         visible: tile.kind === "image"
         anchors.fill: parent
-        source: { backend.emoticonsVersion; return backend.picture(tile.kind === "image" ? tile.thumb : "") }
+        source: { Backends.core.emoticonsVersion; return Backends.core.picture(tile.kind === "image" ? tile.thumb : "") }
         sourceSize: Qt.size(tile.width * 2, tile.height * 2)
         fillMode: Image.PreserveAspectCrop
         asynchronous: true

@@ -184,7 +184,7 @@ Popup {
         saving = true; failure = ""
         if (website) Backends.appHost.addWebsiteTab(teamId, conversationId, nameField.text.trim(), urlField.text, post.checked && !meetingPost)
         else if (root.calendarApp) root.appSaved({ suggestedDisplayName: root.nameField.text.trim() })
-        else configPage.item.requestSave()
+        else { const cp = configPage.item as WebApp; cp.requestSave() }
     }
     function appSaved(settings) {
         Backends.appHost.addAppTab(teamId, conversationId, app.id, app.name || "", JSON.stringify(settings || appSettings || {}), post.checked && !meetingPost)
@@ -198,7 +198,7 @@ Popup {
             if (r.op !== "add" || r.conversation !== root.conversationId) return
             root.saving = false
             if (r.ok) { root.close(); root.saved(r.tab) }
-            else root.failure = qsTr("Unable to save %1 tab configuration.").arg(root.website || root.calendarApp ? nameField.text.trim() : root.app.name)
+            else root.failure = qsTr("Unable to save %1 tab configuration.").arg(root.website || root.calendarApp ? root.nameField.text.trim() : root.app.name)
         }
     }
 
@@ -365,7 +365,7 @@ Popup {
         Field {
             id: urlBox
             visible: root.website
-            iconName: urlField.text.length === 0 ? "" : root.urlError ? "error-circle-20-filled" : "checkmark-circle-20-filled"
+            iconName: root.urlField.text.length === 0 ? "" : root.urlError ? "error-circle-20-filled" : "checkmark-circle-20-filled"
             iconColor: root.urlError ? root.th.redForeground1 : root.th.brandFill
             a11yName: qsTr("URL")
         }

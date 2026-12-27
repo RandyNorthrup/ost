@@ -4,6 +4,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import com.ost.desktop
 
 // Teams' forward dialog (forward-message-dialog, measured in the client):
 // - a 600-wide Fluent dialog, radius 8, content 33 in;
@@ -52,7 +53,7 @@ Popup {
         : remote.filter(s => !picked.some(p => p.kind === s.kind && (s.kind === "person" ? p.oid === s.oid : p.id === s.id)))
                 .filter(s => s.kind === "person" || picked.length === 0)
     Connections {
-        target: filesBackend
+        target: Backends.files
         function onShareDone(op, result, error) {
             if (op !== "fw:recipients" || !result) return
             const v = JSON.parse(result)
@@ -113,7 +114,7 @@ Popup {
                 verticalAlignment: TextInput.AlignVCenter
                 enabled: !root.single
                 font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.text
-                onTextChanged: { root.query = text; if (text.trim().length) filesBackend.shareAction("fw:recipients", "{}", JSON.stringify({ query: text.trim() })); else root.remote = [] }
+                onTextChanged: { root.query = text; if (text.trim().length) Backends.files.shareAction("fw:recipients", "{}", JSON.stringify({ query: text.trim() })); else root.remote = [] }
                 Keys.onPressed: e => { if (e.key === Qt.Key_Backspace && text.length === 0 && root.picked.length > 0) { root.picked = root.picked.slice(0, -1); e.accepted = true } }
                 Text { visible: !search.text && root.picked.length === 0; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Enter name, email, group or tag"); font: search.font; color: root.th.textSecondary }
                 Accessible.role: Accessible.EditableText

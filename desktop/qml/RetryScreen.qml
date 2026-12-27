@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 
 // Teams' call retry screen (calling-retry-screen): what the meeting window
@@ -128,7 +129,7 @@ Rectangle {
     component RetryButton: Rectangle {
         id: btn
         /// The window's theme, typed: read it as btn.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: rs.th
         property string text
         property bool primary: false
         signal clicked()

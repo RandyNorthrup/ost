@@ -76,7 +76,7 @@ Column {
     component DueDate: Row {
         id: dueDate
         /// The window's theme, typed: read it as dueDate.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: root.th
         property string due
         spacing: 4
         height: 20
@@ -98,7 +98,7 @@ Column {
     component SmallButton: Rectangle {
         id: btn
         /// The window's theme, typed: read it as btn.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: root.th
         property string label
         property string glyph
         property bool primary: false

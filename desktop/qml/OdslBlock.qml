@@ -74,38 +74,40 @@ Column {
     }
     readonly property bool shown: parts.length > 0
     /// The width it wants (the bubble grows to it).
-    readonly property real wanted: { let w = 0; for (let i = 0; i < rep.count; i++) { const it = rep.itemAt(i); if (it) w = Math.max(w, it.wanted || 0) } return w }
+    readonly property real wanted: { let w = 0; for (let i = 0; i < rep.count; i++) { const it = rep.itemAt(i) as PartLoader; if (it) w = Math.max(w, it.wanted || 0) } return w }
 
     Repeater {
         id: rep
         model: root.parts
-        Loader {
-            id: part
-            required property var modelData
-            readonly property real wanted: item ? item.wanted : 0
-            width: root.width
-            sourceComponent: modelData.kind === "note" ? noteComp : reasoningComp
-            Component {
-                id: noteComp
-                Text {
-                    readonly property real wanted: implicitWidth
-                    width: part.width
-                    textFormat: Text.PlainText
-                    text: part.modelData.text
-                    wrapMode: Text.Wrap
-                    lineHeight: 20; lineHeightMode: Text.FixedHeight
-                    font.family: root.th.font; font.pixelSize: 14
-                    color: root.th.text
-                }
+        PartLoader {}
+    }
+    component PartLoader: Loader {
+        id: part
+        required property var modelData
+        readonly property Text noteItem: item as Text
+        readonly property ReasoningBlock reasoningItem: item as ReasoningBlock
+        readonly property real wanted: noteItem ? noteItem.implicitWidth : reasoningItem ? reasoningItem.wanted : 0
+        width: root.width
+        sourceComponent: modelData.kind === "note" ? noteComp : reasoningComp
+        Component {
+            id: noteComp
+            Text {
+                width: part.width
+                textFormat: Text.PlainText
+                text: part.modelData.text
+                wrapMode: Text.Wrap
+                lineHeight: 20; lineHeightMode: Text.FixedHeight
+                font.family: root.th.font; font.pixelSize: 14
+                color: root.th.text
             }
-            Component {
-                id: reasoningComp
-                ReasoningBlock {
-                    width: part.width
-                    reasoning: part.modelData.reasoning
-                    arrival: root.message.time || ""
-                    open: root.openReasoning
-                }
+        }
+        Component {
+            id: reasoningComp
+            ReasoningBlock {
+                width: part.width
+                reasoning: part.modelData.reasoning
+                arrival: root.message.time || ""
+                open: root.openReasoning
             }
         }
     }

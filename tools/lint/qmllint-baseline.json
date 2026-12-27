@@ -2,7 +2,7 @@
  "qmllint": "qmllint 6.10.2 (Qt 6.10.2)",
  "files": {
   "desktop/qml/AboutBotDialog.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/AccessibilityPane.qml": {
    "unqualified": 1
@@ -35,16 +35,16 @@
    "unqualified": 1
   },
   "desktop/qml/AiPopover.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/AnalyticsChart.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/AnalyticsView.qml": {
    "unqualified": 1
   },
   "desktop/qml/AppAuthWindow.qml": {
-   "unqualified": 3
+   "unqualified": 2
   },
   "desktop/qml/AppCardFooter.qml": {
    "unqualified": 1
@@ -97,7 +97,7 @@
    "unqualified": 1
   },
   "desktop/qml/AutoLocationDialog.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/AvailabilityBox.qml": {
    "unqualified": 1
@@ -173,16 +173,16 @@
    "unqualified": 1
   },
   "desktop/qml/CaptionStylesPane.qml": {
-   "unqualified": 3
+   "unqualified": 1
   },
   "desktop/qml/CaptionsPopout.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/CaptionsSettingsMenu.qml": {
    "unqualified": 1
   },
   "desktop/qml/CaptionsWindow.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/CardResponseBar.qml": {
    "unqualified": 1
@@ -231,7 +231,7 @@
    "unqualified": 1
   },
   "desktop/qml/ChatBubble.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/ChatList.qml": {
    "missing-property": 1,
@@ -250,15 +250,14 @@
    "unqualified": 2
   },
   "desktop/qml/ClipBoxes.qml": {
-   "missing-property": 1,
-   "unqualified": 3
+   "missing-property": 1
   },
   "desktop/qml/ClipCanvasItems.qml": {
    "missing-property": 1,
    "unqualified": 1
   },
   "desktop/qml/ClipDrawer.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/ClipEffectPanels.qml": {
    "unqualified": 1
@@ -386,7 +385,7 @@
    "unqualified": 2
   },
   "desktop/qml/EffectTile.qml": {
-   "unqualified": 3
+   "unqualified": 1
   },
   "desktop/qml/EmojiPanel.qml": {
    "unqualified": 1
@@ -396,7 +395,7 @@
    "unqualified": 1
   },
   "desktop/qml/EnrollmentDone.qml": {
-   "unqualified": 3
+   "unqualified": 1
   },
   "desktop/qml/EventPeoplePicker.qml": {
    "unqualified": 1
@@ -427,7 +426,7 @@
    "unqualified": 1
   },
   "desktop/qml/FileCardMenu.qml": {
-   "missing-property": 5
+   "missing-property": 2
   },
   "desktop/qml/FilePreview.qml": {
    "unqualified": 1
@@ -455,7 +454,7 @@
    "unqualified": 1
   },
   "desktop/qml/ForwardDialog.qml": {
-   "unqualified": 3
+   "unqualified": 1
   },
   "desktop/qml/ForwardSelectBar.qml": {
    "unqualified": 1
@@ -488,7 +487,7 @@
    "unqualified": 1
   },
   "desktop/qml/InviteDialog.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/JoinTeamPage.qml": {
    "unqualified": 1
@@ -528,7 +527,6 @@
    "unqualified": 3
   },
   "desktop/qml/LoopChromeBar.qml": {
-   "missing-property": 1,
    "unqualified": 1
   },
   "desktop/qml/LoopCommandingSurface.qml": {
@@ -586,7 +584,7 @@
    "unqualified": 1
   },
   "desktop/qml/MeetingTile.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/MeetingTimerStrip.qml": {
    "unqualified": 1
@@ -639,11 +637,10 @@
    "unqualified": 3
   },
   "desktop/qml/OdslBlock.qml": {
-   "missing-property": 2,
    "unqualified": 1
   },
   "desktop/qml/OdslCards.qml": {
-   "unqualified": 3
+   "unqualified": 1
   },
   "desktop/qml/OdspCopilotPane.qml": {
    "unqualified": 2
@@ -721,7 +718,6 @@
    "use-proper-function": 2
   },
   "desktop/qml/PersonalRefusedDialog.qml": {
-   "missing-property": 1,
    "unqualified": 1
   },
   "desktop/qml/PhoneAudioDialog.qml": {
@@ -826,13 +822,13 @@
    "unqualified": 1
   },
   "desktop/qml/RetryScreen.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/RoleChangeDialog.qml": {
    "unqualified": 1
   },
   "desktop/qml/RoomAutoExit.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/RoomHome.qml": {
    "unqualified": 1
@@ -924,15 +920,13 @@
    "unqualified": 1
   },
   "desktop/qml/SuggestedActionsRow.qml": {
-   "missing-property": 3,
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/TabAboutDialog.qml": {
    "unqualified": 1
   },
   "desktop/qml/TabConfigDialog.qml": {
-   "missing-property": 1,
-   "unqualified": 3
+   "unqualified": 1
   },
   "desktop/qml/TabConversationPane.qml": {
    "unqualified": 1

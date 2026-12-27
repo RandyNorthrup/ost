@@ -77,7 +77,10 @@ Column {
     }
 
     /// The Loader that draws one entry; its item reads the entry typed.
-    component EntryLoader: Loader { property var entry }
+    component EntryLoader: Loader {
+        property var entry
+        readonly property Item loadedItem: item as Item
+    }
 
     Repeater {
         id: lineRep
@@ -97,11 +100,11 @@ Column {
                     required property var modelData
                     // The row's items share a 31.3 line when the thumbs are in it.
                     readonly property real lineH: line.modelData.some(x => x.type === "thumbs" || (x.type === "odsl" && x.c.kind === "createMeeting")) ? 31.3 : 0
-                    height: Math.max(lineH, ld.item ? ld.item.height : 0)
-                    width: ld.item ? ld.item.width : 0
+                    height: Math.max(lineH, ld.loadedItem ? ld.loadedItem.height : 0)
+                    width: ld.loadedItem ? ld.loadedItem.width : 0
                     EntryLoader {
                         id: ld
-                        y: (slot.height - (item ? item.height : 0)) / 2
+                        y: (slot.height - (loadedItem ? loadedItem.height : 0)) / 2
                         sourceComponent: slot.modelData.type === "thumbs" ? thumbsComp : slot.modelData.type === "action" ? actionComp
                             : slot.modelData.c.kind === "createMeeting" ? meetingComp : slot.modelData.c.kind === "agendaTimer" ? timerComp : mentionComp
                         entry: slot.modelData
@@ -115,7 +118,7 @@ Column {
     component SmallButton: Rectangle {
         id: sb
         /// The window's theme, typed: read it as sb.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: row.th
         property string label
         property string glyph
         property bool wraps: false

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls
@@ -95,7 +96,7 @@ Popup {
     component InviteButton: Item {
         id: ib
         /// The window's theme, typed: read it as ib.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: root.th
         property string icon
         property string label
         signal clicked()

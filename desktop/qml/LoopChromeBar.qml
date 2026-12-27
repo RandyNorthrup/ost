@@ -3,6 +3,7 @@
 
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window
 import com.ost.desktop
 import QtQuick.Controls.Basic
 
@@ -23,6 +24,7 @@ Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
+    readonly property real hostWidth: Window.window ? Window.window.width : -1
     /// The component's name and its link.
     property string title: ""
     property string link: ""
@@ -173,10 +175,10 @@ Item {
         y: locationsButton.height
         // Centred under the button, kept inside the window.
         x: {
-            const w = locationsButton.Window.window
+            const ww = root.hostWidth
             const at = locationsButton.mapToItem(null, 0, 0).x
             const want = (locationsButton.width - width) / 2
-            return w ? Math.max(-at, Math.min(want, w.width - at - width)) : want
+            return ww >= 0 ? Math.max(-at, Math.min(want, ww - at - width)) : want
         }
         background: FluentSurface { depth: 16; radius: 8; color: root.th.surface }
         contentItem: Column {

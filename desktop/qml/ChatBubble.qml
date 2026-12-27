@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 
@@ -70,7 +71,7 @@ Item {
         component BubbleButton: Item {
             id: bb
             /// The window's theme, typed: read it as bb.th.<token> (TASK-0666).
-            readonly property Theme th: theme
+            readonly property Theme th: root.th
             property string icon
             property string tip
             signal clicked()

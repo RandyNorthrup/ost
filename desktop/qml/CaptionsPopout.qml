@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
@@ -53,7 +54,7 @@ Window {
     component TitleButton: Rectangle {
         id: tb
         /// The window's theme, typed: read it as tb.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: win.th
         property string icon
         property string tip
         property int glyph: 20

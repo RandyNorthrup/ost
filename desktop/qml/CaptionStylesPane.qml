@@ -74,7 +74,7 @@ Rectangle {
     component Label: Text {
         id: label
         /// The window's theme, typed: read it as label.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: root.th
         x: 20.67; height: 20
         verticalAlignment: Text.AlignVCenter
         font.family: label.th.font; font.pixelSize: 14
@@ -87,7 +87,7 @@ Rectangle {
     component Swatches: Row {
         id: sw
         /// The window's theme, typed: read it as sw.th.<token> (TASK-0666).
-        readonly property Theme th: theme
+        readonly property Theme th: root.th
         property var names: []
         property string selected
         property string labelFormat
