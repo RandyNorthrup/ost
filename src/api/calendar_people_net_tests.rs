@@ -4,8 +4,9 @@
 //! Who is on an event after its update (TASK-1256): a form that doesn't
 //! hold the event's people keeps them all, as they were invited; an update
 //! whose people can't be read isn't sent; nobody comes off but those taken
-//! off in the form; and the organizer isn't one of them. Against the local
-//! test server.
+//! off in the form; and the organizer isn't one of them. And the event's
+//! own text, which the same form may not hold yet: what was typed goes above
+//! it. Against the local test server.
 
 use super::*;
 use crate::test_support::{self as ts, MockServer, Reply};
@@ -16,6 +17,8 @@ const MT: &str = "https://teams.microsoft.com/api/mt/amer";
 const OWA: &str = "https://outlook.office.com/owa/service.svc?action=";
 const MAIL: &str = "test.user@example.test";
 const TEAM: &str = "team@x.test";
+/// An event's text as Outlook gives it.
+const DOCUMENT: &str = "<html><head></head><body class=\"a\"><p>Agenda</p></body></html>";
 
 fn me() -> Me {
     Me {
@@ -111,7 +114,7 @@ fn channel_meeting(status: u16, event: Value) -> (MockServer, TeamsClient) {
 
 fn with_ann_and_bob() -> Value {
     json!({"value": {"subject": "Plan", "startTime": "2026-12-01T10:00:00-08:00",
-    "location": "Microsoft Teams Meeting",
+    "location": "Microsoft Teams Meeting", "bodyContent": "<p>Agenda</p>",
     "attendees": [
         {"type": "Organizer", "address": TEAM},
         {"type": "Required", "address": MAIL, "name": "Me"},
@@ -226,6 +229,7 @@ fn own_event(status: u16, attendees: Value) -> (MockServer, TeamsClient) {
                "start": {"dateTime": "2026-12-01T18:00:00.0000000", "timeZone": "UTC"},
                "end": {"dateTime": "2026-12-01T18:30:00.0000000", "timeZone": "UTC"},
                "location": {"displayName": ""}, "attendees": attendees,
+               "body": {"contentType": "html", "content": DOCUMENT},
                "organizer": {"emailAddress": {"address": "alias@example.test"}}}),
     );
     server.json(
@@ -398,7 +402,7 @@ async fn a_meeting_sent_through_the_middle_tier_keeps_its_people() {
 fn personal_event(attendees: Value) -> Value {
     json!({"objectId": "O1", "subject": "Call", "organizerAddress": "pat@outlook.test",
            "startTime": "2026-12-01T18:00:00+00:00", "endTime": "2026-12-01T18:30:00+00:00",
-           "attendees": attendees})
+           "bodyContent": "<p>Agenda</p>", "attendees": attendees})
 }
 
 fn personal(status: u16, attendees: Value) -> (MockServer, TeamsClient) {
@@ -548,6 +552,127 @@ async fn a_personal_events_answer_that_isnt_whole_or_no_list_isnt_sent() {
         assert!(unread(&e), "{event}: {e:#}");
         assert!(personal_puts(&server).is_empty(), "{event}");
     }
+}
+
+/// Typed into an event's text before its own was there.
+fn typed() -> MeetingForm {
+    MeetingForm {
+        body_html: "<p>Bring laptops</p>".into(),
+        body_changed: true,
+        ..retitled()
+    }
+}
+
+/// The last update sent to the middle tier under this address.
+fn last_put(server: &MockServer, path: &str) -> Value {
+    let all = server.requests_to(&format!("{MT}/v2.0/{path}"));
+    let last = all.iter().rfind(|r| r.method == "PUT").unwrap();
+    last.json()["updatedCalendarEvent"].clone()
+}
+
+/// The text of Outlook's last request; None: not sent.
+fn text_set(server: &MockServer) -> Option<Value> {
+    let r = outlook(server).pop().unwrap();
+    let updates = r["Body"]["ItemChange"]["Updates"].as_array().unwrap();
+    let body = updates.iter().find(|u| u["Path"]["FieldURI"] == "Body")?;
+    Some(body["Item"]["Body"]["Value"].clone())
+}
+
+const BOTH: &str = "<p>Bring laptops</p><p>Agenda</p>";
+const BOTH_IN_DOCUMENT: &str =
+    "<html><head></head><body class=\"a\"><p>Bring laptops</p><p>Agenda</p></body></html>";
+
+#[tokio::test]
+async fn text_typed_before_an_events_own_came_goes_above_it() {
+    let (server, client) = own_event(200, graph_people());
+    send_event_update(&client, "E1", &retitled()).await.unwrap();
+    assert_eq!(text_set(&server), None, "the title alone");
+    send_event_update(&client, "E1", &typed()).await.unwrap();
+    assert_eq!(text_set(&server).unwrap(), BOTH_IN_DOCUMENT);
+    // (Once the form holds it, the form's text is the whole of it.)
+    let mut f = typed();
+    f.details_known = true;
+    send_event_update(&client, "E1", &f).await.unwrap();
+    assert_eq!(text_set(&server).unwrap(), "<p>Bring laptops</p>");
+}
+
+#[tokio::test]
+async fn text_typed_before_a_channel_meetings_own_came_goes_above_it() {
+    let (server, client) = channel_meeting(200, with_ann_and_bob());
+    update_channel(&client, &retitled()).await.unwrap();
+    assert_eq!(last_put(&server, "groups/")["bodyContent"], "<p>Agenda</p>");
+    update_channel(&client, &typed()).await.unwrap();
+    assert_eq!(last_put(&server, "groups/")["bodyContent"], BOTH);
+}
+
+#[tokio::test]
+async fn a_whole_day_channel_meeting_edited_before_its_details_came_stays_one() {
+    let mut event = with_ann_and_bob();
+    let (start, end) = ("2026-12-01T00:00:00", "2026-12-02T00:00:00");
+    event["value"]["isAllDayEvent"] = json!(true);
+    event["value"]["startTime"] = json!(start);
+    event["value"]["endTime"] = json!(end);
+    let (server, client) = channel_meeting(200, event);
+    update_channel(&client, &retitled()).await.unwrap();
+    let ev = last_put(&server, "groups/");
+    assert_eq!(ev["subject"], "Plan 2");
+    assert_eq!(
+        (&ev["isAllDayEvent"], &ev["startTime"], &ev["endTime"]),
+        (&json!(true), &json!(start), &json!(end))
+    );
+    // Moved as a timed one: nothing is sent. Known by the form: as it says.
+    let mut f = retitled();
+    f.times_changed = true;
+    let e = update_channel(&client, &f).await.unwrap_err();
+    assert!(format!("{e:#}").contains(DETAILS_UNREAD));
+    assert_eq!(channel_puts(&server), 1);
+    f.details_known = true;
+    update_channel(&client, &f).await.unwrap();
+    assert_eq!(last_put(&server, "groups/")["isAllDayEvent"], false);
+}
+
+#[tokio::test]
+async fn a_meeting_sent_through_the_middle_tier_keeps_its_text() {
+    let (server, client) = own_event(200, graph_people());
+    let mut known = typed();
+    known.details_known = true;
+    let cases = [
+        (retitled(), DOCUMENT),
+        (typed(), BOTH_IN_DOCUMENT),
+        (known, "<p>Bring laptops</p>"),
+    ];
+    for (f, text) in cases {
+        update_meeting(&client, "E1", &f, &me(), "", "")
+            .await
+            .unwrap();
+        assert_eq!(last_put(&server, "me/calendars/")["bodyContent"], text);
+    }
+}
+
+#[tokio::test]
+async fn text_typed_before_a_personal_events_own_came_goes_above_it() {
+    let (server, client) = personal(200, personal_people());
+    send_event_update(&client, "O1", &typed()).await.unwrap();
+    assert_eq!(last_put(&server, "me/calendars/")["bodyContent"], BOTH);
+}
+
+#[tokio::test]
+async fn an_event_whose_own_text_cant_be_read_isnt_sent() {
+    let unread = |r: Result<()>| {
+        let e = format!("{:#}", r.unwrap_err());
+        assert!(e.contains(DETAILS_UNREAD), "{e}");
+    };
+    let mut event = with_ann_and_bob();
+    event["value"]["bodyContent"] = Value::Null;
+    let (server, client) = channel_meeting(200, event);
+    unread(update_channel(&client, &typed()).await);
+    assert_eq!(channel_puts(&server), 0);
+    update_channel(&client, &retitled()).await.unwrap();
+
+    let (server, client) =
+        personal_read(200, but(personal_event(personal_people()), "bodyContent"));
+    unread(send_event_update(&client, "O1", &typed()).await);
+    assert!(personal_puts(&server).is_empty());
 }
 
 #[tokio::test]

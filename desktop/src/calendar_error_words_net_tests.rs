@@ -41,6 +41,7 @@ fn form() -> MeetingForm {
         start: "2026-12-01T10:00:00-08:00".into(),
         end: "2026-12-01T10:30:00-08:00".into(),
         time_zone: "PacificSt".into(),
+        details_known: true,
         ..Default::default()
     }
 }

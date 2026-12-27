@@ -609,7 +609,12 @@ Item {
         }
         meetingInfoShown = true
         Qt.callLater(invNotes.read)
+        // (What was typed or put in before the event's own text came stays,
+        // above it.)
+        const typed = detailsKnown ? "" : bodyHtml(), at = editor.cursorPosition
         setBody(html); bodyAtLoad = bodyHtml()
+        if (typed) { setBody(typed + html); editor.cursorPosition = at }
+        detailsKnown = true
         // A series' repeat (an occurrence shows its series').
         if (detail.recurrence && !dirty) { recurrence = scopedRecurrence(fromGraph(detail.recurrence, startAt)); recurrenceAtLoad = recurrenceKey(recurrence) }
         if (detail.reminder !== undefined) reminder = detail.reminder
@@ -649,6 +654,11 @@ Item {
     /// The details as the form opened them (an update sends the body only
     /// when it changed).
     property string bodyAtLoad: ""
+    /// Whether the event's details are in the form: its own text, and
+    /// whether one listed by its team is a whole-day one. Until then an
+    /// update says so, sends only what was typed here, and the event keeps
+    /// its own text under it (TASK-1276).
+    property bool detailsKnown: true
 
     // Links in the details as Teams' event page draws them (Outlook's
     // editor, measured 2026-11-23): the browser's #0000EE in light, #BA7CFF
@@ -797,6 +807,7 @@ Item {
         lobbyBypass = PaneOptions.ORG_DEFAULT; recordAuto = PaneOptions.ORG_DEFAULT; optionPicks = ({})
         reminder = 15; sensitivity = "normal"; eventCategories = []
         virtualAppointment = false; guests = [{ name: "", email: "" }]; noticeClosed = false
+        bodyAtLoad = ""; detailsKnown = true
         titleInput.text = ""; editor.text = ""; peopleInput.text = ""; optionalInput.text = ""
         channelInput.text = ""; locationInput.text = ""; places = []
         addedTabs = []; pendingAddedTab = ""
@@ -838,6 +849,7 @@ Item {
         loading = true
         event = ev || ({}); detail = ({})
         mode = asOrganizer ? "edit" : "view"
+        detailsKnown = false
         scope = !isSeries ? "" : withScope ? withScope : event.event_type === "seriesMaster" ? "series" : "occurrence"
         editingId = ev.id || ""
         titleInput.text = ev.subject || ""
@@ -1226,7 +1238,8 @@ Item {
             // removed comes off the meeting.)
             rooms: (placesListed || outlookPage) && roomsKnown ? places.filter(p => p.room).map(p => p.address) : null,
             bodyHtml: bodyHtml(),
-            bodyChanged: bodyHtml() !== bodyAtLoad,
+            bodyChanged: bodyHtml() !== bodyAtLoad, detailsKnown: detailsKnown,
+            timesChanged: existing && (startAt.getTime() !== atLoad.start || endAt.getTime() !== atLoad.end),
             recurrenceChanged: recurrenceEdited,
             recurrenceKept: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceKept,
             recurrenceRangeSet: SeriesKept.flags(recurrence, recurrenceEdited).recurrenceRangeSet,

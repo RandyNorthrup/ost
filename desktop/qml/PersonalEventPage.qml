@@ -193,7 +193,8 @@ Item {
             editingId: event.id, subject: fTitle.trim() || (event.subject || ""), location: fLocation,
             start: s, end: e, allDay: fAllDay, online: true, showAs: event.show_as || "Busy",
             attendees: fPeople.map(p => ({ address: p.address || "", name: p.name || "", mri: p.mri || "", type: p.optional ? "Optional" : "Required" })),
-            attendeesKnown: peopleKnown, attendeesCleared: peopleKnown && hadAny && fPeople.length === 0
+            attendeesKnown: peopleKnown, attendeesCleared: peopleKnown && hadAny && fPeople.length === 0,
+            detailsKnown: detail.body_html !== undefined
         }
         if (detail.body_html !== undefined && detailsTouched && fDetails !== originalDetails) {
             // The new text above Teams' join block, as Teams saves it.

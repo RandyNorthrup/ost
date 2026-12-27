@@ -2449,6 +2449,7 @@ async fn a_meetings_update_goes_to_its_rest_id() {
     });
     let mut f = form("2026-12-01T10:00:00-08:00", "2026-12-01T10:30:00-08:00");
     f.online = true;
+    f.details_known = true;
     update_meeting(
         &client,
         "IMMUTABLE-1",

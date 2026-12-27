@@ -5816,7 +5816,7 @@ Item {
                         attendees: f.attendees || [], attendeesKnown: !!f.attendeesKnown, attendeesCleared: !!f.attendeesCleared,
                         location: f.location || "", bodyHtml: f.bodyHtml || "", online: true,
                         channel: null, showAs: f.showAs || "Busy", editingId: f.editingId || "", sendPersonalInvites: false, timeZone: root.mtTimeZone,
-                        templateId: "", guests: [], bodyChanged: !!f.bodyChanged, recurrenceChanged: false, targetAudience: 0, scope: "", outlook: {}
+                        templateId: "", guests: [], bodyChanged: !!f.bodyChanged, detailsKnown: !!f.detailsKnown, recurrenceChanged: false, targetAudience: 0, scope: "", outlook: {}
                     }
                     root.calendarAction("update", JSON.stringify({ id: out.editingId, form: out, joinUrl: e.join_url || "", eventType: e.event_type || "",
                                                                   icalUid: "", startUtc: e.start_utc || "", seriesMasterId: e.series_master_id || "", calendar: e.calendar_id || "" }))
@@ -6224,7 +6224,7 @@ Item {
                             location: f.location || "", bodyHtml: f.bodyHtml || "", online: !!f.online,
                             channel: f.channel && f.channel.channelId ? f.channel : null, showAs: f.showAs || "Busy",
                             editingId: f.editingId || "", sendPersonalInvites: !!f.sendPersonalInvites, timeZone: root.mtTimeZone,
-                            templateId: f.templateId || "", guests: f.guests || [], bodyChanged: !!f.bodyChanged,
+                            templateId: f.templateId || "", guests: f.guests || [], bodyChanged: !!f.bodyChanged, detailsKnown: !!f.detailsKnown, timesChanged: !!f.timesChanged,
                             recurrenceChanged: !!f.recurrenceChanged, targetAudience: f.targetAudience || 0, scope: f.scope || "",
                             // (A series' rule as read, and what of it changed; TASK-1065.)
                             recurrenceKept: !!f.recurrenceKept, recurrenceRangeSet: !!f.recurrenceRangeSet, recurrenceIntervalSet: !!f.recurrenceIntervalSet,

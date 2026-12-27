@@ -433,6 +433,29 @@ fn with_own_people(form: &MeetingForm, own: Option<Vec<FormAttendee>>) -> Result
     Ok(out)
 }
 
+/// What an update answers when it needs the event's details, which the form
+/// didn't have, and they can't be told.
+const DETAILS_UNREAD: &str =
+    "This event's details couldn't be read, so nothing was changed. Try again in a moment.";
+
+/// The text an update goes out with when the form was sent before the
+/// event's own was in it ([`MeetingForm::details_known`]): what was typed
+/// there above the event's own (`own`, as just read; None when it can't be
+/// told), which holds the agenda and the join block.
+fn with_own_text(form: &mut MeetingForm, own: Option<&str>) -> Result<()> {
+    if form.details_known || !form.body_changed {
+        return Ok(());
+    }
+    let own = own.ok_or_else(|| for_the_person(DETAILS_UNREAD))?;
+    // (Outlook's is a whole document: at the start of its body.)
+    let start = own
+        .to_ascii_lowercase()
+        .find("<body")
+        .map_or(0, |tag| own[tag..].find('>').map_or(0, |end| tag + end + 1));
+    form.body_html = format!("{}{}{}", &own[..start], form.body_html, &own[start..]);
+    Ok(())
+}
+
 /// An event's people without the one of this address (you, its organizer,
 /// its team).
 fn without(own: Option<Vec<FormAttendee>>, address: &str) -> Option<Vec<FormAttendee>> {
@@ -688,7 +711,9 @@ fn personal_update_body(
     me: &Me,
     cur: &serde_json::Value,
 ) -> Result<serde_json::Value> {
-    let form = &with_own_people(form, personal_own_people(cur))?;
+    let mut form = with_own_people(form, personal_own_people(cur))?;
+    with_own_text(&mut form, cur["bodyContent"].as_str())?;
+    let form = &form;
     let mut ev = mt_update_event(form, me, None)?;
     if let Some(o) = ev.as_object_mut() {
         o.remove("clientOptimisticEventId");
@@ -2548,6 +2573,23 @@ async fn work_event_people(client: &TeamsClient, id: &str) -> Result<serde_json:
         .json()
         .await
         .context("The event's people")
+}
+
+/// A work account's event's own text, by its immutable id; None when the
+/// answer didn't name one.
+async fn event_text(client: &TeamsClient, id: &str) -> Result<Option<String>> {
+    let v: serde_json::Value = client
+        .graph_get_with(
+            &format!("/me/events/{}?$select=body", event_path_id(id)?),
+            &[("Prefer", "IdType=\"ImmutableId\"")],
+        )
+        .await?
+        .json()
+        .await
+        .context("The event's text")?;
+    Ok(v.pointer("/body/content")
+        .and_then(|c| c.as_str())
+        .map(str::to_string))
 }
 
 /// Whether Graph answered 400 (an id it can't read in that form).
@@ -5402,6 +5444,14 @@ pub struct MeetingForm {
     /// Whether the details changed since the form opened (an update sends
     /// only what changed, as Teams' event page does).
     pub body_changed: bool,
+    /// The event's details were in the form (TASK-1276). Not said: it was
+    /// sent before them, `body_html` is only what was typed until then, and
+    /// an update keeps the event's own under it ([`with_own_text`]); a
+    /// team's calendar lists a whole-day event without saying so, and it
+    /// stays one.
+    pub details_known: bool,
+    /// The start or the end isn't the one the form opened with.
+    pub times_changed: bool,
     /// Whether the repeat changed since the form opened: an update then
     /// sends the series its new recurrence (Outlook's "Edit series").
     pub recurrence_changed: bool,
@@ -6256,6 +6306,7 @@ async fn made_before(
     // (Its body and repeat as the first try sent them: the made event's
     // body has Teams' join block added and its repeat Outlook's shape.)
     let mut now = form.clone();
+    now.details_known = true;
     // (And as a Save whose update had no clear answer may have left them:
     // A, then B maybe taken, then A again is sent. TASK-1214.)
     if let Some(first) = &form.first_try {
@@ -6799,7 +6850,17 @@ pub async fn update_meeting(
 ) -> Result<()> {
     let read = event_people(client, id).await?;
     let me = &organizer(client, me).await;
-    let form = &with_own_people(form, without(graph_own_people(&read), &me.mail))?;
+    let mut form = with_own_people(form, without(graph_own_people(&read), &me.mail))?;
+    // (This request always carries the text.)
+    if !form.details_known {
+        let own = event_text(client, id).await?;
+        if form.body_changed {
+            with_own_text(&mut form, own.as_deref())?;
+        } else {
+            form.body_html = own.ok_or_else(|| for_the_person(DETAILS_UNREAD))?;
+        }
+    }
+    let form = &form;
     let object_id = rest_id(client, id).await?;
     let mut ev = mt_update_event(form, me, None)?;
     // (Its rooms too, but one whose chip the form removed.)
@@ -6882,7 +6943,15 @@ async fn update_from_form(
     form: &MeetingForm,
     always: bool,
 ) -> Result<bool> {
-    let select = "$select=subject,start,end,isAllDay,location,showAs,organizer,attendees,type,seriesMasterId,recurrence,originalStartTimeZone";
+    // (Its text only for a form that hasn't got it.)
+    let text = if form.body_changed && !form.details_known {
+        ",body"
+    } else {
+        ""
+    };
+    let select = &format!(
+        "$select=subject,start,end,isAllDay,location,showAs,organizer,attendees,type,seriesMasterId,recurrence,originalStartTimeZone{text}"
+    );
     let get = |path_id: String| async move {
         client
             .graph_get_with(
@@ -6956,7 +7025,12 @@ fn update_event_request_if(
     tz: &str,
     always: bool,
 ) -> Result<Option<serde_json::Value>> {
-    let form = &with_own_people(form, graph_own_people(cur))?;
+    let mut form = with_own_people(form, graph_own_people(cur))?;
+    with_own_text(
+        &mut form,
+        cur.pointer("/body/content").and_then(|c| c.as_str()),
+    )?;
+    let form = &form;
     let item_id = serde_json::json!({ "__type": "ItemId:#Exchange", "Id": ews });
     let set = |field: &str, item: serde_json::Value| {
         let mut it = serde_json::json!({ "__type": "CalendarItem:#Exchange" });
@@ -8455,8 +8529,27 @@ pub async fn update_team_meeting(
         form
     };
     let own = without(without(mt_own_people(&ev), &mail), &me.mail);
-    let form = &with_own_people(form, own)?;
-    let changes = mt_update_event(form, me, Some(&mail))?;
+    let mut form = with_own_people(form, own)?;
+    with_own_text(&mut form, ev["bodyContent"].as_str())?;
+    let form = &form;
+    let mut changes = mt_update_event(form, me, Some(&mail))?;
+    // (A whole-day event that the form took for one at midnight UTC.)
+    if !form.details_known && !form.all_day && ev["isAllDayEvent"] == true {
+        if form.times_changed {
+            return Err(for_the_person(DETAILS_UNREAD));
+        }
+        if let Some(c) = changes.as_object_mut() {
+            for k in [
+                "endTime",
+                "eventTimeZone",
+                "isAllDayEvent",
+                "startTime",
+                "utcOffset",
+            ] {
+                c.remove(k);
+            }
+        }
+    }
     team_event_changes(&mut ev, &changes, form, &mail)?;
     let kind = team_event_kind(event_type);
     let online = if form.online { "true" } else { "false" };
