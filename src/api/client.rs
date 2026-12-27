@@ -1168,7 +1168,10 @@ impl TeamsClient {
 pub mod chat_gate {
     use std::collections::HashMap;
     use std::sync::Mutex;
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
+    // (Tokio's clock, the one its waits run on: a test that holds it steps
+    // through a hold.)
+    use tokio::time::Instant;
 
     struct Gate {
         until: Instant,
@@ -1814,7 +1817,18 @@ pub fn throttle_wait(
 /// request (HTTP 429): as long as its `Retry-After` says (Teams'
 /// HttpThrottleHandler), or 2, 4 and 8 s apart when it says nothing; up
 /// to three more times.
-pub async fn retry_throttled<T, F, Fut>(mut f: F) -> Result<T>
+pub async fn retry_throttled<T, F, Fut>(f: F) -> Result<T>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    retry_throttled_while(|| true, f).await
+}
+
+/// [`retry_throttled`] for work that may no longer be wanted when its wait
+/// is over (its chat left, its account signed out): `still` false after a
+/// wait ends it with [`user_action::Stopped`], and the request isn't made.
+pub async fn retry_throttled_while<T, F, Fut>(still: impl Fn() -> bool, mut f: F) -> Result<T>
 where
     F: FnMut() -> Fut,
     Fut: std::future::Future<Output = Result<T>>,
@@ -1829,6 +1843,9 @@ where
                         "throttled (429): asking again"
                     );
                     tokio::time::sleep(wait).await;
+                    if !still() {
+                        return Err(user_action::Stopped.into());
+                    }
                     fallback *= 2;
                 }
                 None => return Err(e),
