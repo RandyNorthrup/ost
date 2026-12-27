@@ -136,6 +136,22 @@ pub(crate) fn take_client_message_id(conversation: &str) -> Option<String> {
     }
 }
 
+/// The id preset for a message into `conversation`, left for it to take.
+pub(crate) fn preset_for(conversation: &str) -> Option<String> {
+    let n = NEXT_ID.lock().unwrap_or_else(|e| e.into_inner());
+    n.as_ref()
+        .filter(|(c, _)| c == conversation)
+        .map(|(_, id)| id.clone())
+}
+
+/// The held item (`id`, None for a message that isn't one) that a message
+/// sent in the sign-in `sent_in` lets go of, now that it's `now`'s. None
+/// once somebody signed in since: that message went nowhere, and the item,
+/// read again at the sign-in, is all there is of it.
+pub(crate) fn done_with(id: Option<String>, sent_in: u64, now: u64) -> Option<String> {
+    id.filter(|_| sent_in == now)
+}
+
 /// An account's held file read at sign-in (`path`), without what the outbox
 /// already has (`sent`: handed over before a quit or a crash; written back
 /// without them). `writable` says whether this sign-in may write it: false

@@ -222,12 +222,13 @@ Rectangle {
         const empty = !text.trim() && m.media.length === 0 && m.files.length === 0 && m.cloud.length === 0 && !m.clip
         return empty ? "" : JSON.stringify(m)
     }
-    /// Nothing in the form: no people, no topic, nothing typed or attached,
-    /// no message shown as not sent (a held message is shown only into
-    /// such a form, never over what's there: TASK-1083).
+    /// Nothing in the form: no people (none on their way from a group or a
+    /// tag picked either), no topic, nothing typed or attached, no message
+    /// shown as not sent (a held message is shown only into such a form,
+    /// never over what's there: TASK-1083).
     function isEmpty() {
         return !root.refused && root.picked.length === 0 && !nameField.text.trim() && !field.text.trim()
-            && !root.message() && !root.pendingTag
+            && !root.message() && root.awaited.length === 0
     }
     function submit() {
         if (picked.length === 0 || root.clipKept()) return

@@ -231,6 +231,38 @@ Item {
             conv.sendCompose()
             compare(chatBackend.mockCalls.filter(c => c[0] === "sendNextAs" && c[2] === "h1").length, 1, "under its id again")
         }
+        // A pasted picture goes up before its message: until the outbox has
+        // the message, the held one is its only copy on disk, so it's kept
+        // until then, and OST closed meanwhile, it comes back held.
+        function test_one_with_a_picture_is_held_until_its_safe() {
+            const src = "file:///tmp/ost-test-held.png"
+            const held = restart([top.item("h1", "see this"), top.item("h2", "no picture")], "")
+            chatBackend.currentChatId = top.chat
+            const conv = conversation(held)
+            tryCompare(conv, "boxHeldId", "h1")
+            const box = conv.composeForTest()
+            box.insertMedia({ kind: "pasted", src: src, path: src, title: "image", width: 8, height: 8 })
+            box.richForTest().mockReturns = ({ exportHtml: "see this <img src=\"" + src + "\">" })
+            chatBackend.mockCalls = []
+            conv.sendCompose()
+            compare(sends().length, 1, JSON.stringify(chatBackend.mockCalls.map(c => c[0])))
+            verify(held.item("h1"), "let go before its picture was up")
+            verify(held.item("h1").posting)
+            const file = JSON.parse(chatBackend.mockCalls.filter(c => c[0] === "setHeld").pop()[1])
+            compare(file.map(i => i.id), ["h1", "h2"], "in the file still")
+            // (The next one's turn meanwhile, and one without pictures is
+            // the outbox's at once.)
+            tryCompare(conv, "boxHeldId", "h2")
+            conv.sendCompose()
+            compare(held.item("h2"), null)
+            chatBackend.heldFilesSent("h1")
+            compare(held.item("h1"), null, "still held")
+            // OST closed while the picture went up.
+            const again = restart(file, "")
+            verify(!again.item("h1").posting)
+            compare(again.count(top.chat), 2)
+        }
+
         // The same, given back to a chat's own window (its box took it, the
         // main window is on another chat): that box's now.
         function test_files_back_in_a_chats_own_window_are_let_go() {
@@ -486,6 +518,11 @@ Item {
             f.setMessage("typed")
             verify(!held.offerTo(f))
             compare(spy.count, 0, "put over what was typed")
+            f.reset()
+            // A tag picked, its people on their way.
+            f.askPeople("tag-members", "t1", "19:c@thread.tacv2", "tag1")
+            verify(!held.offerTo(f))
+            compare(spy.count, 0, "put over a tag's people on their way")
             f.reset()
             verify(held.offerTo(f))
             compare(spy.count, 1)

@@ -1280,3 +1280,61 @@ fn a_held_messages_files_say_where_it_went() {
         .expect("its pictures' files go");
     assert!(went < removed, "its pictures' files stay behind");
 }
+
+// A held message with pictures (TASK-1083): they go up before it, and until
+// then its held item is its only copy on disk. So it's let go only once the
+// message has gone on (the outbox has it, or it's back in its box or draft),
+// both when the pictures are up and when they couldn't go, on each way out
+// of a chat's box: text, a clip, files.
+#[test]
+fn a_held_message_with_pictures_is_let_go_only_once_its_safe() {
+    let src = include_str!("backend_chat.rs");
+    let body = |head: &str| {
+        let at = src.find(head).unwrap_or_else(|| panic!("{head}"));
+        &src[at..at + src[at..].find("\n    }\n").unwrap()]
+    };
+    let in_turn = |body: &str, steps: &[&str]| {
+        let mut from = 0;
+        for s in steps {
+            from += body[from..].find(s).unwrap_or_else(|| panic!("{s}")) + s.len();
+        }
+    };
+    in_turn(
+        body("fn send_rich_as("),
+        &[
+            "crate::held::preset_for(&send.chat)",
+            ".upload_compose_pictures_or(",
+            ".send_rich_as(waiting, media);",
+            ".held_let_go(held, session);",
+            ".rich_failed(back);",
+            ".held_let_go(held_back, session);",
+        ],
+    );
+    let clip = src
+        .find("let held = crate::held::preset_for(&chat_id);")
+        .unwrap();
+    in_turn(
+        &src[clip..],
+        &[
+            ".upload_compose_pictures_or(",
+            ".send_clip(",
+            ".give_back_to(back);",
+            ".held_let_go(held, session);",
+            ".give_back_to(back);",
+            ".held_let_go(held_back, session);",
+        ],
+    );
+    // (With files, posting them lets it go: only pictures that couldn't go
+    // up do it here.)
+    let files = body("fn send_chat_files_html_as(");
+    in_turn(
+        files,
+        &[
+            "crate::held::preset_for(&chat)",
+            ".upload_compose_pictures_or(",
+            ".give_back_to(RichBack {",
+            ".held_let_go(held, session);",
+        ],
+    );
+    assert_eq!(files.matches(".held_let_go(").count(), 1);
+}

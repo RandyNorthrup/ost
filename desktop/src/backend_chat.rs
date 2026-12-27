@@ -370,7 +370,9 @@ pub mod qobject {
         #[qsignal]
         fn edit_not_saved(self: Pin<&mut ChatBackend>, chat_id: QString, message_id: QString);
         /// A held message's files went (TASK-1083: files go without the
-        /// outbox, so its item is let go once they're posted).
+        /// outbox, so its item is let go once they're posted). Or one
+        /// whose pictures had to go up first is in the outbox, or back in
+        /// its box or draft (held_let_go).
         #[qsignal]
         fn held_files_sent(self: Pin<&mut ChatBackend>, id: QString);
         /// A held message's files couldn't go (TASK-1083): `place` is where
@@ -6548,6 +6550,8 @@ impl qobject::ChatBackend {
                 teams_cli::auth::session(),
                 draft_at_send,
             );
+            let held = crate::held::preset_for(&chat_id);
+            let held_back = held.clone();
             return self.as_mut().upload_compose_pictures_or(
                 chat_id,
                 media,
@@ -6584,11 +6588,14 @@ impl qobject::ChatBackend {
                         compose,
                         clears,
                     ) {
-                        let _ = this.give_back_to(back);
+                        let _ = this.as_mut().give_back_to(back);
                     }
+                    this.held_let_go(held, session);
                 },
-                move |this| {
-                    let _ = this.give_back_to(back);
+                move |mut this| {
+                    let session = back.session;
+                    let _ = this.as_mut().give_back_to(back);
+                    this.held_let_go(held_back, session);
                 },
             );
         }
@@ -17136,6 +17143,7 @@ impl qobject::ChatBackend {
             with.clone(),
             session,
         );
+        let held = crate::held::preset_for(&chat);
         if self.as_mut().upload_compose_pictures_or(
             chat.clone(),
             text.media.clone(),
@@ -17150,11 +17158,11 @@ impl qobject::ChatBackend {
                     session,
                 );
             },
-            move |this| {
+            move |mut this| {
                 let (chat, paths, text, with, session) = back;
                 let mut draft = pictures_failed_files_draft(&paths, &text, &with.importance);
                 with.onto(&mut draft);
-                let _ = this.give_back_to(RichBack {
+                let _ = this.as_mut().give_back_to(RichBack {
                     chat,
                     open: false,
                     session,
@@ -17163,6 +17171,7 @@ impl qobject::ChatBackend {
                     draft,
                     loop_as_link: false,
                 });
+                this.held_let_go(held, session);
             },
         ) {
             return;
@@ -17780,6 +17789,17 @@ impl qobject::ChatBackend {
         }
     }
 
+    /// A held message (`id`, its own; none for any other) whose pictures
+    /// had to go up first is in the outbox now, or back in its box or
+    /// draft: its held item is let go. Until then that item was its only
+    /// copy on disk (TASK-1083), and it stays so when somebody signed in
+    /// since Send (`session`, the one it was sent in).
+    fn held_let_go(self: Pin<&mut Self>, id: Option<String>, session: u64) {
+        if let Some(id) = crate::held::done_with(id, session, teams_cli::auth::session()) {
+            self.held_files_sent(QString::from(id.as_str()));
+        }
+    }
+
     /// The pictures we drew or pasted, once uploaded and their message
     /// gone without sending: their files go.
     pub(super) fn remove_uploaded_pictures(media: &[api::messages::ComposeMedia]) {
@@ -17812,12 +17832,21 @@ impl qobject::ChatBackend {
     ) {
         let waiting = send.clone();
         let back = send.clone();
+        let session = send.session;
+        let held = crate::held::preset_for(&send.chat);
+        let held_back = held.clone();
         if self.as_mut().upload_compose_pictures_or(
             send.chat.clone(),
             media.clone(),
             &send.html,
-            move |this, media| this.send_rich_as(waiting, media),
-            move |this| this.rich_failed(back),
+            move |mut this, media| {
+                this.as_mut().send_rich_as(waiting, media);
+                this.held_let_go(held, session);
+            },
+            move |mut this| {
+                this.as_mut().rich_failed(back);
+                this.held_let_go(held_back, session);
+            },
         ) {
             return;
         }

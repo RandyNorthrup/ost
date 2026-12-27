@@ -69,6 +69,17 @@ fn an_unreadable_file_is_kept_as_it_is() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+// Somebody signed in while a held message's pictures went up: it goes
+// nowhere (a rich message's finish_rich, a clip's and files' own checks), so
+// its held item, read again at that sign-in, mustn't be let go.
+#[test]
+fn a_message_from_before_a_sign_in_lets_go_of_nothing() {
+    let id = || Some("123".to_string());
+    assert_eq!(done_with(id(), 4, 4), id());
+    assert_eq!(done_with(id(), 4, 5), None, "signed in since");
+    assert_eq!(done_with(None, 4, 4), None, "it wasn't a held one");
+}
+
 #[test]
 fn the_preset_id_goes_to_its_own_conversation_once() {
     preset_client_message_id("19:held-preset-a@thread.v2", "123");
@@ -76,6 +87,12 @@ fn the_preset_id_goes_to_its_own_conversation_once() {
         take_client_message_id("19:held-preset-b@thread.v2"),
         None,
         "another chat's send doesn't take it"
+    );
+    assert_eq!(preset_for("19:held-preset-b@thread.v2"), None);
+    assert_eq!(
+        preset_for("19:held-preset-a@thread.v2").as_deref(),
+        Some("123"),
+        "asked for, and still there to take"
     );
     assert_eq!(
         take_client_message_id("19:held-preset-a@thread.v2").as_deref(),

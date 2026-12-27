@@ -1386,13 +1386,15 @@ Rectangle {
     }
     // ---- Held messages after a restart (TASK-1083) ----
     /// A held message went from the box (`path`, ComposeSend.plan's): let
-    /// go, as any message sent from the box is the outbox's (one with
-    /// pictures once they're uploaded). Files go without the outbox: it's
-    /// let go once they're posted (heldFilesSent), and isn't put in a box
-    /// again meanwhile.
+    /// go, as any message sent from the box is the outbox's. Files go
+    /// without the outbox, and pictures go up before their message: until
+    /// they're posted, or the outbox has the message, the held item is its
+    /// only copy on disk. It's let go then (heldFilesSent), and isn't put
+    /// in a box again meanwhile.
     function heldWent(id, path) {
         if (!root.heldStore || !root.heldStore.item(id)) return
-        if (path === "files" || path === "filesHtml") root.heldStore.update(id, { inBox: false, posting: true })
+        const pictures = compose.mediaInUse().some(m => (m.kind === "image" || m.kind === "pasted") && !m.id)
+        if (pictures || path === "files" || path === "filesHtml") root.heldStore.update(id, { inBox: false, posting: true })
         else root.heldStore.remove(id)
     }
     /// What this chat's box holds of a held message you pressed Send on
