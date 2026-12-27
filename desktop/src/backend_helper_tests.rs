@@ -2673,6 +2673,20 @@ fn what_a_run_holds_of_its_account_goes_from_memory_and_disk() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// `teams-cli logout` removes the same state files as a sign-out here: the
+/// engine names them itself, so each of this list must be in its own. (What
+/// waited out a hold, an edit's text with it, stayed on disk until OST's
+/// next start; TASK-1179.)
+#[test]
+fn teams_cli_logout_removes_every_state_file_a_sign_out_does() {
+    let engine = include_str!("../../src/auth/oauth.rs");
+    let at = engine.find("\nfn remove_desktop_account_files(").unwrap();
+    let body = &engine[at..at + engine[at..].find("\n}\n").unwrap()];
+    for stem in PROFILE_STATE_STEMS {
+        assert!(body.contains(&format!("\"{stem}\",")), "{stem}: {body}");
+    }
+}
+
 // backend.rs' network helpers against the engine's test server.
 #[path = "backend_net_tests.rs"]
 mod net_tests;

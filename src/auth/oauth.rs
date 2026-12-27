@@ -1712,7 +1712,8 @@ pub async fn logout() -> Result<()> {
     }
     // And what the desktop keeps of the account on disk goes now, as its
     // own sign-out removes it: the kept timelines, the queued sends, the
-    // drafts and the answered chat requests.
+    // drafts, the answered chat requests, and the changes and cancels still
+    // waiting out a hold (TASK-1179).
     if let (Some(cache), Some(state)) = (
         crate::api::disk_cache::base(),
         crate::private_fs::state_dir(),
@@ -1725,7 +1726,8 @@ pub async fn logout() -> Result<()> {
 }
 
 /// The desktop app's per-account files (its `timeline_cache` folder and
-/// its `state_file`s), named as the desktop names them: under the cache
+/// its `state_file`s: every one of its `PROFILE_STATE_STEMS`, a test of its
+/// own checks), named as the desktop names them: under the cache
 /// folder `cache` (`…/ost`) and the state folder `state`, for `profile`
 /// (None: the first account). Another profile's stay.
 fn remove_desktop_account_files(
@@ -1747,6 +1749,9 @@ fn remove_desktop_account_files(
         "drafts",
         "held",
         "chat-requests",
+        "account",
+        "scheduled-cancels",
+        "user-actions",
     ] {
         let f = state.join(format!("{stem}{suffix}.json"));
         match std::fs::remove_file(&f) {
@@ -1825,6 +1830,7 @@ mod logout_tests {
             "event-forms.json",
             "drafts.json",
             "chat-requests.json",
+            "user-actions.json",
             "outbox-test2.json",
             "drafts-test2.json",
             "ddv.json",

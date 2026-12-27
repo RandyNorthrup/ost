@@ -12008,8 +12008,8 @@ pub(crate) fn forget_another_accounts_state() {
     }
     tracing::info!("signed in as another account than the kept sends and drafts are: they went");
     let ended = forget_what_is_held(outbox());
-    // (Its actions still waiting: said once at the next start, by count and
-    // chats, never their words, TASK-1179.)
+    // (Its actions still waiting: said once at the next start, a count
+    // only, never whose, nor their chats or words, TASK-1179.)
     keep_ended_actions_notice(&ended);
     api::emoticons::forget_fun_media(&cache_base());
     remove_account_files();
