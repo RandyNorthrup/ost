@@ -41,7 +41,7 @@
    "unqualified": 2
   },
   "desktop/qml/AnalyticsView.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/AppAuthWindow.qml": {
    "unqualified": 3
@@ -540,7 +540,7 @@
   },
   "desktop/qml/LoopChromeBar.qml": {
    "missing-property": 1,
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/LoopCommandingSurface.qml": {
    "unqualified": 1
@@ -806,7 +806,7 @@
    "unqualified": 1
   },
   "desktop/qml/ReasoningBlock.qml": {
-   "unqualified": 2
+   "unqualified": 1
   },
   "desktop/qml/RecapCard.qml": {
    "unqualified": 1
