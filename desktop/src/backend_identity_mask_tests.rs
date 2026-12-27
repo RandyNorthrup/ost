@@ -5269,11 +5269,6 @@ const QML_NAME_COPIES: &[(&str, &[&str], QmlCopy)] = &[
         NotMeeting("a bot's commands"),
     ),
     (
-        "ConnectorCard.qml",
-        &["factMetrics.text"],
-        NotMeeting("a connector card's facts"),
-    ),
-    (
         "ContextlessDialog.qml",
         &["fresh"],
         NotMeeting("the directory's people and your chats"),
