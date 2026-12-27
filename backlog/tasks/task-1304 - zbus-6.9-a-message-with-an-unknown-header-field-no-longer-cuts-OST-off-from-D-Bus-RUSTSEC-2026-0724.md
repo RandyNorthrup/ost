@@ -3,11 +3,11 @@ id: TASK-1304
 title: >-
   zbus 6.9: a message with an unknown header field no longer cuts OST off from
   D-Bus (RUSTSEC-2026-0724)
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-27T14:59:00Z'
-updated_date: '2026-12-27T15:03:00Z'
+updated_date: '2026-12-27T15:23:00Z'
 labels:
   - security
   - dependencies
@@ -23,9 +23,9 @@ RUSTSEC-2026-0724 (GHSA-pw6x-mf6v-82h4, published 2026-12-27, medium, local deni
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 Cargo.lock and fuzz/Cargo.lock hold zbus 6.9.0 or later and nothing but what it needs changes with it; the third-party notices follow
-- [ ] #2 Dependency audit (cargo deny and cargo audit) passes
-- [ ] #3 What zbus 6.7 to 6.9 change is read against OST's uses of it (notifications, portals, keyring, tray, sleep and lock signals, headset calls), and the tests that talk to a D-Bus pass
+- [x] #1 Cargo.lock and fuzz/Cargo.lock hold zbus 6.9.0 or later and nothing but what it needs changes with it; the third-party notices follow
+- [x] #2 Dependency audit (cargo deny and cargo audit) passes
+- [x] #3 What zbus 6.7 to 6.9 change is read against OST's uses of it (notifications, portals, keyring, tray, sleep and lock signals, headset calls), and the tests that talk to a D-Bus pass
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -46,4 +46,12 @@ Read, zbus 6.7.0 to 6.9.0 (release notes and source) against what OST uses:
 - request_name listens for NameLost only where another program may take the name (6.8.0). hfp_calls.rs asks with ALLOW_REPLACEMENT, so it still does; the tray's name has the default flags and isn't given up.
 - A literal % in a unix address is written %25 (6.7.0): one test builds such an address, from a folder without a %.
 The lock files: cargo also moved errno, rustix, tempfile and winapi-util to older windows-sys and getrandom versions already in the lock; those lines are put back as they were.
+
+Built so far (#1154): zbus 6.9.0 in both lock files, the notices and the changelog. Dependency audit, Clippy and Build and test (whose tests of the headset calls and of the notifications run over real zbus connections) passed on GitHub at c4475a7e8. Not looked at in the running app with this version: a notification's click, a screen share, the tray.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+zbus 6.6.0 to 6.9.0 (#1154), which ignores a message's unknown header fields: RUSTSEC-2026-0724 no longer applies, and Dependency audit passes again. Only zbus, its macros, zruntime, zocket, zoter (not compiled), windows-sys and windows-link change in the lock files. No code of OST changed.
+<!-- SECTION:FINAL_SUMMARY:END -->
