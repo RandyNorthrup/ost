@@ -1,11 +1,11 @@
 ---
 id: TASK-1272
 title: Enter could choose another person than the marked one when the list changed
-status: In Progress
+status: Done
 assignee:
   - '@meetx-agent'
 created_date: '2026-12-27T04:19:00Z'
-updated_date: '2026-12-27T19:34:00Z'
+updated_date: '2026-12-27T20:02:00Z'
 labels:
   - bug
   - qml
@@ -48,3 +48,9 @@ Drills, two per list, each red where it was written down before its run. The mar
 Left as they are, not named here: FindPane and the list of who reacted keep a row number.
 The message box's bot menu (Codex's finding on #1165): two rows could share a name, a command and Settings or two commands, and so a mark. bot_menu.mjs gives each row a key of its own. Its test was red before the fix, and red with the Settings row keyed like a command.
 <!-- SECTION:NOTES:END -->
+
+## Final Summary
+
+<!-- SECTION:FINAL_SUMMARY:BEGIN -->
+Up and Down now mark a person or item by its key in the lists the description names, so Enter takes the one you went to even if the rows changed in between; if that one is gone, the first Enter only marks and announces the first. Part A (#1125): the call's invite, Settings' pickers, adding people, the search box with /call, its commands and go-to. Part B (#1165): New chat, the message box's and the status note's @ lists, meeting options, a channel's Meetings. Three lists come with TASK-0857's keyboard rounds: PersonalEventPage, SharePeoplePicker, PeopleView's Add contact. Tested per list on both Qt versions with red drills; not compared live with Teams, which no criterion asks for.
+<!-- SECTION:FINAL_SUMMARY:END -->
