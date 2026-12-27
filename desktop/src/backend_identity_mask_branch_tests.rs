@@ -1249,6 +1249,22 @@ fn a_chats_shared_tab_shows_who_shared_as_the_meeting_allows() {
     assert_eq!(shared_items(MEETING, items.clone()), items);
 }
 
+/// A meeting that hides names, you presenting it and nothing kept from an
+/// earlier view of it: its chat's shared tab is as it is.
+#[test]
+fn a_presenters_shared_tab_is_as_it_is_in_a_masking_meeting() {
+    let _alone = alone();
+    let items = json!([{ "name": "plan.txt", "by_mri": IDA, "by_name": "Ida Moss", "by_smtp": "x@example.test" }]);
+    assert!(set(seen_as(
+        "presenter",
+        MEETING,
+        &[hidden(IDA, "Ida Moss")]
+    )));
+    let m = for_chat(MEETING).unwrap();
+    assert!(m.active && !m.viewer_attendee, "{m:?}");
+    assert_eq!(shared_items(MEETING, items.clone()), items);
+}
+
 #[test]
 fn answers_with_no_chat_are_masked_by_the_meetings_you_attend_not_present() {
     let _alone = alone();
