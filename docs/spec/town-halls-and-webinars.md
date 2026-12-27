@@ -31,7 +31,8 @@ Events app basics: docs/spec/events.md.
   draft and keeps the window; the next Saves update it, with who can view
   it, the capacity and `communicationProperties` (all of them,
   `disableAttendeeEmails` and `isSocialShareEnabled` on top) when those
-  changed.
+  changed. Each of them reads the event first and sends its session,
+  `isDiscoverable` and those properties back as they are then.
 - **The classic form's own rules**, read in Teams 26334's code (not yet
   seen on screen or captured on the wire):
   - A new webinar is Public when your organization's policy lets everyone
@@ -41,6 +42,9 @@ Events app basics: docs/spec/events.md.
     webinar only. `isSocialShareEnabled` is null for every event that isn't
     public; choosing Public sets it to false for a webinar and true for a
     town hall.
+  - A town hall's chat starts as In meeting only (`allowMeetingChat`
+    InMeeting); above 20,000 attendees it is off and can't be changed (OST
+    offers up to 10,000).
   - Invite attendees shows for a town hall while its attendee emails are
     on, and always for People and groups. The emails switch and the access
     choices are for a draft only.
