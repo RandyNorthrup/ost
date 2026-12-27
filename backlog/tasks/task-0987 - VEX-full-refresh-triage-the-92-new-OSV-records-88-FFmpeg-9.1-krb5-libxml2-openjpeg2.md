@@ -4,9 +4,10 @@ title: >-
   VEX: full refresh; triage the 92 new OSV records (88 FFmpeg 9.1, krb5,
   libxml2, openjpeg2)
 status: In Progress
-assignee: []
+assignee:
+  - '@ci-agent'
 created_date: '2026-12-22T12:00:00Z'
-updated_date: '2026-12-27T03:15:00Z'
+updated_date: '2026-12-27T05:47:00Z'
 labels:
   - security
   - vex
