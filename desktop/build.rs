@@ -96,6 +96,7 @@ fn main() {
         "qml/ChatSharedTab.qml",
         "qml/StoreView.qml",
         "qml/StoreButton.qml",
+        "qml/CardGrid.qml",
         "qml/QuantityBox.qml",
         "qml/DeviceDetailsDialog.qml",
         "qml/DeviceCartDialog.qml",
