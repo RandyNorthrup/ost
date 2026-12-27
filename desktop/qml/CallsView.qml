@@ -1438,7 +1438,7 @@ Item {
                             contentHeight: vmTranscript.implicitHeight
                             clip: true
                             boundsBehavior: Flickable.StopAtBounds
-                            interactive: contentHeight > height
+                            interactive: width > 0 && contentHeight > height
                             ScrollBar.vertical: ScrollBar { policy: vmTranscriptFlick.interactive ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
                             Text {
                                 id: vmTranscript
