@@ -357,10 +357,9 @@ pub enum ConversationKind {
     Channel,
     /// A group chat (threadType chat).
     Group,
-    /// A meeting's own chat (threadType meeting, `19:meeting_…`).
+    /// A meeting's own chat (threadType meeting, `19:meeting_…`), a
+    /// breakout room's too: the thread type doesn't tell it apart.
     PrivateMeeting,
-    /// A breakout room's chat.
-    BreakoutRoom,
     /// No chat (a 1:1 call) or one Teams couldn't read.
     Other,
 }
@@ -392,7 +391,7 @@ const NAMES_IN_TITLE: usize = 3;
 /// callTitleService.getDefaultCallTitle (Rooms' message service has no
 /// meetup titles): with a topic, a channel's is `Meeting in "{topic}"`, a
 /// group chat's "Call with {topic}" ("Meeting in {topic}" for a huddle), a
-/// meeting's the topic itself; without one, a breakout room or a meeting
+/// meeting's the topic itself; without one, a meeting (a breakout room is one)
 /// is "OST meeting", a channel `Meeting in "{channel}"`, and
 /// anything else the other people's names (sorted, ", "; past three
 /// "{first name} and {n} others").
@@ -420,9 +419,6 @@ pub fn call_title(conv: &CallConversation) -> String {
             };
         }
         (Some(ConversationKind::PrivateMeeting), Some(t)) => return t.to_string(),
-        (Some(ConversationKind::BreakoutRoom), t) => {
-            return t.map(str::to_string).unwrap_or_else(default);
-        }
         (Some(ConversationKind::Channel), None) => {
             return match conv
                 .channel_name
@@ -466,7 +462,6 @@ pub fn conversation_kind(thread: &str, thread_type: Option<&str>) -> Conversatio
     match thread_type.map(str::to_ascii_lowercase).as_deref() {
         Some("meeting") => ConversationKind::PrivateMeeting,
         Some("space") | Some("topic") => ConversationKind::Channel,
-        Some("breakoutroom") | Some("breakout") => ConversationKind::BreakoutRoom,
         Some("chat") => ConversationKind::Group,
         _ if thread.starts_with("19:meeting_") => ConversationKind::PrivateMeeting,
         _ if thread.ends_with("@thread.tacv2") || thread.ends_with("@thread.skype") => {
@@ -550,10 +545,36 @@ mod tests {
             "A and 3 others"
         );
         assert_eq!(call_title(&conv(None, None, &[])), "OST meeting");
-        assert_eq!(
-            call_title(&conv(Some(BreakoutRoom), None, &["x"])),
-            "OST meeting"
-        );
+    }
+
+    /// A breakout room's chat is a meeting thread (`19:meeting_…`,
+    /// threadType meeting): its call is titled as any meeting's, with the
+    /// room's topic, else "OST meeting", never the people in it.
+    #[test]
+    fn a_breakout_rooms_call_is_titled_as_a_meeting() {
+        let kind = conversation_kind("19:meeting_room1@thread.v2", Some("meeting"));
+        assert_eq!(kind, ConversationKind::PrivateMeeting);
+        let mut room = CallConversation {
+            kind: Some(kind),
+            topic: Some("Room 1".into()),
+            others: vec!["OST Test 1".into()],
+            ..Default::default()
+        };
+        assert_eq!(call_title(&room), "Room 1");
+        room.topic = None;
+        assert_eq!(call_title(&room), "OST meeting");
+        // No thread type of its own: a value Teams doesn't send says
+        // nothing, and the thread's id decides.
+        for made_up in ["breakoutroom", "breakout"] {
+            assert_eq!(
+                conversation_kind("19:meeting_room1@thread.v2", Some(made_up)),
+                ConversationKind::PrivateMeeting
+            );
+            assert_eq!(
+                conversation_kind("19:abc@thread.v2", Some(made_up)),
+                ConversationKind::Group
+            );
+        }
     }
 
     #[test]
