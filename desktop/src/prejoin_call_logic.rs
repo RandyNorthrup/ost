@@ -77,6 +77,39 @@ pub(super) fn own_event(json: &str, tag: &str) -> Option<serde_json::Value> {
     Some(v)
 }
 
+/// What to do with the placed call's answer.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Answer<C, E> {
+    /// The pre-join's call is up: kept for Join now.
+    Preheated(C),
+    /// It was withdrawn while it was being placed: left at once, or it
+    /// would stay in the meeting.
+    Withdrawn(C),
+    /// Withdrawn, and there is no call: nothing is left to do.
+    Nothing,
+    /// It couldn't be placed: the pre-join goes on without it.
+    Failed(E),
+}
+
+/// The answer to placing the call, by whether it is still the pre-join's
+/// ([`is_ours`], under the same lock).
+pub(super) fn answer<C, E>(placed: Result<C, E>, ours: bool) -> Answer<C, E> {
+    match placed {
+        Ok(call) if ours => Answer::Preheated(call),
+        Ok(call) => Answer::Withdrawn(call),
+        Err(_) if !ours => Answer::Nothing,
+        Err(e) => Answer::Failed(e),
+    }
+}
+
+/// The call couldn't be placed: it isn't being placed any more, so Join
+/// now doesn't wait for it but joins afresh.
+pub(super) fn placing_failed(slot: &mut CallSlot, tag: &str) {
+    if let Some(p) = slot.preheat.as_mut().filter(|p| p.tag == tag) {
+        p.cancel = None;
+    }
+}
+
 #[cfg(test)]
 #[path = "prejoin_call_logic_tests.rs"]
 mod tests;

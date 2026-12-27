@@ -206,3 +206,44 @@ fn only_the_preheated_calls_own_events_count() {
     assert_eq!(own_event(&number.to_string(), "1"), None);
     assert_eq!(own_event("not JSON", "tag-1"), None);
 }
+
+/// The meeting's answer is kept while the pre-join is open; one that comes
+/// after it was closed is left, not dropped, and a failure nobody waits
+/// for ends the watcher.
+#[test]
+fn an_answer_after_the_pre_join_was_closed_is_left() {
+    type A = Answer<&'static str, &'static str>;
+    let up: Result<&str, &str> = Ok("call");
+    let failed: Result<&str, &str> = Err("no answer");
+    assert_eq!(answer(up, true), A::Preheated("call"));
+    assert_eq!(answer(up, false), A::Withdrawn("call"));
+    assert_eq!(answer(failed, true), A::Failed("no answer"));
+    assert_eq!(answer(failed, false), A::Nothing);
+}
+
+/// Join now pressed while the call is being placed: the answer is kept for
+/// it to promote, though the window closed with Join now.
+#[test]
+fn an_answer_join_now_waits_for_is_kept() {
+    let slot = slot_with(Preheat {
+        joining: true,
+        ..placing("tag-1")
+    });
+    let kept = answer(Ok::<_, ()>("call"), is_ours(&slot, true, "tag-1"));
+    assert_eq!(kept, Answer::Preheated("call"));
+}
+
+/// A call that couldn't be placed isn't waited for: Join now waits while
+/// `cancel` is there. Another pre-join's is left as it is.
+#[test]
+fn a_call_that_could_not_be_placed_is_not_waited_for() {
+    let mut slot = slot_with(placing("tag-1"));
+    placing_failed(&mut slot, "tag-0");
+    let waits = |slot: &CallSlot| slot.preheat.as_ref().map(|p| p.cancel.is_some());
+    assert_eq!(waits(&slot), Some(true), "another call's failure");
+    placing_failed(&mut slot, "tag-1");
+    assert_eq!(waits(&slot), Some(false), "the pre-join itself stays");
+    let mut closed = CallSlot::default();
+    placing_failed(&mut closed, "tag-1");
+    assert!(closed.preheat.is_none());
+}
