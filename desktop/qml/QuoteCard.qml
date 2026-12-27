@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
+pragma ComponentBehavior: Bound
 import QtQuick
+import "key_press.mjs" as KeyPress
 
 // Teams' quoted-reply card (measured in the client), in a reply's bubble
 // and, with a dismiss button, in the compose box:
@@ -11,6 +13,9 @@ import QtQuick
 //   NeutralForeground3, 8 apart), then its text (14 px);
 // - 8 px after the widest line.
 // Clicking the card in a bubble goes to the quoted message.
+// By keyboard (TASK-0857) the card in a bubble is a Tab stop, and so is the
+// compose box's dismiss button: Enter or Space presses. Elsewhere the card
+// does nothing and is no stop.
 FluentSurface {
     id: root
     /// The window's theme (Main.qml's), read once.
@@ -33,6 +38,13 @@ FluentSurface {
         : quote && quote.sender_name !== "Display Name" ? quote.sender_name : ""
     signal dismissed()
     signal activated()
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     depth: inMessage ? 0 : 2; radius: 4
     color: inMessage ? root.th.pick("#FFFFFF", "#242424", "#000000") : root.th.quoteFill
     borderColor: inMessage ? "transparent" : root.th.quoteBorder
@@ -82,11 +94,23 @@ FluentSurface {
         FluentIcon { anchors.centerIn: parent; name: "dismiss-12"; size: 12; color: root.th.onFill(hcFill1, root.th.textStrong) }
         HoverHandler { id: dismissHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.dismissed() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.dismissed() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.dismissed() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.dismissed() }
+        FocusOutline {}
+        Accessible.onPressAction: root.dismissed()
         Accessible.role: Accessible.Button
         Accessible.name: qsTr("Remove Reference")
     }
     HoverHandler { enabled: !root.dismissable; cursorShape: Qt.PointingHandCursor }
     TapHandler { enabled: !root.dismissable; onTapped: root.activated() }
-    Accessible.role: Accessible.Grouping
+    activeFocusOnTab: root.inMessage
+    Keys.onReturnPressed: e => { if (KeyPress.acts(e, root.inMessage)) root.activated() }
+    Keys.onEnterPressed: e => { if (KeyPress.acts(e, root.inMessage)) root.activated() }
+    Keys.onSpacePressed: e => { if (KeyPress.acts(e, root.inMessage)) root.activated() }
+    FocusOutline {}
+    Accessible.onPressAction: if (root.inMessage) root.activated()
+    Accessible.role: inMessage ? Accessible.Button : Accessible.Grouping
     Accessible.name: qsTr("Begin quote, %1, %2, %3, End quote").arg(senderName).arg(stamp).arg(quote ? quote.preview : "")
 }

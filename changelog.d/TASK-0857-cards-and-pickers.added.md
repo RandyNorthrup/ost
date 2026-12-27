@@ -6,3 +6,5 @@
 - Keyboard: a chat request works by keyboard: Tab reaches the link that
   previews the messages, Block and Accept, and Enter or Space presses them
   (TASK-0857).
+- Keyboard: a quoted message in a chat, and Remove Reference on the one in
+  the message box, can be pressed by Enter or Space (TASK-0857).
