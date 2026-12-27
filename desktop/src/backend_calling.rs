@@ -10302,16 +10302,19 @@ impl qobject::CallBackend {
                 .unwrap_or_else(|e| e.into_inner())
                 .take();
             let mut report = watch.map(|w| w.report).unwrap_or_default();
-            let (inputs, outputs) = teams_cli::calling::audio::list_devices();
-            if inputs.is_empty() {
+            // (As the call window last had them: this is the main thread.)
+            let devices = crate::device_lists::known();
+            if devices.as_ref().is_some_and(|d| d.inputs.is_empty()) {
                 report.note(teams_cli::calling::echo_report::Event::NoMics);
             }
-            if outputs.is_empty() {
+            if devices.as_ref().is_some_and(|d| d.outputs.is_empty()) {
                 report.note(teams_cli::calling::echo_report::Event::NoSpeakers);
             }
             let camera = test_camera();
             report.finish(camera.is_some(), calling::call_muted(), false);
-            let (default_mic, default_speaker) = teams_cli::calling::audio::default_devices();
+            let (default_mic, default_speaker) = devices
+                .map(|d| (d.default_input, d.default_output))
+                .unwrap_or_default();
             let settings = load_settings();
             let chosen = |key: &str, default: Option<String>| {
                 settings

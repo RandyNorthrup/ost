@@ -184,7 +184,7 @@ pub struct DeviceGroup {
     pub label: String,
     /// The computer's built-in audio.
     pub internal: bool,
-    /// The microphone's and the speaker's names (as `audio::list_devices`).
+    /// The microphone's and the speaker's names (as `audio::DevicePicture`).
     pub mic: String,
     pub speaker: String,
 }
@@ -264,6 +264,21 @@ pub struct AudioNode {
     pub device: String,
 }
 
+/// The `media.class` of every node cpal's PipeWire host lists (cpal 0.18.2,
+/// host/pipewire/utils.rs), and calls open their devices from its list: a
+/// node of another class, such as an `Audio/Source/Virtual`, can't be used,
+/// so nobody may pick it.
+const LISTED: [&str; 8] = [
+    "Audio/Sink",
+    "Audio/Source",
+    "Audio/Duplex",
+    "Audio/Sink/Internal",
+    "Audio/Source/Internal",
+    "Audio/Duplex/Internal",
+    "Stream/Output/Audio",
+    "Stream/Input/Audio",
+];
+
 /// How [`query_graph`] ended.
 #[derive(Debug)]
 pub enum GraphAnswer {
@@ -335,7 +350,7 @@ fn graph_of(mainloop: &pw::main_loop::MainLoopRc, core: &pw::core::CoreRc) -> Op
                 let bound: Box<dyn std::any::Any> = match global.type_ {
                     // (A node's `factory.name` is in its own properties
                     // only, not in the registry's.)
-                    ObjectType::Node if get(*pw::keys::MEDIA_CLASS).contains("Audio") => {
+                    ObjectType::Node if LISTED.contains(&get(*pw::keys::MEDIA_CLASS).as_str()) => {
                         let Ok(node) = registry.bind::<pw::node::Node, _>(global) else {
                             return;
                         };

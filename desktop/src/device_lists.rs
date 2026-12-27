@@ -112,6 +112,16 @@ pub fn ask(answered: impl FnOnce() + Send + 'static) {
     DEVICES.ask(teams_cli::calling::audio::query_device_picture, answered);
 }
 
+/// The devices as last known, with the microphones the organization's policy
+/// allows now, for a caller that needs them in Rust; `None` before the first
+/// answer, which isn't "none".
+pub fn known() -> Option<DevicePicture> {
+    let policy = teams_cli::policy::current();
+    let mut devices = DEVICES.last()?;
+    devices.inputs.retain(|(_, n)| policy.microphone_allowed(n));
+    Some(devices)
+}
+
 /// The devices as last known, as the views read them, with the
 /// microphones the organization's policy allows now.
 pub fn current_json() -> String {

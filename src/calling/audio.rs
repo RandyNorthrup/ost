@@ -39,7 +39,7 @@ static SPEAKER_VOLUME: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 /// Teams' in-call mic meter.
 static MIC_LEVEL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
-/// Use these devices (by the names `list_devices` reports) for calls;
+/// Use these devices (by the names `query_device_picture` reports) for calls;
 /// `None` (or a name no longer present) means the system default. Calls
 /// in progress switch to them.
 pub fn set_preferred_devices(input: Option<String>, output: Option<String>) {
@@ -214,18 +214,6 @@ fn all_endpoints(host: &cpal::Host, input: bool) -> Vec<Device> {
         .collect()
 }
 
-/// The names of the audio devices: (microphones, speakers).
-pub fn list_devices() -> (Vec<String>, Vec<String>) {
-    let host = cpal::default_host();
-    let names = |input| {
-        endpoints(&host, input)
-            .iter()
-            .filter_map(device_name)
-            .collect::<Vec<_>>()
-    };
-    (names(true), names(false))
-}
-
 /// The system's default devices' names: (microphone, speaker).
 pub fn default_devices() -> (Option<String>, Option<String>) {
     let host = cpal::default_host();
@@ -268,7 +256,7 @@ fn pick_device(host: &cpal::Host, input: bool) -> Option<Device> {
     }
 }
 
-/// The device of a kind with this name as `list_devices` reports it, else
+/// The device of a kind with this name as `query_device_picture` reports it, else
 /// one the list leaves out whose node name it is; never another. A name
 /// given outside the settings (OST_MIC_DEVICE / OST_SPEAKER_DEVICE) may be
 /// a virtual endpoint the list leaves out, such as PulseAudio's
@@ -347,16 +335,27 @@ pub fn query_device_picture() -> Option<DevicePicture> {
 fn picture_of(graph: &super::pw_defaults::Graph) -> DevicePicture {
     use super::pw_defaults::{AudioNode, Endpoint, group_devices};
     let real = |n: &&AudioNode| !n.factory.is_empty() && n.factory != "client-node";
-    let input =
-        |n: &&AudioNode| n.class.starts_with("Audio/Source") || n.class == "Stream/Input/Audio";
+    let input = |n: &&AudioNode| {
+        matches!(
+            n.class.as_str(),
+            "Audio/Source" | "Audio/Source/Internal" | "Stream/Input/Audio"
+        )
+    };
     let output = |n: &&AudioNode| {
-        n.class.starts_with("Audio/Sink")
-            || n.class.starts_with("Audio/Duplex")
-            || n.class == "Stream/Output/Audio"
+        matches!(
+            n.class.as_str(),
+            "Audio/Sink"
+                | "Audio/Sink/Internal"
+                | "Audio/Duplex"
+                | "Audio/Duplex/Internal"
+                | "Stream/Output/Audio"
+        )
     };
     let described = |name: &Option<String>| {
         let name = name.as_ref()?;
-        let node = graph.nodes.iter().find(|n| n.name == *name)?;
+        let node = graph.nodes.iter().find(|n| {
+            n.name == *name && matches!(n.class.as_str(), "Audio/Sink" | "Audio/Source")
+        })?;
         (!node.description.is_empty()).then(|| node.description.clone())
     };
     let inputs: Vec<(String, String)> = graph
@@ -1475,6 +1474,9 @@ mod tests {
                 // A loopback's end, with no factory.
                 node("remapped", "Audio/Source", "", "60"),
                 node("both-ways", "Audio/Duplex", "support.node", ""),
+                // An effects program's microphone: cpal doesn't list it, so
+                // a call that was to use it would open another one.
+                node("effects", "Audio/Source/Virtual", "support.node", ""),
             ],
             cards: vec![
                 card("50", "alsa_card.pci-test"),
