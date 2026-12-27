@@ -2221,27 +2221,45 @@ extern "C" void ost_drop_file_selector(void *engine) noexcept
                  int(selectors.size()));
 }
 
-// Test-harness builds: a top-level QML file that doesn't load (Main.qml,
-// the glue, net guard and video tests' files) ends the run at once, with
-// exit status 7 (TASK-1136). The engine has already printed Qt's own error
-// text ("QQmlApplicationEngine failed to load component" and each error);
-// without this the event loop ran on with no window until the run's time
-// limit.
+// A top-level QML file that doesn't load (Main.qml in a damaged install; the
+// harness tests' own files) ends the run at once, with exit status 7
+// (load_failure.rs's STATUS; TASK-1136, TASK-1137): without this the
+// event loop ran on with no window, holding the single-instance socket.
+// The file and Qt's errors go to ost_load_failed (load_failure.rs), which logs
+// them: Qt's own print of them reaches stderr only. Once a file has loaded
+// there is nothing left to watch: a component that fails later (a Loader's,
+// a page's) never quits OST.
 #include <QtCore/QCoreApplication>
+#include <QtCore/QMetaObject>
 #include <QtCore/QUrl>
+#include <QtQml/QQmlError>
+
+extern "C" void ost_load_failed(const char *url, const char *errors) noexcept;
 
 extern "C" void ost_quit_on_load_failure(void *engine) noexcept
 {
     if (!engine)
         return;
     auto *e = static_cast<QQmlApplicationEngine *>(engine);
-    QObject::connect(
-            e, &QQmlApplicationEngine::objectCreationFailed, e,
-            [](const QUrl &url) {
-                qCritical("ost-desktop: %s didn't load (Qt's errors above); quitting", qPrintable(url.toString()));
-                QCoreApplication::exit(7);
-            },
-            Qt::QueuedConnection);
+    // The three connections' context; goes with the first file that loads.
+    auto *watch = new QObject(e);
+    auto said = std::make_shared<QStringList>();
+    // (The engine emits a failed file's errors as warnings right before
+    // objectCreationFailed; the latest are kept.)
+    QObject::connect(e, &QQmlEngine::warnings, watch, [said](const QList<QQmlError> &errors) {
+        said->clear();
+        for (const QQmlError &error : errors)
+            said->append(error.toString());
+    });
+    QObject::connect(e, &QQmlApplicationEngine::objectCreationFailed, watch, [said](const QUrl &url) {
+        ost_load_failed(url.toString().toUtf8().constData(), said->join(QStringLiteral("; ")).toUtf8().constData());
+        // (Queued: the load runs before the event loop it ends.)
+        QMetaObject::invokeMethod(qApp, [] { QCoreApplication::exit(7); }, Qt::QueuedConnection);
+    });
+    QObject::connect(e, &QQmlApplicationEngine::objectCreated, watch, [watch](QObject *object) {
+        if (object)
+            watch->deleteLater();
+    });
 }
 
 // Development (test-harness builds): a crash (SIGSEGV, SIGBUS, SIGFPE,

@@ -390,6 +390,12 @@ When OST is already running, the link goes to its window (over the same
 single-instance socket a second launch uses); otherwise OST starts and
 opens it once you're signed in.
 
+When OST's own window can't be loaded, as after a damaged or half-finished
+install, OST quits with exit status 7 instead of running with no window: the
+file and Qt's errors are in its log, a desktop notification says to reinstall
+OST and where the log is, and the next launch starts afresh
+(`desktop/packaging/test-load-failure.sh` checks it on the release packages).
+
 | Link | Opens |
 | --- | --- |
 | `…/l/meetup-join/…` (msteams:, https on teams.microsoft.com or teams.cloud.microsoft, the launcher page `…/dl/launcher/launcher.html?url=…`) | The meeting's pre-join screen, with its title and times (the lobby for a meeting that holds you there) |

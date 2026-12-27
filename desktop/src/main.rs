@@ -42,6 +42,7 @@ mod ka_sandbox;
 mod key_typer;
 mod launcher_badge;
 mod link_gate;
+mod load_failure;
 mod lock_watch;
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
@@ -141,9 +142,9 @@ unsafe extern "C" {
     /// (src/native.cpp).
     #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
     fn ost_install_crash_trace(engine: *mut core::ffi::c_void);
-    /// Test-harness builds: a top-level QML file that doesn't load quits
-    /// the event loop at once with status 7 (src/native.cpp, TASK-1136).
-    #[cfg_attr(not(feature = "test-harness"), allow(dead_code))]
+    /// A top-level QML file that doesn't load is reported to
+    /// `load_failure::ost_load_failed` and quits the event loop at once with
+    /// [`load_failure::STATUS`] (src/native.cpp, TASK-1136, TASK-1137).
     fn ost_quit_on_load_failure(engine: *mut core::ffi::c_void);
     /// FluentIcon's pictures, "image://fluent/…" (src/native.cpp).
     fn ost_add_icon_provider(engine: *mut core::ffi::c_void);
@@ -1548,10 +1549,10 @@ fn first_audio_devices(
         || unsafe { ost_quit_signal_seen() },
         restart,
         || {
-            notify_bus::show_now(notify_bus::Toast::new(
-                audio_start::NOTICE_SUMMARY,
-                audio_start::NOTICE_BODY,
-            ))
+            notify_bus::show_now(
+                notify_bus::Toast::new(audio_start::NOTICE_SUMMARY, audio_start::NOTICE_BODY),
+                std::time::Duration::from_secs(5),
+            )
         },
         notify_bus::withdraw_now,
     );
@@ -2380,11 +2381,12 @@ fn main() {
                 as *mut QQmlApplicationEngine
                 as *mut core::ffi::c_void)
         };
-        // A top-level QML file that doesn't load ends a harness run at once,
-        // after Qt's own error text, instead of at its time limit (TASK-1136).
-        // SAFETY: the engine as above; native.cpp connects a lambda to the
-        // engine's objectCreationFailed signal, owned by the engine.
-        #[cfg(feature = "test-harness")]
+        // A top-level QML file that doesn't load ends the run at once, after
+        // Qt's own error text: a harness run at its start, not its time limit
+        // (TASK-1136), and a damaged install's OST instead of running on with
+        // no window (TASK-1137, handled where the event loop ends).
+        // SAFETY: the engine as above; native.cpp connects lambdas to the
+        // engine's signals, owned by a child of the engine.
         unsafe {
             ost_quit_on_load_failure(engine.as_mut().get_unchecked_mut()
                 as *mut QQmlApplicationEngine
@@ -2467,6 +2469,14 @@ fn main() {
     // (The harness tests' QML ends with its own status.)
     remove_other_qml_caches();
     let _qml_status = app.as_mut().map(|app| app.exec()).unwrap_or(0);
+    // Main.qml didn't load (a damaged install, TASK-1137): from here on
+    // another launch starts by itself, as this one has no window to show. It
+    // waits for this process's instance lock, so the rest of the way out
+    // stays well under HANDOVER_WAIT.
+    let load_failed = load_failure::happened();
+    if load_failed && single {
+        load_failure::give_up_instance_socket();
+    }
     // --quit-signal-slow-test (with --quit-signal-test): a quit that takes
     // 12 s after the event loop took it (a hang-up, held cancels, drafts on
     // their way), which the stuck-quit guard must not cut off (TASK-1202).
@@ -2475,13 +2485,19 @@ fn main() {
         eprintln!("quit-signal-slow-test: the quit takes 12 s");
         std::thread::sleep(std::time::Duration::from_secs(12));
     }
-    // A harness run's exit status is the one its QML ended it with, whichever
-    // way it ends below: 7 where its top-level file or its own mode file
-    // didn't load (TASK-1136), 3 where the picture timer cut a mode short
-    // (TASK-1046), 1 where --harness-modes-check or --banner-screen-test
-    // found a fault.
+    // The run's exit status, whichever way it ends below. 7 where the
+    // top-level QML file didn't load, in every build (TASK-1137): it wins, as
+    // nothing of the run's own QML was there to end it with another. Else, in
+    // a harness run, the one its QML ended it with: 7 where its own mode file
+    // didn't load (TASK-1136; the log's "HARNESS-MODES FAILED" line, where
+    // the first 7 has "didn't load; quitting"), 3 where the picture timer cut
+    // a mode short (TASK-1046), 1 where --harness-modes-check or
+    // --banner-screen-test found a fault.
+    if load_failed {
+        EXIT_OVERRIDE.store(load_failure::STATUS, std::sync::atomic::Ordering::SeqCst);
+    }
     #[cfg(feature = "test-harness")]
-    if _qml_status != 0 {
+    if !load_failed && _qml_status != 0 {
         EXIT_OVERRIDE.store(_qml_status, std::sync::atomic::Ordering::SeqCst);
     }
     // A harness run that changed the device's config fails (TASK-1047); one
@@ -2541,6 +2557,12 @@ fn main() {
         write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the run's status.
         unsafe { libc::_exit(exit_status(status)) };
+    }
+    // Main.qml didn't load: tell the user, now that the notifications of
+    // before are closed. (Not in test runs, nor for --check-web, which has
+    // ended above: whoever started them reads the log and the exit status.)
+    if load_failed && !teams_cli::api::harness_guard::harness_run() {
+        load_failure::tell(&log_path());
     }
     // Teams' Save and restart (and Sign out, which restarts to clear the
     // web storage): start again with the same arguments, straight away.
@@ -2639,7 +2661,8 @@ fn exit_without_static_teardown() -> ! {
 }
 
 /// A status the run's end set instead of `status` (a harness run that
-/// changed the device's config, TASK-1047), else `status`.
+/// changed the device's config, TASK-1047; QML that didn't load,
+/// [`load_failure::STATUS`]), else `status`.
 static EXIT_OVERRIDE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
 fn exit_status(status: i32) -> i32 {
     match EXIT_OVERRIDE.load(std::sync::atomic::Ordering::SeqCst) {
