@@ -493,6 +493,56 @@ async fn a_group_chats_picture_merges_its_first_three_other_members() {
     assert!(photo(&client, PhotoOwner::User, OTHER, "x").await.is_err());
 }
 
+/// A group chat's own picture is asked for with the stored image's address,
+/// the merged one of its members only when that's wanted.
+#[tokio::test]
+async fn a_group_chats_own_picture_goes_before_the_merged_one() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mint(&server);
+    let thread = "19:own-picture@thread.v2";
+    let stored =
+        "https://us-api.asm.skype.com/v1/objects/0-wus-d1-ab/views/avatar_fullsize?a=1&b=2";
+    server.json(
+        "GET",
+        "https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aown-picture%40thread.v2",
+        200,
+        json!({
+            "members": [{"id": format!("8:orgid:{ME_OID}")}, {"id": "8:orgid:own-b"}],
+            "properties": {"picture": format!("URL@{stored}")}
+        }),
+    );
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/fetchShortProfile"),
+        200,
+        json!({"value": [{"mri": "8:orgid:own-b", "displayName": "Bea & Cy"}]}),
+    );
+    let own = format!("{MT}/beta/users/{ME_OID}/threads/{thread}/properties/pictureV2");
+    server.on("GET", &own, |_| Reply::bytes(200, "image/png", vec![8]));
+    let merged = format!("{MT}/beta/users/{ME_OID}/mergedProfilePicturev2");
+    server.on("GET", &merged, |_| Reply::bytes(200, "image/png", vec![9]));
+    assert_eq!(
+        photo(&client, PhotoOwner::Chat, thread, "").await.unwrap(),
+        Some(vec![8])
+    );
+    let got = server.requests_to(&own);
+    assert_eq!(got[0].query("documentUrl").as_deref(), Some(stored));
+    assert_eq!(got[0].query("size").as_deref(), Some("HR64x64"));
+    let users: serde_json::Value =
+        serde_json::from_str(&got[0].query("usersInfo").unwrap()).unwrap();
+    assert_eq!(users[0]["displayName"], "Bea & Cy");
+
+    let only_merged = format!("{thread}{MERGED_ONLY}");
+    assert_eq!(
+        photo(&client, PhotoOwner::Chat, &only_merged, "")
+            .await
+            .unwrap(),
+        Some(vec![9])
+    );
+    assert_eq!(server.requests_to(&merged)[0].query("documentUrl"), None);
+}
+
 #[tokio::test]
 async fn teams_free_pictures_use_the_middle_tiers_cookie_and_origin() {
     let server = MockServer::start();
