@@ -4667,7 +4667,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         client.chat_service_url(),
         limit
     );
-    let _listing = ListReading::start(client);
+    let listing = ListReading::start(client);
     let resp = client.chat_get(&url).await?;
 
     let mut raw: serde_json::Value = resp
@@ -4828,6 +4828,11 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
         .context("Failed to parse conversations response")?;
 
     let conversations = body.conversations.unwrap_or_default();
+    // (What's listed is known from here on: the bots' chats that wait for the
+    // list, `first_list_read`, wait for its pages, not for the names and
+    // titles read below; TASK-0893.)
+    note_listed(client, whole_list.then(|| listed_in(&conversations)));
+    drop(listing);
     // The same conversations as JSON, for the unread rule.
     let raw_convs: &[serde_json::Value] = raw
         .get("conversations")
@@ -5351,12 +5356,7 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
                 .and_then(|p| live_call(&p.extra, now_secs)),
             muted,
             settings_mute,
-            messaging_disabled: conv
-                .thread_properties
-                .as_ref()
-                .and_then(|p| p.extra.get("messagingdisabled"))
-                .and_then(|v| v.as_str())
-                .is_some_and(|v| v.eq_ignore_ascii_case("true")),
+            messaging_disabled: messaging_off(conv),
             disabled: conv
                 .thread_properties
                 .as_ref()
@@ -5451,7 +5451,6 @@ pub async fn list_chats_data(client: &TeamsClient, limit: usize) -> Result<Vec<C
     // Teams' Most recent order (checked on winpc 2026-11-15: an empty Meet
     // now chat joined after a one-on-one's last message lists above it).
     chats.sort_by(|a, b| b.activity_ms.cmp(&a.activity_ms));
-    note_listed(client, whole_list.then_some(&chats[..]));
     debug_threads(client, &me).await;
     Ok(chats)
 }
@@ -5534,21 +5533,37 @@ fn lister(client: &TeamsClient) -> String {
     k
 }
 
+/// Whether messaging is turned off in a chat, as the list gives it.
+fn messaging_off(conv: &Conversation) -> bool {
+    conv.thread_properties
+        .as_ref()
+        .and_then(|p| p.extra.get("messagingdisabled"))
+        .and_then(|v| v.as_str())
+        .is_some_and(|v| v.eq_ignore_ascii_case("true"))
+}
+
+/// A list read's chats for [`note_listed`]: each one's id, in lower case,
+/// and whether messaging is off in it.
+fn listed_in(conversations: &[Conversation]) -> std::collections::HashMap<String, bool> {
+    conversations
+        .iter()
+        .filter_map(|c| {
+            let id = c.id.as_deref().filter(|id| !id.is_empty())?;
+            let extra = c.thread_properties.as_ref().map(|p| &p.extra);
+            (!is_system_stream(id, extra)).then(|| (id.to_ascii_lowercase(), messaging_off(c)))
+        })
+        .collect()
+}
+
 /// The last list read's chats, or None when it read only part of the
 /// list (an older slice failed, or the slices ran past their cap): what a
 /// partial list leaves out may still exist, so none counts as listed.
-fn note_listed(client: &TeamsClient, chats: Option<&[ChatInfo]>) {
+fn note_listed(client: &TeamsClient, chats: Option<std::collections::HashMap<String, bool>>) {
     let mut listed = LISTED.write().unwrap_or_else(|e| e.into_inner());
     let listed = listed.get_or_insert_with(Default::default);
     match chats {
         Some(chats) => {
-            listed.insert(
-                lister(client),
-                chats
-                    .iter()
-                    .map(|c| (c.id.to_ascii_lowercase(), c.messaging_disabled))
-                    .collect(),
-            );
+            listed.insert(lister(client), chats);
         }
         None => {
             listed.remove(&lister(client));

@@ -1347,17 +1347,13 @@ async fn a_bots_chat_is_found_either_way_round() {
     // TASK-0893: once the chat list was read, it says which chat exists: the
     // listed one's thread alone is read (for the block), and a bot with no
     // listed chat reads nothing.
-    let listed_chat = |id: &str| ChatInfo {
-        id: id.into(),
-        ..Default::default()
-    };
     server.json(
         "GET",
         &thread_url(&second),
         200,
         json!({"id": second, "properties": {"messagingdisabled": "true"}}),
     );
-    note_listed(&client, Some(&[listed_chat(&second)]));
+    note_listed(&client, Some([(second.clone(), false)].into()));
     let before = server.requests().len();
     assert_eq!(bot_chat(&client, bot).await, Some((second.clone(), true)));
     let sent: Vec<String> = server.requests()[before..]

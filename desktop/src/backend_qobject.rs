@@ -3550,8 +3550,8 @@ impl qobject::Backend {
     /// to show it), so a change made elsewhere, even while OST was closed,
     /// shows.
     pub(super) fn check_chat_picture(self: Pin<&mut Self>, chat: &str) {
-        // (A fetch on its way read the thread first: it brings the picture
-        // the thread names now, and notes it.)
+        // (A fetch on its way brings the picture the thread named when it was
+        // last read, by it or by another reader just before, and notes it.)
         let fetching = format!("chat:{chat}\u{1f}");
         if self
             .rust()
