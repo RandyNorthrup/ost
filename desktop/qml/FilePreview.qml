@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
-import QtQuick.Pdf
 
 // Teams' file Preview (OneDrive's viewer, docs/spec/file-preview.md): over
 // the whole view, a rgba(0,0,0,.4) backdrop under a rgba(31,31,31,.88)
