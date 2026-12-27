@@ -250,6 +250,23 @@ Item {
             onStop("opener")
         }
 
+        // By the mouse the question starts on no button, whatever it was on last.
+        function test_discard_by_mouse() {
+            template()
+            tabTo("Cancel")
+            keyClick(Qt.Key_Return)
+            on("No, go back")
+            keyClick(Qt.Key_Escape)
+            on("Cancel")
+            named(dlg.contentItem, "Team name")[0].forceActiveFocus()
+            mouseClick(named(dlg.contentItem, "Cancel")[0])
+            tryVerify(() => named(top.Window.contentItem, "No, go back").length === 1)
+            compare(outline(named(top.Window.contentItem, "No, go back")[0]).visible, false)
+            tabs(["No, go back"])
+            keyClick(Qt.Key_Escape)
+            onField("Team name")
+        }
+
         function test_a_clones_boxes() {
             dlg.startClone({ id: "g1", name: "Old", people: 3 })
             tryVerify(() => dlg.opened)

@@ -732,6 +732,8 @@ Popup {
     Popup {
         id: discard
         property bool byKeys: false
+        // (The scope would keep the stop left.)
+        onAboutToShow: contentItem.focus = true
         onOpened: if (byKeys) goBack.forceActiveFocus(Qt.TabFocusReason)
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
