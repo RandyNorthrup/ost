@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@th3noname'
 created_date: '2026-12-25T23:26:00Z'
-updated_date: '2026-12-27T14:06:29Z'
+updated_date: '2026-12-27T15:44:12Z'
 labels:
   - calls
   - bug
@@ -48,4 +48,7 @@ B and A are the core. th3noname takes it (#860, 2026-12-25); we run #3 live for 
 - E fixed: with transport-wide feedback going on, a REMB older than REMB_STALE (5 s) stops bounding the estimate; one still sent stands.
 - F fixed: once a probe went unanswered before any transport-wide feedback came, none goes until some has.
 - AC #3 (live) is still open.
+
+- AC #2: logged on a move of 5 % or a change of bound, not on every change: with transport-wide feedback that would be about 10 lines a second.
+- A sender under ALR_RATIO of the estimate gets the first report-loss cut and no more until it sends near the cap (loss on a link it barely uses isn't its own).
 <!-- SECTION:NOTES:END -->
