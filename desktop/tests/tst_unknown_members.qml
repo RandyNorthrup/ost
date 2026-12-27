@@ -77,6 +77,22 @@ Item {
             compare(c.externalPerson.name, "Launch")
         }
 
+        // A chat with a bot that only sends notifications takes no messages.
+        function test_a_chat_with_a_bot_that_takes_no_messages() {
+            const c = createTemporaryObject(convoC, top, { chatId: chat, isGroup: false })
+            const bot = { mri: "28:news", name: "", mail: "" }
+            chatBackend.mockCalls = []
+            chatBackend.chatMembersJson = JSON.stringify([me, bot])
+            compare(chatBackend.mockCalls.filter(m => m[0] === "loadBotMessaging").map(m => m.slice(1)), [[chat, bot.mri]])
+            compare(c.composeForTest().blockedText, "")
+            chatBackend.botMessagingKnown(chat, true)
+            compare(c.composeForTest().blockedText, "You cannot send messages to this bot")
+            // Not one to mention, and by its messages' name in the list.
+            compare(names(c.composeForTest().mentionables), [])
+            c.messages = [{ id: "1", kind: "message", text: "News", html: "News", sender: "Newsbot", sender_mri: bot.mri, time: "2026-12-23T10:00:00Z", files: [] }]
+            compare(names(c.detailsMembers()), ["Me", "Newsbot"])
+        }
+
         function reply(members) { backend.eventsReply("convmembers:" + chat, JSON.stringify(members)) }
         // (One short step at a time, the next one far off: a slow run counts
         // the same.)
@@ -86,8 +102,10 @@ Item {
             c.loadWindowChat()
             const first = asked()
             verify(first > 0)
-            // Everyone has a name: nothing to ask.
+            // Everyone has a name (a bot has none here): nothing to ask.
             reply([me, ann])
+            compare(c.namesTimerForTest().running, false)
+            reply([me, { mri: "28:news", name: "", mail: "" }])
             compare(c.namesTimerForTest().running, false)
             compare(asked(), first)
             reply([me, ann, lost])

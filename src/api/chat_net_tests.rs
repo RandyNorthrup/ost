@@ -938,6 +938,49 @@ async fn a_teams_free_member_lists_whichever_service_refuses() {
     );
 }
 
+/// A chat with a bot has the bot as its other member (TASK-1350: it was left
+/// out, so "You cannot send messages to this bot" never showed); a larger
+/// chat's people list has no bots, as in Teams.
+#[tokio::test]
+async fn a_bot_is_a_member_of_a_chat_of_two_only() {
+    let server = MockServer::start();
+    let client = server.sign_in();
+    mock_aad(&server, "test-mt");
+    let bot = "28:13500000-0000-0000-0000-0000000000e1";
+    let ann = "8:orgid:13500000-0000-0000-0000-0000000000e2";
+    let thread = "19:members-bot1350@unq.gbl.spaces";
+    server.json(
+        "GET",
+        &thread_url(thread),
+        200,
+        json!({"members": [{"id": me_mri()}, {"id": bot}]}),
+    );
+    mock_short_profiles(
+        &server,
+        SHORT_PROFILE,
+        vec![
+            json!({"mri": me_mri(), "displayName": "Test User"}),
+            json!({"mri": ann, "displayName": "Ann Alpha"}),
+        ],
+    );
+    let row = |mri: &str, name: &str| (mri.to_string(), name.to_string());
+    assert_eq!(names_of(&client, thread).await, [row(bot, "")]);
+    // (Nobody looks a bot's name up as a person's.)
+    assert!(
+        server
+            .requests_to("https://graph.microsoft.com/")
+            .is_empty()
+    );
+    let group = "19:members-bots1350@thread.v2";
+    server.json(
+        "GET",
+        &thread_url(group),
+        200,
+        json!({"members": [{"id": me_mri()}, {"id": bot}, {"id": ann}]}),
+    );
+    assert_eq!(names_of(&client, group).await, [row(ann, "Ann Alpha")]);
+}
+
 /// A name learnt elsewhere (a message of theirs) names a member no lookup
 /// does.
 #[tokio::test]

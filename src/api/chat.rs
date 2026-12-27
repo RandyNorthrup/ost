@@ -2806,17 +2806,20 @@ async fn names_beside_profiles(
 /// Someone no lookup names is listed with an empty name, as Teams lists and
 /// counts them ("Unknown User"; TASK-1350): a list of the chat's people
 /// shows them, one to pick from by name leaves them out.
+///
+/// A bot is a member only of a chat of two, as in Teams, which lists a larger
+/// chat's bots apart from its people: so a chat with a bot knows who it is
+/// with (whether it takes messages). It has no profile, and no name here.
 pub async fn chat_members(client: &TeamsClient, thread: &str) -> Result<Vec<Member>> {
     let me = client
         .self_mri()
         .map(|m| m.to_ascii_lowercase())
         .unwrap_or_default();
-    // (Bots have no profile, and no name here: they are left out.)
-    let ids: Vec<String> = thread_member_ids(client, thread)
-        .await?
-        .into_iter()
-        .filter(|m| !m.starts_with("28:"))
-        .collect();
+    let bot = |m: &str| m.starts_with("28:");
+    let mut ids = thread_member_ids(client, thread).await?;
+    if ids.len() > 2 {
+        ids.retain(|m| !bot(m));
+    }
     // (Apart: when one of the two services refuses, the other's people keep
     // their names.)
     let (consumers, others): (Vec<String>, Vec<String>) = ids
@@ -2888,7 +2891,7 @@ pub async fn chat_members(client: &TeamsClient, thread: &str) -> Result<Vec<Memb
     for (mri, (name, _)) in &profiles {
         super::messages::remember_name(mri, name);
     }
-    let unnamed = ids.iter().filter(|m| !profiles.contains_key(*m));
+    let unnamed = ids.iter().filter(|m| !profiles.contains_key(*m) && !bot(m));
     let beside = names_beside_profiles(client, unnamed.cloned().collect()).await;
     let mut out = Vec::new();
     for mri in ids {

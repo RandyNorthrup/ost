@@ -668,6 +668,49 @@ async fn chat_members_come_with_their_presence() {
     );
 }
 
+/// A chat with a bot has the bot in its list, with no name (TASK-1350), and
+/// the presence service is asked about people only.
+#[tokio::test]
+async fn a_chats_bot_is_listed_and_not_asked_for_its_presence() {
+    let server = MockServer::start();
+    server.sign_in();
+    server.mint_tokens();
+    let me = me();
+    let bot = "28:0e1a0000-0000-4000-8000-00000010e0b1";
+    threads(
+        &server,
+        vec![(
+            "members-bot",
+            json!({"members": [{"id": me}, {"id": bot}], "properties": {}}),
+        )],
+    );
+    server.json(
+        "POST",
+        &format!("{MT}/beta/users/fetchShortProfile"),
+        200,
+        json!({"value": [{"mri": me, "displayName": "Test User"}]}),
+    );
+    server.json(
+        "POST",
+        &format!("{UPS}/v1/presence/getpresence/"),
+        200,
+        json!([]),
+    );
+    let list: serde_json::Value = serde_json::from_str(
+        &members_with_presence("19:members-bot@thread.v2")
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(list.as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        (&list[1]["mri"], &list[1]["name"]),
+        (&json!(bot), &json!(""))
+    );
+    let asked = server.requests_to(&format!("{UPS}/v1/presence/getpresence/"));
+    assert_eq!(asked[0].json(), json!([{ "mri": me }]));
+}
+
 const BREAKOUT: &str = "https://teams.microsoft.com/api/mt/amer/beta/breakoutRoom/";
 
 /// The breakout rooms' service with two rooms (Room 1 with someone in it,

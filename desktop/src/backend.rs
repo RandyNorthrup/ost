@@ -16484,7 +16484,11 @@ async fn members_with_presence(thread: &str) -> anyhow::Result<String> {
     let client = TeamsClient::new().await?;
     let members = api::chat_members(&client, thread).await?;
     // Everyone's presence, as Teams' people flyout shows it.
-    let mris: Vec<String> = members.iter().map(|m| m.mri.clone()).collect();
+    let mris: Vec<String> = members
+        .iter()
+        .map(|m| m.mri.clone())
+        .filter(|m| teams_cli::identity::is_person_mri(m))
+        .collect();
     let presence = teams_cli::api::presence::get_presences(
         &teams_cli::auth::token_hosts::http_client(),
         &mris,

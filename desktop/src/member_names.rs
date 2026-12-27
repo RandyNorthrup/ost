@@ -43,9 +43,8 @@ impl Turns {
     }
 }
 
-/// Whether member `m` (`chat_members`' JSON) is somebody else whose name no
-/// lookup gave.
-fn unnamed(m: &Value) -> bool {
+/// Whether member `m` (`chat_members`' JSON) is somebody else without a name.
+fn nameless(m: &Value) -> bool {
     m["me"].as_bool() != Some(true) && m["name"].as_str().is_none_or(|n| n.trim().is_empty())
 }
 
@@ -59,6 +58,12 @@ pub(super) fn or_unknown(name: &str) -> String {
     }
 }
 
+/// Whether member `m` is somebody else whose name no lookup gave. (A bot's is
+/// never looked up.)
+fn unnamed(m: &Value) -> bool {
+    nameless(m) && !m["mri"].as_str().is_some_and(|m| m.starts_with("28:"))
+}
+
 /// `members` (a JSON array) without the people no lookup named: for a list
 /// to pick from by name, such as the call's suggestions (Teams leaves them
 /// out of those too).
@@ -66,7 +71,7 @@ pub(super) fn named_only(members: &str) -> String {
     let Ok(mut list) = serde_json::from_str::<Vec<Value>>(members) else {
         return members.to_string();
     };
-    list.retain(|m| !unnamed(m));
+    list.retain(|m| !nameless(m));
     serde_json::to_string(&list).unwrap_or_else(|_| members.to_string())
 }
 
@@ -144,6 +149,10 @@ mod tests {
         let (at, shown) = reads(&[NAMED]).await;
         assert_eq!(at, [0]);
         assert_eq!(shown, [Some(NAMED.to_string())]);
+        // (Nor is a chat with a bot, which has no name here.)
+        let bot = r#"[{"mri":"8:me","name":"Me","me":true},{"mri":"28:b","name":""}]"#;
+        assert_eq!(reads(&[bot]).await.0, [0]);
+        assert_eq!(named_only(bot).matches("mri").count(), 1);
         // (One that couldn't be read at all isn't asked for again here.)
         assert_eq!(reads(&[""]).await.0, [0]);
     }

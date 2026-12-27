@@ -956,8 +956,12 @@ Rectangle {
     property var windowMembers: []
     /// What the People list writes for someone no lookup named (their name
     /// is empty): Teams lists and counts them (TASK-1350). A list to pick
-    /// from by name leaves them out.
-    function memberTitle(m) { return m.name || qsTr("Unknown user", "messaging:kmddh5x4") }
+    /// from by name leaves them out. (A bot, the other member of a chat of
+    /// two, by the name on its messages.)
+    function memberTitle(m) {
+        const said = m.name ? null : root.messages.find(x => x.sender_mri === m.mri && !!x.sender)
+        return m.name || (said ? said.sender : qsTr("Unknown user", "messaging:kmddh5x4"))
+    }
     /// Those names are asked for again, ever more rarely, while the chat
     /// stays open: here for a window of its own, for the main window in
     /// member_names.rs.
@@ -968,7 +972,7 @@ Rectangle {
         id: namesTimer
         interval: root.namesAgain[root.namesAsked] || 0
         repeat: true
-        running: root.popout && root.namesAsked < root.namesAgain.length && root.windowMembers.some(m => !m.me && !m.name)
+        running: root.popout && root.namesAsked < root.namesAgain.length && root.windowMembers.some(m => !m.me && !m.name && String(m.mri || "").indexOf("28:") !== 0)
         onTriggered: { root.namesAsked++; root.askWindowMembers() }
     }
     function askWindowMembers() { Backends.core.eventsRequest("chatMembers", "convmembers:" + chatId, JSON.stringify({ thread: chatId })) }
