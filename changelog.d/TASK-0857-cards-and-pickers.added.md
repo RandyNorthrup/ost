@@ -11,3 +11,6 @@
 - Keyboard: a meeting's card in a channel works by keyboard: Tab reaches the
   meeting, More options and Join, and Enter or Space presses them
   (TASK-0857).
+- Keyboard: Drafts works by keyboard: Tab reaches the Channels and Chats
+  filters and the drafts, the arrows move along them, and Enter or Space
+  opens a draft (TASK-0857).
