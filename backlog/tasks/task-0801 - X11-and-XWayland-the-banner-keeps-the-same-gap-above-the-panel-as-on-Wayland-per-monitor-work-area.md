@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-14T03:39:00Z'
-updated_date: '2026-12-27T02:16:00Z'
+updated_date: '2026-12-27T02:19:00Z'
 labels:
   - desktop
   - notifications
@@ -44,5 +44,5 @@ Cause: with several monitors Qt 6.10.2's availableGeometry() under X11 is the wh
 
 Known limits: a margin a window manager keeps without a dock is missed with several monitors, more than one X screen (:0.1) keeps Qt's area, and a panel that appears while a banner is up doesn't move it; all three as before.
 
-Along with it: a harness run exits with the status its QML ended it with. main.rs passed it on for two flags and the load failure only, so a run the picture timer cut short exited 0 instead of 3 (TASK-1046).
+Along with it: a harness run exits with the status its QML ended it with. main.rs passed it on for two flags and the load failure only, so a run the picture timer cut short exited 0 instead of 3.
 <!-- SECTION:NOTES:END -->
