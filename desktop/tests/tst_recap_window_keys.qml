@@ -76,6 +76,17 @@ Item {
             keyClick(Qt.Key_Backtab)
             on("Are these notes useful? Like")
         }
+        // The AI summary's page scrolls to the stop the keyboard goes to
+        // (FocusFollow): past thirty topics, the notes' Like is in sight.
+        function test_the_summary_scrolls_to_the_keyboard() {
+            notes(Array.from({ length: 30 }, (_, i) => "Topic " + i))
+            start()
+            tabs(["Audio recap", "Manage", "Speakers", "Attendance", "AI summary", "Copy all", "Expand all", "Topic 0 Summary", "Are these notes useful? Like"])
+            const like = focused(), flick = (() => { let at = like.parent; while (at && !(at instanceof Flickable)) at = at.parent; return at })()
+            verify(flick && flick.contentHeight > flick.height * 2, "a page longer than its view")
+            const y = like.mapToItem(flick, 0, 0).y
+            verify(flick.contentY > 0 && y >= 0 && y + like.height <= flick.height + 0.5, "in sight: " + y + " of " + flick.height)
+        }
         function test_home() {
             start()
             keyClick(Qt.Key_Return)

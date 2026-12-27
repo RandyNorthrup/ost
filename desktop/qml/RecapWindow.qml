@@ -6,7 +6,6 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Controls.Basic
 import com.ost.desktop
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 import "roving.mjs" as Roving
@@ -636,8 +635,8 @@ Window {
                 }
                 Flickable {
                     id: aiFlick
-                    readonly property Item focusedItem: Window.activeFocusItem
-                    onFocusedItemChanged: FocusScroll.reveal(aiFlick, focusedItem)
+                    // (Scrolls to the keyboard's focus, not under a press.)
+                    FocusFollow { view: aiFlick }
                     y: 49; width: parent.width; height: parent.height - y - 1
                     clip: true; contentHeight: aiColumn.height + 8; boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar { policy: aiFlick.contentHeight > aiFlick.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
@@ -1027,8 +1026,8 @@ Window {
                 }
                 Flickable {
                     id: summaryFlick
-                    readonly property Item focusedItem: Window.activeFocusItem
-                    onFocusedItemChanged: FocusScroll.reveal(summaryFlick, focusedItem)
+                    // (Scrolls to the keyboard's focus, not under a press.)
+                    FocusFollow { view: summaryFlick }
                     y: cards.height + 16; width: parent.width; height: parent.height - y
                     contentHeight: sumCol.implicitHeight; clip: true
                     boundsBehavior: Flickable.StopAtBounds
