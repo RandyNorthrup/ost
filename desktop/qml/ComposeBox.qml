@@ -47,6 +47,9 @@ import "mark_key.mjs" as MarkKey
 //   becomes "Add a subheading" 12 under it.
 Item {
     id: root
+    /// Popups declared in an item of their own, and what has some
+    /// (close_popups.mjs).
+    readonly property var morePopups: [olderCard, schemes, sendToMenu, formatBar, loopCard, editLoopCard]
     // The window's theme and backends (Main.qml's), each read once here.
     readonly property Theme th: theme
     readonly property var app: Backends.core

@@ -16,6 +16,7 @@ import "audio_dropin.mjs" as AudioDropIn
 import "returned_files.mjs" as ReturnedFiles
 import "box_card.mjs" as BoxCard
 import "chat_session.mjs" as ChatSession
+import "close_popups.mjs" as ClosePopups
 
 // The open chat: header with tabs and actions, message list, compose box.
 Rectangle {
@@ -1404,7 +1405,9 @@ Rectangle {
         parentItem: root
         component: Component {
             LeaveChatDialog {
-                onConfirmed: removeHistory => { const id = root.chatId; Backends.chat.leaveChat(id); if (removeHistory) Backends.chat.removeChatHistory(id) }
+                property string chat: ""
+                onAboutToShow: chat = root.chatId
+                onConfirmed: removeHistory => { Backends.chat.leaveChat(chat); if (removeHistory) Backends.chat.removeChatHistory(chat) }
             }
         }
     }
@@ -1439,13 +1442,16 @@ Rectangle {
     ConfirmDialog {
         id: groupCallConfirm
         property bool video: false
+        property string chat: ""
+        onAboutToShow: chat = root.chatId
         dialogWidth: 600
         bodyless: true
         body: ""
         title: qsTr("Are you sure you want to call everyone in the group?", "calling:k2mjfalip")
         cancelText: qsTr("Cancel", "calling:k9przwwus")
         confirmText: qsTr("Confirm", "calling:k2w4a4b0a")
-        onConfirmed: groupCallConfirm.video ? root.videoCall() : root.call()
+        // (The call is the open chat's.)
+        onConfirmed: if (chat === root.chatId) { if (video) root.videoCall(); else root.call() }
     }
     ConfirmDialog {
         id: removeHistoryAsk
@@ -1453,7 +1459,9 @@ Rectangle {
         title: qsTr("Remove chat history?")
         body: qsTr("This will remove the chat from your list and search. It affects you only.")
         confirmText: qsTr("Remove")
-        onConfirmed: Backends.chat.removeChatHistory(root.chatId)
+        property string chat: ""
+        onAboutToShow: chat = root.chatId
+        onConfirmed: Backends.chat.removeChatHistory(chat)
     }
     // Teams' compose slash commands for this conversation (Teams web
     // 2026-12-09, OST Test 3): every box has the status, /code, /gif,
@@ -1893,7 +1901,16 @@ Rectangle {
     function sendForTest() { root.sendCompose() }
     function chatAppsForTest() { return chatApps }
     function insertTextForTest(t) { compose.insertText(t) }
+    /// What has popups here besides those declared right in this item
+    /// (close_popups.mjs): the header's, and the parts with their own.
+    readonly property var morePopups: [groupPictureDialog, renamePopup, tabOverflowMenu, addTabMenu, tabDropdownMenu, callMenu, liveRosterPopover, ringOthersDialog, groupCallMenu,
+        audiencePop, channelMeetMenu, chatMenu, pinMenu, compose, cloudAttach, msgHost, channelMenu, cardActions, chatApps,
+        channelFilesLoader.item, sharedPane.item, personalFilesLoader.item]
     onChatIdChanged: {
+        // (Before anything of the last chat is put away: what was open over
+        // it was opened for it. What asks to change a chat keeps the chat it
+        // was opened for besides: `chat` of each.)
+        ClosePopups.closePopups(root)
         if (focusLatestPending && focusLatestChat !== chatId) focusLatestPending = false
         msgHost.deleteFailedIds = ({})
         safeZone.end()
@@ -2648,7 +2665,10 @@ Rectangle {
                 // whose box sent the rename, showing that chat, answers
                 // (a pop-out shows another; Codex on #908).
                 property string sentFor: ""
-                function send() { sentFor = root.chatId; Backends.chat.renameChat(root.chatId, nameField.text); close() }
+                // (The chat it was opened over.)
+                property string chat: ""
+                onAboutToShow: chat = root.chatId
+                function send() { sentFor = chat; Backends.chat.renameChat(chat, nameField.text); close() }
                 property string failedText: ""
                 property string failedWhy: ""
                 property string openedText: ""
@@ -7572,12 +7592,14 @@ Rectangle {
         Accessible.name: qsTr("Leave")
     }
     function openAddPeople() {
+        addPeople.chat = root.chatId
         addPeople.members = participants.rosterMembers().map(m => m.mri)
         addPeople.start()
     }
     AddPeopleDialog {
         id: addPeople
-        onAccepted: (people, days) => Backends.chat.addChatMembers(root.chatId, JSON.stringify(people.map(p => p.mri)), days)
+        property string chat: ""
+        onAccepted: (people, days) => Backends.chat.addChatMembers(chat, JSON.stringify(people.map(p => p.mri)), days)
     }
     function addPeopleForTest() { return addPeople }
     // Teams' remove-user-dialog: 600 wide, radius 8; the title 20/28
@@ -7590,10 +7612,11 @@ Rectangle {
         anchors.centerIn: Overlay.overlay
         closePolicy: Popup.CloseOnEscape
         property var member: null
+        property string chat: ""
         // Leaving (yourself): Teams' "Leave the conversation?".
         property bool leaving: false
-        function start(m) { member = m; leaving = false; open() }
-        function startLeave(m) { member = m; leaving = true; open() }
+        function start(m) { chat = root.chatId; member = m; leaving = false; open() }
+        function startLeave(m) { chat = root.chatId; member = m; leaving = true; open() }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         Overlay.modal: Rectangle { color: root.th.dialogScrim }
         Text {
@@ -7633,7 +7656,7 @@ Rectangle {
         function confirm() {
             const m = member
             close()
-            if (m) Backends.chat.removeChatMember(root.chatId, m.mri)
+            if (m) Backends.chat.removeChatMember(chat, m.mri)
         }
     }
     function memberRemoveDialogForTest() { return memberRemoveDialog }

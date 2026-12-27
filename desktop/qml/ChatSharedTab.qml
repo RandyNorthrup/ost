@@ -46,6 +46,8 @@ Item {
     property bool canUpload: true
     /// The chat shown.
     property string chatId: ""
+    /// (close_popups.mjs)
+    readonly property var morePopups: [pillMenu, attach, cardMenu]
     /// Whether the tab shows (it loads when it first shows for a chat).
     property bool shown: false
     /// Open message `id` in the chat (Go to chat).

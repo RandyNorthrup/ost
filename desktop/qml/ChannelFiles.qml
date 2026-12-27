@@ -29,6 +29,8 @@ Item {
     signal load(string teamId, string channelId, string driveId, string itemId)
     signal change(string op, string driveId, string itemId, string arg)
 
+    /// (close_popups.mjs)
+    readonly property var morePopups: [moreMenu, createMenu, actions, createFiles]
     /// The folders opened, from the channel's own: [{name, drive_id, id, web_url}].
     property var trail: []
     readonly property var here: trail.length ? trail[trail.length - 1] : null

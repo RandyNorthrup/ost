@@ -28,6 +28,8 @@ Rectangle {
     readonly property Theme th: theme
     /// The app's backend (the page's icon, links).
     readonly property var be: backend
+    /// Popups declared in an item of their own (close_popups.mjs).
+    readonly property var morePopups: [moreMenu, accessPop, locations]
 
     // Qt WebEngine loaded ahead of this file's first web page, as soon as
     // the intent is known (TASK-0492): loading LoopPageWeb.qml by its address

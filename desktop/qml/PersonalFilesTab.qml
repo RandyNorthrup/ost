@@ -166,6 +166,9 @@ Item {
     // file (its glyph and name, semibold), then Upload a copy and Replace.
     Popup {
         id: conflictDialog
+        /// The file goes on to its own chat (uploadChat) when another opens;
+        /// closing would leave it out (close_popups.mjs).
+        readonly property bool keepsItsChat: true
         property string name: ""
         property string path: ""
         property bool answered: false

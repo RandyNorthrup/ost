@@ -184,6 +184,8 @@ Item {
             onPicked: f => ca.attach([f])
         }
     }
+    /// The popups made here so far (close_popups.mjs).
+    readonly property var morePopups: [attachMenuObj, cloudPickerObj, personalPickerObj, linkDialogObj]
     property var attachMenuObj: null
     function attachMenuNow() { if (!attachMenuObj) attachMenuObj = attachMenuC.createObject(ca); return attachMenuObj }
     Component {

@@ -645,6 +645,9 @@ Item {
             }
         }
     }
+    /// The popups made here so far (close_popups.mjs).
+    readonly property var morePopups: [messageMenuObj, reportDialogObj, customReminderObj, forwardDialogObj, moreActionsMenuObj, immersiveReaderObj, shareToOutlookObj,
+        translationMenuObj, readersMenuObj, whoReactedObj, reactionPickerObj, customizeReactionsObj, emojiPickerObj, customEmojiAddObj]
     property var messageMenuObj: null
     function messageMenuNow() { if (!messageMenuObj) messageMenuObj = messageMenuC.createObject(root); return messageMenuObj }
     Component { id: reportDialogC; ReportDialog { id: reportDialog } }
