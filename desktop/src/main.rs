@@ -2608,7 +2608,7 @@ fn main() {
         let _ = std::io::Write::flush(&mut std::io::stdout());
         write_coverage_profile();
         // SAFETY: as exit_without_static_teardown, with the run's status.
-        unsafe { libc::_exit(status) };
+        unsafe { libc::_exit(exit_status(status)) };
     }
     #[cfg(feature = "test-harness")]
     if glue_test || a11y_press_test.is_some() {

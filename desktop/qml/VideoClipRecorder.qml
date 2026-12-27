@@ -1086,6 +1086,8 @@ Popup {
             // (A plain child: TextArea.flickable would add the padding twice.)
             TextArea {
                 id: promptArea
+                // A pasted emoji's or sticker's picture, asked by netguard.cpp.
+                function ostPicture(url) { return Backends.core.boxPicture(url) }
                 width: promptEdit.width
                 textFormat: TextEdit.RichText
                 property bool loading: false

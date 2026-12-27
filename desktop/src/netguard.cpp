@@ -30,7 +30,7 @@
 //   downloads fails before the others finish: a crash. So a refused
 //   picture never becomes a download at all. (The network guard still
 //   refuses it should anything else ask.) An item with an
-//   `ostPicture(url)` (the message box: emoji, stickers) gets the engine's
+//   `ostPicture(url)` (every rich editor: emoji, stickers) gets the engine's
 //   cached copy instead, once it has landed.
 //
 // And HTML pasted or dropped into an editable rich TextEdit (the compose
@@ -49,12 +49,14 @@
 #include <QtCore/QSet>
 #include <QtCore/QStringList>
 #include <QtCore/QUrl>
+#include <QtGui/QAbstractTextDocumentLayout>
 #include <QtGui/QClipboard>
 #include <QtGui/QDropEvent>
 #include <QtGui/QGuiApplication>
 #include <QtGui/QImage>
 #include <QtGui/QKeyEvent>
 #include <QtGui/QMouseEvent>
+#include <QtGui/QTextBlock>
 #include <QtGui/QTextDocument>
 #include <QtNetwork/QNetworkAccessManager>
 #include <QtNetwork/QNetworkReply>
@@ -254,10 +256,13 @@ public:
         if (m_missing.isEmpty())
             waiting().remove(this);
         // Qt's own redraw for a picture that came later, a private slot of
-        // Text and TextEdit. Without it the document is laid out again:
-        // TextEdit follows its document, Text has forceLayout for it.
+        // Text and TextEdit. Without it the document is laid out again and
+        // drawn anew: TextEdit draws the blocks its layout names, Text has
+        // forceLayout for it.
         if (took && !call("resourceRequestFinished")) {
             doc->markContentsDirty(0, doc->characterCount());
+            for (QTextBlock b = doc->begin(); b.isValid(); b = b.next())
+                emit doc->documentLayout()->updateBlock(b);
             if (m_item->metaObject()->indexOfMethod("forceLayout()") >= 0)
                 call("forceLayout");
         }
