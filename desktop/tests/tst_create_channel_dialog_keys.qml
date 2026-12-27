@@ -133,6 +133,19 @@ Item {
             onField("Channel name")
         }
 
+        // It goes with the dialog, and isn't there when that opens again.
+        function test_the_type_list_goes_with_the_dialog() {
+            start()
+            mouseClick(named(dlg.contentItem, "Choose a channel type")[0])
+            tryVerify(() => named(top.Window.contentItem, shared).length === 1)
+            dlg.close()
+            tryVerify(() => !dlg.visible)
+            tryVerify(() => named(top.Window.contentItem, shared).length === 0, 1000, "closed with it")
+            start()
+            wait(0)
+            compare(named(top.Window.contentItem, shared).length, 0)
+        }
+
         function test_the_layouts_choose() {
             start()
             tabTo("Threads")

@@ -144,6 +144,7 @@ Popup {
     anchors.centerIn: Overlay.overlay
     modal: true; focus: true; width: 600; padding: 24
     height: Overlay.overlay ? Overlay.overlay.height : 680
+    onAboutToHide: typeList.close()
     background: FluentSurface { depth: 64; radius: 8; color: dlg.th.surface }
 
     // A team as the picker shows it: its 32 px picture (radius 4), its name
