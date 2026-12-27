@@ -83,6 +83,15 @@ Item {
         function shownTexts(w) { return all(w.contentItem, it => typeof it.text === "string" && it.text !== "").map(it => it.text) }
         function request(kind) { return top.asked.filter(r => r.kind === kind) }
         function answer(r, v) { backend.eventsReply(r.id, JSON.stringify(v)) }
+        // Save again: the event as the service has it (`now`) is read first.
+        function saveAgain(w, now) {
+            const n = request("update").length, reads = request("event").length
+            press(w, "saveEvent")
+            compare([request("event").length, request("update").length], [reads + 1, n], "the event is read first")
+            answer(request("event")[reads], now || { sessionId: "s1" })
+            compare(request("update").length, n + 1, "then it is saved")
+            return request("update")[n]
+        }
         function press(w, name) { const b = named(w, name); verify(b && b.visible, name); verify(b.usable, name + " can be used"); b.clicked() }
         // The window's page in the test's own window, for real key events.
         function here(w) { const page = w.contentItem.children[0]; page.parent = top; page.width = 1225; page.height = 712
@@ -170,12 +179,10 @@ Item {
             verify(named(w, "publishEvent").usable && named(w, "viewDraft").usable)
 
             // The same event from now on.
-            press(w, "saveEvent")
+            const up = saveAgain(w)
             compare(request("create").length, 2)
-            const up = request("update")
-            compare(up.length, 1)
-            compare([up[0].payload.id, up[0].payload.title, up[0].payload.changedAccess], ["e1", "Quarterly review", false])
-            answer(up[0], { ok: true })
+            compare([up.payload.id, up.payload.title, up.payload.changedAccess], ["e1", "Quarterly review", false])
+            answer(up, { ok: true })
             verify(!w.view.formChanged())
             w.close()
             tryCompare(opener, "windows", {}, 1000, "saved: it closes without asking")
@@ -190,17 +197,74 @@ Item {
             const toggle = all(w.contentItem, it => it.accessibleName === "Enable attendee emails" && it.stateLabel !== undefined)[0]
             all(w.contentItem, it => it.Accessible.role === Accessible.RadioButton && String(it.Accessible.name) === "Public")[0].Accessible.pressAction()
             toggle.toggled(false)
-            press(w, "saveEvent")
-            compare(request("update").length, 0, "the event's own properties first")
-            const read = request("event")
-            answer(read[read.length - 1], { sessionId: "s1", communication: { isReminderEmailEnabled: true, disableAttendeeEmails: false } })
-            const p = request("update")[0].payload
+            const p = saveAgain(w, { sessionId: "s1", communication: { isReminderEmailEnabled: true, disableAttendeeEmails: false } }).payload
             compare([p.access, p.changedAccess, p.changedCapacity, p.sessionId], ["Public", true, false, "s1"])
             compare(p.communication, { isReminderEmailEnabled: true, disableAttendeeEmails: true, isSocialShareEnabled: true })
             answer(request("update")[0], { ok: true })
-            press(w, "saveEvent")
-            const q = request("update")[1].payload
+            const q = saveAgain(w).payload
             compare([q.changedAccess, q.communication], [false, null], "sent once")
+        }
+
+        // The chat a town hall shows is sent also when nobody picked it (left
+        // out, the service decides); a webinar has no such choice.
+        function test_a_town_halls_shown_chat_is_sent() {
+            const w = openForm("townhall")
+            verify(shownTexts(w).indexOf("In meeting only") >= 0)
+            press(w, "saveEvent")
+            compare(request("create")[0].payload.meetingOptions, { allowMeetingChat: "InMeeting" })
+            answer(request("create")[0], { error: "no" })
+            all(w.contentItem, it => it.name === "Meeting chat" && it.chosen)[0].chosen("Disabled")
+            press(w, "saveEvent")
+            compare(request("create")[1].payload.meetingOptions, { allowMeetingChat: "Disabled" })
+            const b = openForm("webinar")
+            press(b, "saveEvent")
+            compare(request("create")[2].payload.meetingOptions, null)
+        }
+
+        // An event read into the form keeps its own chat until another is picked.
+        function test_a_saved_town_halls_chat_stays() {
+            const w = openForm("townhall")
+            w.view.editEvent({ id: "t1", title: "Town hall" })
+            answer(request("event")[0], { type: "Townhall", title: "Town hall", sessionId: "s1", meetingOptions: { allowMeetingChat: "Disabled" } })
+            compare(saveAgain(w).payload.meetingOptions, { allowMeetingChat: "Disabled" })
+            answer(request("update")[0], { ok: true })
+            all(w.contentItem, it => it.name === "Meeting chat" && it.chosen)[0].chosen("Enabled")
+            compare(saveAgain(w).payload.meetingOptions, { allowMeetingChat: "Enabled" })
+        }
+
+        // A Save sends back what the form doesn't show as the service has it
+        // now, not as it was at the first Save: the session the presenters
+        // are saved with, and whether the Events app shows the event
+        // (publishing and the share dialog change that). When the event
+        // can't be read, the window says so and nothing is sent.
+        function test_a_save_starts_from_the_event_as_it_is() {
+            const w = openForm("webinar")
+            press(w, "saveEvent")
+            answer(request("create")[0], { id: "e1", card: { id: "e1", title: "Webinar", state: "Draft", discoverable: false } })
+            field(w, "Title").text = "Quarterly"
+            press(w, "saveEvent")
+            const read = request("event")
+            compare(read.map(r => r.payload.id), ["e1"])
+            answer(read[0], { error: "The service said no" })
+            compare(request("update").length, 0, "nothing without it")
+            verify(named(w, "eventNotice").text.indexOf("The service said no") >= 0, "the window says why")
+            verify(w.view.formChanged(), "still not saved")
+            const sent = now => { const u = saveAgain(w, now); answer(u, { ok: true }); return [u.payload.sessionId, u.payload.discoverable] }
+            compare(sent({ sessionId: "s1", discoverable: false }), ["s1", false])
+            compare(sent({ sessionId: "s1", discoverable: true }), ["s1", true], "shown in the Events app since: it stays there")
+            compare(sent({ sessionId: "s2", discoverable: false }), ["s2", false])
+        }
+
+        // The Emails page opened before the first Save fills once it is saved.
+        function test_the_emails_page_that_waited_is_filled() {
+            const w = openForm("webinar")
+            w.view.showPart("emails")
+            compare(request("emailTemplates").length, 0, "no event yet")
+            press(w, "saveEvent")
+            answer(request("create")[0], { id: "e1", card: { id: "e1", title: "Webinar", state: "Draft" } })
+            compare(request("emailTemplates").map(r => r.payload.id), ["e1"])
+            answer(request("emailTemplates")[0], { emailTemplates: [{ templateType: "EventCancellation" }] })
+            compare((w.view.emailTemplateList || []).length, 1)
         }
 
         // Only a public event's site can be shared: a webinar has the switch
@@ -385,6 +449,7 @@ Item {
             const publish = named(w, "publishEvent")
             publish.clicked()
             compare(request("publish").length, 0)
+            answer(request("event")[0], { sessionId: "s1" })
             answer(request("update")[0], { ok: true })
             const seen = request("overview")
             answer(seen[seen.length - 1], { card: { id: "e1", title: "Final", state: "Draft" }, access: "Public" })

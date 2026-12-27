@@ -2275,9 +2275,10 @@ Rectangle {
         /// The classic form's event is published: its access, registration and
         /// attendee emails stay as they are.
         readonly property bool published: root.classic && !!root.current && root.current.state === "Published"
-        /// The classic town hall's chat (AllowMeetingChat), "In meeting only"
-        /// until picked.
-        readonly property string chatMode: optionChanges.allowMeetingChat || "InMeeting"
+        /// The classic town hall's chat (AllowMeetingChat), sent as shown: the
+        /// one picked, a saved event's own, else "In meeting only" (Teams
+        /// 26334's form sets it so).
+        readonly property string chatMode: optionChanges.allowMeetingChat || (eventOptions && eventOptions.allowMeetingChat) || "InMeeting"
         function setChat(mode) { optionChanges = Object.assign({}, optionChanges, { allowMeetingChat: mode }); chat = mode !== "Disabled" }
         /// What is saved, or a new form's own values: the classic form asks
         /// before it closes with others.
@@ -2296,7 +2297,7 @@ Rectangle {
             mode = "new"; sourceId = ""; sessionId = ""; promo = ""; discoverable = false; zone = root.localZone; zoneOpen = false
             team = []; presenters = []; attendees = []; rooms = []; optionChanges = ({}); eventOptions = null
             attendeeEmails = true; socialShare = false
-            communication = null; kept = snapshot()
+            kept = snapshot()
         }
         // An event's or template's fields into the form (Edit details,
         // Duplicate, Schedule, Edit template).
@@ -2345,7 +2346,8 @@ Rectangle {
                      capacity: townHall ? capacity : large ? 10000 : capacity, baseExperience: !townHall && large,
                      largeAudience: townHall && large, attendeeView: attendeeView,
                      timeZone: zone, team: team, presenters: presenters, attendees: attendees, rooms: rooms,
-                     meetingOptions: Object.keys(optionChanges).length ? optionChanges : null,
+                     meetingOptions: root.classic && townHall ? Object.assign({ allowMeetingChat: chatMode }, optionChanges)
+                         : Object.keys(optionChanges).length ? optionChanges : null,
                      promoImage: promo, sessionId: sessionId, discoverable: discoverable })
         }
         /// Whether closing the classic form would lose something typed or
@@ -2365,26 +2367,23 @@ Rectangle {
                 saving = false
                 if (v.error || made && !v.id) { failed(v.error || ""); return }
                 kept = sent
-                if (made) { mode = "edit"; sourceId = v.id; readSaved() }
+                if (made) { mode = "edit"; sourceId = v.id }
                 root.toast({ text: made ? qsTr("Draft event created") : qsTr("Changes saved", "virtualEvents:k4ghgpdja"), intent: "success" })
+                root.loadEvent(Object.assign({}, root.current || {}, v.card || {}, { id: sourceId, title: p.title }), ok => { if (!then) return; if (ok) then(); else failed("") })
                 // (A page that waited for the event shows it now.)
                 if (made && ["details", "bios", "registration"].indexOf(root.part) < 0) root.showPart(root.part === "theming" ? "details" : root.part)
-                root.loadEvent(Object.assign({}, root.current || {}, v.card || {}, { id: sourceId, title: p.title }), ok => { if (!then) return; if (ok) then(); else failed("") })
             }
             if (made) { root.call("create", p, done); return }
-            // (The event's emails and sharing go whole, as Teams sends them.)
+            // What this form doesn't show goes back as the service has it now:
+            // the session its presenters are saved with, whether the Events
+            // app shows it, and its other communication properties (the
+            // emails and the sharing go whole, as Teams sends them).
             const mail = p.attendeeEmails !== was.attendeeEmails || p.socialShare !== was.socialShare
-            const update = () => root.call("update", Object.assign(p, { id: sourceId, sessionId: sessionId, changedAccess: p.access !== was.access, changedCapacity: p.capacity !== was.capacity,
-                communication: mail ? Object.assign({}, communication, { disableAttendeeEmails: !p.attendeeEmails, isSocialShareEnabled: p.socialShare }) : null }), done)
-            if (mail && !communication) readSaved(v => { if (communication) update(); else done({ error: v.error || " " }) }); else update()
-        }
-        /// The saved event's session (its presenters are saved with it) and
-        /// its communication properties.
-        property var communication: null
-        function readSaved(then) {
             root.call("event", { id: sourceId }, v => {
-                if (!v.error) { sessionId = v.sessionId || ""; communication = v.communication || null }
-                if (then) then(v)
+                if (v.error || mail && !v.communication) { done({ error: v.error || " " }); return }
+                root.call("update", Object.assign(p, { id: sourceId, sessionId: v.sessionId || "", discoverable: !!v.discoverable,
+                    changedAccess: p.access !== was.access, changedCapacity: p.capacity !== was.capacity,
+                    communication: mail ? Object.assign({}, v.communication, { disableAttendeeEmails: !p.attendeeEmails, isSocialShareEnabled: p.socialShare }) : null }), done)
             })
         }
         // Save changes (Edit details) and Edit template's Save.
