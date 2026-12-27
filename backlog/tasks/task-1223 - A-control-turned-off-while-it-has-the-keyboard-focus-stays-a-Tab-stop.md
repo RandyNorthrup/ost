@@ -1,10 +1,11 @@
 ---
 id: TASK-1223
 title: A control turned off while it has the keyboard focus stays a Tab stop
-status: To Do
+status: In Progress
 assignee:
   - '@callbar-agent'
 created_date: '2026-12-26T20:01:00Z'
+updated_date: '2026-12-27T16:20:00Z'
 labels:
   - accessibility
   - bug
@@ -37,4 +38,6 @@ Qt 6.11 offscreen probe (2026-12-26), a focused item whose activeFocusOnTab is b
 - to any other state, turned false: the warning, it stays true after the focus leaves (the bug).
 The probe is kept as a test, desktop/tests/tst_qt_focus_stop_binding.qml (TASK-0857.03's pull request), so a Qt update that changes this shows up.
 Not affected: MeetingForm.qml's pageStart/pageEnd (focus forwarders). The meeting form's own (FormButton, OutlookSwitch, the Outlook bar buttons, the tab and category dialogs) are fixed in TASK-0857.02/.03.
+
+In work 2026-12-27, not on main yet. The choice for #3: the pattern everywhere. The radio-like tiles, tones and page tabs also say `<state> || <id>.activeFocus`, and keep picking as they did, because a click on another tile leaves the focus where it was, which moving the focus first would not cover. Tests: tst_focus_stop_lets_go.qml. The rule for #4 is stops_that_stick in qml_keyboard.py; three places in MeetingForm.qml that never keep the focus or never change are marked `// focus-stop: <why>`.
 <!-- SECTION:NOTES:END -->
