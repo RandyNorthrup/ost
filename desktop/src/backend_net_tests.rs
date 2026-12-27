@@ -823,6 +823,40 @@ async fn breakout_rooms_open_and_close_by_thread() {
     assert_eq!(err.to_string(), "No rooms");
 }
 
+/// Assign participants sends who they are by id, someone no lookup named
+/// too, and nobody's name: the rooms' people are the meeting's data, and
+/// "Unknown user" is only what our own list shows (TASK-1350; the records
+/// as BreakoutTab.qml makes them, tst_breakout_person_record.qml).
+#[tokio::test]
+async fn breakout_people_are_placed_by_id_without_a_name() {
+    let (server, main) = breakout_server();
+    let tenant = teams_cli::test_support::TENANT;
+    let people = json!([
+        {"mri": "8:orgid:ann", "upn": "ann@example.test", "objectId": "ann", "tenantId": tenant, "role": "admin"},
+        {"mri": "8:orgid:lost", "objectId": "lost", "tenantId": tenant, "role": "admin"},
+    ]);
+    breakout_run_at(
+        "assign",
+        &json!({"total": 2, "rooms": [{"thread": "19:meeting_BR2@thread.v2", "participants": people}]}),
+        &main,
+        "",
+    )
+    .await
+    .unwrap();
+    let sent = server.requests_to(&format!("{BREAKOUT}bulk/v2/"));
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].method, "PUT");
+    let body = sent[0].json();
+    assert_eq!(body["totalParticipantCount"], 2);
+    let rooms = body["breakoutRooms"].as_array().unwrap();
+    assert_eq!(rooms.len(), 1, "only the room that changed: {body}");
+    assert_eq!(rooms[0]["participants"], people);
+    // The room's own name isn't sent either (as Teams' dialog saves).
+    for word in ["Unknown", "name", "Name"] {
+        assert!(!body.to_string().contains(word), "{word}: {body}");
+    }
+}
+
 #[tokio::test]
 async fn breakout_rooms_are_added_renamed_announced_and_set() {
     let (server, main) = breakout_server();

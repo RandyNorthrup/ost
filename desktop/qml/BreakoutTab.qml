@@ -208,9 +208,12 @@ Rectangle {
         pool.forEach((id, i) => lists[i % rooms.length].push(id))
         act("assign", { total: people.length, rooms: rooms.map((r, k) => ({ thread: r.thread, participants: lists[k].map(personRecord) })) })
     }
+    // Who goes in a room, as the service gets it: never the name shown
+    // ("Unknown user" is this window's own word), and no address for
+    // someone without one, as Teams leaves it out (TASK-1350).
     function personRecord(id) {
         const p = people.find(x => x.id === id)
-        return p ? { mri: p.id, upn: p.upn, objectId: p.objectId, tenantId: p.tenantId, role: "admin" } : { mri: id }
+        return p ? { mri: p.id, upn: p.upn || undefined, objectId: p.objectId, tenantId: p.tenantId, role: "admin" } : { mri: id }
     }
     Row {
         anchors.right: parent.right; anchors.rightMargin: 20; y: 14; spacing: 5
@@ -396,11 +399,7 @@ Rectangle {
         people: root.people.map(p => ({ id: p.id, name: p.name }))
         onSaved: changes => {
             if (!changes.length) return
-            const record = id => {
-                var p = root.people.find(x => x.id === id)
-                return p ? { mri: p.id, upn: p.upn, objectId: p.objectId, tenantId: p.tenantId, role: "admin" } : { mri: id }
-            }
-            root.act("assign", { total: root.people.length, rooms: changes.map(c => ({ thread: c.thread, participants: c.participants.map(record) })) })
+            root.act("assign", { total: root.people.length, rooms: changes.map(c => ({ thread: c.thread, participants: c.participants.map(root.personRecord) })) })
         }
     }
     BreakoutSettingsDialog {
