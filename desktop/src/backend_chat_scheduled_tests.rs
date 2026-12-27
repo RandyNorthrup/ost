@@ -171,7 +171,7 @@ fn the_list_stays_until_answered_and_a_cancel_waits_out_a_hold() {
     assert!(forget.contains("crate::scheduled_cancels::clear();"));
     // (Another account's state files go at its sign-in here, this too.)
     let stems = backend.find("const PROFILE_STATE_STEMS").unwrap();
-    // (To the list's end: its type, `[&str; 5]`, has a `;` of its own.)
+    // (To the list's end.)
     let stems = &backend[stems..stems + backend[stems..].find("];").unwrap()];
     assert!(stems.contains("CANCELS_STEM"), "{stems}");
 }

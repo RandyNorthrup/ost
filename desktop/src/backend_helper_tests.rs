@@ -1951,11 +1951,9 @@ fn sign_out_removes_only_this_profiles_state_files() {
         "outbox.json",
         "drafts.json",
         "chat-requests.json",
-        "event-forms.json",
         "outbox-test2.json",
         "drafts-test2.json",
         "chat-requests-test2.json",
-        "event-forms-test2.json",
         "desktop.json",
     ];
     for n in names {
@@ -1973,7 +1971,6 @@ fn sign_out_removes_only_this_profiles_state_files() {
             "chat-requests-test2.json",
             "desktop.json",
             "drafts-test2.json",
-            "event-forms-test2.json",
             "outbox-test2.json"
         ]
     );
@@ -1982,6 +1979,22 @@ fn sign_out_removes_only_this_profiles_state_files() {
     remove_state_files_in(&dir, Some("test2"));
     let left = std::fs::read_dir(&dir).unwrap().count();
     assert_eq!(left, 1);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// So does an event's form it kept over a refused sign-in (TASK-1245).
+#[test]
+fn sign_out_removes_only_this_profiles_event_forms() {
+    let dir = std::env::temp_dir().join(format!("ost-event-form-files-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let forms = ["event-forms.json", "event-forms-test2.json"].map(|n| dir.join(n));
+    for f in &forms {
+        std::fs::write(f, b"[]").unwrap();
+    }
+    remove_state_files_in(&dir, None);
+    assert_eq!(forms.each_ref().map(|f| f.exists()), [false, true]);
+    remove_state_files_in(&dir, Some("test2"));
+    assert_eq!(forms.each_ref().map(|f| f.exists()), [false, false]);
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

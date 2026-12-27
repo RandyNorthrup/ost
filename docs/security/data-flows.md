@@ -185,10 +185,11 @@ model (TB1).
   - the account's `accounts.json` entry;
   - the account's web profile, before WebEngine next starts
     (`desktop/src/backend.rs:13356-13416`, `9003-9022`);
-  - the account's `drafts.json`, `outbox.json`, `chat-requests.json` and
-    `event-forms.json`, and its kept timelines, also with `teams-cli logout`
+  - the account's `drafts.json`, `outbox.json` and `chat-requests.json`,
+    and its kept timelines, also with `teams-cli logout`
     (`desktop/src/backend.rs` `forget_signed_out_account_state`,
-    `src/auth/oauth.rs` `remove_desktop_account_files`).
+    `src/auth/oauth.rs` `remove_desktop_account_files`);
+  - its `event-forms.json`, in the same two ways.
 - **Removing an added account** also deletes its profile folder, web
   storage and its own state files (`desktop/src/backend.rs:9031-9059`).
 - **Sign-out leaves:**
