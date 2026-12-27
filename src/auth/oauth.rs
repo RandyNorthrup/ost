@@ -2017,17 +2017,20 @@ mod serialization_tests {
                 Ok(())
             })
             .unwrap();
+        let numbers = || (session.current(), session.sign_in());
+        let new = numbers();
         assert!(!drop_in_session(&session, refused, drop).unwrap());
         assert_eq!(
             *stored.lock().unwrap(),
             Some("new"),
             "the new sign-in's tokens went"
         );
+        assert_eq!(numbers(), new, "the new sign-in goes on (TASK-1069)");
         // None since: the refused one goes, as a new session.
         let refused = session.current() + signed_out_on_this_thread();
         assert!(drop_in_session(&session, refused, drop).unwrap());
         assert_eq!(*stored.lock().unwrap(), None);
-        assert_ne!(session.current() + signed_out_on_this_thread(), refused);
+        assert_eq!(numbers(), (new.0 + 1, new.1 + 1), "it ends, once");
         // The stored sign-in's drop goes this way.
         let src = include_str!("oauth.rs");
         let at = src

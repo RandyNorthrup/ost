@@ -17655,9 +17655,10 @@ fn schedule_urgent_repeats(
             let queued = qt.queue(move |mut this| {
                 let open = this.rust().current_chat_id.to_string() == again.conversation_id;
                 let unread_here = this.rust().unread.contains(&again.conversation_id);
-                // (Signed out while this waited for the Qt thread, where a
-                // sign-out runs too: not under the next account.)
-                let due = sign_in == teams_cli::auth::sign_in()
+                // (Signed out or refused while this waited for the Qt
+                // thread, where both run too: not under the next account,
+                // nor over the sign-in page.)
+                let due = crate::account_restart::still_notifies(sign_in)
                     && urgent_reminder_due(read, unread_here, open, core_window_active());
                 if due {
                     tracing::info!("urgent message notified again (unread)");

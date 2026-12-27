@@ -159,6 +159,31 @@ fn another_or_an_unknown_account_restarts_and_nothing_before_a_load() {
     }
 }
 
+/// An urgent message's reminders come from a timer, not over the socket
+/// (TASK-1069): a refusal, which keeps the tokens until its restart, ends
+/// them too, and so does the sign-in's end.
+#[test]
+fn a_refused_accounts_urgent_reminders_end_before_its_restart() {
+    let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());
+    PUSHES_DROPPED.store(false, Ordering::SeqCst);
+    let sign_in = teams_cli::auth::sign_in();
+    assert!(still_notifies(sign_in), "signed in");
+    assert!(!still_notifies(sign_in.wrapping_sub(1)), "an earlier one's");
+    drop_pushes();
+    assert_eq!(teams_cli::auth::sign_in(), sign_in, "its tokens are there");
+    assert!(!still_notifies(sign_in), "refused");
+    PUSHES_DROPPED.store(false, Ordering::SeqCst);
+    // The reminders ask it, on the Qt thread, before they notify.
+    let src = include_str!("backend_chat.rs");
+    let at = src.find("fn schedule_urgent_repeats(").unwrap();
+    let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
+    let asked = body
+        .find("let due = crate::account_restart::still_notifies(sign_in)\n                    && urgent_reminder_due(")
+        .expect("asked first");
+    let notified = body.find(".maybe_notify(again,").expect("the reminder");
+    assert!(body[asked..notified].contains("if due {"), "{body}");
+}
+
 #[test]
 fn a_policy_refusal_drops_the_sockets_pushes_until_the_same_account_signs_in() {
     let _turn = TURN.lock().unwrap_or_else(|e| e.into_inner());

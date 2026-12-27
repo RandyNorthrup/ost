@@ -593,6 +593,15 @@ pub(crate) fn pushes_dropped() -> bool {
     PUSHES_DROPPED.load(Ordering::SeqCst)
 }
 
+/// Whether what came in the sign-in `sign_in` may still notify by itself
+/// (an urgent message's reminders, TASK-1069): while that sign-in lasts and
+/// wasn't refused. A refusal keeps the tokens until its restart, which a
+/// call we have may hold for long, but the account's notifications go at
+/// once.
+pub(crate) fn still_notifies(sign_in: u64) -> bool {
+    sign_in == teams_cli::auth::sign_in() && !pushes_dropped()
+}
+
 #[cfg(test)]
 #[path = "account_restart_tests.rs"]
 mod tests;
