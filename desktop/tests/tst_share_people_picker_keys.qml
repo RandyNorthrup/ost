@@ -137,7 +137,10 @@ Item {
             tryVerify(() => !!row("Dan"))
             verify(!row("Dan").Accessible.selected && !row("Dot").Accessible.selected, "gone: none marked")
             keyClick(Qt.Key_Return)
-            compare(names(), ["Ann", "Bob", "Cat", "Dev", "Dan"], "and Enter takes the first, as before the arrows")
+            compare(names(), ["Ann", "Bob", "Cat", "Dev"], "gone: Enter takes nobody")
+            verify(row("Dan").Accessible.selected, "it marks the first")
+            keyClick(Qt.Key_Return)
+            compare(names(), ["Ann", "Bob", "Cat", "Dev", "Dan"], "a second Enter takes it")
         }
 
         function test_esc_closes_the_suggestions_first() {
