@@ -124,7 +124,7 @@ Popup {
                     readonly property bool on: pk.place === modelData[0] && !pk.site
                     width: 204; height: 40; radius: 4
                     color: on ? pk.th.pick("#EBEBEB", "#3D3D3D", "#1AEBFF") : nrh.hovered ? pk.th.pick("#F0F0F0", "#2E2E2E", "#1AEBFF") : "transparent"
-                    Rectangle { visible: navRow.on; x: 0; y: 10; width: 3; height: 20; radius: 1.5; color: pk.th.brand }
+                    Rectangle { visible: navRow.on; x: 0; y: 10; width: 3; height: 20; radius: 1.5; color: pk.th.onFill(navRow, pk.th.brand) }
                     FluentIcon { x: 12; anchors.verticalCenter: parent.verticalCenter; size: 16; name: navRow.modelData[2]; color: pk.th.onFill(navRow, pk.ink) }
                     Text {
                         x: 38; anchors.verticalCenter: parent.verticalCenter

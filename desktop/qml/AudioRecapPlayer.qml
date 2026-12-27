@@ -130,18 +130,18 @@ Window {
             Rectangle {
                 id: track
                 x: 16; y: 52; width: 367.3; height: 4; radius: 4; clip: true
-                color: win.th.pick("#E6E6E6", "#3D3D3D", "#FFFFFF")
+                color: win.th.pick("#E6E6E6", "#3D3D3D", "#000000")
                 // Generating: Teams' sweeping gradient.
                 Rectangle {
                     visible: win.state_ === "generating"
                     height: 4; width: parent.width; radius: 4
                     gradient: Gradient {
                         orientation: Gradient.Horizontal
-                        GradientStop { position: 0; color: win.th.pick("#E6E6E6", "#3D3D3D", "#FFFFFF") }
+                        GradientStop { position: 0; color: win.th.pick("#E6E6E6", "#3D3D3D", "#000000") }
                         GradientStop { position: 0.35; color: "#185ABD" }
                         GradientStop { position: 0.7; color: "#47CFFA" }
                         GradientStop { position: 0.92; color: "#B47CF8" }
-                        GradientStop { position: 1; color: win.th.pick("#E6E6E6", "#3D3D3D", "#FFFFFF") }
+                        GradientStop { position: 1; color: win.th.pick("#E6E6E6", "#3D3D3D", "#000000") }
                     }
                     NumberAnimation on x { running: win.state_ === "generating" && win.visible; from: -track.width; to: track.width; duration: 2000; loops: Animation.Infinite }
                 }

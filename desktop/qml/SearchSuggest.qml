@@ -560,7 +560,7 @@ FluentSurface {
             Rectangle {
                 x: 16; anchors.verticalCenter: parent.verticalCenter
                 width: 32; height: 32; radius: 4; color: "transparent"
-                border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
+                border.width: 0.67; border.color: root.th.onFill(erf, root.th.pick("#D1D1D1", "#666666", "#FFFFFF"))
                 Column {
                     anchors.centerIn: parent
                     Text { anchors.horizontalCenter: parent.horizontalCenter; height: 14; verticalAlignment: Text.AlignVCenter; textFormat: Text.PlainText; text: new Date(er.it.start).getDate(); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(erf, root.th.text) }
@@ -578,7 +578,7 @@ FluentSurface {
                 Row {
                     spacing: 6
                     Text { textFormat: Text.StyledText; text: root.eventTime(er.it, root.th.onFill(erf, root.th.brand)); lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(erf, root.th.text) }
-                    Rectangle { visible: !!er.it.who; anchors.verticalCenter: parent.verticalCenter; width: root.th.tableBorder; height: 14; color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF") }
+                    Rectangle { visible: !!er.it.who; anchors.verticalCenter: parent.verticalCenter; width: root.th.tableBorder; height: 14; color: root.th.onFill(erf, root.th.pick("#D1D1D1", "#666666", "#FFFFFF")) }
                     Text { textFormat: Text.PlainText; text: er.it.who || ""; lineHeight: 17; lineHeightMode: Text.FixedHeight; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(erf, root.th.text) }
                 }
             }
@@ -622,7 +622,7 @@ FluentSurface {
                     group: !mr.it.channel
                 }
                 Text { visible: !!mr.it.topic; textFormat: Text.StyledText; text: root.bold(mr.it.topic || ""); font.family: root.th.font; font.pixelSize: 11; color: root.th.onFill(mrf, root.th.textSecondary) }
-                Rectangle { visible: !!mr.it.topic && !!parent.place; anchors.verticalCenter: parent.verticalCenter; width: root.th.tableBorder; height: 12; color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF") }
+                Rectangle { visible: !!mr.it.topic && !!parent.place; anchors.verticalCenter: parent.verticalCenter; width: root.th.tableBorder; height: 12; color: root.th.onFill(mrf, root.th.pick("#D1D1D1", "#666666", "#FFFFFF")) }
                 Text { textFormat: Text.StyledText; text: root.bold(parent.place); font.family: root.th.font; font.pixelSize: 11; color: root.th.onFill(mrf, root.th.textSecondary) }
             }
             Column {

@@ -2178,7 +2178,7 @@ Rectangle {
                         activeFocusOnTab: true
                         Rectangle {
                             anchors.bottom: parent.bottom; width: parent.width; height: 1; radius: 0
-                            color: root.th.brand; visible: dd.activeFocus
+                            color: root.th.onFill(dd, root.th.brand); visible: dd.activeFocus
                         }
                         FluentIcon { visible: !!dd.leadIcon; x: 12; anchors.verticalCenter: parent.verticalCenter; name: dd.leadIcon; size: 16; color: root.th.onFill(dd, dd.leadColor || root.th.text) }
                         Text {

@@ -726,7 +726,7 @@ Item {
                     visible: row.unread
                     x: 9; anchors.verticalCenter: parent.verticalCenter
                     width: 4; height: 4; radius: 2
-                    color: root.th.redForeground1
+                    color: root.th.onFill(row, root.th.redForeground1)
                 }
                 CallFaces {
                     x: 18; anchors.verticalCenter: parent.verticalCenter
@@ -1485,13 +1485,13 @@ Item {
                                     x: vmSlider.leftPadding; y: (vmSlider.height - height) / 2
                                     width: vmSlider.availableWidth; height: 4; radius: 2
                                     color: root.th.pick("#C7C7C7", "#5C5C5C", "#FFFFFF")
-                                    Rectangle { width: vmSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: root.th.brandFill }
+                                    Rectangle { width: vmSlider.visualPosition * parent.width; height: parent.height; radius: 2; color: root.th.hc(root.th.brandFill, root.th.hcHighlight) }
                                 }
                                 handle: Rectangle {
                                     x: vmSlider.leftPadding + vmSlider.visualPosition * (vmSlider.availableWidth - width)
                                     y: (vmSlider.height - height) / 2
                                     width: 20; height: 20; radius: 10
-                                    color: root.th.brandFill
+                                    color: root.th.hc(root.th.brandFill, root.th.hcHighlight)
                                     border.width: 4; border.color: root.th.surface
                                 }
                             }

@@ -323,8 +323,8 @@ Popup {
                         x: 8; anchors.verticalCenter: parent.verticalCenter
                         width: 16; height: 16; radius: 8
                         color: "transparent"
-                        border.color: root.chosen === accountRow.index ? root.th.brandFill : root.th.textSecondary; border.width: 1
-                        Rectangle { visible: root.chosen === accountRow.index; anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: root.th.brandFill }
+                        border.color: root.th.onFill(accountRow, root.chosen === accountRow.index ? root.th.brandFill : root.th.textSecondary); border.width: 1
+                        Rectangle { visible: root.chosen === accountRow.index; anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: root.th.onFill(accountRow, root.th.brandFill) }
                     }
                     Text {
                         x: 36; width: parent.width - 44; anchors.verticalCenter: parent.verticalCenter

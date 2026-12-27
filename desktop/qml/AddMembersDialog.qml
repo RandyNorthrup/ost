@@ -473,7 +473,7 @@ Popup {
                     color: dlg.th.onFill(row, dlg.th.textTertiary)
                 }
             }
-            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.brand }
+            Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; radius: 1; color: dlg.th.onFill(row, dlg.th.brand) }
         }
         IconButton {
             under: row

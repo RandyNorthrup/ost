@@ -463,7 +463,7 @@ Item {
         Rectangle {
             visible: toast.progress >= 0
             anchors.bottom: parent.bottom; x: 4; width: parent.width - 8; height: 2
-            color: toast.th.hc("#F0F0F0", "#FFFFFF")
+            color: toast.th.hc("#F0F0F0", "#000000")
             Rectangle { width: parent.width * Math.max(0, toast.progress); height: 2; color: toast.th.hc("#FFFFFF", "#1AEBFF") }
             Accessible.role: Accessible.ProgressBar
             Accessible.name: toast.title

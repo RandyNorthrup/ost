@@ -103,7 +103,7 @@ Item {
                 Rectangle {
                     objectName: "progress-bar"
                     width: parent.width; height: 4; radius: 2
-                    color: root.th.stroke
+                    color: root.th.hc(root.th.stroke, "#000000")
                     Rectangle { width: parent.width * Math.min(1, root.progress / root.completion); height: parent.height; radius: 2; color: root.th.brand }
                 }
             }

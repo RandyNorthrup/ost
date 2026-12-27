@@ -161,7 +161,7 @@ Popup {
                             width: 16; height: 16; radius: 2
                             color: row.own ? "transparent" : row.ticked ? root.th.brandFill : "transparent"
                             border.width: 0.67
-                            border.color: row.own ? root.th.pick("#E0E0E0", "#3D3D3D", "#3FF23F") : row.ticked ? root.th.brandFill : root.th.textStrong
+                            border.color: row.own ? root.th.pick("#E0E0E0", "#3D3D3D", "#3FF23F") : root.th.onFill(rowFill, row.ticked ? root.th.brandFill : root.th.textStrong)
                             FluentIcon {
                                 visible: row.ticked
                                 anchors.centerIn: parent; size: 12; name: "checkmark-12"

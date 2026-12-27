@@ -362,8 +362,8 @@ Item {
                                         id: box
                                         x: 13; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; radius: 2
                                         color: cm.modelData.on && !cm.modelData.fixed ? root.th.brand : "transparent"
-                                        border.width: cm.modelData.on && !cm.modelData.fixed ? 0 : 0.67
-                                        border.color: cm.modelData.fixed ? root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") : root.th.textSecondary
+                                        border.width: cm.modelData.on && !cm.modelData.fixed && !root.th.highContrast ? 0 : 0.67
+                                        border.color: cm.modelData.fixed ? root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF") : root.th.onFill(cm, cm.modelData.on ? root.th.brand : root.th.textSecondary)
                                         FluentIcon { visible: cm.modelData.on; anchors.centerIn: parent; name: "checkmark-12"; size: 12
                                                      color: cm.modelData.fixed ? root.th.disabled : root.th.onFill(box, "white") }
                                     }

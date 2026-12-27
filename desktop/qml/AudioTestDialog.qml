@@ -203,7 +203,7 @@ Popup {
                 visible: root.micLoading
                 width: parent.width; height: 4
                 clip: true
-                Rectangle { anchors.fill: parent; color: root.th.pick("#E6E6E6", "#3D3D3D", "#FFFFFF") }
+                Rectangle { anchors.fill: parent; color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000") }
                 Rectangle {
                     id: bar; height: 4; width: parent.width * 0.33; radius: 2
                     gradient: Gradient {

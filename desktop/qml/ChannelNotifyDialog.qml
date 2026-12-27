@@ -133,7 +133,7 @@ Popup {
         Rectangle {
             x: 24.6; y: 22.6 - 7.6; width: 16; height: 16; radius: 8
             color: "transparent"
-            border.color: card.chosen ? dlg.th.brand : dlg.th.textSecondary; border.width: 0.67
+            border.color: dlg.th.onFill(card, card.chosen ? dlg.th.brand : dlg.th.textSecondary); border.width: 0.67
             Rectangle { visible: card.chosen; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: dlg.th.brand }
         }
         FluentIcon { x: 56; y: 12.6; size: 20; name: card.icon; color: dlg.th.onFill(card, card.ink) }

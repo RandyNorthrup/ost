@@ -2585,7 +2585,7 @@ Item {
                                 visible: !!up && !up.done && !up.error
                                 x: 1; anchors.bottom: parent.bottom; anchors.bottomMargin: 1
                                 width: parent.width - 2; height: 2
-                                color: root.th.pick("#E6E6E6", "#3D3D3D", "#FFFFFF")
+                                color: root.th.pick("#E6E6E6", "#3D3D3D", "#000000")
                                 Rectangle { width: parent.width * Math.max(0, Math.min(1, upBar.up ? upBar.up.progress : 0)); height: 2; color: root.th.brand }
                                 Accessible.role: Accessible.ProgressBar
                                 Accessible.name: qsTr("Uploading")

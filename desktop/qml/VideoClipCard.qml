@@ -403,9 +403,9 @@ Item {
             x: 8; y: parent.height - 8 - 32 - 4 - 12
             width: parent.width - 16; height: 12
             readonly property real frac: root.player.duration > 0 ? root.player.position / root.player.duration : 0
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: root.th.hc("#66FFFFFF", "#000000") }
-            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * bar.frac; height: 4; radius: 2; color: root.th.hc("white", "#000000") }
-            Rectangle { x: parent.width * bar.frac - 6; width: 12; height: 12; radius: 6; color: root.th.hc("white", "#000000") }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width; height: 4; radius: 2; color: root.th.hc("#66FFFFFF", "#FFFFFF") }
+            Rectangle { anchors.verticalCenter: parent.verticalCenter; width: parent.width * bar.frac; height: 4; radius: 2; color: root.th.hc("white", root.th.hcHighlight) }
+            Rectangle { x: parent.width * bar.frac - 6; width: 12; height: 12; radius: 6; color: root.th.hc("white", root.th.hcHighlight) }
             MouseArea {
                 anchors.fill: parent; anchors.topMargin: -4; anchors.bottomMargin: -4
                 cursorShape: Qt.PointingHandCursor

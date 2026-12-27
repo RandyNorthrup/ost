@@ -407,8 +407,8 @@ Popup {
         Rectangle {
             x: 20; y: 20; width: 16; height: 16; radius: 8
             color: "transparent"; border.width: 1
-            border.color: pr.off ? root.th.pick("#F0F0F0", "#424242", "#3FF23F") : pr.on ? root.th.brand : root.th.onFill(hcRow, root.th.pick("#616161", "#D6D6D6", "#FFFFFF"))
-            Rectangle { visible: pr.on; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.brand }
+            border.color: pr.off ? root.th.pick("#F0F0F0", "#424242", "#3FF23F") : root.th.onFill(hcRow, pr.on ? root.th.brand : root.th.pick("#616161", "#D6D6D6", "#FFFFFF"))
+            Rectangle { visible: pr.on; anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.th.onFill(hcRow, root.th.brand) }
         }
         Avatar {
             x: 56; y: 12; size: 32

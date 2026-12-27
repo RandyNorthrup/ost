@@ -182,7 +182,7 @@ Item {
             x: fs.leftPadding; y: (fs.height - 4) / 2
             width: fs.availableWidth; height: 4
             Rectangle { anchors.fill: parent; radius: 2; color: panels.th.pick("#616161", "#ADADAD", "#FFFFFF") }
-            Rectangle { width: fs.visualPosition * parent.width; height: 4; radius: 2; color: panels.th.brandFill }
+            Rectangle { width: fs.visualPosition * parent.width; height: 4; radius: 2; color: panels.th.hc(panels.th.brandFill, panels.th.hcHighlight) }
         }
         handle: Rectangle {
             x: fs.leftPadding + fs.visualPosition * fs.availableWidth - 10
@@ -190,7 +190,7 @@ Item {
             width: 20; height: 20; radius: 10
             color: panels.th.surface
             border.color: panels.th.stroke; border.width: 1
-            Rectangle { anchors.centerIn: parent; width: fs.pressed ? 10 : 12; height: width; radius: width / 2; color: panels.th.brandFill }
+            Rectangle { anchors.centerIn: parent; width: fs.pressed ? 10 : 12; height: width; radius: width / 2; color: panels.th.hc(panels.th.brandFill, panels.th.hcHighlight) }
         }
     }
     component SectionHead: Item {

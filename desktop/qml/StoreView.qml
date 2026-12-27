@@ -655,7 +655,7 @@ Item {
         Rectangle {
             x: 184; anchors.verticalCenter: parent.verticalCenter; width: 16; height: 16; radius: 2
             color: fr.checked ? root.th.checkedFill : "transparent"
-            border.width: fr.checked ? 0 : 0.67; border.color: root.th.textSecondary
+            border.width: fr.checked && !root.th.highContrast ? 0 : 0.67; border.color: root.th.onFill(fr, fr.checked ? root.th.checkedFill : root.th.textSecondary)
             FluentIcon { visible: fr.checked; anchors.centerIn: parent; name: "checkmark-12"; size: 12; color: root.th.textOnBrand }
         }
         HoverHandler { id: frHover; cursorShape: Qt.PointingHandCursor }

@@ -1446,7 +1446,7 @@ Rectangle {
                 Rectangle {
                     visible: !!storageCard.st.total
                     width: parent.width - 28; height: 4; radius: 2
-                    color: root.th.pick("#E0E0E0", "#3D3D3D", "#FFFFFF")
+                    color: root.th.pick("#E0E0E0", "#3D3D3D", "#000000")
                     Rectangle { height: parent.height; radius: 2; color: root.th.brand; width: storageCard.st.total ? Math.max(4, parent.width * storageCard.st.used / storageCard.st.total) : 0 }
                 }
                 SettingsParts.Gap { size: 12 }
