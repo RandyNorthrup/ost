@@ -5184,10 +5184,13 @@ Item {
                     }
                 }
             }
-            Row {
+            // (One Tab stop with arrows, as Outlook's time panel has its own.)
+            RovingRow {
                 visible: recDialog.unit === "week"
                 x: 112; spacing: 5
+                items: [recDots]
                 Repeater {
+                    id: recDots
                     model: [0, 1, 2, 3, 4, 5, 6].map(i => Qt.locale().dayName(i, Locale.NarrowFormat))
                     Rectangle {
                         id: dayDot
@@ -5205,12 +5208,10 @@ Item {
                             recDialog.days = d.sort()
                         }
                         TapHandler { onTapped: dayDot.toggle() }
-                        // (By keyboard as by mouse, TASK-0857.01: each day a
-                        // Tab stop; Space, Enter or Return switch it.)
-                        activeFocusOnTab: true
-                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) dayDot.toggle() }
-                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) dayDot.toggle() }
-                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) dayDot.toggle() }
+                        // (By keyboard as by mouse, TASK-0857.01: Space, Enter
+                        // or Return switch the day the focus is on.)
+                        Accessible.onPressAction: dayDot.toggle()
+                        Accessible.onToggleAction: dayDot.toggle()
                         FocusRing { radius: 18 }
                         Accessible.focusable: true
                         Accessible.role: Accessible.CheckBox
@@ -7202,30 +7203,34 @@ Item {
                     onPicked: i => root.pickUnit(["day", "week", "month", "year"][i])
                 }
             }
-            Repeater {
-                // Monday first, as Outlook's circles.
-                model: (parent.r && parent.r.unit === "week") ? [1, 2, 3, 4, 5, 6, 0] : []
-                Rectangle {
-                    id: wd
-                    required property int modelData
-                    required property int index
-                    readonly property bool on: !!root.recurrence && root.recurrence.days.indexOf(modelData) >= 0
-                    // (The row once: inside the delegate, its id is another scope's.)
-                    readonly property var row: repeatRow
-                    x: row.circlesX + index * 43; y: row.circlesY; width: 32; height: 32; radius: 16
-                    color: on ? theme.checkedFill : theme.pick("#EDEBE9", "#3D3D3D", "#000000")
-                    Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: Qt.locale().dayName(wd.modelData, Locale.NarrowFormat); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(wd, wd.on ? "white" : theme.pick("#201F1E", "#FFFFFF", "#FFFFFF")) }
-                    TapHandler { onTapped: wd.row.toggleDay(wd.modelData) }
-                    activeFocusOnTab: true
-                    Keys.onSpacePressed: wd.row.toggleDay(wd.modelData)
-                    Keys.onReturnPressed: wd.row.toggleDay(wd.modelData)
-                    Keys.onEnterPressed: wd.row.toggleDay(wd.modelData)
-                    Rectangle { visible: wd.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 18; color: "transparent"; border.width: 2; border.color: wd.row.ring }
-                    Accessible.onToggleAction: wd.row.toggleDay(wd.modelData)
-                    Accessible.onPressAction: wd.row.toggleDay(wd.modelData)
-                    Accessible.role: Accessible.CheckBox
-                    Accessible.name: root.dayLabels[wd.modelData]
-                    Accessible.checked: wd.on
+            // The weekdays: one Tab stop, Left and Right from day to day, which
+            // switches none (Enter and Space do), as Teams' (Teams desktop
+            // 26334, 2026-12-27).
+            RovingRow {
+                x: repeatRow.circlesX; y: repeatRow.circlesY; spacing: 11
+                visible: dayDots.count > 0
+                items: [dayDots]
+                Repeater {
+                    id: dayDots
+                    // Monday first, as Outlook's circles.
+                    model: (repeatRow.r && repeatRow.r.unit === "week") ? [1, 2, 3, 4, 5, 6, 0] : []
+                    Rectangle {
+                        id: wd
+                        required property int modelData
+                        readonly property bool on: !!root.recurrence && root.recurrence.days.indexOf(modelData) >= 0
+                        // (The row once: inside the delegate, its id is another scope's.)
+                        readonly property var row: repeatRow
+                        width: 32; height: 32; radius: 16
+                        color: on ? theme.checkedFill : theme.pick("#EDEBE9", "#3D3D3D", "#000000")
+                        Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: Qt.locale().dayName(wd.modelData, Locale.NarrowFormat); font.family: theme.font; font.pixelSize: 14; color: theme.onFill(wd, wd.on ? "white" : theme.pick("#201F1E", "#FFFFFF", "#FFFFFF")) }
+                        TapHandler { onTapped: wd.row.toggleDay(wd.modelData) }
+                        Rectangle { visible: wd.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 18; color: "transparent"; border.width: 2; border.color: wd.row.ring }
+                        Accessible.onToggleAction: wd.row.toggleDay(wd.modelData)
+                        Accessible.onPressAction: wd.row.toggleDay(wd.modelData)
+                        Accessible.role: Accessible.CheckBox
+                        Accessible.name: root.dayLabels[wd.modelData]
+                        Accessible.checked: wd.on
+                    }
                 }
             }
             // Until and its date; with no end Outlook's "Choose an end date"

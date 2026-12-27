@@ -7,7 +7,7 @@ import "../qml" as Ost
 
 // The RSVP note dialog and Set recurrence by keyboard as by mouse
 // (TASK-0857.01 #2): the note box, Response, Repeat every, Repeat unit, the
-// weekday dots and End date are Tab stops; Enter, Return, Space or Alt+Down
+// weekday dots (one, arrows inside it) and End date are Tab stops; Enter, Return, Space or Alt+Down
 // open Response's and Repeat unit's lists and the End date picker with the
 // keyboard in them; Space switches a day; Esc in a list or the picker
 // closes only that, the focus back where it was. Offscreen
@@ -153,7 +153,8 @@ Item {
             const first = named("Repeat every", false, recDialog().contentItem)
             const order = tabRound(first, 20)
             compare(focused(), first, "Tab comes round to Repeat every: " + JSON.stringify(order))
-            inOrder(order, ["Repeat unit", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], "Tab order")
+            inOrder(order, ["Repeat unit", "Sunday"], "Tab order")
+            compare(order.filter(n => /^(Sun|Mon|Tues|Wednes|Thurs|Fri|Satur)day$/.test(n)), ["Sunday"], "the weekdays are one stop")
             verify(order.some(n => n.indexOf("End date") === 0), "End date is a stop: " + JSON.stringify(order))
             inOrder(order, ["Remove", "Cancel", "Save"], "then Remove, Cancel and Save")
             verify(d.opened, "Tab stays in the dialog")
@@ -194,7 +195,10 @@ Item {
             keyClick(Qt.Key_Return)
             compare(d.days, [4], "Enter turns it off again")
             const thu = named("Thursday", false, recDialog().contentItem)
-            thu.forceActiveFocus(Qt.TabFocusReason)
+            for (let i = 0; i < 3; i++)
+                keyClick(Qt.Key_Right)
+            compare(focused(), thu, "Right goes from day to day")
+            compare(d.days, [4], "and switches none")
             keyClick(Qt.Key_Space)
             compare(d.days, [4], "the last day on stays on, as by mouse")
             verify(d.opened, "Space and Enter don't close the dialog")
