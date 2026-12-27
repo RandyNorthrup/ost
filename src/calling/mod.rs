@@ -130,6 +130,8 @@ pub mod twcc;
 pub mod ubar;
 #[cfg(all(feature = "video", target_os = "linux"))]
 pub mod vaapi;
+#[cfg(all(test, feature = "video", target_os = "linux"))]
+mod vaapi_gpu_tests;
 #[cfg(all(feature = "video", target_os = "linux"))]
 pub mod vaapi_h264;
 #[cfg(all(feature = "video", target_os = "linux"))]
