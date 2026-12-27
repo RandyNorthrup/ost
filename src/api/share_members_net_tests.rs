@@ -274,6 +274,53 @@ async fn give_access_invites_the_members_and_a_refusal_is_an_error() {
     assert_eq!(server.requests_to(&invite_url(host)).len(), before);
 }
 
+/// SharePoint's refusal can name the file and people: whoever asked may read
+/// it, the log gets its status and error code.
+#[tokio::test]
+async fn a_refusal_leaves_sharepoints_words_out_of_the_log() {
+    let host = "ostd-members-words.sharepoint.com";
+    let server = MockServer::start();
+    let client = server.sign_in();
+    server.mint_tokens();
+    roster(&server, "", 2);
+    directory(&server, NOBODY, NOBODY);
+    let chat = Roster::Chat("19:members-words@thread.v2".into());
+    let words = "Avery Example may not open Quarter plan.docx";
+    // (The REST method's answer, then the v2.x API's.)
+    server.json(
+        "POST",
+        &check_url(host),
+        403,
+        json!({ "error": { "code": "-2147024891, System.UnauthorizedAccessException",
+            "message": { "lang": "en-US", "value": words } } }),
+    );
+    server.json(
+        "POST",
+        &invite_url(host),
+        403,
+        json!({ "error": { "code": "accessDenied", "message": words } }),
+    );
+    let checked = check(&client, &item(host), &chat).await.unwrap_err();
+    let person = ShutOut {
+        oid: oid(0),
+        guest: false,
+    };
+    let given = grant(&item(host), &[person]).await.unwrap_err();
+    for (e, code) in [
+        (
+            checked,
+            "SharePoint 403 Forbidden: -2147024891, System.UnauthorizedAccessException",
+        ),
+        (given, "SharePoint 403 Forbidden: accessDenied"),
+    ] {
+        assert!(format!("{e:#}").contains(words), "{e:#}");
+        assert_eq!(crate::api::client::log_error(&e, 400), code);
+        let detail = crate::api::client::error_detail(&e, 400);
+        assert!(detail.ends_with(code), "{detail}");
+        assert!(!detail.contains("Avery"), "{detail}");
+    }
+}
+
 #[test]
 fn a_grant_never_names_more_than_the_limit() {
     let many: Vec<ShutOut> = (0..150)

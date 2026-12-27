@@ -1559,12 +1559,20 @@ fn redact_segment(seg: &str) -> String {
 /// redacted (display_url), the whole at most `max` characters and cut only
 /// in the where part; before, a chat GET's URL filled the line and the
 /// cause never showed. Any other: as before, its contexts then its cause.
-/// Never a token or a body beyond the services' short error text. What the
-/// user is shown is display_error.
+/// Never a token or a body beyond the services' short error text, and of a
+/// refusal by SharePoint only its status and code. What the user is shown is
+/// display_error.
 pub fn error_detail(e: &anyhow::Error, max: usize) -> String {
     // (An error that names no URL reads as before: its contexts, then its
     // cause.)
-    let whole = format!("{e:#}");
+    let parts: Vec<String> = e
+        .chain()
+        .map(|c| match c.downcast_ref::<super::sharing::Refusal>() {
+            Some(r) => r.for_log(),
+            None => c.to_string(),
+        })
+        .collect();
+    let whole = parts.join(": ");
     if !whole.contains("http://") && !whole.contains("https://") {
         return whole.chars().take(max).collect();
     }
@@ -1613,12 +1621,11 @@ pub fn error_detail(e: &anyhow::Error, max: usize) -> String {
                     }
                 })
         })
-        .unwrap_or_else(|| redact_urls(&e.root_cause().to_string()));
+        .unwrap_or_else(|| redact_urls(parts.last().map_or("", String::as_str)));
     // Where: the outermost context ("Chat GET <url> failed"), when it
     // isn't the cause itself.
-    let outer = e.to_string();
-    let place = if e.chain().count() > 1 {
-        redact_urls(&outer)
+    let place = if parts.len() > 1 {
+        redact_urls(&parts[0])
     } else {
         String::new()
     };
@@ -1679,6 +1686,18 @@ pub fn display_error(e: &anyhow::Error, max: usize) -> String {
         .chars()
         .take(max)
         .collect()
+}
+
+/// `display_error` for a log line: a refusal by SharePoint as its status and
+/// error code, for its own words can name files, sites and people.
+pub fn log_error(e: &anyhow::Error, max: usize) -> String {
+    match e
+        .chain()
+        .find_map(|c| c.downcast_ref::<super::sharing::Refusal>())
+    {
+        Some(r) => r.for_log().chars().take(max).collect(),
+        None => display_error(e, max),
+    }
 }
 
 // What display_error says for a failure that passes with time (a throttle,

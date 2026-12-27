@@ -99,11 +99,69 @@ pub(crate) fn share_roster(teams: &Value, target: &Value) -> Option<Roster> {
     }
 }
 
+/// A share request that failed, in the log: what the dialogs are told, but
+/// a refusal by SharePoint only as its status and error code. (Its words can
+/// name the file, its site and people.)
+pub(crate) fn log_share_failure(op: &str, e: &anyhow::Error) {
+    tracing::warn!("share {op}: {}", teams_cli::api::client::log_error(e, 200));
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    /// A tracing writer into a shared buffer.
+    #[derive(Clone, Default)]
+    struct Lines(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Lines {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(b);
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// SharePoint's answer names the file and a person: neither gets into the
+    /// log, at any level; its status and error code do. Another failure is
+    /// logged as before.
+    #[test]
+    fn a_failed_share_is_logged_without_sharepoints_words() {
+        let answer = json!({ "error": { "code": "accessDenied",
+            "message": "Avery Example may not share Quarter plan.docx" } });
+        let refused: anyhow::Error = teams_cli::api::sharing::Refusal::new(
+            reqwest::StatusCode::FORBIDDEN,
+            &answer.to_string(),
+        )
+        .into();
+        let refused = refused.context("Giving access");
+        let lines = Lines::default();
+        let out = lines.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(move || out.clone())
+            .with_ansi(false)
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            log_share_failure("sfd1:grant", &refused);
+            crate::backend::short_error(&refused);
+            log_share_failure("sfd1:grant", &anyhow::anyhow!("Not everyone got access"));
+        });
+        let text = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+        assert!(!text.contains("Avery"), "{text}");
+        assert!(!text.contains("Quarter"), "{text}");
+        assert!(
+            text.contains("share sfd1:grant: SharePoint 403 Forbidden: accessDenied"),
+            "{text}"
+        );
+        assert!(
+            text.contains("share sfd1:grant: Not everyone got access"),
+            "{text}"
+        );
+    }
 
     #[test]
     fn op_kind_is_the_last_part() {

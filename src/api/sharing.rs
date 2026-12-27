@@ -182,6 +182,73 @@ pub fn parse_info(reply: &Value) -> Info {
     }
 }
 
+/// SharePoint refused a request. Its own words can name files, sites and
+/// people: they are for whoever asked (`Display`), never for the log, which
+/// gets the status and SharePoint's error code (`for_log`, as
+/// [`super::client::log_error`] and `error_detail` take it).
+#[derive(Debug)]
+pub struct Refusal {
+    /// None: refused in the body of an answer that says 200.
+    status: Option<reqwest::StatusCode>,
+    code: Option<String>,
+    words: String,
+}
+
+impl Refusal {
+    /// From a refused request's status and answer; its words are the
+    /// answer's first 200 characters.
+    pub fn new(status: reqwest::StatusCode, answer: &str) -> Self {
+        let v: Value = serde_json::from_str(answer).unwrap_or_default();
+        Self {
+            status: Some(status),
+            code: error_code(&v),
+            words: answer.chars().take(200).collect(),
+        }
+    }
+
+    /// What the log may hold of it.
+    pub fn for_log(&self) -> String {
+        let status = self
+            .status
+            .map_or_else(|| "refused".to_string(), |s| s.to_string());
+        match &self.code {
+            Some(c) => format!("SharePoint {status}: {c}"),
+            None => format!("SharePoint {status}"),
+        }
+    }
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.status {
+            Some(status) => write!(f, "SharePoint {status}: {}", self.words),
+            None => f.write_str(&self.words),
+        }
+    }
+}
+
+impl std::error::Error for Refusal {}
+
+/// The error code in SharePoint's answer: `accessDenied` (its v2.x API), or
+/// `-2147024891, System.UnauthorizedAccessException` (REST). Anything of
+/// another shape isn't taken for a code.
+fn error_code(answer: &Value) -> Option<String> {
+    let code = ["error", "odata.error"]
+        .iter()
+        .find_map(|k| answer[*k]["code"].as_str())?;
+    let word = |w: &str| {
+        !w.is_empty()
+            && w.len() <= 100
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+    };
+    let is_code = match code.split_once(", ") {
+        Some((number, name)) => number.parse::<i64>().is_ok() && word(name),
+        None => word(code),
+    };
+    is_code.then(|| code.to_string())
+}
+
 /// POST a SharePoint REST method with a token for the site's host.
 pub(crate) async fn post(url: &str, body: &Value) -> Result<Value> {
     post_with(url, body, &[]).await
@@ -240,11 +307,14 @@ pub(crate) async fn send_text(
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        let msg = serde_json::from_str::<Value>(&text)
+        let mut refusal = Refusal::new(status, &text);
+        let message = serde_json::from_str::<Value>(&text)
             .ok()
-            .and_then(|v| v["error"]["message"]["value"].as_str().map(str::to_string))
-            .unwrap_or_else(|| text.chars().take(200).collect());
-        bail!("SharePoint {status}: {msg}");
+            .and_then(|v| v["error"]["message"]["value"].as_str().map(str::to_string));
+        if let Some(message) = message {
+            refusal.words = message;
+        }
+        return Err(refusal.into());
     }
     Ok(text)
 }
@@ -362,7 +432,12 @@ pub async fn send(item: &ItemRef, people: &[Value], edit: bool, message: &str) -
     .await?;
     let d = reply.get("d").unwrap_or(&reply);
     if let Some(err) = d["ErrorMessage"].as_str().filter(|e| !e.is_empty()) {
-        bail!("{err}");
+        return Err(Refusal {
+            status: None,
+            code: d["StatusCode"].as_i64().map(|c| c.to_string()),
+            words: err.to_string(),
+        }
+        .into());
     }
     Ok(())
 }
@@ -600,15 +675,8 @@ pub(crate) async fn delete(url: &str) -> Result<()> {
         .with_context(|| format!("SharePoint {url}"))?;
     if !resp.status().is_success() {
         let status = resp.status();
-        bail!(
-            "SharePoint {status}: {}",
-            resp.text()
-                .await
-                .unwrap_or_default()
-                .chars()
-                .take(200)
-                .collect::<String>()
-        );
+        let text = resp.text().await.unwrap_or_default();
+        return Err(Refusal::new(status, &text).into());
     }
     Ok(())
 }
@@ -671,10 +739,7 @@ pub(crate) async fn get_with(url: &str, headers: &[(&str, &str)]) -> Result<Valu
     let status = resp.status();
     let text = resp.text().await.unwrap_or_default();
     if !status.is_success() {
-        bail!(
-            "SharePoint {status}: {}",
-            text.chars().take(200).collect::<String>()
-        );
+        return Err(Refusal::new(status, &text).into());
     }
     Ok(serde_json::from_str(&text).unwrap_or_default())
 }
@@ -683,6 +748,28 @@ pub(crate) async fn get_with(url: &str, headers: &[(&str, &str)]) -> Result<Valu
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refusals_code_is_a_code_or_nothing() {
+        let log = |answer: &str| Refusal::new(reqwest::StatusCode::CONFLICT, answer).for_log();
+        let coded = |code: &str| log(&json!({ "error": { "code": code } }).to_string());
+        assert_eq!(
+            coded("nameAlreadyExists"),
+            "SharePoint 409 Conflict: nameAlreadyExists"
+        );
+        assert_eq!(
+            coded("-2130575257, Microsoft.SharePoint.SPException"),
+            "SharePoint 409 Conflict: -2130575257, Microsoft.SharePoint.SPException"
+        );
+        assert_eq!(
+            log(r#"{"odata.error":{"code":"itemNotFound"}}"#),
+            "SharePoint 409 Conflict: itemNotFound"
+        );
+        for none in ["Quarter plan.docx is locked", "Example, Avery", ""] {
+            assert_eq!(coded(none), "SharePoint 409 Conflict");
+        }
+        assert_eq!(log("<html>Quarter plan</html>"), "SharePoint 409 Conflict");
+    }
 
     #[test]
     fn file_requests_are_onedrives() {

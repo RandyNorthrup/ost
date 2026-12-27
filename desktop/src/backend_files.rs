@@ -2093,7 +2093,7 @@ impl qobject::FilesBackend {
             let (value, error) = match result {
                 Ok(v) => (v.to_string(), String::new()),
                 Err(e) => {
-                    tracing::warn!("share {op}: {}", short_error(&e));
+                    files_logic::log_share_failure(&op, &e);
                     (String::new(), short_error(&e))
                 }
             };
