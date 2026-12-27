@@ -1856,6 +1856,10 @@ mod breakout_logic;
 /// What a call's end event ends (on_call_event's call end, TASK-0943).
 #[path = "call_end_logic.rs"]
 mod call_end_logic;
+/// A call that goes over to another one, another leg or someone else
+/// (on_call_event, TASK-0943.06).
+#[path = "call_handover_logic.rs"]
+mod call_handover_logic;
 /// A second call while in a call (TASK-0502).
 #[path = "call_waiting.rs"]
 mod call_waiting;
@@ -15508,42 +15512,21 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
     if let Some(call) = teams_cli::calling::incoming::replacement_invitation(json) {
         tracing::info!("call replaced by a transferred call");
         let mut slot = call_slot().lock().await;
-        let old = slot.active.as_ref().map(|c| (c.peer_id(), c.call_id()));
-        if let Some((peer, id)) = old {
-            slot.replaced_peer = peer;
-            slot.left_calls.extend(id);
-        }
-        // The new call is answered (untagged): its end is ours, whatever
-        // an earlier transfer or park left behind.
-        slot.superseded_untagged = false;
-        // Teams' client ends the call a replacement replaces: when Teams
-        // transferred (consult then transfer), it holds that consult call
-        // until we leave it (measured live).
-        let replaced_active = slot.active.take();
-        let replaced_outgoing = slot.outgoing.take();
+        let replaced = call_handover_logic::take_replaced(&mut slot);
         // Nothing of a share in the replaced call carries over.
-        if replaced_active.is_some() || replaced_outgoing.is_some() {
+        if call_handover_logic::replaces_a_call(&replaced) {
             shared_call_gone(qt);
         }
-        // Answered as muted as the call it replaces (Teams keeps your mute),
-        // this invitation only; "Don't use audio" or a hold of ours there
-        // keeps its mic shut too (`mic_shut`: else the answer opened it,
-        // Codex on #981).
-        let hold = slot.own_hold_counts();
-        slot.replacement_muted = carried_mute(
-            replaced_active.as_ref().map(|c| c.mic_shut(hold)),
-            replaced_outgoing.as_ref().map(|c| c.mic_shut(hold)),
-        )
-        .then(|| call_waiting::waiting_key(&call));
-        if let Some(old) = &replaced_outgoing {
-            slot.left_tags.push(old.call_tag().to_string());
-        }
-        if replaced_active.is_some() || replaced_outgoing.is_some() {
+        call_handover_logic::carry_over(&mut slot, &replaced, &call);
+        if call_handover_logic::replaces_a_call(&replaced) {
+            // Teams' client ends the call a replacement replaces: when Teams
+            // transferred (consult then transfer), it holds that consult call
+            // until we leave it (measured live).
             runtime().spawn(async move {
-                if let Some(old) = replaced_outgoing {
+                if let Some(old) = replaced.outgoing {
                     let _ = old.hang_up().await;
                 }
-                if let Some(old) = replaced_active
+                if let Some(old) = replaced.active
                     && let Ok(auth) = CallAuth::load(old.key()).await
                     && let Err(e) = auth.hang_up(old).await
                 {
@@ -15552,10 +15535,11 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
                 tracing::info!("left the call the replacement replaced");
             });
         }
-        let start_muted = slot.replacement_muted.is_some();
-        let peer = call.caller_name();
-        let peer_id = call.caller_id().unwrap_or_default();
-        slot.ringing = Some(call);
+        let call_handover_logic::Ringing {
+            start_muted,
+            peer,
+            peer_id,
+        } = call_handover_logic::ring_replacement(&mut slot, call);
         drop(slot);
         let _ = qt.queue(move |mut this| {
             calling::set_call_peer(QString::from(peer.as_str()));
