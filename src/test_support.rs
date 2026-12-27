@@ -169,13 +169,18 @@ type SocketHandler = Arc<dyn Fn(WsPeer) + Send + Sync>;
 #[derive(Default)]
 struct State {
     routes: Mutex<Vec<Route>>,
-    requests: Mutex<Vec<Request>>,
+    requests: Mutex<Vec<(std::time::Instant, Request)>>,
     sockets: Mutex<Vec<(String, SocketHandler)>>,
 }
 
 impl State {
+    fn got(&self, req: Request) {
+        let mut requests = self.requests.lock().unwrap();
+        requests.push((std::time::Instant::now(), req));
+    }
+
     fn answer(&self, req: &Request) -> Reply {
-        self.requests.lock().unwrap().push(req.clone());
+        self.got(req.clone());
         let handler = self
             .routes
             .lock()
@@ -439,6 +444,12 @@ impl MockServer {
 
     /// Every request received so far, oldest first.
     pub fn requests(&self) -> Vec<Request> {
+        let requests = self.state.requests.lock().unwrap();
+        requests.iter().map(|(_, r)| r.clone()).collect()
+    }
+
+    /// [`Self::requests`], each with when it came.
+    pub fn timed_requests(&self) -> Vec<(std::time::Instant, Request)> {
         self.state.requests.lock().unwrap().clone()
     }
 
@@ -813,7 +824,7 @@ fn serve(acceptor: &SslAcceptor, stream: TcpStream, state: &State) {
                 .find(|(prefix, _)| url.starts_with(prefix.as_str()))
                 .map(|(_, h)| h.clone());
             if let (Some(handler), Some(key)) = (handler, find("sec-websocket-key")) {
-                state.requests.lock().unwrap().push(Request {
+                state.got(Request {
                     method,
                     url: url.clone(),
                     headers: headers.clone(),
