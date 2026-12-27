@@ -2893,6 +2893,51 @@ async fn a_1to1_chat_id_names_the_callee_while_the_chat_service_throttles() {
     assert_eq!(server.requests_to(threads).len(), 1);
 }
 
+/// TASK-1142 #2: an id that isn't a 1:1's own (a group chat's, and a 1:1
+/// whose id is a thread's) still asks the chat service for its members. A
+/// throttled read that asks for a longer wait than a call waits out (the
+/// 180 s seen live) ends the call with that reason: one request, no
+/// second try, and nobody is rung.
+#[tokio::test]
+async fn a_throttled_member_read_ends_a_group_chats_call_with_its_reason() {
+    let threads = "https://amer.ng.msg.teams.microsoft.com/v1/threads/";
+    for thread in [
+        "19:outgoingtestthrottledgroup@thread.v2",
+        "19:uni01_outgoingtestthrottled@thread.v2",
+    ] {
+        // (A server each: the first 429 holds the chat service's next
+        // reads, on its own server only.)
+        let server = MockServer::start();
+        server.sign_in();
+        server.on("GET", threads, |_| {
+            Reply::json(
+                429,
+                json!({ "errorCode": 429, "message": "API calls quota exceeded!" }),
+            )
+            .header("retry-after", "180")
+        });
+        let e = err_text(thread_callee(thread).await);
+        assert!(e.contains("HTTP 429"), "{thread}: {e}");
+        let read = only(&server, threads);
+        let id = thread.replace(':', "%3A").replace('@', "%40");
+        assert!(read.path().ends_with(&id), "{thread}: {}", read.path());
+        assert_eq!(server.requests().len(), 1, "{:?}", server.requests());
+    }
+
+    // The call itself, placed without a callee: it ends with the read's
+    // reason, and no invitation goes out.
+    let server = MockServer::start();
+    server.sign_in();
+    server.on("GET", threads, |_| {
+        Reply::json(429, json!({})).header("retry-after", "180")
+    });
+    let (_cancel, cancelled) = tokio::sync::oneshot::channel();
+    let group = "19:outgoingtestthrottledcall@thread.v2";
+    let e = err_text(place_call(group, "", false, cancelled).await);
+    assert!(e.contains("HTTP 429"), "{e}");
+    assert_eq!(server.requests().len(), 1, "{:?}", server.requests());
+}
+
 /// A signed-in user whose region names the conversation service.
 fn with_conversation_service(server: &MockServer) {
     let mut c = signed_in_config();
