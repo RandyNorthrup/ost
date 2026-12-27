@@ -98,7 +98,7 @@ Item {
             textFormat: Text.PlainText
             text: cb.label
             font.family: root.th.font; font.pixelSize: 12; font.weight: Font.DemiBold
-            color: cb.primary ? "#FFFFFF" : root.th.text
+            color: root.th.onFill(cb, cb.primary ? "#FFFFFF" : root.th.text)
         }
         HoverHandler { id: cbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: cb.clicked() }
