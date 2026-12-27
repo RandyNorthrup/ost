@@ -7755,6 +7755,7 @@ Rectangle {
             root.uploaded = k.uploaded || ({})
             root.pendingFiles = k.files
             root.nextConflict()
+            if (k.unchecked) root.checkFileConflicts(k.unchecked)
         }
         // The files of a message to it that didn't go while no box showed
         // it (TASK-1014).
@@ -7869,7 +7870,7 @@ Rectangle {
         channel: root.isChannel
         teamName: root.teamName
         teamId: root.teamId
-        onUploadRequested: filePicker.open()
+        onUploadRequested: filePicker.start()
         onFailed: text => compose.showBanner(text, false, 3000)
         // (A linked card that failed or went is a link that can come again.)
         onPendingChanged: {
@@ -8080,6 +8081,19 @@ Rectangle {
     function cloudPickerForTest() { return cloudAttach.cloudPickerNow() }
     function cloudForTest() { return cloudAttach.stateForTest() }
     function cloudAttachForTest() { return cloudAttach }
+    /// Files picked for the box of `box` by `account`: in it, or kept for
+    /// it while another chat is open here (they upload for `chat`, its
+    /// own, as addFiles' do). Another person's now: nowhere.
+    function addFilesTo(box, account, chat, urls) {
+        if (!box || account !== keptBoxes.account) { compose.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000); return }
+        if (box === String(root.draftChat)) { root.addFiles(urls); return }
+        const k = Object.assign({ chat: chat, files: [], conflicts: ({}), reshared: ({}), keptCopies: ({}), uploaded: ({}), card: null, options: null }, keptBoxes.take(box) || {})
+        const added = urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))).filter(p => k.files.indexOf(p) < 0)
+        k.files = k.files.concat(added)
+        k.unchecked = (k.unchecked || []).concat(added)
+        if (!root.personal) for (const p of added) root.chats.startAttachUpload(chat, p)
+        keptBoxes.keep(box, k)
+    }
     function addFiles(urls) {
         const paths = urls.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
         const added = paths.filter(p => pendingFiles.indexOf(p) < 0)
@@ -8258,9 +8272,15 @@ Rectangle {
     }
     FileDialog {
         id: filePicker
+        // The box it was opened for, and who was signed in: the system's
+        // dialog may still be open when another chat opens here.
+        property string box: ""
+        property string account: ""
+        property string chat: ""
+        function start() { box = String(root.draftChat); account = keptBoxes.account; chat = root.filesChat || root.chatId; open() }
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
-        onAccepted: root.addFiles(selectedFiles)
+        onAccepted: root.addFilesTo(box, account, chat, selectedFiles)
     }
 
     // Teams' empty chat header (its "lobby-chat-new-chat" kind, measured

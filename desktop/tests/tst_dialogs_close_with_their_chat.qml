@@ -65,9 +65,9 @@ Item {
         }
 
         /// Opens each popup of `all` in `from`, then has the chat `to`:
-        /// how many opened, and those still open.
-        function closing(conv, all, from, to) {
-            const stayed = []
+        /// how many opened, and those still open. Only `keeps` may stay.
+        function closing(all, from, to, keeps) {
+            const stayed = [], kept = []
             let tried = 0
             for (const [p, path] of all) {
                 from()
@@ -77,18 +77,45 @@ Item {
                 wait(0)
                 if (!p.visible) continue
                 tried++
-                conv.chatId = to
+                to()
                 let still = false
                 try { still = p.opened } catch (e) { /* gone with what held it */ }
-                if (still && !p.keepsItsChat) { stayed.push(path); p.close() }
+                if (still) { (p.keepsItsChat ? kept : stayed).push(path); p.close() }
             }
             compare(stayed.join("\n"), "")
+            compare(kept.map(p => p.split("/").pop()).join("\n"), keeps)
             return tried
         }
         function test_every_popup_closes() {
             const conv = opened(), all = popups(conv, "", new Set(), [])
-            const tried = closing(conv, all, () => conv.chatId = top.a, top.b)
+            const tried = closing(all, () => conv.chatId = top.a, () => conv.chatId = top.b, "")
             verify(tried > 60, "only " + tried + " of " + all.length + " popups could be opened: the test would prove little")
+        }
+        // A post's thread, in the view that shows another then.
+        function test_a_threads_popups_close() {
+            const c = Qt.createComponent(Qt.resolvedUrl("../qml/PostThread.qml"))
+            compare(c.status, Component.Ready, c.errorString())
+            const view = createTemporaryObject(c, top, { width: 1000, height: 760, channelId: "19:ost-dialog-c@thread.tacv2", rootId: "1700000000001" })
+            verify(view)
+            // (A card's and a file's own menu, which only open or copy what
+            // they're on, go with the post's card.)
+            const tried = closing(popups(view, "", new Set(), []).filter(([, path]) => !/ScheduledMeetingCard|PostFiles/.test(path)), () => view.rootId = "1700000000001", () => view.rootId = "1700000000002", "")
+            verify(tried > 30, "only " + tried + " popups could be opened")
+        }
+        // One inside a message goes with its message.
+        function test_a_messages_popup_goes_with_it() {
+            const conv = opened()
+            const card = { content_type: "application/vnd.microsoft.card.adaptive", content: { type: "AdaptiveCard", version: "1.4",
+                body: [{ type: "Input.ChoiceSet", id: "c", style: "compact", placeholder: "Pick one", choices: [{ title: "Yes", value: "y" }, { title: "No", value: "n" }] }] } }
+            conv.messages = [{ id: "1700000000001", kind: "message", sender: "Bot", sender_mri: "28:bot", mine: false, time: 1700000000, day: "Today", text: "", html: "", cards: [card], reactions: [] }]
+            let menu = null
+            tryVerify(() => { menu = (popups(conv, "", new Set(), []).find(([p]) => p.items && p.items.length === 2 && p.items[0].label === "Yes") || [null])[0]; return !!menu })
+            menu.open()
+            tryVerify(() => menu.visible)
+            let gone = false
+            menu.Component.destruction.connect(() => gone = true)
+            conv.chatId = top.b; conv.messages = []
+            tryVerify(() => gone || !menu.visible)
         }
         // Its tabs with files, each made when it first shows.
         function test_a_files_tabs_popups_close_data() {
@@ -105,7 +132,7 @@ Item {
             const shown = () => { conv.chatId = d.chat; conv.tab = d.tab; if (d.personal) conv.personalFilesBusy = true }
             shown()
             tryVerify(() => !!view())
-            const tried = closing(conv, popups(view(), "", new Set(), []), shown, d.channel ? "19:ost-dialog-d@thread.tacv2" : top.b)
+            const tried = closing(popups(view(), "", new Set(), []), shown, () => conv.chatId = d.channel ? "19:ost-dialog-d@thread.tacv2" : top.b, d.personal ? "Popup" : "")
             verify(tried >= d.few, "only " + tried + " popups could be opened")
             backend.personalAccount = false
         }

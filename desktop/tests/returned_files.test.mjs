@@ -130,9 +130,12 @@ test("a file taken out of the box takes its upload with it: added again, it's up
 // and not at Send (it goes as its record).
 test("a returned file uploaded already starts no second upload, as it comes back or at Send", () => {
     const conv = readFileSync(new URL("../qml/Conversation.qml", import.meta.url), "utf8");
-    // The only upload on attach is addFiles', for files the person adds.
+    // The only uploads on attach are addFiles' and addFilesTo's (for a box
+    // kept while another chat is open), for files the person adds.
     const starts = conv.split("startAttachUpload(").length - 1;
-    assert.equal(starts, 1, "startAttachUpload calls");
+    assert.equal(starts, 2, "startAttachUpload calls");
+    const kept = conv.slice(conv.indexOf("function addFilesTo("), conv.indexOf("\n    }", conv.indexOf("function addFilesTo(")));
+    assert.ok(kept.indexOf("startAttachUpload(chat, p)") > 0);
     const add = conv.slice(conv.indexOf("function addFiles(urls) {"), conv.indexOf("\n    }", conv.indexOf("function addFiles(urls) {")));
     assert.ok(add.indexOf("startAttachUpload(") > 0);
     // Returned files go straight into the box, not through addFiles.

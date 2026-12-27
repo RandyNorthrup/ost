@@ -131,9 +131,11 @@ Rectangle {
         const list = refused.messages.filter((_, k) => k !== i)
         refused = list.length ? { messages: list, time: refused.time } : null
     }
+    /// Which form this is: a new one with every reset.
+    property int form: 0
     /// An empty form (shown afresh, or filled by a new-chat link).
     function reset() {
-        refused = null
+        refused = null; form++
         picked = []; awaited = []; naming = false; field.text = ""; nameField.text = ""; compose.clear(); clearAttachments()
         markedKey = ""; suggestOpen = true; field.forceActiveFocus()
         root.search("")
@@ -232,14 +234,17 @@ Rectangle {
     }
     CloudAttach {
         id: cloudAttach
-        onUploadRequested: filePicker.open()
+        onUploadRequested: filePicker.start()
         onFailed: text => compose.showBanner(text, false, 3000)
     }
     FileDialog {
         id: filePicker
+        // The form it was opened for: a later new chat isn't given its files.
+        property string whose: ""
+        function start() { whose = compose.boxOf; open() }
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
-        onAccepted: root.addFiles(selectedFiles)
+        onAccepted: if (whose === compose.boxOf) root.addFiles(selectedFiles); else compose.showBanner(qsTr("Couldn't attach the file. Please try again."), false, 3000)
     }
     // Teams' recorder; the clip is stored once the chat is made.
     // (Made the first time it is used: TASK-0484.)
@@ -671,6 +676,7 @@ Rectangle {
         scheduleAllowed: false
         placeholder: qsTr("Type a message")
         newConversation: true
+        boxOf: "new chat " + root.form
         // Teams' new-chat checks (its noRecipient, notEnoughGroupParticipants
         // and exceedsMaxChatRosterSize evaluators; the limit is Teams'
         // maxRosterSizeInGroupChat, 250).

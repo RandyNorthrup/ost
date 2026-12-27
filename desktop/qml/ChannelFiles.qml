@@ -245,22 +245,40 @@ Item {
 
     FileDialog {
         id: uploadPicker
+        // The folder it was opened in, and who was signed in: the system's
+        // dialog may still be open when another folder or channel shows.
+        property var to: null
+        function start() { to = root.place(); open() }
         title: qsTr("Upload files")
         fileMode: FileDialog.OpenFiles
-        onAccepted: root.uploadPaths(selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))))
+        onAccepted: root.uploadPaths(selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, ""))), to)
     }
     // Create or upload ▸ Folder upload: a folder and all in it.
     FolderDialog {
         id: folderUploadPicker
+        property var to: null
+        function start() { to = root.place(); open() }
         title: qsTr("Upload folder")
-        onAccepted: root.uploadPaths([decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, ""))])
+        onAccepted: root.uploadPaths([decodeURIComponent(selectedFolder.toString().replace(/^file:\/\//, ""))], to)
     }
-    /// Upload local files and folders into the folder shown, with Teams'
-    /// notice and bar ("Uploading <name> to <folder>"); it reloads when done.
-    function uploadPaths(paths) {
-        if (!root.here || !paths.length) return
-        uploadFolderId = root.here.id
-        root.filesApi.uploadTo(root.uploadTag, root.here.drive_id, root.here.id, paths.join("\n"))
+    /// The folder shown, as an upload takes it: {drive_id, id, name, by}.
+    function place() {
+        const h = root.here
+        return h ? { drive_id: h.drive_id, id: h.id, name: h.name || root.channelName, by: String(root.mainApi.userMri) } : null
+    }
+    /// The folders uploaded to, by id: their names for the notice, once
+    /// another folder or channel shows.
+    property var uploadNames: ({})
+    /// Upload local files and folders into `to` (a place()), or the folder
+    /// shown, with Teams' notice and bar ("Uploading <name> to <folder>");
+    /// it reloads when done.
+    function uploadPaths(paths, to) {
+        const p = to || root.place()
+        if (!p || !paths.length) return
+        if (p.by !== String(root.mainApi.userMri)) { root.mainApi.showToast(qsTr("Couldn't upload the file. Please try again."), ""); return }
+        uploadFolderId = p.id
+        const names = Object.assign({}, uploadNames); names[p.id] = p.name; uploadNames = names
+        root.filesApi.uploadTo(root.uploadTag, p.drive_id, p.id, paths.join("\n"))
     }
     property string uploadFolderId: ""
     /// This view's uploads (a pop-out's notices stay in the pop-out).
@@ -272,7 +290,7 @@ Item {
             try { p = JSON.parse(json) } catch (e) { return }
             if (p.tag !== root.uploadTag) return
             const t = root.trail.find(f => f.id === p.folder_id)
-            actions.uploadNotice(p, t ? t.name : root.channelName)
+            actions.uploadNotice(p, t ? t.name : root.uploadNames[p.folder_id] || root.channelName)
             if (p.state !== "progress" && root.here && root.here.id === p.folder_id) root.load(root.teamId, root.channelId, root.here.drive_id, root.here.id)
         }
     }
@@ -302,8 +320,8 @@ Item {
         folder: root.here ? { drive_id: root.here.drive_id, id: root.here.id } : null
         folderUrl: root.here && root.here.web_url ? root.here.web_url : ""
         onNewFolder: folderDialog.open()
-        onUploadFiles: uploadPicker.open()
-        onUploadFolder: folderUploadPicker.open()
+        onUploadFiles: uploadPicker.start()
+        onUploadFolder: folderUploadPicker.start()
         onCreated: if (root.here) root.load(root.teamId, root.channelId, root.here.drive_id, root.here.id)
         onNotice: (state, title, detail) => actions.notice(state, title, detail)
     }

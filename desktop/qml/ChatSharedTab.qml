@@ -349,7 +349,7 @@ Item {
     CloudAttach {
         id: attach
         chatId: root.chatId
-        onUploadRequested: devicePicker.open()
+        onUploadRequested: devicePicker.start()
         onPendingChanged: root.sendPicked()
         onFailed: text => root.toast(text)
     }
@@ -362,19 +362,32 @@ Item {
         // (Not sent: they stay picked, and go with the next.)
         if (root.upload(lines.join("\n"))) attach.clear()
     }
-    /// These files (a line each) to the chat; whether they went, else why
-    /// not in a toast.
-    function upload(lines) {
-        const no = root.chatApi.sendChatWindowFiles(root.chatId, lines, "")
+    /// These files (a line each) to `chat`, else the one shown; whether
+    /// they went, else why not in a toast.
+    function upload(lines, chat) {
+        const no = root.chatApi.sendChatWindowFiles(chat || root.chatId, lines, "")
         if (no) root.toast(no)
         else again.restart()
         return !no
     }
+    /// Send files to `chat`, the one they were picked for, unless someone
+    /// else is signed in by now. (One it can't be sent to any more, left or
+    /// closed, is refused by Teams, and said as any file that didn't go.)
+    function sendTo(chat, by, lines) {
+        if (!lines.length) return
+        if (!chat || by !== String(root.mainApi.userMri)) { root.toast(qsTr("Couldn't upload the file. Please try again.")); return }
+        root.upload(lines.join("\n"), chat)
+    }
     FileDialog {
         id: devicePicker
+        // The chat it was opened for, and who was signed in: the system's
+        // dialog may still be open when another chat opens here.
+        property string chat: ""
+        property string by: ""
+        function start() { chat = root.chatId; by = String(root.mainApi.userMri); open() }
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
-        onAccepted: root.upload(selectedFiles.map(u => u.toString()).join("\n"))
+        onAccepted: root.sendTo(chat, by, selectedFiles.map(u => u.toString()))
     }
 
     // The content.

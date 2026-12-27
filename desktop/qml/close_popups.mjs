@@ -8,8 +8,8 @@
 /// LazyObjects made, and what it lists in `morePopups`: popups it makes on
 /// first use or has in an item of its own, and items that have popups of
 /// their own. What is inside a popup goes with it. Not one that keeps its
-/// own chat (`keepsItsChat`): it holds something of yours (a recording, a
-/// file's question) that goes where it was meant to.
+/// own chat (`keepsItsChat`): it holds something of yours (a file's
+/// question) that goes where it was meant to.
 /// (Looking through all a conversation holds took 0.2 s: the lists are
 /// short, and tst_dialogs_close_with_their_chat.qml does look through it
 /// all and finds one that is missing.)

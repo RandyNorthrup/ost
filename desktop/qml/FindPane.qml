@@ -48,6 +48,8 @@ import "roving.mjs" as Roving
 // its place, the keyboard with it; more results coming in leave it on its own.
 Rectangle {
     id: pane
+    /// Popups declared in an item of their own (close_popups.mjs).
+    readonly property var morePopups: [modeMenu]
     /// The window's theme, typed (one context lookup for the whole file).
     readonly property Theme th: theme
     property string chatId: ""

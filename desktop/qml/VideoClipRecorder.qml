@@ -59,9 +59,6 @@ Popup {
 
     /// The chat the clip is for (its members may watch it).
     property string chatId: ""
-    /// Your recording stays, for its box, when another chat opens
-    /// (close_popups.mjs).
-    readonly property bool keepsItsChat: true
     /// The recording is done: {path, thumb, width, height, duration}.
     signal finished(var clip)
 

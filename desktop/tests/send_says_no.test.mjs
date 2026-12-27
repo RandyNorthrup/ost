@@ -54,7 +54,7 @@ test("files for a chat's Shared tab that can't go say why and stay picked", () =
         const did = [], again = { restart: () => did.push("again") };
         const attach = { pending: [{ file: {} }], lines() { return this.pending.map(c => "cloud:" + JSON.stringify(c.file)); }, clear() { this.pending = []; } };
         const root = { chatId: CHANNEL, chatApi: { sendChatWindowFiles: () => { did.push("send"); return says; } }, toast: () => did.push("toast") };
-        root.upload = new Function("root", "again", "lines", run("upload")).bind(null, root, again);
+        root.upload = new Function("root", "again", "lines", "chat", run("upload")).bind(null, root, again);
         new Function("root", "attach", "again", run("sendPicked"))(root, attach, again);
         assert.deepEqual(did, want);
         assert.equal(attach.pending.length, left);

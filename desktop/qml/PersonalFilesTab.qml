@@ -91,14 +91,21 @@ Item {
     // (Teams free draws a video as the file type's purple play icon.)
     function isVideo(k) { return ["mp4", "mov", "avi", "mkv", "webm", "wmv", "m4v"].indexOf(String(k || "").toLowerCase()) >= 0 }
 
+    readonly property string account: String(Backends.core.userMri)
     FileDialog {
         id: uploadDialog
+        // The chat it was opened for, and who was signed in: the system's
+        // dialog may still be open when another chat opens here.
+        property string chat: ""
+        property string by: ""
+        function start() { chat = root.chatId; by = root.account; open() }
         title: qsTr("Upload")
         fileMode: FileDialog.OpenFiles
         onAccepted: {
             const paths = selectedFiles.map(u => decodeURIComponent(u.toString().replace(/^file:\/\//, "")))
             if (!paths.length) return
-            root.upload(paths)
+            if (by !== root.account) { root.toastRequested({ text: qsTr("Couldn't upload the file. Please try again."), intent: "error" }); return }
+            root.upload(paths, chat)
         }
     }
     // To this tab's own chat (a chat window's tab too, not the main
@@ -111,7 +118,7 @@ Item {
     property string uploading: ""
     property string uploadChat: ""
     readonly property bool busy: uploading.length > 0 || queue.length > 0 || conflictDialog.opened
-    function upload(paths) { root.storageFull = false; root.queue = root.queue.concat(paths.map(p => ({ path: p, chat: root.chatId }))); if (!root.uploading) root.next() }
+    function upload(paths, chat) { root.storageFull = false; root.queue = root.queue.concat(paths.map(p => ({ path: p, chat: chat || root.chatId }))); if (!root.uploading) root.next() }
     function next() {
         if (!root.queue.length) { root.uploading = ""; reloadSoon.restart(); return }
         const q = root.queue[0]
@@ -154,7 +161,7 @@ Item {
     MenuPopup {
         id: uploadMenu
         items: [{ act: "cloud", label: qsTr("Attach cloud files"), icon: "cloud-20" }, { act: "device", label: qsTr("Upload from this device"), icon: "arrow-upload-20" }]
-        onPicked: i => { if (items[i].act === "cloud") cloudPicker.open(); else uploadDialog.open() }
+        onPicked: i => { if (items[i].act === "cloud") cloudPicker.open(); else uploadDialog.start() }
         function popupUnder(anchor) { const p = anchor.mapToItem(root, 0, anchor.height + 4); x = p.x; y = p.y; open() }
     }
     PersonalCloudPicker {
