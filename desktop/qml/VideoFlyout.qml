@@ -41,13 +41,15 @@ Popup {
     signal moreAvatarSettings()
     signal turnOnVideo()
     signal turnOffVideo()
-    readonly property bool avatarsOffered: !!avatarHost.app.url
+    /// The Avatars app host, typed (one context lookup for the whole file).
+    readonly property AvatarHost avatars: avatarHost
+    readonly property bool avatarsOffered: !!root.avatars.app.url
     /// Your avatar is your video (Teams' box instead of the tabs).
-    readonly property bool avatarOn: avatarsOffered && cameraOn && videoEffects.avatarCamera && !!videoEffects.avatarId
+    readonly property bool avatarOn: avatarsOffered && cameraOn && root.fx.avatarCamera && !!root.fx.avatarId
     /// "effects" or "avatars".
     property string tab: "effects"
     /// Your video effects (read through this, qualified).
-    readonly property var fx: videoEffects
+    readonly property VideoEffectsState fx: videoEffects
     width: 359.3
     height: col.implicitHeight + 27.4
     padding: 0
@@ -63,31 +65,31 @@ Popup {
         const d = JSON.parse(Backends.call.videoDevices())
         // Teams opens on Avatars when your avatar is your video, or when
         // there's no camera to show.
-        tab = avatarsOffered && ((videoEffects.avatarCamera && cameraOn) || (d.devices || []).length === 0) ? "avatars" : "effects"
+        tab = avatarsOffered && ((root.fx.avatarCamera && cameraOn) || (d.devices || []).length === 0) ? "avatars" : "effects"
         cameras = d.devices || []
         current = d.current || ""
         root.blocked = root.cameras.length ? "" : d.blocked || ""
-        videoEffects.load()
+        root.fx.load()
         // Teams previews the camera in the flyout while video is off.
-        previewing = !cameraOn && (cameras.length > 0 || videoEffects.avatarCamera) && Backends.call.setCameraPreview(true)
+        previewing = !cameraOn && (cameras.length > 0 || root.fx.avatarCamera) && Backends.call.setCameraPreview(true)
         if (tab === "avatars") enterAvatars()
     }
     onClosed: if (previewing) { previewing = false; Backends.call.setCameraPreview(false) }
     readonly property bool avatarsShown: opened && tab === "avatars" && avatarsOffered
-    onAvatarsShownChanged: videoEffects.avatarViews += avatarsShown ? 1 : -1
+    onAvatarsShownChanged: root.fx.avatarViews += avatarsShown ? 1 : -1
     // Teams: the Avatars tab with your video off makes the avatar the
     // camera (the preview is then your avatar); the Effects tab with your
     // video off brings your camera back.
     function enterAvatars() {
-        if (cameraOn || videoEffects.avatarCamera) return
+        if (cameraOn || root.fx.avatarCamera) return
         if (previewing) Backends.call.setCameraPreview(false)
-        videoEffects.setAvatarCamera(true)
+        root.fx.setAvatarCamera(true)
         previewing = Backends.call.setCameraPreview(true)
     }
     function enterEffects() {
-        if (cameraOn || !videoEffects.avatarCamera) return
+        if (cameraOn || !root.fx.avatarCamera) return
         if (previewing) Backends.call.setCameraPreview(false)
-        videoEffects.setAvatarCamera(false)
+        root.fx.setAvatarCamera(false)
         previewing = cameras.length > 0 && Backends.call.setCameraPreview(true)
     }
     onTabChanged: if (opened) { if (tab === "avatars") enterAvatars(); else enterEffects() }
@@ -108,7 +110,7 @@ Popup {
                 Text { id: offText; anchors.centerIn: parent; text: qsTr("Turn off Avatars"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(offButton, root.th.text) }
                 HoverHandler { id: offHover; cursorShape: Qt.PointingHandCursor }
                 // Teams: your video off, then your camera back.
-                TapHandler { onTapped: { root.turnOffVideo(); videoEffects.setAvatarCamera(false); root.close() } }
+                TapHandler { onTapped: { root.turnOffVideo(); root.fx.setAvatarCamera(false); root.close() } }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Turn off Avatars")
             }
@@ -146,7 +148,7 @@ Popup {
                 visible: hasFrame
                 source: root.opened && (root.cameraOn || root.previewing) ? "self" : ""
                 radius: 4
-                transform: Scale { origin.x: preview.width / 2; xScale: videoEffects.mirror ? -1 : 1 }
+                transform: Scale { origin.x: preview.width / 2; xScale: root.fx.mirror ? -1 : 1 }
             }
             Text {
                 visible: !preview.visible
@@ -155,7 +157,7 @@ Popup {
                 // not as no camera.)
                 width: Math.min(implicitWidth, parent.width - 32)
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
-                text: root.tab === "avatars" ? (videoEffects.avatarId ? "" : qsTr("Select an avatar")) : root.cameras.length === 0 ? (root.blocked || qsTr("No camera is connected")) : qsTr("Starting camera...")
+                text: root.tab === "avatars" ? (root.fx.avatarId ? "" : qsTr("Select an avatar")) : root.cameras.length === 0 ? (root.blocked || qsTr("No camera is connected")) : qsTr("Starting camera...")
                 textFormat: Text.PlainText
                 font.family: root.th.font; font.pixelSize: 14
                 color: root.th.textSecondary
@@ -199,18 +201,18 @@ Popup {
             width: 326
             AvatarNotice { width: 326 + 32; x: -16; height: visible ? implicitHeight - 6 : 0 }
             AvatarPicker {
-                visible: avatarHost.avatars.length > 0
+                visible: root.avatars.avatars.length > 0
                 width: 326
                 inFlyout: true
                 showMore: false
                 onCreateMore: { root.close(); window.openAvatarBuilder("AvatarStudioNewPersonaCreation") }
             }
             AvatarCreate {
-                visible: avatarHost.listed && avatarHost.avatars.length === 0
+                visible: root.avatars.listed && root.avatars.avatars.length === 0
                 width: 326; height: visible ? implicitHeight : 0
                 onCreate: { root.close(); window.openAvatarBuilder("AvatarStudioNewPersonaCreation") }
             }
-            BusyIndicator { visible: !avatarHost.listed; running: visible; anchors.horizontalCenter: parent.horizontalCenter; height: visible ? 40 : 0 }
+            BusyIndicator { visible: !root.avatars.listed; running: visible; anchors.horizontalCenter: parent.horizontalCenter; height: visible ? 40 : 0 }
             Item { width: 326; height: 10 }
             Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: root.th.divider }
             Item {
@@ -231,7 +233,7 @@ Popup {
                 id: turnOn
                 x: 3; width: 320; height: 32; radius: 4
                 color: onHover.hovered ? root.th.brandHover : root.th.brandFill
-                opacity: videoEffects.avatarId ? 1 : 0.5
+                opacity: root.fx.avatarId ? 1 : 0.5
                 Text { anchors.centerIn: parent; text: qsTr("Turn on avatars"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(turnOn, "white") }
                 HoverHandler { id: onHover; cursorShape: Qt.PointingHandCursor }
                 // Teams: the avatar becomes the camera, your video goes on
@@ -239,9 +241,9 @@ Popup {
                 TapHandler {
                     onTapped: {
                         if (root.previewing) { root.previewing = false; Backends.call.setCameraPreview(false) }
-                        videoEffects.setAvatarCamera(true)
-                        videoEffects.saveAvatar()
-                        if (!root.cameraOn && videoEffects.avatarId) root.turnOnVideo()
+                        root.fx.setAvatarCamera(true)
+                        root.fx.saveAvatar()
+                        if (!root.cameraOn && root.fx.avatarId) root.turnOnVideo()
                         root.close()
                     }
                 }
@@ -353,13 +355,13 @@ Popup {
         Item { width: 326; height: 10.6 }
         FlyoutSwitch {
             label: qsTr("Adjust brightness")
-            checked: videoEffects.brightness
-            onToggled: videoEffects.setBrightness(!checked)
+            checked: root.fx.brightness
+            onToggled: root.fx.setBrightness(!checked)
         }
         FlyoutSwitch {
             label: qsTr("Soft focus")
-            checked: videoEffects.softFocus
-            onToggled: videoEffects.setSoftFocus(!checked)
+            checked: root.fx.softFocus
+            onToggled: root.fx.setSoftFocus(!checked)
         }
         Item { width: 326; height: 10 }
         Rectangle { width: 326; height: 1 / Screen.devicePixelRatio; color: root.th.divider }

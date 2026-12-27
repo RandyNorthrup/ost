@@ -1031,13 +1031,13 @@
    "unqualified": 2
   },
   "desktop/qml/VideoEffectsPane.qml": {
-   "unqualified": 38
+   "unqualified": 3
   },
   "desktop/qml/VideoEffectsState.qml": {
    "unqualified": 7
   },
   "desktop/qml/VideoFlyout.qml": {
-   "unqualified": 30
+   "unqualified": 5
   },
   "desktop/qml/VideoTileMenu.qml": {
    "unqualified": 1

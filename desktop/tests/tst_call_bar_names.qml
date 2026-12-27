@@ -26,7 +26,7 @@ Item {
     CalendarBackend { id: calendarBackend }
     QtObject { id: window; property var appTheme: theme; property bool callsDark: false; property var syncedProps: ({}); property bool zoomShortcuts: false }
     Ost.VideoEffectsState { id: videoEffects }
-    QtObject { id: avatarHost; property var app: ({}) }
+    Ost.AvatarHost { id: avatarHost }
     Component.onCompleted: {
         Backends.core = backend; Backends.chat = chatBackend; Backends.call = callBackend
         Backends.settings = settingsBackend; Backends.files = filesBackend; Backends.appHost = appHostBackend; Backends.calendar = calendarBackend
