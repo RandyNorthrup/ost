@@ -69,7 +69,7 @@ Row {
             readonly property bool refused: refusal > 0
             TapHandler { onTapped: if (!pillBox.refused) summary.host.react(summary.messageId, pillBox.modelData.mine ? pillBox.modelData.my_key : Backends.core.emoticonToned(pillBox.modelData.key), !pillBox.modelData.mine) }
             LimitTip { visible: pillBox.refusal === 1 && pillHover.hovered }
-            TapHandler { acceptedButtons: Qt.RightButton; onTapped: summary.host.openWhoReacted(pillBox, summary.messageId, pillBox.modelData, true) }
+            TapHandler { acceptedButtons: Qt.RightButton; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: summary.host.openWhoReacted(pillBox, summary.messageId, pillBox.modelData, true) }
             Accessible.role: Accessible.Button
             Accessible.checkable: true
             Accessible.checked: modelData.mine

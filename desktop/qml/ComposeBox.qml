@@ -3804,7 +3804,7 @@ Item {
         }
         HoverHandler { id: tbHover; cursorShape: tb.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor }
         TapHandler { enabled: !tb.disabled; onTapped: tb.clicked() }
-        TapHandler { enabled: !tb.disabled; acceptedButtons: Qt.RightButton; onTapped: tb.rightClicked() }
+        TapHandler { enabled: !tb.disabled; acceptedButtons: Qt.RightButton; gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: tb.rightClicked() }
         ToolTip {
             visible: tbHover.hovered; delay: 500
             y: -height - 4; padding: 8
