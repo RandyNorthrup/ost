@@ -121,7 +121,7 @@ Item {
         }
 
         // Another meeting goes: the focus stays on the same meeting; its own
-        // goes: the one in its place; the last goes: the cast icon.
+        // goes: the cast icon, never another meeting's Join.
         function test_a_meeting_that_goes_hands_the_focus_on() {
             const one = meeting("One", 1), two = meeting("Two", 2), three = meeting("Three", 3)
             const h = make([one, two, three])
@@ -131,6 +131,11 @@ Item {
             h.events = [two, three]
             on("Join", "Two")
             h.events = [three]
+            on("Cast to this room with: Teams Cast")
+            keyClick(Qt.Key_Return)
+            compare(h.log, [], "Enter joins no other meeting")
+            keyClick(Qt.Key_Escape)
+            keyClick(Qt.Key_Tab)
             on("Join", "Three")
             keyClick(Qt.Key_Return)
             compare(h.log, ["join Three"])

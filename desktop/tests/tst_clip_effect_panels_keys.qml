@@ -159,6 +159,27 @@ Item {
             top.Window.window.requestActivate()
             tryVerify(() => nameOf(focused()) === "Choose image file to upload")
         }
+        // Its outline must not move it: the words stay where they were, once
+        // a frame has been laid out with it.
+        function test_see_more_stays_in_place_with_the_focus() {
+            const h = make("backdrop")
+            backend.hubbleResults("bd-home", JSON.stringify([pictures("Image", 30), pictures("Video", 3)]))
+            waitForRendering(h.panels)
+            tabs(3)
+            const more = focused()
+            on("See more Images")
+            const text = i => i.text === "See more" ? i : Array.from(i.children).reduce((f, c) => f || text(c), null)
+            const place = () => { const at = text(more).mapToItem(h.panels, 0, 0); return [Math.round(at.x), Math.round(at.y), Math.round(more.width)] }
+            keyClick(Qt.Key_Backtab)
+            verify(!more.activeFocus)
+            waitForRendering(h.panels)
+            const was = place()
+            verify(was[2] > 50, "as wide as its words: " + was)
+            keyClick(Qt.Key_Tab)
+            verify(more.activeFocus)
+            waitForRendering(h.panels)
+            compare(place(), was)
+        }
         function test_backdrops() {
             const h = make("backdrop")
             backend.hubbleResults("bd-home", JSON.stringify([pictures("Image", 30), pictures("Video", 3)]))

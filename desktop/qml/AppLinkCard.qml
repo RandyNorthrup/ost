@@ -54,10 +54,11 @@ Rectangle {
 
     // By keyboard (TASK-0857): its buttons and the permission link are Tab
     // stops, in reading order. Collapsed or removed from there, the card
-    // goes: the focus is on the stop before it, the message's box.
+    // goes: the focus is on `focusAfter`, else on the stop before it.
+    property Item focusAfter: null
     onVisibleChanged: {
         if (visible || !FocusWithin.within(card.Window.activeFocusItem, card)) return
-        const to = card.nextItemInFocusChain(false)
+        const to = card.focusAfter || card.nextItemInFocusChain(false)
         if (to) to.forceActiveFocus(Qt.BacktabFocusReason)
     }
     // Fluent's keyboard outline (strokeFocus2, 2 px), `out` round what has

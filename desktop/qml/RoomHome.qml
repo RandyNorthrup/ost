@@ -68,12 +68,13 @@ Rectangle {
         const had = root.cards[meetings.currentIndex]
         const keys = meetings.activeFocus
         root.cards = root.today
-        // The keyboard stays on the same meeting's Join, or on the one in
-        // its place; with none left it goes to the cast icon.
+        // The keyboard stays on the same meeting's Join. When that meeting
+        // goes it goes to the cast icon, not on to another meeting's Join,
+        // which the next Enter would join.
         const same = had ? meetings.joins.find(i => root.cards[i].join_url === had.join_url && root.cards[i].start_utc === had.start_utc) : undefined
         const next = meetings.joins.find(i => i >= meetings.lastIndex)
         meetings.go(same !== undefined ? same : next !== undefined ? next : meetings.joins.length ? meetings.joins[meetings.joins.length - 1] : -1)
-        if (keys && !meetings.joins.length) castIcon.forceActiveFocus(Qt.OtherFocusReason)
+        if (keys && same === undefined) castIcon.forceActiveFocus(Qt.OtherFocusReason)
     }
     // Fluent's keyboard outline (strokeFocus2, 2 px), round what has the
     // focus: only the keyboard gives it to a button here.

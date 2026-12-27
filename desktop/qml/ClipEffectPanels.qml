@@ -315,11 +315,19 @@ Item {
         function byKeys() { sh.seeMore(); if (sh.grid) sh.grid.forceActiveFocus(Qt.TabFocusReason) }
         width: parent ? parent.width : 0; height: 24
         Text { y: 2; textFormat: Text.PlainText; text: sh.title; font.family: panels.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: panels.th.text; Accessible.role: Accessible.Heading }
-        Row {
+        // (Not the Row itself: its outline is no part of the words' row,
+        // which would lay it out with them.)
+        Item {
+            objectName: "seeMore"
             visible: sh.more
-            anchors.right: parent.right; y: 2; spacing: 4
-            Text { text: qsTr("See more"); font.family: panels.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: panels.th.text }
-            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: panels.th.text }
+            anchors.right: parent.right; y: 2
+            width: words.width; height: words.height
+            Row {
+                id: words
+                spacing: 4
+                Text { text: qsTr("See more"); font.family: panels.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: panels.th.text }
+                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-16"; size: 16; color: panels.th.text }
+            }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: sh.seeMore() }
             activeFocusOnTab: true

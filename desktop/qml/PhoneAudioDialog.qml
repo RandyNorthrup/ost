@@ -80,9 +80,9 @@ Item {
     Keys.onEscapePressed: root.close()
     function dialInManually(byKeys: bool) {
         root.view = "dialIn"
-        if (!byKeys) return
-        if (root.dial) tollLink.forceActiveFocus(Qt.TabFocusReason)
-        else if (callBack.visible) callBack.forceActiveFocus(Qt.TabFocusReason)
+        // (The dialog itself, not its first number: another Enter would
+        // dial that.)
+        if (byKeys) card.forceActiveFocus(Qt.OtherFocusReason)
     }
     function disconnect() { Backends.call.disconnectPhoneAudio(); root.close() }
     // Fluent's keyboard outline (strokeFocus2, 2 px), `out` round what has

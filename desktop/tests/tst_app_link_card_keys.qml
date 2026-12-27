@@ -112,21 +112,32 @@ Item {
             keyClick(Qt.Key_Space)
             compare(c.log, ["preview", "sign in https://example.com/a"])
         }
-        // In the real compose box: Remove leaves the keyboard in the box.
-        function test_removed_in_the_compose_box() {
+        // In the real compose box: Collapse and Remove leave the keyboard on
+        // the box itself. Another Enter doesn't send the message, and Tab
+        // goes on in the box.
+        function test_gone_in_the_compose_box_data() { return [{ tag: "Collapse preview" }, { tag: "Remove URL Preview" }] }
+        function test_gone_in_the_compose_box(row) {
             const box = createTemporaryObject(boxC, top)
             verify(box)
+            box.insertText("words")
             box.setAppCard(app)
             verify(box.appCardShown)
+            let sent = 0
+            box.submit.connect(() => sent++)
             waitForRendering(box)
             box.focusEditor()
-            for (let i = 0; i < 12 && nameOf(focused()) !== "Remove URL Preview"; i++) keyClick(Qt.Key_Tab)
-            on("Remove URL Preview")
+            for (let i = 0; i < 12 && nameOf(focused()) !== row.tag; i++) keyClick(Qt.Key_Tab)
+            on(row.tag)
             keyClick(Qt.Key_Return)
             verify(!box.appCardShown)
+            verify(focused() === box, "on the box itself, not on " + nameOf(focused()))
+            keyClick(Qt.Key_Return)
+            compare(sent, 0, "another Enter doesn't send")
+            keyClick(Qt.Key_Tab)
             let p = focused()
+            verify(p !== box)
             while (p && p !== box) p = p.parent
-            verify(p === box && focused().visible, "the focus stays in the box, on " + nameOf(focused()))
+            verify(p === box, "Tab goes on in the box, to " + nameOf(focused()))
         }
     }
 }

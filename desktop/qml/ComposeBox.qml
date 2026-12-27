@@ -2625,6 +2625,9 @@ Item {
                     x: 16.67; y: root.textBottom + 16.4
                     compose: true
                     appCard: root.appCard
+                    // (The box itself: another Enter would send the message
+                    // from Send, the stop before the card, or from its text.)
+                    focusAfter: root
                     onCollapseRequested: root.setAppCard({ collapsed: true })
                     onRemoveRequested: root.setAppCard({ removed: true })
                     onSettingsRequested: root.appCardSettingsRequested()
