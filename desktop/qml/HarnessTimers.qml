@@ -62,7 +62,7 @@ QtObject {
             Qt.exit(failed.length ? 1 : 0)
         } else if (failed.length) {
             // This run's own mode didn't load: it ends now, not at its time
-            // limit (TASK-1136); 7 is main.rs's LOAD_FAILED_STATUS.
+            // limit (TASK-1136).
             console.warn("HARNESS-MODES FAILED", failed.join(" "), "(the error above); quitting")
             Qt.exit(7)
         }

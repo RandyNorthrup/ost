@@ -2149,10 +2149,10 @@ extern "C" void ost_drop_file_selector(void *engine) noexcept
 
 // Test-harness builds: a top-level QML file that doesn't load (Main.qml,
 // the glue, net guard and video tests' files) ends the run at once, with
-// exit status 7 (main.rs's LOAD_FAILED_STATUS; TASK-1136). The engine has
-// already printed Qt's own error text ("QQmlApplicationEngine failed to
-// load component" and each error); without this the event loop ran on with
-// no window until the run's time limit.
+// exit status 7 (TASK-1136). The engine has already printed Qt's own error
+// text ("QQmlApplicationEngine failed to load component" and each error);
+// without this the event loop ran on with no window until the run's time
+// limit.
 #include <QtCore/QCoreApplication>
 #include <QtCore/QUrl>
 
