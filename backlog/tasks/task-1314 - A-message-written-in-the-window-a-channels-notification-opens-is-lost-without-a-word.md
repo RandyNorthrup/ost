@@ -1,0 +1,43 @@
+---
+id: TASK-1314
+title: >-
+  A message written in the window a channel's notification opens is lost without
+  a word
+status: In Progress
+assignee:
+  - '@compose-agent'
+created_date: '2026-12-27T15:54:00Z'
+updated_date: '2026-12-27T17:54:00Z'
+labels:
+  - desktop
+  - channels
+dependencies: []
+priority: high
+---
+
+## Description
+
+<!-- SECTION:DESCRIPTION:BEGIN -->
+Read in the code, then shown by tests; not seen in a running app yet. With Settings > General > Opening content on New window (not the default), a click on a channel's notification opens a chat's window for the channel. The backend loads chats only there (open_chat_window), so the window stays empty, but its message box works. Its sends (send_chat_window_message, send_chat_window_files, send_chat_window_files_html) return without a word for a channel, ComposeSend.go takes no answer as sent, and the box empties itself: the text and the files are gone. Every channel, since 2026-11-14 (dbebd0384); the 0.6 line has it too.
+
+Backend sends that returned without a word, and what happens to them:
+- the three of a chat's window: a channel or a post's thread. Fixed here, they say why and the box keeps everything.
+- send_channel_post, send_channel_clip_post (a channel's window), send_thread_reply, send_thread_clip, send_thread_files_html (a post's reply boxes, thread panes and windows): a legacy @thread.skype channel the teams list doesn't have. The same cure, here.
+- send_thread_reply_as after its pictures uploaded, the teams list changed since: back in its box, here.
+- send_reply, and send_thread_reply from the small reply fields (a channel window's inline reply, Activity's post view, Discover, a card's button), which hand their text over by a signal and empty themselves: the same condition, a task of its own.
+- Looked at and fine: the main box's sends (no chat open: no box), a clip's message (answers true or false), scheduled messages (back in the box when not scheduled), forwarding and sharing an app (a toast says what happened), quick messages (given back as not sent).
+<!-- SECTION:DESCRIPTION:END -->
+
+## Acceptance Criteria
+<!-- AC:BEGIN -->
+- [x] #1 A chat's window whose conversation its sends can't write to keeps the text and the files and says why (tests, red without the fix)
+- [x] #2 A channel's notification opens the channel's own window with Opening content on New window; a channel whose team isn't listed yet shows in the main window (test, red without the fix)
+- [x] #3 The channel's and the thread's sends say why too, and their boxes keep everything (tests, red without the fix)
+- [ ] #4 Looked at in the running app: a mention in a channel, New window, the click, a reply written and sent there
+<!-- AC:END -->
+
+## Implementation Notes
+
+<!-- SECTION:NOTES:BEGIN -->
+Built so far: every send that returned without a word in a chat's window, a channel's window and a post's replies says why, and the box keeps its text and files (backend_chat.rs, ComposeSend.qml, ComposeBox.qml, ChannelWindow.qml, ChatSharedTab.qml); a channel's notification opens the channel's window (Main.qml). Tests: two in backend_chat_refusal_tests.rs, six in send_says_no.test.mjs and conversation_window.test.mjs, and tst_compose_box_refusal.qml and tst_compose_send.qml; each red on the code before, and red with a fault put in: a chat's window that takes a channel, a window's file send without its answer, a channel's post that doesn't ask. Open: #4, the look in the running app.
+<!-- SECTION:NOTES:END -->
