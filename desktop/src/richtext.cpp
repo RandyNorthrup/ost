@@ -2311,6 +2311,49 @@ extern "C" char *ost_rich_test_prepend_html(const char *html_utf8) noexcept
     return dup(documentHtml(&doc));
 }
 
+// For src/rich_text.rs's tests: `html` put in as an edit puts a message in
+// the box (Qt's HTML import, then "imported", as ComposeBox's setHtml), then
+// `steps` (';' between them) done as the box does them, and the document
+// read: JSON {html (exported as the message's HTML), empty}. A step:
+// "start" or "end" (the cursor), "enter" (Enter as ComposeBox's: on an
+// empty quote line it leaves the quote, else a new line in the block's
+// format), "type:<text>", "quote" (the Quote button at the cursor),
+// "undo" or "redo" (TASK-1255).
+extern "C" char *ost_rich_test_edit_steps(const char *html_utf8, const char *steps_utf8) noexcept
+{
+    ensureTestApp();
+    QTextDocument doc;
+    QTextCursor(&doc).insertHtml(QString::fromUtf8(html_utf8));
+    applyOp(&doc, 0, doc.characterCount(), QStringLiteral("imported"), QString());
+    QTextCursor cur(&doc);
+    cur.movePosition(QTextCursor::End);
+    const QString steps = QString::fromUtf8(steps_utf8);
+    for (const QString &step : steps.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+        if (step == u"start") {
+            cur.movePosition(QTextCursor::Start);
+        } else if (step == u"end") {
+            cur.movePosition(QTextCursor::End);
+        } else if (step == u"enter") {
+            if (cur.block().blockFormat().boolProperty(QuoteBlock) && cur.block().length() <= 1)
+                applyOp(&doc, cur.position(), cur.position(), QStringLiteral("quote"), QString());
+            else
+                cur.insertBlock();
+        } else if (step.startsWith(u"type:")) {
+            cur.insertText(step.mid(5));
+        } else if (step == u"quote") {
+            applyOp(&doc, cur.position(), cur.position(), QStringLiteral("quote"), QString());
+        } else if (step == u"undo") {
+            doc.undo();
+        } else if (step == u"redo") {
+            doc.redo();
+        }
+    }
+    QJsonObject o;
+    o.insert(QStringLiteral("html"), documentHtml(&doc));
+    o.insert(QStringLiteral("empty"), doc.isEmpty());
+    return dup(QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Compact)));
+}
+
 // For src/rich_text.rs's tests: a document of `text`'s paragraphs (one per
 // line; a line starting "```" is an auto-detected code block line, a
 // line's "**...**" part bold), the formatting command `op` applied to
