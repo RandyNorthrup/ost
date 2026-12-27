@@ -41,3 +41,6 @@
 - Keyboard: in Loop's formatting toolbar a screen reader says the button or
   command the arrows are on, long lists scroll along, and Left or Esc in a
   command's menu goes back to the command (TASK-0857).
+- Keyboard: in a channel's calendar tab the arrows move along the bar's
+  buttons and from meeting to meeting, Enter or Space opens one, and Tab
+  reaches its Join (TASK-0857).
