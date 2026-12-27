@@ -91,4 +91,10 @@ Built so far (#1200): round e, part 1 (2026-12-27): five files, 26 findings, all
 - In Share recap access the mark stays with the person when more people come in. Opened from a chat's menu, the dialog gives the focus back when it closes: on Qt 6.10 it was on nothing before.
 - Not read in Teams yet: the stop order and the groups here. No screen reader and no right-to-left layout tried, nobody has used it in the running app yet.
 - What was found on the way but isn't a matter of the keyboard has a task of its own, added with the PR.
+
+Round b (2026-12-27): thirteen panels, dialogs and cards, 75 findings, all out of the baseline: AppLinkCard, BannerImageDialog, ClipEffectPanels, CopilotUpsellView, LobbyToast, MeetingAppsPane, MeetingInfoPane, OutlookAcceptableTimes, OutlookEditorSettings, PersonalCloudPicker, PhoneAudioDialog, RoomHome, RoomRemotePane. Each has a test file tst_…_keys.qml; tst_panels_outline_contrast.qml checks the outline on light fills in High contrast.
+- A second Enter never acts by accident: an app card that is collapsed or removed leaves the keyboard on the message box, not on Send; when the meeting whose Join has the keyboard goes from room mode's home, it moves to the cast icon, not to the next meeting's Join; a toast that shows somebody else first takes it off Admit and Deny.
+- Closed by keyboard, Meeting info, Room Remote and the meeting's Apps give the focus back to what had it.
+- Not read in Teams: the order of the stops in these places, and what a room's console does by keyboard. #7 stays open for it.
+- Still mouse only here: the clip drawer's own Back and Close, links inside rich text, and moving the picture in Add a background image, which is by dragging only.
 <!-- SECTION:NOTES:END -->
