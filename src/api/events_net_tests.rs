@@ -514,6 +514,38 @@ async fn publishing_patches_the_state_and_gives_a_town_halls_embed_code() {
     assert_eq!(v["isDiscoverable"], false);
 }
 
+/// "Show event in Events app" after publishing: as `access` in the answer
+/// says, else as its top does, off when neither says (TASK-1292).
+#[tokio::test]
+async fn publishing_says_whether_the_events_app_shows_the_event() {
+    let (server, client) = start();
+    let url = format!("{R}/events/ev-1");
+    for (answer, shown) in [
+        (json!({"access": {"isDiscoverable": true}}), true),
+        (json!({"access": {"isDiscoverable": false}}), false),
+        (json!({"isDiscoverable": true}), true),
+        (json!({"isDiscoverable": false}), false),
+        (
+            json!({"access": {"isDiscoverable": true}, "isDiscoverable": false}),
+            true,
+        ),
+        (
+            json!({"access": {"isDiscoverable": false}, "isDiscoverable": true}),
+            false,
+        ),
+        (
+            json!({"access": {"accessType": "Organization"}, "isDiscoverable": true}),
+            true,
+        ),
+        (json!({"access": {"accessType": "Organization"}}), false),
+        (json!({}), false),
+    ] {
+        server.json("PATCH", &url, 200, answer.clone());
+        let v = publish(&client, "ev-1").await.unwrap();
+        assert_eq!(v["isDiscoverable"], shown, "{answer}");
+    }
+}
+
 #[tokio::test]
 async fn your_registration_is_null_when_there_is_none() {
     let (server, client) = start();

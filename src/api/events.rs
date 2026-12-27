@@ -1195,7 +1195,7 @@ pub async fn publish(client: &TeamsClient, id: &str) -> Result<Value> {
     let v: Value = r.json().await.context("The published event")?;
     Ok(
         json!({ "id": v.get("id").cloned().unwrap_or_default(), "state": v.get("state").cloned().unwrap_or_default(),
-               "isDiscoverable": v.get("isDiscoverable").cloned().unwrap_or(Value::Bool(false)),
+               "isDiscoverable": answered_discoverable(&v).unwrap_or(false),
                "embedCode": if v.get("type").and_then(Value::as_str) == Some("Townhall") { json!(embed_code(&id)) } else { Value::Null } }),
     )
 }
@@ -1332,10 +1332,16 @@ pub async fn set_discoverable(client: &TeamsClient, id: &str, on: bool) -> Resul
         r.status()
     );
     let v: Value = r.json().await.unwrap_or_default();
-    Ok(v.pointer("/access/isDiscoverable")
-        .or_else(|| v.get("isDiscoverable"))
+    Ok(answered_discoverable(&v).unwrap_or(on))
+}
+
+/// Whether a changed event's answer says it's shown in the Events app: in
+/// `access`, where its card and overview have it, else at the top.
+fn answered_discoverable(event: &Value) -> Option<bool> {
+    event
+        .pointer("/access/isDiscoverable")
+        .or_else(|| event.get("isDiscoverable"))
         .and_then(Value::as_bool)
-        .unwrap_or(on))
 }
 
 /// Teams' "Copy embed code" for a published town hall (the share dialog's
