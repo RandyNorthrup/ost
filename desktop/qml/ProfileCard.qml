@@ -481,20 +481,20 @@ Popup {
                                 HoverHandler { id: cellTap; cursorShape: cell.link ? Qt.PointingHandCursor : Qt.ArrowCursor }
                                 TapHandler { onTapped: { if (cell.modelData.chat) { root.close(); root.startChat(root.mri, root.displayName) } else if (cell.modelData.url) Backends.core.openExternal(cell.modelData.url) } }
                             }
-                            FluentIcon { x: 7; y: 17; name: cell.modelData.icon; size: 20; color: root.th.textStrong }
-                            Text { x: 39; y: 9; textFormat: Text.PlainText; text: cell.modelData.label; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.textStrong }
+                            FluentIcon { x: 7; y: 17; name: cell.modelData.icon; size: 20; color: root.th.onFill(cellFill, root.th.textStrong) }
+                            Text { x: 39; y: 9; textFormat: Text.PlainText; text: cell.modelData.label; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(cellFill, root.th.textStrong) }
                             Text {
                                 x: 39; y: 25; width: parent.width - 39 - 36; elide: Text.ElideRight
                                 text: cell.modelData.value; textFormat: Text.PlainText
                                 font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight
-                                color: cell.link ? root.th.brandForeground1 : root.th.text
+                                color: root.th.onFill(cellFill, cell.link ? root.th.brandForeground1 : root.th.text)
                             }
                             Rectangle {
                                 id: copyBtn
                                 visible: cellHover.hovered
                                 x: parent.width - 32; width: 32; height: 54; radius: 4
                                 color: copyHover.hovered ? root.th.menuHover : "transparent"
-                                FluentIcon { anchors.centerIn: parent; name: "copy-20"; size: 20; color: root.th.onFill(copyBtn, root.th.textSecondary) }
+                                FluentIcon { anchors.centerIn: parent; name: "copy-20"; size: 20; color: root.th.onFill([copyBtn, cellFill], root.th.textSecondary) }
                                 HoverHandler { id: copyHover; cursorShape: Qt.PointingHandCursor }
                                 TapHandler { onTapped: Backends.core.copyText(cell.modelData.value) }
                                 Accessible.role: Accessible.Button

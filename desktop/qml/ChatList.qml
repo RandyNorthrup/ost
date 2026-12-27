@@ -2126,13 +2126,14 @@ Rectangle {
             Component.onCompleted: root.rowsForTest["seeAllTeams"] = seeAllRow
             Component.onDestruction: if (root.rowsForTest["seeAllTeams"] === seeAllRow) delete root.rowsForTest["seeAllTeams"]
             Rectangle {
+                id: seeAllFill
                 x: 16; width: parent.width - 32; height: 28; radius: root.th.radius
                 color: root.yourTeamsOpen ? root.th.selected : "transparent"
                 border.color: root.ringColor; border.width: root.ringOn("seeAllTeams") ? 2 : 0
             }
             Text {
                 // (Channels only: "See all your teams and channels".)
-                x: 31; y: 4; textFormat: Text.PlainText; text: (parent.parent as RowLoader)?.row?.flat ? qsTr("See all your teams and channels") : qsTr("See all your teams"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.brand
+                x: 31; y: 4; textFormat: Text.PlainText; text: (parent.parent as RowLoader)?.row?.flat ? qsTr("See all your teams and channels") : qsTr("See all your teams"); font.family: root.th.font; font.pixelSize: root.th.base; color: root.th.onFill(seeAllFill, root.th.brand)
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.openYourTeams() }
                 Accessible.role: Accessible.Link; Accessible.name: text

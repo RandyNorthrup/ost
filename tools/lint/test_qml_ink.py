@@ -86,6 +86,30 @@ class Findings(unittest.TestCase):
         self.assertEqual(found(button), TEXT)
         self.assertEqual(found("Item { Rectangle { width: 4; LIT }\n Text { color: root.th.text } }"), [])
 
+    def test_a_fill_that_leaves_a_margin_is_under_what_stands_beside_it(self):
+        row = "Item { id: row; Rectangle { PLACE; LIT; INSIDE } Text { color: root.th.text } }"
+        for place in (
+            "anchors { fill: parent; margins: 2 }",
+            "x: 8; width: parent.width - 16; height: parent.height - 1",
+            "width: row.width; height: row.height",
+            "anchors { left: parent.left; right: parent.right } height: parent.height",
+        ):
+            self.assertEqual(found(row, PLACE=place, INSIDE=""), TEXT, place)
+        for place in (
+            "width: 24; height: 24",
+            "width: parent.width; height: 1",
+            "width: parent.width / 2; height: parent.height",
+        ):
+            self.assertEqual(found(row, PLACE=place, INSIDE='Text { color: "black" }'), [], place)
+
+    def test_a_rows_ground_given_in_pixels(self):
+        row = "Item { Rectangle { x: 4; width: 358; height: parent.height; FILL } Text { color: root.th.text } }"
+        self.assertEqual(found(row, FILL='color: on ? root.th.menuHover : "transparent"'), TEXT)
+        # (A picture's white plate: the texts beside it don't lie on it.)
+        self.assertEqual(found(row, FILL='color: "#FFFFFF"'), [])
+        # (A button of that size: what is in it lies on it, not its neighbours.)
+        self.assertEqual(found(row, FILL='LIT; Text { color: "black" }'), [])
+
     def test_a_window_of_its_own_is_not_on_it(self):
         self.assertEqual(found("Rectangle { LIT; Popup { Text { color: root.th.text } } }"), [])
 
@@ -182,10 +206,20 @@ class OwnNames(unittest.TestCase):
         row = "Rectangle { id: row; LIT; Tool { } }"
         own = "root.th.onFill(tb, root.th.text)"
         self.assertEqual(found(row, head, INK=own), [("Tool", own)])
-        self.assertEqual(found(row, head, INK="root.th.onFill([tb, tb.under], root.th.text)"), [])
+        given = "Rectangle { id: row; LIT; Tool { under: row } }"
+        self.assertEqual(found(given, head, INK="root.th.onFill([tb, tb.under], root.th.text)"), [])
         # A mark on its own box, and a menu made from a component.
         self.assertEqual(found(row, head, INK='root.th.onFill(tb, "white")'), [])
         self.assertEqual(found(row, "component Tool: Menu { Text { color: root.th.text } }"), [])
+
+    def test_a_component_that_asks_for_its_row_has_to_be_given_it(self):
+        head = "component Tool: Rectangle { id: tb; property Rectangle under; LIT\n FluentIcon { color: INK } }"
+        ink = "root.th.onFill([tb, tb.under], root.th.text)"
+        row = "Rectangle { id: row; LIT; Tool { USE } }"
+        self.assertEqual(found(row, head, INK=ink, USE="x: 1"), [("Tool", ink)])
+        self.assertEqual(found(row, head, INK=ink, USE="under: row"), [])
+        # (On nothing that lights it needs none.)
+        self.assertEqual(found("Item { Tool { } }", head, INK=ink), [])
 
     def test_a_text_that_is_a_component(self):
         head = "component Cell: Text { color: root.th.text }"

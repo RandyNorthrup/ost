@@ -397,7 +397,7 @@ Rectangle {
                         visible: row.rem && !(row.modelData.completed > 0)
                         width: 24; height: 24; radius: 4
                         color: doneHover.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: doneHover.hovered ? "checkmark-circle-20-filled" : "checkmark-circle-20"; size: 20; color: root.th.onFill(hcFillDone, root.th.text) }
+                        FluentIcon { anchors.centerIn: parent; name: doneHover.hovered ? "checkmark-circle-20-filled" : "checkmark-circle-20"; size: 20; color: root.th.onFill([hcFillDone, hcFill1], root.th.text) }
                         HoverHandler { id: doneHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: Backends.chat.completeReminder(row.modelData.thread_id, row.modelData.message_id, row.modelData.reply_chain || "") }
                         ToolTip.visible: doneHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Mark as completed")
@@ -408,7 +408,7 @@ Rectangle {
                         id: hcFillRemMore
                         width: 24; height: 24; radius: 4
                         color: remMoreHover.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFillRemMore, root.th.text) }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([hcFillRemMore, hcFill1], root.th.text) }
                         HoverHandler { id: remMoreHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler {
                             gesturePolicy: TapHandler.ReleaseWithinBounds
@@ -476,7 +476,7 @@ Rectangle {
                         id: hcFill2
                         width: 24; height: 23.3; radius: 4
                         color: actHover.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: root.followed ? "followed-threads-20" : "bookmark-20-filled"; size: 20; color: root.th.onFill(hcFill2, root.th.text) }
+                        FluentIcon { anchors.centerIn: parent; name: root.followed ? "followed-threads-20" : "bookmark-20-filled"; size: 20; color: root.th.onFill([hcFill2, hcFill1], root.th.text) }
                         HoverHandler { id: actHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: row.toggle() }
                         Accessible.role: Accessible.Button
@@ -486,7 +486,7 @@ Rectangle {
                         id: hcFill3
                         width: 24; height: 23.3; radius: 4
                         color: moreHover.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill3, root.th.text) }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([hcFill3, hcFill1], root.th.text) }
                         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: rowMenu.openFor(hcFill3) }
                         Accessible.role: Accessible.Button

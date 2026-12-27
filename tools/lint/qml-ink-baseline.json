@@ -5,7 +5,7 @@
  "desktop/qml/EventPeoplePicker.qml": 3,
  "desktop/qml/EventsView.qml": 15,
  "desktop/qml/MeetingForm.qml": 27,
- "desktop/qml/MeetingRecapsView.qml": 30,
+ "desktop/qml/MeetingRecapsView.qml": 32,
  "desktop/qml/OutlookEditorSettings.qml": 4,
  "desktop/qml/OutlookEmailReminder.qml": 5,
  "desktop/qml/OutlookFormPane.qml": 6,

@@ -1273,13 +1273,15 @@ Item {
                                 x: nameText.x + nameText.width + 8; y: frow.ty - 5; spacing: 4.5
                                 RowTool {
                                     id: moreButton
+                                    under: hcFill6
                                     opacity: nameCell.tools ? 1 : 0; enabled: nameCell.tools
                                     icon: "more-horizontal-16"; tip: qsTr("More Actions")
                                     onClicked: actions.popup(frow.modelData, moreButton, 0, moreButton.height)
                                 }
-                                RowTool { visible: !!frow.modelData.sp_item; opacity: nameCell.tools ? 1 : 0; enabled: nameCell.tools; icon: "share-16"; tip: qsTr("Share"); onClicked: { actions.item = frow.modelData; actions.act("Share") } }
+                                RowTool { under: hcFill6; visible: !!frow.modelData.sp_item; opacity: nameCell.tools ? 1 : 0; enabled: nameCell.tools; icon: "share-16"; tip: qsTr("Share"); onClicked: { actions.item = frow.modelData; actions.act("Share") } }
                                 // (OneDrive's hero star: canFavoriteItem / canUnfavoriteItem.)
                                 RowTool {
+                                    under: hcFill6
                                     visible: frow.fav || actions.canFavorite(frow.modelData)
                                     icon: frow.fav ? "star-16-filled" : "star-16"
                                     tip: frow.fav ? qsTr("Remove this item from Favorites") : qsTr("Add this item to Favorites")
@@ -1290,12 +1292,13 @@ Item {
                         Row {
                             x: 96 + table.wName; height: 49
                             RowCell {
+                                under: hcFill6
                                 ty: frow.ty
                                 width: table.w("modified"); text: frow.modelData.modified_text || ""
                                 tip: frow.modelData.modified_title || ""
                             }
-                            RowCell { ty: frow.ty; visible: table.shows("modified_by"); width: table.w("modified_by"); text: root.view === "recent" ? (frow.modelData.owner || "") : root.sharedView ? (frow.modelData.modified_by || "") : frow.modelData.modified_by || root.userName }
-                            RowCell { ty: frow.ty; visible: table.shows("size"); width: table.w("size"); text: frow.modelData.is_folder ? root.itemCount(frow.modelData.child_count) : root.size(frow.modelData.size) }
+                            RowCell { under: hcFill6; ty: frow.ty; visible: table.shows("modified_by"); width: table.w("modified_by"); text: root.view === "recent" ? (frow.modelData.owner || "") : root.sharedView ? (frow.modelData.modified_by || "") : frow.modelData.modified_by || root.userName }
+                            RowCell { under: hcFill6; ty: frow.ty; visible: table.shows("size"); width: table.w("size"); text: frow.modelData.is_folder ? root.itemCount(frow.modelData.child_count) : root.size(frow.modelData.size) }
                             Item {
                                 visible: table.shows("sharing")
                                 width: table.w("sharing"); height: 49
@@ -2164,6 +2167,7 @@ Item {
                 }
                 RowTool {
                     id: srMore
+                    under: sharedRowFill
                     visible: sr.hot
                     x: srName.x + srName.width + 8; y: sr.nameY - 3
                     icon: "more-horizontal-16"; tip: qsTr("More Actions")
@@ -2581,13 +2585,15 @@ Item {
         property alias text: rt.text
         property string tip: ""
         property real ty: 14
+        // The row it lies on, which lights up under the pointer.
+        property Rectangle under
         height: 49
         Text {
             id: rt
             textFormat: Text.PlainText
             x: 12; y: parent.ty; width: parent.width - 20
             elide: Text.ElideRight
-            font.family: root.th.font; font.pixelSize: 14; color: root.ink
+            font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(parent.under, root.ink)
             HoverHandler { id: rth }
             ToolTip.visible: rth.hovered && parent.tip.length > 0
             ToolTip.text: parent.tip

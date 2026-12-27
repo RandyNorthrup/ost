@@ -18,15 +18,17 @@ usual colour>)` gives black there, and the usual colour everywhere else:
 A finding is an icon (FluentIcon) or a text (Text, TextInput, TextEdit, Label)
 that lies on such a fill and whose colour can't turn dark in High contrast. It
 lies on a fill when it is inside it, or beside it where the fill covers their
-parent (`anchors.fill: parent`) or is a Control's `background:`; another fill
-between them that is never see-through takes its place. Theme.qml says which
-colours are light: its own names, `pick(light, dark, highContrast)`,
-`hc(normal, highContrast)` and a colour property of the same file are followed.
-A component of the same file on such a fill is one too when an icon or a text
-in it asks only the component's own fills (a row's button on the row that is
-picked): it needs to know the row, `onFill([button, button.under], …)`. So does
-a plain icon that asks only for its own see-through button, `onFill([button,
-row], …)`.
+parent, all of it or all but a margin (`width: parent.width - 16`), is a row's
+ground given in px (at least 90 x 20, nothing in it, lit only at times) or a
+Control's `background:`; another fill between them that is never see-through
+takes its place. Theme.qml says which colours are light: its own names,
+`pick(light, dark, highContrast)`, `hc(normal, highContrast)` and a colour
+property of the same file are followed. A component of the same file on such a
+fill is one too when an icon or a text in it asks only the component's own
+fills (a row's button on the row that is picked): it needs to know the row,
+`onFill([button, button.under], …)`, and each one made from it has to say which
+(`under: rowFill`). So does a plain icon that asks only for its own see-through
+button, `onFill([button, row], …)`.
 
 The opposite is a finding too: one that asks for a fill (`onFill(row, …)`) but
 lies on an area of its own inside it that stays dark (a round slot in a row)
@@ -67,6 +69,8 @@ BASELINE = os.path.join(ROOT, "tools", "lint", "qml-ink-baseline.json")
 
 FILLS = {"Rectangle", "FluentSurface", "RoundedCorners"}
 INKS = {"FluentIcon", "Text", "TextInput", "TextEdit", "Label"}
+# The least width and height of a row's ground given in px.
+ROW = (90, 20)
 # A file type's picture (assets/icons/ft-*.svg) has no colour to set.
 OWN_COLORS = re.compile(r"""["']ft-|\b(?:typeIcon|fileIcon)\(""")
 # Windows of their own: they don't lie on what is around them in the file.
@@ -172,6 +176,17 @@ def value_of(text, name):
     """The expression of `name: …` in an object's own text, or None."""
     m = re.search(r"(?:^|[;{\s])" + re.escape(name) + r"\s*:", text)
     return None if m is None else expression(text, m.end())
+
+
+def grouped(text):
+    """What is in an object's `anchors { … }`."""
+    m = re.search(r"\banchors\s*\{([^}]*)\}", text)
+    return m.group(1) if m else ""
+
+
+def whole_of(expr, whole, size):
+    """A size worked out from the parent's (`parent.width - 2 * pad`)."""
+    return re.match(whole + rf"\.{size}\s*-", expr) is not None
 
 
 def split_and(cond):
@@ -313,9 +328,39 @@ def pairs(src, theme):
         return re.search(r"(?:^|[\s;{])" + name + r"\s*:\s*$", before) is not None
 
     def fills_parent(o):
+        """Whether it lies under what stands beside it: it covers its parent,
+        or all of it but a margin, or it is a row's ground: big, with
+        nothing in it, and lit only at times (a picture's white plate is not
+        what the texts beside it lie on)."""
         own = components.get(o["type"])
         texts = [o["text"], own["text"] if own else ""]
-        return any(re.search(r"\banchors\.fill\s*:\s*parent\b", t) for t in texts) or given_to(o, "background")
+        if given_to(o, "background"):
+            return True
+        if any((value_of(t, "anchors.fill") or value_of(grouped(t), "fill")) == "parent" for t in texts):
+            return True
+        name = value_of(objs[o["parent"]]["text"], "id")
+        whole = "parent" if name is None else f"(?:parent|{name})"
+        empty = own is None and not draws(o) and bool(colors.of(fill(o) or "") & {"clear", "dark"})
+
+        def along(size, least, *ends):
+            """Its `size` is the parent's (less a margin), or its two ends are
+            the parent's; an empty one's is `least` px, or worked out."""
+            for t in texts:
+                is_ = value_of(t, size) or ""
+                if re.fullmatch(whole + rf"\.{size}(?:\s*-\s*[\d.]+)?", is_):
+                    return True
+                if empty and (float(is_) >= least if re.fullmatch(r"[\d.]+", is_) else whole_of(is_, whole, size)):
+                    return True
+                sides = [value_of(t, "anchors." + e) or value_of(grouped(t), e) for e in ends]
+                if all(re.fullmatch(whole + rf"\.{e}", s or "") for e, s in zip(ends, sides, strict=True)):
+                    return True
+            return False
+
+        return along("width", ROW[0], "left", "right") and along("height", ROW[1], "top", "bottom")
+
+    def draws(o):
+        """Whether an icon or a text is in it."""
+        return any(kind(objs[c]) in INKS or objs[c]["type"] in components or draws(objs[c]) for c in o["children"])
 
     def ink_of(o):
         """The colour an icon or a text asks for, or None for one without."""
@@ -359,6 +404,30 @@ def pairs(src, theme):
 
         return None if kind(root) in APART or covers(root) else look(root)
 
+    @functools.cache
+    def component_row(name):
+        """The colour in the component `name` that asks for the row it lies on
+        (`onFill([button, button.under], …)`), and the property that is to
+        give it that row."""
+        root = components[name]
+        rows = set(re.findall(r"\bproperty\s+(?:Rectangle|Item|var)\s+(\w+)", root["text"]))
+        for o in objs:
+            if root["start"] <= o["start"] <= root["end"]:
+                ink = ink_of(o)
+                asks = ASKS.match(ink or "")
+                for x in asks.group(1).strip("[]").split(",") if asks else []:
+                    if "." in x and x.strip().split(".")[-1] in rows and stays_light(asks.group(2)):
+                        return ink, x.strip().split(".")[-1]
+        return None, None
+
+    def ink_in(o):
+        """The colour of the component `o` is made from that can't turn dark
+        on what lies under it."""
+        if value_of(o["text"], "color") is not None:
+            return None
+        ink, row = component_row(o["type"])
+        return ink if row and value_of(o["text"], row) is None else component_ink(o["type"])
+
     ids = {value_of(o["text"], "id"): k for k, o in enumerate(objs)}
 
     def asked(k, ink):
@@ -385,7 +454,7 @@ def pairs(src, theme):
                 # (Kept to be drawn elsewhere.)
                 continue
             if o["type"] in components:
-                ink = component_ink(o["type"]) if value_of(o["text"], "color") is None else None
+                ink = ink_in(o)
             else:
                 ink = ink_of(o)
                 ink = ink if stays_light(ink) or asks_past(c, ink, under) else None

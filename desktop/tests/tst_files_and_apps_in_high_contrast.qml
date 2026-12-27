@@ -58,6 +58,20 @@ Item {
             v.driveData = { view: "recycle", deleted: [{ id: "d1", name: "Old plan.docx", deleted: "2026-01-02T10:00:00Z", deleted_by: "Ada", from: "My files" }] }
             readable(row(v, "Old plan.docx", "modelData"), ["Old plan.docx", "Ada", "My files"], 40, 24)
         }
+        function test_onedrives_files() {
+            const v = make("OneDriveView.qml", { width: 1200, height: 700 })
+            v.open("myfiles"); v.openFolder("Work", "d1", "w")
+            v.driveData = { view: "folder", drive_id: "d1", item_id: "w", items: [{ id: "f1", name: "Budget.xlsx", kind: "xlsx", is_folder: false, size: 2048, modified_text: "Dec 20", modified_by: "Ada", drive_id: "d1", web_url: "", sp_item: "1", sharing: "Shared" }] }
+            const it = row(v, "Budget.xlsx", "compact")
+            readable(it, ["Budget.xlsx", "Dec 20", "Ada", "2 KB", "Shared", "icon more-horizontal-16", "icon share-16", "icon star-16"], 700, 6)
+            readable(button(v, "More Actions"), ["icon more-horizontal-16"])
+        }
+        function test_onedrives_shared_files() {
+            const v = make("OneDriveView.qml", { width: 1200, height: 700 })
+            v.open("shared")
+            v.driveData = { view: "shared", items: [{ id: "f1", name: "Budget.xlsx", kind: "xlsx", is_folder: false, size: 2048, modified_text: "Dec 20", modified_by: "Ada", owner: "Ada", shared_by: "Ada", shared_text: "Dec 20", drive_id: "d1", web_url: "" }] }
+            readable(row(v, "Budget.xlsx", "hot"), ["Budget.xlsx", "icon more-horizontal-16"], 700, 6)
+        }
         function test_onedrives_filter_chip() {
             const v = make("OneDriveView.qml", { width: 1200, height: 700 })
             v.open("myfiles"); v.openFolder("Work", "d1", "w")

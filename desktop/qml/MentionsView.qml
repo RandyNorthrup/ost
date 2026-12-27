@@ -342,7 +342,7 @@ Rectangle {
                         opacity: can ? 1 : 0; enabled: can
                         width: 24; height: 24; radius: 4
                         color: saveHover.hovered ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: row.modelData.saved ? "bookmark-20-filled" : "bookmark-20"; size: 20; color: root.th.onFill(hcFill2, root.th.text) }
+                        FluentIcon { anchors.centerIn: parent; name: row.modelData.saved ? "bookmark-20-filled" : "bookmark-20"; size: 20; color: root.th.onFill([hcFill2, hcFill1], root.th.text) }
                         HoverHandler { id: saveHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.toggleSaved(row.modelData) }
                         ToolTip.visible: saveHover.hovered; ToolTip.delay: 500
@@ -355,7 +355,7 @@ Rectangle {
                         objectName: "mentionMore"
                         width: 24; height: 24; radius: 4
                         color: moreHover.hovered || rowMenu.opened ? root.th.menuHover : "transparent"
-                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(hcFill3, rowMenu.opened ? root.th.brand : root.th.text) }
+                        FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill([hcFill3, hcFill1], rowMenu.opened ? root.th.brand : root.th.text) }
                         HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: { rowMenu.items = root.menuItems(row.modelData); rowMenu.openFor(hcFill3) } }
                         ToolTip.visible: moreHover.hovered && !rowMenu.opened; ToolTip.delay: 500; ToolTip.text: qsTr("More options")
