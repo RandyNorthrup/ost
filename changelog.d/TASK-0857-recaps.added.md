@@ -10,3 +10,7 @@
 - Keyboard: a meeting's recap card, in its chat and in a call's details,
   works by keyboard. Tab goes from card to card, Left and Right move along
   its buttons, and Enter or Space presses one (TASK-0857).
+- Keyboard: a meeting's recap window works by keyboard. Tab goes through its
+  band, Manage, its rows of pages and the page itself; the arrows move along
+  the buttons of a row, the summary's topics and the template cards; and
+  Enter or Space presses one (TASK-0857).
