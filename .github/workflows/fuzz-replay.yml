@@ -509,9 +509,13 @@ jobs:
         run: |
           if [ -f tools/ci/apt-mirror.sh ]; then sh tools/ci/apt-mirror.sh; else echo "apt-mirror: not in this tree (older than #635); apt uses the image's own sources"; fi
           sh desktop/packaging/build-deb.sh --deps-only
-          sh tools/ci/apt-install.sh install -y -q --no-install-recommends python3
+          sh tools/ci/apt-install.sh install -y -q --no-install-recommends python3 rustfmt rust-clippy
       - name: This workflow's paths cover every file the fuzz targets reach
         run: python3 tools/ci/fuzz_replay_paths.py --check
+      # fuzz/ is a workspace of its own, so CI's Format and Clippy jobs don't
+      # see it (TASK-1252).
+      - name: The fuzz crate is formatted
+        run: cargo fmt --manifest-path fuzz/Cargo.toml --check
       # Saved from main only: a pull request's cache can't be restored by any
       # other pull request, and one per pull request (533 MB each) pushed the
       # repository's caches over their 10 GB limit (TASK-0668).
@@ -522,3 +526,6 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Replay the seeds and regression inputs
         run: cargo test --locked --manifest-path fuzz/Cargo.toml --features video --test replay
+      - name: Clippy of the fuzz crate
+        if: ${{ !cancelled() }}
+        run: cargo clippy --locked --manifest-path fuzz/Cargo.toml --features video --all-targets -- -D warnings
