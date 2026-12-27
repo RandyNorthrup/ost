@@ -78,12 +78,27 @@ FluentSurface {
     /// with `lost`). A picker and go-to mode pick their first row, as Teams.
     readonly property int current: marked ? MarkKey.at(options, marked, keyOf) : (pickFirst && options.length ? 0 : -1)
     readonly property bool lost: marked !== "" && current < 0
-    /// A row's key, unique across the kinds in the list (a chat, a person
-    /// and a file can carry the same id).
+    /// What names a row of each kind (autosuggest.rs, TitleBar's own rows):
+    /// a chat by its thread, but a message by its thread and its id, an
+    /// image by its message and picture, a meeting by its chat and start (a
+    /// series' meetings share the chat): no two rows of one answer share a
+    /// key (Codex on #1125).
+    readonly property var keyFields: ({
+        person: ["mri", "oid"], pcs: ["mri", "oid", "title"],
+        chat: ["thread"], team: ["thread", "group"], channel: ["thread", "group"],
+        file: ["id", "url", "title"], event: ["id", "uid", "start"],
+        message: ["thread", "id", "parent"], image: ["thread", "id", "ams"],
+        community: ["id"], text: ["query", "title"], seemore: ["query", "from"],
+        copilot: ["title"], filetype: ["value"], scope: ["key"], slash: ["name", "app"],
+        "": ["mri", "oid", "thread", "id", "url", "key", "value", "name", "title", "query"]
+    })
+    /// A row's key: its kind and what names it (`keyFields`).
     function keyOf(it) {
         if (!it) return ""
-        const app = it.app ? it.app.id || it.app.name : ""
-        return (it.kind || "") + ":" + String(it.mri || it.thread || it.id || app || it.url || it.key || it.name || it.title || it.query || "")
+        return (it.kind || "") + ":" + (keyFields[it.kind] || keyFields[""]).map(n => {
+            var v = n === "app" ? (it.app ? it.app.id || it.app.name : "") : it[n]
+            return v === undefined || v === null ? "" : String(v)
+        }).join("\u001f")
     }
     /// The keyboard on row `i` (-1: none).
     function mark(i) { marked = i >= 0 && options[i] ? keyOf(options[i]) : "" }

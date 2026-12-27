@@ -83,6 +83,60 @@ Item {
             tryVerify(() => suggest().visible, 2000)
         }
 
+        // An answer with every kind autosuggest.rs makes, two or more rows
+        // from one chat, team, message or series each (Codex on #1125): no
+        // two rows share a key, and Down goes through every one once.
+        function everyKind() {
+            const chat = "19:release@thread.v2", ch = "19:general@thread.tacv2", team = "g-1"
+            return [
+                { id: "TOPHITS", title: "", items: [
+                    { kind: "pcs", title: "Ann Lee", oid: "a1", mri: "8:orgid:a1", query: "budget" },
+                    { kind: "text", title: "budget review", query: "budget" },
+                    { kind: "text", title: "budget plan", query: "budget", history: true }] },
+                { id: "PEOPLE", title: "People", items: [
+                    { kind: "person", name: "Ann Lee", mri: "8:orgid:a1", oid: "a1" },
+                    { kind: "person", name: "Bob Hall", mri: "8:orgid:b2", oid: "b2" }] },
+                { id: "CHATS", title: "Chats", items: [
+                    { kind: "chat", thread: chat, title: "Release" },
+                    { kind: "chat", thread: "19:budget@thread.v2", title: "Budget" },
+                    { kind: "team", thread: ch, group: team, title: "Finance" },
+                    { kind: "channel", thread: ch, group: team, title: "General", sub: "Finance" },
+                    { kind: "channel", thread: "19:q1@thread.tacv2", group: team, title: "Q1", sub: "Finance" }] },
+                { id: "FILES", title: "Files", items: [
+                    { kind: "file", id: "f1", title: "Budget.xlsx", ext: "xlsx", url: "https://example.invalid/chat/Budget.xlsx" },
+                    { kind: "file", id: "f2", title: "Budget notes.docx", ext: "docx", url: "https://example.invalid/chat/Budget notes.docx" }] },
+                { id: "EVENTS", title: "Meetings", items: [
+                    { kind: "event", id: "19:meeting_x@thread.v2", thread: "19:meeting_x@thread.v2", uid: "u1", title: "Budget sync", start: "2026-12-28T17:00:00Z", recurring: true },
+                    { kind: "event", id: "19:meeting_x@thread.v2", thread: "19:meeting_x@thread.v2", uid: "u1", title: "Budget sync", start: "2027-01-04T17:00:00Z", recurring: true }] },
+                { id: "MESSAGES", title: "Messages", items: [
+                    { kind: "message", id: "1001", thread: chat, parent: "", title: "the budget is in" },
+                    { kind: "message", id: "1002", thread: chat, parent: "", title: "budget v2" },
+                    { kind: "message", id: "2001", thread: ch, parent: "2000", channel: true, title: "budget reply" },
+                    { kind: "message", id: "2002", thread: ch, parent: "2000", channel: true, title: "another budget reply" },
+                    { kind: "image", ams: "0-a", id: "1002", thread: chat, title: "budget v2" },
+                    { kind: "image", ams: "0-b", id: "1002", thread: chat, title: "budget v2" },
+                    { kind: "seemore", query: "budget" }] },
+                { id: "COMMUNITIES", title: "Communities", items: [
+                    { kind: "community", id: "c1", title: "Budget folks" },
+                    { kind: "community", id: "c2", title: "Budget help" }] }
+            ]
+        }
+        function test_every_row_has_its_own_key() {
+            typed("budget")
+            chatBackend.suggestJson = JSON.stringify({ query: "budget", groups: everyKind() })
+            const s = suggest()
+            const all = everyKind().reduce((n, g) => n + g.items.length, 0)
+            tryVerify(() => s.options.length === all, 2000, "every row in the list")
+            const keys = s.options.map(o => s.keyOf(o))
+            compare(keys.filter((k, i) => keys.indexOf(k) !== i), [], "no two rows share a key")
+            const seen = []
+            for (let i = 0; i < s.options.length; i++) {
+                keyClick(Qt.Key_Down)
+                seen.push(s.current)
+            }
+            compare(seen, s.options.map((o, i) => i), "Down goes through every row once")
+        }
+
         function test_a_later_answer_keeps_the_mark() {
             typed("budget")
             answer([0, 1, 2])
