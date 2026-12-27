@@ -6,7 +6,6 @@ import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
 import "cell_rows.mjs" as CellRows
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 
@@ -502,8 +501,7 @@ Item {
         // (Scrolls when there are more blocked people than fit.)
         Flickable {
             id: blockedFlick
-            readonly property Item focusedItem: Window.activeFocusItem
-            onFocusedItemChanged: FocusScroll.reveal(blockedFlick, focusedItem)
+            FocusFollow { view: blockedFlick }
             visible: root.view === "blocked"
             anchors { fill: parent; topMargin: 60 }
             contentHeight: blockedCol.height + 40

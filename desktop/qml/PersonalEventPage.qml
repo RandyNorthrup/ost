@@ -4,7 +4,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "html_text.mjs" as HtmlText
 import "key_press.mjs" as KeyPress
@@ -322,8 +321,7 @@ Item {
     Flickable {
         id: scroller
         x: 0; y: header.height; width: parent.width - root.paneW; height: parent.height - y
-        readonly property Item focusedItem: Window.activeFocusItem
-        onFocusedItemChanged: FocusScroll.reveal(scroller, focusedItem)
+        FocusFollow { view: scroller }
         contentHeight: card.y + card.height + 24
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -415,17 +413,15 @@ Item {
                                     font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                                     clip: true
                                     activeFocusOnTab: true
-                                    onTextEdited: { found.at = -1; found.closed = false; if (text.trim().length >= 2) root.searchPeople(text.trim()) }
+                                    onTextEdited: { found.who = ""; found.closed = false; if (text.trim().length >= 2) root.searchPeople(text.trim()) }
                                     // (The people found: Up and Down go through
                                     // them, the field keeping the focus; Esc
                                     // closes them.)
                                     Keys.onPressed: e => {
                                         if (!found.visible || (e.key !== Qt.Key_Down && e.key !== Qt.Key_Up && e.key !== Qt.Key_Escape)) return
                                         e.accepted = true
-                                        if (e.key === Qt.Key_Escape) { found.closed = true; found.at = -1; return }
-                                        found.at = Roving.gridStep(e.key, found.at, root.suggestions.length, 1)
-                                        const s = root.suggestions[found.at]
-                                        peopleInput.Accessible.announce(s.name || s.mail)
+                                        if (e.key === Qt.Key_Escape) { found.closed = true; found.who = ""; return }
+                                        found.goTo(Roving.gridStep(e.key, found.at, root.suggestions.length, 1))
                                     }
                                     Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.addTyped() }
                                     Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.addTyped() }
@@ -437,10 +433,19 @@ Item {
                             // Suggestions under the field.
                             Rectangle {
                                 id: found
-                                /// The person Up and Down are on (-1: none), and
+                                /// The person Up and Down went to ("": none), and
+                                /// where they are: a new answer may put them
+                                /// elsewhere, or leave them out (-1).
+                                property string who: ""
+                                readonly property int at: who ? root.suggestions.findIndex(p => key(p) === who) : -1
                                 /// Esc closed them until the text changes.
-                                property int at: -1
                                 property bool closed: false
+                                function key(p) { return String(p.mri || p.mail).toLowerCase() }
+                                function goTo(i) {
+                                    const s = root.suggestions[i]
+                                    who = key(s)
+                                    peopleInput.Accessible.announce(s.name || s.mail)
+                                }
                                 // keyboard-group: the field's Up, Down, Enter and Esc go through the rows
                                 visible: !closed && peopleInput.activeFocus && peopleInput.text.trim().length >= 2 && root.suggestions.length > 0
                                 z: 10; y: parent.height + 2; width: parent.width; height: sugCol.height + 8; radius: 4
@@ -676,11 +681,14 @@ Item {
         const taken = fPeople.map(p => (p.address || p.mri || "").toLowerCase())
         return (people || []).filter(p => (p.mail || p.mri) && taken.indexOf(String(p.mail || p.mri).toLowerCase()) < 0).slice(0, 6)
     }
-    function addPerson(p) { found.at = -1; fPeople = fPeople.concat([p]); peopleInput.text = ""; peopleTouched = true; dirty = true }
+    function addPerson(p) { found.who = ""; fPeople = fPeople.concat([p]); peopleInput.text = ""; peopleTouched = true; dirty = true }
     function addTyped() {
         const t = peopleInput.text.trim()
         // (Enter in an empty field adds no one: the suggestions are hidden.)
         if (t.length < 2) return
+        // (The one announced isn't among a new answer's: the first of these is
+        // announced, before Enter can add them.)
+        if (suggestions.length && !found.closed && found.who && found.at < 0) { found.goTo(0); return }
         if (suggestions.length && !found.closed) { const s = suggestions[Math.max(0, found.at)] || suggestions[0]; addPerson({ name: s.name || "", address: s.mail || "", mri: s.mri || "" }); return }
         if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(t)) addPerson({ name: t, address: t, mri: "" })
     }

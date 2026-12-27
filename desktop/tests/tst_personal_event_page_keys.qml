@@ -239,6 +239,34 @@ Item {
             compare(v.fPeople[4].name, "Dee")
         }
 
+        // The search answers again while Down is on somebody: Enter adds the
+        // person announced or nobody, never who took their place.
+        function test_people_found_anew() {
+            edit()
+            reach("Enter name or e-mail")
+            for (const c of "de") keyClick(c)
+            const dee = { name: "Dee", mail: "dee@example.com", mri: "8:live:dee" }, dev = { name: "Dev", mail: "dev@example.com" }, ada = { name: "Ada De", mail: "ada@example.com" }
+            v.people = [dee, dev]
+            const shown = () => ["Ada De", "Dee", "Dev"].filter(n => named(v, n).some(r => r.current === true))
+            keyClick(Qt.Key_Down)
+            compare(shown(), ["Dee"])
+            v.people = [ada, dee, dev]
+            compare(shown(), ["Dee"], "still on her, a row further down")
+            keyClick(Qt.Key_Return)
+            compare(v.fPeople.map(p => p.name), ["Ann", "Bob", "Cat", "Dee"])
+            for (const c of "de") keyClick(c)
+            keyClick(Qt.Key_Down)
+            keyClick(Qt.Key_Down)
+            compare(shown(), ["Dev"])
+            v.people = [ada]
+            compare(shown(), [], "he isn't in this answer")
+            keyClick(Qt.Key_Return)
+            compare(v.fPeople.length, 4, "Enter adds nobody")
+            compare(shown(), ["Ada De"], "but goes to the first")
+            keyClick(Qt.Key_Return)
+            compare(v.fPeople[4].name, "Ada De", "and adds her, now announced")
+        }
+
         function test_a_times_list() {
             edit()
             reach("Start time")

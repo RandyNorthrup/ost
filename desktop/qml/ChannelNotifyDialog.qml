@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
-import "focus_scroll.mjs" as FocusScroll
 import "key_press.mjs" as KeyPress
 
 // Manage notifications ▸ Customize (Teams' channel notification dialog,
@@ -200,8 +199,7 @@ Popup {
             width: parent.width; height: parent.height - 24 - 31.3
             contentHeight: body.implicitHeight
             clip: true
-            readonly property Item focusedItem: Window.activeFocusItem
-            onFocusedItemChanged: FocusScroll.reveal(flick, focusedItem)
+            FocusFollow { view: flick }
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
             Column {

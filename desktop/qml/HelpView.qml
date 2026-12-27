@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
-import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 
@@ -152,8 +151,7 @@ Rectangle {
     Flickable {
         id: scroller
         anchors { top: header.bottom; left: parent.left; right: parent.right; bottom: parent.bottom }
-        readonly property Item focusedItem: Window.activeFocusItem
-        onFocusedItemChanged: FocusScroll.reveal(scroller, focusedItem)
+        FocusFollow { view: scroller }
         contentHeight: page.height + 40
         clip: true
         boundsBehavior: Flickable.StopAtBounds

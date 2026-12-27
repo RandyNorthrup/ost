@@ -3,9 +3,7 @@
 
 // A Flickable follows the keyboard (TASK-0857): Tab or an arrow that puts the
 // focus on an item out of sight scrolls just far enough to show it, as a web
-// page does; Qt Quick doesn't by itself. The view says
-//     readonly property Item focusedItem: Window.activeFocusItem
-//     onFocusedItemChanged: FocusScroll.reveal(flick, focusedItem)
+// page does; Qt Quick doesn't by itself. A view gets it by FocusFollow.qml.
 // `node --test desktop/tests/focus_scroll.test.mjs`.
 
 import { within } from "./focus_within.mjs";
