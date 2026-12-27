@@ -158,8 +158,12 @@ QtObject {
         if (why) return why
         const c = root.chats
         // The first link's preview goes with the message (Teams'
-        // properties.links), shown or removed.
-        c.setNextUrlPreview(box.preview || "")
+        // properties.links), shown or removed. None where the chat takes
+        // none (`previewsAllowed`: Optional connected experiences off, the
+        // messaging policy, your notes to self), asked here for every
+        // message, the box's and New chat's beside it (TASK-1071): "fetch"
+        // makes the backend load the page. Not said is not allowed.
+        c.setNextUrlPreview(box.previewsAllowed ? box.preview || "" : "")
         c.setNextAppCard(box.appCard || "")
         c.setNextLoop(box.loopJson || "")
         if (p.path === "window") {

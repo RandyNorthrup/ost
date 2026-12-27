@@ -118,6 +118,28 @@ Item {
             draftUntouched("rich")
         }
 
+        // The form asks for its link's preview without knowing the chat;
+        // whether the page is loaded is the chat's to say, for the form's
+        // message as for the box's: Optional connected experiences and the
+        // messaging policy both turn it off.
+        function test_no_preview_where_theyre_off_data() {
+            return [
+                { tag: "both allow it", settings: "", blocked: false, want: "fetch" },
+                { tag: "connected experiences off", settings: JSON.stringify({ props: { controllerConnectedServicesEnabled: "false" } }), blocked: false, want: "" },
+                { tag: "the policy forbids it", settings: "", blocked: true, want: "" }
+            ]
+        }
+        function test_no_preview_where_theyre_off(row) {
+            settingsBackend.settingsJson = row.settings; settingsBackend.urlPreviewsBlocked = row.blocked
+            open(top.kept)
+            conv.adoptAndSend(top.m("see", { html: "<p><a href=\"https://example.org/a\">see</a></p>", preview: "fetch" }))
+            const at = chatBackend.mockCalls.findIndex(c => c[0] === "sendRich")
+            verify(at >= 0, "it goes either way")
+            compare(setBefore("setNextUrlPreview", at), row.want)
+            compare(conv.composeState().previewsAllowed, row.want !== "", "the box's own message is told the same")
+        }
+        function cleanup() { settingsBackend.settingsJson = ""; settingsBackend.urlPreviewsBlocked = false }
+
         function test_files_go_without_the_drafts_files() {
             const box = open(top.kept)
             conv.pendingFiles = ["/tmp/kept.png"]

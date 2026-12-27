@@ -80,7 +80,7 @@ Item {
     readonly property var picture: ({ kind: "pasted", src: "file:///tmp/p.png", path: "file:///tmp/p.png", title: "image" })
     function boxState(extra) {
         return Object.assign({ popout: false, chatId: "19:c@thread.v2", hasFiles: false, fileLines: "", text: "hello", formatted: "<p>hello</p>", editorHtml: "<html><body>hello</body></html>",
-                               media: [], loop: false, loopJson: "", appCardFromApp: false, preview: "", appCard: "", clip: null, quoting: null, importance: "", scheduleAt: 0, post: "" }, extra || {})
+                               media: [], loop: false, loopJson: "", appCardFromApp: false, previewsAllowed: true, preview: "", appCard: "", clip: null, quoting: null, importance: "", scheduleAt: 0, post: "" }, extra || {})
     }
     function names() { return chats.calls.map(c => c[0]) }
 
@@ -640,6 +640,20 @@ Item {
                 // isn't: TASK-1071.)
                 const keeps = chats.calls.filter(c => c[0] === "setNextKeepsDraft").map(c => c[1])
                 compare(keeps, paths[k].popout ? [false] : [false, false], k + " setNextKeepsDraft")
+            }
+        }
+        // A link's preview is fetched only where the chat takes previews
+        // (TASK-1071): asked here, so a message that comes with "fetch" from
+        // elsewhere than the box can't get past it, nor one that doesn't say.
+        function test_a_preview_goes_only_where_the_chat_takes_them() {
+            const forms = { message: {}, rich: { formatted: "<p><b>hello</b></p>" }, window: { popout: true } }
+            for (const k in forms) {
+                for (const [allowed, want] of [[true, "fetch"], [false, ""], [undefined, ""]]) {
+                    init()
+                    box.st = boxState(Object.assign({ preview: "fetch", previewsAllowed: allowed }, forms[k]))
+                    compare(sender.sendFrom(box), "", k)
+                    compare(chats.calls.find(c => c[0] === "setNextUrlPreview"), ["setNextUrlPreview", want], k + " " + allowed)
+                }
             }
         }
         // A clip message refused at its send: what go() set for it is

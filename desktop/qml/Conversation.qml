@@ -1271,7 +1271,8 @@ Rectangle {
             popout: false, chatId: root.chatId, keepsDraft: true,
             hasFiles: lines.length > 0, fileLines: lines.join("\n"),
             text: p.text || "", formatted: p.html || "", media: p.media || [], picturesLost: false,
-            loop: false, loopJson: "", appCardFromApp: false, appCard: "", preview: lines.length > 0 ? "" : p.preview || "",
+            loop: false, loopJson: "", appCardFromApp: false, appCard: "",
+            previewsAllowed: compose.previewsAllowed, preview: lines.length > 0 ? "" : p.preview || "",
             clip: null, quoting: null, importance: p.importance || "", scheduleAt: 0, postKept: null, post: ""
         }
     }
@@ -8017,7 +8018,7 @@ Rectangle {
             // (A files message carries no link preview or link card, and
             // the box shows none beside files; an app's own card is
             // refused at Send with files.)
-            preview: root.hasFiles ? "" : compose.previewForSend(),
+            previewsAllowed: compose.previewsAllowed, preview: root.hasFiles ? "" : compose.previewForSend(),
             appCard: root.hasFiles && !(compose.appCard && compose.appCard.fromApp) ? "" : compose.appCardForSend(),
             clip: c ? { id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" } : null,
             quoting: root.quoting, importance: compose.importance, scheduleAt: compose.scheduleAt, postKept: root.postKept(),
