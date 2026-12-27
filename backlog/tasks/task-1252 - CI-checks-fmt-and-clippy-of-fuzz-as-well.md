@@ -1,11 +1,11 @@
 ---
 id: TASK-1252
 title: CI checks fmt and clippy of fuzz/ as well
-status: In Progress
+status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-27T02:30:00Z'
-updated_date: '2026-12-27T02:30:00Z'
+updated_date: '2026-12-27T03:40:00Z'
 labels:
   - ci
 dependencies: []
@@ -20,8 +20,8 @@ fuzz/ is a Cargo workspace of its own, so CI's Format and Clippy jobs never look
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 CI fails on a pull request whose fuzz/ code is not formatted or has a clippy finding
-- [ ] #2 fuzz/ is clean in both on main
+- [x] #1 CI fails on a pull request whose fuzz/ code is not formatted or has a clippy finding
+- [x] #2 fuzz/ is clean in both on main
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -37,6 +37,7 @@ Findings on main, listed in a container set up as CI's (2026-12-27, clippy --fea
 
 Two dead-code warnings in src/calling/much.rs (MAX_SPEAKERS, rate) are the engine's without its audio feature; they don't fail clippy of fuzz/ and stay.
 
-Built so far: the findings are fixed, and .github/workflows/fuzz-replay.yml checks the format before the build and runs clippy with -D warnings after the replay.
-Open: a run of the two steps, and a drill for each.
+The findings are fixed, and .github/workflows/fuzz-replay.yml checks the format before the build and runs clippy with -D warnings after the replay.
+
+Run in a container on 2026-12-27, the workflow's steps in their order: format, replay and clippy green. The clippy step took 73 s with an empty target folder (the replay before it 187 s), 44 s with the build cache as the workflow keeps it (the replay 103 s); the format check under a second. Drills: a needless borrow put back in the srtp target: clippy failed, the format check passed; a misformatted line: the format check failed, clippy passed.
 <!-- SECTION:NOTES:END -->
