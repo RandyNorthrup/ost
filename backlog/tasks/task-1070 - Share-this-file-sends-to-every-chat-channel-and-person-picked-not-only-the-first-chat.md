@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-24T06:21:00Z'
-updated_date: '2026-12-27T02:55:00Z'
+updated_date: '2026-12-27T03:11:00Z'
 labels:
   - files
   - sharing
@@ -60,5 +60,7 @@ Evidence, cloud run 1070b at bb0655b74: clippy clean with and without the test h
 #3: test_a_mix_says_why's rows "two chats", "a chat, then a person", "a person, then a chat", "a channel, then a chat", "a chat, then a channel", all five red with main's dialog put back; a failed share: tst_share_file_dialog.qml test_a_failed_share_stays_open_and_says_so, as before.
 Drills: main's dialog put back, five single faults in the dialog and five in the backend's rule, its words and its place: each red in the tests predicted. One found a gap: test_it_fits_where_it_is stayed green with an empty line; it wants the words now and is red under that fault (laptop, Qt 6.11).
 
-Open: whether the OneDrive files of the sh070 runs of 2026-12-24 are gone, and the line's look in the running app.
+The OneDrive files of the sh070 runs of 2026-12-24 are gone (listed read-only as OST Test 2, 2026-12-27 03:10 UTC): no file named "OST share check" in the drive's root or in Microsoft Teams Chat Files (both listed whole), and none in a search of the whole drive.
+
+Open: the line's look in the running app.
 <!-- SECTION:NOTES:END -->
