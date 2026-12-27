@@ -5487,6 +5487,7 @@
 ["We couldn't remove one or more people from the chat", "", "compose:k25x9nan1", []],
 ["We couldn't remove your tab. Please try later.", "", "extensibility:kaw8jpznb", []],
 ["We couldn't reorder the teams. Please try again.", "", "teamsAndChannels:ko9s1eef", []],
+["We couldn't save your tab. Please try again", "", "extensibility:kdzv7vslm", []],
 ["We couldn't send the invite. Try sending it again later.", "", "teamsAndChannels:k538vcbdr", []],
 ["We couldn't update pending member status, please try again later.", "", "teamsAndChannels:k64yf0h98", []],
 ["We create the first channel for you. It'll have basic controls and use the team description, if you added one.", "", "teamsAndChannels:k9o86sjyg", []],

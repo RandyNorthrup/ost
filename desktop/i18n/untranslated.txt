@@ -360,6 +360,8 @@
 "OST Privacy Statement"		SettingsView.qml:4964	
 "OST asks after some calls. If a call had issues, Report a problem opens with its technical details (no one's name) for you to post as a public issue on GitHub."		SettingsView.qml:2398	
 "OST could not start: part of its installation is missing or damaged. Reinstall OST."		load_failure.rs:81	
+"OST couldn't read your organization's events policy, so this webinar can only be for your organization."		EventsView.qml:2880	
+"OST couldn't read your organization's events policy. Saving may fail if the policy doesn't allow who you chose."		EventsView.qml:2881	
 "OST notifications"		NotificationBanners.qml:36	
 "Objects"		EmojiPicker.qml:57 OutlookFormPane.qml:119	
 "Occurs day %1 of every month"		MeetingForm.qml:3609	
@@ -545,6 +547,7 @@
 "We didn't find anything"		OutlookFormPane.qml:385	
 "We weren't able to create a new folder. Please try again."		OutlookUploadTo.qml:66	
 "What is your list about?"		PlaylistPicker.qml:346	
+"What you typed for a new event couldn't be kept."		backend_qobject.rs:715	
 "With %1"		SearchView.qml:296	
 "Work hours: %1 - %2"		ProfileCard.qml:91	
 "Yes, share"		FeedbackWindow.qml:221	
@@ -568,6 +571,7 @@
 "Your favorite files will show up here"		OneDriveView.qml:1052	
 "Your feedback opens as a public issue on GitHub (%1)."		SmartReplyFeedback.qml:146	
 "Your photos and videos will show up here"		OneDriveView.qml:1053	
+"Your sign-in ended before this was saved. Here is what you had typed."		EventFormWindow.qml:71	
 "You’ll pick a screen, window, or tab. Recording will start automatically. For optimal quality, ensure this tab is in view while recording."		VideoClipRecorder.qml:609	
 "[Me]"		OneDriveView.qml:755	
 "about %1"		ManageTeam.qml:163 ManageTeam.qml:166 ManageTeam.qml:170	
