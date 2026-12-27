@@ -23,7 +23,8 @@ import QtQuick
 // people, topic, message (a NewChat.message() object: text, html, media,
 // importance, files, cloud, clip, heldId, heldBy; a clip's held message also
 // richExport, quote, scheduleAt), inBox (in its chat's box now: its text is
-// that chat's draft as you type)}.
+// that chat's draft as you type, `draftText`), posting (sent from the box,
+// its files or pictures still going up: goesUp)}.
 QtObject {
     id: root
     // chatBackend: currentChatId, heldJson(), setHeld(json), newHeldId(),
@@ -46,6 +47,14 @@ QtObject {
     // The ids put in their box in this run: back in their chat, the box has
     // their files and clip as you left them (Conversation.putHeldInBox).
     property var placed: Object.create(null)
+    // What a box couldn't show of an item, by its id ({files, cloud, clip}:
+    // a file not there now, files in a chat that doesn't take them): it
+    // stays the item's when the box's own change (keepHeldAttachments).
+    property var unshown: Object.create(null)
+    // The ids the file had when it was read: held since OST closed. (One
+    // of this run's is among `restored` only while its files go up, or
+    // shown as not sent in the New chat form.)
+    property var sinceStart: Object.create(null)
 
     // A new item's id.
     function newId() { return String(root.chats.newHeldId() || "") }
@@ -89,8 +98,10 @@ QtObject {
         root.restored = all.filter(i => i && i.id && ids.indexOf(i.id) < 0 && (!i.account || i.account === root.mine()))
             .map(i => i.posting ? Object.assign({}, i, { posting: false, inBox: true }) : i)
         const kept = Object.create(null)
-        for (const i of root.restored) kept[i.id] = i.writtenMs || Date.now()
+        const since = Object.create(null)
+        for (const i of root.restored) { kept[i.id] = i.writtenMs || Date.now(); since[i.id] = true }
         root.firstKept = kept
+        root.sinceStart = since
         root.loadedFor = root.mine()
         // (Sent before the read finished: written now, with what's held.)
         if (root.live.length) root.save()
@@ -106,6 +117,8 @@ QtObject {
         root.live = []
         root.firstKept = Object.create(null)
         root.placed = Object.create(null)
+        root.unshown = Object.create(null)
+        root.sinceStart = Object.create(null)
     }
     function stamped(i) {
         if (!root.firstKept[i.id]) root.firstKept[i.id] = i.writtenMs || Date.now()
@@ -141,11 +154,26 @@ QtObject {
 
     // `chat`'s held messages, in order (this account's only).
     function forChat(chat) { return chat && root.loaded ? root.restored.filter(i => i.chat === chat) : [] }
-    function count(chat) { return root.forChat(chat).length }
+    // (Without those on their way: the line over the box says "wasn't sent".)
+    function count(chat) { return root.forChat(chat).filter(i => !i.posting).length }
     function item(id) { return root.loaded ? (root.restored.find(i => i.id === id) || null) : null }
     function update(id, change) {
         if (!root.item(id)) return
         root.restored = root.restored.map(i => i.id === id ? Object.assign({}, i, change) : i)
+        root.save()
+    }
+    // Sent from `chat`'s box as `message`, its files or pictures still
+    // going up: held, as it went, until they're posted or the outbox has it
+    // (`files`, below). Also one that waited in this run only (its chat is
+    // made now, so it's no longer among `live`), and one written for a chat
+    // not made yet that went into a chat you had.
+    function goesUp(id, chat, message) {
+        if (!id || !root.loaded) return
+        const old = root.item(id)
+        const now = Object.assign({ id: id, account: root.mine() }, old || {}, { chat: chat, message: message, inBox: false, posting: true })
+        delete now.draftText
+        delete root.unshown[id]
+        root.restored = old ? root.restored.map(i => i.id === id ? now : i) : root.restored.concat([now])
         root.save()
     }
     // Its message went (the outbox has it under its id, or its files were
@@ -194,7 +222,8 @@ QtObject {
     // A held message's files were posted: let go. They couldn't be: back in
     // the open chat's box (`place` "box": Conversation takes it up there),
     // or in its chat's kept draft or a chat window's box: that draft's now,
-    // as any message that didn't go. Nowhere (""): held as before.
+    // as any message that didn't go, and so is one of this run's in the
+    // box. Nowhere (""): held as before.
     property Connections files: Connections {
         target: root.chats
         function onHeldFilesSent(id) { root.remove(id) }
@@ -202,7 +231,7 @@ QtObject {
             const i = root.item(id)
             if (!i) return
             if (!place) root.update(id, { posting: false, inBox: false })
-            else if (place === "box" && i.chat === root.chats.currentChatId) root.update(id, { posting: false, inBox: true })
+            else if (place === "box" && i.chat === root.chats.currentChatId && root.sinceStart[id]) root.update(id, { posting: false, inBox: true })
             else root.remove(id)
         }
     }

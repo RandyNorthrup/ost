@@ -1389,14 +1389,40 @@ Rectangle {
     /// go, as any message sent from the box is the outbox's. Files go
     /// without the outbox, and pictures go up before their message: until
     /// they're posted, or the outbox has the message, the held item is its
-    /// only copy on disk. It's let go then (heldFilesSent), and isn't put
-    /// in a box again meanwhile.
+    /// only copy on disk, as it went from the box. A new chat's first
+    /// message that waited in this run only is held from here on too: its
+    /// chat is made, so nothing else keeps it. It's let go then
+    /// (heldFilesSent), and isn't put in a box again meanwhile.
     function heldWent(id, path) {
-        if (!root.heldStore || !root.heldStore.item(id)) return
-        const pictures = compose.mediaInUse().some(m => (m.kind === "image" || m.kind === "pasted") && !m.id)
-        if (pictures || path === "files" || path === "filesHtml") root.heldStore.update(id, { inBox: false, posting: true })
-        else root.heldStore.remove(id)
+        if (!root.heldStore) return
+        const media = compose.mediaInUse()
+        const files = path === "files" || path === "filesHtml"
+        if (!files && !media.some(m => (m.kind === "image" || m.kind === "pasted") && !m.id)) { root.heldStore.remove(id); return }
+        const text = compose.plainText()
+        root.heldStore.goesUp(id, root.chatId, {
+            text: text, html: text.trim() ? compose.formattedText() : "", richExport: true, media: media,
+            quote: root.quoting || null, importance: compose.importance || "", scheduleAt: compose.scheduleAt || 0,
+            files: files ? root.pendingFiles : [], cloud: files ? cloudAttach.pending : [], clip: path === "clip" ? compose.videoClip : null
+        })
     }
+    /// The held message in the box: its files, cloud lines and clip as the
+    /// box has them now, kept with it on every change (its text is the
+    /// chat's draft). One you took out isn't back after a restart, to go at
+    /// the next Send. What the box couldn't show of it (HeldMessages'
+    /// `unshown`) stays with it.
+    function keepHeldAttachments() {
+        if (root.popout || !root.boxIsHeld()) return
+        const i = root.heldStore.item(root.boxHeldId)
+        // (Leaving its chat, the box is emptied for the next one's.)
+        if (i.chat !== root.chatId) return
+        const u = root.heldStore.unshown[i.id] || { files: [], cloud: [], clip: null }
+        const now = { files: root.pendingFiles.concat(u.files), cloud: cloudAttach.pending.concat(u.cloud), clip: compose.videoClip || u.clip }
+        // (A clip's progress isn't written.)
+        const clipKey = c => [c.path || "", c.id || "", c.url || "", c.spec || null]
+        const key = m => JSON.stringify([m.files || [], m.cloud || [], clipKey(m.clip || {})])
+        if (key(now) !== key(i.message || {})) root.heldStore.update(i.id, { message: Object.assign({}, i.message, now) })
+    }
+    Connections { target: compose; function onVideoClipChanged() { root.keepHeldAttachments() } }
     /// What this chat's box holds of a held message you pressed Send on
     /// (Main's heldLive): a first message waiting in the box for its clip,
     /// and those FirstMessageClip holds for their chats.
@@ -1442,7 +1468,9 @@ Rectangle {
             if (!root.boxEmpty()) { root.heldInBox(i); return }
         }
         if (!(i.inBox && draft)) {
-            compose.setDraftState({ qtHtml: false, html: m.html || "", text: m.text || "", media: m.media || [] })
+            // (Its text deleted in the box, its files kept: it has none.)
+            const emptied = i.inBox && i.draftText === ""
+            compose.setDraftState(emptied ? null : { qtHtml: false, html: m.html || "", text: m.text || "", media: m.media || [] })
             root.restoreSendOptions({ quote: m.quote || null, importance: m.importance || "", scheduleAt: m.scheduleAt || 0 }, false)
         }
         const files = compose.filesAllowed
@@ -1468,6 +1496,10 @@ Rectangle {
         const names = gone.filter(p => p !== (clip ? clip.path : "")).map(p => String(p).split("/").pop())
         if (clipGone) compose.showBanner(qsTr("This message's video clip is no longer on this device."), true, 8000, true)
         else if (names.length) compose.showBanner(qsTr("No longer on this device: %1").arg(names.join(", ")), true, 8000, true)
+        root.heldStore.unshown[i.id] = {
+            files: (m.files || []).filter(f => root.pendingFiles.indexOf(f) < 0),
+            cloud: files ? [] : (m.cloud || []), clip: compose.videoClip ? null : (m.clip || null)
+        }
         root.heldInBox(i)
         // (Not written as the chat's draft here: the chat's own draft, one
         // that arrives later included, is never written over by it. What you
@@ -1521,12 +1553,13 @@ Rectangle {
         root.putHeldInBox(items[0])
     }
     // A held message's files that couldn't go, back in this box (their
-    // chat open): it's in the box again, to send.
+    // chat open): it's in the box again, to send. (One that only waited in
+    // this run is the box's own now, as any message that didn't go.)
     Connections {
         target: Backends.chat
         function onHeldFilesBack(id, place) {
             const i = place === "box" && root.heldStore && !root.popout ? root.heldStore.item(id) : null
-            if (i && i.chat === root.chatId) root.heldInBox(i)
+            if (i && i.chat === root.chatId && root.heldStore.sinceStart[id]) root.heldInBox(i)
         }
     }
     function clipRecorderForTest() { return clips.makeRecorder() }
@@ -8030,6 +8063,7 @@ Rectangle {
         return out
     }
     onPendingFilesChanged: {
+        root.keepHeldAttachments()
         root.pokeHeld()
         const keep = (m) => { var o = {}; for (var k in m) if (pendingFiles.indexOf(k) >= 0) o[k] = m[k]; return o }
         if (Object.keys(fileConflicts).some(k => pendingFiles.indexOf(k) < 0)) fileConflicts = keep(fileConflicts)
@@ -8064,6 +8098,7 @@ Rectangle {
         onFailed: text => compose.showBanner(text, false, 3000)
         // (A linked card that failed or went is a link that can come again.)
         onPendingChanged: {
+            root.keepHeldAttachments()
             if (!root.linkedFiles.length) return
             const keys = pending.map(c => c.key)
             const kept = root.linkedFiles.filter(u => keys.indexOf(u) >= 0)

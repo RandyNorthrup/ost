@@ -263,6 +263,156 @@ Item {
             compare(again.count(top.chat), 2)
         }
 
+        // What the held file has now.
+        function file() { return JSON.parse(chatBackend.mockCalls.filter(c => c[0] === "setHeld").pop()[1]) }
+
+        // RichText's importer and export in a box, as far as these need them.
+        function realHtml(conv, html) {
+            const box = conv.composeForTest()
+            box.richForTest().mockReturns = ({ exportHtml: html, importHtml: h => { box.insertHtmlAt(0, h) } })
+        }
+
+        // A new chat's first message whose chat was just made: it waits no
+        // longer, and its file or picture is still going up. It's held
+        // until that's done (it was let go at once, and OST closed then
+        // lost it), whether it waited in this run only or was held since
+        // the last start and sent again from the New chat form. No line
+        // says meanwhile that it wasn't sent. Not gone after all, one of
+        // this run's is its box's, as any message; the other is held on.
+        function test_a_first_message_is_held_while_its_files_go_up_data() {
+            const out = []
+            for (const since of [false, true]) for (const kind of ["file", "picture"]) for (const end of ["posted", "box"])
+                out.push({ tag: (since ? "held since the last start, " : "this run's, ") + kind + ", " + end, since: since, kind: kind, end: end })
+            return out
+        }
+        function test_a_first_message_is_held_while_its_files_go_up(d) {
+            const src = "file:///tmp/ost-test-held.png"
+            const html = "the first" + (d.kind === "picture" ? " <img src=\"" + src + "\" width=\"8\" height=\"8\">" : "")
+            const first = Object.assign(top.m("the first"), { html: html, heldId: "n1", heldBy: "8:orgid:me" })
+            if (d.kind === "file") first.files = ["/home/u/report.pdf"]
+            else first.media = [{ kind: "pasted", src: src, path: src, title: "image", width: 8, height: 8 }]
+            const formless = { id: "n1", account: "8:orgid:me", chat: "", people: [{ id: "8:orgid:a", name: "A" }], topic: "", message: first }
+            const held = restart(d.since ? [formless] : [], "")
+            chatBackend.currentChatId = top.chat
+            const conv = conversation(held)
+            // Send in the form: it waits for its chat (Main's heldLive).
+            held.setLive([formless])
+            compare(held.restored.length, 0)
+            compare(file().map(i => i.id), ["n1"])
+            // Its chat is made: it goes from the box, and waits no longer.
+            realHtml(conv, html)
+            conv.adoptAndSend(first)
+            held.setLive([])
+            compare(sends().length, 1, JSON.stringify(chatBackend.mockCalls.map(c => c[0])))
+            const kept = file()
+            compare(kept.map(i => [i.id, i.chat, i.posting]), [["n1", top.chat, true]], "let go while its " + d.kind + " goes up")
+            compare(kept[0].message.files, first.files)
+            compare(kept[0].message.media.map(m => m.path), first.media.map(m => m.path))
+            compare(conv.waitingLineForTest().visible, false, "said as not sent while it goes")
+            wait(300)
+            compare(conv.boxHeldId, "", "in the box again while it goes")
+            // OST closed now: it's in its chat's box, to send.
+            const next = restart(kept, "")
+            const after = conversation(null)
+            realHtml(after, html)
+            after.heldStore = next
+            tryCompare(after, "boxHeldId", "n1")
+            compare(text(after), "the first")
+            compare(after.pendingFiles, first.files)
+            compare(after.composeForTest().mediaInUse().map(m => m.path), first.media.map(m => m.path))
+            after.destroy()
+            if (d.end === "posted") {
+                chatBackend.heldFilesSent("n1")
+                compare(held.item("n1"), null, "still held")
+                return
+            }
+            conv.returnToBox({ text: "the first", html: "", media: [] })
+            chatBackend.heldFilesBack("n1", "box")
+            compare(held.item("n1") !== null, d.since)
+            compare(conv.boxHeldId, d.since ? "n1" : "")
+            compare(conv.waitingLineForTest().visible, d.since)
+        }
+
+        // What you change in the box is what's held: after a restart a file
+        // or a clip you took out stays out and one you added is there. A
+        // file that wasn't there when it came into the box isn't lost by
+        // that.
+        function test_what_you_took_out_stays_out_after_a_restart() {
+            const it = top.item("h1", "two files")
+            it.message.files = ["/home/u/a.pdf", "/media/usb/gone.pdf", "/home/u/b.pdf"]
+            it.message.cloud = [{ key: "k1", name: "One.docx" }, { key: "k2", name: "Two.docx" }]
+            it.message.clip = { id: "o1", url: "https://x/o1", path: "/rec/held.mp4", thumb: "" }
+            const held = restart([it], "")
+            chatBackend.mockReturns = Object.assign({}, chatBackend.mockReturns, { missingFiles: JSON.stringify(["/media/usb/gone.pdf"]) })
+            const conv = conversation(held)
+            tryCompare(conv, "boxHeldId", "h1")
+            compare(conv.pendingFiles, ["/home/u/a.pdf", "/home/u/b.pdf"])
+            conv.pendingFiles = ["/home/u/b.pdf", "/home/u/c.pdf"]
+            compare(file()[0].message.files, ["/home/u/b.pdf", "/home/u/c.pdf", "/media/usb/gone.pdf"], "its files as they were")
+            conv.cloudAttachForTest().pending = conv.pendingCloud.filter(c => c.key !== "k1")
+            compare(file()[0].message.cloud.map(c => c.key), ["k2"], "its cloud files as they were")
+            conv.composeForTest().videoClip = null
+            compare(file()[0].message.clip, null, "its clip as it was")
+            const kept = file()
+            // Its chat left: the box is emptied, the held one isn't.
+            conv.chatId = "19:elsewhere@thread.v2"
+            wait(100)
+            compare(held.item("h1").message.files.length, 3)
+            const again = restart(kept, "")
+            const after = conversation(again)
+            tryCompare(after, "boxHeldId", "h1")
+            compare(after.pendingFiles, ["/home/u/b.pdf", "/home/u/c.pdf", "/media/usb/gone.pdf"])
+            compare(after.pendingCloud.map(c => c.key), ["k2"])
+            compare(after.composeForTest().videoClip, null, "the clip is back")
+            compare(sends().length, 0)
+        }
+
+        // Changed in the box, then sent with its file: held as it went, not
+        // as it once was, and without the file that wasn't there.
+        function test_one_going_up_is_held_as_it_went() {
+            const it = top.item("h1", "old text")
+            it.message.files = ["/home/u/report.pdf", "/media/usb/gone.pdf"]
+            const held = restart([it], "")
+            chatBackend.mockReturns = Object.assign({}, chatBackend.mockReturns, { missingFiles: JSON.stringify(["/media/usb/gone.pdf"]) })
+            chatBackend.currentChatId = top.chat
+            const conv = conversation(held)
+            tryCompare(conv, "boxHeldId", "h1")
+            conv.composeForTest().setDraftState({ text: "new text", html: "", media: [] })
+            conv.sendCompose()
+            const kept = file()
+            compare([kept[0].posting, kept[0].message.text, kept[0].draftText], [true, "new text", undefined])
+            compare(kept[0].message.files, ["/home/u/report.pdf"])
+            // Not gone after all, and its file taken out then.
+            conv.returnToBox({ text: "new text", html: "", media: [] })
+            conv.pendingFiles = ["/home/u/report.pdf"]
+            chatBackend.heldFilesBack("h1", "box")
+            tryCompare(conv, "boxHeldId", "h1")
+            conv.pendingFiles = []
+            compare(file()[0].message.files, [], "the file that wasn't sent is in it again")
+            const after = conversation(restart(kept, ""))
+            tryCompare(after, "boxHeldId", "h1")
+            compare(text(after), "new text")
+        }
+
+        // Its text deleted in the box, its file kept: no text after a
+        // restart either.
+        function test_a_text_you_deleted_stays_deleted_after_a_restart() {
+            const it = top.item("h1", "not this")
+            it.message.files = ["/home/u/a.pdf"]
+            const held = restart([it], "")
+            const conv = conversation(held)
+            tryCompare(conv, "boxHeldId", "h1")
+            tryVerify(() => held.item("h1").draftText === "not this")
+            conv.composeForTest().clear()
+            tryVerify(() => held.item("h1").draftText === "")
+            compare(conv.pendingFiles, ["/home/u/a.pdf"])
+            const again = restart(file(), "")
+            const after = conversation(again)
+            tryCompare(after, "boxHeldId", "h1")
+            compare(text(after), "", "the deleted text is back")
+            compare(after.pendingFiles, ["/home/u/a.pdf"])
+        }
+
         // The same, given back to a chat's own window (its box took it, the
         // main window is on another chat): that box's now.
         function test_files_back_in_a_chats_own_window_are_let_go() {
@@ -360,6 +510,7 @@ Item {
             conv.discardClips()
             compare(backend.mockCalls.filter(c => c[0] === "removeRecorderFile").map(c => c[1]), d.leave ? ["/rec/own2.mp4", "/rec/own2.jpg"] : [])
             verify(held.item("h1"), "still held")
+            compare(held.item("h1").message.clip.path, "/rec/held.mp4", "its clip gone with the box's")
         }
 
         // Signed in again in the same run (the sign-in had expired) while a
