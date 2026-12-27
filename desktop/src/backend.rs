@@ -22844,6 +22844,21 @@ mod channel_action_outcome_tests {
         }
     }
 
+    // The view tells a tag that is gone from one that can't be read by the
+    // service's status and words (TagsView.qml's errorKind), as
+    // csa_tag_request gives them: they come through whole.
+    #[test]
+    fn a_tags_failure_keeps_the_services_words() {
+        let words = "Tags: 404 Not Found {\"message\":\"Tag not found for tag: 'tag-1' for team: '19:c@thread.tacv2'\"}";
+        let gone = super::channel_action_outcome(
+            "tag-members",
+            "19:c@thread.tacv2",
+            "tag-1",
+            &Err(anyhow::anyhow!(words)),
+        );
+        assert_eq!(gone["error"], words);
+    }
+
     // Each VIP edit's result names its person, failed or not, so the
     // delegation onboarding knows which edits were saved.
     #[test]

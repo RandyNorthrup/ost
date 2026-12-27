@@ -25,6 +25,10 @@ import "discover_ids.js" as RequestIds
 //   and name (16/22 bold) 100.3 down; "Members (n)" (14/20 bold) 190.3 down
 //   and its table (Name, Title, Location, Organization, 154.4 wide; rows 44
 //   with the picture 32 and presence, Remove at the end).
+// - A tag's people that can't be read (from Teams 26334's code, not measured
+//   on a screen): after Chat with group a dialog, 600 wide, with a sentence
+//   and OK; on the tag's page, in its place, All tags and in the middle a
+//   200 picture, the sentence (18 bold) and Try again, 30 apart.
 // Only owners change tags when the team says so (onlyOwnersCanUpdate).
 Item {
     id: view
@@ -38,6 +42,9 @@ Item {
     property var open: null
     property var people: []
     property bool peopleLoaded: false
+    /// Why the open tag's people couldn't be read: "gone" (the tag doesn't
+    /// exist anymore), "denied", else "failed"; "" while nothing is wrong.
+    property string peopleError: ""
     property bool mineOpen: true
     property bool otherOpen: false
     property bool deletedOpen: false
@@ -59,7 +66,7 @@ Item {
 
     function load() { if (teamThread) Backends.chat.channelAction("tags-load", teamId, teamThread, "") }
     function show(tag) {
-        open = tag; people = []; peopleLoaded = false
+        open = tag; people = []; peopleLoaded = false; peopleError = ""
         pageReq = askPeople(tag)
     }
     /// Fetches the tag's people; the request's id, which the answer repeats.
@@ -69,6 +76,20 @@ Item {
         return req
     }
     function act(op, arg) { Backends.chat.channelAction(op, teamId, teamThread, typeof arg === "string" ? arg : JSON.stringify(arg)) }
+    /// All tags: back in the list, read again when the tag was gone from it.
+    function back() {
+        const gone = peopleError === "gone"
+        open = null
+        if (gone) load()
+    }
+    /// peopleError of an answer's `error`, by the service's status and words
+    /// as Teams reads them ("Tags: 404 Not Found {…Tag not found for tag:…}",
+    /// src/api/teams.rs's csa_tag_request).
+    function errorKind(error) {
+        if (/^Tags: 403\b/.test(error)) return "denied"
+        const gone = /Tag not found|The tag .* was not found(?! or has no members)|has been deleted but not purged|Cannot modify a deleted tag/
+        return /^Tags: 404\b/.test(error) && gone.test(error) ? "gone" : "failed"
+    }
     onTeamThreadChanged: { list = null; open = null; chatReq = 0; pageReq = 0; search.text = ""; load() }
     Component.onCompleted: load()
 
@@ -84,11 +105,14 @@ Item {
                 // Chat with group: a new chat with the tag's people (you left out).
                 view.chatReq = 0
                 if (r.ok) view.chatWithGroup((r.data.people || []).filter(p => p.mri.toLowerCase() !== view.myMri).map(p => ({ id: p.mri.replace(/^8:orgid:/, ""), name: p.name })))
+                else notice.say(/^Tags: 404\b/.test(r.error) ? qsTr("This tag was deleted since the last time you searched for it.") : qsTr("We can't get the member list right now."))
             } else if (r.op === "tag-members" && r.req && r.req === view.pageReq) {
                 view.pageReq = 0
-                if (!r.ok || !view.open) return
+                if (!view.open) return
+                if (!r.ok) { view.peopleError = view.errorKind(r.error); return }
                 view.people = r.data.people || []
                 view.peopleLoaded = true
+                view.peopleError = ""
             } else if (["tag-create", "tag-update", "tag-delete", "tag-restore", "tag-add-members", "tag-remove-members"].indexOf(r.op) >= 0) {
                 if (!r.ok) {
                     const msg = r.op === "tag-delete" ? qsTr("We're having trouble deleting the tag. Please try again later.")
@@ -180,23 +204,9 @@ Item {
 
     // ---- A tag ----
     Item {
-        visible: !!view.open
+        visible: !!view.open && !view.peopleError
         anchors.fill: parent
-        Rectangle {
-            id: hcFill2
-            x: 52; y: 32.6; width: 96; height: 31.3; radius: 4
-            color: backHover.hovered ? view.th.menuHover : "transparent"
-            Row {
-                x: 9.3; anchors.verticalCenter: parent.verticalCenter
-                spacing: 8
-                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-left-12"; size: 12; color: view.th.onFill(hcFill2, view.th.textStrong) }
-                Text { text: qsTr("All tags"); font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.onFill(hcFill2, view.th.textStrong) }
-            }
-            HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: view.open = null }
-            Accessible.role: Accessible.Button
-            Accessible.name: qsTr("All tags")
-        }
+        BackButton {}
         Row {
             visible: view.canChange
             x: parent.width - 84 - width; y: 32.6
@@ -299,6 +309,73 @@ Item {
         }
     }
 
+    // ---- A tag whose people couldn't be read ----
+    Item {
+        visible: !!view.open && !!view.peopleError
+        anchors.fill: parent
+        BackButton {}
+        Column {
+            y: 64 + Math.max(0, (parent.height - 64 - height) / 2)
+            width: parent.width
+            spacing: 30
+            Image {
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 200; height: 200; sourceSize: Qt.size(400, 400)
+                source: view.peopleError ? "../assets/illustrations/" + (view.peopleError === "gone" ? "no-matches" : "tags-failed") + ".svg" : ""
+            }
+            Text {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                text: view.peopleError === "gone" ? qsTr("It looks like this tag doesn't exist anymore")
+                    : view.peopleError === "denied" ? qsTr("You don't have access to these tags. Contact a team owner for help.")
+                    : qsTr("We can't get the member list right now")
+                font.family: view.th.font; font.pixelSize: 18; font.weight: Font.Bold
+                lineHeight: 25.7; lineHeightMode: Text.FixedHeight
+                color: view.th.text
+                Accessible.role: Accessible.AlertMessage
+                Accessible.name: text
+            }
+            SettingsParts.Button {
+                visible: view.peopleError !== "gone"
+                anchors.horizontalCenter: parent.horizontalCenter
+                label: qsTr("Try again"); primary: true
+                onClicked: view.show(view.open)
+            }
+        }
+    }
+
+    // Chat with group's failure: Teams' dialog of one sentence and OK
+    // (TASK-1240; tst_tags_view_failed.qml).
+    Popup {
+        id: notice
+        property string sentence: ""
+        function say(text) { sentence = text; open() }
+        anchors.centerIn: Overlay.overlay
+        modal: true; focus: true; width: 600
+        height: noticeText.height + 20 + okButton.height + topPadding + bottomPadding
+        topPadding: 27; leftPadding: 32; rightPadding: 32; bottomPadding: 32
+        closePolicy: Popup.CloseOnEscape
+        background: FluentSurface { depth: 64; radius: 8; color: view.th.surface }
+        Overlay.modal: Rectangle { color: view.th.dialogScrim }
+        Text {
+            id: noticeText
+            width: parent.width; wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            text: notice.sentence
+            font.family: view.th.font; font.pixelSize: 14
+            lineHeight: 20; lineHeightMode: Text.FixedHeight
+            color: view.th.text
+            Accessible.role: Accessible.AlertMessage
+            Accessible.name: text
+        }
+        SettingsParts.Button {
+            id: okButton
+            anchors.right: parent.right; anchors.bottom: parent.bottom
+            label: qsTr("OK"); primary: true
+            onClicked: notice.close()
+        }
+    }
     TagDialog {
         id: dialog
         teamId: view.teamId
@@ -439,6 +516,22 @@ Item {
                 }
             }
         }
+    }
+    // All tags, at the top of a tag's page.
+    component BackButton: Rectangle {
+        id: hcFill2
+        x: 52; y: 32.6; width: 96; height: 31.3; radius: 4
+        color: backHover.hovered ? view.th.menuHover : "transparent"
+        Row {
+            x: 9.3; anchors.verticalCenter: parent.verticalCenter
+            spacing: 8
+            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-left-12"; size: 12; color: view.th.onFill(hcFill2, view.th.textStrong) }
+            Text { text: qsTr("All tags"); font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.onFill(hcFill2, view.th.textStrong) }
+        }
+        HoverHandler { id: backHover; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: view.back() }
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("All tags")
     }
     // The round tag badge.
     component Badge: Rectangle {
