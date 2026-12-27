@@ -26,3 +26,6 @@
 - Keyboard: a meeting's caption settings menu works by keyboard: Up and Down
   move along it, Enter or Space presses, Right opens the languages and the
   positions, and Left or Esc goes back (TASK-0857).
+- Keyboard: picking people to add to a chat, or to share as a contact, works
+  by keyboard: Left and Right move along the people picked, Enter or Space
+  removes one, and Esc closes the matches (TASK-0857).
