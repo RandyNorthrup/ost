@@ -71,6 +71,17 @@ pub fn fit(page: (i32, i32), width: u32) -> Option<(u32, u32)> {
     Some((side(width), side(height)))
 }
 
+/// Whether an answer's picture is one that was asked for: within the limits,
+/// no wider than `width`, and as many bytes as its pixels take. Checked
+/// before anything is allocated for it.
+pub fn plausible(width: u32, w: u32, h: u32, bytes: u32) -> bool {
+    let pixels = u64::from(w) * u64::from(h);
+    (1..=width.min(MAX_SIDE)).contains(&w)
+        && (1..=MAX_SIDE).contains(&h)
+        && pixels <= u64::from(MAX_PIXELS)
+        && u64::from(bytes) == pixels * 4
+}
+
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod tests {
@@ -97,11 +108,37 @@ mod tests {
         for page in [(1, i32::MAX), (10, 100_000), (1, 1), (i32::MAX, i32::MAX)] {
             for width in [0, 1, 1636, u32::MAX] {
                 let (w, h) = fit(page, width).unwrap();
-                assert!(w <= width.clamp(1, MAX_SIDE) && h <= MAX_SIDE && w * h <= MAX_PIXELS);
+                assert!(
+                    plausible(width.max(1), w, h, w * h * 4),
+                    "{page:?} {width}: {w} x {h}"
+                );
             }
         }
         assert_eq!(fit((0, 842), 1636), None);
         assert_eq!(fit((595, -1), 1636), None);
+    }
+
+    #[test]
+    fn an_answers_size_must_match_its_bytes_and_the_question() {
+        assert!(plausible(100, 100, 50, 20_000));
+        for (w, h, bytes) in [
+            (100, 50, 19_999),
+            (100, 50, u32::MAX),
+            (101, 50, 20_200),
+            (0, 50, 0),
+            (100, 0, 0),
+            (100, MAX_SIDE + 1, 400 * (MAX_SIDE + 1)),
+            // 4 * 65536 * 65536 is 0 in 32 bits.
+            (65_536, 65_536, 0),
+        ] {
+            assert!(!plausible(100, w, h, bytes), "{w} x {h}, {bytes}");
+        }
+        assert!(!plausible(
+            u32::MAX,
+            MAX_SIDE,
+            MAX_SIDE,
+            MAX_SIDE * MAX_SIDE * 4
+        ));
     }
 
     #[test]

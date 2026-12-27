@@ -92,6 +92,19 @@ pub fn child_main() -> ! {
     unsafe { libc::_exit(code) }
 }
 
+/// The process with a document of the tests' own in place of a PDF.
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub fn child_main_with(doc: &mut impl Document) -> ! {
+    confine();
+    // SAFETY: as in child_run and child_main.
+    unsafe {
+        let mut ost = File::from_raw_fd(1);
+        let served = lock_down().and_then(|()| serve(&mut ost, doc));
+        libc::_exit(i32::from(served.is_err()) * 3)
+    }
+}
+
 fn child_run() -> std::io::Result<()> {
     confine();
     // SAFETY: stdout is this process's own, and nothing else in it (no

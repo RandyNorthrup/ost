@@ -55,6 +55,7 @@ mod net_state;
 mod notify_bus;
 mod open_timing;
 mod pdf_child;
+mod pdf_pages;
 mod pdf_protocol;
 mod player_proxy;
 mod presence_watch;
@@ -149,6 +150,8 @@ unsafe extern "C" {
     fn ost_quit_on_load_failure(engine: *mut core::ffi::c_void);
     /// FluentIcon's pictures, "image://fluent/…" (src/native.cpp).
     fn ost_add_icon_provider(engine: *mut core::ffi::c_void);
+    /// A PDF's pages, "image://pdfpage/…" (src/pdfpages.cpp).
+    fn ost_add_pdf_provider(engine: *mut core::ffi::c_void);
     /// Drop QQmlApplicationEngine's file selector, whose URL interceptor
     /// checks every QML file for "+selector" variants (src/native.cpp).
     fn ost_drop_file_selector(engine: *mut core::ffi::c_void);
@@ -2373,6 +2376,13 @@ fn main() {
         // native.cpp makes, and keeps no other pointer.
         unsafe {
             ost_add_icon_provider(
+                engine.as_mut().get_unchecked_mut() as *mut QQmlApplicationEngine
+                    as *mut core::ffi::c_void,
+            )
+        };
+        // SAFETY: as above, for pdfpages.cpp's provider.
+        unsafe {
+            ost_add_pdf_provider(
                 engine.as_mut().get_unchecked_mut() as *mut QQmlApplicationEngine
                     as *mut core::ffi::c_void,
             )

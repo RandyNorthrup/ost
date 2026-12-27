@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: Copyright the OST contributors
 // SPDX-License-Identifier: MIT
 
-// A PDF's pages, drawn in a process of their own (TASK-1284). This
+// A PDF's pages, drawn in a process of their own (TASK-1284). The first half
 // runs in that process (src/pdf_child.rs) and nowhere else: it reads the
 // document through Qt's PDF image plugin (imageformats/libqpdf.so), which is
 // what QtQuick.Pdf's PdfPageImage drew with, so OST links no Qt PDF and
-// never loads PDFium itself.
+// never loads PDFium itself. The second half gives OST's window the pictures.
 
 #include <QtCore/QBuffer>
 #include <QtCore/QByteArray>
@@ -89,4 +89,119 @@ extern "C" bool ost_pdf_draw(void *doc, int width, int height, uint8_t *out) noe
     for (int y = 0; y < height; ++y)
         std::memcpy(out + static_cast<size_t>(y) * row, image.constScanLine(y), row);
     return true;
+}
+
+// ---------------------------------------------------------------- in OST
+
+#include <QtCore/QMutex>
+#include <QtCore/QMutexLocker>
+#include <QtQml/QQmlEngine>
+#include <QtQuick/QQuickAsyncImageProvider>
+#include <QtQuick/QQuickImageResponse>
+#include <QtQuick/QQuickTextureFactory>
+
+#include <atomic>
+
+namespace {
+class PdfPageResponse;
+
+// What a document's worker thread (src/pdf_pages.rs) holds of a response.
+// Qt deletes the response when it likes (the page scrolled away, OST quits),
+// so the way back to it is taken away then, under the lock.
+struct Waiting
+{
+    QMutex lock;
+    PdfPageResponse *response = nullptr;
+    QImage image;
+    std::atomic<bool> wanted = true;
+};
+
+class PdfPageResponse : public QQuickImageResponse
+{
+public:
+    PdfPageResponse()
+        : m_waiting(std::make_shared<Waiting>())
+    {
+        m_waiting->response = this;
+    }
+    ~PdfPageResponse() override
+    {
+        m_waiting->wanted = false;
+        const QMutexLocker held(&m_waiting->lock);
+        m_waiting->response = nullptr;
+    }
+    PdfPageResponse(const PdfPageResponse &) = delete;
+    PdfPageResponse &operator=(const PdfPageResponse &) = delete;
+    PdfPageResponse(PdfPageResponse &&) = delete;
+    PdfPageResponse &operator=(PdfPageResponse &&) = delete;
+
+    std::shared_ptr<Waiting> waiting() const { return m_waiting; }
+
+    QQuickTextureFactory *textureFactory() const override
+    {
+        const QMutexLocker held(&m_waiting->lock);
+        return m_waiting->image.isNull() ? nullptr : QQuickTextureFactory::textureFactoryForImage(m_waiting->image);
+    }
+    QString errorString() const override
+    {
+        const QMutexLocker held(&m_waiting->lock);
+        return m_waiting->image.isNull() ? QStringLiteral("the page can't be drawn") : QString();
+    }
+    // (finished() follows all the same, from ost_pdf_finish.)
+    void cancel() override { m_waiting->wanted = false; }
+
+private:
+    std::shared_ptr<Waiting> m_waiting;
+};
+} // namespace
+
+extern "C" bool ost_pdf_wanted(const void *waiting) noexcept
+{
+    return (*static_cast<const std::shared_ptr<Waiting> *>(waiting))->wanted;
+}
+
+extern "C" void ost_pdf_picture(const void *waiting, int width, int height, const uint8_t *pixels) noexcept
+{
+    const auto &w = *static_cast<const std::shared_ptr<Waiting> *>(waiting);
+    // (A copy: `pixels` is gone after the call.)
+    QImage image = QImage(pixels, width, height, static_cast<qsizetype>(width) * 4, QImage::Format_ARGB32_Premultiplied)
+                           .copy();
+    const QMutexLocker held(&w->lock);
+    w->image = std::move(image);
+}
+
+extern "C" void ost_pdf_finish(void *waiting) noexcept
+{
+    const std::unique_ptr<std::shared_ptr<Waiting>> w(static_cast<std::shared_ptr<Waiting> *>(waiting));
+    const QMutexLocker held(&(*w)->lock);
+    // On the response's own thread, which may delete it first.
+    if (PdfPageResponse *r = (*w)->response)
+        QMetaObject::invokeMethod(r, &QQuickImageResponse::finished, Qt::QueuedConnection);
+}
+
+extern "C" void ost_pdf_request(uint64_t document, uint32_t page, int width, void *waiting) noexcept;
+
+namespace {
+// "image://pdfpage/<document>/<page>", `sourceSize.width` pixels wide.
+class PdfPageProvider : public QQuickAsyncImageProvider
+{
+public:
+    QQuickImageResponse *requestImageResponse(const QString &id, const QSize &requestedSize) override
+    {
+        auto *response = new PdfPageResponse;
+        const qsizetype slash = id.indexOf(QLatin1Char('/'));
+        bool page = false;
+        const uint32_t index = QStringView(id).mid(slash + 1).toUInt(&page);
+        // Document 0 is none.
+        const uint64_t document = page ? QStringView(id).left(slash).toULongLong() : 0;
+        ost_pdf_request(document, index, requestedSize.width(), new std::shared_ptr<Waiting>(response->waiting()));
+        return response;
+    }
+};
+} // namespace
+
+extern "C" void ost_add_pdf_provider(void *engine) noexcept
+{
+    if (engine)
+        static_cast<QQmlEngine *>(engine)->addImageProvider(QStringLiteral("pdfpage"), new PdfPageProvider);
 }

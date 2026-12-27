@@ -1371,6 +1371,8 @@ const NO_PEOPLE: &[&str] = &[
     "org_name",
     "other_device_call_json",
     "page_link_json",
+    // A PDF preview's picture address (PdfPages): a number OST counts up.
+    "pages",
     "people_json",
     "people_names_json",
     "people_presence_json",

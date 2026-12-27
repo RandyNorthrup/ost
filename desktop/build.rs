@@ -719,6 +719,7 @@ fn main() {
         .file("src/rich_text.rs")
         .file("src/clip_frames.rs")
         .file("src/clip_mask.rs")
+        .file("src/pdf_pages.rs")
         .file("src/camera_feed.rs")
         .file("src/web_sso.rs")
         .qt_module("Quick")
