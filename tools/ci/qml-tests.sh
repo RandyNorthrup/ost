@@ -37,6 +37,9 @@ trap 'rm -f "$list" "$out"; rm -rf "$qcache"' EXIT
 rm -rf target/qml-test-mocks
 python3 tools/lint/backend_qmltypes.py --mocks target/qml-test-mocks
 mocks=$PWD/target/qml-test-mocks
+# The app's singletons (Mri, Presence, IconCache) are ones in the tests too:
+# desktop/qml gets the qmldir the lint uses (git ignores it; TASK-1275).
+python3 tools/lint/qmllint.py --write-qmldir
 if [ $# -gt 0 ]; then
   printf '%s\n' "$@" > "$list"
 else

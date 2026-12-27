@@ -51,6 +51,7 @@ target/ (hard links to the other files), so the source tree is never written
 to.
 
 Usage: tools/lint/qmllint.py [--update] [--strict] [--jobs N] [files...]
+       tools/lint/qmllint.py --write-qmldir   (for the QML tests, no lint)
 """
 
 import argparse
@@ -193,6 +194,38 @@ def qmldir_for(directory):
     return "\n".join(lines) + "\n" if lines else None
 
 
+QMLDIR_MADE = "# Made by tools/lint/qmllint.py --write-qmldir for the QML tests; not in git.\n"
+
+
+def write_qmldir(directory):
+    """Writes `directory`'s qmldir (qmldir_for) into it, for the QML tests:
+    they import the folder as it is, and without one its singletons are
+    ordinary types whose functions are missing (TASK-1275). A file that is
+    right already stays untouched (desktop/build.rs watches the folder)."""
+    path = os.path.join(directory, "qmldir")
+    text = QMLDIR_MADE + (qmldir_for(directory) or "")
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            if f.read() == text:
+                return
+    # (Put in place whole: two test runs may do this at once.)
+    fd, part = tempfile.mkstemp(dir=directory, prefix=".qmldir-")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(part, 0o644)
+    os.replace(part, path)
+
+
+def own_qmldir(directory):
+    """Whether `directory` has a qmldir that isn't write_qmldir's (that one
+    may be of an older checkout)."""
+    try:
+        with open(os.path.join(directory, "qmldir"), encoding="utf-8") as f:
+            return f.readline() != QMLDIR_MADE
+    except FileNotFoundError:
+        return False
+
+
 def mirror_of(directory, scratch):
     """This thread's scratch copy of `directory`'s files (hard links: qmllint
     doesn't import a directory's types from symbolic links), with the qmldir
@@ -200,10 +233,11 @@ def mirror_of(directory, scratch):
     mirrors = _mirrors.__dict__.setdefault("by_dir", {})
     if (scratch, directory) not in mirrors:
         mirror = tempfile.mkdtemp(dir=scratch)
+        own = own_qmldir(directory)
         for name in os.listdir(directory):
-            if os.path.isfile(os.path.join(directory, name)):
+            if os.path.isfile(os.path.join(directory, name)) and (own or name != "qmldir"):
                 place(os.path.join(directory, name), os.path.join(mirror, name))
-        qmldir = None if os.path.exists(os.path.join(directory, "qmldir")) else qmldir_for(directory)
+        qmldir = None if own else qmldir_for(directory)
         if qmldir:
             with open(os.path.join(mirror, "qmldir"), "w", encoding="utf-8") as f:
                 f.write(qmldir)
@@ -286,8 +320,12 @@ def main():
         type=int,
         help="qmllints at once (default: one per CPU in CI; elsewhere no more than free memory has room for)",
     )
+    ap.add_argument("--write-qmldir", action="store_true", help="only write desktop/qml/qmldir, for the QML tests")
     ap.add_argument("files", nargs="*", help="only these .qml files (default: all of desktop/qml)")
     args = ap.parse_args()
+    if args.write_qmldir:
+        write_qmldir(QML)
+        return 0
 
     files = args.files or sorted(os.path.join(QML, f) for f in os.listdir(QML) if f.endswith(".qml"))
     if args.jobs:

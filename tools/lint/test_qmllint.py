@@ -254,9 +254,7 @@ class BackendTypes(unittest.TestCase):
             with open(os.path.join(folder, "qmldir"), encoding="utf-8") as f:
                 lines = f.read().splitlines()
             listed = [line.split()[-3] for line in lines[1:]]
-            # (And the app's own Mri, a singleton as in the app.)
-            self.assertEqual(lines[1], "singleton Mri 1.0 Mri.qml")
-            names = ["Mri"] + [o["name"] for o in backend_qmltypes.all_objects()]
+            names = [o["name"] for o in backend_qmltypes.all_objects()]
             self.assertEqual(listed, names)
             self.assertEqual(sorted(n[:-4] for n in os.listdir(folder) if n.endswith(".qml")), sorted(names))
 
@@ -400,7 +398,37 @@ class Singletons(unittest.TestCase):
             ):
                 with open(os.path.join(d, name), "w", encoding="utf-8") as f:
                     f.write(text)
-            self.assertEqual(qmllint.qmldir_for(d), "Plain 1.0 Plain.qml\nsingleton Single 1.0 Single.qml\n")
+            types = "Plain 1.0 Plain.qml\nsingleton Single 1.0 Single.qml\n"
+            self.assertEqual(qmllint.qmldir_for(d), types)
+
+            # For the QML tests the same one goes into the folder itself, and
+            # is left alone while it is right (TASK-1275).
+            path = os.path.join(d, "qmldir")
+
+            def read(p):
+                with open(p, encoding="utf-8") as f:
+                    return f.read()
+
+            qmllint.write_qmldir(d)
+            self.assertEqual(read(path), qmllint.QMLDIR_MADE + types)
+            before = os.stat(path)
+            qmllint.write_qmldir(d)
+            after = os.stat(path)
+            self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+
+            # The lint never reads that one: it may be an older checkout's.
+            os.remove(os.path.join(d, "Plain.qml"))
+            with tempfile.TemporaryDirectory() as scratch:
+                mirror = qmllint.mirror_of(d, scratch)
+                self.assertEqual(read(os.path.join(mirror, "qmldir")), "singleton Single 1.0 Single.qml\n")
+            self.assertEqual(read(path), qmllint.QMLDIR_MADE + types, "and doesn't write to it")
+
+            # A folder's own is taken as it is.
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("Single 2.0 Single.qml\n")
+            with tempfile.TemporaryDirectory() as scratch:
+                mirror = qmllint.mirror_of(d, scratch)
+                self.assertEqual(read(os.path.join(mirror, "qmldir")), "Single 2.0 Single.qml\n")
 
     # (qmllint_pr_check's tree has desktop/qml, desktop/src and tools/lint only.)
     @unittest.skipUnless(

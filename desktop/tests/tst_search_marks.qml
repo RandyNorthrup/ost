@@ -53,9 +53,7 @@ Item {
         when: windowShown
 
         function init() {
-            // (The status line's badge reads the app's Presence singleton, which
-            // the test module hasn't: its warning isn't this test's.)
-            failOnWarning(/^(?!.*PresenceBadge\.qml).*(TypeError|ReferenceError|is not a function)/)
+            failOnWarning(/TypeError|ReferenceError|is not a function/)
             bar.leaveSlash()
             bar.gotoOn = false
             bar.setSearchText("")

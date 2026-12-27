@@ -10,9 +10,7 @@ import "../qml" as Ost
 // TASK-0951): kept on the card of the person they were for, with Retry and
 // Delete, on a work account's card and on a personal account's (its own
 // overview, with no quick message box). Real mouse clicks, offscreen
-// (tools/ci/qml-tests.sh). (The card's `tfl` reads the Mri singleton, which
-// qmltestrunner's plain directory import doesn't make a singleton, so each
-// test shows the overview that card shows, as `tfl` does in the app.)
+// (tools/ci/qml-tests.sh).
 Item {
     id: root
     width: 900
@@ -108,11 +106,11 @@ Item {
             }
             return null
         }
-        // The card's overview for a work person (`tfl` false) or a Teams
-        // free person / a personal account's card (`tfl` true).
-        function showOverview(tfl) {
-            named(card.contentItem, "overview").visible = !tfl
-            named(card.contentItem, "tflOverview").visible = tfl
+        // The card's overview is a work person's (`tfl` false) or a Teams
+        // free person's / a personal account's card's (`tfl` true).
+        function checkOverview(c, tfl) {
+            compare(named(c.contentItem, "overview").visible, !tfl)
+            compare(named(c.contentItem, "tflOverview").visible, tfl)
         }
         function check(who, tfl) {
             // Two to this card's person and one to someone else, none sent.
@@ -123,7 +121,7 @@ Item {
             compare(sender.unsent.length, 3)
             card.show(who)
             tryVerify(() => card.opened)
-            showOverview(tfl)
+            checkOverview(card, tfl)
             tryVerify(() => { const t = find(card.contentItem, "for test2 one"); return t && shown(t) }, 1000, "test2's unsent message shown")
             verify(find(card.contentItem, "for test2 two"), "both kept")
             verify(!find(card.contentItem, "for test1"), "not another person's")
@@ -158,8 +156,7 @@ Item {
             compare(cardQuickSender.unsent.map(u => u.text), ["from the card"])
             c.show("8:orgid:t2")
             tryVerify(() => c.opened)
-            named(c.contentItem, "overview").visible = true
-            named(c.contentItem, "tflOverview").visible = false
+            checkOverview(c, false)
             tryVerify(() => { const t = find(c.contentItem, "from the card"); return t && shown(t) }, 1000, "kept on the card")
             c.close()
         }

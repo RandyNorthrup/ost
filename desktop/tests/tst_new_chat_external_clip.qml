@@ -12,9 +12,8 @@ import "../qml" as Ost
 // outside your org" sentence) as they're picked and again at Send, before
 // anything goes, and the clip stays in the box to remove; nothing is sent.
 // Once it's removed, the text goes. With no one external, the clip goes
-// with the message. (Mri, a singleton this folder import doesn't load as
-// one, warns where NewChat asks it; the people here are picked as
-// external or not by their own flag.) Offscreen (tools/ci/qml-tests.sh).
+// with the message. (The people here are picked as external or not by
+// their own flag.) Offscreen (tools/ci/qml-tests.sh).
 Item {
     id: top
     width: 900
