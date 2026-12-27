@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "key_press.mjs" as KeyPress
 
 // A channel's menu. The chat list's rows have Teams' own row menu
 // (`listRow`, below); the channel's own window (More channel options) keeps
@@ -19,6 +20,10 @@ import QtQuick.Controls.Basic
 // messages, @mentions and replies and Mute (64 tall: the check (16) at 4,
 // the icon (20) at 24, the name (14/20) and what it means (12/16 #616161,
 // 232 wide) at 50), a divider and Customize (32, the icon at 24).
+// By keyboard (TASK-0857) the flyout is a submenu, as MenuPopup's are: Enter,
+// Space or Right on its row open it on the first choice, Up and Down go
+// round, Enter or Space picks, Left or Esc is back on the row, and Tab leaves
+// the menu.
 Item {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -263,7 +268,11 @@ Item {
             notifyFlyout.parent = menu.contentItem
             notifyFlyout.x = -notifyFlyout.width + 4
             notifyFlyout.y = p.y - 4
+            // (Opened by its keys, or used by them before: as its submenus.)
+            const reuse = notifyFlyout.opened
+            notifyFlyout.byKeys = menu.focusRing
             notifyFlyout.open()
+            if (reuse) notifyFlyout.toFirst()
         }
         onClosed: notifyFlyout.close()
         onPicked: i => {
@@ -355,10 +364,37 @@ Item {
         }
     }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     // Manage notifications ▸
     Popup {
         id: notifyFlyout
         onAboutToShow: notifyInside.active = true
+        /// Opened by keyboard it takes the focus, and closing gives it back
+        /// (Qt's Popup does); by the mouse the menu keeps it.
+        property bool byKeys: false
+        focus: byKeys
+        onOpened: toFirst()
+        onClosed: byKeys = false
+        function toFirst() {
+            const rows = notifyInside.item as RovingColumn
+            if (!byKeys || !rows) return
+            rows.current = null
+            rows.lastIndex = -1
+            rows.forceActiveFocus(Qt.TabFocusReason)
+        }
+        /// Tab: out of the menu too, on from what opened it.
+        function tabOut(e) {
+            close()
+            if (menu.opened) menu.keyPressed(e)
+        }
+        function choose(mode, now) { close(); menu.close(); if (!now) root.act("notify", mode) }
+        function customize() { close(); menu.close(); root.needNotifyDialog().start(root.channel) }
         padding: 4
         width: 290 + 8
         background: FluentSurface { depth: 16; radius: 4; color: root.th.surface }
@@ -372,7 +408,15 @@ Item {
             id: notifyInside
             active: false
             sourceComponent: Component {
-                Column {
+                RovingColumn {
+                    id: notifyRows
+                    readonly property int backKey: Application.layoutDirection === Qt.RightToLeft ? Qt.Key_Right : Qt.Key_Left
+                    items: [choiceRep, hcFill1]
+                    wrap: true
+                    Keys.onTabPressed: e => notifyFlyout.tabOut(e)
+                    Keys.onBacktabPressed: e => notifyFlyout.tabOut(e)
+                    Keys.onLeftPressed: e => { e.accepted = e.key === notifyRows.backKey; if (e.accepted) notifyFlyout.close() }
+                    Keys.onRightPressed: e => { e.accepted = e.key === notifyRows.backKey; if (e.accepted) notifyFlyout.close() }
                     spacing: 2
                     Text {
                         width: 290; height: 32
@@ -383,6 +427,7 @@ Item {
                         color: root.th.textSecondary
                     }
                     Repeater {
+                        id: choiceRep
                         model: notifyFlyout.choices
                         Rectangle {
                             id: choice
@@ -398,10 +443,12 @@ Item {
                                 Text { width: 232; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: choice.modelData.hint; font.family: root.th.font; font.pixelSize: 12; lineHeight: 16; lineHeightMode: Text.FixedHeight; color: root.th.onFill(choice, root.th.textSecondary) }
                             }
                             HoverHandler { id: choiceHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: { notifyFlyout.close(); menu.close(); if (!choice.current) root.act("notify", choice.modelData.mode) } }
+                            TapHandler { onTapped: notifyFlyout.choose(choice.modelData.mode, choice.current) }
+                            FocusOutline {}
                             Accessible.role: Accessible.RadioButton
                             Accessible.checked: choice.current
                             Accessible.name: modelData.label
+                            Accessible.onPressAction: notifyFlyout.choose(choice.modelData.mode, choice.current)
                         }
                     }
                     Item {
@@ -415,9 +462,11 @@ Item {
                         FluentIcon { x: 24; anchors.verticalCenter: parent.verticalCenter; size: 20; name: "options-20"; color: root.th.onFill(hcFill1, customHover.hovered ? root.th.text : root.th.textStrong) }
                         Text { x: 48; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Customize"); font.family: root.th.font; font.pixelSize: 14; color: root.th.onFill(hcFill1, customHover.hovered ? root.th.text : root.th.textStrong) }
                         HoverHandler { id: customHover; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: { notifyFlyout.close(); menu.close(); root.needNotifyDialog().start(root.channel) } }
+                        TapHandler { onTapped: notifyFlyout.customize() }
+                        FocusOutline {}
                         Accessible.role: Accessible.MenuItem
                         Accessible.name: qsTr("Customize")
+                        Accessible.onPressAction: notifyFlyout.customize()
                     }
                 }
             }
@@ -466,7 +515,8 @@ Item {
 
     // Teams' channel dialogs (measured 2026-11-09): 600 wide, padding 20 30
     // 32, the title 18/28 semibold, the text 14/20, Cancel and the action
-    // (96 x 31.3) at the end.
+    // (96 x 31.3) at the end. The keyboard starts at the top each time, and
+    // Esc gives it back.
     component ChannelDialog: Popup {
         id: cd
         property var channel: ({})
@@ -479,7 +529,9 @@ Item {
         signal accepted()
         function start(c) { channel = c; open() }
         anchors.centerIn: Overlay.overlay
-        modal: true; width: 600; padding: 0
+        modal: true; focus: true; width: 600; padding: 0
+        onAboutToShow: contentItem.focus = true
+        function accept() { cd.close(); cd.accepted() }
         height: bodyCol.y + bodyCol.implicitHeight + 8 + 31.3 + 32.7
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         Text {
@@ -505,7 +557,13 @@ Item {
                 Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: cd.cancelText; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill2, root.th.text) }
                 HoverHandler { id: cdCancelHover; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: cd.close() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) cd.close() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) cd.close() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) cd.close() }
+                FocusOutline {}
                 Accessible.role: Accessible.Button; Accessible.name: cd.cancelText
+                Accessible.onPressAction: cd.close()
             }
             Rectangle {
                 id: hcFill3
@@ -515,8 +573,16 @@ Item {
                 color: cdOkHover.hovered ? root.th.brandHover : root.th.brandFill
                 Text { id: cdAction; anchors.centerIn: parent; textFormat: Text.PlainText; text: cd.actionText; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.onFill(hcFill3, "white") }
                 HoverHandler { id: cdOkHover; cursorShape: Qt.PointingHandCursor }
-                TapHandler { onTapped: { cd.close(); cd.accepted() } }
+                TapHandler { onTapped: cd.accept() }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) cd.accept() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) cd.accept() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) cd.accept() }
+                // (Gone under the keyboard, as the last owner's Leave: on to Cancel.)
+                onVisibleChanged: if (!visible && !cd.actionShown && activeFocus) hcFill2.forceActiveFocus(Qt.OtherFocusReason)
+                FocusOutline {}
                 Accessible.role: Accessible.Button; Accessible.name: cd.actionText
+                Accessible.onPressAction: cd.accept()
             }
         }
     }
@@ -587,9 +653,16 @@ Item {
             Text { x: 36; y: 8; text: qsTr("Make the SharePoint folder read-only for team members"); font.family: root.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: archiveDialog.readOnly ? root.th.text : root.th.textSecondary }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: archiveDialog.readOnly = !archiveDialog.readOnly }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) archiveDialog.readOnly = !archiveDialog.readOnly }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) archiveDialog.readOnly = !archiveDialog.readOnly }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) archiveDialog.readOnly = !archiveDialog.readOnly }
+            FocusOutline {}
             Accessible.role: Accessible.CheckBox
             Accessible.checked: archiveDialog.readOnly
             Accessible.name: qsTr("Make the SharePoint folder read-only for team members")
+            Accessible.onPressAction: archiveDialog.readOnly = !archiveDialog.readOnly
+            Accessible.onToggleAction: archiveDialog.readOnly = !archiveDialog.readOnly
         }
     }
     ChannelDialog {
