@@ -6091,11 +6091,13 @@ Rectangle {
     // The keyboard's focus outline on an item of a RovingRow (the header's
     // tabs): Fluent's strokeFocus2, 2 px, radius 4, as ToolButton32's.
     component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
         anchors.fill: parent; radius: 4
         visible: parent.activeFocus
         color: "transparent"
         border.width: 2
-        border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.color: root.th.focusRing(over)
     }
     component SuggestionChip: Item {
         id: chipItem

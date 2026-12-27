@@ -113,10 +113,12 @@ Item {
 
     // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
     component FocusOutline: Rectangle {
+        /// What it is drawn on (Theme.focusRing).
+        property var over: parent
         anchors.fill: parent; radius: 4
         visible: parent.activeFocus
         color: "transparent"
-        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+        border.width: 2; border.color: root.th.focusRing(over)
     }
     // A popup opened by keyboard takes the focus, to its first() stop; closed,
     // Qt gives it back to what opened it. Opened by the mouse it takes none.

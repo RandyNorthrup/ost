@@ -57,6 +57,7 @@ Item {
             // (Presence.qml is a singleton only in the app's own module: its
             // badges and labels can't be made here.)
             guard(new RegExp("^(?![\\s\\S]*Presence)[\\s\\S]*(" + faults.source + ")"))
+            theme.highContrast = false
             made.active = false
             made.active = true
             load(people, [{ mri: "x", name: "Xi" }, { mri: "y", name: "Yo" }, { mri: "z", name: "Zed" }])
@@ -90,6 +91,18 @@ Item {
             inRow("ann", "View profile")
             keyClick(Qt.Key_Backtab)
             on("Name")
+        }
+
+        // The outline round a person's picture lies on the row, which High
+        // contrast fills with its light blue under the mouse.
+        function test_the_outline_on_a_row_under_the_mouse() {
+            theme.highContrast = true
+            toRows()
+            ringSeenOn("#000000")
+            const row = focused().parent
+            mouseMove(row, row.width / 2, 20)
+            tryVerify(() => Qt.colorEqual(row.color, theme.rowHover))
+            ringSeenOn(row.color)
         }
 
         function test_the_pane() {
