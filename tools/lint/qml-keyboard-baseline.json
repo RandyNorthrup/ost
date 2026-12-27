@@ -93,7 +93,6 @@
  "desktop/qml/CustomReminderDialog.qml": 2,
  "desktop/qml/CustomizeReactions.qml": 3,
  "desktop/qml/DatePickerField.qml": 6,
- "desktop/qml/DetailsPane.qml": 17,
  "desktop/qml/DeviceCartDialog.qml": 4,
  "desktop/qml/DeviceDetailsDialog.qml": 4,
  "desktop/qml/DiscoverView.qml": 13,

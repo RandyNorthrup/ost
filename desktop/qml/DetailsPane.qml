@@ -5,12 +5,23 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "focus_onward.mjs" as FocusOnward
+import "focus_scroll.mjs" as FocusScroll
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
+import "keyed_rows.js" as KeyedRows
 
 // The Details pane of Teams' Files apps (OneDrive's, docs/spec/details-pane.md):
 // 304 wide at the list's right, one scrolling column of white cards on
 // #FAFAFA, 12 apart: the header (type icon, name, Options, Dismiss), the
 // 320 x 180 picture, Has access, the activity feed (All activity /
 // Comments, the bell, the comment box, the dated groups) and More details.
+// By keyboard (TASK-0857): each button and box is a Tab stop, in the order
+// they read, a box's Cancel and Submit once there is something in it; the pane
+// scrolls along. The feed is read again after every change: its rows are kept
+// by id, so the keyboard stays where it is, and so does a reply being typed.
+// A comment deleted, it goes to the comment box, and the pane closed, on to
+// what follows it.
 Rectangle {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -36,6 +47,39 @@ Rectangle {
     property bool commentsOnly: false
     readonly property var feed: !info ? [] : (info.details.activities || []).filter(a => !commentsOnly || a.kind === "comment")
     property bool notify: true
+
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
+    onVisibleChanged: if (!visible) Qt.callLater(() => FocusOnward.leave(root, root.Window.activeFocusItem))
+
+    // The feed's rows (keyed_rows.js): a comment by its id, the rest by what
+    // they say.
+    property var feedStore: new Map()
+    property var feedState: ({})
+    ListModel { id: feedModel }
+    component FeedRow: Column {
+        required property string rowKey
+        required property int rowRev
+    }
+    /// A row's activity (`_rev`: read again when that goes up).
+    function feedOf(key, _rev) { return feedStore.get(key) || { group: "", text: "", time: "", tip: "", mine: false } }
+    onFeedChanged: {
+        // (The row the keyboard is in, if it goes.)
+        const f = root.Window.activeFocusItem
+        let at = null
+        for (let i = 0; i < feedRep.count && at === null; i++) {
+            const row = feedRep.itemAt(i) as FeedRow
+            if (row && FocusWithin.within(f, row)) at = row.rowKey
+        }
+        KeyedRows.sync(feedModel, feedStore, feedState, feed.map(a => Object.assign({}, a, { id: a.comment_id ? "c" + a.comment_id : a.kind + a.group + a.text })),
+                       item ? String(item.id || item.item_id || item.name) : "folder")
+        if (at !== null && !feedStore.has(at) && root.visible) (commentBox.visible ? commentBox : viewButton).forceActiveFocus(Qt.OtherFocusReason)
+    }
 
     // Each load's answer is told by its number: only the newest load's
     // counts, so a slow answer for the file selected before can't replace
@@ -104,6 +148,10 @@ Rectangle {
     Flickable {
         id: flick
         anchors.fill: parent
+        readonly property Item focusedItem: Window.activeFocusItem
+        // (A click in a box moves the focus too: nothing moves under a press.)
+        property bool pressed: false
+        onFocusedItemChanged: if (!pressed) FocusScroll.reveal(flick, focusedItem)
         contentHeight: col.height + 16
         clip: true
         boundsBehavior: Flickable.StopAtBounds
@@ -138,7 +186,14 @@ Rectangle {
                     color: oph.hovered ? root.th.menuHover : "transparent"
                     FluentIcon { anchors.centerIn: parent; name: "more-horizontal-20"; size: 20; color: root.th.onFill(optionsButton, root.strong) }
                     HoverHandler { id: oph; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: if (root.actions && root.item) root.actions.popup(root.item, optionsButton, 0, optionsButton.height) }
+                    function press() { if (root.actions && root.item) root.actions.popup(root.item, optionsButton, 0, optionsButton.height) }
+                    TapHandler { onTapped: optionsButton.press() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) optionsButton.press() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) optionsButton.press() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) optionsButton.press() }
+                    FocusOutline {}
+                    Accessible.onPressAction: optionsButton.press()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Options")
                 }
@@ -149,6 +204,12 @@ Rectangle {
                     FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill2, root.ink) }
                     HoverHandler { id: dsh; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.dismissed() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.dismissed() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.dismissed() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.dismissed() }
+                    FocusOutline {}
+                    Accessible.onPressAction: root.dismissed()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Dismiss")
                 }
@@ -178,7 +239,14 @@ Rectangle {
                         width: 32; height: 32; radius: 16; color: root.brand
                         FluentIcon { anchors.centerIn: parent; name: "person-add-20"; size: 20; color: root.th.onFill(hcFill4, "white") }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
-                        TapHandler { onTapped: if (root.actions && root.item) { root.actions.item = root.item; root.actions.act("Share") } }
+                        function press() { if (root.actions && root.item) { root.actions.item = root.item; root.actions.act("Share") } }
+                        TapHandler { onTapped: hcFill4.press() }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill4.press() }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill4.press() }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill4.press() }
+                        FocusOutline { anchors.margins: -4; radius: width / 2 }
+                        Accessible.onPressAction: hcFill4.press()
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Add people")
                     }
@@ -196,6 +264,12 @@ Rectangle {
                         FluentIcon { anchors.centerIn: parent; name: "link-20"; size: 20; color: root.th.pick("#444241", "#E0E0E0", "#FFFFFF") }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.manage() }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.manage() }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.manage() }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.manage() }
+                        FocusOutline { anchors.margins: -4; radius: width / 2 }
+                        Accessible.onPressAction: root.manage()
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Shared via link, manage access")
                     }
@@ -207,6 +281,12 @@ Rectangle {
                     font.underline: mah.hovered
                     HoverHandler { id: mah; cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: root.manage() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.manage() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.manage() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.manage() }
+                    FocusOutline { anchors.margins: -2 }
+                    Accessible.onPressAction: root.manage()
                     Accessible.role: Accessible.Button
                     Accessible.name: text
                 }
@@ -232,6 +312,7 @@ Rectangle {
                         visible: !root.folderMode
                         spacing: 0; height: 32
                         Item {
+                            id: viewButton
                             width: 94.1; height: 32
                             Row {
                                 x: 4; anchors.verticalCenter: parent.verticalCenter; spacing: 8
@@ -240,6 +321,13 @@ Rectangle {
                             }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: viewMenu.open() }
+                            function openByKeys() { viewMenu.open(); viewMenu.focusRing = true }
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) viewButton.openByKeys() }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) viewButton.openByKeys() }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) viewButton.openByKeys() }
+                            FocusOutline {}
+                            Accessible.onPressAction: viewButton.openByKeys()
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Activity feed view options. Selected view option is %1").arg(root.commentsOnly ? qsTr("Comments") : qsTr("All activity"))
                             MenuPopup {
@@ -256,12 +344,17 @@ Rectangle {
                             color: bh.hovered ? root.th.menuHover : "transparent"
                             FluentIcon { anchors.centerIn: parent; name: root.notify ? "alert-20" : "alert-off-20"; size: 20; color: root.th.onFill(hcFill6, root.brand) }
                             HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
-                            TapHandler {
-                                onTapped: {
-                                    root.notify = !root.notify
-                                    Backends.files.driveAction(root.tag + "notify", JSON.stringify(root.item), JSON.stringify({ on: root.notify }))
-                                }
+                            function flip() {
+                                root.notify = !root.notify
+                                Backends.files.driveAction(root.tag + "notify", JSON.stringify(root.item), JSON.stringify({ on: root.notify }))
                             }
+                            TapHandler { onTapped: hcFill6.flip() }
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill6.flip() }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill6.flip() }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill6.flip() }
+                            FocusOutline {}
+                            Accessible.onPressAction: hcFill6.flip()
                             Accessible.role: Accessible.CheckBox
                             Accessible.checked: root.notify
                             Accessible.name: root.notify ? qsTr("Notifications for item activity. Select to turn off notifications")
@@ -284,20 +377,35 @@ Rectangle {
                         border.width: 0.67; border.color: commentBox.activeFocus ? root.brand : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                         TextInput {
                             id: commentBox
+                            PointHandler { onActiveChanged: flick.pressed = active }
                             x: 8; width: parent.width - 8 - 74; anchors.verticalCenter: parent.verticalCenter
                             font.family: root.th.font; font.pixelSize: 14; color: root.ink; clip: true
                             maximumLength: 2000
                             onTextChanged: root.commentError = text.length >= 2000 ? qsTr("Maximum character limit exceeded") : ""
+                            activeFocusOnTab: true
                             Keys.onReturnPressed: root.send()
                             Text { visible: !commentBox.text; text: qsTr("Add a comment"); color: root.th.textTertiary; font: commentBox.font }
+                            Accessible.role: Accessible.EditableText
                             Accessible.name: qsTr("Comment input")
                         }
                         Row {
                             anchors.right: parent.right; anchors.rightMargin: 10; height: 32
                             Rectangle {
+                                id: commentCancel
                                 width: 32; height: 32; radius: 4; color: "transparent"
                                 FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.pick("#7F85F5", "#7F85F5", "#FFFFFF") }
-                                TapHandler { onTapped: { commentBox.text = ""; root.commentError = "" } }
+                                /// A stop while there is something in the box; emptied, the
+                                /// keyboard goes back to it.
+                                readonly property bool of: commentBox.text.length > 0
+                                onOfChanged: if (!of && activeFocus) commentBox.forceActiveFocus(Qt.OtherFocusReason)
+                                function press() { commentBox.text = ""; root.commentError = "" }
+                                TapHandler { onTapped: commentCancel.press() }
+                                activeFocusOnTab: of || activeFocus
+                                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) commentCancel.press() }
+                                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) commentCancel.press() }
+                                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) commentCancel.press() }
+                                FocusOutline {}
+                                Accessible.onPressAction: commentCancel.press()
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Cancel")
                             }
@@ -305,7 +413,17 @@ Rectangle {
                                 width: 32; height: 32; radius: 4; color: "transparent"
                                 FluentIcon { anchors.centerIn: parent; name: "send-16"; size: 16; color: commentBox.text.trim() ? root.brand : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F") }
                                 HoverHandler { cursorShape: commentBox.text.trim() ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                                /// A stop while there is something in the box; emptied, the
+                                /// keyboard goes back to it.
+                                readonly property bool of: commentBox.text.length > 0
+                                onOfChanged: if (!of && activeFocus) commentBox.forceActiveFocus(Qt.OtherFocusReason)
                                 TapHandler { onTapped: root.send() }
+                                activeFocusOnTab: of || activeFocus
+                                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.send() }
+                                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.send() }
+                                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.send() }
+                                FocusOutline {}
+                                Accessible.onPressAction: root.send()
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Submit comment")
                             }
@@ -322,12 +440,13 @@ Rectangle {
                     // The activities, by date group: a 12/600 heading, then
                     // #FAFAFA cards (radius 4, padding 14 16, 8 apart).
                     Repeater {
-                        model: root.feed
-                        Column {
+                        id: feedRep
+                        model: feedModel
+                        FeedRow {
                             id: activityRow
-                            required property var modelData
                             required property int index
-                            readonly property bool first: index === 0 || root.feed[index - 1].group !== modelData.group
+                            readonly property var modelData: root.feedOf(rowKey, rowRev)
+                            readonly property bool first: index === 0 || (root.feed[index - 1] || {}).group !== modelData.group
                             width: actCol.width
                             spacing: 0
                             Item { visible: parent.first && parent.index > 0; width: 1; height: 8 }
@@ -344,16 +463,26 @@ Rectangle {
                             // Edit comment: a 272 x 68 box (2 px brand border)
                             // with the text, Cancel and Submit comment.
                             Rectangle {
+                                id: editor
                                 visible: !!parent.modelData.comment_id && root.editingId === parent.modelData.comment_id
                                 width: parent.width; height: visible ? Math.max(68, editText.contentHeight + 12 + 36) : 0
                                 radius: 2; color: root.th.surface
                                 border.width: 2; border.color: root.brand
                                 TextEdit {
                                     id: editText
+                                    PointHandler { onActiveChanged: flick.pressed = active }
                                     x: 8; y: 6; width: parent.width - 16
                                     wrapMode: TextEdit.Wrap; selectByMouse: true
                                     font.family: root.th.font; font.pixelSize: 14; color: root.ink
-                                    Keys.onEscapePressed: root.editingId = ""
+                                    activeFocusOnTab: true
+                                    // (Tab goes on: it types nothing here.)
+                                    function leave(on) {
+                                        const to = editText.nextItemInFocusChain(on)
+                                        if (to) to.forceActiveFocus(on ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+                                    }
+                                    Keys.onTabPressed: leave(true)
+                                    Keys.onBacktabPressed: leave(false)
+                                    Keys.onEscapePressed: { editor.byKeys = true; root.editingId = "" }
                                     Accessible.role: Accessible.EditableText
                                     Accessible.name: qsTr("Comment input")
                                 }
@@ -365,6 +494,12 @@ Rectangle {
                                         FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill7, root.brand) }
                                         HoverHandler { id: ech; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: root.editingId = "" }
+                                        activeFocusOnTab: true
+                                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.editingId = "" }
+                                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.editingId = "" }
+                                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.editingId = "" }
+                                        FocusOutline {}
+                                        Accessible.onPressAction: root.editingId = ""
                                         ToolTip.visible: ech.hovered; ToolTip.text: qsTr("Cancel"); ToolTip.delay: 300
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Cancel")
@@ -375,11 +510,24 @@ Rectangle {
                                         FluentIcon { anchors.centerIn: parent; name: "send-16"; size: 16; color: root.th.onFill(hcFill8, editText.text.trim() ? root.brand : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                                         HoverHandler { id: esh; cursorShape: Qt.PointingHandCursor }
                                         TapHandler { onTapped: root.sendEdit(root.editingId, editText.text) }
+                                        activeFocusOnTab: true
+                                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.sendEdit(root.editingId, editText.text) }
+                                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.sendEdit(root.editingId, editText.text) }
+                                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.sendEdit(root.editingId, editText.text) }
+                                        FocusOutline {}
+                                        Accessible.onPressAction: root.sendEdit(root.editingId, editText.text)
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Submit comment")
                                     }
                                 }
-                                onVisibleChanged: if (visible) { editText.text = parent.modelData.source || ""; editText.cursorPosition = editText.text.length; editText.forceActiveFocus() }
+                                /// Left by a key, the keyboard goes back to
+                                /// the comment's own button.
+                                property bool byKeys: false
+                                onVisibleChanged: {
+                                    if (visible) { editText.text = parent.modelData.source || ""; editText.cursorPosition = editText.text.length; editText.forceActiveFocus(); return }
+                                    if (byKeys || hcFill7.activeFocus || hcFill8.activeFocus) Qt.callLater(() => { if (hcFill9.visible) hcFill9.forceActiveFocus(Qt.OtherFocusReason) })
+                                    byKeys = false
+                                }
                             }
                             Rectangle {
                                 id: ccard
@@ -415,6 +563,14 @@ Rectangle {
                                     FluentIcon { anchors.centerIn: parent; name: "more-horizontal-16"; size: 16; color: root.th.onFill(hcFill9, root.brand) }
                                     HoverHandler { id: cah; cursorShape: Qt.PointingHandCursor }
                                     TapHandler { onTapped: cmenu.open() }
+                                    function openByKeys() { cmenu.open(); cmenu.focusRing = true }
+                                    activeFocusOnTab: true
+                                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill9.openByKeys() }
+                                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill9.openByKeys() }
+                                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill9.openByKeys() }
+                                    FocusOutline {}
+                                    Accessible.onPressAction: hcFill9.openByKeys()
+                                    Accessible.description: ccard.c.author || ""
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Show actions")
                                     MenuPopup {
@@ -424,7 +580,7 @@ Rectangle {
                                         items: [{ label: qsTr("Edit comment"), icon: "edit-16" }, { label: qsTr("Delete comment"), icon: "delete-16" }]
                                         onPicked: i => {
                                             if (i === 0) root.editingId = ccard.c.comment_id
-                                            else { deleteComment.target = ccard.c.comment_id; deleteComment.open() }
+                                            else deleteComment.ask(ccard.c.comment_id, cmenu.focusRing)
                                         }
                                     }
                                 }
@@ -467,10 +623,13 @@ Rectangle {
                                     border.width: 0.67; border.color: replyBox.activeFocus ? root.brand : root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                                     TextInput {
                                         id: replyBox
+                                        PointHandler { onActiveChanged: flick.pressed = active }
                                         x: 12; width: parent.width - 12 - 72; anchors.verticalCenter: parent.verticalCenter
                                         clip: true; maximumLength: 2000
                                         font.family: root.th.font; font.pixelSize: 14; color: root.ink
                                         Text { visible: !replyBox.text; text: qsTr("Reply"); color: root.th.textTertiary; font: replyBox.font }
+                                        activeFocusOnTab: true
+                                        Accessible.description: activityRow.modelData.author || ""
                                         Keys.onReturnPressed: if (root.sendReply(replyRow.cid, text)) text = ""
                                         Accessible.role: Accessible.EditableText
                                         Accessible.name: qsTr("Comment input")
@@ -481,7 +640,17 @@ Rectangle {
                                         color: rch.hovered ? root.th.menuHover : "transparent"
                                         FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(hcFill10, root.brand) }
                                         HoverHandler { id: rch; cursorShape: Qt.PointingHandCursor }
+                                        /// A stop while there is something in the box; emptied, the
+                                        /// keyboard goes back to it.
+                                        readonly property bool of: replyBox.text.length > 0
+                                        onOfChanged: if (!of && activeFocus) replyBox.forceActiveFocus(Qt.OtherFocusReason)
                                         TapHandler { onTapped: replyBox.text = "" }
+                                        activeFocusOnTab: of || activeFocus
+                                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) replyBox.text = "" }
+                                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) replyBox.text = "" }
+                                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) replyBox.text = "" }
+                                        FocusOutline {}
+                                        Accessible.onPressAction: replyBox.text = ""
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Cancel")
                                     }
@@ -491,7 +660,18 @@ Rectangle {
                                         color: rsh.hovered ? root.th.menuHover : "transparent"
                                         FluentIcon { anchors.centerIn: parent; name: "send-16"; size: 16; color: root.th.onFill(hcFill11, replyBox.text.trim() ? root.brand : root.th.pick("#BDBDBD", "#5C5C5C", "#3FF23F")) }
                                         HoverHandler { id: rsh; cursorShape: replyBox.text.trim() ? Qt.PointingHandCursor : Qt.ArrowCursor }
-                                        TapHandler { onTapped: if (root.sendReply(replyRow.cid, replyBox.text)) replyBox.text = "" }
+                                        /// A stop while there is something in the box; emptied, the
+                                        /// keyboard goes back to it.
+                                        readonly property bool of: replyBox.text.length > 0
+                                        onOfChanged: if (!of && activeFocus) replyBox.forceActiveFocus(Qt.OtherFocusReason)
+                                        function press() { if (root.sendReply(replyRow.cid, replyBox.text)) replyBox.text = "" }
+                                        TapHandler { onTapped: hcFill11.press() }
+                                        activeFocusOnTab: of || activeFocus
+                                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill11.press() }
+                                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill11.press() }
+                                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill11.press() }
+                                        FocusOutline {}
+                                        Accessible.onPressAction: hcFill11.press()
                                         Accessible.role: Accessible.Button
                                         Accessible.name: qsTr("Submit comment")
                                     }
@@ -543,7 +723,11 @@ Rectangle {
                     x: 16; y: 16; width: parent.width - 32
                     spacing: 12
                     Repeater {
-                        model: !root.info || root.folderMode ? [] : [
+                        id: detailRep
+                        // (By number: the details read again would make the
+                        // rows anew, and lose the focus.)
+                        model: list.length
+                        readonly property var list: !root.info || root.folderMode ? [] : [
                             { label: qsTr("Type"), value: root.info.details.type_text },
                             { label: qsTr("Modified"), value: root.info.details.modified },
                             { label: qsTr("Date created"), value: root.info.details.created },
@@ -552,7 +736,8 @@ Rectangle {
                         ].filter(r => !!r.value)
                         Column {
                             id: detailRow
-                            required property var modelData
+                            required property int index
+                            readonly property var modelData: detailRep.list[index] || ({ label: "", value: "" })
                             width: detCol.width
                             Row {
                                 height: detailRow.modelData.copy ? 31.33 : 20
@@ -565,7 +750,14 @@ Rectangle {
                                     color: cph.hovered ? root.th.menuHover : "transparent"
                                     FluentIcon { anchors.centerIn: parent; name: "copy-20"; size: 20; color: root.th.onFill(hcFill13, root.strong) }
                                     HoverHandler { id: cph; cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: if (root.actions) root.actions.copy(root.info.direct_url || (root.item ? root.item.web_url : "")) }
+                                    function press() { if (root.actions) root.actions.copy(root.info.direct_url || (root.item ? root.item.web_url : "")) }
+                                    TapHandler { onTapped: hcFill13.press() }
+                                    activeFocusOnTab: true
+                                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill13.press() }
+                                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill13.press() }
+                                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill13.press() }
+                                    FocusOutline {}
+                                    Accessible.onPressAction: hcFill13.press()
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Copy direct link")
                                 }
@@ -596,6 +788,8 @@ Rectangle {
     Popup {
         id: deleteComment
         property string target: ""
+        /// (By keyboard on Cancel: a second Enter deletes nothing.)
+        function ask(id, keys) { target = id; open(); if (keys) deleteNo.forceActiveFocus(Qt.TabFocusReason) }
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         modal: true; focus: true; padding: 24
@@ -613,15 +807,29 @@ Rectangle {
                     width: 80; height: 32; radius: 4; color: dyh.hovered ? root.th.brandHover : root.th.brandFill
                     Text { anchors.centerIn: parent; text: qsTr("Yes"); color: root.th.onFill(hcFill14, "white"); font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                     HoverHandler { id: dyh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler { onTapped: { deleteComment.close(); Backends.files.driveAction(root.tag + "delete_comment", JSON.stringify(root.item), JSON.stringify({ id: deleteComment.target })) } }
+                    function press() { deleteComment.close(); Backends.files.driveAction(root.tag + "delete_comment", JSON.stringify(root.item), JSON.stringify({ id: deleteComment.target })) }
+                    TapHandler { onTapped: hcFill14.press() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) hcFill14.press() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) hcFill14.press() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) hcFill14.press() }
+                    FocusOutline { anchors.margins: -3 }
+                    Accessible.onPressAction: hcFill14.press()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Yes")
                 }
                 Rectangle {
+                    id: deleteNo
                     width: 80; height: 32; radius: 4; color: root.th.surface; border.width: 0.67; border.color: root.th.pick("#D1D1D1", "#666666", "#FFFFFF")
                     Text { anchors.centerIn: parent; text: qsTr("Cancel"); color: root.ink; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                     TapHandler { onTapped: deleteComment.close() }
+                    activeFocusOnTab: true
+                    Keys.onReturnPressed: e => { if (KeyPress.acts(e)) deleteComment.close() }
+                    Keys.onEnterPressed: e => { if (KeyPress.acts(e)) deleteComment.close() }
+                    Keys.onSpacePressed: e => { if (KeyPress.acts(e)) deleteComment.close() }
+                    FocusOutline {}
+                    Accessible.onPressAction: deleteComment.close()
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Cancel")
                 }

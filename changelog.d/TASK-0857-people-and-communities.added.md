@@ -8,3 +8,7 @@
 - Keyboard: the small card that opens on a person works by keyboard once you
   click its quick message: Tab goes through its buttons and links, Left and
   Right along its actions, and it stays open meanwhile (TASK-0857).
+- Keyboard: a file's Details pane in OneDrive works by keyboard: Tab goes
+  through its buttons, the comments and their reply boxes, Enter or Space
+  presses, and a reply being typed stays when the activity is read again
+  (TASK-0857).
