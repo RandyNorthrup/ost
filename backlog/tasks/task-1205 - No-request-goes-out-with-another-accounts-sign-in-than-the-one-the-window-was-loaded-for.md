@@ -3,10 +3,11 @@ id: TASK-1205
 title: >-
   No request goes out with another account's sign-in than the one the window was
   loaded for
-status: To Do
+status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-26T08:34:00Z'
+updated_date: '2026-12-27T18:08:00Z'
 labels:
   - security
   - accounts
@@ -25,11 +26,19 @@ Since TASK-1153 another account's sign-in only ever restarts OST, so no request 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
 - [ ] #1 The account the window was loaded for is kept once per process in teams_cli, set where the load records it (TASK-1153's load_begins); the command line tool sets none and is unaffected
-- [ ] #2 TeamsClient::new() refuses a sign-in that is surely another account than the kept one, before any token refresh, with one error (another account signed in, restarting); an account that can't be told, or none kept, goes as today
+- [ ] #2 TeamsClient::new() refuses a sign-in that is surely another account than the kept one, before any token refresh, with one error (another account signed in, restarting); so do a token minted or brokered for a request and a refresh of the stored tokens, each reading the stored sign-in once and using exactly the one it checked. An account that can't be told, or none kept, goes as today; after a first load that couldn't tell its own account, one stored by another sign-in counts as another, as it does for the load. The new account's own sign-in is never refused
 - [ ] #3 Every path that reads the stored sign-in for a request without TeamsClient::new() is in the notes' table, one line each: pinned, the call's own key (TASK-1172), or harmless because it reads only a flag; web_sso's account_name and content sharing first
 - [ ] #4 The refusal shows no toast and no error status of its own: at most the restart's status
 - [ ] #5 Tests: the pin's rows (same account: a client; another: refused before any refresh; can't be told or none kept: a client), the error's display, and each pinned path; each red without its line
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+Two pull requests, both on TASK-1153's end of every call at an exit and on the fix that an unknown first load never becomes another sign-in's account.
+1. The pin (src/auth/pin.rs): load_begins' record moves from the desktop into teams_cli; Config::of_window() refuses a stored sign-in that is surely another account's; TeamsClient::new(), the minters, the broker's token and the refresh read through it. A refusal restarts OST as a load that finds another account does: a message being sent is held for, a call is ended as at every exit (TASK-1153). The restart waits while a sign-in in this window is being stored and checked, 30 s at most, so the second account's own sign-in and its policy checks run to their end (criteria #1, #2, #4; #5's rows for them).
+2. The direct readers of the stored sign-in, each read through Config::of_window() or on a list in the tests with its reason, which a new reader turns red (criterion #3 and the rest of #5). The notes' table is brought up to date with it.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
