@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@compose-agent'
 created_date: '2026-12-25T13:50:00Z'
-updated_date: '2026-12-27T18:30:00Z'
+updated_date: '2026-12-27T23:30:00Z'
 labels:
   - security
   - accounts
@@ -63,4 +63,6 @@ Codex on #1170 (2026-12-27), right: the pre-join's call (its preheat) was the on
 
 Codex on #1170 again (2026-12-27), right: a consult still being placed didn't hold the guard either. The same was true of every task that had taken a call out of the slot to leave it (Leave or End consult just before Quit, a call handed over, a meeting moved out of): the exit found the slot empty and went on, and the hang-up could be lost. A guard that each task has to remember was the wrong shape, so each call now counts itself: src/calling/open_calls.rs, a field in OutgoingCall, ActiveCall and KeptConversation, and a guard at the start of a placement, an answer, a conversation kept and Join with an ID. The count goes down when the call's object goes, which is once its leave is answered; the exit waits for zero, still 3 seconds at most. Also new: the exit withdraws a call being placed because ours was transferred, and waits for a decline clicked just before Quit.
 Tests: open_calls_tests.rs; in the engine a_call_counts_until_its_leave_is_answered and the placement's, the answer's, the kept conversation's and Join with an ID's own tests; in call_teardown_tests.rs an_exit_waits_for_a_call_a_task_is_leaving, the_moments_without_a_call_hold_the_exits_guard and an_exit_withdraws_a_consult_and_a_transfer_being_placed.
+
+Built so far (#1170): #2's code and tests. Every way out of OST, this restart included, ends every call of the process at the event loop's return, each with its own account's token, waits until no call counts itself any more, 3 seconds at most, and releases the devices first. After the review: the whole test set in a cloud container, 6585 ran and 0 failed, clippy clean, and the faults put in one at a time red exactly where written down before (cloud runs t1170b to t1170e; t1170d also caught that the rebase had put another block before the calls' end, corrected). Open: #2's live check (a call quit, one still ringing, one shown with one held, SIGTERM, each seen from the other side in Teams), planned for 2026-12-29. #3, #4, #5 and #7 as noted above.
 <!-- SECTION:NOTES:END -->
