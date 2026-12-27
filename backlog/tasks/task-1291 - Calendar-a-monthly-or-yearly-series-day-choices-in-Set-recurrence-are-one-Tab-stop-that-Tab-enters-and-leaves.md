@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calendar-agent'
 created_date: '2026-12-27T06:18:00Z'
-updated_date: '2026-12-27T21:42:00Z'
+updated_date: '2026-12-27T23:19:00Z'
 labels:
   - calendar
   - accessibility
@@ -28,6 +28,12 @@ In Set recurrence with Month (or Year), the day choices ("On day 21", "On the th
 - [x] #2 A test of the Tab round through the day choices (Month and Year), red on both Qt versions before the fix (6.10 sticks on the choice, 6.11 skips it) and green on both after, with a red drill
 - [ ] #3 Only if TASK-1161's second Orca run confirms it: a changed Start date is announced (its new value spoken), as End date's is
 <!-- AC:END -->
+
+## Implementation Plan
+
+<!-- SECTION:PLAN:BEGIN -->
+1. Find why Tab stays on the choices (done: Set recurrence had no other Tab stop; TASK-0857.01 adds them). 2. A test of the Tab round for Month and Year on both Qt versions, with red drills (done). 3. After TASK-1161's second Orca run: if a changed Start date isn't spoken, announce its new value as End date's is, with a test; otherwise close #3 as not confirmed.
+<!-- SECTION:PLAN:END -->
 
 ## Implementation Notes
 
