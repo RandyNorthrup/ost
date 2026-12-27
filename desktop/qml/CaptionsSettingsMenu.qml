@@ -4,6 +4,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import "focus_scroll.mjs" as FocusScroll
+import "roving.mjs" as Roving
 
 // Teams' caption settings menu (the caption window's gear, or "…" ▸ Open
 // caption settings; measured on winpc, 2026-11-09), rows 32 tall with 2
@@ -16,6 +18,13 @@ import QtQuick.Controls.Basic
 // - a divider;
 // - "Always turn on captions" and "Filter profane words" with 40 x 20
 //   switches 10 in from the right.
+// By keyboard (TASK-0857) it is a menu, as MenuPopup's are: it takes the focus
+// as it opens, on its first row (outlined when it was opened by keyboard, or
+// once an arrow is used); Up and Down go round, Enter or Space presses;
+// Enter, Space or Right on a row with a list opens it on the chosen one, where
+// Up and Down go round, Enter or Space picks (the arrows alone don't: a pick
+// closes the menu) and Left or Esc is back on the row; Esc gives the focus
+// back and Tab goes on past what opened the menu.
 Popup {
     id: root
     /// The window's theme, typed (one context lookup for the whole file).
@@ -46,6 +55,34 @@ Popup {
     FontMetrics { id: small; font.family: root.th.font; font.pixelSize: 12 }
     readonly property string positionName: position === "Top" ? qsTr("At top") : qsTr("At bottom")
     onClosed: { languageMenu.close(); positionMenu.close() }
+    focus: true
+    /// The outline shows: the keyboard is in use.
+    property bool ring: false
+    /// A row's own key opens its list: the keyboard goes into it.
+    property bool byKeys: false
+    onAboutToShow: {
+        const f = parent ? parent.Window.activeFocusItem : null
+        ring = !!f && (f === parent || f.parent === parent)
+        rows.current = null
+        rows.lastIndex = -1
+    }
+    onOpened: rows.forceActiveFocus(Qt.TabFocusReason)
+    function press(row) { byKeys = true; row.activated(); byKeys = false }
+    /// Tab: on past what opened the menu (Shift+Tab: onto it).
+    function tabOut(forward) {
+        const w = contentItem.Window.window
+        // (The lists first: each gives the focus back to its row.)
+        languageMenu.close(); positionMenu.close(); close()
+        const on = forward && w && w.activeFocusItem ? w.activeFocusItem.nextItemInFocusChain(true) : null
+        if (on) on.forceActiveFocus(Qt.TabFocusReason)
+    }
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: !!parent && parent.activeFocus && root.ring
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
 
     component Row32: Rectangle {
         id: r
@@ -79,6 +116,8 @@ Popup {
         FluentIcon { id: chev; visible: r.chevron; anchors.right: parent.right; anchors.rightMargin: 6; y: 6; size: 20; name: "chevron-right-20"; color: root.th.onFill(r, rh.hovered ? root.th.text : root.th.textStrong) }
         HoverHandler { id: rh; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) r.hovered() }
         TapHandler { onTapped: r.activated() }
+        FocusOutline {}
+        Accessible.onPressAction: root.press(r)
         Accessible.role: Accessible.MenuItem
         Accessible.name: r.value.length > 0 ? r.label + ", " + r.value : r.label
     }
@@ -114,6 +153,9 @@ Popup {
         }
         HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor; onHoveredChanged: if (hovered) s.hovered() }
         TapHandler { onTapped: s.toggled() }
+        FocusOutline {}
+        Accessible.onPressAction: s.toggled()
+        Accessible.onToggleAction: s.toggled()
         Accessible.role: Accessible.CheckBox
         Accessible.name: s.label
         Accessible.checked: s.checked
@@ -123,7 +165,23 @@ Popup {
         Rectangle { y: 4; x: -root.padding - 1; width: root.width + 2; height: root.th.tableBorder; color: root.th.divider }
     }
 
-    contentItem: Column {
+    contentItem: RovingColumn {
+        id: rows
+        readonly property int openKey: Application.layoutDirection === Qt.RightToLeft ? Qt.Key_Left : Qt.Key_Right
+        items: [languageRow, stylesRow, positionRow, alwaysRow, profaneRow]
+        wrap: true
+        function openList(e) {
+            const row = [languageRow, positionRow].find(r => r.activeFocus)
+            e.accepted = !!row && e.key === openKey
+            if (e.accepted) { root.ring = true; root.press(row) }
+        }
+        Keys.onRightPressed: e => openList(e)
+        Keys.onLeftPressed: e => openList(e)
+        // (Seen, not taken: the group moves on them.)
+        Keys.onDownPressed: e => { root.ring = true; e.accepted = false }
+        Keys.onUpPressed: e => { root.ring = true; e.accepted = false }
+        Keys.onTabPressed: root.tabOut(true)
+        Keys.onBacktabPressed: root.tabOut(false)
         spacing: 2
         Row32 {
             id: languageRow
@@ -133,6 +191,7 @@ Popup {
         }
         Divider {}
         Row32 {
+            id: stylesRow
             label: qsTr("Caption styles"); icon: "caption-styles-20"
             onHovered: { languageMenu.close(); positionMenu.close() }
             onActivated: { root.close(); root.captionStyles() }
@@ -145,11 +204,13 @@ Popup {
         }
         Divider {}
         SwitchRow32 {
+            id: alwaysRow
             label: qsTr("Always turn on captions"); checked: root.alwaysOn
             onHovered: { languageMenu.close(); positionMenu.close() }
             onToggled: root.alwaysOnToggled(!root.alwaysOn)
         }
         SwitchRow32 {
+            id: profaneRow
             label: qsTr("Filter profane words"); checked: root.filterProfanity
             onHovered: { languageMenu.close(); positionMenu.close() }
             onToggled: root.filterProfanityToggled(!root.filterProfanity)
@@ -158,27 +219,76 @@ Popup {
 
     // The pick-one lists open to the left, their surface overlapping ours by
     // 5 (as Teams' do), level with the row.
+    // (Open already, a list keeps its rows: the pointer coming over its row
+    // while the keyboard is in the list would make them anew under it.)
     function openLanguages() {
+        if (languageMenu.opened) { languageMenu.openList(byKeys); return }
         const current = languages.find(l => l.code === language)
         languageMenu.items = (current ? [{ label: current.name, checked: true, code: current.code }] : [])
             .concat(languages.map(l => ({ label: l.name, checked: false, code: l.code })))
         languageMenu.x = -languageMenu.implicitWidth + 5 - root.padding
         languageMenu.y = languageRow.mapToItem(root.contentItem, 0, 0).y + 0.67
-        languageMenu.open()
+        languageMenu.openList(byKeys)
     }
     function openPositions() {
+        if (positionMenu.opened) { positionMenu.openList(byKeys); return }
         positionMenu.items = [{ label: qsTr("At top"), checked: position === "Top" }, { label: qsTr("At bottom"), checked: position !== "Top" }]
         positionMenu.x = -positionMenu.implicitWidth + 5 - root.padding
         positionMenu.y = positionRow.mapToItem(root.contentItem, 0, 0).y
-        positionMenu.open()
+        positionMenu.openList(byKeys)
     }
-    RadioMenu {
+    // A list by keyboard: RadioMenu draws its rows for the pointer; here they
+    // take the focus, the outline on them, their keys read where they end up.
+    component KeysRadioMenu: RadioMenu {
+        id: list
+        property bool byKeys: false
+        property int at: 0
+        focus: byKeys
+        function openList(keys) {
+            if (keys) { byKeys = true; at = Math.max(0, items.findIndex(i => i.checked)) }
+            const reuse = opened
+            open()
+            if (keys && reuse) goTo(at)
+        }
+        onOpened: if (byKeys) goTo(at)
+        onClosed: byKeys = false
+        Component.onCompleted: contentItem.Keys.pressed.connect(list.keyPressed)
+        /// Its rows, in order.
+        function choiceRows() {
+            const out = []
+            const go = it => { if (it.Accessible.role === Accessible.RadioButton) out.push(it); else for (var c of it.children) go(c) }
+            go(contentItem)
+            return out
+        }
+        function goTo(i) {
+            const row = choiceRows()[i]
+            if (!row) return
+            at = i
+            listRing.parent = row
+            row.forceActiveFocus(Qt.TabFocusReason)
+            FocusScroll.reveal(contentItem, row, 0)
+        }
+        function keyPressed(e) {
+            e.accepted = true
+            if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
+                if (!e.isAutoRepeat) { const i = at; close(); picked(i) }
+            } else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) root.tabOut(e.key === Qt.Key_Tab)
+            else if (e.key === Qt.Key_Left || e.key === Qt.Key_Right) { if (e.key !== rows.openKey) close() }
+            else {
+                const to = Roving.gridStep(e.key, at, items.length, 1)
+                if (to >= 0) goTo(to)
+                else e.accepted = false
+            }
+        }
+        FocusOutline { id: listRing }
+    }
+    KeysRadioMenu {
         id: languageMenu
         parent: root.contentItem
         dividerAfterFirst: true
         onPicked: i => { const code = items[i].code; root.close(); if (code !== root.language) root.languagePicked(code) }
     }
-    RadioMenu {
+    KeysRadioMenu {
         id: positionMenu
         parent: root.contentItem
         onPicked: i => { root.close(); root.positionPicked(i === 0 ? "Top" : "Bottom") }
