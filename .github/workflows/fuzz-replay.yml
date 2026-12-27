@@ -170,6 +170,7 @@ on:
       - src/calling/mod.rs
       - src/calling/much.rs
       - src/calling/network_quality.rs
+      - src/calling/open_calls.rs
       - src/calling/outgoing.rs
       - src/calling/p2p_video_sub.rs
       - src/calling/packet_pacer.rs
@@ -406,6 +407,7 @@ on:
       - src/calling/mod.rs
       - src/calling/much.rs
       - src/calling/network_quality.rs
+      - src/calling/open_calls.rs
       - src/calling/outgoing.rs
       - src/calling/p2p_video_sub.rs
       - src/calling/packet_pacer.rs
