@@ -24,6 +24,10 @@ use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, 
 /// How long a client has to finish its handshake.
 pub const HANDSHAKE: Duration = Duration::from_secs(5);
 
+/// How long a server whose feed is off (ost_vfx's filter, its avatar) rests
+/// before it asks for the next frame again: asking doesn't wait then.
+pub const OFF_REST: Duration = Duration::from_millis(100);
+
 /// A server's one connection: held while it is open.
 pub struct Busy(&'static AtomicBool);
 

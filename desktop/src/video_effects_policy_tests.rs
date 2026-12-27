@@ -649,6 +649,59 @@ async fn superseded_failed_load_leaves_current_choice_and_state_intact() {
     ));
 }
 
+/// The same background chosen again (another effect was changed, say) while
+/// its first load still runs: when that one fails after the second has shown
+/// it, the background stays the one in use.
+#[tokio::test]
+async fn an_older_load_of_the_same_background_failing_late_leaves_it_in_use() {
+    let (_held, _scratch) = own_folders().await;
+    let server = MockServer::start();
+    server.sign_in();
+    let entry = tenant_entry("0-twice", false);
+    *TENANT.lock().unwrap() = Some(vec![entry.clone()]);
+    // The first request is answered (404) once the test says so, the second
+    // at once with the picture.
+    let (fail, failing) = std::sync::mpsc::channel::<()>();
+    let failing = Mutex::new(Some(failing));
+    let answered = Arc::new(AtomicBool::new(false));
+    let told = answered.clone();
+    server.on("GET", &entry.src, move |_| {
+        let Some(gate) = failing.lock().unwrap().take() else {
+            let bmp = media_tests::draw_bmp(360, 360, |_, _| [20, 20, 240]);
+            return Reply::bytes(200, "image/bmp", bmp);
+        };
+        let _ = gate.recv_timeout(LIMIT);
+        told.store(true, Ordering::SeqCst);
+        Reply::text(404, "gone")
+    });
+
+    let map = settings_map(json!({"videoBackground": entry.id}));
+    apply(&map);
+    wait_for("the first load's request", || {
+        server.requests_to(&entry.src).len() == 1
+    })
+    .await;
+    apply(&map);
+    wait_for("the second load shown", || {
+        background_state(&entry.id) == "ready"
+    })
+    .await;
+
+    fail.send(()).unwrap();
+    wait_for("the first load's answer", || {
+        answered.load(Ordering::SeqCst)
+    })
+    .await;
+    // Time for its failure to be taken in: nothing changes.
+    for _ in 0..100 {
+        assert_eq!(background_state(&entry.id), "ready");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let applied = APPLIED.lock().unwrap().clone();
+    assert_eq!(applied, Some(Choice::Catalog(entry.id.clone())));
+    assert_eq!(server.requests_to(&entry.src).len(), 2);
+}
+
 /// Calling `apply` outside a Tokio runtime uses `backend::runtime()` and still
 /// covers the camera while a missing upload fails cleanly.
 #[test]

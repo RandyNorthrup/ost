@@ -227,22 +227,19 @@ pub(crate) mod test_roots {
         SETTINGS.with(|c| *c.borrow_mut() = m);
     }
 
+    /// The filters' socket for one test, with the filter off and the last
+    /// test's page gone.
     pub(crate) async fn ws_lock() -> tokio::sync::MutexGuard<'static, ()> {
         let g = WS_LOCK.lock().await;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        ost_vfx::filter::set_active(false);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while super::FILTER_BUSY.load(Ordering::SeqCst) {
             assert!(
                 std::time::Instant::now() < deadline,
-                "previous filter socket still busy"
+                "the last test's page still has the socket"
             );
-            // A closed client leaves serve_filter_page waiting in next_frame
-            // when no camera frames arrive; nudge it once so it sees EOF.
-            ost_vfx::filter::set_active(true);
-            let mut dummy = [0u8; 6];
-            ost_vfx::filter::apply(2, 2, &mut dummy, false);
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
-        ost_vfx::filter::set_active(false);
         g
     }
 
@@ -1443,25 +1440,56 @@ async fn serve_filter_page(stream: tokio::net::TcpStream, path: &str) -> anyhow:
     let (mut ws, _busy) = crate::loopback_ws::accept(stream, path, origin_ok, &FILTER_BUSY).await?;
     let mut after = 0u64;
     loop {
-        let frame = tokio::task::spawn_blocking(move || {
+        // The page is heard while no frame comes too: once it's gone the
+        // next one can connect, and an answer it sends late is still used.
+        let mut next = tokio::task::spawn_blocking(move || {
             ost_vfx::filter::next_frame(after, Duration::from_millis(500))
-        })
-        .await?;
-        let Some(frame) = frame else { continue };
+        });
+        let frame = loop {
+            tokio::select! {
+                f = &mut next => break f?,
+                m = ws.next() => if !page_said(after, m)? { return Ok(()) },
+            }
+        };
+        let Some(frame) = frame else {
+            // (With the filter off, next_frame doesn't wait.)
+            if !ost_vfx::filter::active() {
+                tokio::time::sleep(crate::loopback_ws::OFF_REST).await;
+            }
+            continue;
+        };
         after = frame.seq;
         ws.send(Message::Binary(encode_frame(&frame).into()))
             .await?;
         // The app's result (or give up on this frame after a second).
-        match tokio::time::timeout(Duration::from_secs(1), ws.next()).await {
-            Ok(Some(Ok(Message::Binary(b)))) => {
-                if let Some(f) = answer_to(frame.seq, &b) {
-                    ost_vfx::filter::put_processed(f);
-                }
-            }
-            Ok(Some(Ok(Message::Close(_)))) | Ok(None) => return Ok(()),
-            Ok(Some(Err(e))) => return Err(e.into()),
-            _ => {}
+        if let Ok(m) = tokio::time::timeout(Duration::from_secs(1), ws.next()).await
+            && !page_said(after, m)?
+        {
+            return Ok(());
         }
+    }
+}
+
+/// Take what the page sent when `sent` was the last frame it was given: a
+/// processed frame goes to the camera, anything else nowhere. Whether the
+/// page is still there.
+fn page_said(
+    sent: u64,
+    m: Option<
+        Result<tokio_tungstenite::tungstenite::Message, tokio_tungstenite::tungstenite::Error>,
+    >,
+) -> anyhow::Result<bool> {
+    use tokio_tungstenite::tungstenite::Message;
+    match m {
+        Some(Ok(Message::Binary(b))) => {
+            if let Some(f) = answer_to(sent, &b) {
+                ost_vfx::filter::put_processed(f);
+            }
+            Ok(true)
+        }
+        Some(Ok(Message::Close(_))) | None => Ok(false),
+        Some(Ok(_)) => Ok(true),
+        Some(Err(e)) => Err(e.into()),
     }
 }
 
@@ -1601,13 +1629,20 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
             spawn(async move {
                 if let Err(e) = load_background(&id, generation).await {
                     tracing::warn!("background {id}: {e:#}");
-                    if GENERATION.load(Ordering::SeqCst) == generation {
-                        *FAILED.lock().unwrap() = Some(id.clone());
+                    // Only while no newer choice was made, the same
+                    // background again included: that one's own load says
+                    // how it went. (Asked with each lock held: apply counts
+                    // up before it takes them.)
+                    let newest = || GENERATION.load(Ordering::SeqCst) == generation;
+                    let mut failed = FAILED.lock().unwrap();
+                    if newest() {
+                        *failed = Some(id.clone());
                     }
+                    drop(failed);
                     // Not applied: the next refresh of what the
                     // organization enforces tries it again.
                     let mut applied = APPLIED.lock().unwrap();
-                    if applied.as_ref() == Some(&Choice::Catalog(id.clone())) {
+                    if newest() {
                         *applied = None;
                     }
                     drop(applied);

@@ -40,7 +40,7 @@ async fn own_folders() -> (test_roots::Guard, Scratch) {
 
 /// A 24-bit bottom-up BMP of `w x h` whose pixels come from `rgb(x, y)`
 /// (top-down coordinates: `y = 0` is the top row).
-fn draw_bmp(w: u32, h: u32, mut rgb: impl FnMut(u32, u32) -> [u8; 3]) -> Vec<u8> {
+pub(super) fn draw_bmp(w: u32, h: u32, mut rgb: impl FnMut(u32, u32) -> [u8; 3]) -> Vec<u8> {
     let row_stride = (w * 3).div_ceil(4) * 4;
     let size = row_stride * h;
     let mut b = b"BM".to_vec();
