@@ -47,13 +47,16 @@ def fixtures():
 
 
 def git_files():
-    out = subprocess.run(
-        ["git", "-c", "safe.directory=*", "-C", ROOT, "-c", "core.quotePath=false", "ls-files", "-z"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    return [p for p in out.split("\0") if p]
+    """The repository's files: spdx_headers.tracked_files(), which falls back to the file
+    system (without build output) where there is no Git, as in CI's Lint container."""
+    import spdx_headers  # (beside this file)
+
+    here = os.getcwd()
+    os.chdir(ROOT)
+    try:
+        return spdx_headers.tracked_files()
+    finally:
+        os.chdir(here)
 
 
 def flags_for(path):
@@ -285,6 +288,63 @@ def test_reads():
                         found[(f, p)] = kind
                         break
     return found
+
+
+# What the packaging reads: a repository path on a line of a file under desktop/packaging (not in
+# a comment, not in a URL); each must get "app", the flag of the jobs that build the packages.
+PACKAGING_NOT_READS = {
+    ("desktop/packaging/vex-release.mjs", "docs/security/vex/README.md"): "named in a warning's text",
+}
+TOKEN = re.compile(r"[\w$][\w$./+-]*")
+
+
+def code_part(line, path):
+    line = re.sub(r"[a-z]+://\S*", "", line)
+    if path.endswith((".mjs", ".js")):
+        return "" if line.lstrip().startswith("//") else re.split(r"\s//", line, maxsplit=1)[0]
+    return "" if line.lstrip().startswith("#") else re.split(r"\s#", line, maxsplit=1)[0]
+
+
+def packaging_reads():
+    """{repository file: the packaging files that name it}."""
+    found = {}
+    for f in git_files():
+        if not f.startswith("desktop/packaging/"):
+            continue
+        try:
+            with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
+                lines = fh.read().split("\n")
+        except (UnicodeDecodeError, OSError):
+            continue
+        for line in lines:
+            for m in TOKEN.finditer(code_part(line, f)):
+                parts = m.group(0).rstrip("./").split("/")
+                for i in range(len(parts)):  # "$SRC/LICENSE" names LICENSE
+                    p = "/".join(parts[i:])
+                    if not p or "$" in p or p.startswith("."):
+                        continue
+                    if os.path.isfile(os.path.join(ROOT, p)):
+                        found.setdefault(p, set()).add(f)
+                        break
+    return found
+
+
+class PackagingReads(unittest.TestCase):
+    """A file the packages are built from is code for the packaging jobs, wherever it lies."""
+
+    def test_every_packaging_read_gets_app(self):
+        reads = packaging_reads()
+        self.assertGreater(len(reads), 20)
+        self.assertIn("LICENSE", reads)
+        for p, by in sorted(reads.items()):
+            if all((f, p) in PACKAGING_NOT_READS for f in by):
+                continue
+            self.assertIn("app", flags_for(p), f"{p} (read by {', '.join(sorted(by))})")
+
+    def test_the_exceptions_are_still_there(self):
+        reads = packaging_reads()
+        for f, p in PACKAGING_NOT_READS:
+            self.assertIn(f, reads.get(p, ()), f"{(f, p)} is no longer found: take it out")
 
 
 class TestReads(unittest.TestCase):

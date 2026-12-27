@@ -22,8 +22,9 @@ of this file, never the pull request's (.github/workflows/ci.yml, the changes jo
 
 Files that tests read as text count as code for Build and test (TEST_READS below);
 tools/ci/test_ci_paths.py scans the Rust, Node and Python tests for such reads and fails on
-one these rules don't cover, and checks that every file a heavy job of ci.yml names gets that
-job's flag.
+one these rules don't cover, checks that every file the packaging (desktop/packaging) reads
+gets the packaging jobs' flag, and that every file a heavy job of ci.yml names gets that job's
+flag.
 """
 
 import re
@@ -35,6 +36,7 @@ NONE = frozenset()
 CODE = frozenset({"code"})
 QML = frozenset({"code", "app", "buildtest"})
 QML_TESTS = frozenset({"code", "buildtest"})
+PACKAGED = frozenset({"code", "app"})
 
 # Files outside the code folders that tests read as text (tools/ci/test_ci_paths.py finds them).
 TEST_READS = (
@@ -79,8 +81,11 @@ RULES = (
     (r"tools/(dev|testinfra)/.*|contrib/.*", CODE, "Lint (shell, Python)"),
     (r"tools/.*", ALL, "run by CI's jobs"),
     # The linters' own configuration, and files no job reads but Lint.
+    # The licence the packages install (debian/rules, the spec, the AppImage, the tarball, the
+    # AUR and Flatpak recipes; tools/ci/test_ci_paths.py checks every file the packaging reads).
+    (r"LICENSE", PACKAGED, "installed by the packages"),
     (
-        r"eslint\.config\.mjs|ruff\.toml|\.clang-format|\.gitignore|\.git-blame-ignore-revs|LICENSE|Justfile|shell\.nix",
+        r"eslint\.config\.mjs|ruff\.toml|\.clang-format|\.gitignore|\.git-blame-ignore-revs|Justfile|shell\.nix",
         CODE,
         "Lint's configuration, or read by no job",
     ),
