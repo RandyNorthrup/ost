@@ -5,7 +5,7 @@ status: Done
 assignee:
   - '@claude'
 created_date: '2026-12-22T01:10:00Z'
-updated_date: '2026-12-26T23:15:00Z'
+updated_date: '2026-12-27T00:18:00Z'
 labels:
   - chat
   - bug
@@ -41,6 +41,10 @@ AC #1: NewChat.qml keeps the groups and tags it asked for (operation, channel an
 AC #2: desktop/tests/tst_new_chat_group_people.qml, 7 tests. On main's file 5 fail: a late group (`[Ana,Bo]` for `[]`), a late tag, a late group beside a refused message's people, a group asked for in Add members, and one of several picked at once lost. With the fix all pass, here and on GitHub's Qt 6.10 (run 52022331182, all QML tests). Rust tests: 6095 passed (run 52019646607), a_group_picked_again_is_answered_again among them.
 
 Not checked live in OST.
+
+Live look (with the compose slot):
+1. Ctrl+N, type a group's or tag's name in To: and pick it, at once open another chat, then Ctrl+N again: To: stays empty, also some seconds later.
+2. Pick the same group again: its people join, once each.
 <!-- SECTION:NOTES:END -->
 
 ## Final Summary
