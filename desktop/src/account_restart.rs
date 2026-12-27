@@ -28,6 +28,9 @@ use std::time::{Duration, Instant};
 /// The account the window's views were last loaded for (refresh): None
 /// before the first load; then its object ID, None when it wasn't known.
 static SHOWN_FOR: Mutex<Option<Option<String>>> = Mutex::new(None);
+/// The sign-in session ([`teams_cli::auth::session`]) of a first load whose
+/// account wasn't known ([`load_begins`]).
+static UNKNOWN_IN: AtomicU64 = AtomicU64::new(0);
 /// Set from a policy refusal until the same account signs in again.
 static PUSHES_DROPPED: AtomicBool = AtomicBool::new(false);
 /// The restart is under way (once per process).
@@ -173,23 +176,35 @@ pub(crate) enum LoadBegins {
     Go,
 }
 
-/// refresh: a load begins with `now` stored (its object ID), asked and
-/// recorded in one step. Another account than the one recorded, both
-/// known, restarts OST and records nothing: its sign-in was stored before
-/// its completion was handled (a reload in between), or by another process
-/// in this profile, and the window still shows the one before. `now` not
-/// known (the config unreadable for a moment) keeps the record: a known
-/// account is never overwritten by an unknown one. Else `now` is recorded
-/// (the start's first load among them: nothing recorded, no restart).
-pub(crate) fn load_begins(now: Option<&str>) -> LoadBegins {
+/// refresh: a load begins with `now` stored (its object ID), in the sign-in
+/// `session` (read after `now`), asked and recorded in one step. Another
+/// account than the one recorded, both known, restarts OST and records
+/// nothing: its sign-in was stored before its completion was handled (a
+/// reload in between), or by another process in this profile, and the
+/// window still shows the one before. `now` not known (the config
+/// unreadable for a moment) keeps the record: a known account is never
+/// overwritten by an unknown one. The start's first load records `now`,
+/// known or not, and never restarts. Not known then and known now, it is
+/// the same account only in the same sign-in: after another one it may be
+/// somebody else's, so OST restarts as that sign-in's completion would
+/// ([`restart_for`]; the push socket is the first load's). A sign-in by
+/// another process in this profile (`teams-cli login`) doesn't move this
+/// one's session: after an unknown first load, and only then, its account
+/// is taken for the first load's.
+pub(crate) fn load_begins(now: Option<&str>, session: u64) -> LoadBegins {
     let now = now
         .map(|o| o.trim().to_ascii_lowercase())
         .filter(|o| !o.is_empty());
     let mut shown = SHOWN_FOR.lock().unwrap_or_else(|e| e.into_inner());
     match (shown.as_ref(), now.as_ref()) {
+        (None, None) => UNKNOWN_IN.store(session, Ordering::SeqCst),
+        (None, Some(_)) => {}
         (Some(Some(was)), Some(now)) if was != now => return LoadBegins::Restart,
-        (Some(Some(_)), None) => return LoadBegins::Go,
-        _ => {}
+        (Some(None), Some(_)) if UNKNOWN_IN.load(Ordering::SeqCst) != session => {
+            return LoadBegins::Restart;
+        }
+        (Some(None), Some(_)) => {}
+        (Some(_), _) => return LoadBegins::Go,
     }
     *shown = Some(now);
     LoadBegins::Go

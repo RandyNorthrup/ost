@@ -2201,11 +2201,12 @@ impl qobject::Backend {
         // the one the window was loaded for (stored before its completion
         // was handled, or by another process in this profile) restarts OST
         // here, the state kept for the one before gone first, loading
-        // nothing.
+        // nothing. (The sign-in's session after its account: a sign-in
+        // stored in between is a new one.)
         let oid = teams_cli::config::Config::load()
             .ok()
             .and_then(|c| c.object_id());
-        if crate::account_restart::load_begins(oid.as_deref())
+        if crate::account_restart::load_begins(oid.as_deref(), teams_cli::auth::session())
             == crate::account_restart::LoadBegins::Restart
         {
             forget_another_accounts_state();
