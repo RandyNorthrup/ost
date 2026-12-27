@@ -2590,6 +2590,37 @@ pub(super) fn compose_loss(
     None
 }
 
+/// Why an edit isn't saved: its box's HTML shows a picture that no item of
+/// its pictures names, which the message would lose unsaid. Send's own
+/// check and words ([`compose_loss`]); None when it can be saved. (Its
+/// quote is rebuilt from the stored message, never read from the box.)
+pub(super) fn edit_picture_lost(
+    html: &str,
+    media: &[api::messages::ComposeMedia],
+) -> Option<String> {
+    compose_loss(html, false, media, "")
+}
+
+/// What the box of an edit that is refused held, for its message's edit
+/// draft: as edit_message_with keeps one the service refused.
+pub(super) fn refused_edit_back(
+    html: String,
+    quote: &Option<api::messages::Quote>,
+    media: String,
+    extras: &str,
+) -> crate::edit_drafts::EditBack {
+    let x: serde_json::Value = serde_json::from_str(extras).unwrap_or_default();
+    crate::edit_drafts::EditBack {
+        html,
+        quote: crate::edit_drafts::kept_quote(quote),
+        media,
+        importance: x["importance"].as_str().unwrap_or_default().to_string(),
+        extras: extras.to_string(),
+        session: teams_cli::auth::session(),
+        ..Default::default()
+    }
+}
+
 /// Whether a chat's draft is done once a message sent from it goes after
 /// its pictures uploaded: only the draft it had at Send (`at_send`, its
 /// time), never one written since (`now`) (0.6.1; a clip's message too,
@@ -8284,7 +8315,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn edit_message_rich(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         message_id: &QString,
         editor_html: &QString,
         quote_json: &QString,
@@ -8294,6 +8325,11 @@ impl qobject::ChatBackend {
         // The emoticons, custom emoji and pictures in the box go out in
         // Teams' own form (the edit form gave them back; the picker adds).
         let media = crate::compose_pictures::read(&media_json.to_string());
+        if let Some(why) = edit_picture_lost(&editor_html.to_string(), &media) {
+            self.as_mut()
+                .refuse_edit(&id, why, editor_html, quote_json, media_json, "");
+            return;
+        }
         let (html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         if html.trim().is_empty() {
@@ -8326,7 +8362,7 @@ impl qobject::ChatBackend {
     }
 
     pub fn edit_message_with(
-        self: Pin<&mut Self>,
+        mut self: Pin<&mut Self>,
         message_id: &QString,
         editor_html: &QString,
         quote_json: &QString,
@@ -8347,6 +8383,12 @@ impl qobject::ChatBackend {
                 .unwrap_or_default()
         };
         let media = crate::compose_pictures::read(&media_json.to_string());
+        if let Some(why) = edit_picture_lost(&editor_html.to_string(), &media) {
+            let extras = extras_json.to_string();
+            self.as_mut()
+                .refuse_edit(&id, why, editor_html, quote_json, media_json, &extras);
+            return;
+        }
         let (mut html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         // (In the chat the edited message shows in: a pop-out's too; Codex.)
@@ -8592,6 +8634,58 @@ impl qobject::ChatBackend {
             + 'static,
     {
         self.message_action_kept(message_id, None, act);
+    }
+
+    /// An edit of `message_id` (edit_message_rich's or edit_message_with's)
+    /// not saved, for `why`: what its box held kept as the message's edit
+    /// draft ([`Self::edit_refused`]).
+    fn refuse_edit(
+        self: Pin<&mut Self>,
+        message_id: &str,
+        why: String,
+        editor_html: &QString,
+        quote_json: &QString,
+        media_json: &QString,
+        extras: &str,
+    ) {
+        let chat = self.chat_of(message_id);
+        let quote = self.quote_from_view(&chat, quote_json);
+        let back = refused_edit_back(
+            editor_html.to_string(),
+            &quote,
+            media_json.to_string(),
+            extras,
+        );
+        self.edit_refused(chat, message_id.to_string(), back, why);
+    }
+
+    /// An edit that isn't sent at all (`why`, on the status line): kept
+    /// for its message's edit box and the person told where to find it, as
+    /// one the service refused is. After the box let go of it, never
+    /// before: queued. (Done asked first, send_refusal, and keeps the box
+    /// open with the same words; this is the edit ways' own check.)
+    fn edit_refused(
+        self: Pin<&mut Self>,
+        chat: String,
+        message_id: String,
+        back: crate::edit_drafts::EditBack,
+        why: String,
+    ) {
+        let _ = self.qt_thread().queue(move |this| {
+            core_status(QString::from(why.as_str()));
+            // (Kept only where its message is: an edit with no chat to go
+            // to would not have gone either, and its draft would be found
+            // by none.)
+            let refused = Err(anyhow::anyhow!("a picture would be lost"));
+            let tell =
+                !chat.is_empty() && crate::edit_drafts::settle(&chat, &message_id, back, &refused);
+            if tell {
+                this.edit_not_saved(
+                    QString::from(chat.as_str()),
+                    QString::from(message_id.as_str()),
+                );
+            }
+        });
     }
 
     /// [`message_action`](Self::message_action) for an edit: when it fails,
@@ -10227,10 +10321,13 @@ impl qobject::ChatBackend {
             return;
         };
         let media = crate::compose_pictures::read(&media_json.to_string());
+        // (A picture the box shows that wouldn't go: refused below, once
+        // where the edit is kept is known.)
+        let lost = edit_picture_lost(&editor_html.to_string(), &media);
         let (html, mentions) =
             api::messages::teams_html_with_media(&editor_html.to_string(), &media);
         let chat_id = self.rust().current_chat_id.to_string();
-        if html.trim().is_empty() {
+        if html.trim().is_empty() && lost.is_none() {
             return;
         }
         let mentions = if mentions.is_empty() {
@@ -10327,6 +10424,10 @@ impl qobject::ChatBackend {
             kept_importance,
         );
         let went_to = o.conversation_id.clone();
+        if let Some(why) = lost {
+            self.edit_refused(went_to, row, back, why);
+            return;
+        }
         let qt = self.qt_thread();
         // (A refusal's restart waits for it until its answer is shown, or
         // what was sent is back: SEND_HOLD_MAX into the wait at most,
@@ -17778,6 +17879,9 @@ mod picture_prefetch_tests {
 #[cfg(test)]
 #[path = "backend_chat_clip_tests.rs"]
 mod clip_tests;
+#[cfg(test)]
+#[path = "backend_chat_edit_pictures_tests.rs"]
+mod edit_pictures_tests;
 #[cfg(test)]
 #[path = "backend_chat_files_back_tests.rs"]
 mod files_back_tests;

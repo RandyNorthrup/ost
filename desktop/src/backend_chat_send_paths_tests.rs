@@ -651,8 +651,8 @@ fn every_send_way_checks_for_a_lost_picture() {
         ("backend_chat.rs", "clip_send_html"), // send_clip, after its upload step
         ("backend_chat.rs", "sent_len"),    // a size, nothing sent
         ("backend_chat.rs", "compose_too_large"), // a size, nothing sent
-        // Edits of a sent or scheduled message: their edit form, not a
-        // box's new message.
+        // Edits of a sent or scheduled message: each checks itself
+        // (edit_picture_lost, TASK-1108).
         ("backend_chat.rs", "edit_message_rich"),
         ("backend_chat.rs", "edit_message_with"),
         ("backend_chat.rs", "edit_scheduled"),
