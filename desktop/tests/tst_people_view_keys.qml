@@ -310,6 +310,48 @@ Item {
             compare(asked, [["add", "Dan", undefined]])
             on("Add contact", "back where it was opened")
         }
+        // An answer that comes in after an arrow marked somebody.
+        function test_add_contact_keeps_its_mark() {
+            const dee = { name: "Dee", mri: "8:orgid:dee", detail: "DEE" }, dan = { name: "Dan", mri: "8:orgid:dan", detail: "DAN", given: "Dan" }, di = { name: "Di", mri: "8:orgid:di", detail: "DI", given: "Di" }
+            tabs(["Add contact"])
+            keyClick(Qt.Key_Return)
+            onStop("Type a name or number")
+            keyClick(Qt.Key_D)
+            found([dee, dan])
+            keyClick(Qt.Key_Down)
+            compare(focused().Accessible.description, "Dan")
+            found([di, dee, dan])
+            compare(focused().Accessible.description, "Dan", "one more above him")
+            found([di, dee])
+            compare(focused().Accessible.description, "", "gone: nobody is marked")
+            keyClick(Qt.Key_Return)
+            onStop("Type a name or number", "the first Enter takes nobody")
+            compare(focused().Accessible.description, "Di", "it marks the first, and reads them out")
+            keyClick(Qt.Key_Return)
+            on("Add", "the second takes them")
+            keyClick(Qt.Key_Space)
+            onStop("Phone")
+            keyClick(Qt.Key_Tab)
+            onStop("Company")
+            tabs(["Cancel", "Save"])
+            keyClick(Qt.Key_Space)
+            compare(asked, [["add", "Di", undefined]])
+        }
+        function test_add_by_its_button_keeps_the_mark() {
+            const dee = { name: "Dee", mri: "8:orgid:dee", detail: "DEE", given: "Dee" }, dan = { name: "Dan", mri: "8:orgid:dan", detail: "DAN", given: "Dan" }
+            tabs(["Add contact"])
+            keyClick(Qt.Key_Return)
+            onStop("Type a name or number")
+            keyClick(Qt.Key_D)
+            found([dee, dan])
+            keyClick(Qt.Key_Down)
+            found([dee])
+            tabs(["Cancel", "Add"])
+            keyClick(Qt.Key_Space)
+            on("Add", "Dan is gone: Dee isn't taken for him")
+            keyClick(Qt.Key_Space)
+            onStop("Phone", "pressed again, for Dee")
+        }
         function test_add_contact_cancelled() {
             tabs(["Add contact"])
             keyClick(Qt.Key_Space)

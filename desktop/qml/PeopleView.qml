@@ -8,6 +8,7 @@ import QtQuick.Controls.Basic
 import "cell_rows.mjs" as CellRows
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
+import "mark_key.mjs" as MarkKey
 
 // The People app, laid out as Teams' (measured on winpc 2026-11-26,
 // TASK-0333 / TASK-0339): a pane with "People" and Add contact, All
@@ -825,9 +826,28 @@ Item {
         property var picked: null
         property var results: []
         property var number: null
-        property int highlighted: 0
+        /// The person or number the arrows went to, by its key ("": none,
+        /// Enter takes the first): an answer coming in between changes the
+        /// rows, the mark stays with its person (mark_key.mjs).
+        property string markedKey: ""
+        /// The row it is in now, which Enter and Add take (-1: it is gone).
+        readonly property int highlighted: markedKey ? MarkKey.at(options, markedKey, keyOf) : 0
+        function keyOf(o) { return o.phone ? "tel:" + o.phone : o.mri || o.mail || o.name || "" }
+        function move(step) {
+            if (options.length) markedKey = keyOf(options[Math.max(0, Math.min(options.length - 1, highlighted + step))])
+        }
+        /// Who Enter or Add takes. The marked one gone, nobody: the first is
+        /// marked and announced, and only the next press takes them.
+        function taken() {
+            const e = MarkKey.enter(options, markedKey, keyOf)
+            if (!e) return null
+            if (e.take !== undefined) return options[e.take]
+            markedKey = keyOf(options[0])
+            pickInput.Accessible.announce(nameOf(options[0]))
+            return null
+        }
         readonly property string tag: "peoplepick" + Math.floor(Math.random() * 1e9).toString(36)
-        function start() { picked = null; results = []; number = null; pickInput.text = ""; open(); pickInput.forceActiveFocus() }
+        function start() { picked = null; results = []; number = null; markedKey = ""; pickInput.text = ""; open(); pickInput.forceActiveFocus() }
         readonly property var options: (number ? [{ phone: number }] : []).concat(results)
         Timer { id: pickDebounce; interval: 300; onTriggered: Backends.core.eventsRequest("contactsSearch", addDialog.tag, JSON.stringify({ q: pickInput.text })) }
         Connections {
@@ -839,7 +859,6 @@ Item {
                 if (v.q !== pickInput.text) return
                 addDialog.results = v.people || []
                 addDialog.number = v.number || null
-                addDialog.highlighted = 0
             }
         }
         /// (Picked by keyboard, the box goes with the focus: on to Add.)
@@ -847,7 +866,8 @@ Item {
             picked = o.phone ? { phone: o.phone } : o; results = []; number = null
             if (keys) addButton.forceActiveFocus(Qt.TabFocusReason)
         }
-        onHighlightedChanged: sugg.positionViewAtIndex(highlighted, ListView.Contain)
+        onHighlightedChanged: Qt.callLater(showMark)
+        function showMark() { if (highlighted >= 0) sugg.positionViewAtIndex(highlighted, ListView.Contain) }
         function nameOf(o) { return !o ? "" : o.phone ? o.phone + ", " + qsTr("External") : o.name || "" }
         background: FluentSurface { depth: 64; radius: 8; color: root.th.surface }
         contentItem: Item {
@@ -867,10 +887,13 @@ Item {
                         font.family: root.th.font; font.pixelSize: 14; color: root.th.text; clip: true
                         // (The last search's people and number go at once: only
                         // the current text's answer can be picked.)
-                        onTextChanged: { addDialog.results = []; addDialog.number = null; addDialog.highlighted = 0; if (text.trim()) pickDebounce.restart() }
-                        Keys.onDownPressed: addDialog.highlighted = Math.min(addDialog.options.length - 1, addDialog.highlighted + 1)
-                        Keys.onUpPressed: addDialog.highlighted = Math.max(0, addDialog.highlighted - 1)
-                        function pick(e) { if (KeyPress.acts(e) && addDialog.options.length) addDialog.choose(addDialog.options[addDialog.highlighted], true) }
+                        onTextChanged: { addDialog.results = []; addDialog.number = null; addDialog.markedKey = ""; if (text.trim()) pickDebounce.restart() }
+                        Keys.onDownPressed: addDialog.move(1)
+                        Keys.onUpPressed: addDialog.move(-1)
+                        function pick(e) {
+                            const o = KeyPress.acts(e) ? addDialog.taken() : null
+                            if (o) addDialog.choose(o, true)
+                        }
                         activeFocusOnTab: true
                         Keys.onReturnPressed: e => pick(e)
                         Keys.onEnterPressed: e => pick(e)
@@ -914,7 +937,7 @@ Item {
                             label: qsTr("Add"); primary: true
                             enabled_: !!addDialog.picked || addDialog.options.length > 0
                             onClicked: {
-                                const p = addDialog.picked || (addDialog.options.length ? addDialog.options[addDialog.highlighted] : null)
+                                const p = addDialog.picked || addDialog.taken()
                                 if (!p) return
                                 addDialog.close()
                                 formDialog.start(p.phone ? { phone: p.phone } : p)
