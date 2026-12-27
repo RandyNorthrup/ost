@@ -474,6 +474,12 @@ impl MockServer {
         TeamsClient::for_tests(config)
     }
 
+    /// Ends this thread's sign-in session, as a sign-out does
+    /// ([`crate::auth::session`] moves on), for this thread's work only.
+    pub fn sign_out(&self) {
+        crate::auth::oauth::sign_out_on_this_thread();
+    }
+
     /// Answers Azure AD's token endpoint (`login.microsoftonline.com`, any
     /// tenant) with [`MINTED_TOKEN`] for every scope, for code that mints
     /// its own token from the refresh token (`oauth::access_token_for`,

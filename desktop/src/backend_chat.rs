@@ -7177,10 +7177,12 @@ impl qobject::ChatBackend {
     }
 
     /// Show a desktop notification for someone else's message, unless its
-    /// chat is open in the focused window.
+    /// chat is open in the focused window. `session`: the session it came
+    /// in, whose sign-in an urgent message's reminders stay with.
     pub(super) fn maybe_notify(
         self: Pin<&mut Self>,
         mut m: teams_cli::event_hub::PushedMessage,
+        session: u64,
         qt: cxx_qt::CxxQtThread<qobject::ChatBackend>,
     ) {
         let own = core_user_name();
@@ -7207,7 +7209,7 @@ impl qobject::ChatBackend {
         // message-types.md). Each repeat comes back here, so it follows
         // the settings and Do not disturb as the first did (TASK-0811).
         if m.urgent && !mine {
-            schedule_urgent_repeats(&m, qt.clone());
+            schedule_urgent_repeats(&m, session, qt.clone());
         }
         // Settings ▸ Notifications and activity, as Teams applies it.
         let prefs = notify_prefs(&settings::settings_json(), &load_settings());
@@ -17598,15 +17600,19 @@ pub(super) fn messages_retry_wait(e: &anyhow::Error, failures: u32) -> Option<st
 pub(super) const URGENT_REPEAT_EVERY: std::time::Duration = std::time::Duration::from_secs(120);
 pub(super) const URGENT_REPEATS: u32 = 10;
 
-/// Claim the repeats of one urgent message (`chat:id`): true the first
-/// time only, so a repeat (or an edit) doesn't schedule them again.
-pub(super) fn claim_urgent_repeats(key: &str) -> bool {
-    static CLAIMED: OnceLock<std::sync::Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+/// Claim the repeats of one urgent message (`chat:id`) for the sign-in it
+/// came in ([`teams_cli::auth::sign_in`]): true the first time only, so a
+/// repeat (or an edit) doesn't schedule them again. Another sign-in that
+/// gets the message (an account in the same chat) claims its own
+/// (TASK-1069).
+pub(super) fn claim_urgent_repeats(sign_in: u64, key: &str) -> bool {
+    static CLAIMED: OnceLock<std::sync::Mutex<std::collections::HashSet<(u64, String)>>> =
+        OnceLock::new();
     CLAIMED
         .get_or_init(Default::default)
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .insert(key.to_string())
+        .insert((sign_in, key.to_string()))
 }
 
 /// Whether an urgent message has been read, on any device: your read
@@ -17642,56 +17648,91 @@ pub(super) fn urgent_reminder_due(
     }
 }
 
-/// Notify an urgent message again every URGENT_REPEAT_EVERY, at most
-/// URGENT_REPEATS times, until it's read (on any device) or seen;
-/// each time through maybe_notify.
+/// Notify an urgent message again ([`urgent_repeats`]), each time through
+/// maybe_notify. `session`: the session the message came in; none when that
+/// has ended already.
 fn schedule_urgent_repeats(
     m: &teams_cli::event_hub::PushedMessage,
+    session: u64,
     qt: cxx_qt::CxxQtThread<qobject::ChatBackend>,
 ) {
-    if !claim_urgent_repeats(&format!("{}:{}", m.conversation_id, m.message_id)) {
+    let sign_in = teams_cli::auth::sign_in();
+    let key = format!("{}:{}", m.conversation_id, m.message_id);
+    if session != teams_cli::auth::session() || !claim_urgent_repeats(sign_in, &key) {
         return;
     }
     let m = m.clone();
     runtime().spawn(async move {
-        for _ in 0..URGENT_REPEATS {
-            tokio::time::sleep(URGENT_REPEAT_EVERY).await;
-            // (This message's own read state, not the chat's unread flag:
-            // a newer message sets that again after a read; and the message
-            // itself, which its sender may have deleted since.)
-            let (read, withdrawn) = match TeamsClient::new().await {
-                Ok(client) => (
-                    api::messages::my_read_horizon(&client, &m.conversation_id)
-                        .await
-                        .ok()
-                        .map(|position| urgent_message_read(position, &m.message_id)),
-                    api::messages::read_message(&client, &m.conversation_id, &m.message_id)
-                        .await
-                        .is_ok_and(|v| urgent_withdrawn(v.deleted, &v.importance)),
-                ),
-                Err(_) => (None, false),
-            };
-            if withdrawn {
-                break;
-            }
+        let (chat, id) = (m.conversation_id.clone(), m.message_id.clone());
+        urgent_repeats(sign_in, &chat, &id, |read| {
             let (tx, rx) = tokio::sync::oneshot::channel();
-            let again = m.clone();
-            let qt2 = qt.clone();
+            let (again, qt2) = (m.clone(), qt.clone());
             let queued = qt.queue(move |mut this| {
                 let open = this.rust().current_chat_id.to_string() == again.conversation_id;
                 let unread_here = this.rust().unread.contains(&again.conversation_id);
-                let due = urgent_reminder_due(read, unread_here, open, core_window_active());
+                // (Signed out while this waited for the Qt thread, where a
+                // sign-out runs too: not under the next account.)
+                let due = sign_in == teams_cli::auth::sign_in()
+                    && urgent_reminder_due(read, unread_here, open, core_window_active());
                 if due {
                     tracing::info!("urgent message notified again (unread)");
-                    this.as_mut().maybe_notify(again, qt2);
+                    this.as_mut()
+                        .maybe_notify(again, teams_cli::auth::session(), qt2);
                 }
                 let _ = tx.send(due);
             });
-            if queued.is_err() || !rx.await.unwrap_or(false) {
-                break;
-            }
-        }
+            async move { queued.is_ok() && rx.await.unwrap_or(false) }
+        })
+        .await;
     });
+}
+
+/// The reminders of the urgent message `id` in `chat`: every
+/// URGENT_REPEAT_EVERY, at most URGENT_REPEATS times, until it's read (on
+/// any device), seen or withdrawn, or the sign-in it came in (`sign_in`)
+/// ends. After a sign-out or a switch nothing more is asked and nobody is
+/// notified, not when the same account signs in again either (TASK-1069);
+/// the silent renewal of its sign-in ends nothing.
+/// `remind` notifies, given whether the service says it's read (None: it
+/// couldn't be asked), and says whether to go on. Each wait begins after
+/// the last reminder, so a PC that slept through several gets one.
+pub(super) async fn urgent_repeats<F: std::future::Future<Output = bool>>(
+    sign_in: u64,
+    chat: &str,
+    id: &str,
+    remind: impl Fn(Option<bool>) -> F,
+) {
+    let ended = || teams_cli::auth::sign_in() != sign_in;
+    for _ in 0..URGENT_REPEATS {
+        tokio::time::sleep(URGENT_REPEAT_EVERY).await;
+        if ended() {
+            return;
+        }
+        // (This message's own read state, not the chat's unread flag: a
+        // newer message sets that again after a read; and the message
+        // itself, which its sender may have deleted since.)
+        let mut read = None;
+        let mut withdrawn = false;
+        if let Ok(client) = TeamsClient::new().await {
+            // (Another sign-in's, made while this one's tokens renewed.)
+            if ended() {
+                return;
+            }
+            read = api::messages::my_read_horizon(&client, chat)
+                .await
+                .ok()
+                .map(|position| urgent_message_read(position, id));
+            if ended() {
+                return;
+            }
+            withdrawn = api::messages::read_message(&client, chat, id)
+                .await
+                .is_ok_and(|v| urgent_withdrawn(v.deleted, &v.importance));
+        }
+        if withdrawn || ended() || !remind(read).await {
+            return;
+        }
+    }
 }
 
 /// Wakes the presence poll at once ([`poll_presence_now`]).

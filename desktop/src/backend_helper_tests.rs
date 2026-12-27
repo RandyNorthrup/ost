@@ -2668,9 +2668,11 @@ mod net_tests;
 /// min".
 #[test]
 fn urgent_repeats_are_claimed_once_for_twenty_minutes() {
-    assert!(chat::claim_urgent_repeats("19:urgent-test@thread.v2:1"));
-    assert!(!chat::claim_urgent_repeats("19:urgent-test@thread.v2:1"));
-    assert!(chat::claim_urgent_repeats("19:urgent-test@thread.v2:2"));
+    assert!(chat::claim_urgent_repeats(1, "19:urgent-test@thread.v2:1"));
+    assert!(!chat::claim_urgent_repeats(1, "19:urgent-test@thread.v2:1"));
+    assert!(chat::claim_urgent_repeats(1, "19:urgent-test@thread.v2:2"));
+    // The next sign-in's own reminders of the same message (TASK-1069).
+    assert!(chat::claim_urgent_repeats(2, "19:urgent-test@thread.v2:1"));
     assert_eq!(chat::URGENT_REPEAT_EVERY.as_secs(), 120);
     assert_eq!(
         chat::URGENT_REPEAT_EVERY.as_secs() * u64::from(chat::URGENT_REPEATS),

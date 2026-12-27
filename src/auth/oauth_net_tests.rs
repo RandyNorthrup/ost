@@ -824,3 +824,47 @@ async fn licence_details_are_kept_over_the_current_sign_in_only() {
     let saved = server.saved_config().unwrap();
     assert_eq!(saved.get_license_details().unwrap()["isFreemium"], true);
 }
+
+/// TASK-1069: a sign-in goes on over the silent renewal of the same
+/// account's (a new session), and ends with a sign-in as another account or
+/// one after a sign-out.
+#[tokio::test]
+async fn a_renewal_is_a_new_session_of_the_same_sign_in() {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    let account = |oid: &str| {
+        let mut c = signed_in_config();
+        c.set_identity(crate::identity::AccountIdentity::work(
+            oid,
+            Some(crate::test_support::TENANT.into()),
+            Some("Some User".into()),
+            Some("some.user@example.test".into()),
+        ));
+        c
+    };
+    let (first, other) = (
+        account("99999999-0000-0000-0000-000000001069"),
+        account("99999999-0000-0000-0000-000000001070"),
+    );
+    let mut signed_out = first.clone();
+    signed_out.refresh_token = None;
+    assert!(renews(&first, &first));
+    assert!(!renews(&first, &other), "another account");
+    assert!(!renews(&signed_out, &first), "after a sign-out");
+    assert!(!renews(&Config::default(), &first), "the first sign-in");
+
+    // (Another test's sign-in may come between: a renewal that ended the
+    // sign-in would do so every time.)
+    let kept = (0..20).any(|_| {
+        server.sign_in_with(first.clone());
+        let (session_was, was) = (session(), sign_in());
+        commit_sign_in(&first).unwrap();
+        assert_ne!(session(), session_was);
+        sign_in() == was
+    });
+    assert!(kept, "a renewal ended the sign-in");
+    server.sign_in_with(first.clone());
+    let was = sign_in();
+    commit_sign_in(&other).unwrap();
+    assert_ne!(sign_in(), was, "another account's sign-in is the same one");
+}

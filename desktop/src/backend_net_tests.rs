@@ -4829,3 +4829,228 @@ fn every_messaging_policy_read_lets_the_open_chat_follow_it() {
     let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
     assert!(body.contains("take_changed(client)") && body.contains("follow_receipts_policy()"));
 }
+
+/// An urgent message's reminders on the mock server, the clock stepped: the
+/// loop runs beside the test, which counts its reminders.
+struct Urgent {
+    reminded: std::rc::Rc<std::cell::RefCell<Vec<Option<bool>>>>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+/// An unread urgent message `id` in `chat` as the service has it.
+fn urgent_message(server: &MockServer, chat: &str, id: &str, props: serde_json::Value) {
+    let conv = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}",
+        api::path_segment(chat)
+    );
+    server.json(
+        "GET",
+        &format!("{conv}/messages/{id}"),
+        200,
+        json!({ "id": id, "messagetype": "RichText/Html", "content": "<p>now, please</p>",
+                "from": "https://x/v1/users/ME/contacts/8:orgid:pat", "imdisplayname": "Pat",
+                "originalarrivaltime": "2026-12-20T10:00:00.000Z", "properties": props }),
+    );
+}
+
+/// How far you've read `chat`, as the service has it.
+fn read_up_to(server: &MockServer, chat: &str, id: &str) {
+    let conv = format!(
+        "{CHAT_SVC}/v1/users/ME/conversations/{}",
+        api::path_segment(chat)
+    );
+    server.json(
+        "GET",
+        &format!("{conv}?"),
+        200,
+        json!({ "id": chat, "properties": { "consumptionhorizon": format!("{id};{id};c") } }),
+    );
+}
+
+/// The reminders of `id` in `chat` for the sign-in now, as the app runs them
+/// (a reminder goes out unless the service says it's read).
+fn urgent_reminders(chat: &str, id: &str) -> Urgent {
+    let reminded = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let (seen, chat, id) = (reminded.clone(), chat.to_string(), id.to_string());
+    let sign_in = teams_cli::auth::sign_in();
+    let task = tokio::task::spawn_local(async move {
+        chat::urgent_repeats(sign_in, &chat, &id, |read| {
+            let due = chat::urgent_reminder_due(read, false, false, false);
+            if due {
+                seen.borrow_mut().push(read);
+            }
+            std::future::ready(due)
+        })
+        .await;
+    });
+    Urgent { reminded, task }
+}
+
+impl Urgent {
+    fn count(&self) -> usize {
+        self.reminded.borrow().len()
+    }
+
+    /// The round begun is over: reminded `n` times in all, or it ended.
+    /// (The bound only ends a deadlock; it measures nothing.)
+    async fn until(&self, n: usize) {
+        let bound = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while self.count() < n && !self.task.is_finished() {
+            assert!(std::time::Instant::now() < bound, "the round never ended");
+            tokio::task::yield_now().await;
+        }
+    }
+}
+
+/// Step the clock by `by`: the reminders waiting are let to wait first, and
+/// the network then runs in real time.
+async fn step_clock(by: std::time::Duration) {
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+    tokio::time::pause();
+    tokio::time::advance(by).await;
+    tokio::time::resume();
+}
+
+/// TASK-1069: an urgent message comes to one account; after a switch to
+/// another (in the same chat) before the next round, or a sign-out and in
+/// again of the same one, the reminders are over: nothing is asked under
+/// the sign-in there now, and nobody is notified.
+#[tokio::test]
+async fn urgent_reminders_end_with_the_sign_in_they_came_to() {
+    let local = tokio::task::LocalSet::new();
+    let test = async {
+        let server = MockServer::start();
+        let _first = server.sign_in();
+        let (chat, id) = ("19:urgent-switch-net1069@thread.v2", "1797800000500");
+        urgent_message(&server, chat, id, json!({ "importance": "urgent" }));
+        read_up_to(&server, chat, "1797800000100");
+        for same_account in [false, true] {
+            let _first = server.sign_in();
+            let reminders = urgent_reminders(chat, id);
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            reminders.until(1).await;
+            assert_eq!(*reminders.reminded.borrow(), [Some(false)]);
+            let asked = server.requests().len();
+            server.sign_out();
+            let mut config = teams_cli::test_support::signed_in_config();
+            if !same_account {
+                config.set_identity(teams_cli::identity::AccountIdentity::work(
+                    "99999999-0000-0000-0000-000000001069",
+                    Some(teams_cli::test_support::TENANT.into()),
+                    Some("Other User".into()),
+                    Some("other.user@example.test".into()),
+                ));
+            }
+            server.sign_in_with(config);
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            reminders.until(2).await;
+            let case = format!("the same account again: {same_account}");
+            assert_eq!(server.requests().len(), asked, "a read after it, {case}");
+            assert_eq!(reminders.count(), 1, "a reminder after it, {case}");
+            assert!(reminders.task.is_finished(), "{case}");
+        }
+    };
+    local.run_until(test).await;
+}
+
+/// TASK-1069: a switch while a round's own reads are on their way: the
+/// message isn't read any more and nobody is notified.
+#[tokio::test]
+async fn a_switch_during_an_urgent_round_ends_it() {
+    let local = tokio::task::LocalSet::new();
+    let test = async {
+        let server = MockServer::start();
+        server.sign_in();
+        let (chat, id) = ("19:urgent-during-net1069@thread.v2", "1797800000500");
+        urgent_message(&server, chat, id, json!({ "importance": "urgent" }));
+        let (entered_tx, entered) = std::sync::mpsc::channel::<()>();
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let (entered_tx, released) = (
+            std::sync::Mutex::new(entered_tx),
+            std::sync::Mutex::new(released),
+        );
+        let conv = format!(
+            "{CHAT_SVC}/v1/users/ME/conversations/{}",
+            api::path_segment(chat)
+        );
+        server.on("GET", &format!("{conv}?"), move |_| {
+            let _ = entered_tx.lock().unwrap().send(());
+            let _ = released.lock().unwrap().recv();
+            Reply::json(200, json!({ "id": chat, "properties": {} }))
+        });
+        let reminders = urgent_reminders(chat, id);
+        step_clock(chat::URGENT_REPEAT_EVERY).await;
+        while entered.try_recv().is_err() {
+            assert!(!reminders.task.is_finished());
+            tokio::task::yield_now().await;
+        }
+        server.sign_out();
+        release.send(()).unwrap();
+        reminders.until(1).await;
+        assert_eq!(reminders.count(), 0, "a reminder after the sign-out");
+        assert_eq!(
+            server.requests_to(&format!("{conv}/messages/{id}")).len(),
+            0,
+            "the message read after the sign-out"
+        );
+    };
+    local.run_until(test).await;
+}
+
+/// TASK-1069: under the sign-in they came to, each urgent message's
+/// reminders go on as before: two in one chat each their own, one read
+/// elsewhere (or answered, which reads it) and one no longer urgent stop, a
+/// PC that slept an hour gets one, not a burst, and ten are all.
+#[tokio::test]
+async fn urgent_reminders_go_on_until_read_or_withdrawn() {
+    let local = tokio::task::LocalSet::new();
+    let test = async {
+        let server = MockServer::start();
+        server.sign_in();
+        let chat = "19:urgent-two-net1069@thread.v2";
+        let (one, two) = ("1797800000500", "1797800000600");
+        let urgent = json!({ "importance": "urgent" });
+        urgent_message(&server, chat, one, urgent.clone());
+        urgent_message(&server, chat, two, urgent.clone());
+        read_up_to(&server, chat, "1797800000100");
+        let (first, second) = (urgent_reminders(chat, one), urgent_reminders(chat, two));
+        step_clock(std::time::Duration::from_secs(3600)).await;
+        first.until(1).await;
+        second.until(1).await;
+        // (Asleep for thirty rounds: one each, and no more until the next.)
+        step_clock(chat::URGENT_REPEAT_EVERY / 2).await;
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!((first.count(), second.count()), (1, 1), "a burst");
+        // The first read on another device.
+        read_up_to(&server, chat, one);
+        step_clock(chat::URGENT_REPEAT_EVERY).await;
+        first.until(2).await;
+        second.until(2).await;
+        assert_eq!((first.count(), second.count()), (1, 2));
+        assert!(first.task.is_finished() && !second.task.is_finished());
+        // The second edited: no longer urgent.
+        urgent_message(&server, chat, two, json!({ "importance": "" }));
+        step_clock(chat::URGENT_REPEAT_EVERY).await;
+        second.until(3).await;
+        assert_eq!(second.count(), 2);
+        assert!(second.task.is_finished());
+
+        // Never read: ten, then none.
+        let three = "1797800000800";
+        urgent_message(&server, chat, three, urgent);
+        let third = urgent_reminders(chat, three);
+        for n in 1..=chat::URGENT_REPEATS as usize {
+            step_clock(chat::URGENT_REPEAT_EVERY).await;
+            third.until(n).await;
+            assert_eq!(third.count(), n);
+        }
+        step_clock(chat::URGENT_REPEAT_EVERY).await;
+        third.until(11).await;
+        assert_eq!(third.count(), 10);
+    };
+    local.run_until(test).await;
+}

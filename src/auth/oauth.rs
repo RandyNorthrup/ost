@@ -1127,12 +1127,26 @@ fn commit_sign_in(config: &Config) -> Result<()> {
     // earlier sign-in ended come back for the same account within 15
     // minutes, and go for anyone else; TASK-0886.)
     super::kept_aside::signed_in(config.self_mri().as_deref());
-    let saved = SESSION.renew(|| config.save());
+    let saved = SESSION.renew(|| {
+        if !Config::load().is_ok_and(|before| renews(&before, config)) {
+            next_sign_in();
+        }
+        config.save()
+    });
     forget_session_tokens();
     if saved.is_ok() {
         REFRESHING.renewed();
     }
     saved
+}
+
+/// Whether signing in as `now` only renews the sign-in stored `before`: the
+/// same account, still signed in (a browser sign-in's silent renewal, about
+/// once a day).
+fn renews(before: &Config, now: &Config) -> bool {
+    before.get_refresh_token().is_some()
+        && before.self_mri().is_some()
+        && before.self_mri() == now.self_mri()
 }
 
 /// A token for `scope` from a personal account's refresh token, keeping
@@ -1323,27 +1337,42 @@ pub fn session() -> u64 {
     SESSION.current() + signed_out_on_this_thread()
 }
 
-#[cfg(test)]
+/// Moves on with each sign-in that isn't a renewal, and each sign-out.
+static SIGN_IN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn next_sign_in() {
+    SIGN_IN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// The sign-in now, for work that lasts as long as the account stays signed
+/// in: a sign-out, or a sign-in as another account, moves it on, as
+/// [`session`]; the silent renewal of the same account's sign-in doesn't,
+/// which [`session`] counts as new (TASK-1069).
+pub fn sign_in() -> u64 {
+    SIGN_IN.load(std::sync::atomic::Ordering::SeqCst) + signed_out_on_this_thread()
+}
+
+#[cfg(any(test, feature = "test-support"))]
 thread_local! {
     /// Sign-outs on this test's thread alone ([`sign_out_on_this_thread`]),
     /// so tests running alongside keep their sessions.
     static THREAD_SIGN_OUTS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(ost_coverage, coverage(off))]
 fn signed_out_on_this_thread() -> u64 {
     THREAD_SIGN_OUTS.with(std::cell::Cell::get)
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "test-support")))]
 const fn signed_out_on_this_thread() -> u64 {
     0
 }
 
 /// A test's sign-out, for this thread's work only: the session moves on as
 /// [`sign_out`] moves it, and work begun before keeps nothing.
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 #[cfg_attr(ost_coverage, coverage(off))]
 pub(crate) fn sign_out_on_this_thread() {
     THREAD_SIGN_OUTS.with(|n| n.set(n.get() + 1));
@@ -1365,7 +1394,10 @@ pub fn save_in_session(started: u64, save: impl FnOnce()) -> bool {
 /// Forget all stored credentials. A new session: a refresh or mint still
 /// running saves nothing after this (review H3.3).
 pub fn sign_out() -> Result<()> {
-    SESSION.renew(clear_stored_sign_in)
+    SESSION.renew(|| {
+        next_sign_in();
+        clear_stored_sign_in()
+    })
 }
 
 /// A refused sign-in dropped before its restart (the desktop's, TASK-1188),
@@ -1408,6 +1440,7 @@ fn drop_refused_tokens() -> Result<()> {
 /// names kept for the next start are set aside for the same account's
 /// sign-in within 15 minutes (TASK-0886, `kept_aside`).
 fn end_stored_sign_in() -> Result<()> {
+    next_sign_in();
     let mri = Config::load().ok().and_then(|c| c.self_mri());
     let cleared = clear_tokens();
     super::kept_aside::set_aside(mri.as_deref());

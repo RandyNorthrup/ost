@@ -1770,13 +1770,14 @@ impl qobject::Backend {
                     &mut super::delivered::seen(),
                     std::time::Instant::now(),
                 );
+                let session = ev.session;
                 for (m, announce) in messages {
                     let qt2 = qt.clone();
                     let _ = qt.queue(move |mut this| {
                         this.as_mut().typer_posted(&m);
                         if announce {
                             this.as_mut().maybe_chat_bubble(&m);
-                            this.as_mut().maybe_notify(m, qt2);
+                            this.as_mut().maybe_notify(m, session, qt2);
                         }
                     });
                 }
