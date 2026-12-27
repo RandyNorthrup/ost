@@ -2073,6 +2073,8 @@ Window {
     function readDeviceCounts() {
         try {
             const d = JSON.parse(calls.audioDevices())
+            // (Not known yet isn't none; TASK-1211.)
+            if (d.known === false) throw new Error("not known yet")
             micDeviceCount = d.micNamed ? Math.max(1, (d.inputs || []).length) : (d.inputs || []).length
             speakerDeviceCount = (d.outputs || []).length
         } catch (e) { micDeviceCount = -1; speakerDeviceCount = -1 }
@@ -2088,6 +2090,7 @@ Window {
         running: win.barMounted && win.visible
         onTriggered: win.readDeviceCounts()
     }
+    Connections { target: win.calls; enabled: win.barMounted; function onAudioDevicesRevChanged() { win.readDeviceCounts() } }
     /// The camera is being turned on (Teams' "Turning on camera…").
     readonly property bool cameraPending: calls.callCameraPending && !cameraOn && live
     /// Your voice's level for the Mic glyph while the mic is on (Teams'

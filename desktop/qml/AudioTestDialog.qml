@@ -69,9 +69,23 @@ Popup {
         open()
         Backends.call.audioTestTone(true)
     }
+    // The list as the sound server gives it while the dialog is open: a
+    // device picked here stays while it's there (TASK-1211).
+    Connections {
+        target: Backends.call
+        enabled: root.opened
+        function onAudioDevicesRevChanged() {
+            root.devices = JSON.parse(Backends.call.audioDevices())
+            if (root.unknown) return
+            if ((root.devices.outputs || []).indexOf(root.speaker) < 0) root.speaker = root.chosen("speakerDevice", root.devices.outputs || [], root.devices.defaultOutput)
+            if ((root.devices.inputs || []).indexOf(root.mic) < 0) root.mic = root.chosen("micDevice", root.devices.inputs || [], root.devices.defaultInput)
+        }
+    }
+    /// The devices aren't known yet, which isn't "none".
+    readonly property bool unknown: devices.known === false
     function chosen(setting, list, dflt) {
         const v = Backends.settings.setting(setting)
-        if (v && v !== "default" && list.indexOf(v) >= 0) return v
+        if (v && v !== "default" && (unknown || list.indexOf(v) >= 0)) return v
         if (dflt && list.indexOf(dflt) >= 0) return dflt
         return list.length ? list[0] : ""
     }
@@ -86,6 +100,7 @@ Popup {
     // Teams' remaining-devices state (aN): no devices, the last untested
     // one, none untested, or more.
     function remaining(list, tested) {
+        if (unknown) return "last"
         if (!list || list.length === 0) return "error"
         const left = list.filter(d => tested[d] === undefined).length
         return left === 1 ? "last" : left === 0 ? "none" : "available"
@@ -99,7 +114,7 @@ Popup {
     // Each device's result (Teams' exception): heard, not heard, untested.
     function result(kind) {
         const list = kind === "speaker" ? devices.outputs || [] : devices.inputs || []
-        if (list.length === 0) return "none"
+        if (list.length === 0 && !unknown) return "none"
         if (kind === "speaker" && toneError) return "untested"
         const t = (kind === "speaker" ? testedSpeakers : testedMics)[kind === "speaker" ? speaker : mic]
         return t === true ? "ok" : t === false ? "failed" : "untested"
@@ -245,7 +260,7 @@ Popup {
                 visible: root.page !== "summary"
                 width: parent.width; height: 40
                 readonly property var list: root.page === "speaker" ? root.devices.outputs || [] : root.devices.inputs || []
-                options: list.length ? list.map(n => ({ label: n })) : [{ label: root.page === "speaker" ? qsTr("No speakers are available") : qsTr("No microphones are available"), disabled: true }]
+                options: list.length ? list.map(n => ({ label: n })) : [{ label: root.unknown ? (root.page === "speaker" ? root.speaker : root.mic) : root.page === "speaker" ? qsTr("No speakers are available") : qsTr("No microphones are available"), disabled: true }]
                 current: Math.max(0, list.indexOf(root.page === "speaker" ? root.speaker : root.mic))
                 enabled: list.length > 0
                 accessibleName: root.page === "speaker" ? qsTr("Choose your preferred speaker") : qsTr("Choose your preferred microphone")

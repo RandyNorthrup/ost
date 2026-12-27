@@ -300,19 +300,124 @@ fn find_named(host: &cpal::Host, input: bool, name: &str) -> Option<Device> {
     named
 }
 
-/// The microphones a person picks from, as `list_devices` lists them:
-/// (unique device id, name). Names can repeat (two of the same headset);
-/// the id tells them apart.
-pub fn list_input_endpoints() -> Vec<(String, String)> {
-    let host = cpal::default_host();
-    endpoints(&host, true)
+/// The audio devices as one query of the sound server found them.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DevicePicture {
+    /// The microphones a person picks from: (unique device id, name), before
+    /// the organization's policy picks among them. Names can repeat (two of
+    /// the same headset); the id tells them apart.
+    pub inputs: Vec<(String, String)>,
+    /// The speakers' names.
+    pub outputs: Vec<String>,
+    /// The system's defaults' names.
+    pub default_input: Option<String>,
+    pub default_output: Option<String>,
+    /// The cards with a microphone and a speaker both listed above.
+    pub groups: Vec<super::pw_defaults::DeviceGroup>,
+}
+
+/// Ask the sound server for the audio devices, once for all of them.
+/// `None`: it didn't answer (stopped, stuck, restarting), which says
+/// nothing about the devices. Takes up to `pw_defaults::QUERY_LIMIT` then:
+/// never on the main thread.
+#[cfg(target_os = "linux")]
+pub fn query_device_picture() -> Option<DevicePicture> {
+    use super::pw_defaults::GraphAnswer;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    /// PipeWire has answered in this process: gone after that, it is being
+    /// restarted, and ALSA's own names wouldn't be the devices' ones.
+    static PIPEWIRE_SEEN: AtomicBool = AtomicBool::new(false);
+    match super::pw_defaults::query_graph() {
+        GraphAnswer::Whole(graph) if !graph.nodes.is_empty() => {
+            PIPEWIRE_SEEN.store(true, Ordering::Relaxed);
+            Some(picture_of(&graph))
+        }
+        GraphAnswer::Unfinished => None,
+        GraphAnswer::Absent if PIPEWIRE_SEEN.load(Ordering::Relaxed) => None,
+        // Without PipeWire, or with one that has no audio at all, cpal
+        // takes ALSA, and so do calls.
+        GraphAnswer::Whole(_) | GraphAnswer::Absent => alsa_picture(),
+    }
+}
+
+/// The devices a person picks from in PipeWire's graph: what
+/// [`all_endpoints`] keeps of cpal's list.
+#[cfg(target_os = "linux")]
+fn picture_of(graph: &super::pw_defaults::Graph) -> DevicePicture {
+    use super::pw_defaults::{AudioNode, Endpoint, group_devices};
+    let real = |n: &&AudioNode| !n.factory.is_empty() && n.factory != "client-node";
+    let input =
+        |n: &&AudioNode| n.class.starts_with("Audio/Source") || n.class == "Stream/Input/Audio";
+    let output = |n: &&AudioNode| {
+        n.class.starts_with("Audio/Sink")
+            || n.class.starts_with("Audio/Duplex")
+            || n.class == "Stream/Output/Audio"
+    };
+    let described = |name: &Option<String>| {
+        let name = name.as_ref()?;
+        let node = graph.nodes.iter().find(|n| n.name == *name)?;
+        (!node.description.is_empty()).then(|| node.description.clone())
+    };
+    let inputs: Vec<(String, String)> = graph
+        .nodes
         .iter()
-        .filter_map(|d| Some((d.id().ok()?.id().to_string(), device_name(d)?)))
-        .collect()
+        .filter(real)
+        .filter(input)
+        .map(|n| (n.name.clone(), n.description.clone()))
+        .collect();
+    let outputs: Vec<String> = graph
+        .nodes
+        .iter()
+        .filter(real)
+        .filter(output)
+        .map(|n| n.description.clone())
+        .collect();
+    let on_cards: Vec<Endpoint> = graph
+        .nodes
+        .iter()
+        .filter(|n| n.class == "Audio/Sink" || n.class == "Audio/Source")
+        .filter(|n| !n.device.is_empty() && !n.description.is_empty())
+        .map(|n| Endpoint {
+            device: n.device.clone(),
+            sink: n.class == "Audio/Sink",
+            description: n.description.clone(),
+        })
+        .collect();
+    let groups = group_devices(&on_cards, &graph.cards)
+        .into_iter()
+        .filter(|g| inputs.iter().any(|(_, n)| *n == g.mic) && outputs.contains(&g.speaker))
+        .collect();
+    DevicePicture {
+        inputs,
+        outputs,
+        default_input: described(&graph.default_source),
+        default_output: described(&graph.default_sink),
+        groups,
+    }
+}
+
+/// ALSA's devices, where there is no PipeWire.
+#[cfg(target_os = "linux")]
+fn alsa_picture() -> Option<DevicePicture> {
+    let host = cpal::host_from_id(cpal::HostId::Alsa).ok()?;
+    Some(DevicePicture {
+        inputs: all_endpoints(&host, true)
+            .iter()
+            .filter_map(|d| Some((d.id().ok()?.id().to_string(), device_name(d)?)))
+            .collect(),
+        outputs: all_endpoints(&host, false)
+            .iter()
+            .filter_map(device_name)
+            .collect(),
+        default_input: host.default_input_device().and_then(|d| device_name(&d)),
+        default_output: host.default_output_device().and_then(|d| device_name(&d)),
+        groups: Vec::new(),
+    })
 }
 
 /// The microphone a recording may open: one device by its unique id (as
-/// `list_input_endpoints` gives it), one by name (the settings' and
+/// [`DevicePicture`] gives it), one by name (the settings' and
 /// OST_MIC_DEVICE's way), or the system's default when nothing names one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MicChoice {
@@ -363,7 +468,7 @@ impl ChosenMicCapture {
         })
     }
 
-    /// The opened device's unique id (as `list_input_endpoints` gives it).
+    /// The opened device's unique id (as [`DevicePicture`] gives it).
     pub fn id(&self) -> &str {
         &self.id
     }
@@ -1338,6 +1443,61 @@ mod tests {
             .map(|i| if i % 2 == 0 { 16384 } else { -16384 })
             .collect();
         assert!((rms_level(&half) - 0.5).abs() < 1e-9);
+    }
+
+    /// PipeWire's graph as the settings list it: the devices only, their
+    /// defaults by name, and the cards with both a microphone and a speaker
+    /// in the list.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_graph_becomes_the_devices_a_person_picks_from() {
+        use crate::calling::pw_defaults::{AudioNode, Card, Graph};
+        let node = |name: &str, class: &str, factory: &str, device: &str| AudioNode {
+            name: name.into(),
+            description: format!("{name} described"),
+            class: class.into(),
+            factory: factory.into(),
+            device: device.into(),
+        };
+        let card = |id: &str, name: &str| Card {
+            id: id.into(),
+            name: name.into(),
+            description: format!("{name} described"),
+        };
+        let graph = Graph {
+            nodes: vec![
+                node("speaker", "Audio/Sink", "api.alsa.pcm.sink", "50"),
+                node("mic", "Audio/Source", "api.alsa.pcm.source", "50"),
+                node("headset-out", "Audio/Sink", "api.alsa.pcm.sink", "60"),
+                // Another application's stream, and its own virtual sink.
+                node("music", "Stream/Output/Audio", "client-node", ""),
+                node("recorder", "Stream/Input/Audio", "client-node", ""),
+                // A loopback's end, with no factory.
+                node("remapped", "Audio/Source", "", "60"),
+                node("both-ways", "Audio/Duplex", "support.node", ""),
+            ],
+            cards: vec![
+                card("50", "alsa_card.pci-test"),
+                card("60", "alsa_card.usb-test"),
+            ],
+            default_source: Some("mic".into()),
+            default_sink: Some("gone".into()),
+        };
+        let picture = picture_of(&graph);
+        assert_eq!(picture.inputs, [("mic".into(), "mic described".into())]);
+        assert_eq!(
+            picture.outputs,
+            [
+                "speaker described",
+                "headset-out described",
+                "both-ways described"
+            ]
+        );
+        assert_eq!(picture.default_input.as_deref(), Some("mic described"));
+        assert_eq!(picture.default_output, None);
+        // (The headset's microphone isn't one of the list.)
+        let groups: Vec<_> = picture.groups.iter().map(|g| g.id.as_str()).collect();
+        assert_eq!(groups, ["50"]);
     }
 
     #[test]

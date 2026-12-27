@@ -359,7 +359,8 @@ Popup {
     /// device's chosen one, and never another (ClipFrames).
     property var micList: []
     function loadMics() {
-        micList = JSON.parse(Backends.call.audioDevices()).inputDevices || []
+        const d = JSON.parse(Backends.call.audioDevices())
+        if (d.known !== false) micList = d.inputDevices || []
     }
     // ---- Effects (Stream's Backdrop and Effects menu; TASK-0137) ----
     ClipEffectsState { id: fx }
@@ -394,6 +395,7 @@ Popup {
         cameraList = JSON.parse(Backends.call.videoDevices()).devices || []
     }
     onOpenedChanged: if (opened) { loadCameras(); loadMics() }
+    Connections { target: Backends.call; enabled: rec.opened; function onAudioDevicesRevChanged() { rec.loadMics() } }
     /// The camera the menu checks: the one picked here, else the one open
     /// (Settings > Devices' one; none while it isn't there).
     readonly property string cameraShown: cameraId || camFeed.camera

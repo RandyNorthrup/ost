@@ -618,10 +618,10 @@ Window {
     // Teams names the devices in use (the system's default by its own
     // name), as their pickers do.
     property int devicesRev: 0
-    readonly property var audioDevices: { devicesRev; try { return JSON.parse(callBackend.audioDevices()) } catch (e) { return {} } }
+    readonly property var audioDevices: { devicesRev; win.calls.audioDevicesRev; try { return JSON.parse(callBackend.audioDevices()) } catch (e) { return {} } }
     // (A saved device that isn't connected: the one in use, the default.)
-    readonly property string mic: { devicesRev; const v = settingsBackend.setting("micDevice"); return v && v !== "default" && (audioDevices.inputs || []).indexOf(v) >= 0 ? v : audioDevices.defaultInput || qsTr("Default microphone") }
-    readonly property string speaker: { devicesRev; const v = settingsBackend.setting("speakerDevice"); return v && v !== "default" && (audioDevices.outputs || []).indexOf(v) >= 0 ? v : audioDevices.defaultOutput || qsTr("Default speaker") }
+    readonly property string mic: { devicesRev; const v = settingsBackend.setting("micDevice"); return v && v !== "default" && (audioDevices.known === false || (audioDevices.inputs || []).indexOf(v) >= 0) ? v : audioDevices.defaultInput || qsTr("Default microphone") }
+    readonly property string speaker: { devicesRev; const v = settingsBackend.setting("speakerDevice"); return v && v !== "default" && (audioDevices.known === false || (audioDevices.outputs || []).indexOf(v) >= 0) ? v : audioDevices.defaultOutput || qsTr("Default speaker") }
     /// More audio settings (the device flyouts): Settings ▸ Devices.
     signal moreAudioSettings()
     /// The camera flyout's "More video settings": Settings ▸ Devices.

@@ -207,14 +207,6 @@ pub struct Card {
     pub description: String,
 }
 
-/// The audio devices: every card with a microphone and a speaker.
-pub fn device_groups() -> Vec<DeviceGroup> {
-    let Some((endpoints, cards)) = query_cards() else {
-        return Vec::new();
-    };
-    group_devices(&endpoints, &cards)
-}
-
 /// Pair each card's first microphone with its first speaker, in the order
 /// PipeWire lists the cards.
 pub fn group_devices(endpoints: &[Endpoint], cards: &[Card]) -> Vec<DeviceGroup> {
@@ -247,21 +239,83 @@ pub fn group_devices(endpoints: &[Endpoint], cards: &[Card]) -> Vec<DeviceGroup>
         .collect()
 }
 
-fn query_cards() -> Option<(Vec<Endpoint>, Vec<Card>)> {
+/// What one query of PipeWire's graph found ([`query_graph`]).
+#[derive(Debug, Clone, Default)]
+pub struct Graph {
+    pub nodes: Vec<AudioNode>,
+    pub cards: Vec<Card>,
+    /// The default source's and sink's `node.name`.
+    pub default_source: Option<String>,
+    pub default_sink: Option<String>,
+}
+
+/// An audio node, a device's or an application's stream.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AudioNode {
+    /// `node.name`: unique, as cpal's PipeWire host identifies a device.
+    pub name: String,
+    pub description: String,
+    /// `media.class`, such as `Audio/Sink`.
+    pub class: String,
+    /// `factory.name`: empty where the node names none, `client-node` for
+    /// another application's.
+    pub factory: String,
+    /// The id of the card it belongs to; empty without one.
+    pub device: String,
+}
+
+/// How [`query_graph`] ended.
+#[derive(Debug)]
+pub enum GraphAnswer {
+    /// PipeWire answered everything asked.
+    Whole(Graph),
+    /// It took the connection, but its answer isn't complete: too late
+    /// ([`QUERY_LIMIT`]), or it went away meanwhile.
+    Unfinished,
+    /// There is no PipeWire to connect to.
+    Absent,
+}
+
+/// The audio nodes, the cards and the defaults, all of one query: one
+/// picture, never the nodes of one moment with the defaults of another.
+/// Waits up to [`QUERY_LIMIT`]: never on the main thread.
+pub fn query_graph() -> GraphAnswer {
+    match connected_graph() {
+        Some(Some(graph)) => GraphAnswer::Whole(graph),
+        Some(None) => GraphAnswer::Unfinished,
+        None => GraphAnswer::Absent,
+    }
+}
+
+/// `None`: no connection; `Some(None)`: the answer isn't complete.
+fn connected_graph() -> Option<Option<Graph>> {
     pw::init();
     let mainloop = pw::main_loop::MainLoopRc::new(None).ok()?;
     let context = pw::context::ContextRc::new(&mainloop, None).ok()?;
     let core = context.connect_rc(None).ok()?;
+    Some(graph_of(&mainloop, &core))
+}
+
+fn graph_of(mainloop: &pw::main_loop::MainLoopRc, core: &pw::core::CoreRc) -> Option<Graph> {
     let registry = core.get_registry_rc().ok()?;
-    let endpoints: Rc<RefCell<Vec<Endpoint>>> = Rc::default();
-    let cards: Rc<RefCell<Vec<Card>>> = Rc::default();
-    let pending = core.sync(0).ok()?;
+    let graph: Rc<RefCell<Graph>> = Rc::default();
+    // Bound objects and their listeners stay alive until the loop ends.
+    let keep: Rc<RefCell<Vec<Box<dyn std::any::Any>>>> = Rc::default();
+    let pending: Rc<RefCell<Vec<pw::spa::utils::result::AsyncSeq>>> = Rc::default();
+    pending.borrow_mut().push(core.sync(0).ok()?);
+
     let _core_listener = core
         .add_listener_local()
         .done({
+            let pending = pending.clone();
             let mainloop = mainloop.clone();
             move |id, seq| {
-                if id == pw::core::PW_ID_CORE && seq == pending {
+                if id != pw::core::PW_ID_CORE {
+                    return;
+                }
+                let mut p = pending.borrow_mut();
+                p.retain(|s| *s != seq);
+                if p.is_empty() {
                     mainloop.quit();
                 }
             }
@@ -270,45 +324,95 @@ fn query_cards() -> Option<(Vec<Endpoint>, Vec<Card>)> {
     let _registry_listener = registry
         .add_listener_local()
         .global({
-            let endpoints = endpoints.clone();
-            let cards = cards.clone();
+            let graph = graph.clone();
+            let keep = keep.clone();
+            let pending = pending.clone();
+            let registry = registry.clone();
+            let core = core.clone();
             move |global| {
                 let Some(props) = global.props else { return };
                 let get = |k: &str| props.get(k).unwrap_or_default().to_string();
-                match global.type_ {
-                    ObjectType::Node => {
-                        let class = get(*pw::keys::MEDIA_CLASS);
-                        let device = get("device.id");
-                        let description = get(*pw::keys::NODE_DESCRIPTION);
-                        if (class == "Audio/Sink" || class == "Audio/Source")
-                            && !device.is_empty()
-                            && !description.is_empty()
-                        {
-                            endpoints.borrow_mut().push(Endpoint {
-                                device,
-                                sink: class == "Audio/Sink",
-                                description,
-                            });
-                        }
+                let bound: Box<dyn std::any::Any> = match global.type_ {
+                    // (A node's `factory.name` is in its own properties
+                    // only, not in the registry's.)
+                    ObjectType::Node if get(*pw::keys::MEDIA_CLASS).contains("Audio") => {
+                        let Ok(node) = registry.bind::<pw::node::Node, _>(global) else {
+                            return;
+                        };
+                        let graph = graph.clone();
+                        let listener = node
+                            .add_listener_local()
+                            .info(move |info| {
+                                let Some(props) = info.props() else { return };
+                                let get = |k: &str| props.get(k).unwrap_or_default().to_string();
+                                graph.borrow_mut().note_node(AudioNode {
+                                    name: get(*pw::keys::NODE_NAME),
+                                    description: get(*pw::keys::NODE_DESCRIPTION),
+                                    class: get(*pw::keys::MEDIA_CLASS),
+                                    factory: get(*pw::keys::FACTORY_NAME),
+                                    device: get("device.id"),
+                                });
+                            })
+                            .register();
+                        Box::new((node, listener))
                     }
                     ObjectType::Device if get(*pw::keys::MEDIA_CLASS) == "Audio/Device" => {
-                        cards.borrow_mut().push(Card {
+                        graph.borrow_mut().cards.push(Card {
                             id: global.id.to_string(),
                             name: get("device.name"),
                             description: get("device.description"),
                         });
+                        return;
                     }
-                    _ => {}
+                    ObjectType::Metadata if get("metadata.name") == "default" => {
+                        let Ok(metadata) = registry.bind::<Metadata, _>(global) else {
+                            return;
+                        };
+                        let graph = graph.clone();
+                        let listener = metadata
+                            .add_listener_local()
+                            .property(move |_subject, key, _type, value| {
+                                let name = value.and_then(node_name_of);
+                                match key {
+                                    Some("default.audio.source") => {
+                                        graph.borrow_mut().default_source = name;
+                                    }
+                                    Some("default.audio.sink") => {
+                                        graph.borrow_mut().default_sink = name;
+                                    }
+                                    _ => {}
+                                }
+                                0
+                            })
+                            .register();
+                        Box::new((metadata, listener))
+                    }
+                    _ => return,
+                };
+                keep.borrow_mut().push(bound);
+                // Another round trip delivers the bound object's own data.
+                if let Ok(seq) = core.sync(0) {
+                    pending.borrow_mut().push(seq);
                 }
             }
         })
         .register();
-    if !run_bounded(&mainloop, &core, QUERY_LIMIT) {
+    if !run_bounded(mainloop, core, QUERY_LIMIT) {
         return None;
     }
-    let e = endpoints.borrow().clone();
-    let c = cards.borrow().clone();
-    Some((e, c))
+    let graph = graph.borrow().clone();
+    Some(graph)
+}
+
+impl Graph {
+    /// A node as its info gives it: each once, by its name (an info can
+    /// come again, with what changed).
+    fn note_node(&mut self, node: AudioNode) {
+        match self.nodes.iter_mut().find(|n| n.name == node.name) {
+            Some(known) => *known = node,
+            None => self.nodes.push(node),
+        }
+    }
 }
 
 /// The node name in a default-device value: `{"name":"alsa_output…"}`.
@@ -390,6 +494,29 @@ mod tests {
             ("Jabra Evolve2 65", false)
         );
         assert_eq!(g[1].mic, "Jabra Evolve2 65 Mono");
+    }
+
+    /// A node whose info comes again (it changed) is still one node, as it
+    /// is now.
+    #[test]
+    fn a_nodes_later_info_replaces_the_first() {
+        use super::{AudioNode, Graph};
+        let node = |name: &str, description: &str| AudioNode {
+            name: name.into(),
+            description: description.into(),
+            ..Default::default()
+        };
+        let mut graph = Graph::default();
+        graph.note_node(node("alsa_output.usb-test", "Headset"));
+        graph.note_node(node("alsa_input.usb-test", "Headset Mono"));
+        graph.note_node(node("alsa_output.usb-test", "Headset Stereo"));
+        assert_eq!(
+            graph.nodes,
+            [
+                node("alsa_output.usb-test", "Headset Stereo"),
+                node("alsa_input.usb-test", "Headset Mono"),
+            ]
+        );
     }
 
     #[test]

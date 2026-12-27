@@ -79,6 +79,7 @@ Rectangle {
         spatialCapable = Backends.call.spatialAudioCapable()
         spatialOn = Backends.settings.setting("spatialAudio") === "true"
     }
+    Connections { target: Backends.call; enabled: root.visible; function onAudioDevicesRevChanged() { root.devices = JSON.parse(Backends.call.audioDevices()) } }
     // Teams' setSpatialAudio: the device setting Settings ▸ Devices and the
     // Mic flyout keep; mid-meeting the call switches at once
     // (calling::spatial).
@@ -151,11 +152,11 @@ Rectangle {
             width: 326
 
             Banner {
-                visible: (root.devices.outputs || []).length === 0
+                visible: root.devices.known !== false && (root.devices.outputs || []).length === 0
                 text: qsTr("Couldn't find a speaker. Connect one, or make sure the driver for an existing device is properly installed.")
             }
             Banner {
-                visible: (root.devices.inputs || []).length === 0
+                visible: root.devices.known !== false && (root.devices.inputs || []).length === 0
                 text: qsTr("No microphone was found, plug one in or enjoy just listening in.")
             }
 

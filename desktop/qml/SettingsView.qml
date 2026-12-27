@@ -3677,13 +3677,19 @@ Rectangle {
                 id: devices
                 visible: root.page === "devices" && !root.subPage
                 icon: "speaker-settings-20"; title: qsTr("Audio settings")
-                readonly property var list: root.page === "devices" ? JSON.parse(Backends.call.audioDevices()) : { inputs: [], outputs: [] }
+                readonly property var list: { Backends.call.audioDevicesRev; return root.page === "devices" ? JSON.parse(Backends.call.audioDevices()) : { inputs: [], outputs: [] } }
+                /// The devices a picker lists; until they are known, the
+                /// saved one (TASK-1211).
+                function listed(names, setting) {
+                    const saved = root.local(setting, "")
+                    return list.known === false && saved && saved !== "default" && saved !== "none" ? [saved] : names
+                }
                 property bool noise: root.local("noiseSuppression", "on") !== "off"
                 SettingsParts.SubHeading { text: qsTr("Speaker", "calling:kp3u3qpn") }
                 SettingsParts.Gap { size: 10.7 }
                 OutlineDropdown {
                     width: 292.7; height: 30
-                    readonly property var values: ["default"].concat(devices.list.outputs)
+                    readonly property var values: ["default"].concat(devices.listed(devices.list.outputs, "speakerDevice"))
                     options: values.map(v => ({ label: v === "default" ? qsTr("Default") : v }))
                     current: Math.max(0, values.indexOf(root.local("speakerDevice", "default")))
                     accessibleName: qsTr("Speaker", "calling:kp3u3qpn")
@@ -3694,7 +3700,7 @@ Rectangle {
                 SettingsParts.Gap { size: 10.7 }
                 OutlineDropdown {
                     width: 292.7; height: 30
-                    readonly property var values: ["default"].concat(devices.list.inputs)
+                    readonly property var values: ["default"].concat(devices.listed(devices.list.inputs, "micDevice"))
                     options: values.map(v => ({ label: v === "default" ? qsTr("Default") : v }))
                     current: Math.max(0, values.indexOf(root.local("micDevice", "default")))
                     accessibleName: qsTr("Microphone")
@@ -3862,7 +3868,7 @@ Rectangle {
                 SettingsParts.Gap { size: 16.7 }
                 OutlineDropdown {
                     width: 292.7; height: 30
-                    readonly property var values: ["none"].concat(devices.list.outputs)
+                    readonly property var values: ["none"].concat(devices.listed(devices.list.outputs, "secondaryRinger"))
                     options: values.map(v => ({ label: v === "none" ? qsTr("None") : v }))
                     current: Math.max(0, values.indexOf(root.local("secondaryRinger", "none")))
                     accessibleName: qsTr("Secondary Ringer")

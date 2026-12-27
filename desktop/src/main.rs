@@ -29,6 +29,7 @@ mod clip_frames;
 mod clip_mask;
 mod compose_pictures;
 mod desktop_dnd;
+mod device_lists;
 mod edit_drafts;
 mod failed_actions;
 mod ffi;

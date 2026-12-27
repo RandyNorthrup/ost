@@ -22,6 +22,9 @@ pub mod qobject {
         /// audio_test_monitor): {tone: "" | "loading" | "playing" |
         /// "error", monitor: "" | "starting" | "ready" | "error"}.
         #[qproperty(QString, audio_test_json)]
+        /// Counts the sound server's answers that made audio_devices give
+        /// another list: a view that is open reads it again then.
+        #[qproperty(i32, audio_devices_rev)]
         /// Settings ▸ Recognition: {loaded, voice, voiceRecording, face,
         /// faceCapture, passiveVoice, error, busy}.
         #[qproperty(QString, recognition_json)]
@@ -605,7 +608,10 @@ pub mod qobject {
         fn set_camera_control(self: &CallBackend, path: &QString, id: i64, value: i64) -> bool;
         #[qinvokable]
         fn reset_camera_controls(self: &CallBackend, path: &QString);
-        /// Microphones and speakers: {"inputs": [...], "outputs": [...]}.
+        /// Microphones and speakers: {"inputs": [...], "outputs": [...]},
+        /// as last known ("known": false before the first answer, which is
+        /// not "none"). Never waits: it has a fresh list asked for, and
+        /// audio_devices_rev changes when that one differs.
         #[qinvokable]
         fn audio_devices(self: Pin<&mut CallBackend>) -> QString;
         /// The machine has a network to reach the meeting over (Teams'
@@ -2979,6 +2985,9 @@ pub(crate) fn set_call_held_meeting_json(v: QString) {
 #[derive(Default)]
 pub struct CallRust {
     audio_test_json: QString,
+    audio_devices_rev: i32,
+    /// The list as audio_devices_rev last counted it.
+    audio_devices_told: String,
     recognition_json: QString,
     ringer_on: bool,
     call_state: QString,
@@ -3875,29 +3884,18 @@ impl qobject::CallBackend {
     }
 
     pub fn audio_devices(self: Pin<&mut Self>) -> QString {
-        let (inputs, outputs) = teams_cli::calling::audio::list_devices();
-        let (default_input, default_output) = teams_cli::calling::audio::default_devices();
-        // Teams' audio devices (the Calls app's menu): cards whose
-        // microphone and speaker are both listed.
-        let groups: Vec<_> = teams_cli::calling::pw_defaults::device_groups()
-            .into_iter()
-            .filter(|g| inputs.contains(&g.mic) && outputs.contains(&g.speaker))
-            .collect();
-        // The microphones with their unique ids (names can repeat): the
-        // clip recorder's Mic menu.
-        let input_ids: Vec<_> = teams_cli::calling::audio::list_input_endpoints()
-            .into_iter()
-            .map(|(id, name)| json!({ "id": id, "name": name }))
-            .collect();
-        // A microphone named in OST_MIC_DEVICE (a PipeWire source the
-        // capture opens itself) counts as one even when the device list
-        // doesn't show it.
-        let mic_named = std::env::var_os("OST_MIC_DEVICE").is_some_and(|v| !v.is_empty());
-        QString::from(
-            json!({ "inputs": inputs, "outputs": outputs, "defaultInput": default_input, "defaultOutput": default_output, "groups": groups, "inputDevices": input_ids, "micNamed": mic_named })
-                .to_string()
-                .as_str(),
-        )
+        let qt = self.qt_thread();
+        crate::device_lists::ask(move || {
+            let _ = qt.queue(|mut this| {
+                let now = crate::device_lists::current_json();
+                if this.rust().audio_devices_told != now {
+                    this.as_mut().rust_mut().audio_devices_told = now;
+                    let rev = this.rust().audio_devices_rev.wrapping_add(1);
+                    this.set_audio_devices_rev(rev);
+                }
+            });
+        });
+        QString::from(crate::device_lists::current_json().as_str())
     }
 
     pub fn network_online(&self) -> bool {
