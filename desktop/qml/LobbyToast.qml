@@ -4,6 +4,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Effects
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Teams' lobby notification (ufd_lobby, measured on winpc): shown at the
 // top of the stage while people wait and the People pane is closed. One
@@ -41,11 +43,49 @@ Item {
     height: confirming ? 63.3 : 121.2
     readonly property var first: lobby.length ? lobby[0] : ({ id: "", name: "", suspected: false })
 
-    function mute() { muted = true; muteTimer.restart() }
+    // (The timer first: `muted` alone would hide the toast for a moment, and
+    // the keyboard would leave it.)
+    function mute() { muteTimer.restart(); muted = true }
     function undoMute() { muted = false; muteTimer.stop() }
     function resetForCall() { muted = false; dismissedFor = ""; muteTimer.stop() }
     // Teams: temporal notifications close after 8 s (Ufd.temporalStackTimeout).
     Timer { id: muteTimer; interval: 8000 }
+
+    // The keyboard (TASK-0857; Teams' order isn't measured: reading order):
+    // each button is a Tab stop. The toast comes and goes by itself, and so
+    // do its buttons, with the focus on them:
+    // - it goes: what had the focus before the toast gets it back;
+    // - Mute's confirmation comes: Undo has it; Undo: Mute again;
+    // - someone else waits first, or more do: never on that person's Deny or
+    //   Admit, which Enter meant for the one before, but on what opens the
+    //   lobby (View Lobby, or More info).
+    property Item outside: null
+    function keysIn() { return FocusWithin.within(root.Window.activeFocusItem, root) }
+    function toLobby() { (viewButton.shown ? viewButton : moreInfo).forceActiveFocus(Qt.OtherFocusReason) }
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() { if (root.Window.activeFocusItem && !root.keysIn()) root.outside = root.Window.activeFocusItem }
+    }
+    onVisibleChanged: {
+        if (visible || !keysIn()) return
+        const to = outside && outside.visible ? outside : root.Window.contentItem
+        to.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    onConfirmingChanged: if (visible && keysIn()) (confirming ? undoStop : muteButton).forceActiveFocus(Qt.OtherFocusReason)
+    readonly property string firstId: first.id
+    onFirstIdChanged: if (denyButton.activeFocus || admitButton.activeFocus) toLobby()
+    // Fluent's keyboard outline (strokeFocus2, 2 px), `out` round what has
+    // the focus: only the keyboard gives it to a button or a link here. A
+    // `filled` button's is #1AEBFF in High contrast, where its fill is white.
+    component Ring: Rectangle {
+        property real corner: 4
+        property real out: 0
+        property bool filled: false
+        visible: parent.activeFocus
+        anchors.fill: parent; anchors.margins: -out
+        radius: corner + out; color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", filled ? "#1AEBFF" : "#FFFFFF")
+    }
 
     // The surface: #FAFAFA, 0.67 #F0F0F0 edge, radius 8, and Teams'
     // drop-shadow(0 0.6px 1.8px .11) drop-shadow(0 3.2px 7.2px .13).
@@ -70,7 +110,7 @@ Item {
             font.family: root.th.font; font.pixelSize: 12
             color: root.th.text
         }
-        ToastButton { x: 263.1; y: 14; icon: "alert-snooze-20"; label: qsTr("Mute these notifications"); onClicked: root.mute() }
+        ToastButton { id: muteButton; x: 263.1; y: 14; icon: "alert-snooze-20"; label: qsTr("Mute these notifications"); onClicked: root.mute() }
         ToastButton { x: 290.6; y: 14; icon: "dismiss-20"; label: qsTr("Dismiss"); onClicked: root.dismissedFor = root.signature }
 
         // Who: the first name, their badge, and " +n" for the others.
@@ -114,7 +154,13 @@ Item {
                 TapHandler { onTapped: root.viewLobby() }
                 Accessible.role: Accessible.Link
                 Accessible.name: text
+                onVisibleChanged: if (!visible && activeFocus && root.showing) root.toLobby()
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.viewLobby() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.viewLobby() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.viewLobby() }
                 Accessible.onPressAction: root.viewLobby()
+                Ring { corner: 0; out: 2 }
             }
         }
 
@@ -123,11 +169,10 @@ Item {
             id: actions
             x: 12; y: 76.5
             spacing: 8
-            readonly property var buttons: root.lobby.length > 1
-                ? [{ t: qsTr("View Lobby"), primary: true, act: "view" }]
-                : root.first.suspected
-                    ? [{ t: qsTr("Deny"), primary: false, act: "deny" }, { t: qsTr("View Lobby"), primary: true, act: "view" }]
-                    : [{ t: qsTr("Deny"), primary: false, act: "deny" }, { t: qsTr("Admit"), primary: true, act: "admit" }]
+            /// More than one waits: View Lobby alone. One: Deny, and Admit or
+            /// (a suspected bot) View Lobby.
+            readonly property bool many: root.lobby.length > 1
+            readonly property real buttonWidth: many ? 294.7 - (root.chatShown ? 40 : 0) : (294.7 - (root.chatShown ? 40 : 0) - 8) / 2
             // "Send message to lobby participants" (measured on winpc
             // 2026-11-11): 32 x 31.3, white, a NeutralStroke1 edge, radius
             // 4, the chat glyph (20, filled on hover).
@@ -140,38 +185,19 @@ Item {
                 FluentIcon { anchors.centerIn: parent; name: ch.hovered ? "chat-20-filled" : "chat-20"; size: 20; color: root.th.onFill(hcFill1, ch.hovered ? root.th.brand : root.th.text) }
                 HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor }
                 TapHandler { onTapped: root.chatLobby() }
+                onVisibleChanged: if (!visible && activeFocus && root.showing) root.toLobby()
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.chatLobby() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.chatLobby() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.chatLobby() }
+                Accessible.onPressAction: root.chatLobby()
+                Ring {}
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Send message to lobby participants")
             }
-            Repeater {
-                model: actions.buttons
-                Rectangle {
-                    id: hcFill2
-                    required property var modelData
-                    width: (294.7 - (root.chatShown ? 40 : 0) - 8 * (actions.buttons.length - 1)) / actions.buttons.length
-                    height: 31.3; radius: 4
-                    color: modelData.primary ? (bh.hovered ? root.th.brandHover : root.th.brandFill) : (bh.hovered ? root.th.menuHover : root.th.surface)
-                    border.color: modelData.primary ? "transparent" : root.th.stroke; border.width: 0.67
-                    Text {
-                        anchors.centerIn: parent
-                        textFormat: Text.PlainText
-                        text: parent.modelData.t
-                        font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
-                        color: root.th.onFill(hcFill2, parent.modelData.primary ? "white" : root.th.text)
-                    }
-                    HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        onTapped: {
-                            const a = parent.modelData.act
-                            if (a === "view") root.viewLobby()
-                            else if (a === "deny") root.deny(root.first.id, root.first.name)
-                            else root.admit(root.first.id, root.first.name)
-                        }
-                    }
-                    Accessible.role: Accessible.Button
-                    Accessible.name: modelData.t
-                }
-            }
+            ActionButton { id: denyButton; shown: !actions.many; width: actions.buttonWidth; label: qsTr("Deny"); onClicked: root.deny(root.first.id, root.first.name) }
+            ActionButton { id: viewButton; shown: actions.many || !!root.first.suspected; width: actions.buttonWidth; primary: true; label: qsTr("View Lobby"); onClicked: root.viewLobby() }
+            ActionButton { id: admitButton; shown: !actions.many && !root.first.suspected; width: actions.buttonWidth; primary: true; label: qsTr("Admit"); onClicked: root.admit(root.first.id, root.first.name) }
         }
     }
 
@@ -181,6 +207,7 @@ Item {
         anchors.fill: parent
         FluentIcon { x: 12; y: 21; name: "alert-snooze-20"; size: 20; color: root.th.textSecondary }
         Text {
+            id: mutedText
             x: 40; y: 11.7; width: 252.7 - 2
             wrapMode: Text.Wrap
             textFormat: Text.StyledText
@@ -190,8 +217,58 @@ Item {
             color: root.th.textSecondary
             onLinkActivated: root.undoMute()
             HoverHandler { cursorShape: parent.hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor }
+            // Undo as a Tab stop, over the link's words where the text ends
+            // (as SignOutDialog's Learn more).
+            property real lastEnd: 0
+            property real lastY: 0
+            onLineLaidOut: line => { mutedText.lastEnd = line.x + line.implicitWidth; mutedText.lastY = line.number * mutedText.lineHeight }
+            TextMetrics { id: undoWidth; font: mutedText.font; text: qsTr("Undo") }
+            Item {
+                id: undoStop
+                x: Math.max(0, mutedText.lastEnd - undoWidth.advanceWidth); y: mutedText.lastY
+                width: Math.max(1, mutedText.lastEnd - x); height: mutedText.lineHeight
+                Accessible.role: Accessible.Link
+                Accessible.name: undoWidth.text
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.undoMute() }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.undoMute() }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.undoMute() }
+                Accessible.onPressAction: root.undoMute()
+                Ring { corner: 0; out: 2 }
+            }
         }
         ToastButton { x: 290.6; y: 15; icon: "dismiss-20"; label: qsTr("Dismiss"); onClicked: muteTimer.stop() }
+    }
+
+    // An action: Deny outlined, View Lobby and Admit in brand.
+    component ActionButton: Rectangle {
+        id: ab
+        property bool shown: true
+        property bool primary: false
+        property string label
+        signal clicked()
+        visible: shown
+        height: 31.3; radius: 4
+        color: primary ? (bh.hovered ? root.th.brandHover : root.th.brandFill) : (bh.hovered ? root.th.menuHover : root.th.surface)
+        border.color: primary ? "transparent" : root.th.stroke; border.width: 0.67
+        Text {
+            anchors.centerIn: parent
+            textFormat: Text.PlainText
+            text: ab.label
+            font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold
+            color: root.th.onFill(ab, ab.primary ? "white" : root.th.text)
+        }
+        HoverHandler { id: bh; cursorShape: Qt.PointingHandCursor }
+        TapHandler { onTapped: ab.clicked() }
+        onVisibleChanged: if (!visible && activeFocus && root.showing) root.toLobby()
+        Accessible.role: Accessible.Button
+        Accessible.name: ab.label
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) ab.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) ab.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) ab.clicked() }
+        Accessible.onPressAction: ab.clicked()
+        Ring { filled: ab.primary; out: ab.primary ? 2 : 0 }
     }
 
     // Teams' alert buttons: a 16 px target with a 20 px glyph in #616161.
@@ -204,6 +281,12 @@ Item {
         FluentIcon { anchors.centerIn: parent; name: tb.icon; size: 20; color: root.th.textSecondary }
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: tb.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) tb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) tb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) tb.clicked() }
+        Accessible.onPressAction: tb.clicked()
+        Ring { corner: 0; out: 4 }
         Accessible.role: Accessible.Button
         Accessible.name: tb.label
     }

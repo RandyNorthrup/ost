@@ -133,7 +133,6 @@
  "desktop/qml/ListCard.qml": 2,
  "desktop/qml/LiveMeetingsDialog.qml": 3,
  "desktop/qml/LiveStreamPlayer.qml": 2,
- "desktop/qml/LobbyToast.qml": 4,
  "desktop/qml/LockMeetingDialog.qml": 2,
  "desktop/qml/LoopCard.qml": 3,
  "desktop/qml/LoopChromeBar.qml": 5,
