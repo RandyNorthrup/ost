@@ -75,10 +75,20 @@ fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
+/// Info and above: what the log file holds unless somebody asks for more.
+const USUAL: &[&str] = &["tracing::info!(", "tracing::warn!(", "tracing::error!("];
+const EVERY: &[&str] = &[
+    "tracing::trace!(",
+    "tracing::debug!(",
+    "tracing::info!(",
+    "tracing::warn!(",
+    "tracing::error!(",
+];
+
 /// Each log call's text, whitespace removed.
-fn log_calls(src: &str) -> Vec<String> {
+fn log_calls(src: &str, macros: &[&str]) -> Vec<String> {
     let mut calls = Vec::new();
-    for mac in ["tracing::info!(", "tracing::warn!(", "tracing::error!("] {
+    for mac in macros {
         let mut from = 0;
         while let Some(k) = src[from..].find(mac).map(|k| k + from) {
             let mut depth = 1;
@@ -101,24 +111,28 @@ fn log_calls(src: &str) -> Vec<String> {
     calls
 }
 
-#[test]
-fn log_lines_carry_no_account_content() {
+/// Both crates' own code (no tests), each file with its path.
+fn sources() -> Vec<(String, String)> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut files = Vec::new();
     rust_files(&root.join("src"), &mut files);
     rust_files(&root.join("desktop/src"), &mut files);
+    files
+        .iter()
+        .map(|f| {
+            let rel = f.strip_prefix(&root).unwrap().to_string_lossy();
+            (rel.replace('\\', "/"), f)
+        })
+        .filter(|(rel, _)| !rel.contains("test"))
+        .map(|(rel, f)| (rel, std::fs::read_to_string(f).unwrap()))
+        .collect()
+}
+
+#[test]
+fn log_lines_carry_no_account_content() {
     let mut found = std::collections::BTreeMap::new();
-    for f in files {
-        let rel = f
-            .strip_prefix(&root)
-            .unwrap()
-            .to_string_lossy()
-            .replace('\\', "/");
-        if rel.contains("test") {
-            continue;
-        }
-        let src = std::fs::read_to_string(&f).unwrap();
-        for call in log_calls(&src) {
+    for (rel, src) in sources() {
+        for call in log_calls(&src, USUAL) {
             for mark in CONTENT {
                 let n = call.matches(mark).count();
                 if n > 0 {
@@ -148,8 +162,186 @@ fn the_check_sees_what_it_looks_for() {
         query = %q,
         "x"
     ); tracing::info!(len = t.len(), "fine");"#;
-    let calls = log_calls(src);
+    let calls = log_calls(src, USUAL);
     assert_eq!(calls.len(), 4);
     let marked = |c: &String| CONTENT.iter().any(|m| c.contains(m));
     assert_eq!(calls.iter().filter(|c| marked(c)).count(), 3);
+}
+
+/// Modules of src/api that ask SharePoint: when it refuses, their errors
+/// carry its own words (`sharing::Refusal`), which can name files, sites
+/// and people. A log line gets its status and error code
+/// (`client::log_error`, `Refusal::for_log`, `files_logic::log_failure`),
+/// at every level (TASK-1248).
+const SHAREPOINT: [&str; 16] = [
+    "sharing",
+    "share_members",
+    "copy_jobs",
+    "create_files",
+    "quick_access",
+    "recent_files",
+    "shared_files",
+    "recommended",
+    "list_rows",
+    "item_details",
+    "versions",
+    "playlists",
+    "zip_download",
+    "cloud_attach",
+    "live_share",
+    "loop_page",
+];
+
+/// Functions elsewhere that pass such an error on.
+const PASS_ON: [&str; 10] = [
+    "drive_place(",
+    "drive::by_people(",
+    "drive::favorite_ids(",
+    "drive::favorites(",
+    "drive::listed_favorite(",
+    "drive::recent(",
+    "drive::set_favorite(",
+    "drive::set_favorite_by_url(",
+    "drive::shared_with_me(",
+    "files::upload_for_chat(",
+];
+
+/// Reviewed: (file, how many) errors of other services, logged as they are
+/// by a function that also asks SharePoint.
+const OTHER_SERVICES: &[(&str, usize)] = &[
+    ("desktop/src/backend.rs", 1),
+    ("desktop/src/backend_app_host.rs", 7),
+    ("desktop/src/backend_files.rs", 1),
+    ("desktop/src/backend_qobject.rs", 11),
+    ("src/api/live_share.rs", 1),
+    ("src/api/loop_page.rs", 1),
+];
+
+/// Whether a line of code opens a function.
+fn opens_function(code: &str) -> bool {
+    let mut rest = code;
+    if let Some(r) = rest.strip_prefix("pub") {
+        let after = r.strip_prefix('(').and_then(|r| r.split_once(')'));
+        rest = after.map_or(r, |(_, r)| r).trim_start();
+    }
+    for word in ["const ", "async ", "unsafe "] {
+        rest = rest.strip_prefix(word).unwrap_or(rest);
+    }
+    rest.starts_with("fn ")
+}
+
+/// `src` cut at each function that isn't inside another one.
+fn functions(src: &str) -> Vec<&str> {
+    let mut starts = Vec::new();
+    let mut at = 0;
+    for line in src.split_inclusive('\n') {
+        let code = line.trim_start();
+        if line.len() - code.len() <= 4 && opens_function(code) {
+            starts.push(at);
+        }
+        at += line.len();
+    }
+    starts.push(src.len());
+    starts.windows(2).map(|w| &src[w[0]..w[1]]).collect()
+}
+
+/// Whether `function` calls a function of one of [`SHAREPOINT`]'s modules,
+/// or one of [`PASS_ON`].
+fn asks_sharepoint(function: &str) -> bool {
+    PASS_ON.iter().any(|f| function.contains(f))
+        || SHAREPOINT.iter().any(|m| {
+            let path = format!("{m}::");
+            function.match_indices(&path).any(|(i, _)| {
+                let before = function[..i].chars().next_back();
+                let name = function[i + path.len()..].trim_start_matches(|c: char| {
+                    c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'
+                });
+                before.is_none_or(|c| !c.is_alphanumeric() && c != '_')
+                    && name.len() < function.len() - i - path.len()
+                    && name.starts_with('(')
+            })
+        })
+}
+
+/// Whether a log call writes an error in its own words.
+fn quotes_an_error(call: &str) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_';
+    [
+        "short_error(",
+        "display_error(",
+        "{e}",
+        "{e:",
+        "{err}",
+        "{err:",
+        "{:#}",
+    ]
+    .iter()
+    .any(|m| call.contains(m))
+        || ["%e", "?e", "%err", "?err"]
+            .iter()
+            .any(|m| call.split(m).skip(1).any(|rest| !rest.starts_with(word)))
+}
+
+/// The log calls of a file that may write SharePoint's own words.
+fn sharepoints_words(rel: &str, src: &str) -> Vec<String> {
+    let own = SHAREPOINT.iter().any(|m| rel == format!("src/api/{m}.rs"));
+    functions(src)
+        .into_iter()
+        .filter(|f| own || asks_sharepoint(f))
+        .flat_map(|f| log_calls(f, EVERY))
+        .filter(|c| quotes_an_error(c))
+        .collect()
+}
+
+#[test]
+fn sharepoints_own_words_stay_out_of_the_log() {
+    let sources = sources();
+    let new: Vec<_> = sources
+        .iter()
+        .map(|(rel, src)| (rel, sharepoints_words(rel, src)))
+        .filter(|(rel, calls)| {
+            let reviewed = OTHER_SERVICES.iter().find(|(f, _)| f == rel);
+            calls.len() > reviewed.map_or(0, |(_, n)| *n)
+        })
+        .collect();
+    assert!(
+        new.is_empty(),
+        "log lines that may carry what SharePoint said (log client::log_error, or review and count them in OTHER_SERVICES when no error of theirs is SharePoint's): {new:#?}"
+    );
+}
+
+/// The check itself: an error in its own words is seen, at any level, in a
+/// function that asks SharePoint and in its modules; a status and code, and
+/// other functions, are left alone.
+#[test]
+fn the_sharepoint_check_sees_what_it_looks_for() {
+    let asks = "api::sharing::get(&url).await";
+    let body = |ask: &str, log: &str| {
+        format!(
+            "impl X {{\n    pub(crate) async fn one() {{\n        let r = {ask};\n        {log};\n    }}\n}}\n"
+        )
+    };
+    let seen = |ask: &str, log: &str| sharepoints_words("desktop/src/x.rs", &body(ask, log)).len();
+    for log in [
+        "tracing::warn!(\"rows: {e:#}\")",
+        "tracing::debug!(\"rows: {}\", short_error(&e))",
+        "tracing::info!(error = %e, \"rows\")",
+    ] {
+        assert_eq!(seen(asks, log), 1, "{log}");
+        assert_eq!(seen("drive_place(&view).await", log), 1, "{log}");
+        assert_eq!(seen("api::chat::list(&url).await", log), 0, "{log}");
+        assert_eq!(seen("xsharing::get(&url).await", log), 0, "{log}");
+        let own = body("post(&url).await", log);
+        assert_eq!(sharepoints_words("src/api/sharing.rs", &own).len(), 1);
+    }
+    for log in [
+        "tracing::warn!(\"rows: {}\", api::client::log_error(&e, 200))",
+        "tracing::warn!(?event, \"rows\")",
+        "tracing::warn!(rows = list.len(), \"rows\")",
+    ] {
+        assert_eq!(seen(asks, log), 0, "{log}");
+    }
+    // One function's request doesn't taint the next one's log line.
+    let two = body(asks, "ok()") + &body("ok()", "tracing::warn!(\"rows: {e:#}\")");
+    assert_eq!(sharepoints_words("desktop/src/x.rs", &two).len(), 0);
 }

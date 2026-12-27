@@ -8424,7 +8424,7 @@ async fn drive_place(
                             .collect::<Vec<_>>()
                     );
                     let cards = cards.unwrap_or_else(|e| {
-                        tracing::warn!("For you: {}", short_error(&e));
+                        tracing::warn!("For you: {}", api::client::log_error(&e, 200));
                         Vec::new()
                     });
                     let upns: Vec<String> = cards
@@ -8581,11 +8581,17 @@ async fn drive_place(
                                     })
                                 });
                             }
-                            Err(e) => tracing::warn!("OneDrive shortcuts: {e:#}"),
+                            Err(e) => tracing::warn!(
+                                "OneDrive shortcuts: {}",
+                                api::client::log_error(&e, 200)
+                            ),
                         }
                         if filters.is_empty() {
                             rows = got.unwrap_or_else(|e| {
-                                tracing::warn!("OneDrive rows: {e:#}");
+                                tracing::warn!(
+                                    "OneDrive rows: {}",
+                                    api::client::log_error(&e, 200)
+                                );
                                 Default::default()
                             });
                         } else {
@@ -8644,7 +8650,9 @@ async fn drive_place(
     if out.get("items").is_some() {
         out["favorite_ids"] = json!(
             favorites
-                .and_then(|r| r.map_err(|e| tracing::warn!("Favorites: {e:#}")).ok())
+                .and_then(|r| r
+                    .map_err(|e| tracing::warn!("Favorites: {}", api::client::log_error(&e, 200)))
+                    .ok())
                 .unwrap_or_default()
         );
     }

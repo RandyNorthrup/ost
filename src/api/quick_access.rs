@@ -189,7 +189,7 @@ pub async fn items(client: &TeamsClient) -> Result<Vec<QuickLibrary>> {
     );
     // Quick access still lists recent libraries when the pins can't be read.
     let pinned = pinned.unwrap_or_else(|e| {
-        tracing::warn!("Quick access pins: {e:#}");
+        tracing::warn!("Quick access pins: {}", super::client::log_error(&e, 200));
         Value::Null
     });
     let mut libs = parse(&pinned, &quick?);

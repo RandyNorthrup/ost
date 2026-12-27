@@ -11,7 +11,7 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
-use super::sharing::{ItemRef, get, post};
+use super::sharing::{ItemRef, Refusal, get, in_its_words, post};
 
 /// SharePoint's NameConflictBehavior: keep both (the new one gets a
 /// numbered name), as Teams' Duplicate sends.
@@ -168,7 +168,13 @@ pub async fn add_shortcut(
         ],
     )
     .await
-    .map_err(|e| anyhow::anyhow!(shortcut_error(&sp_message(e).to_string())))?;
+    .map_err(|e| match e.downcast::<Refusal>() {
+        Ok(r) => {
+            let words = shortcut_error(r.words());
+            r.saying(words).into()
+        }
+        Err(e) => anyhow::anyhow!(shortcut_error(&e.to_string())),
+    })?;
     Ok(())
 }
 
@@ -252,7 +258,9 @@ pub fn job_errors(reply: &Value) -> Vec<String> {
 }
 
 /// Copy (or move) items into a folder and wait for SharePoint to finish.
-/// `site` is the sources' site; `names` renames them (Duplicate).
+/// `site` is the sources' site; `names` renames them (Duplicate). What
+/// SharePoint refuses is said in its own words, as Teams shows them under
+/// "1 item wasn't copied".
 pub async fn run(
     site: &str,
     sources: &[String],
@@ -266,7 +274,7 @@ pub async fn run(
         &create_body(sources, dest, move_mode, names),
     )
     .await
-    .map_err(sp_message)?;
+    .map_err(in_its_words)?;
     let jobs = reply["d"]["CreateCopyJobs"]["results"]
         .as_array()
         .cloned()
@@ -287,9 +295,9 @@ pub async fn run(
                 &json!({ "copyJobInfo": info }),
             )
             .await
-            .map_err(sp_message)?;
+            .map_err(in_its_words)?;
             if let Some(e) = job_errors(&p).into_iter().next() {
-                bail!(e);
+                return Err(Refusal::in_answer(Some("JobError".into()), &e).into());
             }
             // JobState 0: done (4 while it runs).
             if p["d"]["GetCopyJobProgress"]["JobState"].as_i64() == Some(0) {
@@ -301,19 +309,6 @@ pub async fn run(
         }
     }
     Ok(())
-}
-
-/// SharePoint's own message, as Teams shows it under "1 item wasn't
-/// copied" (without OST's "SharePoint 500:" prefix).
-fn sp_message(e: anyhow::Error) -> anyhow::Error {
-    let t = e.to_string();
-    match t
-        .strip_prefix("SharePoint ")
-        .and_then(|r| r.split_once(": "))
-    {
-        Some((_, msg)) => anyhow::anyhow!(msg.to_string()),
-        None => e,
-    }
 }
 
 #[cfg(test)]

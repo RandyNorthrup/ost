@@ -478,7 +478,7 @@ pub async fn fetch_home_reply(client: &TeamsClient) -> Result<(Value, String)> {
     );
     let delta = delta.context("Recent files")?;
     let top = top.unwrap_or_else(|e| {
-        tracing::warn!("Recent files (top): {e:#}");
+        tracing::warn!("Recent files (top): {}", super::client::log_error(&e, 200));
         Value::Null
     });
     Ok((merge_home(&delta, &top), personal))

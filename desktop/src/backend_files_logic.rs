@@ -99,11 +99,11 @@ pub(crate) fn share_roster(teams: &Value, target: &Value) -> Option<Roster> {
     }
 }
 
-/// A share request that failed, in the log: what the dialogs are told, but
-/// a refusal by SharePoint only as its status and error code. (Its words can
+/// A file request that failed, in the log: what the person is told, but a
+/// refusal by SharePoint only as its status and error code. (Its words can
 /// name the file, its site and people.)
-pub(crate) fn log_share_failure(op: &str, e: &anyhow::Error) {
-    tracing::warn!("share {op}: {}", teams_cli::api::client::log_error(e, 200));
+pub(crate) fn log_failure(what: &str, e: &anyhow::Error) {
+    tracing::warn!("{what}: {}", teams_cli::api::client::log_error(e, 200));
 }
 
 #[cfg(test)]
@@ -111,19 +111,6 @@ pub(crate) fn log_share_failure(op: &str, e: &anyhow::Error) {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    /// A tracing writer into a shared buffer.
-    #[derive(Clone, Default)]
-    struct Lines(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
-    impl std::io::Write for Lines {
-        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
-            self.0.lock().unwrap().extend_from_slice(b);
-            Ok(b.len())
-        }
-        fn flush(&mut self) -> std::io::Result<()> {
-            Ok(())
-        }
-    }
 
     /// SharePoint's answer names the file and a person: neither gets into the
     /// log, at any level; its status and error code do. Another failure is
@@ -138,25 +125,28 @@ mod tests {
         )
         .into();
         let refused = refused.context("Giving access");
-        let lines = Lines::default();
-        let out = lines.clone();
-        let subscriber = tracing_subscriber::fmt()
-            .with_max_level(tracing::Level::TRACE)
-            .with_writer(move || out.clone())
-            .with_ansi(false)
-            .finish();
-        tracing::subscriber::with_default(subscriber, || {
-            log_share_failure("sfd1:grant", &refused);
-            crate::backend::short_error(&refused);
-            log_share_failure("sfd1:grant", &anyhow::anyhow!("Not everyone got access"));
-        });
-        let text = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
+        let (log, guard) = teams_cli::test_support::log_lines();
+        log_failure("share sfd1:grant", &refused);
+        crate::backend::short_error(&refused);
+        for what in ["drive copy", "OneDrive filter values"] {
+            log_failure(what, &refused);
+        }
+        log_failure(
+            "share sfd1:grant",
+            &anyhow::anyhow!("Not everyone got access"),
+        );
+        drop(guard);
+        let text = log.text();
         assert!(!text.contains("Avery"), "{text}");
         assert!(!text.contains("Quarter"), "{text}");
         assert!(
             text.contains("share sfd1:grant: SharePoint 403 Forbidden: accessDenied"),
             "{text}"
         );
+        for what in ["drive copy", "OneDrive filter values"] {
+            let line = format!("{what}: SharePoint 403 Forbidden: accessDenied");
+            assert!(text.contains(&line), "{text}");
+        }
         assert!(
             text.contains("share sfd1:grant: Not everyone got access"),
             "{text}"

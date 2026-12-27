@@ -210,7 +210,8 @@ pub async fn create_document(f: &Folder, kind: &str, name: &str) -> Result<Creat
         &serde_json::json!({}),
     )
     .await
-    .map_err(sp_message)?;
+    // (SharePoint's own message, as Teams shows it under the name.)
+    .map_err(super::sharing::in_its_words)?;
     let url = reply
         .pointer("/d/CreateDocumentAndGetEditLink")
         .or_else(|| reply.get("value"))
@@ -267,7 +268,9 @@ pub async fn add_file(f: &Folder, name: &str, body: Vec<u8>) -> Result<String> {
             .and_then(Value::as_str)
             .map(str::to_string)
             .unwrap_or_else(|| format!("The file wasn't created (HTTP {})", status.as_u16()));
-        bail!(msg);
+        return Err(super::sharing::Refusal::new(status, &text)
+            .saying(msg)
+            .into());
     }
     let rel = v
         .pointer("/d/ServerRelativeUrl")
@@ -316,21 +319,6 @@ pub fn forms_url(library_url: &str) -> String {
 /// "https://host" of an address.
 fn origin(url: &str) -> String {
     url.split('/').take(3).collect::<Vec<_>>().join("/")
-}
-
-/// SharePoint's own message, as Teams shows it under the name (without
-/// OST's "SharePoint 409:" prefix).
-fn sp_message(e: anyhow::Error) -> anyhow::Error {
-    let t = e.to_string();
-    match t
-        .strip_prefix("SharePoint ")
-        .and_then(|r| r.split_once(": "))
-    {
-        Some((code, msg)) if code.chars().next().is_some_and(|c| c.is_ascii_digit()) => {
-            anyhow::anyhow!(msg.to_string())
-        }
-        _ => e,
-    }
 }
 
 /// The new item as the Files apps list it, for opening (Graph, by its
