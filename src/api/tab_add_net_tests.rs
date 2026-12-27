@@ -1943,6 +1943,8 @@ async fn a_picked_app_that_has_its_tab_sends_nothing() {
     let tab = new_tab_id();
     let mut t = tab_json(&tab, "Picked", 110000);
     t["definitionId"] = json!(PICKED);
+    // (Added without setup: no "webpage-tab".)
+    t.as_object_mut().unwrap().remove("directive");
     serve_tabs(&server, own, &[t]);
     assert_eq!(pick(&client, own).await.unwrap(), AppPick::Tab(tab));
     assert!(posts(&server).is_empty());
