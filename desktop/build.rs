@@ -411,6 +411,7 @@ fn main() {
         "qml/SeeMoreRules.qml",
         "qml/SeeMoreLink.qml",
         "qml/UndoDeleteButton.qml",
+        "qml/DeleteFailedNotice.qml",
         "qml/JumpButton.qml",
         "qml/ChannelCard.qml",
         "qml/ChatNotifyFlyout.qml",
