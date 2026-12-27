@@ -7,7 +7,7 @@ status: In Progress
 assignee:
   - '@calls-agent'
 created_date: '2026-12-17T17:18:00Z'
-updated_date: '2026-12-25T22:15:00Z'
+updated_date: '2026-12-27T15:42:00Z'
 labels:
   - calling
   - compliance
@@ -75,4 +75,7 @@ Live 2026-12-22 23:15-23:43 UTC (testpc1 WSL OST test4; Teams web test1 in winpc
 - Cleanup: 6 Meet now meetings (no Graph id) kept; graph-as can't read test1's chats (403), files yes: its Recordings folder still had 46 items at 23:43 (the run's recordings not landed yet or kept elsewhere): to be listed and removed another way.
 
 2026-12-24: case (b) (a reconnect at a new push address) is handled by the re-registration on a Trouter URL change (its own task), shown live there (three cuts, pushes and the recording's start and stop back after each). AC #2-#5 stay open: case (a) (no first push) with the recorder, the harness run with a slow preheat, and the live repeats.
+
+Decided 2026-12-27 (coordinator), for #2: if the repeated registration of the callbacks brings no update, OST asks again after 60, 120 and 240 s, then no more. Any update that arrives cancels the rest. Teams has no such check: this goes beyond it on purpose, and only in a meeting that gets no updates at all.
+Not built yet: today the answer to the repeated registration isn't used for who is there or for a compliance recorder; that is the rest of #2 and #3.
 <!-- SECTION:NOTES:END -->
