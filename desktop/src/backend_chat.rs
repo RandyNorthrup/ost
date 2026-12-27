@@ -10073,6 +10073,7 @@ impl qobject::ChatBackend {
         };
         // SAFETY: a NUL-terminated path, written by Qt before returning.
         if unsafe { ost_save_clipboard_image(c.as_ptr()) } {
+            crate::report_files::made(&path);
             QString::from(path.display().to_string().as_str())
         } else {
             let _ = teams_cli::private_fs::remove_file_inside(&dir, &path);

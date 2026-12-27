@@ -34,8 +34,27 @@ files 1 {work}/cache/ost/accounts/p-flow/recordings/* == ["0600","0600"]
 rc js (p => chatBackend.sendRichMedia('<p>Flow check: a picture <img src="file://' + p + '" width="64" height="48"></p>', JSON.stringify([{ src: "file://" + p, path: "file://" + p, kind: "pasted", title: "image", width: 64, height: 48 }])))(chatBackend.newPicturePath())
 expect 15 JSON.parse(chatBackend.messagesJson || "[]").slice(-2).map(m => m.send_state) == ["failed","failed"]
 files 1 {work}/cache/ost/accounts/p-flow/pasted/* == ["0600"]
+# A report's screenshot goes with its x, and all it made with a report
+# closed unsent (TASK-1259).
+rc js window.openFeedback("problem", "Flow", "").captureForTest()
+expect 10 window.feedbackWindow.files.length == 1
+files 5 {work}/cache/ost/accounts/p-flow/feedback/*/* == ["0600"]
+rc js window.feedbackWindow.removeFile(window.feedbackWindow.files[0])
+files 5 {work}/cache/ost/accounts/p-flow/feedback/*/* == []
+rc js window.feedbackWindow.captureForTest()
+expect 10 window.feedbackWindow.files.length == 1
+files 5 {work}/cache/ost/accounts/p-flow/feedback/*/* == ["0600"]
+rc js window.feedbackWindow.close()
+files 5 {work}/cache/ost/accounts/p-flow/feedback/* == []
+# One sent (as the window sends it, without its browser) keeps its
+# screenshot beside its details; one still open at the quit below goes.
+rc js (d => [backend.feedbackFile(d, "Screenshot 1.png"), backend.feedbackIssueUrl(JSON.stringify({ kind: "problem", text: "Flow check", files: [], dir: d })), backend.feedbackClosed(d)].length)(backend.feedbackDir())
+files 5 {work}/cache/ost/accounts/p-flow/feedback/*/* == ["0600","0600"]
+sleep 1.1
+rc js window.openFeedback("problem", "Flow", "").captureForTest()
+files 10 {work}/cache/ost/accounts/p-flow/feedback/*/* == ["0600","0600","0600"]
 # Kept for the account until it signs out, as owner-only: an attachment
-# being previewed, a report's screenshot, a camera photo, a voicemail.
+# being previewed, a camera photo, a voicemail.
 rc js calendarBackend.calendarAction("attachmentFile", JSON.stringify({ id: "AAMkflow", attachmentId: "att1", name: "Agenda.pdf", download: false }))
 files 15 {work}/cache/ost/accounts/p-flow/attachments/Agenda.pdf == ["0600"]
 # (A document's says that its app edits it: the form tells the person it's a
@@ -45,12 +64,13 @@ rc js calendarBackend.calendarAction("attachmentFile", JSON.stringify({ id: "AAM
 wait 15 RC signal calendarBackend.calendarActionDone \["attachmentFile",.*\\"editable\\":true.*Agenda.*,""\]
 rc js calendarBackend.calendarAction("attachmentFile", JSON.stringify({ id: "AAMkflow", attachmentId: "att1", name: "Minutes.pdf", download: false }))
 wait 15 RC signal calendarBackend.calendarActionDone \["attachmentFile",.*\\"editable\\":false.*Minutes.*,""\]
-rc js [backend.feedbackFile(backend.feedbackDir(), "Screenshot 1.png"), backend.capturePath("face-front.jpg")].length
-files 5 {work}/cache/ost/accounts/p-flow/feedback/*/* == ["0600"]
+rc js backend.capturePath("face-front.jpg").length
 files 5 {work}/cache/ost/accounts/p-flow/capture/* == ["0600"]
 rc js callBackend.loadVoicemail("<voicemail@example.test>")
 files 15 {work}/run/ost/accounts/p-flow/voicemail.mp3 == ["0600"]
 restart
+files 5 {work}/cache/ost/accounts/p-flow/feedback/*/* == ["0600","0600"]
+files 1 {work}/cache/ost/accounts/p-flow/feedback/* == ["0700"]
 rc js chatBackend.selectChat("19:flowgroup@thread.v2", "Flow check group")
 expect 30 JSON.parse(chatBackend.messagesJson || "[]").slice(-2).map(m => m.send_state) == ["failed","failed"]
 files 1 {work}/cache/ost/accounts/p-flow/recordings/* == ["0600","0600"]

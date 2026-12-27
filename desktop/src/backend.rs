@@ -690,6 +690,15 @@ pub mod qobject {
         /// owner-only) for a screenshot; "" when it can't be made.
         #[qinvokable]
         fn feedback_file(self: &Backend, dir: &QString, name: &QString) -> QString;
+        /// A file was taken off a feedback report: deleted when the report
+        /// made it itself (a screenshot, a pasted picture), never one
+        /// attached from elsewhere (report_files, TASK-1259).
+        #[qinvokable]
+        fn feedback_file_removed(self: &Backend, path: &QString);
+        /// The feedback report with the folder `dir` was closed: one never
+        /// sent leaves none of the files it made, nor its folder.
+        #[qinvokable]
+        fn feedback_closed(self: &Backend, dir: &QString);
         /// Help (F1): the categories with their articles (docs/help):
         /// [{id, title, description, articles: [{id, category, title,
         /// description, featured, body}]}].
@@ -22945,3 +22954,7 @@ mod interpreter_net_tests;
 #[cfg(test)]
 #[path = "backend_private_files_tests.rs"]
 mod private_files_tests;
+
+#[cfg(test)]
+#[path = "backend_report_files_tests.rs"]
+mod report_files_tests;

@@ -61,6 +61,7 @@ mod qml_cache_key;
 #[cfg(test)]
 mod qml_list;
 mod qt_env;
+mod report_files;
 mod rich_text;
 mod room_ble;
 mod room_host;
@@ -2498,6 +2499,8 @@ fn main() {
     // The launcher's "Up next" meetings that are over by now come out
     // (TASK-0995).
     launcher_badge::up_next_at_quit();
+    // A problem report still open was never sent: what it made goes.
+    report_files::at_quit();
     // The desktop's notifications OST still shows go with it.
     notify_bus::close_all_at_quit();
     // The meetings' name masking still being written goes to disk before

@@ -2575,6 +2575,10 @@ impl qobject::Backend {
                 .inspect_err(|e| tracing::warn!("saving the report details failed: {e}"))
                 .is_ok()
         });
+        // Its files are the reporter's to attach from now on.
+        if let Some(d) = &dir {
+            crate::report_files::sent(d);
+        }
         let url = if blank {
             teams_cli::feedback::blank_issue_url(&report)
         } else {
@@ -2730,7 +2734,16 @@ impl qobject::Backend {
         Some(dir)
             .filter(|d| is_feedback_dir(d))
             .and_then(|d| private_file_in(&d, &name.to_string()))
+            .inspect(|p| crate::report_files::made(std::path::Path::new(&p.to_string())))
             .unwrap_or_default()
+    }
+
+    pub fn feedback_file_removed(&self, path: &QString) {
+        crate::report_files::taken_off(std::path::Path::new(&path.to_string()));
+    }
+
+    pub fn feedback_closed(&self, dir: &QString) {
+        crate::report_files::closed(std::path::Path::new(&dir.to_string()));
     }
 
     pub fn feedback_dir(&self) -> QString {
@@ -2738,6 +2751,7 @@ impl qobject::Backend {
         // keeps nothing on the device.)
         QString::from(
             new_feedback_dir()
+                .inspect(|d| crate::report_files::began(d))
                 .map(|d| d.display().to_string())
                 .unwrap_or_default()
                 .as_str(),

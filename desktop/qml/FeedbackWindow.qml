@@ -76,6 +76,11 @@ Window {
     readonly property bool ready: text.text.trim().length > 0 && share >= 0 && contact >= 0
     function folder() { if (!dir) dir = Backends.core.feedbackDir(); return dir }
     function addFile(p) { if (p && files.indexOf(p) < 0) files = files.concat([p]) }
+    /// Off the list; a picture the report made itself is deleted too (the
+    /// backend knows which those are, TASK-1259).
+    function removeFile(p) { files = files.filter(f => f !== p); Backends.core.feedbackFileRemoved(p) }
+    // A report closed without sending leaves nothing it made.
+    onClosing: { const d = dir; dir = ""; if (d) Backends.core.feedbackClosed(d) }
     /// The next screenshot's number: one more than the highest attached. (A
     /// count named one still there once another was taken off.)
     function nextScreenshot() {
@@ -87,7 +92,8 @@ Window {
         if (!captureTarget || !folder()) return
         const path = Backends.core.feedbackFile(folder(), "Screenshot " + nextScreenshot() + ".png")
         if (!path) return
-        captureTarget.grabToImage(r => { if (r.saveToFile(path)) win.addFile(path) })
+        // (Closed meanwhile, or not saved: its empty file isn't left.)
+        captureTarget.grabToImage(r => { if (win.dir && r.saveToFile(path)) win.addFile(path); else Backends.core.feedbackFileRemoved(path) })
     }
     // Submit shows what GitHub gets first; nothing opens yet.
     function submit() { reviewing = true }
@@ -249,7 +255,7 @@ Window {
                                 width: 20; height: 20; radius: 10; color: xh.hovered ? win.th.hover : win.th.pick("#FFFFFFCC", "#000000AA", "#000000")
                                 FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 12; color: win.th.onFill(hcFill1, win.th.text) }
                                 HoverHandler { id: xh; cursorShape: Qt.PointingHandCursor }
-                                TapHandler { onTapped: win.files = win.files.filter(f => f !== fileChip.modelData) }
+                                TapHandler { onTapped: win.removeFile(fileChip.modelData) }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Remove %1").arg(parent.modelData.split("/").pop())
                             }
