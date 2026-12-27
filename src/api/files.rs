@@ -795,8 +795,18 @@ pub fn thumbnail_path(url: &str) -> String {
 /// Save `bytes` as `name` in `dir`, never outside it, adding " (n)" when
 /// the name is taken.
 pub fn save_unique(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    save_new(dir, name, bytes, false)
+}
+
+/// [`save_unique`] readable only by its owner (0600) from the start: a copy
+/// kept in OST's own folders (a calendar attachment being previewed).
+pub fn save_unique_private(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf> {
+    save_new(dir, name, bytes, true)
+}
+
+fn save_new(dir: &Path, name: &str, bytes: &[u8], private: bool) -> Result<PathBuf> {
     use std::io::Write;
-    let (mut file, target) = create_unique(dir, name)?;
+    let (mut file, target) = create_unique(dir, name, private)?;
     if let Err(e) = file.write_all(bytes) {
         drop(file);
         let _ = std::fs::remove_file(&target);
@@ -814,7 +824,7 @@ pub async fn save_unique_stream(
     dir: &Path,
     name: &str,
 ) -> Result<PathBuf> {
-    let (file, target) = create_unique(dir, name)?;
+    let (file, target) = create_unique(dir, name, false)?;
     super::disk_cache::stream_into(src, file, &target).await?;
     super::downloads::record(&target);
     Ok(target)
@@ -822,8 +832,8 @@ pub async fn save_unique_stream(
 
 /// A new file for `name` in `dir`, never outside it, with " (n)" added when
 /// the name is taken (made at once, so two downloads of one name don't
-/// both take it).
-fn create_unique(dir: &Path, name: &str) -> Result<(std::fs::File, PathBuf)> {
+/// both take it). `private`: owner-only, else with the umask's rights.
+fn create_unique(dir: &Path, name: &str, private: bool) -> Result<(std::fs::File, PathBuf)> {
     std::fs::create_dir_all(dir)?;
     // Never let a remote name escape the folder.
     let safe = Path::new(name)
@@ -843,13 +853,18 @@ fn create_unique(dir: &Path, name: &str) -> Result<(std::fs::File, PathBuf)> {
         .and_then(|e| e.to_str())
         .map(|e| format!(".{e}"))
         .unwrap_or_default();
+    let mut opts = std::fs::File::options();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
     let mut n = 1;
     loop {
-        match std::fs::File::options()
-            .write(true)
-            .create_new(true)
-            .open(&target)
-        {
+        match opts.open(&target) {
             Ok(f) => return Ok((f, target)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 10_000 => {
                 target = dir.join(format!("{stem} ({n}){ext}"));

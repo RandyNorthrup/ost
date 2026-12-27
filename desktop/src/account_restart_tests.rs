@@ -795,7 +795,13 @@ fn every_file_written_for_the_person_holds_the_restart() {
         v
     };
     let api = sources(&root.join("../src/api"));
-    let marks = ["save_unique(", "save_unique_stream(", "downloads::record("];
+    // (save_new: what save_unique and save_unique_private both write with.)
+    let marks = [
+        "save_new(",
+        "save_unique(",
+        "save_unique_stream(",
+        "downloads::record(",
+    ];
     let mut writers: Vec<String> = vec!["downloads::record(".into()];
     loop {
         let found = writers.len();
@@ -824,6 +830,7 @@ fn every_file_written_for_the_person_holds_the_restart() {
     // (The search reads teams-cli as it is: these it must find.)
     for w in [
         "files::save_unique(",
+        "files::save_unique_private(",
         "files::download(",
         "drive::download(",
         "zip_download::download(",

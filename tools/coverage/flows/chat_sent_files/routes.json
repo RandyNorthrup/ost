@@ -256,5 +256,47 @@
    "OriginalArrivalTime": 1797500000000
   },
   "location": "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/conversations/19%3Aflowgroup%40thread.v2/messages/1797500000000"
+ },
+ {
+  "method": "POST",
+  "prefix": "https://us-api.asm.skype.com/v1/objects",
+  "status": 201,
+  "json": {
+   "id": "0-wus-d10-0123456789abcdef0123456789abcdef"
+  }
+ },
+ {
+  "method": "PUT",
+  "prefix": "https://us-api.asm.skype.com/v1/objects",
+  "status": 201,
+  "json": {}
+ },
+ {
+  "method": "GET",
+  "prefix": "https://graph.microsoft.com/v1.0/me/events/AAMkflow/attachments/att1/$value",
+  "text": "%PDF-1.4 flow"
+ },
+ {
+  "method": "GET",
+  "prefix": "https://outlook.office.com/api/v2.0/me/messages?",
+  "json": {
+   "value": [
+    {
+     "Id": "AAMkvoicemail"
+    }
+   ]
+  }
+ },
+ {
+  "method": "GET",
+  "prefix": "https://outlook.office.com/api/v2.0/me/messages/AAMkvoicemail/attachments",
+  "json": {
+   "value": [
+    {
+     "ContentType": "audio/mpeg",
+     "ContentBytes": "Zmxvdw=="
+    }
+   ]
+  }
  }
 ]

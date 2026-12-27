@@ -2717,6 +2717,14 @@ impl qobject::Backend {
         )
     }
 
+    pub fn feedback_file(&self, dir: &QString, name: &QString) -> QString {
+        let dir = std::path::PathBuf::from(dir.to_string());
+        Some(dir)
+            .filter(|d| is_feedback_dir(d))
+            .and_then(|d| private_file_in(&d, &name.to_string()))
+            .unwrap_or_default()
+    }
+
     pub fn feedback_dir(&self) -> QString {
         // (Empty when no owner-only folder can be made: the form then
         // keeps nothing on the device.)
@@ -6516,8 +6524,10 @@ impl qobject::Backend {
         if name.contains('/') || name.starts_with('.') {
             return QString::default();
         }
+        // (There already, owner-only: the camera's photo or a crop is
+        // written over it, keeping that.)
         capture_dir()
-            .map(|d| QString::from(d.join(name).to_string_lossy().as_ref()))
+            .and_then(|d| private_file_in(&d, &name))
             .unwrap_or_default()
     }
 
@@ -6643,6 +6653,15 @@ impl qobject::Backend {
             let _ = qt.queue(move |_| core_status(QString::from(msg.as_str())));
         });
     }
+}
+
+/// A file of ours `name` in `dir`, made owner-only before Qt writes a
+/// picture over it (`account_files::new_recorder_file`): its path.
+fn private_file_in(dir: &std::path::Path, name: &str) -> Option<QString> {
+    crate::account_files::new_recorder_file(dir, name)
+        .inspect_err(|e| tracing::warn!("picture file: {e}"))
+        .ok()
+        .map(|p| QString::from(p.to_string_lossy().as_ref()))
 }
 
 /// The sign-in in the user's own browser (a device code) shown: one that

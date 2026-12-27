@@ -928,7 +928,13 @@ impl qobject::CalendarBackend {
                                 // TASK-0996.)
                                 teams_cli::private_fs::account_dir("attachments")?
                             };
-                            let path = teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?;
+                            // (OST's own copy is its owner's alone, TASK-0996; a
+                            // download gets the folder's usual rights.)
+                            let path = if download {
+                                teams_cli::api::files::save_unique(&dir, &s("name"), &bytes)?
+                            } else {
+                                teams_cli::api::files::save_unique_private(&dir, &s("name"), &bytes)?
+                            };
                             anyhow::Ok((dir, path))
                         })
                         .await?;

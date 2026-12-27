@@ -79,7 +79,8 @@ Window {
     function capture() {
         // (No owner-only folder for the report: nothing is kept.)
         if (!captureTarget || !folder()) return
-        const path = folder() + "/Screenshot " + (files.filter(f => /Screenshot/.test(f)).length + 1) + ".png"
+        const path = Backends.core.feedbackFile(folder(), "Screenshot " + (files.filter(f => /Screenshot/.test(f)).length + 1) + ".png")
+        if (!path) return
         captureTarget.grabToImage(r => { if (r.saveToFile(path)) win.addFile(path) })
     }
     // Submit shows what GitHub gets first; nothing opens yet.

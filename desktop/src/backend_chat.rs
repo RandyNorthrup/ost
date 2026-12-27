@@ -2945,6 +2945,9 @@ pub(super) async fn upload_banner(
         .await?;
     img.src = format!("{base}/v1/objects/{id}/views/imgpsh_fullsize");
     img.id = id;
+    // (Its file here goes once the post has: TASK-0996.)
+    let file = img.path.clone();
+    o.local_files.push(file);
     Ok(())
 }
 
@@ -3254,9 +3257,13 @@ pub(super) fn uploaded_picture_files(media: &[api::messages::ComposeMedia]) -> V
 /// named from anywhere else is the person's own file, never ours to delete
 /// (0.6.5's live check, 2026-12-24: a picture file outside it went with its
 /// first message, and the next message's picture was lost).
+/// One a draft or a message in the outbox still names stays.
 pub(super) fn remove_picture_files(media: &[api::messages::ComposeMedia]) {
     for f in uploaded_picture_files(media) {
-        let _ = teams_cli::private_fs::remove_account_file(std::path::Path::new(&f));
+        let f = std::path::Path::new(&f);
+        if !state_names(&[DRAFTS_STEM, OUTBOX_STEM], f) {
+            let _ = teams_cli::private_fs::remove_account_file(f);
+        }
     }
 }
 
@@ -9870,14 +9877,21 @@ impl qobject::ChatBackend {
     pub fn paste_clipboard_image(&self, dir: &QString) -> QString {
         let dir = std::path::PathBuf::from(dir.to_string());
         let n = std::fs::read_dir(&dir).map(|d| d.count()).unwrap_or(0) + 1;
-        let path = dir.join(format!("Pasted image {n}.png"));
+        let name = format!("Pasted image {n}.png");
+        let path = dir.join(&name);
         let Ok(c) = std::ffi::CString::new(path.display().to_string()) else {
             return QString::default();
         };
+        // (Owner-only first, as paste_compose_picture: TASK-0996.)
+        if let Err(e) = teams_cli::private_fs::create_private_file(&dir, &name) {
+            tracing::warn!("paste picture: {e}");
+            return QString::default();
+        }
         // SAFETY: a NUL-terminated path, written by Qt before returning.
         if unsafe { ost_save_clipboard_image(c.as_ptr()) } {
             QString::from(path.display().to_string().as_str())
         } else {
+            let _ = teams_cli::private_fs::remove_file_inside(&dir, &path);
             QString::default()
         }
     }
@@ -11023,8 +11037,9 @@ impl qobject::ChatBackend {
             .channel_post_outgoing(&channel, html, mentions, quote);
         // (The clip's recording, as Teams lists it with the message.)
         o.ams_references.extend(clip_id);
-        // (Its clip's files go once it has: TASK-0995.)
+        // (Its clip's and pictures' files go once it has: TASK-0995/0996.)
         o.local_files = clip_files;
+        o.local_files.extend(uploaded_picture_files(&media));
         self.submit_outgoing(o);
     }
 
@@ -17737,3 +17752,6 @@ mod send_paths_tests;
 #[cfg(test)]
 #[path = "backend_chat_sent_files_tests.rs"]
 mod sent_files_tests;
+#[cfg(test)]
+#[path = "backend_chat_sent_pictures_tests.rs"]
+mod sent_pictures_tests;

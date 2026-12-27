@@ -683,6 +683,10 @@ pub mod qobject {
         /// A folder for a feedback report's screenshots and files (created).
         #[qinvokable]
         fn feedback_dir(self: &Backend) -> QString;
+        /// A new file `name` in a feedback report's folder `dir` (made
+        /// owner-only) for a screenshot; "" when it can't be made.
+        #[qinvokable]
+        fn feedback_file(self: &Backend, dir: &QString, name: &QString) -> QString;
         /// Help (F1): the categories with their articles (docs/help):
         /// [{id, title, description, articles: [{id, category, title,
         /// description, featured, body}]}].
