@@ -23,7 +23,7 @@ const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
 const AUTHZ_PERSONAL: &str = "https://teams.live.com/api/auth/v2.0/authz/consumer";
 
 /// A form body's fields.
-fn form(r: &crate::test_support::Request) -> std::collections::HashMap<String, String> {
+pub(super) fn form(r: &crate::test_support::Request) -> std::collections::HashMap<String, String> {
     url::form_urlencoded::parse(&r.body).into_owned().collect()
 }
 

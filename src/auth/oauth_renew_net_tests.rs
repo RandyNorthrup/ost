@@ -35,7 +35,7 @@ fn throttled() -> Reply {
 
 /// Refused: the session ended (a personal account's refresh token spent
 /// or revoked).
-fn refused() -> Reply {
+pub(super) fn refused() -> Reply {
     Reply::json(
         400,
         json!({"error": "invalid_grant",

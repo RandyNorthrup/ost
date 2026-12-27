@@ -167,6 +167,10 @@ fn keyring_account() -> String {
 /// `OST_NO_KEYRING=1`: don't use the keyring; keep the tokens in the
 /// config file (an explicit opt-in for headless machines and CI).
 pub fn keyring_disabled() -> bool {
+    #[cfg(test)]
+    if test_keyring::store().is_some() {
+        return false;
+    }
     no_keyring_opt_in(std::env::var_os("OST_NO_KEYRING").as_deref())
 }
 
@@ -200,6 +204,10 @@ fn keyring_entry(tokens_in_keyring: impl FnOnce() -> bool) -> Option<Box<dyn Sec
 /// access to the session's Secret Service); otherwise, or when the portal
 /// gives no secret, the desktop keyring (Secret Service).
 fn open_secret_store() -> Option<Box<dyn SecretStore>> {
+    #[cfg(test)]
+    if let Some(store) = test_keyring::store() {
+        return Some(Box::new(store));
+    }
     if portal_secret::in_flatpak()
         && let Some(store) = Config::config_dir()
             .ok()
@@ -371,12 +379,37 @@ fn memory_hold(account: &str, held: Option<Held>) {
     }
 }
 
+/// Whether this run holds this profile's renewed tokens because the keyring
+/// refused their save (TASK-1027): the keyring has an earlier sign-in of the
+/// account, or one another run saved there since.
+pub(crate) fn holds_for_keyring() -> bool {
+    memory_held(&keyring_account()).is_some_and(|h| h.keyring_of.is_some())
+}
+
+/// The stored sign-in as the config file and the keyring have it, for a
+/// caller whose refresh token Microsoft refused: what this run held for the
+/// keyring is let go first (TASK-1044). A keyring that can't be read is the
+/// error, and what was held stays, or every later load would ask for it.
+pub(crate) fn load_without_held() -> Result<Config> {
+    if !holds_for_keyring() {
+        return Config::load();
+    }
+    let account = keyring_account();
+    let held = memory_held(&account);
+    memory_set(&account, None);
+    let stored = Config::load();
+    if stored.is_err() {
+        memory_hold(&account, held);
+    }
+    stored
+}
+
 /// Whether two identities are the same account: the same kind, the same
 /// object id (known on both sides; object ids are unique) and the same
 /// tenant, where two missing tenants are the same (a personal account has
 /// none) and a tenant known on one side only is not. The sign-in name
 /// isn't compared: it can move between accounts.
-fn same_account(
+pub(crate) fn same_account(
     a: &crate::identity::AccountIdentity,
     b: &crate::identity::AccountIdentity,
 ) -> bool {
@@ -517,6 +550,138 @@ pub(crate) mod test_config {
         };
         *lock(&slot) = Arc::new(config.clone());
         true
+    }
+}
+
+/// A keyring stand-in, and with [`test_keyring::Profile`] a whole profile
+/// on it: the sign-in's own load, save and sign-out run as in a release,
+/// without the user's files or keyring (TASK-1044).
+#[cfg(test)]
+#[cfg_attr(ost_coverage, coverage(off))]
+pub(crate) mod test_keyring {
+    use super::{Config, SecretStore, keyring_account, memory_set, write_private};
+    use crate::private_fs::test_home::TestHome;
+    use std::cell::{Cell, RefCell};
+    use std::path::PathBuf;
+    use std::rc::Rc;
+
+    /// A keyring that works, or one that refuses every call.
+    pub(crate) struct FakeStore {
+        pub(crate) working: Cell<bool>,
+        pub(crate) value: RefCell<Option<String>>,
+        /// How many times it was read.
+        pub(crate) gets: Cell<usize>,
+    }
+
+    impl FakeStore {
+        pub(crate) fn new(working: bool) -> Self {
+            Self {
+                working: Cell::new(working),
+                value: RefCell::new(None),
+                gets: Cell::new(0),
+            }
+        }
+    }
+
+    impl SecretStore for FakeStore {
+        fn get(&self) -> std::result::Result<Option<String>, String> {
+            self.gets.set(self.gets.get() + 1);
+            if !self.working.get() {
+                return Err("no Secret Service".into());
+            }
+            Ok(self.value.borrow().clone())
+        }
+        fn set(&self, json: &str) -> std::result::Result<(), String> {
+            if !self.working.get() {
+                return Err("no Secret Service".into());
+            }
+            *self.value.borrow_mut() = Some(json.to_string());
+            Ok(())
+        }
+        fn delete(&self) -> std::result::Result<(), String> {
+            if !self.working.get() {
+                return Err("no Secret Service".into());
+            }
+            *self.value.borrow_mut() = None;
+            Ok(())
+        }
+    }
+
+    impl SecretStore for Rc<FakeStore> {
+        fn get(&self) -> std::result::Result<Option<String>, String> {
+            (**self).get()
+        }
+        fn set(&self, json: &str) -> std::result::Result<(), String> {
+            (**self).set(json)
+        }
+        fn delete(&self) -> std::result::Result<(), String> {
+            (**self).delete()
+        }
+    }
+
+    thread_local! {
+        static HERE: RefCell<Option<(PathBuf, Rc<FakeStore>)>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn store() -> Option<Rc<FakeStore>> {
+        HERE.with(|h| h.borrow().as_ref().map(|(_, store)| store.clone()))
+    }
+
+    pub(super) fn config_dir() -> Option<PathBuf> {
+        HERE.with(|h| h.borrow().as_ref().map(|(dir, _)| dir.clone()))
+    }
+
+    /// This thread's profile until it's dropped, signed out: its own config
+    /// folder and keyring.
+    pub(crate) struct Profile {
+        home: TestHome,
+        pub(crate) keyring: Rc<FakeStore>,
+    }
+
+    impl Profile {
+        pub(crate) fn new() -> Self {
+            let home = TestHome::new("keyring");
+            home.profile(Some(&format!("t-{}", uuid::Uuid::new_v4().simple())));
+            let keyring = Rc::new(FakeStore::new(true));
+            HERE.with(|h| *h.borrow_mut() = Some((home.path().into(), keyring.clone())));
+            Self { home, keyring }
+        }
+
+        /// This run's state after the keyring, which has `earlier`, refused
+        /// its save of `renewed` (TASK-1027).
+        pub(crate) fn holds(&self, earlier: &Config, renewed: &Config) {
+            earlier.save().unwrap();
+            self.keyring.working.set(false);
+            renewed.save().unwrap();
+            self.keyring.working.set(true);
+            assert!(super::holds_for_keyring(), "the renewed tokens are held");
+        }
+
+        /// Another run of the profile signed out, and in again with `config`:
+        /// a process of its own, so what this one holds stays.
+        pub(crate) fn another_run_signs_in(&self, config: &Config) {
+            *self.keyring.value.borrow_mut() = Some(config.secrets().to_json());
+            let mut on_disk = config.clone_settings();
+            on_disk.tokens_in_keyring = true;
+            let text = toml::to_string_pretty(&on_disk).unwrap();
+            write_private(&self.home.path().join("config.toml"), text.as_bytes()).unwrap();
+        }
+
+        /// The refresh token in the keyring, when the file names the keyring.
+        pub(crate) fn stored(&self) -> Option<String> {
+            let file = std::fs::read_to_string(self.home.path().join("config.toml")).unwrap();
+            let file: Config = toml::from_str(&file).unwrap();
+            let entry = self.keyring.value.borrow().clone()?;
+            let secrets: super::Secrets = serde_json::from_str(&entry).unwrap();
+            secrets.refresh_token.filter(|_| file.tokens_in_keyring)
+        }
+    }
+
+    impl Drop for Profile {
+        fn drop(&mut self) {
+            memory_set(&keyring_account(), None);
+            HERE.with(|h| *h.borrow_mut() = None);
+        }
     }
 }
 
@@ -670,6 +835,10 @@ impl Config {
 
     /// Get config directory path
     pub fn config_dir() -> Result<PathBuf> {
+        #[cfg(test)]
+        if let Some(dir) = test_keyring::config_dir() {
+            return Ok(dir);
+        }
         let proj_dirs = ProjectDirs::from("com", "teams-cli", "teams-cli")
             .context("Could not determine config directory")?;
         let base = proj_dirs.config_dir().to_path_buf();
@@ -1772,8 +1941,8 @@ mod sign_out_tests {
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]
 mod storage_tests {
+    use super::test_keyring::FakeStore;
     use super::*;
-    use std::cell::RefCell;
 
     /// Only an explicit yes opts in to the token file: `OST_NO_KEYRING=0`,
     /// an empty value or a typo keeps the keyring.
@@ -1793,48 +1962,6 @@ mod storage_tests {
         {
             use std::os::unix::ffi::OsStrExt;
             assert!(!no_keyring_opt_in(Some(OsStr::from_bytes(b"\xff1"))));
-        }
-    }
-
-    /// A keyring that works, or one that refuses every call.
-    struct FakeStore {
-        working: std::cell::Cell<bool>,
-        value: RefCell<Option<String>>,
-        /// How many times it was read.
-        gets: std::cell::Cell<usize>,
-    }
-
-    impl FakeStore {
-        fn new(working: bool) -> Self {
-            Self {
-                working: std::cell::Cell::new(working),
-                value: RefCell::new(None),
-                gets: std::cell::Cell::new(0),
-            }
-        }
-    }
-
-    impl SecretStore for FakeStore {
-        fn get(&self) -> std::result::Result<Option<String>, String> {
-            self.gets.set(self.gets.get() + 1);
-            if !self.working.get() {
-                return Err("no Secret Service".into());
-            }
-            Ok(self.value.borrow().clone())
-        }
-        fn set(&self, json: &str) -> std::result::Result<(), String> {
-            if !self.working.get() {
-                return Err("no Secret Service".into());
-            }
-            *self.value.borrow_mut() = Some(json.to_string());
-            Ok(())
-        }
-        fn delete(&self) -> std::result::Result<(), String> {
-            if !self.working.get() {
-                return Err("no Secret Service".into());
-            }
-            *self.value.borrow_mut() = None;
-            Ok(())
         }
     }
 

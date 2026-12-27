@@ -158,6 +158,41 @@ pub async fn access_token_fresh(scope: &str) -> Result<(String, Option<u64>)> {
 }
 
 async fn access_token_with(scope: &str, force: bool) -> Result<(String, Option<u64>)> {
+    let held = held_for();
+    let token = access_token_once(scope, force).await;
+    if let Err(e) = &token
+        && renewed_since(held, e).await
+    {
+        // (boxed: kept out of every request's future)
+        return Box::pin(access_token_once(scope, force)).await;
+    }
+    token
+}
+
+/// The session and account a token request is made in, when it goes with
+/// tokens this run holds because the keyring refused them (TASK-1027).
+fn held_for() -> Option<(u64, Option<String>)> {
+    crate::config::holds_for_keyring().then(session_account)
+}
+
+fn session_account() -> (u64, Option<String>) {
+    let me = Config::shared().ok().and_then(|c| c.self_mri());
+    (SESSION.current(), me)
+}
+
+/// Whether to make a token request again that Azure AD refused (`e`): only
+/// one made with `held` tokens ([`held_for`]), whose account has them renewed
+/// now. A renewal alone says whether they or the keyring's are good
+/// ([`renew_locked`]): a request is refused for its own reasons too, such as
+/// a consent that's missing (TASK-1044).
+async fn renewed_since(held: Option<(u64, Option<String>)>, e: &anyhow::Error) -> bool {
+    held.is_some()
+        && super::spa::needs_renewal(e)
+        && matches!(Box::pin(refresh()).await, Ok(true))
+        && held == Some(session_account())
+}
+
+async fn access_token_once(scope: &str, force: bool) -> Result<(String, Option<u64>)> {
     // (read before the config: a sign-out or new sign-in after it ends
     // this request's session)
     let started = SESSION.current();
@@ -617,7 +652,8 @@ pub async fn refresh() -> Result<bool> {
 /// - A refresh token Azure AD refuses (the session ended:
 ///   [`super::spa::needs_renewal`]) signs the profile out, as Teams asks to
 ///   sign in again then, instead of every caller retrying a dead token
-///   (review H3.1).
+///   (review H3.1). Unless another sign-in of the account is stored
+///   ([`stored_instead`]): the renewal goes on with that one, once.
 /// - Any other failure still saves a personal account's rotated refresh
 ///   token (the one used is spent), and the tokens renewed before it.
 async fn renew_locked(
@@ -626,18 +662,18 @@ async fn renew_locked(
     started: u64,
     renew: Renew,
 ) -> Result<bool> {
-    let before = config.get_refresh_token();
-    let client = stored_client(config);
-    let result = if super::is_personal_flow(config.auth_flow.as_deref()) {
-        if renew == Renew::All {
-            tracing::info!("Refreshing the personal account's tokens...");
-        }
-        // (a middle tier or Graph token that couldn't be had is logged; the
-        // services that need it say so)
-        personal_tokens(&client, config, renew).await.map(|_| ())
-    } else {
-        work_tokens(&client, config).await
-    };
+    let mut before = config.get_refresh_token();
+    let mut result = renew_tokens(config, renew).await;
+    if let Err(e) = &result
+        && super::spa::needs_renewal(e)
+        && session.current() == started
+        && let Some(stored) = stored_instead(config, before.as_deref())?
+    {
+        tracing::info!("The refresh token was refused: using the sign-in stored since");
+        *config = stored;
+        before = config.get_refresh_token();
+        result = renew_tokens(config, renew).await;
+    }
     match result {
         Ok(()) => {
             let saved = session.commit(started, || config.save())?;
@@ -661,6 +697,40 @@ async fn renew_locked(
             }
             Err(e)
         }
+    }
+}
+
+/// The account's sign-in to go on with after Azure AD refused `config`'s
+/// refresh token (`refused`, before the renewal rotated it): the one the
+/// config file and the keyring have, when it's another one. This run may
+/// have held the refused one since the keyring refused its save (TASK-1027),
+/// and another run signed in since (TASK-1044). None when the refused one is
+/// what's stored: the sign-in ended. An error, which signs nobody out, when
+/// the keyring can't be read or has another account's.
+fn stored_instead(config: &Config, refused: Option<&str>) -> Result<Option<Config>> {
+    let stored = crate::config::load_without_held()?;
+    let token = stored.get_refresh_token();
+    if token.is_none() || token.as_deref() == refused {
+        return Ok(None);
+    }
+    let same = matches!((config.identity(), stored.identity()),
+        (Some(a), Some(b)) if crate::config::same_account(a, b));
+    anyhow::ensure!(same, "another account signed in to this profile meanwhile");
+    Ok(Some(stored))
+}
+
+/// The stored sign-in's tokens renewed into `config`, not saved.
+async fn renew_tokens(config: &mut Config, renew: Renew) -> Result<()> {
+    let client = stored_client(config);
+    if super::is_personal_flow(config.auth_flow.as_deref()) {
+        if renew == Renew::All {
+            tracing::info!("Refreshing the personal account's tokens...");
+        }
+        // (a middle tier or Graph token that couldn't be had is logged; the
+        // services that need it say so)
+        personal_tokens(&client, config, renew).await.map(|_| ())
+    } else {
+        work_tokens(&client, config).await
     }
 }
 
@@ -945,6 +1015,24 @@ pub async fn brokered_tokens_fresh(
 }
 
 async fn brokered_tokens_with(
+    app_client_id: &str,
+    app_origin: &str,
+    scope: &str,
+    claims: Option<&str>,
+    force: bool,
+) -> Result<TokenSet> {
+    let held = held_for();
+    let once = || brokered_tokens_once(app_client_id, app_origin, scope, claims, force);
+    let tokens = once().await;
+    if let Err(e) = &tokens
+        && renewed_since(held, e).await
+    {
+        return Box::pin(once()).await;
+    }
+    tokens
+}
+
+async fn brokered_tokens_once(
     app_client_id: &str,
     app_origin: &str,
     scope: &str,
@@ -2256,3 +2344,7 @@ mod renew_net_tests;
 #[cfg(test)]
 #[path = "oauth_to_its_save_net_tests.rs"]
 mod to_its_save_net_tests;
+
+#[cfg(test)]
+#[path = "oauth_held_net_tests.rs"]
+mod held_net_tests;
