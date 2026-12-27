@@ -449,6 +449,7 @@ fn answered_with(
         preheat,
         links: CallLinks::read(body, true, None),
         registered: serde_json::Value::Null,
+        leg: Default::default(),
     }
     .answered(acceptance, None)
 }

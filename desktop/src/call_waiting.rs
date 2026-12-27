@@ -46,6 +46,22 @@ pub(super) struct Held {
     mute_untold: bool,
 }
 
+impl Held {
+    /// The held call, when it was answered.
+    pub(super) fn answered(&self) -> Option<&ActiveCall> {
+        self.active.as_ref()
+    }
+
+    pub(super) fn answered_mut(&mut self) -> Option<&mut ActiveCall> {
+        self.active.as_mut()
+    }
+
+    /// The held call, when it was placed or joined.
+    pub(super) fn placed(&self) -> Option<&OutgoingCall> {
+        self.outgoing.as_ref()
+    }
+}
+
 /// How many calls can be on hold at once (Teams desktop: up to three held
 /// calls, docs/parity/calls.md §8).
 pub(super) const MAX_HELD: usize = 3;

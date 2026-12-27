@@ -1449,6 +1449,7 @@ async fn a_description_refused_while_the_leg_moves_goes_to_the_new_leg() {
     let new_descriptions = format!("{LEG}/descriptions2/");
     let moved = c.retarget(LegLinks {
         call_leg: leg("callLeg2"),
+        keep_alive_secs: None,
         hold: Some(leg("hold2")),
         transfer: Some(leg("transfer2")),
         replacement: Some(leg("replace2")),
@@ -1470,6 +1471,7 @@ async fn a_description_refused_while_the_leg_moves_goes_to_the_new_leg() {
     // A second move owes nothing (nothing of ours is sending).
     assert!(!c.retarget(LegLinks {
         call_leg: leg("callLeg3"),
+        keep_alive_secs: None,
         hold: None,
         transfer: None,
         replacement: None,
@@ -3805,4 +3807,81 @@ async fn a_placed_calls_no_audio_hands_a_shut_mic_to_the_call_after_it() {
              {theirs}, hold counts {hold_counts}): the mic handed on"
         );
     }
+}
+
+// --- The leg's callbacks (TASK-1042) --------------------------------------
+
+#[tokio::test]
+async fn a_new_trouter_address_has_the_leg_take_the_calls_callbacks_there() {
+    let server = server();
+    let c = call();
+    crate::trouter::test_endpoint::set(Some((NEW_SESSION.into(), NEW_EP.into())));
+    assert!(c.leg_behind_live_session());
+    let update = c.leg_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    assert!(!c.leg_behind_live_session(), "asked once per address");
+    crate::trouter::test_endpoint::set(None);
+    update.send().await.unwrap();
+    let req = only(&server, &leg("callLeg"));
+    assert_eq!(req.method, "POST");
+    assert_eq!(req.header("x-skypetoken"), Some("test-skype"));
+    let told = &req.json()["callParticipantUpdate"];
+    assert_eq!(told["links"]["end"], new_cb("call/end/"));
+    assert_eq!(
+        told["links"]["mediaRenegotiation"],
+        new_cb("call/mediaRenegotiation/")
+    );
+    assert!(told["links"].get("holdCompletion").is_none());
+    assert_eq!(
+        told["clientContentForMediaController"],
+        json!({
+            "controlVideoStreaming": new_cb("call/controlVideoStreaming/"),
+            "csrcInfo": new_cb("call/csrcInfo/"),
+            "dominantSpeakerInfo": new_cb("call/dominantSpeakerInfo/"),
+        })
+    );
+}
+
+/// The address changes while a hold is out: its completion's callback was
+/// given at the old one, so the leg is told of it too.
+#[tokio::test]
+async fn a_hold_that_is_out_has_its_completion_moved_too() {
+    let server = server();
+    server.json(
+        "POST",
+        &leg("hold"),
+        200,
+        json!({ "links": { "resume": leg("resume") } }),
+    );
+    let mut c = call();
+    let _ = c.hold(true).await;
+    let update = c.leg_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    assert_eq!(
+        update.body()["callParticipantUpdate"]["links"]["holdCompletion"],
+        new_cb("call/holdCompletion/")
+    );
+}
+
+#[tokio::test]
+async fn a_moved_leg_is_told_when_the_old_one_wasnt() {
+    let server = server();
+    let mut c = call();
+    let old = c.leg_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    // The call moves first. (One without a leg keeps this one, and so does
+    // a redirection: Teams 26334 reads none.)
+    let event = |path: &str, links: Value| {
+        json!({ "callAgentPath": path, "body": { "links": links, "callKeepAliveInterval": 120 } })
+            .to_string()
+    };
+    let ack = "call/mediaAcknowledgement/";
+    let to = json!({ "callLeg": leg("callLeg2") });
+    assert!(leg_retarget(&event(ack, json!({ "hold": leg("h") }))).is_none());
+    assert!(leg_retarget(&event("call/redirection/", to.clone())).is_none());
+    let links = leg_retarget(&event(ack, to)).unwrap();
+    assert_eq!(links.keep_alive_secs, Some(120));
+    c.retarget(links);
+    assert!(old.send().await.is_err());
+    let update = c.leg_update_for(NEW_SESSION, NEW_EP).expect("an update");
+    update.send().await.unwrap();
+    only(&server, &leg("callLeg2"));
+    assert!(server.requests_to(&leg("callLeg")).is_empty());
 }

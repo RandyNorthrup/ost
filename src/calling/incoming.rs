@@ -327,6 +327,11 @@ struct LocalParticipant {
     /// This call's callback tag ([`call_tag_of`]), as a placed
     /// call's ([`super::outgoing::new_call_tag`]).
     call_tag: Option<String>,
+    /// The endpoint id its callbacks go under once they moved to a newer
+    /// Trouter session (TASK-1042): `endpoint_id` stays the one that joined.
+    callback_epid: Option<String>,
+    /// The call callbacks given so far.
+    given: super::call_links::Given,
 }
 
 impl LocalParticipant {
@@ -342,7 +347,15 @@ impl LocalParticipant {
 
     /// A callback URL on our Trouter socket, as Teams builds them.
     fn callback(&self, path: &str) -> String {
-        signaling::trouter_callback(&self.trouter_surl, &self.endpoint_id, path)
+        self.given.note(path);
+        let (surl, epid) = self.base();
+        signaling::trouter_callback(&surl, &epid, path)
+    }
+
+    /// The callback base its callbacks are given under now.
+    fn base(&self) -> (String, String) {
+        let epid = self.callback_epid.as_ref().unwrap_or(&self.endpoint_id);
+        (self.trouter_surl.clone(), epid.clone())
     }
 }
 
@@ -1459,7 +1472,7 @@ pub struct ActiveCall {
     /// The accepted leg (the acceptance's callLeg link), for keep-alives
     /// and hang-up.
     call_leg: Option<String>,
-    keep_alive: Option<AbortOnDrop<()>>,
+    keep_alive: Option<super::call_links::Leg>,
     audio: Option<MediaSession>,
     /// The SDES media's mic: what mutes it, kept apart (see [`SdesMic`]).
     sdes_mic: SdesMic,
@@ -1533,14 +1546,6 @@ impl SdesMic {
     fn shut(&self) -> bool {
         use std::sync::atomic::Ordering::SeqCst;
         self.muted.load(SeqCst) || self.held.load(SeqCst) || self.no_audio.load(SeqCst)
-    }
-}
-
-impl Drop for ActiveCall {
-    fn drop(&mut self) {
-        if let Some(k) = self.keep_alive.take() {
-            k.abort();
-        }
     }
 }
 
@@ -1715,6 +1720,8 @@ impl ActiveCall {
                 participant_id: "pid-1".into(),
                 trouter_surl: String::new(),
                 call_tag: Some("a1b2c3d4e5f6".into()),
+                callback_epid: None,
+                given: Default::default(),
             }),
             hold_link: None,
             resume_link: None,
@@ -2262,6 +2269,64 @@ impl ActiveCall {
     /// it was answered with one (TASK-0661).
     pub fn call_tag(&self) -> Option<&str> {
         self.me.as_ref()?.call_tag.as_deref()
+    }
+
+    /// The request that has its leg take the call's callbacks at the Trouter
+    /// session (`surl`, `epid`), as a placed call's does (TASK-1042). The
+    /// call's new requests name that address from here on.
+    pub fn leg_update_for(
+        &mut self,
+        surl: &str,
+        epid: &str,
+    ) -> Option<super::call_links::LegUpdate> {
+        self.leg();
+        let me = self.me.as_mut()?;
+        let live = callback_base(surl, epid, me.call_tag.as_deref());
+        me.trouter_surl = live.0.clone();
+        me.callback_epid = Some(live.1.clone());
+        self.keep_alive.as_ref()?.update_for(&live)
+    }
+
+    /// Whether its leg is still to be told of the live Trouter session.
+    pub fn leg_behind_live_session(&self) -> bool {
+        let (Some(me), Some((surl, epid))) = (&self.me, crate::trouter::current_endpoint()) else {
+            return false;
+        };
+        let live = callback_base(&surl, &epid, me.call_tag.as_deref());
+        self.keep_alive.as_ref().is_some_and(|l| l.behind(&live))
+    }
+
+    /// The service moved this call to another leg
+    /// ([`super::outgoing::leg_retarget`]): keep-alives and the hang-up go to
+    /// that one. Another call's event (by its tag) changes nothing.
+    pub fn retarget(&mut self, event: &str) -> bool {
+        let tag = serde_json::from_str::<serde_json::Value>(event)
+            .ok()
+            .and_then(|v| str_at(&v, "/callTag"));
+        if !tag_owns(self.call_tag(), tag.as_deref()) {
+            return false;
+        }
+        let Some(links) = super::outgoing::leg_retarget(event) else {
+            return false;
+        };
+        let (http, key) = (crate::auth::token_hosts::http_client(), self.key.clone());
+        let Some(leg) = self.leg() else {
+            return false;
+        };
+        leg.at_link(&links.call_leg, links.keep_alive_secs, &http, &key);
+        self.call_leg = Some(links.call_leg);
+        true
+    }
+
+    /// The call's leg; for a call whose acceptance gave no link, one that
+    /// remembers where its callbacks are until a link comes.
+    fn leg(&mut self) -> Option<&mut super::call_links::Leg> {
+        let me = self.me.as_ref()?;
+        Some(self.keep_alive.get_or_insert_with(|| {
+            let mut leg = super::call_links::Leg::new(me.base(), me.given.clone());
+            leg.start();
+            leg
+        }))
     }
 
     /// The merge leg last seen for `mri`.
@@ -2901,7 +2966,7 @@ impl ActiveCall {
         }
         self.webrtc = None;
         if let Some(k) = self.keep_alive.take() {
-            k.abort();
+            k.end();
         }
         // On the leg the acceptance gave (every answer is Teams' callAcceptance
         // now, TASK-0661), else on the invitation's end link.
@@ -3525,7 +3590,7 @@ async fn accept_with_keep_alive(
     me: Option<&LocalParticipant>,
     with_video: bool,
     microphone_on: bool,
-) -> Result<(CallLeg, Option<AbortOnDrop<()>>)> {
+) -> Result<(CallLeg, Option<super::call_links::Leg>)> {
     let leg = match me {
         Some(me) => accept_v2(http, skype_token, notification, me, with_video).await,
         None => {
@@ -3538,77 +3603,16 @@ async fn accept_with_keep_alive(
     // The call controller drops legs that stop sending keep-alives. The
     // task is the call's from here: dropped with the answer (cancelled
     // while the media connects) or the call, it stops.
-    let keep_alive = leg.url.clone().map(|url| {
-        let secs = leg
-            .keep_alive_secs
-            .unwrap_or(DEFAULT_KEEP_ALIVE_SECS)
-            .clamp(15, 600);
-        let (http, key) = (http.clone(), key.clone());
-        AbortOnDrop::spawn(keep_leg_alive(
-            http,
-            key,
-            url,
-            std::time::Duration::from_secs(secs),
-        ))
+    let keep_alive = leg.url.as_ref().map(|url| {
+        let given = me.map(|m| m.given.clone()).unwrap_or_default();
+        let at = me.map(LocalParticipant::base).unwrap_or_default();
+        let mut kept = super::call_links::Leg::new(at, given);
+        kept.at_link(url, leg.keep_alive_secs, http, key);
+        kept.start();
+        kept
     });
 
     Ok((leg, keep_alive))
-}
-
-/// Keep a call leg alive every `every` until the leg is gone (404 or
-/// 410: the call ended without us hearing). Each goes with the Skype token
-/// stored now, renewed when due: a call can outlast the token it was
-/// answered with (a personal account's lasts 8 hours). A refused token
-/// (401) is renewed for the next one. Only the call's own account's
-/// ([`super::call_account`]): with another account signed in, its own
-/// token while valid, else none is sent.
-async fn keep_leg_alive(
-    http: reqwest::Client,
-    key: super::call_account::CallKey,
-    url: String,
-    every: std::time::Duration,
-) {
-    if !is_service_link(&url) {
-        tracing::warn!("Call keep-alive: not a Teams service link");
-        return;
-    }
-    loop {
-        tokio::time::sleep(every).await;
-        let Some(token) = key.skype_token().await else {
-            tracing::info!("Call keep-alive: the call's sign-in is gone; not sent");
-            continue;
-        };
-        super::call_request::dev_delay("Call keep-alive").await;
-        let sent = http
-            .post(&url)
-            .header("X-Skypetoken", &token)
-            .json(&serde_json::json!({}))
-            .send()
-            .await;
-        match sent.map(|r| r.status()) {
-            Ok(status) if status.is_success() => {
-                tracing::info!("Call keep-alive: HTTP {status}");
-            }
-            Ok(status) if matches!(status.as_u16(), 404 | 410) => {
-                tracing::info!("Call keep-alive: HTTP {status}, the leg is gone; stopping");
-                return;
-            }
-            Ok(status) if status == reqwest::StatusCode::UNAUTHORIZED => {
-                // (Only the call's own account is renewed: another's isn't
-                // the call's to renew.)
-                if key.is_the_store() {
-                    tracing::warn!("Call keep-alive: HTTP {status}; renewing the token");
-                    if let Err(e) = crate::auth::oauth::refresh().await {
-                        tracing::warn!("Call keep-alive: token renewal failed: {e:#}");
-                    }
-                } else {
-                    tracing::warn!("Call keep-alive: HTTP {status}");
-                }
-            }
-            Ok(status) => tracing::warn!("Call keep-alive failed: HTTP {status}"),
-            Err(e) => tracing::warn!("Call keep-alive failed to send: {e}"),
-        }
-    }
 }
 
 fn modalities(video: bool) -> serde_json::Value {
@@ -3662,6 +3666,8 @@ fn local_participant_for(
         participant_id,
         trouter_surl,
         call_tag,
+        callback_epid: None,
+        given: Default::default(),
     })
 }
 
@@ -3687,6 +3693,13 @@ fn call_tag_of(id: &str) -> Option<String> {
 /// placed call's.
 fn tagged_surl(surl: &str, tag: &str) -> String {
     format!("{}/x{tag}/", surl.trim_end_matches('/'))
+}
+
+/// A call's callback base at the Trouter session (`surl`, `epid`), under
+/// its tag when it has one.
+fn callback_base(surl: &str, epid: &str, tag: Option<&str>) -> (String, String) {
+    let surl = tag.map_or_else(|| surl.to_string(), |t| tagged_surl(surl, t));
+    (surl, epid.to_string())
 }
 
 fn invitation_link(
@@ -3839,9 +3852,6 @@ struct CallLeg {
     media_descriptions: Option<String>,
     keep_alive_secs: Option<u64>,
 }
-
-/// Keep-alive period when the service does not name one.
-const DEFAULT_KEEP_ALIVE_SECS: u64 = 45;
 
 /// Whether a call event is the other side's re-offer.
 pub fn is_renegotiation_event(json: &str) -> bool {

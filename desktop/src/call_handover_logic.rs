@@ -113,15 +113,22 @@ impl Turns {
     }
 }
 
-/// The service moved our leg (`links`): the placed call shown takes the
-/// new leg's links. That call and what it sends, when that must now be
-/// described to the new leg; None when nothing need be, or no placed call
-/// is shown (hung up meanwhile).
-pub(super) fn leg_moved(
-    slot: &mut CallSlot,
+/// The service moved our leg (`links`, named by `event`): the placed call
+/// shown takes the new leg's links. That call and what it sends, when that
+/// must now be described to the new leg; None when nothing need be, or no
+/// placed call is shown (hung up meanwhile, or the call is an answered one:
+/// its keep-alives and hang-up follow its leg, TASK-1042).
+pub(super) fn leg_moved<'a>(
+    slot: &'a mut CallSlot,
     links: teams_cli::calling::outgoing::LegLinks,
-) -> Option<(&mut OutgoingCall, Sending)> {
-    let call = slot.outgoing.as_mut()?;
+    event: &str,
+) -> Option<(&'a mut OutgoingCall, Sending)> {
+    let Some(call) = slot.outgoing.as_mut() else {
+        if slot.active.as_mut().is_some_and(|c| c.retarget(event)) {
+            tracing::info!("the answered call's leg moved");
+        }
+        return None;
+    };
     if !call.retarget(links) {
         return None;
     }

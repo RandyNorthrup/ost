@@ -204,28 +204,68 @@ fn a_replacement_without_a_name_is_an_unknown_caller() {
     assert_eq!((shown.peer, shown.peer_id), (unknown, String::new()));
 }
 
-/// A `call/mediaAcknowledgement/` that moved our leg to `leg`.
-fn moved_to(leg: &str) -> teams_cli::calling::outgoing::LegLinks {
+/// A `call/mediaAcknowledgement/` moved our leg to `leg`: the call tagged
+/// `tag`'s, when it says so.
+fn leg_moves<'a>(
+    slot: &'a mut CallSlot,
+    leg: &str,
+    tag: Option<&str>,
+) -> Option<(&'a mut OutgoingCall, Sending)> {
     let event = json!({
         "callAgentPath": "call/mediaAcknowledgement/",
+        "callTag": tag,
         "body": { "links": {
             "callLeg": test_call::leg(leg),
             "updateMediaDescriptions": test_call::leg("descriptions2"),
         } },
-    });
-    teams_cli::calling::outgoing::leg_retarget(&event.to_string()).expect("a moved leg")
+    })
+    .to_string();
+    let links = teams_cli::calling::outgoing::leg_retarget(&event).expect("a moved leg");
+    leg_moved(slot, links, &event)
 }
 
 /// Hung up while the leg moved: there is no call to give the links to. An
-/// answered call isn't one that moves.
-#[test]
-fn a_leg_that_moves_after_the_hang_up_changes_nothing() {
+/// answered call has nothing to describe to its new leg.
+#[tokio::test]
+async fn a_leg_that_moves_after_the_hang_up_changes_nothing() {
     let _server = MockServer::start();
     let mut slot = CallSlot::default();
-    assert!(leg_moved(&mut slot, moved_to("callLeg2")).is_none());
+    assert!(leg_moves(&mut slot, "callLeg2", None).is_none());
     slot.active = Some(answered());
-    assert!(leg_moved(&mut slot, moved_to("callLeg2")).is_none());
+    assert!(leg_moves(&mut slot, "callLeg2", None).is_none());
     assert!(slot.active.is_some());
+}
+
+/// An answered call follows its leg (TASK-1042): what is said to the leg
+/// goes to the new one from then on. An event of another call moves it
+/// nowhere.
+#[tokio::test]
+async fn an_answered_call_follows_its_own_leg_alone() {
+    let server = MockServer::start();
+    server.sign_in();
+    let (first, second) = (test_call::leg("answered1"), test_call::leg("answered2"));
+    server.json("POST", &first, 200, json!({}));
+    server.json("POST", &second, 200, json!({}));
+    let call = answered();
+    let tag = call.call_tag().expect("its tag").to_string();
+    let mut slot = CallSlot {
+        active: Some(call),
+        ..Default::default()
+    };
+    // Each new push address is something its leg is told.
+    let session = "https://pub-ent-usea-02-t.trouter.teams.microsoft.com/v4/f/def/";
+    let mut told = Vec::new();
+    for (leg, whose, epid) in [
+        ("answered1", tag.as_str(), "ep-2"),
+        ("answered2", "another", "ep-3"),
+        ("answered2", tag.as_str(), "ep-4"),
+    ] {
+        assert!(leg_moves(&mut slot, leg, Some(whose)).is_none());
+        let moves = links_moves::take(&mut slot, session, epid);
+        moves.send_rest(|| true).await;
+        told.push([&first, &second].map(|l| server.requests_to(l).len()));
+    }
+    assert_eq!(told, [[1, 0], [2, 0], [2, 1]]);
 }
 
 /// Let in from the lobby, a description the old leg refused is owed to the
@@ -251,7 +291,7 @@ async fn a_moved_leg_is_described_once_and_the_same_leg_not_again() {
         outgoing: Some(call),
         ..Default::default()
     };
-    let (call, sent) = leg_moved(&mut slot, moved_to("callLeg2")).expect("owed");
+    let (call, sent) = leg_moves(&mut slot, "callLeg2", None).expect("owed");
     // Neither camera nor share is on: that is what the new leg is told.
     assert_eq!(sent, Sending::default());
     call.describe_media_request(sent.camera, sent.sharing)
@@ -260,7 +300,7 @@ async fn a_moved_leg_is_described_once_and_the_same_leg_not_again() {
     assert_eq!(server.requests_to(&new).len(), 1, "told on the new leg");
 
     assert!(
-        leg_moved(&mut slot, moved_to("callLeg2")).is_none(),
+        leg_moves(&mut slot, "callLeg2", None).is_none(),
         "the leg we're already on isn't told again"
     );
     let call = slot.outgoing.as_ref().expect("the call goes on");

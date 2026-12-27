@@ -26,6 +26,8 @@ fn me() -> LocalParticipant {
         participant_id: "pid-1".into(),
         trouter_surl: SURL.into(),
         call_tag: None,
+        callback_epid: None,
+        given: Default::default(),
     }
 }
 
@@ -529,52 +531,6 @@ async fn a_call_whose_media_failed_is_hung_up_and_the_answer_fails() {
 }
 
 #[tokio::test]
-async fn keep_alives_use_the_stored_token_and_stop_once_the_leg_is_gone() {
-    let server = MockServer::start();
-    // The stored sign-in's Skype token is "test-skype"; the call started
-    // with an older one, which keep-alives no longer send.
-    server.sign_in();
-    server.sequence(
-        "POST",
-        &cc("leg"),
-        vec![
-            crate::test_support::Reply::json(200, json!({})),
-            crate::test_support::Reply::json(404, json!({})),
-        ],
-    );
-    let http = crate::auth::token_hosts::http_client();
-    tokio::time::timeout(
-        std::time::Duration::from_secs(10),
-        keep_leg_alive(
-            http,
-            crate::calling::call_account::CallKey::of_store().with_own(
-                crate::auth::StoredToken::new("token-at-answer".into(), Some(3600)),
-            ),
-            cc("leg"),
-            std::time::Duration::from_millis(5),
-        ),
-    )
-    .await
-    .expect("the keep-alives stop once the leg is gone");
-    let sent = server.requests_to(&cc("leg"));
-    assert_eq!(sent.len(), 2);
-    assert!(
-        sent.iter()
-            .all(|r| r.header("x-skypetoken") == Some("test-skype"))
-    );
-    // A leg that isn't a Teams service gets nothing.
-    let http = crate::auth::token_hosts::http_client();
-    keep_leg_alive(
-        http,
-        Default::default(),
-        "https://evil.example/leg".into(),
-        std::time::Duration::from_millis(1),
-    )
-    .await;
-    assert!(server.requests_to("https://evil.example/").is_empty());
-}
-
-#[tokio::test]
 async fn an_invitation_with_nothing_to_answer_is_refused() {
     let server = MockServer::start();
     let call = IncomingCall {
@@ -820,7 +776,7 @@ async fn accepting_a_forked_call_reads_its_legs_links_and_keeps_it_alive() {
     assert_eq!(leg.keep_alive_secs, Some(30));
     // The leg is kept alive (every 30 s; stopped here).
     let keep_alive = keep_alive.expect("a keep-alive for the leg");
-    keep_alive.abort();
+    keep_alive.end();
 
     let body = server.requests_to(&cc("accept"))[0].json();
     let a = &body["callAcceptance"];
@@ -1578,7 +1534,7 @@ async fn ringing_calls_are_declined_and_answered_calls_hung_up_on_their_legs() {
 
     let mut call = active(notification(legacy(None)), Some(me()));
     call.call_leg = Some(cc("leg"));
-    call.keep_alive = Some(AbortOnDrop::spawn(std::future::pending::<()>()));
+    call.keep_alive = Some(Default::default());
     a.hang_up(call).await.unwrap();
     let leg = &server.requests_to(&cc("leg"))[0];
     assert_eq!(leg.method, "DELETE");
@@ -2111,6 +2067,34 @@ async fn a_media_change_needs_the_conversation_a_renegotiation_link_and_media() 
     call.media_descriptions = Some((cc("descriptions"), std::sync::atomic::AtomicU64::new(1)));
     assert!(call.media_descriptions_request().is_none());
     assert!(server.requests().is_empty());
+}
+
+// --- The leg at a new push address (TASK-1042) ----------------------------
+
+#[tokio::test]
+async fn an_answered_calls_leg_moves_to_a_new_address_and_follows_a_retarget() {
+    let _server = MockServer::start();
+    let mut call = active(notification(legacy(None)), Some(me()));
+    let session = "https://pub-ent-uswe-02-t.trouter.teams.microsoft.com/v4/f/def/";
+    call.me.as_ref().unwrap().callback("call/end/");
+    // No leg yet: told as soon as one comes.
+    assert!(call.leg_update_for(session, "ep-2").is_none());
+    let moved = json!({ "callAgentPath": "call/mediaAcknowledgement/",
+        "body": { "links": { "callLeg": cc("leg") } } });
+    assert!(call.retarget(&moved.to_string()));
+    assert_eq!(call.call_leg, Some(cc("leg")));
+    crate::trouter::test_endpoint::set(Some((session.into(), "ep-2".into())));
+    assert!(call.leg_behind_live_session());
+    let update = call.leg_update_for(session, "ep-2").expect("an update");
+    assert!(!call.leg_behind_live_session());
+    crate::trouter::test_endpoint::set(None);
+    let end = signaling::trouter_callback(session, "ep-2", "call/end/");
+    assert_eq!(
+        update.body()["callParticipantUpdate"]["links"],
+        json!({ "end": end })
+    );
+    // Still the endpoint that joined.
+    assert_eq!(call.endpoint_id(), Some("ep-1"));
 }
 
 // --- Answering a WebRTC offer (TASK-0657.06) ---------------------------

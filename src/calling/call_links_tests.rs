@@ -1,0 +1,533 @@
+// SPDX-FileCopyrightText: Copyright the OST contributors
+// SPDX-License-Identifier: MIT
+
+//! The keep-alives and their timing on Tokio's paused clock, with requests
+//! that only note when they went, and the leg's requests against the local
+//! HTTPS test server.
+
+use super::*;
+use crate::calling::outgoing::test_call;
+use crate::test_support::{MockServer, Reply};
+use std::collections::VecDeque;
+
+const EVERY: Duration = Duration::from_secs(100);
+
+/// A request that notes when it went (seconds since the test began) and
+/// where, takes a while, and is answered with the next of `replies` (a
+/// status that failed; none left: taken).
+#[derive(Clone)]
+struct Noted {
+    url: &'static str,
+    began: Instant,
+    takes: Duration,
+    sent: Arc<Mutex<Vec<(u64, &'static str)>>>,
+    out: Arc<Mutex<(u32, u32)>>,
+    replies: Arc<Mutex<VecDeque<u16>>>,
+    key: CallKey,
+}
+
+impl Noted {
+    fn new(replies: &[u16]) -> Self {
+        Self {
+            url: "https://a/",
+            began: Instant::now(),
+            takes: Duration::ZERO,
+            sent: Default::default(),
+            out: Default::default(),
+            replies: Arc::new(Mutex::new(replies.iter().copied().collect())),
+            key: CallKey::default(),
+        }
+    }
+
+    fn at(&self, url: &'static str) -> Self {
+        Self {
+            url,
+            ..self.clone()
+        }
+    }
+
+    fn times(&self) -> Vec<u64> {
+        lock(&self.sent).iter().map(|(at, _)| *at).collect()
+    }
+}
+
+impl Kept for Noted {
+    fn url(&self) -> &str {
+        self.url
+    }
+
+    fn every(&self) -> Duration {
+        EVERY
+    }
+
+    fn key(&self) -> &CallKey {
+        &self.key
+    }
+
+    async fn post(&self) -> Result<Value> {
+        lock(&self.sent).push((self.began.elapsed().as_secs(), self.url));
+        {
+            let mut out = lock(&self.out);
+            out.0 += 1;
+            out.1 = out.1.max(out.0);
+        }
+        tokio::time::sleep(self.takes).await;
+        lock(&self.out).0 -= 1;
+        match lock(&self.replies).pop_front() {
+            Some(s) => {
+                let status = reqwest::StatusCode::from_u16(s).unwrap();
+                Err(Refused::new(status, format!("HTTP {s}")).into())
+            }
+            None => Ok(Value::Null),
+        }
+    }
+
+    fn stops(status: Option<u16>) -> bool {
+        leg_gone(status)
+    }
+}
+
+/// A call that keeps `r` alive from now on.
+fn keeping(r: &Noted) -> Keeping<Noted> {
+    let mut k = Keeping::default();
+    k.keeper.keep(r.clone());
+    k.start(Instant::now());
+    k
+}
+
+async fn secs(s: u64) {
+    tokio::time::sleep(Duration::from_secs(s)).await;
+}
+
+#[test]
+fn the_periods_are_teams() {
+    // 0.9 x callKeepAliveInterval; 45 s when the service says nothing.
+    assert_eq!(leg_period(Some(600)), Duration::from_secs(540));
+    assert_eq!(leg_period(Some(1800)), Duration::from_secs(1620));
+    assert_eq!(leg_period(None), Duration::from_millis(40_500));
+    // Never a storm, and never past what a timer takes.
+    assert_eq!(leg_period(Some(0)), Duration::from_millis(13_500));
+    assert_eq!(leg_period(Some(u64::MAX)), Duration::from_secs(77_760));
+}
+
+#[test]
+fn only_a_leg_that_is_gone_stops() {
+    assert!(leg_gone(Some(404)) && leg_gone(Some(410)));
+    for s in [None, Some(401), Some(403), Some(429), Some(503)] {
+        assert!(!leg_gone(s), "{s:?}");
+    }
+}
+
+#[test]
+fn the_interval_is_read_from_the_message_or_its_part() {
+    let own = json!({ "callKeepAliveInterval": 60, "links": {} });
+    assert_eq!(keep_alive_interval(&own), Some(60));
+    let part = json!({ "debugContent": {}, "callAcceptance": { "callKeepAliveInterval": 90 } });
+    assert_eq!(keep_alive_interval(&part), Some(90));
+    assert_eq!(keep_alive_interval(&json!({ "links": {} })), None);
+    assert_eq!(keep_alive_interval(&Value::Null), None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn each_answer_starts_the_time_anew() {
+    let mut r = Noted::new(&[]);
+    r.takes = Duration::from_secs(7);
+    let k = keeping(&r);
+    secs(250).await;
+    // The second counts from the first's answer, not from its start.
+    assert_eq!(r.times(), [100, 207]);
+    // Another request's answer (a move to a new address) counts too.
+    k.keeper.send(&r).await.unwrap();
+    secs(101).await;
+    assert_eq!(r.times(), [100, 207, 250, 357]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failure_that_may_pass_is_tried_at_the_next_time_and_one_for_good_stops() {
+    let r = Noted::new(&[503, 429, 401, 404]);
+    let k = keeping(&r);
+    secs(1000).await;
+    assert_eq!(r.times(), [100, 200, 300, 400]);
+    // The link was dropped: nothing goes there any more, the same one given
+    // again included.
+    k.keeper.keep(r.clone());
+    assert!(k.keeper.send(&r).await.is_err());
+    secs(300).await;
+    assert_eq!(r.times().len(), 4);
+    // A new link (let in from the lobby, moved to another leg) is kept.
+    k.keeper.keep(r.at("https://b/"));
+    secs(150).await;
+    assert_eq!(lock(&r.sent).last(), Some(&(1400, "https://b/")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_from_the_link_before_says_nothing_of_the_new_one() {
+    let mut r = Noted::new(&[404]);
+    r.takes = Duration::from_secs(20);
+    let k = keeping(&r);
+    secs(110).await;
+    // Out to a/ as the call moves to b/; a/ then says it's gone.
+    k.keeper.keep(r.at("https://b/"));
+    secs(120).await;
+    assert_eq!(*lock(&r.sent), [(100, "https://a/"), (210, "https://b/")]);
+    // And a request made for a/ isn't sent any more.
+    assert!(k.keeper.send(&r).await.is_err());
+    assert_eq!(r.times().len(), 2);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_overdue_keep_alive_goes_once() {
+    let r = Noted::new(&[]);
+    let _k = keeping(&r);
+    tokio::task::yield_now().await;
+    // The laptop slept through ten of them.
+    tokio::time::advance(EVERY * 10).await;
+    secs(50).await;
+    assert_eq!(r.times(), [1000]);
+    secs(51).await;
+    assert_eq!(r.times(), [1000, 1100]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn never_two_at_once() {
+    let mut r = Noted::new(&[]);
+    r.takes = Duration::from_secs(30);
+    let k = keeping(&r);
+    secs(110).await;
+    // A move while the keep-alive is out waits for its answer.
+    k.keeper.send(&r).await.unwrap();
+    assert_eq!(r.times(), [100, 130]);
+    // The keep-alive that comes due while a move is out isn't sent after it:
+    // the move's answer started the time anew.
+    secs(90).await;
+    r.takes = Duration::from_secs(30);
+    k.keeper.send(&r).await.unwrap();
+    secs(99).await;
+    assert_eq!(r.times(), [100, 130, 250]);
+    assert_eq!(lock(&r.out).1, 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_goes_once_the_call_ended() {
+    let mut r = Noted::new(&[]);
+    r.takes = Duration::from_secs(30);
+    let k = keeping(&r);
+    secs(110).await;
+    // One is out, a move waits behind it, and the call is hung up.
+    let (keeper, waiting) = (k.keeper.clone(), r.clone());
+    let moved = tokio::spawn(async move { keeper.send(&waiting).await });
+    tokio::task::yield_now().await;
+    let keeper = k.keeper.clone();
+    k.end();
+    let e = moved.await.unwrap().unwrap_err();
+    assert!(e.to_string().contains("the call ended"), "{e}");
+    secs(1000).await;
+    assert_eq!(r.times(), [100]);
+    // Nor is a link taken up that comes after the end.
+    keeper.keep(r.at("https://b/"));
+    assert!(keeper.request().is_none());
+    // Dropped (the other side hung up) is ended too.
+    let r = Noted::new(&[]);
+    drop(keeping(&r));
+    secs(1000).await;
+    assert!(r.times().is_empty());
+}
+
+// --- The leg --------------------------------------------------------------
+
+fn base(n: u32) -> Base {
+    (format!("https://t/{n}/x1/"), format!("ep-{n}"))
+}
+
+#[test]
+fn the_leg_is_told_once_per_address() {
+    let mut at = LegAt {
+        taken: base(1),
+        asked: None,
+    };
+    assert!(!at.owes(&base(1), "a"));
+    assert!(at.owes(&base(2), "a"));
+    at.asked = Some((base(2), "a".into()));
+    // Asked: not again, answered or not.
+    assert!(!at.owes(&base(2), "a"));
+    // The call moved to another leg before the old one took it.
+    assert!(at.owes(&base(2), "b"));
+    at.taken = base(2);
+    assert!(!at.owes(&base(2), "b"));
+    // The next address, and back to the first one.
+    assert!(at.owes(&base(3), "b"));
+    at.asked = Some((base(3), "b".into()));
+    assert!(at.owes(&base(2), "b"));
+}
+
+fn keys(v: &Value) -> Vec<&str> {
+    v.as_object().unwrap().keys().map(String::as_str).collect()
+}
+
+#[test]
+fn only_the_callbacks_a_call_gave_are_given_again() {
+    // A meeting's: its invitation's and its Trouter reply's.
+    let b = Given::placed(false).body(&base(2));
+    let mut links = keys(&b["callParticipantUpdate"]["links"]);
+    links.sort();
+    assert_eq!(
+        links,
+        [
+            "acceptance",
+            "balanceUpdate",
+            "controlVideoStreaming",
+            "csrcInfo",
+            "dominantSpeakerInfo",
+            "end",
+            "mediaAnswer",
+            "mediaRenegotiation",
+            "progress",
+            "redirection",
+            "replacement",
+            "retargetCompletion",
+            "transfer",
+        ]
+    );
+    assert_eq!(
+        b["callParticipantUpdate"]["links"]["end"],
+        trouter_callback(&base(2).0, "ep-2", "call/end/")
+    );
+    assert_eq!(
+        keys(&b["callParticipantUpdate"]["clientContentForMediaController"]).len(),
+        3
+    );
+    // An answered 1:1 call's: what it gave, a later hold's included, and
+    // neither a conversation's, nor Teams' "call", nor one unknown.
+    let given = Given::default();
+    for p in [
+        "call/end/",
+        "call/transfer/",
+        "call/updateMediaDescriptions/",
+        "conversation/conversationEnd/",
+        "call/nonsense/",
+    ] {
+        given.note(p);
+    }
+    let links = |g: &Given| {
+        let b = g.body(&base(2));
+        let mut k: Vec<String> = keys(&b["callParticipantUpdate"]["links"])
+            .iter()
+            .map(|k| k.to_string())
+            .collect();
+        k.sort();
+        k
+    };
+    assert_eq!(links(&given), ["end", "transfer"]);
+    given.note("call/holdCompletion/");
+    assert_eq!(links(&given), ["end", "holdCompletion", "transfer"]);
+    let b = given.body(&base(2));
+    assert_eq!(
+        b["callParticipantUpdate"]["clientContentForMediaController"],
+        json!({})
+    );
+}
+
+/// What `Given::placed` lists is what OST's requests really register.
+#[tokio::test]
+async fn a_placed_calls_callbacks_are_those_its_requests_gave() {
+    let server = MockServer::start();
+    let to = base(1);
+    let params = crate::calling::signaling::ConversationCallParams {
+        ic3_token: "ic3",
+        trouter_surl: &to.0,
+        caller_mri: "8:orgid:me",
+        caller_display_name: "Test User",
+        endpoint_id: &to.1,
+        participant_id: "p",
+        thread_id: "19:x@thread.v2",
+        chain_id: "c",
+        message_id: "m",
+        caller_oid: "o",
+        tenant_id: "t",
+    };
+    let http = crate::auth::token_hosts::http_client();
+    server.json("POST", test_call::CONV, 200, json!({}));
+    server.json("POST", test_call::LEG, 200, json!({}));
+    let _ =
+        crate::calling::signaling::create_1to1_call(&http, test_call::CONV, &params, "v=0").await;
+    crate::calling::signaling::acknowledge_call_acceptance(&http, test_call::LEG, &params)
+        .await
+        .unwrap();
+    let invited = server.requests_to(test_call::CONV)[0].json()["callInvitation"].clone();
+    let acknowledged =
+        server.requests_to(test_call::LEG)[0].json()["callAcceptanceAcknowledgement"].clone();
+    let reply = crate::trouter::acceptance_ack_body(&to.0, &to.1);
+    // Every `call/<key>/` URL in a request's `links` and media controller.
+    let gave = |bodies: &[&Value]| -> BTreeSet<String> {
+        bodies
+            .iter()
+            .flat_map(|b| ["links", "clientContentForMediaController"].map(|part| &b[part]))
+            .filter_map(Value::as_object)
+            .flat_map(|o| o.keys().cloned())
+            .filter(|k| !["call", "updateMediaDescriptions"].contains(&k.as_str()))
+            .collect()
+    };
+    let given = |acknowledged: bool| -> BTreeSet<String> {
+        let g = Given::placed(acknowledged);
+        let keys = lock(&g.0);
+        keys.iter().map(|k| k.to_string()).collect()
+    };
+    let reply = &reply["callAcceptanceAcknowledgement"];
+    assert_eq!(gave(&[&invited, reply]), given(false));
+    assert_eq!(gave(&[&invited, reply, &acknowledged]), given(true));
+}
+
+fn test_leg(url: &str, interval: Option<u64>) -> Leg {
+    let mut leg = Leg::new(base(1), Given::placed(false));
+    let http = crate::auth::token_hosts::http_client();
+    leg.at_link(url, interval, &http, &CallKey::for_tests("test-skype"));
+    leg
+}
+
+/// The timer's own request, now (no wait on the clock).
+async fn beat<R: Kept>(k: &Keeper<R>) {
+    {
+        let mut now = lock(&k.now);
+        now.started = true;
+        now.due = now.request.as_ref().map(|_| Instant::now());
+    }
+    k.beat().await;
+}
+
+#[tokio::test]
+async fn keep_alives_use_the_stored_token_and_stop_once_the_leg_is_gone() {
+    let server = MockServer::start();
+    // The stored sign-in's Skype token is "test-skype"; the call started
+    // with an older one, which keep-alives no longer send.
+    server.sign_in();
+    let url = test_call::leg("callLeg");
+    server.sequence(
+        "POST",
+        &url,
+        vec![
+            Reply::json(200, json!({})),
+            Reply::json(503, json!({})),
+            Reply::json(404, json!({})),
+        ],
+    );
+    let mut leg = Leg::default();
+    let key = CallKey::of_store().with_own(crate::auth::StoredToken::new(
+        "token-at-answer".into(),
+        Some(3600),
+    ));
+    let http = crate::auth::token_hosts::http_client();
+    leg.at_link(&url, Some(600), &http, &key);
+    for _ in 0..5 {
+        beat(&leg.keeping.keeper).await;
+    }
+    let sent = server.requests_to(&url);
+    assert_eq!(sent.len(), 3, "stopped by the 404");
+    for r in &sent {
+        assert_eq!(r.header("x-skypetoken"), Some("test-skype"));
+        // Teams' ordinary one.
+        assert_eq!(r.json(), json!({ "callParticipantUpdate": {} }));
+    }
+    // A leg that isn't a Teams service gets nothing.
+    leg.at_link("https://evil.example/leg", None, &http, &key);
+    beat(&leg.keeping.keeper).await;
+    assert!(server.requests_to("https://evil.example/").is_empty());
+}
+
+#[tokio::test]
+async fn a_leg_of_a_sign_in_that_is_gone_gets_no_other_accounts_token() {
+    let server = MockServer::start();
+    // Another account signed in, and the call's own token is over.
+    server.sign_in();
+    let url = test_call::leg("callLeg");
+    let mut leg = Leg::default();
+    let http = crate::auth::token_hosts::http_client();
+    leg.at_link(&url, None, &http, &CallKey::new(None, None));
+    beat(&leg.keeping.keeper).await;
+    let update = leg.update_for(&base(2)).expect("an update");
+    assert!(update.send().await.is_err());
+    assert!(server.requests().is_empty());
+    // (It may come back: the timer goes on.)
+    assert!(leg.keeping.keeper.request().is_some());
+}
+
+#[tokio::test]
+async fn a_401_renews_the_calls_own_sign_in() {
+    let _one = crate::auth::oauth::net_tests::ONE_AT_A_TIME.lock().await;
+    let server = MockServer::start();
+    server.sign_in();
+    server.mint_tokens();
+    let url = test_call::leg("callLeg");
+    server.json("POST", &url, 401, json!({}));
+    let leg = test_leg(&url, None);
+    beat(&leg.keeping.keeper).await;
+    let others = |s: &MockServer| {
+        s.requests()
+            .iter()
+            .filter(|r| !r.url.starts_with(&url))
+            .count()
+    };
+    let renewals = others(&server);
+    assert!(renewals > 0, "nothing asked for a new token");
+    // Another account's isn't the call's to renew.
+    let mut other = Leg::default();
+    let own = crate::auth::StoredToken::new("own".into(), Some(3600));
+    let http = crate::auth::token_hosts::http_client();
+    other.at_link(&url, None, &http, &CallKey::new(None, Some(own)));
+    beat(&other.keeping.keeper).await;
+    assert_eq!(server.requests_to(&url).len(), 2);
+    assert_eq!(others(&server), renewals);
+}
+
+#[tokio::test]
+async fn the_leg_takes_the_callbacks_at_a_new_address_once() {
+    let server = MockServer::start();
+    server.sign_in();
+    let url = test_call::leg("callLeg");
+    server.json("POST", &url, 200, json!({}));
+    let mut leg = test_leg(&url, None);
+    assert!(!leg.behind(&base(1)) && leg.update_for(&base(1)).is_none());
+    assert!(leg.behind(&base(2)));
+    let update = leg.update_for(&base(2)).expect("an update");
+    assert!(!leg.behind(&base(2)) && leg.update_for(&base(2)).is_none());
+    update.send().await.unwrap();
+    assert_eq!(
+        server.requests_to(&url)[0].json(),
+        Given::placed(false).body(&base(2))
+    );
+    // The leg took it: the call's next leg isn't told again (the service
+    // moved the call with its callbacks).
+    let http = crate::auth::token_hosts::http_client();
+    let key = CallKey::for_tests("test-skype");
+    leg.at_link(&test_call::leg("callLeg2"), None, &http, &key);
+    assert!(!leg.behind(&base(2)));
+    // Moved while the next address is asked: the new leg is, not the old.
+    let late = leg.update_for(&base(3)).expect("an update");
+    leg.at_link(&test_call::leg("callLeg3"), None, &http, &key);
+    assert!(late.send().await.is_err());
+    assert!(server.requests_to(&test_call::leg("callLeg2")).is_empty());
+    assert!(leg.behind(&base(3)));
+    let update = leg.update_for(&base(3)).expect("an update");
+    // The call ends first: nothing goes.
+    leg.end();
+    assert!(update.send().await.is_err());
+    drop(leg);
+    assert!(update.send().await.is_err());
+    assert!(server.requests_to(&test_call::leg("callLeg3")).is_empty());
+}
+
+#[tokio::test]
+async fn a_leg_that_comes_later_is_told_then() {
+    let _server = MockServer::start();
+    let mut leg = Leg::new(base(1), Given::placed(false));
+    // No callLeg link yet: nothing to ask, and nothing marked as asked.
+    assert!(!leg.behind(&base(2)) && leg.update_for(&base(2)).is_none());
+    let http = crate::auth::token_hosts::http_client();
+    let key = CallKey::for_tests("test-skype");
+    leg.at_link(&test_call::leg("callLeg"), Some(120), &http, &key);
+    assert!(leg.behind(&base(2)));
+    assert!(leg.update_for(&base(2)).is_some());
+    // A later leg without an interval of its own keeps the one before.
+    leg.at_link(&test_call::leg("callLeg2"), None, &http, &key);
+    let kept = leg.keeping.keeper.request().unwrap();
+    assert_eq!(kept.every, Duration::from_secs(108));
+}

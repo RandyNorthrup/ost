@@ -160,6 +160,18 @@ impl CallKey {
         self.skype_token_now_with_end()
     }
 
+    /// The service refused the call's token (401): the stored sign-in is
+    /// renewed for the next request, to its save even when the call ends
+    /// meanwhile. Only while it's the call's account: another's isn't the
+    /// call's to renew.
+    pub(super) async fn renew_refused(&self) {
+        if self.is_the_store()
+            && let Err(e) = renew_to_the_end(crate::auth::oauth::refresh()).await
+        {
+            tracing::warn!("token renewal after a call request's 401: {e:#}");
+        }
+    }
+
     /// [`Self::skype_token`], or why there is none: the request isn't
     /// sent then.
     pub async fn token_or_err(&self) -> Result<String> {

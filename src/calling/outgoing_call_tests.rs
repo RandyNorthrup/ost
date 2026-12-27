@@ -96,6 +96,14 @@ pub fn call() -> OutgoingCall {
             },
         }),
         relinked: Relinked::at((SURL.into(), EP.into())),
+        leg: {
+            use crate::calling::call_links::{Given, Leg};
+            let mut l = Leg::new((SURL.into(), EP.into()), Given::placed(false));
+            let key = crate::calling::call_account::CallKey::for_tests("test-skype");
+            let http = crate::auth::token_hosts::http_client();
+            l.at_link(&leg("callLeg"), None, &http, &key);
+            l
+        },
         group_links: (Some(l("joinMeetingGroup")), Some(l("leaveMeetingGroup"))),
         interpretation: Default::default(),
         capability: Default::default(),
