@@ -626,10 +626,10 @@ Item {
             verify(renderer.removed.indexOf("/rec/f4.mp4") >= 0)
         }
         // OST quits before it went: its text ahead of its chat's draft, for
-        // the next start; a draft from another device by its text.
+        // the next start; a draft that has only its text by that.
         function test_apart_is_in_the_draft_when_ost_quits() {
             chats.setDraft(root.t2, "kept")
-            const d = Object.assign({}, chats.drafts); d[root.t3] = { text: "a < \"b\"\nc & d", html: "", editHtml: "<p>a &lt; b</p>" }; chats.drafts = d
+            const d = Object.assign({}, chats.drafts); d[root.t3] = { text: "a < \"b\"\nc & d", html: "" }; chats.drafts = d
             const m = n => ({ clip: { path: "/rec/f" + n + ".mp4", thumb: "" }, text: "first", html: "<p>first</p>", media: [{ src: "p" + n }], importance: "" })
             first.sendApart(root.t2, m(1)); first.sendApart(root.t3, m(2)); first.sendApart(root.t1, m(3))
             first.discardAll()
@@ -638,6 +638,27 @@ Item {
             compare([chats.drafts[root.t1].text, chats.drafts[root.t1].html], ["first", "<p>first</p>"])
             compare(first.held, ({}))
             compare(renderer.removed, [], "their recordings stay for the next start")
+        }
+        // The draft it goes ahead of keeps its formatting, mentions and
+        // pictures, whichever form it is kept in: another device's (as an
+        // edit's), the box's, or a message that couldn't go (Qt's document).
+        function test_quitting_keeps_the_drafts_own_form_data() {
+            const mention = "<p><b>bold</b> <a href=\"mention:0\">Bee</a> <img src=\"p9\"></p>", pic = [{ src: "p9" }]
+            const page = "<!DOCTYPE HTML><html><head><style type=\"text/css\">\np, li { white-space: pre-wrap; }\n</style></head><body style=\"font-size:14px;\">\n" + mention + "</body></html>"
+            return [
+                { tag: "another device's", draft: { text: "bold Bee", html: "", media: [], editHtml: mention, editMedia: pic }, html: mention },
+                { tag: "the box's", draft: { text: "bold Bee", html: mention, media: pic, editHtml: "", editMedia: [] }, html: mention },
+                { tag: "one that couldn't go", draft: { text: "bold Bee", html: page, media: pic, editHtml: "", editMedia: [], qtHtml: true }, html: "\n" + mention }
+            ]
+        }
+        function test_quitting_keeps_the_drafts_own_form(row) {
+            const d = Object.assign({}, chats.drafts); d[root.t2] = row.draft; chats.drafts = d
+            first.sendApart(root.t2, { clip: { path: "/rec/f1.mp4", thumb: "" }, text: "first", html: "<p>first</p>", media: [{ src: "p1" }], importance: "" })
+            first.discardAll()
+            const now = chats.drafts[root.t2]
+            compare(now.text, "first\nbold Bee")
+            compare(now.html, "<p>first</p>" + row.html)
+            compare(now.media, [{ src: "p1" }, { src: "p9" }])
         }
         function test_a_removed_clip_waits_for_nothing() {
             conv.adopt(root.t2, "hi test2", root.clip())

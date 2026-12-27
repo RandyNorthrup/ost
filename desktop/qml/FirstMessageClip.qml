@@ -103,9 +103,14 @@ QtObject {
         if (!m.text.trim() || !root.signedInAs(m.account)) return
         const kept = root.chats.draftJson(chat)
         const d = kept ? JSON.parse(kept) : {}
-        // (A draft from another device has its text only, in this form.)
-        const own = d.html || (d.text ? "<p>" + HtmlText.escape(d.text).replace(/\n/g, "<br>") + "</p>" : "")
-        root.chats.saveDraft(chat, [m.text, d.text].filter(t => !!t).join("\n"), m.html + own, JSON.stringify(m.media.concat(d.media || [])))
+        // (A draft from another device has its formatting and pictures in
+        // editHtml and editMedia; a message that couldn't go is a whole
+        // document of Qt's, of which the body goes in. As returned_draft
+        // joins them, backend_chat.rs.)
+        const roamed = !!d.editHtml
+        const rich = roamed ? d.editHtml : String(d.html || "").replace(/^[\s\S]*?<body[^>]*>/i, "").replace(/<\/body>[\s\S]*$/i, "")
+        const own = rich || (d.text ? "<p>" + HtmlText.escape(d.text).replace(/\n/g, "<br>") + "</p>" : "")
+        root.chats.saveDraft(chat, [m.text, d.text].filter(t => !!t).join("\n"), m.html + own, JSON.stringify(m.media.concat((roamed ? d.editMedia : d.media) || [])))
     }
     // The account now: true when it's `account`, signed in.
     function signedInAs(account) { return !!root.renderer.signedIn && String(root.renderer.userMri || "") === account }
