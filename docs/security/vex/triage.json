@@ -68,7 +68,7 @@
     "libstdcxx-not-bundled": {
       "status": "not_affected",
       "justification": "vulnerable_code_not_present",
-      "impact": "The vulnerable code is in libstdc++, which the AppImage doesn't bundle (desktop/packaging/build-appimage.sh EXCLUDES: it uses the system's). The bundled gcc-16 libraries are libatomic1 and libgomp1."
+      "impact": "The vulnerable code is in libstdc++, which the AppImage doesn't bundle (desktop/packaging/build-appimage.sh EXCLUDES: it uses the system's). The only gcc-16 library in the AppImage is libatomic1, which has no libstdc++ code."
     },
     "util-linux-mount": {
       "status": "not_affected",
@@ -124,15 +124,6 @@
       "status": "under_investigation",
       "status_notes": "gdk-pixbuf is loaded only by librsvg (FFmpeg's SVG decoder). The AppImage bundles no gdk-pixbuf loaders; whether librsvg 2.61 hands embedded ICO, ICNS or JPEG pictures to gdk-pixbuf's built-in loaders isn't settled yet. TASK-0655 drops the librsvg decoder."
     },
-    "glib-open": {
-      "status": "under_investigation",
-      "status_notes": "Ubuntu's record has only part of the description. GLib runs Qt's event loop, and GIO is loaded by libproxy and gdk-pixbuf; reachability isn't settled yet."
-    },
-    "glib-file-replace": {
-      "status": "not_affected",
-      "justification": "vulnerable_code_not_in_execute_path",
-      "impact": "Only gdk-pixbuf's image saving reaches g_file_replace (through g_file_replace_contents) among the bundled libraries, and nothing in OST saves through gdk-pixbuf."
-    },
     "libgme-probe": {
       "status": "affected",
       "status_notes": "OST plays media with Qt Multimedia's FFmpeg backend, including video clips other people send in chats (downloaded, then opened as local files), and FFmpeg picks the demuxer and decoder from the file's content. libgme's demuxer probes file content, so a crafted clip reaches it.",
@@ -169,8 +160,8 @@
     },
     "openjpeg-decode": {
       "status": "affected",
-      "status_notes": "OpenJPEG decodes JPEG 2000 images inside PDFs (QtPdf and QtWebEngine's PDFium), and OST previews PDFs other people send.",
-      "action": "No fixed Ubuntu package yet. TASK-0654 bundles a newer QtPdf/QtWebEngine."
+      "status_notes": "OpenJPEG decodes JPEG 2000 images inside PDFs: the AppImage's QtPdf and QtWebEngine load Ubuntu's libopenjp2, and OST previews PDFs other people send.",
+      "action": "No update yet: open only PDFs you trust."
     },
     "openjpeg-encode": {
       "status": "not_affected",
@@ -268,10 +259,6 @@
       "justification": "vulnerable_code_not_present",
       "impact": "The vulnerable code is in systemd services (journald, gpt-auto-generator); the AppImage bundles only libudev."
     },
-    "libva-open": {
-      "status": "under_investigation",
-      "status_notes": "libva loads VA-API drivers from its built-in path or LIBVA_DRIVERS_PATH; whether the AppImage adds a writable search path isn't settled yet."
-    },
     "vorbisfile-via-openmpt": {
       "status": "not_affected",
       "justification": "vulnerable_code_not_present",
@@ -291,15 +278,6 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_in_execute_path",
       "impact": "The flaw needs an xmlTextReader reused or walked (xmlReaderNew*, xmlTextReaderSetup on a used reader, xmlTextReaderClose, xmlTextReaderCurrentDoc). No bundled library imports those functions (QtWebEngine uses xmlReaderForMemory once per reader), and OST doesn't use libxml2."
-    },
-    "libxml2-open": {
-      "status": "under_investigation",
-      "status_notes": "libxml2 parses web content in QtWebEngine; whether these parser-context paths are reachable there isn't settled yet. OST's FFmpeg is built without libxml2 (no DASH or IMF)."
-    },
-    "libxslt-web": {
-      "status": "affected",
-      "status_notes": "QtWebEngine runs XSLT (XSLTProcessor, xml-stylesheet) with libxslt for web content in OST's web views.",
-      "action": "No fixed Ubuntu package yet. TASK-0654 bundles a newer QtWebEngine."
     },
     "zvbi-teletext": {
       "status": "affected",
@@ -357,6 +335,80 @@
       "status": "not_affected",
       "justification": "vulnerable_code_not_present",
       "impact": "Only libaom 3.0.0 to 3.5.0 (2022) is affected; QtWebEngine 6.140.0's Chromium carries a much newer libaom, and OST's FFmpeg doesn't use libaom (AV1 goes through dav1d)."
+    },
+    "ffmpeg-colormap-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw is in swscale's gamut and tone mapping (gamut_from_colorspace in libswscale/cms.c), which only sws_scale_frame's filter graph runs, and only when the input's and output's primaries, transfer or luminance differ (ff_sws_color_map_noop). What shows other people's video never gets there: Qt Multimedia's FFmpeg plugin (its imports: sws_getContext and sws_scale) and OST's own player (desktop/src/vfxplayer.cpp) use the older sws_scale, which has no colour mapping. Only the clip editor's scale filter calls sws_scale_frame, on the user's own recordings, and it asks for no other colours (src/api/video_clips.rs edit_graph), so input and output are the same. This holds only while the clip editor takes nothing but the person's own recordings: a clip from somebody else would make this flaw reachable."
+    },
+    "ffmpeg-scaler-params-own": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact": "The flaw needs an extreme bicubic scaler parameter (param0, param1), which comes from the program, never from a file. OST and Qt Multimedia pass none, so swscale uses its defaults: desktop/src/vfxplayer.cpp and Qt's qffmpeg.cpp call sws_getContext with a null param, and the clip editor's scale filter (src/api/video_clips.rs edit_graph) sets only the size and the aspect ratio rule."
+    },
+    "ffmpeg-movie-own-files": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_cannot_be_controlled_by_adversary",
+      "impact": "FFmpeg's movie and amovie sources open only what the clip editor names (src/api/video_clips.rs edit_graph, desktop/src/clipedit.cpp, the only filter graph in OST): recordings the user made in OST's own recorder (desktop/qml/VideoClipRecorder.qml) and the music picked from Microsoft's own catalogue. A file another person sends is played by Qt Multimedia, which doesn't link libavfilter. This holds only while the clip editor takes nothing but the person's own recordings: a clip from somebody else would make this flaw reachable."
+    },
+    "krb5-kadmind-not-bundled": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The flaw is in kadmind, the Kerberos administration server (src/kadmin/server/schpw.c). The AppImage bundles only the client libraries (libgssapi_krb5, libkrb5, libk5crypto, libkrb5support), which Qt Network loads for Negotiate sign-in."
+    },
+    "libxml2-regexp-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw needs a pattern compiled with xmlRegexpCompile and matched with xmlRegExecPushString2. No bundled library or program imports either, or libxml2's XML Schema and RELAX NG functions, which use them inside (nm -D: only QtWebEngine and libxslt load libxml2), and OST doesn't use libxml2."
+    },
+    "openjpip-not-bundled": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The flaw is in OpenJPEG's OpenJPIP server (src/lib/openjpip), a library and program of its own. The AppImage bundles only the codec, libopenjp2.so.7, which has none of it."
+    },
+    "apparmor-not-loaded": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "libapparmor is in the AppImage (a dependency of a library that is itself left out) but nothing loads it: no bundled library or program lists it as NEEDED, names it for dlopen or imports any of its functions, aa_query_link_path_len among them."
+    },
+    "gio-not-loaded": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw is in GIO (libgio-2.0). In the AppImage only Qt's GLib network information plugin (libqglib.so) links it, and nothing else names it for dlopen. Qt loads that plugin only when a program calls one of QNetworkInformation's load functions, and no bundled program, library or plugin imports them (nm -D); inside Qt Network only those functions call each other. So GIO is never loaded, and neither are its own uses of the flawed code."
+    },
+    "libxslt-atype-fixed": {
+      "status": "fixed",
+      "status_notes": "The fix is in libxml2, which libxslt works on: f1e1f13b76 \"tree: Guard against atype corruption\", in the AppImage's libxml2-16 2.15.2+dfsg-0.1ubuntu0.3 (its changelog names CVE-2025-7425 at 2.14.5+dfsg-0.1). The reproducer in libxslt's issue 140 makes no invalid access with the AppImage's libxml2 and libxslt under valgrind; with the guard taken out of the same libxml2 it writes to freed memory (2026-12-26). The two files are the same in every release from 0.6.1 to 0.6.8."
+    },
+    "libstdcxx-vector-bool": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The flaw is in std::vector<bool>'s constructors that take a count or a range (bits/stl_bvector.h, fixed by 2fd8866591), a header compiled into C++ programs; libatomic1, the only gcc-16 library in the AppImage, has none of it. In the programs it needs a count within 63 of 2^64. A text search of the bundled C++ code's sources (Qt 6.12.1's modules, QtWebEngine 6.140.1 with PDFium, ICU, LERC, webrtc-audio-processing, LayerShellQt and OST's own) found such constructors only with a container's size, a constant or a count of at most 32 bits that can't be negative (PDFium returns before it for a page without a width or height). Templates that become vector<bool> only through their type aren't found by such a search."
+    },
+    "libstdcxx-parallel-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_present",
+      "impact": "The flaw is in libstdc++'s parallel mode, which a program must be compiled for and which needs OpenMP's library. No bundled program or library links libgomp, and the only gcc-16 library in the AppImage, libatomic1, has none of it."
+    },
+    "libstdcxx-function-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "No bundled program or library imports the libstdc++ functions this flaw needs (std::from_chars, or wide-character input streams for reading a bitset; nm -D across the AppImage). The only gcc-16 library in the AppImage is libatomic1; libstdc++ itself is the system's."
+    },
+    "libxml2-no-dtd-validation": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw needs a DTD-validating reader or parser that is used again after an unfinished document. Only QtWebEngine and libxslt load libxml2 (readelf, nm -D). QtWebEngine 6.140.1's sources never ask for validation (no XML_PARSE_DTDVALID or validating reader outside tests) and make a new reader for each document (third_party/libxml/chromium/xml_reader.cc); libxslt 1.1.45 parses with XSLT_PARSE_OPTIONS, which has no validation, in a new context each time."
+    },
+    "libxml2-no-sax1": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw needs a parser context that parses with the old SAX1 interface first and is then used again without it. Only QtWebEngine and libxslt load libxml2 (readelf, nm -D). Neither asks for SAX1 (no XML_PARSE_SAX1 in the sources of QtWebEngine 6.140.1 or libxslt 1.1.45 outside tests), and Blink's own handlers are SAX2's (xml_document_parser.cc)."
+    },
+    "libxml2-addhead-unused": {
+      "status": "not_affected",
+      "justification": "vulnerable_code_not_in_execute_path",
+      "impact": "The flaw is in xmlBufferAddHead. No bundled library or program imports it, and nothing inside libxml2 2.15.2 calls it."
     }
   },
   "packages": {
@@ -491,8 +543,16 @@
       "ids": {}
     },
     "gcc-16": {
-      "default": "libstdcxx-not-bundled",
-      "ids": {}
+      "ids": {
+        "CVE-2026-114690": "libstdcxx-parallel-unused",
+        "CVE-2026-114691": "libstdcxx-vector-bool",
+        "CVE-2026-115455": "libstdcxx-function-unused",
+        "CVE-2026-115456": "libstdcxx-function-unused",
+        "CVE-2026-125709": {
+          "reason": "libstdcxx-not-bundled",
+          "notes": "The flaw is in the library's file streams, not in a header."
+        }
+      }
     },
     "util-linux": {
       "ids": {
@@ -542,10 +602,11 @@
     },
     "glib2.0": {
       "ids": {
-        "CVE-2026-139844": "glib-open",
-        "CVE-2026-140063": "glib-open",
-        "CVE-2026-140124": "glib-open",
-        "CVE-2026-86469": "glib-file-replace"
+        "CVE-2026-139844": "gio-not-loaded",
+        "CVE-2026-140063": "gio-not-loaded",
+        "CVE-2026-140124": "gio-not-loaded",
+        "CVE-2026-86469": "gio-not-loaded",
+        "CVE-2026-113626": "gio-not-loaded"
       }
     },
     "game-music-emu": {
@@ -592,7 +653,10 @@
         "CVE-2023-39328": "openjpeg-decode",
         "CVE-2023-39329": "openjpeg-decode",
         "CVE-2026-107080": "openjpeg-encode",
-        "USN-9722-1": "openjpeg-encode"
+        "USN-9722-1": "openjpeg-encode",
+        "CVE-2026-147812": "openjpip-not-bundled",
+        "CVE-2026-157917": "openjpip-not-bundled",
+        "CVE-2026-157918": "openjpip-not-bundled"
       }
     },
     "p11-kit": {
@@ -775,11 +839,6 @@
         "CVE-2026-40228": "libudev-only"
       }
     },
-    "libva": {
-      "ids": {
-        "CVE-2026-56438": "libva-open"
-      }
-    },
     "libvorbis": {
       "ids": {
         "CVE-2026-137078": "vorbisfile-via-openmpt",
@@ -799,14 +858,15 @@
         "CVE-2026-137072": "libxml2-reader-reuse",
         "CVE-2026-137073": "libxml2-reader-reuse",
         "CVE-2026-137074": "libxml2-reader-reuse",
-        "CVE-2026-137067": "libxml2-open",
-        "CVE-2026-137075": "libxml2-open",
-        "CVE-2026-137082": "libxml2-open"
+        "CVE-2026-137067": "libxml2-no-dtd-validation",
+        "CVE-2026-137075": "libxml2-addhead-unused",
+        "CVE-2026-137082": "libxml2-no-sax1",
+        "CVE-2026-156182": "libxml2-regexp-unused"
       }
     },
     "libxslt": {
       "ids": {
-        "CVE-2025-7425": "libxslt-web"
+        "CVE-2025-7425": "libxslt-atype-fixed"
       }
     },
     "libxtst": {
@@ -817,6 +877,20 @@
     "zvbi": {
       "ids": {
         "CVE-2026-110654": "zvbi-teletext"
+      }
+    },
+    "krb5": {
+      "ids": {
+        "CVE-2026-131917": "krb5-kadmind-not-bundled",
+        "CVE-2026-155441": {
+          "reason": "krb5-kadmind-not-bundled",
+          "notes": "Only krb5 1.22.4 has it; the AppImage's is 1.22.1, and Ubuntu withdrew its record on 2026-12-22."
+        }
+      }
+    },
+    "apparmor": {
+      "ids": {
+        "CVE-2026-156668": "apparmor-not-loaded"
       }
     }
   },
@@ -2347,6 +2421,14 @@
           ],
           "manual": true
         },
+        "CVE-2026-141533": {
+          "reason": "ffmpeg-upstream-fixed",
+          "notes": "FFmpeg 9.1 has the fix: 63162850e5 \"avcodec/exif: check the MakerNote size against each vendor header\". The Apple entry came after 9.0.3 (e5a3f55c01) and was corrected before 9.1.",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
         "CVE-2026-144455": {
           "reason": "ffmpeg-upstream-not-built",
           "notes": "Its fix changes libswscale/loongarch/yuv2rgb_lasx.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
@@ -2367,6 +2449,621 @@
           "versions": [
             "9.1"
           ]
+        },
+        "CVE-2026-150003": {
+          "reason": "ffmpeg-colormap-unused",
+          "notes": "FFmpeg 9.1 doesn't have a fix.",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
+        "CVE-2026-150646": {
+          "reason": "ffmpeg-scaler-params-own",
+          "notes": "FFmpeg 9.1 doesn't have a fix.",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
+        "CVE-2026-151018": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_tremolo.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151019": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/f_drawgraph.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151020": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_v360.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151021": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_v360.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151022": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_ladspa.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151023": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_flanger.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151024": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_vibrato.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151025": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_stereo3d.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151026": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_mcompand.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151027": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_drawvg.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151028": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_vaguedenoiser.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151029": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/avf_showfreqs.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151030": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_headphone.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151031": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/textutils.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151032": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_aecho.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151033": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_hflip.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151034": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/avf_showvolume.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151035": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_removelogo.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151036": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_waveform.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151037": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_smartblur.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151038": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_removegrain.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151039": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_swapuv.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151040": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_headphone.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151041": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_dctdnoiz.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151042": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_dctdnoiz.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151043": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_vibrato.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151044": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_histogram.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-151045": {
+          "reason": "ffmpeg-movie-own-files",
+          "notes": "FFmpeg 9.1 lacks the fix, 887f4aeb04 \"avfilter/src_movie: check the frame allocated in get_buffer()\" (on master).",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
+        "CVE-2026-154743": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavcodec/dcadec.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154744": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/rtpdec_latm.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154745": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavcodec/cfhd.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154746": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/avidec.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154747": {
+          "reason": "ffmpeg-upstream-fixed",
+          "notes": "FFmpeg 9.1 has the fix: 38230db7b9 \"avcodec/vp9: Reallocate on resolution change which does not change tile_cols\".",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
+        "CVE-2026-154748": {
+          "reason": "ffmpeg-upstream-fixed",
+          "notes": "FFmpeg 9.1 has the fix: 68ea660d83 \"avformat/mov: reject dimg references with zero entries\".",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
+        "CVE-2026-154749": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/cafdec.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154750": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/rtmpproto.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154751": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/rtpdec_jpeg.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154752": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The ASF demuxer (libavformat/asfdec_f.c, asf.c) isn't in OST's FFmpeg: neither file is in SOURCES, and the library lists no asf demuxer.",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
+        "CVE-2026-154753": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/rtpdec_mpeg4.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154754": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavcodec/d3d12va_av1.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154755": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/dashdec.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154756": {
+          "reason": "ffmpeg-upstream-fixed",
+          "notes": "FFmpeg 9.1 has the fix: 5975149603 \"avformat/mpegts: Check IOD_DESCRIPTOR len\".",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
+        "CVE-2026-154757": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavcodec/mjpegenc.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154758": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/yuv4mpegenc.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154759": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/hlsenc.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154760": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/hlsenc.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154761": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/mpegtsenc.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154762": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavfilter/vf_ssim360.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154763": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavcodec/diracdec.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154764": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/rtpenc_latm.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154765": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavcodec/mpegvideo_enc.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154766": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavcodec/dcaenc.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154767": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavcodec/v210dec.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154768": {
+          "reason": "ffmpeg-upstream-fixed",
+          "notes": "FFmpeg 9.1 has the fix: b8b8d43935 \"avcodec/h274: free the big endian pixel buffer before the context that holds it\". It concerns big-endian builds only; OST's is x86-64.",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
+        "CVE-2026-154769": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The flaw is in libavformat/img2enc.c (the record's description), which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-154770": {
+          "reason": "ffmpeg-cli-tool",
+          "notes": "The flaw is in ffprobe (fftools/ffprobe.c).",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
+        "CVE-2026-155675": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The setts bitstream filter (libavcodec/bsf/setts.c) isn't in OST's FFmpeg: the file isn't in SOURCES, and the library doesn't list the filter.",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
+        "CVE-2026-156392": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/opencl.h, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156393": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_bwdif_cuda.c, libavfilter/vf_yadif_cuda.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156394": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_remap_opencl.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156395": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The scale_vulkan filter and its debayer shader aren't in OST's FFmpeg, which is built without Vulkan (BUILD-INFO's configure line; no Vulkan file in SOURCES).",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
+        "CVE-2026-156396": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_deshake_opencl.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156397": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_bwdif_cuda.c, libavfilter/vf_yadif_cuda.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156398": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_deshake_opencl.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156399": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_bilateral_cuda.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156400": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_colorspace_cuda.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156401": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_chromakey_cuda.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156402": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/src_avsynctest.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156403": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_crossfeed.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156404": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_siti.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156405": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_afir.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156406": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_anlmdn.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156407": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_varblur.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156408": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_lensfun.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156409": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_blackdetect.c, libavfilter/vf_blackdetect.h, libavfilter/x86/vf_blackdetect.asm, libavfilter/x86/vf_blackdetect_init.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156410": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/af_asoftclip.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156411": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_deshake.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156412": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_deshake.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156413": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/f_segment.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156414": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_morpho.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156415": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_paletteuse.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156416": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavfilter/vf_blurdetect.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-156417": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The whisper filter (libavfilter/af_whisper.c) isn't in OST's FFmpeg: the file isn't in SOURCES, and the library doesn't list the filter.",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
+        },
+        "CVE-2026-156418": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "The whisper filter (libavfilter/af_whisper.c) isn't in OST's FFmpeg: the file isn't in SOURCES, and the library doesn't list the filter.",
+          "versions": [
+            "9.1"
+          ],
+          "manual": true
         },
         "CVE-2026-18393": {
           "reason": "ffmpeg-upstream-not-built",
@@ -2643,6 +3340,13 @@
         "CVE-2026-70632": {
           "reason": "ffmpeg-upstream-not-built",
           "notes": "Its fix changes libavcodec/cfhd.c, libavcodec/cfhd.h, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
+          "versions": [
+            "9.1"
+          ]
+        },
+        "CVE-2026-73681": {
+          "reason": "ffmpeg-upstream-not-built",
+          "notes": "Its fix changes libavcodec/lcldec.c, which OST's FFmpeg doesn't compile (usr/share/doc/ffmpeg/SOURCES).",
           "versions": [
             "9.1"
           ]

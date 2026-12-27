@@ -4,13 +4,18 @@
 // OST's VEX (docs/security/vex): the committed OpenVEX document and its
 // triage are well formed, tools/vex/build-vex.mjs's triage helpers decide as
 // documented, and the release's copy (desktop/packaging/vex-release.mjs)
-// keeps only the statements on the libraries a release bundles.
+// keeps only the statements on the libraries a release bundles, and fails when
+// one is missing.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { chromiumReason, cmpDotted, sourcePackages, statement, ubuntuFix, upstreamComponents, vulnName } from "../../tools/vex/build-vex.mjs";
 import { decide, fixCommits, fixedInBranch, namedFiles, securityPageCommits } from "../../tools/vex/ffmpeg-triage.mjs";
-import { releaseVex } from "../packaging/vex-release.mjs";
+import { missingStatements, releaseVex } from "../packaging/vex-release.mjs";
 
 const root = new URL("../../", import.meta.url);
 const vex = JSON.parse(readFileSync(new URL("docs/security/vex/ost.openvex.json", root), "utf8"));
@@ -160,6 +165,74 @@ test("a release's VEX keeps the statements on the libraries it bundles, about it
   // The committed VEX matches the release it was triaged against.
   const v = /@v([^\s"]+)$/.exec(vex.statements[0].products[0]["@id"])[1];
   assert.ok(vex.tooling.includes(`OST ${v}'s bundled libraries`));
+});
+
+// The VEX files of 0.6.1 to 0.6.9 left out seven records on the OpenJPEG,
+// libxslt and libxml2 those releases bundle; three of them affect OST.
+test("a release fails when its VEX leaves out a vulnerability triage.json calls affected or open", () => {
+  const ubuntu = (name, source, version) => ({
+    name,
+    purl: `pkg:deb/ubuntu/${name}@${version}`,
+    properties: [{ name: "ost:source-package", value: source }, { name: "ost:source-version", value: version }],
+  });
+  const sbom = {
+    components: [
+      ubuntu("libopenjp2-7", "openjpeg2", "2.5.4"),
+      ubuntu("libxml2-16", "libxml2", "2.15.2"),
+      { name: "qtsvg", version: "6.12.1", purl: "pkg:generic/qtsvg@6.12.1", properties: [{ name: "ost:upstream-component", value: "qtsvg" }] },
+    ],
+  };
+  const reasons = {
+    reached: { status: "affected", status_notes: "n", action: "a" },
+    open: { status: "under_investigation", status_notes: "n" },
+    unused: { status: "not_affected", justification: "vulnerable_code_not_present", impact: "i" },
+  };
+  const decisions = {
+    reasons,
+    packages: {
+      openjpeg2: { ids: { "CVE-1": "reached", "CVE-2": "unused" } },
+      libxml2: { ids: { "CVE-3": { reason: "open", notes: "n" } } },
+      libmng: { ids: { "CVE-4": "reached" } },
+    },
+    upstream: { qtsvg: { ids: { "CVE-5": { reason: "reached", versions: ["6.12.1"] }, "CVE-6": { reason: "reached", versions: ["6.12.0"] } } } },
+  };
+  const states = (name, purl) => ({
+    vulnerability: { name },
+    products: [{ "@id": "pkg:github/RandyNorthrup/ost@v0.6.8", subcomponents: [{ "@id": purl }] }],
+    status: "affected",
+    action_statement: "a",
+  });
+  const jpeg = states("CVE-1", "pkg:deb/ubuntu/libopenjp2-7@2.5.4");
+  const xml = states("CVE-3", "pkg:deb/ubuntu/libxml2-16@2.15.2");
+  const svg = states("CVE-5", "pkg:generic/qtsvg@6.12.1");
+  // Not asked for: a library the release doesn't bundle (CVE-4), a decision
+  // for another version (CVE-6), one that says OST isn't affected (CVE-2).
+  assert.deepEqual(missingStatements(decisions, sbom, { statements: [jpeg, xml, svg] }), []);
+  assert.deepEqual(missingStatements(decisions, sbom, { statements: [xml] }), ["openjpeg2 CVE-1 (affected)", "qtsvg@6.12.1 CVE-5 (affected)"]);
+  // A statement on another version of the library, or on another library, doesn't count.
+  const other = [states("CVE-3", "pkg:deb/ubuntu/libxml2-16@2.14.0"), states("CVE-3", "pkg:deb/ubuntu/libopenjp2-7@2.5.4")];
+  assert.deepEqual(missingStatements(decisions, sbom, { statements: [jpeg, svg, ...other] }), ["libxml2 CVE-3 (under_investigation)"]);
+
+  // The program release.yml runs: it names what's missing, fails and writes nothing.
+  const dir = mkdtempSync(join(tmpdir(), "ost-vex-"));
+  try {
+    const file = (name, value) => {
+      writeFileSync(join(dir, name), JSON.stringify(value));
+      return join(dir, name);
+    };
+    file("triage.json", decisions);
+    const release = (statements, out) =>
+      spawnSync(process.execPath, [fileURLToPath(new URL("desktop/packaging/vex-release.mjs", root)), file("ost.openvex.json", { statements }), file("sbom.json", sbom), "0.6.8", join(dir, out)], { encoding: "utf8" });
+    const bad = release([xml, svg], "bad.json");
+    assert.equal(bad.status, 1, "a release with a missing statement fails");
+    assert.match(bad.stderr, /^ {2}openjpeg2 CVE-1 \(affected\)$/m);
+    assert.equal(existsSync(join(dir, "bad.json")), false);
+    const good = release([jpeg, xml, svg], "good.json");
+    assert.equal(good.status, 0, good.stderr);
+    assert.equal(JSON.parse(readFileSync(join(dir, "good.json"), "utf8")).statements.length, 3);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test("the upstream FFmpeg's vulnerabilities are decided from its fix commits and the build's sources", () => {
