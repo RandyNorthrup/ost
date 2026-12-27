@@ -8,7 +8,8 @@ import "../qml" as Ost
 
 // Nested TapHandlers in cards and channel post bodies (TASK-1235):
 // - CardResponseBar's Close inside HeroCard (Conversation, PostBody)
-// - AdaptiveCard's Column selectAction inside ColumnSet selectAction
+// - AdaptiveCard's inner actions and inputs inside a card, column set, column
+//   or container that has an action itself (links in it still open)
 // - UrlPreviewCard's Expand and Remove inside a clickable preview card
 // - PostBody images/CodeCard and OdslCards inside ChannelPosts' cut-post expand
 // Offscreen (tools/ci/qml-tests.sh).
@@ -18,7 +19,7 @@ Item {
     height: 900
 
     Ost.Theme { id: theme }
-    Backend { id: backend; mockReturns: ({ regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy" }) }) }
+    Backend { id: backend; mockReturns: ({ linkHref: u => u, regionalFormatsJson: JSON.stringify({ shortTime: "h:mm AP", longTime: "h:mm:ss AP", shortDate: "M/d/yyyy" }) }) }
     ChatBackend { id: chatBackend }
     CallBackend { id: callBackend }
     SettingsBackend { id: settingsBackend }
@@ -93,6 +94,16 @@ Item {
                     ]
                 }]
             })
+            onAction: a => ran = ran.concat([a.data])
+        }
+    }
+
+    Component {
+        id: anyCardComp
+        Ost.AdaptiveCard {
+            property var ran: []
+            x: 20; y: 20
+            cardWidth: 448
             onAction: a => ran = ran.concat([a.data])
         }
     }
@@ -187,6 +198,61 @@ Item {
             // Drag away onto plain column does nothing.
             dragAway(colText, colText.width / 2, colText.height / 2, 240, 0)
             compare(ac.ran, [], "drag away runs nothing")
+        }
+
+        function submit(data) { return { type: "Action.Submit", data: data } }
+        function block(text) { return { type: "TextBlock", wrap: true, text: text } }
+        function textItem(scope, text) { return find(scope, i => i.visible && i.width > 0 && i.height > 0 && i.linkAt !== undefined && String(i.text).indexOf(text) >= 0) }
+
+        // A card with an action of its own around everything a body can hold: the
+        // card's action must not go out with (or instead of) the inner one.
+        function test_inside_a_card_with_an_action_everything_acts_alone_data() {
+            const inside = [block("Inner text")]
+            return [
+                { tag: "container", body: [{ type: "Container", selectAction: submit("inner"), items: inside }], ran: ["inner"] },
+                { tag: "column set", body: [{ type: "ColumnSet", selectAction: submit("inner"), columns: [{ type: "Column", width: "stretch", items: inside }] }], ran: ["inner"] },
+                { tag: "column", body: [{ type: "ColumnSet", columns: [{ type: "Column", width: "stretch", selectAction: submit("inner"), items: inside }] }], ran: ["inner"] },
+                { tag: "container in a column", body: [{ type: "ColumnSet", columns: [{ type: "Column", width: "stretch", selectAction: submit("column"), items: [{ type: "Container", selectAction: submit("inner"), items: inside }] }] }], ran: ["inner"] },
+                { tag: "image", body: [{ type: "Image", url: "https://example.invalid/a.png", width: "80px", height: "80px", selectAction: submit("inner") }], at: i => i.width === 80 && i.height === 80, ran: ["inner"] },
+                { tag: "toggle", body: [{ type: "Input.Toggle", id: "in", title: "Inner text", value: "false" }], ran: [], value: "true" },
+                { tag: "choice", body: [{ type: "Input.ChoiceSet", id: "in", style: "expanded", choices: [{ title: "Other", value: "o" }, { title: "Inner text", value: "i" }] }], ran: [], value: "i" },
+                { tag: "carousel's arrow", body: [{ type: "Carousel", pages: [{ type: "CarouselPage", items: inside }, { type: "CarouselPage", items: [block("Second page")] }] }], at: i => i.Accessible.name === "Next page", ran: [] },
+                { tag: "plain text", body: inside, ran: ["card"] }
+            ]
+        }
+        function test_inside_a_card_with_an_action_everything_acts_alone(row) {
+            const ac = createTemporaryObject(anyCardComp, top, { content: { type: "AdaptiveCard", version: "1.6", selectAction: submit("card"), body: row.body } })
+            verify(ac)
+            let inner = null
+            tryVerify(() => !!(inner = row.at ? find(ac, i => i.visible && row.at(i)) : find(ac, i => i.visible && i.width > 0 && i.height > 0 && String(i.text || "").indexOf("Inner text") >= 0)), 2000, row.tag)
+            waitForRendering(ac)
+            mouseClick(inner, 8, inner.height / 2)
+            compare(ac.ran, row.ran)
+            if (row.value) compare(ac.values["in"], row.value)
+        }
+
+        function test_a_link_in_a_card_with_an_action_still_opens_data() {
+            const items = [block("See [the site](https://example.invalid/x) now")]
+            return [
+                { tag: "card", card: { selectAction: submit("card"), body: items } },
+                { tag: "column", card: { body: [{ type: "ColumnSet", columns: [{ type: "Column", width: "stretch", selectAction: submit("column"), items: items }] }] } },
+                { tag: "container", card: { body: [{ type: "Container", selectAction: submit("container"), items: items }] } }
+            ]
+        }
+        function test_a_link_in_a_card_with_an_action_still_opens(row) {
+            const ac = createTemporaryObject(anyCardComp, top, { content: Object.assign({ type: "AdaptiveCard", version: "1.5" }, row.card) })
+            verify(ac)
+            let t = null
+            tryVerify(() => !!(t = textItem(ac, "the site")), 2000, "the text")
+            // (The columns take their widths once drawn: only then is the link in its place.)
+            waitForRendering(ac)
+            let x = 0
+            while (x < t.width && !t.linkAt(x, 10)) ++x
+            verify(x < t.width, "the link")
+            backend.mockCalls = []
+            mouseClick(t, x + 4, 10)
+            compare(backend.mockCalls.filter(c => c[0] === "openExternal").map(c => c[1]), ["https://example.invalid/x"])
+            compare(ac.ran, [], "the action around it")
         }
 
         function test_url_preview_expand_and_remove_do_not_open_link() {

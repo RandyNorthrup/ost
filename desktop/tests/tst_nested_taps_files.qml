@@ -129,6 +129,42 @@ Item {
             compare(v.selectedIds, ["f3"], "clicking row beside controls selects only r3")
         }
 
+        // The name's handler takes the press at once: the list must still be able
+        // to take a drag over from it, and the name stays a link to a reader.
+        function test_dragging_from_a_name_scrolls_the_list_and_opens_nothing_data() {
+            return [{ tag: "mouse", touch: false }, { tag: "touch", touch: true }]
+        }
+        function test_dragging_from_a_name_scrolls_the_list_and_opens_nothing(row) {
+            const many = []
+            for (let i = 0; i < 60; ++i) many.push(Object.assign({}, folderFiles[0], { id: "m" + i, name: "Doc " + i + ".docx" }))
+            const v = makeOneDrive(v => { v.open("myfiles"); v.openFolder("Work", "d1", "w") }, { view: "folder", drive_id: "d1", item_id: "w", items: many })
+            let r = null
+            tryVerify(() => !!(r = rowNamed(v, "Doc 8.docx")), 3000, "row rendered")
+            waitForRendering(v)
+            const link = find(r, i => i.visible && i.Accessible.role === Accessible.Link && i.Accessible.name === "Doc 8.docx")
+            verify(link, "the name is a link")
+            verify(Array.from(link.resources).some(h => h instanceof HoverHandler && h.cursorShape === Qt.PointingHandCursor), "with the pointing hand")
+            let list = r
+            while (list && list.contentY === undefined) list = list.parent
+            const from = list.contentY, p = link.mapToItem(top, 10, link.height / 2)
+            filesBackend.mockCalls = []
+            const steps = 12
+            if (row.touch) {
+                const t = touchEvent(top)
+                t.press(0, top, p.x, p.y).commit()
+                for (let i = 1; i <= steps; ++i) t.move(0, top, p.x, p.y - 10 * i).commit()
+                t.release(0, top, p.x, p.y - 10 * steps).commit()
+            } else {
+                mousePress(top, p.x, p.y)
+                for (let i = 1; i <= steps; ++i) mouseMove(top, p.x, p.y - 10 * i)
+                mouseRelease(top, p.x, p.y - 10 * steps)
+            }
+            tryVerify(() => !list.moving, 5000, "the list came to rest")
+            verify(list.contentY - from >= 60, "the list moved " + (list.contentY - from))
+            compare(filesBackend.mockCalls.filter(c => c[0] === "openFile").length, 0, "nothing opened")
+            compare(v.selectedIds, [], "nothing selected")
+        }
+
         function test_onedrive_shared_row_links_and_more_keep_selection() {
             const shared = [
                 { id: "s1", name: "Deck.pptx", title: "Deck.pptx", kind: "pptx", is_folder: false, drive_id: "d1", parent_id: "p1", location: "Marketing", web_url: "https://example.invalid/deck", modified_text: "Dec 20", modified_by: "Ada" },
