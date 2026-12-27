@@ -166,21 +166,24 @@ QtObject {
             // A chat window sends to its own chat, with its delivery option
             // (taken by the window's send).
             c.setNextImportance(box.importance || "")
+            // (Each says why when it can't send to this conversation, a
+            // channel's: nothing went, and the box keeps its text and files.)
+            let no = ""
             if (box.hasFiles) {
                 // (Its formatting, mentions, pictures and quote go too.)
                 if (root.filesAsHtml(box, String(box.text || "").trim().length > 0))
-                    c.sendChatWindowFilesHtml(box.chatId, box.fileLines, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
-                else c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
+                    no = c.sendChatWindowFilesHtml(box.chatId, box.fileLines, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
+                else no = c.sendChatWindowFiles(box.chatId, box.fileLines, box.text)
                 // (The file message can't carry it: a Loop component in
                 // the box goes after the files, on its own.)
-                if (box.loopJson) c.sendChatWindowMessage(box.chatId, "", "[]", "")
+                if (!no && box.loopJson) c.sendChatWindowMessage(box.chatId, "", "[]", "")
             } else if (p.body || box.loop || box.appCardFromApp) {
                 // (A Loop component or an app's card goes even with no
                 // text, as Teams'; 0.6.4 sent nothing for a card alone.)
-                c.sendChatWindowMessage(box.chatId, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
+                no = c.sendChatWindowMessage(box.chatId, p.body, JSON.stringify(p.media), box.quoting ? JSON.stringify(box.quoting) : "")
             }
             root.clearNext()
-            return ""
+            return no || ""
         }
         c.setReplyQuoteFromBox(box.quoting ? JSON.stringify(box.quoting) : "")
         c.setNextImportance(box.importance || "")

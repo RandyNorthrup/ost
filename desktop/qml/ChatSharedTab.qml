@@ -353,19 +353,22 @@ Item {
     }
     function sendPicked() {
         if (attach.busy || !attach.hasFiles) return
-        const lines = attach.lines()
-        attach.clear()
-        root.chatApi.sendChatWindowFiles(root.chatId, lines.join("\n"), "")
-        again.restart()
+        // (Not sent: they stay picked, and go with the next.)
+        if (root.upload(attach.lines().join("\n"))) attach.clear()
+    }
+    /// These files (a line each) to the chat; whether they went, else why
+    /// not in a toast.
+    function upload(lines) {
+        const no = root.chatApi.sendChatWindowFiles(root.chatId, lines, "")
+        if (no) root.toast(no)
+        else again.restart()
+        return !no
     }
     FileDialog {
         id: devicePicker
         title: qsTr("Upload from this device")
         fileMode: FileDialog.OpenFiles
-        onAccepted: {
-            root.chatApi.sendChatWindowFiles(root.chatId, selectedFiles.map(u => u.toString()).join("\n"), "")
-            again.restart()
-        }
+        onAccepted: root.upload(selectedFiles.map(u => u.toString()).join("\n"))
     }
 
     // The content.

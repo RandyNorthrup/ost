@@ -979,7 +979,7 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
             quote_json: &QString,
-        );
+        ) -> QString;
         /// Files from a chat window, to that chat.
         #[qinvokable]
         fn send_chat_window_files(
@@ -987,7 +987,7 @@ pub mod qobject {
             chat_id: &QString,
             paths: &QString,
             text: &QString,
-        );
+        ) -> QString;
         /// As send_chat_window_files, with the window's box's formatted
         /// text (its HTML), its pictures (uploaded first) and its quote.
         #[qinvokable]
@@ -998,7 +998,7 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
             quote_json: &QString,
-        );
+        ) -> QString;
         /// A new post from a channel window (its compose's rich text,
         /// media and quote).
         #[qinvokable]
@@ -1008,7 +1008,7 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
             quote_json: &QString,
-        );
+        ) -> QString;
         /// A new post with a recorded video clip from a channel window
         /// (`clip_json`: the recorder's stored clip, {id, url, duration
         /// (ms), width, height}): the clip's card, then the compose's rich
@@ -1021,7 +1021,7 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
             quote_json: &QString,
-        );
+        ) -> QString;
         /// Files sent as a reply in a thread window.
         #[qinvokable]
         fn send_thread_files(
@@ -1042,7 +1042,7 @@ pub mod qobject {
             editor_html: &QString,
             media_json: &QString,
             quote_json: &QString,
-        );
+        ) -> QString;
         /// Reply in a thread window: the compose's rich text, media and
         /// quote, sent to "<channel>;messageid=<post>".
         #[qinvokable]
@@ -1054,7 +1054,7 @@ pub mod qobject {
             media_json: &QString,
             quote_json: &QString,
             also_channel: bool,
-        );
+        ) -> QString;
         /// A post's reply with a recorded video clip (the recorder's
         /// stored clip), in the post's thread.
         #[qinvokable]
@@ -1067,7 +1067,7 @@ pub mod qobject {
             media_json: &QString,
             quote_json: &QString,
             also_channel: bool,
-        );
+        ) -> QString;
         /// Start a group chat with these people (comma-separated object
         /// ids), optionally named, and send its first message.
         #[qinvokable]
@@ -2732,6 +2732,21 @@ pub(super) fn refusal(len: usize, schedule: Option<i64>, now: i64) -> Option<Str
         return Some(tr("This message was scheduled for a time in the past."));
     }
     None
+}
+
+/// Why a chat's own window can't send to `chat`, or None: a channel, a
+/// post's thread or no conversation at all. The window's sends give it back,
+/// so its box keeps the text and the files (before, they returned without a
+/// word, the box took that as sent, and all of it was gone).
+pub(super) fn window_send_refusal(chat: &str) -> Option<String> {
+    (!is_chat_id(chat)).then(|| {
+        tr("This wasn't sent: a chat's window can't write to this conversation. Open it in the main window.")
+    })
+}
+
+/// Why a message with a recorded clip that can't be read isn't sent.
+fn clip_send_refusal() -> String {
+    tr("This wasn't sent: its video clip can't be read. Remove it and record it again.")
 }
 
 /// The longest a picture's media store link and id run (they are known
@@ -11025,10 +11040,10 @@ impl qobject::ChatBackend {
         editor_html: &QString,
         media_json: &QString,
         quote_json: &QString,
-    ) {
+    ) -> QString {
         let chat = chat_id.to_string();
-        if !is_chat_id(&chat) {
-            return;
+        if let Some(why) = window_send_refusal(&chat) {
+            return QString::from(why.as_str());
         }
         let media = crate::compose_pictures::read(&media_json.to_string());
         let box_media: Vec<serde_json::Value> =
@@ -11044,6 +11059,7 @@ impl qobject::ChatBackend {
                 .rust_mut()
                 .window_send(chat, editor_html.to_string(), box_media, quote);
         self.send_rich_as(send, media);
+        QString::default()
     }
 
     pub fn send_chat_window_files(
@@ -11051,15 +11067,16 @@ impl qobject::ChatBackend {
         chat_id: &QString,
         paths: &QString,
         text: &QString,
-    ) {
+    ) -> QString {
         let chat = chat_id.to_string();
-        if !is_chat_id(&chat) {
-            return;
+        if let Some(why) = window_send_refusal(&chat) {
+            return QString::from(why.as_str());
         }
         // (A chat window's files take nothing the main window's box set,
         // but the window's own delivery option, set just before.)
         let importance = std::mem::take(&mut self.as_mut().rust_mut().next_importance);
         self.send_files_in(chat.clone(), chat, paths, text, None, importance);
+        QString::default()
     }
 
     pub fn send_chat_window_files_html(
@@ -11069,10 +11086,10 @@ impl qobject::ChatBackend {
         editor_html: &QString,
         media_json: &QString,
         quote_json: &QString,
-    ) {
+    ) -> QString {
         let chat = chat_id.to_string();
-        if !is_chat_id(&chat) {
-            return;
+        if let Some(why) = window_send_refusal(&chat) {
+            return QString::from(why.as_str());
         }
         let media = crate::compose_pictures::read(&media_json.to_string());
         // (Its formatting, mentions, pictures and quote, and the window's
@@ -11091,6 +11108,7 @@ impl qobject::ChatBackend {
             importance,
             teams_cli::auth::session(),
         );
+        QString::default()
     }
 
     pub fn close_channel_window(mut self: Pin<&mut Self>, channel_id: &QString) {
@@ -11109,7 +11127,10 @@ impl qobject::ChatBackend {
         editor_html: &QString,
         media_json: &QString,
         quote_json: &QString,
-    ) {
+    ) -> QString {
+        if let Some(why) = self.channel_send_refusal(&channel_id.to_string()) {
+            return QString::from(why.as_str());
+        }
         self.send_channel_post_as(
             channel_id,
             None,
@@ -11118,6 +11139,7 @@ impl qobject::ChatBackend {
             media_json,
             quote_json,
         );
+        QString::default()
     }
 
     /// A channel window's new post with a recorded clip (Teams' post
@@ -11130,12 +11152,15 @@ impl qobject::ChatBackend {
         editor_html: &QString,
         media_json: &QString,
         quote_json: &QString,
-    ) {
+    ) -> QString {
+        if let Some(why) = self.channel_send_refusal(&channel_id.to_string()) {
+            return QString::from(why.as_str());
+        }
         let clip: serde_json::Value =
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
         let files = clip_local_files(&clip);
         let Some(clip) = clip_message_html(&clip) else {
-            return;
+            return QString::from(clip_send_refusal().as_str());
         };
         self.send_channel_post_as(
             channel_id,
@@ -11145,6 +11170,7 @@ impl qobject::ChatBackend {
             media_json,
             quote_json,
         );
+        QString::default()
     }
 
     pub(super) fn send_channel_post_as(
@@ -11224,6 +11250,23 @@ impl qobject::ChatBackend {
         });
     }
 
+    /// Why nothing can be sent to `channel` as a channel, or None: the
+    /// teams list doesn't name it (a legacy `@thread.skype` id only). Its
+    /// box keeps what was typed and shows this.
+    fn channel_send_refusal(&self, channel: &str) -> Option<String> {
+        (!self.is_channel_conversation(channel))
+            .then(|| tr("This wasn't sent: the channel isn't in your list of teams."))
+    }
+
+    /// The same for a reply in the thread of the channel's post `root`
+    /// (post ids are digits).
+    fn thread_send_refusal(&self, channel: &str, root: &str) -> Option<String> {
+        if root.is_empty() || !root.bytes().all(|b| b.is_ascii_digit()) {
+            return Some(tr("This wasn't sent: its post can't be found."));
+        }
+        self.channel_send_refusal(channel)
+    }
+
     fn is_channel_conversation(&self, id: &str) -> bool {
         chat_logic::is_channel_conversation(id, || {
             serde_json::from_str(&self.rust().teams_json.to_string()).unwrap_or_default()
@@ -11290,7 +11333,10 @@ impl qobject::ChatBackend {
         media_json: &QString,
         quote_json: &QString,
         also_channel: bool,
-    ) {
+    ) -> QString {
+        if let Some(why) = self.thread_send_refusal(&channel_id.to_string(), &root_id.to_string()) {
+            return QString::from(why.as_str());
+        }
         let media = crate::compose_pictures::read(&media_json.to_string());
         // The link preview and app card set for this reply, kept with it:
         // another send could change them while its pictures upload.
@@ -11317,6 +11363,7 @@ impl qobject::ChatBackend {
             session: teams_cli::auth::session(),
         };
         self.send_thread_reply_with(reply, media);
+        QString::default()
     }
 
     /// A reply with its box's delivery option, Loop component and
@@ -11345,11 +11392,14 @@ impl qobject::ChatBackend {
         media_json: &QString,
         quote_json: &QString,
         also_channel: bool,
-    ) {
+    ) -> QString {
+        if let Some(why) = self.thread_send_refusal(&channel_id.to_string(), &root_id.to_string()) {
+            return QString::from(why.as_str());
+        }
         let clip: serde_json::Value =
             serde_json::from_str(&clip_json.to_string()).unwrap_or_default();
         let Some((html, id)) = clip_message_html(&clip) else {
-            return;
+            return QString::from(clip_send_refusal().as_str());
         };
         let media = crate::compose_pictures::read(&media_json.to_string());
         let reply = ThreadReply {
@@ -11376,6 +11426,7 @@ impl qobject::ChatBackend {
             session: teams_cli::auth::session(),
         };
         self.send_thread_reply_with(reply, media);
+        QString::default()
     }
 
     /// A channel reply as it goes: under the sign-in it was sent in, its
@@ -11388,10 +11439,11 @@ impl qobject::ChatBackend {
         media: Vec<api::messages::ComposeMedia>,
     ) {
         let (channel, root) = (reply.channel.clone(), reply.root.clone());
-        if !self.is_channel_conversation(&channel)
-            || root.is_empty()
-            || !root.bytes().all(|b| b.is_ascii_digit())
-        {
+        if let Some(why) = self.thread_send_refusal(&channel, &root) {
+            // (Checked at Send; the teams list changed while its pictures
+            // uploaded: back in its box with them, with why.)
+            core_status(QString::from(why.as_str()));
+            let _ = self.give_back_to(reply_back(&reply, &media));
             return;
         }
         // (Signed in again since Send: nothing of it goes under the other
@@ -16349,13 +16401,10 @@ impl qobject::ChatBackend {
         editor_html: &QString,
         media_json: &QString,
         quote_json: &QString,
-    ) {
+    ) -> QString {
         let (channel, root) = (channel_id.to_string(), root_id.to_string());
-        if !self.is_channel_conversation(&channel)
-            || root.is_empty()
-            || !root.bytes().all(|b| b.is_ascii_digit())
-        {
-            return;
+        if let Some(why) = self.thread_send_refusal(&channel, &root) {
+            return QString::from(why.as_str());
         }
         let media = crate::compose_pictures::read(&media_json.to_string());
         // (Its delivery option, set just before, waits with it through the
@@ -16371,6 +16420,7 @@ impl qobject::ChatBackend {
             importance,
             teams_cli::auth::session(),
         );
+        QString::default()
     }
 
     /// [`Self::send_thread_files_html`] with its delivery option taken.

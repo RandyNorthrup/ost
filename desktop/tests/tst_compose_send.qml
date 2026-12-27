@@ -44,9 +44,12 @@ Item {
         function sendFilesHtml() { rec("sendFilesHtml", arguments) }
         function sendRich() { rec("sendRich", arguments) }
         function sendRichMedia() { rec("sendRichMedia", arguments) }
-        function sendChatWindowFiles() { rec("sendChatWindowFiles", arguments) }
-        function sendChatWindowFilesHtml() { rec("sendChatWindowFilesHtml", arguments) }
-        function sendChatWindowMessage() { rec("sendChatWindowMessage", arguments) }
+        // A chat window's sends give back why they can't write to its
+        // conversation, or "".
+        property string windowSays: ""
+        function sendChatWindowFiles() { rec("sendChatWindowFiles", arguments); return windowSays }
+        function sendChatWindowFilesHtml() { rec("sendChatWindowFilesHtml", arguments); return windowSays }
+        function sendChatWindowMessage() { rec("sendChatWindowMessage", arguments); return windowSays }
         // keepDraftOptions: [chat, options] kept; false when the chat has
         // no draft (`hasDraft`).
         property bool hasDraft: true
@@ -85,7 +88,7 @@ Item {
 
     TestCase {
         name: "ComposeSend"
-        function init() { chats.refuse = ({}); chats.refuseIf = null; chats.clipGoes = true; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0; box.paths = [] }
+        function init() { chats.refuse = ({}); chats.refuseIf = null; chats.clipGoes = true; chats.windowSays = ""; chats.calls = []; chats.asked = []; chats.kept = []; chats.hasDraft = true; sender.texts = []; box.emptied = 0; box.paths = [] }
 
         // Refused: nothing sent or staged, the reason given back.
         function refusedKeepsAll(st, kind, why) {
@@ -260,6 +263,30 @@ Item {
             compare(sender.sendFrom(box), "")
             compare(chats.calls.find(c => c[0] === "setNextImportance"), ["setNextImportance", "high"])
             verify(names().indexOf("setNextImportance") < names().indexOf("sendChatWindowFiles"), JSON.stringify(names()))
+        }
+        // A window on a conversation its sends can't write to (a channel's,
+        // from a notification): the send says why, and the box keeps its
+        // text, its files and its draft (before, no answer was taken as
+        // sent, and all of it was gone). Nothing it set stays for the next
+        // message, and a Loop component doesn't go without its files.
+        function test_a_chat_window_whose_send_says_no_keeps_the_text_and_the_files() {
+            const why = "This wasn't sent."
+            const files = { hasFiles: true, fileLines: "/tmp/a.txt\n/tmp/b.txt" }
+            for (const [name, extra] of [["sendChatWindowMessage", { importance: "urgent" }],
+                                         ["sendChatWindowFiles", files],
+                                         ["sendChatWindowFilesHtml", Object.assign({ quoting: root.quote }, files)],
+                                         ["sendChatWindowFiles", Object.assign({ loop: true, loopJson: "{\"itemId\":\"x\"}" }, files)]]) {
+                init()
+                chats.windowSays = why
+                const st = boxState(Object.assign({ popout: true, chatId: "19:c@thread.tacv2" }, extra))
+                box.st = st
+                compare(sender.sendFrom(box), why, name)
+                compare(names().filter(n => n.startsWith("sendChatWindow")), [name])
+                compare(box.emptied, 0, name)
+                compare(box.st, st, name)
+                for (const next of ["setNextUrlPreview", "setNextAppCard", "setNextLoop", "setNextImportance"])
+                    compare(chats.calls.filter(c => c[0] === next).pop(), [next, ""], name + " " + next)
+            }
         }
         // After an Urgent message from a chat's own window its box is back
         // to normal (Conversation.composeWent clears it, the pop-out's too:

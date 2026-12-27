@@ -3580,28 +3580,37 @@ Item {
         Backends.chat.setNextImportance(root.importance)
         // (Files with one were refused above.)
         Backends.chat.setNextSchedule(root.scheduleAt > 0 ? String(Math.round(root.scheduleAt)) : "")
+        // (Why it can't go to this thread, asked by the send itself: nothing
+        // went, and the box keeps it all.)
+        let no = ""
         if (root.videoClip) {
             const c = root.videoClip
             Backends.chat.setNextLoop(loopJson)
-            Backends.chat.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), html, JSON.stringify(media), quote, !!alsoChannel)
+            no = Backends.chat.sendThreadClip(channel, rootId, JSON.stringify({ id: c.id, url: c.url, duration: c.duration, width: c.width, height: c.height, path: c.path || "", thumb: c.thumb || "" }), html, JSON.stringify(media), quote, !!alsoChannel)
             // (Its files go after it, on their own.)
-            if (files.length) Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
+            if (!no && files.length) Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), "", "[]", "")
         } else if (files.length) {
-            Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), html, JSON.stringify(media), quote)
+            no = Backends.chat.sendThreadFilesHtml(channel, rootId, files.join("\n"), html, JSON.stringify(media), quote)
             // (The file message can't carry it: a Loop component goes after
             // the files, on its own, as from the channel's box.)
-            if (loopJson) {
+            if (!no && loopJson) {
                 Backends.chat.setNextLoop(loopJson)
                 Backends.chat.sendThreadReply(channel, rootId, "", "[]", "", false)
             }
         } else {
             Backends.chat.setNextLoop(loopJson)
-            Backends.chat.sendThreadReply(channel, rootId, html, JSON.stringify(media), quote, !!alsoChannel)
+            no = Backends.chat.sendThreadReply(channel, rootId, html, JSON.stringify(media), quote, !!alsoChannel)
         }
         // (They went with this reply only.)
         Backends.chat.setNextLoop("")
         Backends.chat.setNextSchedule("")
         Backends.chat.setNextImportance("")
+        if (no) {
+            Backends.chat.setNextUrlPreview("")
+            Backends.chat.setNextAppCard("")
+            root.showBanner(no, false, 3000, false)
+            return false
+        }
         // The component is the message's now: Teams names its file.
         if (root.loop) root.loopSent()
         root.videoClip = null
