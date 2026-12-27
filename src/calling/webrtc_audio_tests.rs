@@ -13,6 +13,11 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::mpsc as std_mpsc;
 
+/// The negotiation and set-up paths (TASK-0657.03).
+#[cfg(feature = "video")]
+#[path = "webrtc_audio_setup_tests.rs"]
+mod setup_tests;
+
 #[cfg(feature = "audio")]
 type Mic = std_mpsc::Receiver<Vec<i16>>;
 #[cfg(feature = "audio")]
