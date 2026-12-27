@@ -42,7 +42,7 @@ Item {
         property var asked: []
 
         function init() {
-            failOnWarning(faults)
+            guard()
             made.height = 680
             made.active = false
             made.active = true

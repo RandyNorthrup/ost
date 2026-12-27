@@ -54,7 +54,7 @@ Item {
         readonly property var week: [meeting("mon-late", 16, 20), meeting("wed-early", 18, 9), meeting("wed-now", 18, 12, { join_url: "https://example.com/join" }),
                                      meeting("wed-late", 18, 15), meeting("fri", 20, 13)]
         function init() {
-            failOnWarning(faults)
+            guard()
             made.active = false
             made.active = true
             v.now = noon

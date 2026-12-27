@@ -51,7 +51,7 @@ Item {
             waitForRendering(v)
         }
         function init() {
-            failOnWarning(faults)
+            guard()
             made.active = false
             made.active = true
             asked = []
@@ -131,11 +131,13 @@ Item {
         when: t.completed
 
         function init() {
+            // (No warning fails it: its stand-ins' aren't this test's.)
+            guard(/(?!)/)
             made.active = false
             made.active = true
             result.forceActiveFocus()
         }
-        function cleanup() { made.active = false }
+        function cleanup() { guarded(); made.active = false }
 
         function test_the_header_comes_before_the_conversation() {
             const v = made.item as Ost.SearchPreview

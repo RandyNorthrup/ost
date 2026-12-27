@@ -34,7 +34,7 @@ Item {
         property var asked: []
 
         function init() {
-            failOnWarning(faults)
+            guard()
             asked = []
             card.quote = { message_id: "1700000000000", sender_name: "Ann", preview: "The quoted text" }
             before.forceActiveFocus()

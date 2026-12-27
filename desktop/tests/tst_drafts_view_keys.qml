@@ -37,7 +37,7 @@ Item {
 
         function draft(id, name) { return { id: id, name: name, peerMri: "", text: "text", time: 0 } }
         function init() {
-            failOnWarning(faults)
+            guard()
             opened = []
             made.active = false
             made.active = true

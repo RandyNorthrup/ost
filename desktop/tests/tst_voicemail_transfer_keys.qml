@@ -45,7 +45,7 @@ Item {
         property var asked: []
 
         function init() {
-            failOnWarning(faults)
+            guard()
             top.escapes = 0
             asked = []
             made.active = false
