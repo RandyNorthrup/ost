@@ -1516,6 +1516,8 @@ macro_rules! either {
 // object of its own (Main.qml), registered in its slot when made.
 #[path = "backend_app_host.rs"]
 mod app_host;
+#[path = "backend_app_host_logic.rs"]
+mod app_host_logic;
 #[path = "backend_calendar.rs"]
 mod calendar;
 #[cfg(test)]
@@ -20605,6 +20607,8 @@ struct FilesText {
 
 #[path = "backend_qobject.rs"]
 mod backend_qobject;
+#[path = "backend_qobject_logic.rs"]
+mod backend_qobject_logic;
 
 #[cfg(test)]
 #[cfg_attr(ost_coverage, coverage(off))]

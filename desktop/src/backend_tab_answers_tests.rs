@@ -8,7 +8,7 @@
 //! early answer. Every answer is written through TabAnswers::take
 //! (AppHostBackend::put_tabs).
 
-use super::app_host::{TabAnswer, TabAnswers, TabSlot};
+use super::app_host_logic::{TabAnswer, TabAnswers, TabSlot};
 
 /// A whole answer, `text`, for a conversation of its own.
 fn take(answers: &mut TabAnswers, slot: TabSlot, ticket: u64, text: &str) -> Option<String> {
