@@ -261,7 +261,7 @@ Item {
             compare(youCell.Accessible.name, "Person OST Test 2 (You)")
         }
 
-        function test_send_feedback_footer_thumbs() {
+        function test_send_feedback_footer_thumbs_keyboard_and_high_contrast() {
             bar.focusSearch()
             const suggest = find(bar, it => typeof it.pillsForTest === "function")
             verify(suggest && suggest.visible)
@@ -274,10 +274,24 @@ Item {
             verify(up && up.visible, "thumbs up visible")
             verify(down && down.visible, "thumbs down visible")
 
+            // Click and keyboard activation both emit searchFeedback.
             mouseClick(up)
             compare(root.feedbackSent, [["compliment", ""]])
-            mouseClick(down)
+            down.forceActiveFocus()
+            verify(down.activeFocus, "thumb button accepts keyboard focus")
+            verify(suggest.visible, "popup stays open while a feedback button has focus")
+            keyClick(Qt.Key_Space)
             compare(root.feedbackSent, [["compliment", ""], ["problem", ""]])
+
+            // High contrast hover: icon stays legible (black on #1aebff, not cyan-on-cyan).
+            theme.dark = true
+            theme.highContrast = true
+            const upIcon = find(up, it => it.name === "thumb-like-16")
+            verify(upIcon)
+            mouseMove(up, up.width / 2, up.height / 2)
+            compare(String(up.color), "#1aebff")
+            compare(String(upIcon.color), "#000000")
+            mouseMove(root, 1, 890)
         }
     }
 }

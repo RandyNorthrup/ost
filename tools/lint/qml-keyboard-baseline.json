@@ -177,7 +177,7 @@
  "desktop/qml/RoleChangeDialog.qml": 2,
  "desktop/qml/RoomAutoExit.qml": 1,
  "desktop/qml/RoomNotice.qml": 1,
- "desktop/qml/SearchSuggest.qml": 6,
+ "desktop/qml/SearchSuggest.qml": 5,
  "desktop/qml/SearchView.qml": 30,
  "desktop/qml/SeeMoreLink.qml": 1,
  "desktop/qml/SelectCheck.qml": 1,
