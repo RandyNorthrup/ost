@@ -5,7 +5,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Window
-import "focus_scroll.mjs" as FocusScroll
 import "key_press.mjs" as KeyPress
 
 // Loop's formatting toolbar ("commanding surface") as Teams draws it for a
@@ -538,8 +537,7 @@ Popup {
                 contentHeight: menuRowsItem.implicitHeight
                 clip: contentHeight > height
                 boundsBehavior: Flickable.StopAtBounds
-                readonly property Item focusedItem: Window.activeFocusItem
-                onFocusedItemChanged: FocusScroll.reveal(menuFlick, focusedItem, 0)
+                FocusFollow { view: menuFlick; margin: 0 }
                 Rows {
                     id: menuRowsItem
                     width: menuFlick.width
