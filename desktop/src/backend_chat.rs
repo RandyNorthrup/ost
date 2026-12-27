@@ -17963,6 +17963,9 @@ mod files_back_tests;
 #[path = "backend_chat_picture_list_tests.rs"]
 mod picture_list_tests;
 #[cfg(test)]
+#[path = "backend_chat_picture_room_tests.rs"]
+mod picture_room_tests;
+#[cfg(test)]
 #[path = "backend_chat_picture_status_tests.rs"]
 mod picture_status_tests;
 #[cfg(test)]
