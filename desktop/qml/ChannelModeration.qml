@@ -330,9 +330,9 @@ Item {
             onHoveredChanged: if (!hovered) closeTimer.restart()
         }
         onOpened: if (byKeys) {
-            const people = []
-            for (let g = 0; g < groups.count; g++) people.push((groups.itemAt(g) as PeopleGroup).people)
-            cardCol.items = people
+            const rows = []
+            for (let g = 0; g < groups.count; g++) rows.push((groups.itemAt(g) as PeopleGroup).people)
+            cardCol.items = rows
             cardCol.current = null
             cardCol.lastIndex = -1
             cardCol.forceActiveFocus(Qt.TabFocusReason)
