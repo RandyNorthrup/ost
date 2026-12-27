@@ -7592,6 +7592,54 @@ fn save_premium_marks(user: &str, marks: &api::premium::EntryMarks) {
     }
 }
 
+/// How often Teams asks whether a trial being set up is active.
+const TRIAL_ASKED_EVERY: std::time::Duration = std::time::Duration::from_millis(1500);
+
+/// Starts the Teams Premium trial for the sign-in `sign_in`, as Teams:
+/// acquire (the trial comes back setting up, state 0), then ask for it
+/// `every` so often until it is active (state 1), then renew the licence
+/// (authz). `false` once that sign-in has ended: nothing more is asked,
+/// which would be for the account signed in next (TASK-1264).
+async fn start_trial(
+    http: &reqwest::Client,
+    sign_in: u64,
+    every: std::time::Duration,
+) -> anyhow::Result<bool> {
+    let ended = || sign_in != teams_cli::auth::sign_in();
+    // (The one request that starts something for the account it reaches.)
+    if ended() {
+        return Ok(false);
+    }
+    let first = api::premium::acquire(http).await?;
+    let mut entity = first
+        .get("lowFrictionEntityDetails")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    for _ in 0..60 {
+        if api::premium::entity_state(&entity) == Some(1) {
+            break;
+        }
+        tokio::time::sleep(every).await;
+        if ended() {
+            return Ok(false);
+        }
+        if let Some(e) = api::premium::entity(http).await? {
+            entity = e;
+        }
+    }
+    if ended() {
+        return Ok(false);
+    }
+    anyhow::ensure!(
+        api::premium::entity_state(&entity) == Some(1),
+        "The trial didn't become active"
+    );
+    let _ = api::ecs::refresh_license().await;
+    // (Style my room's licence check reads it again.)
+    crate::video_effects::licence_refreshed();
+    Ok(true)
+}
+
 /// Teams Premium as Teams' title bar and ··· menu show it, for QML: the
 /// pill ("days" with daysLeft, "get" for Get Premium, or ""), the menu
 /// row ("unlock", "benefits", "get" or ""), benefitsRow (Teams' separate

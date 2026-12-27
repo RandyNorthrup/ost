@@ -6520,37 +6520,20 @@ impl qobject::Backend {
         self.as_mut()
             .set_premium_json(QString::from(v.to_string().as_str()));
         let qt = self.qt_thread();
+        let sign_in = teams_cli::auth::sign_in();
         runtime().spawn(async move {
             let http = teams_cli::auth::token_hosts::http_client();
-            // Teams: acquire (the trial comes back setting up, state 0),
-            // then ask for it until it is active (state 1), then refresh
-            // the licence (authz).
-            let result = async {
-                let first = api::premium::acquire(&http).await?;
-                let mut entity = first
-                    .get("lowFrictionEntityDetails")
-                    .cloned()
-                    .unwrap_or(serde_json::Value::Null);
-                for _ in 0..60 {
-                    if api::premium::entity_state(&entity) == Some(1) {
-                        break;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-                    if let Some(e) = api::premium::entity(&http).await? {
-                        entity = e;
-                    }
-                }
-                anyhow::ensure!(
-                    api::premium::entity_state(&entity) == Some(1),
-                    "The trial didn't become active"
-                );
-                let _ = api::ecs::refresh_license().await;
-                // (Style my room's licence check reads it again.)
-                crate::video_effects::licence_refreshed();
-                anyhow::Ok(premium_view(&http).await)
-            }
-            .await;
+            let result = match start_trial(&http, sign_in, TRIAL_ASKED_EVERY).await {
+                Ok(true) => Ok(premium_view(&http).await),
+                Ok(false) => return,
+                Err(e) => Err(e),
+            };
             let _ = qt.queue(move |mut this| {
+                // (Signed out meanwhile: the dialog is the next account's,
+                // which reads its own; TASK-1264.)
+                if sign_in != teams_cli::auth::sign_in() {
+                    return;
+                }
                 let mut v: serde_json::Value =
                     serde_json::from_str(&this.rust().premium_json.to_string())
                         .unwrap_or_else(|_| json!({}));

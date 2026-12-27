@@ -7050,33 +7050,16 @@ impl qobject::ChatBackend {
     /// start.
     pub(super) fn load_presence_lists(self: Pin<&mut Self>) {
         let qt = self.qt_thread();
+        let sign_in = teams_cli::auth::sign_in();
         runtime().spawn(async move {
-            let Ok(client) = TeamsClient::new().await else {
+            let Some((priority, tagged)) = presence_lists(sign_in).await else {
                 return;
             };
-            let (priority, tagged) = tokio::join!(
-                api::contacts::people_list(&client, api::contacts::PeopleList::Priority),
-                api::contacts::tagged(&client)
-            );
-            let priority = priority
-                .map_err(|e| tracing::warn!("priority access list: {}", short_error(&e)))
-                .ok();
-            let tagged: Option<Vec<String>> = tagged
-                .map_err(|e| tracing::warn!("notify when available list: {}", short_error(&e)))
-                .ok()
-                .map(|t| {
-                    t.into_iter()
-                        .map(|(mri, _, _)| mri.to_ascii_lowercase())
-                        .collect()
-                });
-            if let Some(t) = &tagged {
-                teams_cli::api::presence::follow(
-                    &teams_cli::auth::token_hosts::http_client(),
-                    t.clone(),
-                )
-                .await;
-            }
             let _ = qt.queue(move |mut this| {
+                // (Signed out while this waited: TASK-1264.)
+                if sign_in != teams_cli::auth::sign_in() {
+                    return;
+                }
                 if let Some(p) = priority {
                     this.as_mut().rust_mut().priority_people = p.into_iter().collect();
                 }
@@ -7100,7 +7083,7 @@ impl qobject::ChatBackend {
             let http = teams_cli::auth::token_hosts::http_client();
             let mut polls: u64 = 0;
             loop {
-                let (tx, rx) = tokio::sync::oneshot::channel::<Vec<String>>();
+                let (tx, rx) = tokio::sync::oneshot::channel::<(u64, Vec<String>)>();
                 let _ = qt.queue(move |this| {
                     // The 1:1 chats' people, you (your status message), and
                     // the people views asked about lately (load_presences:
@@ -7118,16 +7101,18 @@ impl qobject::ChatBackend {
                             .chain(my_mri())
                             .chain(this.rust().presence_watch.recent(WATCHED_PRESENCES)),
                     );
-                    let _ = tx.send(mris);
+                    let _ = tx.send((teams_cli::auth::sign_in(), mris));
                 });
-                let mris = rx.await.unwrap_or_default();
-                match teams_cli::api::presence::get_presences(&http, &mris).await {
-                    Ok(list) => {
-                        let _ =
-                            qt.queue(move |mut this| this.as_mut().apply_presences(list, false));
-                    }
-                    Err(e) => tracing::warn!("presence lookup failed: {}", short_error(&e)),
-                }
+                let (sign_in, mris) = rx.await.unwrap_or_default();
+                presence_round(&http, sign_in, &mris, |list| {
+                    let _ = qt.queue(move |mut this| {
+                        // (Signed out while this waited: TASK-1264.)
+                        if sign_in == teams_cli::auth::sign_in() {
+                            this.as_mut().apply_presences(list, false);
+                        }
+                    });
+                })
+                .await;
                 // (Sooner when Trouter says presence pushes may have been
                 // lost while away: Teams reads presence again then.)
                 tokio::select! {
@@ -17735,6 +17720,60 @@ pub(super) async fn urgent_repeats<F: std::future::Future<Output = bool>>(
             return;
         }
     }
+}
+
+/// One round of the presence poll: asks about `mris`, the people of the
+/// sign-in `sign_in`, and gives `apply` the answer while that lasts. After a
+/// sign-out or a switch the answer is about somebody else's chats
+/// (TASK-1264).
+pub(super) async fn presence_round(
+    http: &reqwest::Client,
+    sign_in: u64,
+    mris: &[String],
+    apply: impl FnOnce(Vec<api::presence::UserPresence>),
+) {
+    let answer = api::presence::get_presences(http, mris).await;
+    if sign_in != teams_cli::auth::sign_in() {
+        return;
+    }
+    match answer {
+        Ok(list) => apply(list),
+        Err(e) => tracing::warn!("presence lookup failed: {}", short_error(&e)),
+    }
+}
+
+/// The sign-in `sign_in`'s priority access list and the people it's told
+/// about when they become available (lower-case MRIs), whose presence is
+/// followed from here on. Each is None when it couldn't be read, and both
+/// are left alone, nobody followed, once that sign-in has ended (TASK-1264).
+pub(super) async fn presence_lists(
+    sign_in: u64,
+) -> Option<(Option<Vec<String>>, Option<Vec<String>>)> {
+    let lasts = || sign_in == teams_cli::auth::sign_in();
+    let client = TeamsClient::new().await.ok().filter(|_| lasts())?;
+    let (priority, tagged) = tokio::join!(
+        api::contacts::people_list(&client, api::contacts::PeopleList::Priority),
+        api::contacts::tagged(&client)
+    );
+    let priority = priority
+        .map_err(|e| tracing::warn!("priority access list: {}", short_error(&e)))
+        .ok();
+    let tagged: Option<Vec<String>> = tagged
+        .map_err(|e| tracing::warn!("notify when available list: {}", short_error(&e)))
+        .ok()
+        .map(|t| {
+            t.into_iter()
+                .map(|(mri, _, _)| mri.to_ascii_lowercase())
+                .collect()
+        });
+    if !lasts() {
+        return None;
+    }
+    if let Some(t) = &tagged {
+        let http = teams_cli::auth::token_hosts::http_client();
+        api::presence::follow(&http, t.clone()).await;
+    }
+    Some((priority, tagged))
 }
 
 /// Wakes the presence poll at once ([`poll_presence_now`]).

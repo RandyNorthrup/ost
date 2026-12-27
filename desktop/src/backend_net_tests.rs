@@ -5149,3 +5149,170 @@ async fn urgent_reminders_go_on_until_read_or_withdrawn() {
     };
     local.run_until(test).await;
 }
+
+/// A request held at the server, its first one only, until the test lets it
+/// go: what happens meanwhile happens while the app waits for the answer.
+struct Held {
+    come: std::sync::mpsc::Receiver<()>,
+    go: std::sync::mpsc::Sender<()>,
+}
+
+/// Holds the next `method` request to `url`, answered with `answer`.
+fn hold(server: &MockServer, method: &str, url: &str, answer: serde_json::Value) -> Held {
+    let (come_tx, come) = std::sync::mpsc::channel::<()>();
+    let (go, go_rx) = std::sync::mpsc::channel::<()>();
+    let gate = std::sync::Mutex::new(Some((come_tx, go_rx)));
+    server.on(method, url, move |_| {
+        let first = gate.lock().unwrap().take();
+        if let Some((come, go)) = first {
+            let _ = come.send(());
+            let _ = go.recv();
+        }
+        Reply::json(200, answer.clone())
+    });
+    Held { come, go }
+}
+
+/// What may happen to a sign-in while something asked in it is on its way,
+/// and whether the answer still counts.
+const MEANWHILE: [(&str, bool); 3] = [("nothing", true), ("renewed", true), ("signed out", false)];
+
+impl Held {
+    /// Once the request has come, `what` ([`MEANWHILE`]) happens, and it's
+    /// let go.
+    async fn meanwhile(&self, server: &MockServer, what: &str) {
+        while self.come.try_recv().is_err() {
+            tokio::task::yield_now().await;
+        }
+        match what {
+            "renewed" => server.renew_sign_in(),
+            "signed out" => server.sign_out(),
+            _ => {}
+        }
+        self.go.send(()).unwrap();
+    }
+}
+
+/// TASK-1264: the presence poll's answer is applied while the sign-in it
+/// was asked in goes on, over its silent renewal too, and not after a
+/// sign-out: it's about the chats of an account that is gone.
+#[tokio::test]
+async fn a_presence_answer_stays_with_the_sign_in_it_was_asked_in() {
+    for (what, applied) in MEANWHILE {
+        let server = MockServer::start();
+        server.sign_in();
+        server.mint_tokens();
+        let held = hold(
+            &server,
+            "POST",
+            &format!("{UPS}/v1/presence/getpresence/"),
+            json!([{"mri": "8:orgid:pat", "presence":
+                {"availability": "Busy", "activity": "InACall"}}]),
+        );
+        let http = teams_cli::auth::token_hosts::http_client();
+        let (sign_in, mris) = (teams_cli::auth::sign_in(), ["8:orgid:pat".to_string()]);
+        let mut got = Vec::new();
+        let round = chat::presence_round(&http, sign_in, &mris, |list| {
+            got.extend(list.into_iter().map(|p| (p.mri, p.availability)));
+        });
+        tokio::join!(round, held.meanwhile(&server, what));
+        let busy = [("8:orgid:pat".to_string(), "Busy".to_string())];
+        assert_eq!(got, if applied { &busy[..] } else { &[] }, "{what}");
+    }
+}
+
+/// TASK-1264: so do your priority access list and the people you're told
+/// about when they become available; after a sign-out neither is even asked
+/// for.
+#[tokio::test]
+async fn the_presence_lists_stay_with_the_sign_in_they_were_asked_in() {
+    for (what, counts) in MEANWHILE {
+        let server = MockServer::start();
+        server.sign_in();
+        server.mint_tokens();
+        server.json(
+            "GET",
+            &format!("{MT}/beta/userSettings/breakthroughlist"),
+            200,
+            json!({ "value": ["8:orgid:Boss"] }),
+        );
+        let held = hold(
+            &server,
+            "GET",
+            &format!("{MT}/beta/contactsv3/"),
+            json!({ "contacts": [{ "mri": "8:orgid:Pat", "id": "c1",
+                "systemTags": [{ "displayName": "Tagged" }] }] }),
+        );
+        let sign_in = teams_cli::auth::sign_in();
+        let (lists, ()) =
+            tokio::join!(chat::presence_lists(sign_in), held.meanwhile(&server, what));
+        let both = (
+            Some(vec!["8:orgid:boss".to_string()]),
+            Some(vec!["8:orgid:pat".to_string()]),
+        );
+        assert_eq!(lists, counts.then_some(both), "{what}");
+
+        server.sign_out();
+        let asked = server.requests().len();
+        assert_eq!(chat::presence_lists(sign_in).await, None);
+        assert_eq!(server.requests().len(), asked, "asked after a sign-out");
+    }
+}
+
+/// TASK-1264: a Premium trial being set up is asked about, and the licence
+/// renewed once it's active, for the sign-in it was started in: over its
+/// silent renewal too, and after a sign-out nothing more is asked, whether
+/// that comes before the trial is active or with it.
+#[tokio::test]
+async fn a_premium_trial_is_waited_for_in_its_own_sign_in_only() {
+    const TRIAL: &str = "https://teams.microsoft.com/api/authsvc/v1.0/lfts/TeamsPremium";
+    const AUTHZ: &str = "https://teams.microsoft.com/api/authsvc/v1.0/authz";
+    let trial = |state: i64| json!({ "lowFrictionEntityDetails": { "state": state } });
+    for held_at in ["acquire/", "entity"] {
+        for (what, goes_on) in MEANWHILE {
+            let case = format!("{what} during {held_at}");
+            let server = MockServer::start();
+            server.sign_in();
+            server.mint_tokens();
+            server.json("POST", &format!("{TRIAL}/acquire/"), 202, trial(0));
+            server.json("GET", &format!("{TRIAL}/entity"), 200, trial(1));
+            server.json(
+                "POST",
+                AUTHZ,
+                200,
+                json!({ "tokens": { "skypeToken": "s", "expiresIn": 3600 } }),
+            );
+            let (method, state) = if held_at == "entity" {
+                ("GET", 1)
+            } else {
+                ("POST", 0)
+            };
+            let held = hold(&server, method, &format!("{TRIAL}/{held_at}"), trial(state));
+            let http = teams_cli::auth::token_hosts::http_client();
+            let sign_in = teams_cli::auth::sign_in();
+            let (active, ()) = tokio::join!(
+                start_trial(&http, sign_in, std::time::Duration::ZERO),
+                held.meanwhile(&server, what)
+            );
+            assert_eq!(active.unwrap(), goes_on, "{case}");
+            let asked = |url: &str| server.requests_to(url).len();
+            assert_eq!(asked(AUTHZ), usize::from(goes_on), "licence, {case}");
+            let trials = usize::from(goes_on || held_at == "entity");
+            assert_eq!(asked(&format!("{TRIAL}/entity")), trials, "{case}");
+        }
+    }
+
+    // Another account signed in before anything was asked: no trial for it.
+    let server = MockServer::start();
+    server.sign_in();
+    server.mint_tokens();
+    server.json("POST", &format!("{TRIAL}/acquire/"), 202, trial(1));
+    let http = teams_cli::auth::token_hosts::http_client();
+    let sign_in = teams_cli::auth::sign_in();
+    server.sign_out();
+    server.sign_in();
+    let active = start_trial(&http, sign_in, std::time::Duration::ZERO).await;
+    let started = server.requests_to(TRIAL).len();
+    assert_eq!(started, 0, "a trial for the next account");
+    assert!(!active.unwrap());
+}
