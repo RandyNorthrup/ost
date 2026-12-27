@@ -9048,3 +9048,96 @@ fn masking_a_lifted_meeting_again_with_the_same_people_tightens() {
     assert!(!take_tightened());
     forget();
 }
+
+/// What a call's data channel and media say of people reaches the window
+/// only through the meeting's masking (TASK-0943: data_channel_logic.rs
+/// hands the rows on with the names they came with): the transcript,
+/// captions and real-time text name a hidden person "Attendee", in the
+/// words others say too, and the speaker, signer and language events carry
+/// ids, never a name.
+#[test]
+fn data_channel_events_name_no_hidden_person() {
+    use crate::backend::data_channel_logic as events;
+    use teams_cli::calling::{roster as people, rtt, transcript};
+    let _one = SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    forget();
+    set(mask(true, "attendee"));
+    let hides = |view: &str, json: &str| {
+        let shown = scrub_call_json(json, false);
+        assert!(!shown.contains("Ann Lee"), "{view}: {shown}");
+        assert!(!shown.contains(ANN), "{view}: {shown}");
+        assert!(shown.contains("Attendee"), "{view}: {shown}");
+    };
+    let said = |id: &str, who: &str, name: &str, text: &str| json!({ "id": id, "userId": who, "displayName": name, "text": text, "isFinal": true });
+    let heard = events::Heard::read(
+        &json!({ "callAgentPath": "ost/transcript/", "body": {
+            "recognitionResults": [
+                said("r1", ANN, "Ann Lee", "hello"),
+                said("r2", PRESENTER, "Pat Presenter", "thanks Ann Lee"),
+            ],
+            "events": [{ "id": "e1", "type": "TranscriptStarted", "userId": ANN,
+                "displayName": "Ann Lee" }],
+        } })
+        .to_string(),
+    );
+    assert_eq!((heard.rows.len(), heard.captions.len()), (3, 2));
+    let (mut pane, mut captions) = (Vec::new(), Vec::new());
+    transcript::merge_live(&mut pane, heard.rows, 0);
+    transcript::merge_captions(&mut captions, heard.captions, 0);
+    hides("transcript", &serde_json::to_string(&pane).unwrap());
+    hides("captions", &serde_json::to_string(&captions).unwrap());
+
+    // Real-time text is named from the roster by its data stream.
+    let stream = |label: &str, kind: &str, id: i64| json!({ "direction": "sendrecv", "label": label, "sourceId": id, "type": kind });
+    let roster = people::roster_delta(
+        &json!({ "callAgentPath": "conversation/rosterUpdate/", "body": { "participants": {
+            ANN: { "details": { "displayName": "Ann Lee" }, "endpoints": { "e": { "call": {
+                "mediaStreams": [stream("main-audio", "audio", 201), stream("data", "data", 213)],
+            } } } },
+        } } })
+        .to_string(),
+    )
+    .unwrap();
+    let typed = json!({ "callAgentPath": "ost/rtt/", "body": { "sourceId": 213, "s": "hi" } });
+    let (source, text) = events::real_time_text(&typed.to_string()).unwrap();
+    assert_eq!(events::sender_of(&roster, source).as_deref(), Some(ANN));
+    let mut lines = rtt::Lines::default();
+    let mut typing = Vec::new();
+    for u in lines.receive(source, ANN, &roster[0].name, &text, 0) {
+        rtt::show(&u, &mut typing, &mut captions, 0);
+    }
+    assert_eq!(typing[0].name, "Ann Lee", "raw until the setter");
+    let shown = scrub_call_json(&serde_json::to_string(&typing).unwrap(), false);
+    let shown: Value = serde_json::from_str(&shown).unwrap();
+    assert_eq!(shown[0]["name"], "Attendee");
+    assert_eq!(shown[0]["userId"], token(ANN));
+
+    // The window finds speakers and signers by id in the masked roster.
+    let (speaker, speakers) = events::dominant_speakers(&roster, &[201]);
+    let speaking = events::speaking_now(&roster, &[201], "").unwrap();
+    assert_eq!(speaker, ANN);
+    for ids in [speakers, speaking] {
+        assert_eq!(ids, format!("[\"{ANN}\"]"));
+    }
+
+    // The rows' only way on: the methods whose setters mask.
+    let event = body(include_str!("backend.rs"), "async fn on_call_event(");
+    for way in [
+        "this.as_mut().show_captions(captions);",
+        "this.show_transcript(rows, false);",
+        "this.as_mut().receive_rtt(source, text, own)",
+    ] {
+        assert_eq!(event.matches(way).count(), 1, "{way}");
+    }
+    let calling = include_str!("backend_calling.rs");
+    for setter in [
+        "pub(crate) fn set_call_transcript_json(",
+        "pub(crate) fn set_call_captions_json(",
+    ] {
+        assert!(
+            body(calling, setter).contains("identity_mask::scrub_call_json(&v.to_string(), false)"),
+            "{setter}"
+        );
+    }
+    forget();
+}
