@@ -89,6 +89,81 @@ pub(super) fn ring_replacement(slot: &mut CallSlot, call: IncomingCall) -> Ringi
     ringing
 }
 
+/// What of ours the call sends besides its audio: described to the leg it
+/// moved to, and what stops when that leg wasn't told.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Sending {
+    pub camera: bool,
+    pub sharing: bool,
+}
+
+/// The latest camera and share turns ([`CAMERA_TURNS`], [`SHARE_TURNS`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Turns {
+    pub camera: u64,
+    pub share: u64,
+}
+
+impl Turns {
+    pub(super) fn now() -> Self {
+        Turns {
+            camera: CAMERA_TURNS.load(Ordering::SeqCst),
+            share: SHARE_TURNS.load(Ordering::SeqCst),
+        }
+    }
+}
+
+/// The service moved our leg (`links`): the placed call shown takes the
+/// new leg's links. That call and what it sends, when that must now be
+/// described to the new leg; None when nothing need be, or no placed call
+/// is shown (hung up meanwhile).
+pub(super) fn leg_moved(
+    slot: &mut CallSlot,
+    links: teams_cli::calling::outgoing::LegLinks,
+) -> Option<(&mut OutgoingCall, Sending)> {
+    let call = slot.outgoing.as_mut()?;
+    if !call.retarget(links) {
+        return None;
+    }
+    let sent = Sending {
+        camera: call.camera_on(),
+        sharing: call.is_sharing(),
+    };
+    Some((call, sent))
+}
+
+impl Sending {
+    /// What of it is still what was described (`asked`: the turns then):
+    /// a camera or share turn after that (stopped, or another started) is
+    /// newer than what the description was of: its failure leaves that
+    /// alone.
+    pub(super) fn unless_newer(self, asked: Turns, now: Turns) -> Self {
+        Sending {
+            camera: self.camera && now.camera == asked.camera,
+            sharing: self.sharing && now.share == asked.share,
+        }
+    }
+
+    /// What the window shows off after the description failed: nothing
+    /// once another call (or none) is shown.
+    pub(super) fn shown_off(self, same_call: bool, asked: Turns, now: Turns) -> Self {
+        if !same_call {
+            return Sending::default();
+        }
+        self.unless_newer(asked, now)
+    }
+
+    /// What the status line says went off: the share before the camera,
+    /// nothing when neither did.
+    pub(super) fn failure_text(self) -> Option<String> {
+        if self.sharing {
+            Some(tr("Couldn't share your content"))
+        } else {
+            self.camera.then(|| tr("Your camera failed"))
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "call_handover_logic_tests.rs"]
 mod tests;

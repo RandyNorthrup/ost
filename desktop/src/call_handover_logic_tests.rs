@@ -203,3 +203,133 @@ fn a_replacement_without_a_name_is_an_unknown_caller() {
     assert!(!unknown.is_empty());
     assert_eq!((shown.peer, shown.peer_id), (unknown, String::new()));
 }
+
+/// A `call/mediaAcknowledgement/` that moved our leg to `leg`.
+fn moved_to(leg: &str) -> teams_cli::calling::outgoing::LegLinks {
+    let event = json!({
+        "callAgentPath": "call/mediaAcknowledgement/",
+        "body": { "links": {
+            "callLeg": test_call::leg(leg),
+            "updateMediaDescriptions": test_call::leg("descriptions2"),
+        } },
+    });
+    teams_cli::calling::outgoing::leg_retarget(&event.to_string()).expect("a moved leg")
+}
+
+/// Hung up while the leg moved: there is no call to give the links to. An
+/// answered call isn't one that moves.
+#[test]
+fn a_leg_that_moves_after_the_hang_up_changes_nothing() {
+    let _server = MockServer::start();
+    let mut slot = CallSlot::default();
+    assert!(leg_moved(&mut slot, moved_to("callLeg2")).is_none());
+    slot.active = Some(answered());
+    assert!(leg_moved(&mut slot, moved_to("callLeg2")).is_none());
+    assert!(slot.active.is_some());
+}
+
+/// Let in from the lobby, a description the old leg refused is owed to the
+/// new one: it's sent there. A move to the leg we're already on (the same
+/// event again) owes nothing more, but the call still has its links.
+#[tokio::test]
+async fn a_moved_leg_is_described_once_and_the_same_leg_not_again() {
+    let server = MockServer::start();
+    server.sign_in();
+    let (old, new) = (
+        test_call::l("updateMediaDescriptions"),
+        test_call::leg("descriptions2"),
+    );
+    server.json("POST", &old, 406, json!({}));
+    server.json("POST", &new, 200, json!({}));
+    let mut call = test_call::call();
+    call.admit_from_lobby(&json!({ "links": {} }));
+    call.describe_media_request(false, false)
+        .await
+        .expect("owed to the new leg");
+    assert_eq!(server.requests_to(&old).len(), 1);
+    let mut slot = CallSlot {
+        outgoing: Some(call),
+        ..Default::default()
+    };
+    let (call, sent) = leg_moved(&mut slot, moved_to("callLeg2")).expect("owed");
+    // Neither camera nor share is on: that is what the new leg is told.
+    assert_eq!(sent, Sending::default());
+    call.describe_media_request(sent.camera, sent.sharing)
+        .await
+        .unwrap();
+    assert_eq!(server.requests_to(&new).len(), 1, "told on the new leg");
+
+    assert!(
+        leg_moved(&mut slot, moved_to("callLeg2")).is_none(),
+        "the leg we're already on isn't told again"
+    );
+    let call = slot.outgoing.as_ref().expect("the call goes on");
+    call.describe_media_request(false, false).await.unwrap();
+    assert_eq!(server.requests_to(&new).len(), 2, "still on the new leg");
+    assert_eq!(server.requests_to(&old).len(), 1);
+}
+
+const ASKED: Turns = Turns {
+    camera: 4,
+    share: 7,
+};
+const BOTH: Sending = Sending {
+    camera: true,
+    sharing: true,
+};
+
+/// The new leg wasn't told: what we sent then stops, but not a camera or
+/// share switched since.
+#[test]
+fn a_failed_description_stops_only_what_it_was_of() {
+    let newer_camera = Turns { camera: 5, ..ASKED };
+    let newer_share = Turns { share: 8, ..ASKED };
+    let camera = Sending {
+        camera: true,
+        sharing: false,
+    };
+    let sharing = Sending {
+        camera: false,
+        sharing: true,
+    };
+    for (sent, now, off) in [
+        (BOTH, ASKED, BOTH),
+        (BOTH, newer_camera, sharing),
+        (BOTH, newer_share, camera),
+        (camera, newer_share, camera),
+        (camera, newer_camera, Sending::default()),
+        (sharing, newer_share, Sending::default()),
+        // What wasn't on isn't stopped.
+        (Sending::default(), ASKED, Sending::default()),
+    ] {
+        assert_eq!(sent.unless_newer(ASKED, now), off, "{sent:?} {now:?}");
+        assert_eq!(sent.shown_off(true, ASKED, now), off, "{sent:?} {now:?}");
+        // Hung up, or another call shown: the window is that one's.
+        assert_eq!(sent.shown_off(false, ASKED, now), Sending::default());
+    }
+}
+
+/// The turns are the camera's and the share's, each its own.
+#[test]
+fn the_turns_are_read_each_from_its_own_count() {
+    // (Other tests may take turns meanwhile: they only grow.)
+    let before = Turns::now();
+    CAMERA_TURNS.fetch_add(1_000, Ordering::SeqCst);
+    let camera = Turns::now();
+    assert!(camera.camera >= before.camera + 1_000);
+    assert!(camera.share < before.share + 1_000);
+    SHARE_TURNS.fetch_add(1_000, Ordering::SeqCst);
+    let both = Turns::now();
+    assert!(both.share >= before.share + 1_000);
+    assert!(both.camera < camera.camera + 1_000);
+}
+
+#[test]
+fn the_status_line_says_the_share_before_the_camera() {
+    let text = |camera, sharing| Sending { camera, sharing }.failure_text();
+    let share = Some(tr("Couldn't share your content"));
+    assert_eq!(text(true, true), share);
+    assert_eq!(text(false, true), share);
+    assert_eq!(text(true, false), Some(tr("Your camera failed")));
+    assert_eq!(text(false, false), None);
+}
