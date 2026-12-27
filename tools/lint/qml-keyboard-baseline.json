@@ -137,7 +137,6 @@
  "desktop/qml/Main.qml": 8,
  "desktop/qml/ManageAppsView.qml": 8,
  "desktop/qml/MeetView.qml": 10,
- "desktop/qml/MeetingAppsPane.qml": 9,
  "desktop/qml/MeetingChatOptions.qml": 1,
  "desktop/qml/MeetingChatPicker.qml": 2,
  "desktop/qml/MeetingFileShareDialog.qml": 2,

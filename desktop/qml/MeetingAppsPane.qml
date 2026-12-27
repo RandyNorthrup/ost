@@ -3,7 +3,10 @@
 
 import QtQuick
 import QtQuick.Controls.Basic
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 import "meeting_apps.mjs" as MeetingApps
+import "roving.mjs" as Roving
 
 // Teams' in-meeting Apps pane (the bar's Apps, "Find apps and more": the
 // extensibility app picker's right rail, ECS meetingAddTabPanelConfig;
@@ -97,6 +100,7 @@ Rectangle {
     readonly property string query: search.text.trim()
     property bool showAll: false
     function open() {
+        if (!has(root.Window.activeFocusItem)) before = root.Window.activeFocusItem
         opened = true
         search.text = ""; showAll = false
         store = null; found = null
@@ -110,6 +114,42 @@ Rectangle {
     }
     function reload() { if (thread) root.host.meetingTabsLoad(thread) }
     Timer { id: searchDelay; interval: 300; onTriggered: if (root.query && root.thread) root.host.tabStoreSearch(root.thread, root.kind, root.query) }
+
+    // By keyboard (TASK-0857; Teams' order isn't measured: reading order):
+    // Close, the search box and its Clear, the meeting's apps as one Tab stop
+    // with the arrows of a grid, See all, the apps to add as one with Up /
+    // Down (Right goes into a row, to its links and Add, Left back, as in
+    // Teams' chat list), Manage apps and Get more apps. What gets the focus
+    // is scrolled into view; closed from here, the focus is back on what had
+    // it before the pane.
+    property Item before: null
+    function has(it) { return FocusWithin.within(it, root) }
+    function leave() {
+        const to = has(root.Window.activeFocusItem) ? before : null
+        closed()
+        if (to && to.visible) to.forceActiveFocus(Qt.OtherFocusReason)
+    }
+    Connections {
+        target: root.Window.window
+        function onActiveFocusItemChanged() { if (FocusWithin.within(root.Window.activeFocusItem, content)) root.reveal(root.Window.activeFocusItem) }
+    }
+    function reveal(it) {
+        const y = it.mapToItem(content, 0, 0).y
+        if (y - 4 < body.contentY) body.contentY = Math.max(0, y - 4)
+        else if (y + it.height + 4 > body.contentY + body.height) body.contentY = y + it.height + 4 - body.height
+    }
+    /// Before a list's items are made anew (an app added, the store's answer
+    /// again): which of them has the keyboard.
+    function lose(rep, i, it) { if (FocusWithin.within(root.Window.activeFocusItem, it)) { rep.lostAt = i; rep.lostId = (it.app || it.modelData).id } }
+    /// After it: the same app again, else the one in its place, else the
+    /// search box.
+    function find(rep) {
+        if (rep.lostAt < 0) return
+        let to = rep.itemAt(Math.min(rep.lostAt, rep.count - 1))
+        for (let i = 0; i < rep.count; i++) if ((rep.itemAt(i).app || rep.itemAt(i).modelData).id === rep.lostId) to = rep.itemAt(i)
+        rep.lostAt = -1
+        ;(to || search).forceActiveFocus(Qt.OtherFocusReason)
+    }
 
     // Header.
     Item {
@@ -128,7 +168,13 @@ Rectangle {
             color: closeHover.hovered ? root.th.rowHover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: closeHover.hovered ? "dismiss-20-filled" : "dismiss-20"; size: 20; color: root.th.onFill(closeB, root.th.textStrong) }
             HoverHandler { id: closeHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: root.closed() }
+            TapHandler { onTapped: root.leave() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.leave() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.leave() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.leave() }
+            Accessible.onPressAction: root.leave()
+            Ring { th: root.th }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Close")
         }
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: root.th.divider }
@@ -157,7 +203,14 @@ Rectangle {
             color: clearHover.hovered ? root.th.rowHover : "transparent"
             FluentIcon { anchors.centerIn: parent; name: "dismiss-20"; size: 16; color: root.th.onFill(clearButton, root.th.textStrong) }
             HoverHandler { id: clearHover; cursorShape: Qt.PointingHandCursor }
-            TapHandler { onTapped: { search.text = ""; search.forceActiveFocus() } }
+            function clear() { search.text = ""; search.forceActiveFocus() }
+            TapHandler { onTapped: clearButton.clear() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) clearButton.clear() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) clearButton.clear() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) clearButton.clear() }
+            Accessible.onPressAction: clearButton.clear()
+            Ring { th: root.th }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Clear search")
         }
         // Teams' focus line.
@@ -177,10 +230,34 @@ Rectangle {
             spacing: 0
             // The meeting's apps.
             Grid {
+                id: appGrid
                 visible: !root.query && root.recentApps.length > 0
                 x: 16; columns: 3; columnSpacing: 0; rowSpacing: 8
                 topPadding: 16; bottomPadding: 8
+                // keyboard-group: roving.mjs's gridStep: the arrows, Home and End move, Enter and Space open.
+                activeFocusOnTab: true
+                /// The tile the arrows left: back in, the focus is on it.
+                property int at: 0
+                function goTo(i) { at = i; tiles.itemAt(i).forceActiveFocus(Qt.TabFocusReason) }
+                onActiveFocusChanged: if (activeFocus) goTo(Math.min(at, tiles.count - 1))
+                Keys.onPressed: e => {
+                    if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) return
+                    if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
+                        e.accepted = true
+                        if (KeyPress.acts(e)) tiles.itemAt(at).Accessible.pressAction()
+                        return
+                    }
+                    const to = Roving.gridStep(e.key, at, tiles.count, columns)
+                    if (to < 0) return
+                    e.accepted = true
+                    goTo(to)
+                }
                 Repeater {
+                    id: tiles
+                    property int lostAt: -1
+                    property string lostId: ""
+                    onItemRemoved: (i, it) => root.lose(tiles, i, it)
+                    onModelChanged: root.find(tiles)
                     model: root.showAll ? root.recentApps : root.recentApps.slice(0, 9)
                     onItemAdded: (i, it) => {
                         it.th = root.th
@@ -190,6 +267,7 @@ Rectangle {
                     Item {
                         id: tile
                         required property var modelData
+                        required property int index
                         property var th
                         property real cellWidth
                         signal opened()
@@ -207,7 +285,10 @@ Rectangle {
                         }
                         HoverHandler { id: tileHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: tile.opened() }
+                        onActiveFocusChanged: if (activeFocus) parent.at = index
                         Accessible.role: Accessible.Button; Accessible.name: tile.modelData.name
+                        Accessible.onPressAction: tile.opened()
+                        Ring { th: tile.th }
                     }
                 }
             }
@@ -217,6 +298,12 @@ Rectangle {
                 text: root.showAll ? qsTr("See less") : qsTr("See all")
                 font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.brand
                 TapHandler { onTapped: root.showAll = !root.showAll }
+                activeFocusOnTab: true
+                Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.showAll = !root.showAll }
+                Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.showAll = !root.showAll }
+                Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.showAll = !root.showAll }
+                Accessible.onPressAction: root.showAll = !root.showAll
+                Ring { th: root.th }
                 Accessible.role: Accessible.Button; Accessible.name: text
             }
             // None yet: Teams' empty state.
@@ -243,16 +330,25 @@ Rectangle {
                 Text { id: addHead; anchors.centerIn: parent; text: qsTr("Add a new app"); font.family: root.th.font; font.pixelSize: 14; color: root.th.textSecondary }
                 Rectangle { x: parent.width - 14 - width; anchors.verticalCenter: parent.verticalCenter; width: (parent.width - addHead.width) / 2 - 22; height: 1; color: root.th.divider }
             }
-            Repeater {
-                model: root.query ? (root.found && root.found.results ? root.found.results : []) : root.addable
-                AppRow { required property var modelData; app: modelData }
-                onItemAdded: (i, it) => {
-                    it.th = root.th
-                    it.rowWidth = Qt.binding(() => content.width)
-                    it.details.connect(() => root.appDetails(it.app.id, ""))
-                    it.permissions.connect(() => root.appDetails(it.app.id, "permissions"))
-                    it.link.connect(u => root.openLink(u))
-                    it.add.connect(() => root.addApp(it.app))
+            RovingColumn {
+                items: [appRows]
+                activeFocusOnTab: appRows.count > 0
+                Repeater {
+                    id: appRows
+                    property int lostAt: -1
+                    property string lostId: ""
+                    onItemRemoved: (i, it) => root.lose(appRows, i, it)
+                    onModelChanged: root.find(appRows)
+                    model: root.query ? (root.found && root.found.results ? root.found.results : []) : root.addable
+                    AppRow { required property var modelData; app: modelData }
+                    onItemAdded: (i, it) => {
+                        it.th = root.th
+                        it.rowWidth = Qt.binding(() => content.width)
+                        it.details.connect(() => root.appDetails(it.app.id, ""))
+                        it.permissions.connect(() => root.appDetails(it.app.id, "permissions"))
+                        it.link.connect(u => root.openLink(u))
+                        it.add.connect(() => root.addApp(it.app))
+                    }
                 }
             }
             Column {
@@ -275,7 +371,13 @@ Rectangle {
             FluentIcon { anchors.centerIn: parent; name: manageHover.hovered ? "apps-settings-20-filled" : "apps-settings-20"; size: 20; color: root.th.onFill(manageButton, root.th.textStrong) }
             HoverHandler { id: manageHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.manageApps() }
-            ToolTip.visible: manageHover.hovered; ToolTip.delay: 500; ToolTip.text: qsTr("Manage apps")
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.manageApps() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.manageApps() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.manageApps() }
+            Accessible.onPressAction: root.manageApps()
+            Ring { th: root.th }
+            ToolTip.visible: manageHover.hovered || manageButton.activeFocus; ToolTip.delay: 500; ToolTip.text: qsTr("Manage apps")
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Manage apps")
         }
         Rectangle {
@@ -291,24 +393,42 @@ Rectangle {
             }
             HoverHandler { id: moreHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: root.getMoreApps() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.getMoreApps() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.getMoreApps() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.getMoreApps() }
+            Accessible.onPressAction: root.getMoreApps()
+            Ring { th: root.th }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Get more apps")
         }
     }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px), round what has the
+    // focus: only the keyboard gives it to a button here.
+    component Ring: Rectangle {
+        property var th
+        visible: parent.activeFocus
+        anchors.fill: parent
+        radius: 4; color: "transparent"
+        border.width: 2; border.color: th ? th.pick("#000000", "#FFFFFF", "#FFFFFF") : "#000000"
+    }
     // An app you can add: icon, name, description, rating, its links, Add.
-    component LinkRun: Text {
+    // (An Item round its Text: on a Text itself a TapHandler that takes the
+    // press never taps, the Text ending its grab; Qt 6.10.)
+    component LinkRun: Item {
         id: lr
         property string label
         property var th
         // The row it lies on, which lights up under the pointer.
         property Rectangle under
         signal picked()
-        textFormat: Text.PlainText; text: lr.label
-        font.family: lr.th.font; font.pixelSize: 10; font.underline: lrHover.hovered; color: lr.th.onFill(lr.under, lr.th.text)
+        implicitWidth: lrText.implicitWidth; implicitHeight: lrText.implicitHeight
+        Text { id: lrText; textFormat: Text.PlainText; text: lr.label; font.family: lr.th.font; font.pixelSize: 10; font.underline: lrHover.hovered; color: lr.th.onFill(lr.under, lr.th.text) }
         HoverHandler { id: lrHover; cursorShape: Qt.PointingHandCursor }
-        // (A MouseArea takes the press, so the row's own tap, its details,
-        // doesn't fire as well.)
-        MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: lr.picked() }
+        // (Taking the press, so the row's own tap, its details, doesn't fire
+        // as well.)
+        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: lr.picked() }
+        Ring { th: lr.th; anchors.margins: -1; radius: 2 }
         Accessible.role: Accessible.Link; Accessible.name: lr.label
         Accessible.onPressAction: lr.picked()
     }
@@ -321,10 +441,23 @@ Rectangle {
         signal add()
         signal permissions()
         signal link(string url)
+        // keyboard-group: Right goes into the row, through its links to Add, Left back out; the list's column does the rest.
+        Keys.onPressed: e => {
+            if (e.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier) || e.key !== Qt.Key_Left && e.key !== Qt.Key_Right) return
+            const parts = [row, privacyLink, termsLink, permissionsLink, addButton].filter(p => p.visible)
+            const step = (e.key === Qt.Key_Right) === (Application.layoutDirection !== Qt.RightToLeft) ? 1 : -1
+            const to = parts[parts.findIndex(p => p.activeFocus) + step]
+            e.accepted = true
+            if (to) to.forceActiveFocus(step > 0 ? Qt.TabFocusReason : Qt.BacktabFocusReason)
+        }
+        Accessible.role: Accessible.Button; Accessible.name: row.app ? row.app.name : ""
+        Accessible.description: row.app ? row.app.short || "" : ""
+        Accessible.onPressAction: row.details()
         width: row.rowWidth; height: 90
         Rectangle { id: rowFill; anchors.fill: parent; color: rowHover.hovered ? row.th.rowHover : "transparent" }
         HoverHandler { id: rowHover }
         TapHandler { onTapped: row.details() }
+        Ring { th: row.th }
         // The 36 px icon in the app squircle (Teams desktop 26334).
         AppIcon { x: 24; y: 10; width: 36; height: 36; source: row.app.icon || "" }
         Column {
@@ -346,11 +479,11 @@ Rectangle {
             // the app's privacy and terms pages, and its details' Permissions.
             Row {
                 spacing: 4; height: 16
-                LinkRun { th: row.th; under: rowFill; visible: !!row.app.privacy_url; label: qsTr("Privacy"); onPicked: row.link(row.app.privacy_url) }
+                LinkRun { id: privacyLink; th: row.th; under: rowFill; visible: !!row.app.privacy_url; label: qsTr("Privacy"); onPicked: row.link(row.app.privacy_url) }
                 Text { visible: !!row.app.privacy_url; text: "|"; font.family: row.th.font; font.pixelSize: 10; color: row.th.onFill(rowFill, row.th.textSecondary) }
-                LinkRun { th: row.th; under: rowFill; visible: !!row.app.terms_url; label: qsTr("Terms of use"); onPicked: row.link(row.app.terms_url) }
+                LinkRun { id: termsLink; th: row.th; under: rowFill; visible: !!row.app.terms_url; label: qsTr("Terms of use"); onPicked: row.link(row.app.terms_url) }
                 Text { visible: !!row.app.terms_url; text: "|"; font.family: row.th.font; font.pixelSize: 10; color: row.th.onFill(rowFill, row.th.textSecondary) }
-                LinkRun { th: row.th; under: rowFill; label: qsTr("Permissions"); onPicked: row.permissions() }
+                LinkRun { id: permissionsLink; th: row.th; under: rowFill; label: qsTr("Permissions"); onPicked: row.permissions() }
             }
         }
         Rectangle {
@@ -361,8 +494,10 @@ Rectangle {
             Text { id: addLabel; anchors.centerIn: parent; text: qsTr("Add"); font.family: row.th.font; font.pixelSize: 12; font.weight: Font.DemiBold; color: row.th.onFill(addButton, row.th.text) }
             HoverHandler { id: addHover; cursorShape: Qt.PointingHandCursor }
             // (Taking the press: Add doesn't open the details too.)
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: row.add() }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: row.add() }
             Accessible.role: Accessible.Button; Accessible.name: qsTr("Add") + " " + row.app.name
+            Accessible.onPressAction: row.add()
+            Ring { th: row.th }
         }
     }
     function searchForTest(t) { search.text = t }
