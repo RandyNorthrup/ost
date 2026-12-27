@@ -6,13 +6,15 @@ import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
 import "mark_key.mjs" as MarkKey
+import "roving.mjs" as Roving
 
 // The title bar search's suggestions under the box, as Teams desktop draws
 // them (measured on winpc 2026-11-27, Teams 26304, from its DOM at 1x):
 // a white flyout (radius 4, Fluent shadow 16) as wide as the box, at most
 // 70% of the window tall. On top the scope pills (Messages, Files,
-// Channels, Group chats, Meetings, Images: 24 tall, radius 32, #E8EBFA,
-// 12/14 text 10.7 in, 8 apart, at 17.7, 12.7); then the groups, which
+// Channels, Group chats, Meetings, Images: 25 tall, radius 12.5, #E8EBFA,
+// 12/14 text 11 in, 8 apart, at 17.7, 12.7) that fit before a 28 px Expand
+// filters / Collapse filters chevron (TASK-0687); then the groups, which
 // scroll: nothing typed, "People" (a row of 80-wide cells, 88 apart: the
 // 32 px picture over the first name and the rest, 12 px) and
 // "Suggestions"; typing, the top hits (no heading), "Recent messages" (5
@@ -109,10 +111,14 @@ FluentSurface {
     /// "meetingchat", "join", "recap").
     signal action(var item, string act)
     signal feedback(string kind)
+    /// Escape while focus is on the pills or the chevron returns focus to
+    /// the search box.
+    signal dismiss()
 
     depth: 16; radius: 4; color: root.th.menu
+    readonly property color focusRing: root.th.pick("#000000", "#FFFFFF", root.th.hcHighlight)
     readonly property bool showPills: mode === "plain" || mode === "scoped"
-    readonly property real listTop: showPills ? 51.3 : 4
+    readonly property real listTop: showPills ? pillBand.y + pillBand.height + 2.6 : 4
     height: Math.min(maxHeight, listTop + groupCol.height + 2 + footer.height + 4)
 
     // Teams' domainPillsOrder (ECS autosuggest), outside an app.
@@ -239,35 +245,55 @@ FluentSurface {
     }
 
     // Scope pills; with one chosen, it (filled, with ×), its filters and
-    // the from:<person> pill (TitleBar's pillList).
+    // the from:<person> pill (TitleBar's pillList). Teams 26304 (testpc1
+    // 2026-12-12, TASK-0687): the pills that fit before a 28 px "Expand
+    // filters" chevron at the band's end (36 in); expanded, the rest wrap
+    // under them (8 apart) and the chevron reads "Collapse filters".
+    property bool filtersExpanded: false
+    onVisibleChanged: if (!visible) { filtersExpanded = false; pillRow.current = null; pillRow.lastIndex = -1 }
+    readonly property bool pillOverflow: pillRow.implicitHeight > 26
+    onPillOverflowChanged: if (!pillOverflow) filtersExpanded = false
+    onFiltersExpandedChanged: if (!filtersExpanded && pillRow.current && !pillRow.current.enabled) { pillRow.current = null; pillRow.lastIndex = -1 }
     Item {
         id: pillBand
         visible: root.showPills
-        x: 1.7; y: 4.7; width: parent.width - 3.4; height: 44
-        // Pills that don't fit scroll sideways (wheel, drag or the arrows
-        // on the focused pill).
-        Flickable {
-            id: pillFlick
-            anchors.fill: parent
-            clip: true
-            contentWidth: pillRow.width + 32; contentHeight: height
-            flickableDirection: Flickable.HorizontalFlick
-            boundsBehavior: Flickable.StopAtBounds
-            WheelHandler { onWheel: e => pillFlick.contentX = Math.max(0, Math.min(pillFlick.contentWidth - pillFlick.width, pillFlick.contentX - (e.angleDelta.y || e.angleDelta.x) / 2)) }
-        Row {
+        x: 1.7; y: 4.7; width: parent.width - 3.4
+        height: root.filtersExpanded ? pillRow.implicitHeight + 19 : 44
+        clip: true
+        Flow {
             id: pillRow
-            x: 16; y: 8; spacing: 8
+            x: 16; y: 8; width: Math.max(0, pillBand.width - 16 - 44); spacing: 8
+            activeFocusOnTab: true
+            property list<Item> items: [pillRep]
+            property bool wrap: false
+            property bool homeEnd: true
+            property Item current: null
+            property Item selected: null
+            property int lastIndex: -1
+            onActiveFocusChanged: if (activeFocus) Roving.entered(pillRow)
+            // keyboard-group: arrow keys (Left / Right, Home / End) move through the shown pills; Enter / Space activates the focused pill (roving.mjs).
+            Keys.onPressed: e => {
+                if (e.key === Qt.Key_Escape) { root.dismiss(); e.accepted = true; return }
+                e.accepted = Roving.keyPressed(pillRow, e, pillRow.Window.activeFocusItem, false, Application.layoutDirection === Qt.RightToLeft, it => it.pick())
+            }
             Repeater {
+                id: pillRep
                 model: root.pillList.length ? root.pillList : root.scope ? root.pills.filter(p => p.key === root.scope).map(p => Object.assign({ kind: "scope", chosen: true }, p)) : root.pills.map(p => Object.assign({ kind: "scope" }, p))
+                onModelChanged: { pillRow.current = null; pillRow.lastIndex = -1 }
                 Rectangle {
                     id: pill
                     required property var modelData
                     readonly property bool chosen: !!modelData.chosen
                     readonly property bool pic: !!modelData.photo || !!modelData.icon
-                    height: 24; radius: 12
-                    width: pillText.implicitWidth + (pic ? 24 : 0) + (chosen ? 38 : 21.3)
+                    // (Folded away: the ones past the first row.)
+                    readonly property bool shown: root.filtersExpanded || y < 1
+                    opacity: shown ? 1 : 0
+                    enabled: shown
+                    height: 25; radius: 12.5
+                    width: pillText.implicitWidth + (pic ? 24 : 0) + (chosen ? 38 : 22)
                     color: chosen ? root.th.brandFill : pillHover.hovered ? root.th.pick("#DCE0FA", "#3D3E66", "#1AEBFF") : root.th.pick("#E8EBFA", "#2B2B40", "#000000")
                     border.width: root.th.highContrast ? 1 : 0; border.color: root.th.text
+                    Rectangle { visible: pill.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 14.5; color: "transparent"; border.width: 2; border.color: root.focusRing }
                     // A person's picture, a place's or a file type's icon.
                     Avatar {
                         visible: !!pill.modelData.photo
@@ -278,7 +304,7 @@ FluentSurface {
                     FluentIcon { visible: !pill.modelData.photo && !!pill.modelData.icon; x: 4; anchors.verticalCenter: parent.verticalCenter; name: pill.modelData.icon || ""; size: 16; color: root.th.onFill(pill, root.th.icon) }
                     Text {
                         id: pillText
-                        x: pill.pic ? 26 : 10.7; anchors.verticalCenter: parent.verticalCenter
+                        x: pill.pic ? 26 : 11; anchors.verticalCenter: parent.verticalCenter
                         textFormat: Text.PlainText
                         text: pill.modelData.label
                         font.family: root.th.font; font.pixelSize: 12; font.weight: pill.chosen ? Font.DemiBold : Font.Normal
@@ -286,18 +312,43 @@ FluentSurface {
                     }
                     FluentIcon { visible: pill.chosen; x: parent.width - 24; anchors.verticalCenter: parent.verticalCenter; name: "dismiss-12"; size: 12; color: root.th.textOnBrand }
                     HoverHandler { id: pillHover; cursorShape: Qt.PointingHandCursor }
-                    TapHandler {
-                        gesturePolicy: TapHandler.ReleaseWithinBounds
-                        onTapped: {
-                            if (root.pillList.length) root.pickPill(pill.modelData)
-                            else root.pickScope(pill.chosen ? "" : pill.modelData.key)
-                        }
+                    function pick() {
+                        if (root.pillList.length) root.pickPill(pill.modelData)
+                        else root.pickScope(pill.chosen ? "" : pill.modelData.key)
                     }
+                    TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: pill.pick() }
                     Accessible.role: Accessible.Button
+                    Accessible.ignored: !shown
                     Accessible.name: modelData.label
+                    Accessible.checkable: true
+                    Accessible.checked: chosen
+                    Accessible.onPressAction: pick()
                 }
             }
         }
+        // Expand filters / Collapse filters (Teams 26304: 28 px at the band's end, 36 in).
+        Rectangle {
+            id: expandPills
+            visible: root.pillOverflow
+            x: pillBand.width - 36; y: 8; width: 28; height: 28; radius: 4
+            color: epHover.hovered ? root.th.menuHover : "transparent"
+            activeFocusOnTab: true
+            function toggle() { root.filtersExpanded = !root.filtersExpanded }
+            Keys.onReturnPressed: toggle()
+            Keys.onEnterPressed: toggle()
+            Keys.onSpacePressed: toggle()
+            Keys.onEscapePressed: root.dismiss()
+            Rectangle { visible: expandPills.activeFocus; anchors.fill: parent; anchors.margins: -2; radius: 6; color: "transparent"; border.width: 2; border.color: root.focusRing }
+            FluentIcon { anchors.centerIn: parent; size: 16; name: root.filtersExpanded ? "chevron-up-16" : "chevron-down-16"; color: root.th.onFill(expandPills, root.th.textStrong) }
+            HoverHandler { id: epHover; cursorShape: Qt.PointingHandCursor }
+            TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: expandPills.toggle() }
+            ToolTip.visible: epHover.hovered; ToolTip.delay: 500
+            ToolTip.text: Accessible.name
+            Accessible.role: Accessible.Button
+            Accessible.name: root.filtersExpanded ? qsTr("Collapse filters") : qsTr("Expand filters")
+            // (Teams says aria-expanded.)
+            Accessible.description: root.filtersExpanded ? qsTr("Expanded") : qsTr("Collapsed")
+            Accessible.onPressAction: toggle()
         }
     }
     // The pills' labels and where each sits in the popup, and whether it
@@ -307,13 +358,15 @@ FluentSurface {
         for (let i = 0; i < pillRow.children.length; i++) {
             const c = pillRow.children[i]
             if (!c.visible || c.width <= 0 || !c.modelData) continue
-            const x = pillRow.x + c.x - pillFlick.contentX
-            out.push({ t: String(c.modelData.label || ""), x: x, w: c.width, whole: x >= 0 && x + c.width <= pillFlick.width })
+            const x = pillRow.x + c.x
+            out.push({ t: String(c.modelData.label || ""), x: x, w: c.width, whole: !!c.shown && x >= 0 && x + c.width <= pillRow.x + pillRow.width + 0.5 })
         }
         return out
     }
-    function scrollPills(step) { pillFlick.contentX = Math.max(0, Math.min(pillFlick.contentWidth - pillFlick.width, pillFlick.contentX + step * 88)) }
-    Rectangle { visible: root.showPills; x: 1.7; y: 50.6; width: parent.width - 3.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
+    // (TitleBar's Alt+Right / Alt+Left on the field: expand or fold the
+    // pills that don't fit.)
+    function scrollPills(step) { if (pillOverflow) filtersExpanded = step > 0 }
+    Rectangle { visible: root.showPills; x: 1.7; y: pillBand.y + pillBand.height + 1.9; width: parent.width - 3.4; height: root.th.tableBorder; color: root.th.pick("#F0F0F0", "#3D3D3D", "#FFFFFF") }
 
     Flickable {
         id: flick
@@ -687,7 +740,7 @@ FluentSurface {
             HoverHandler { id: pch; cursorShape: Qt.PointingHandCursor }
             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.activate(pc.it) }
             Accessible.role: Accessible.ListItem
-            Accessible.name: qsTr("Person") + " " + nm
+            Accessible.name: qsTr("Person") + " " + (it.name || nm)
         }
     }
     // A recent image: a 101.3 px tile (radius 8, 0.67 #E0E0E0).

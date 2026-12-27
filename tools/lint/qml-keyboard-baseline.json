@@ -199,7 +199,7 @@
  "desktop/qml/ScheduledMeetingCard.qml": 3,
  "desktop/qml/SearchCombobox.qml": 2,
  "desktop/qml/SearchPreview.qml": 2,
- "desktop/qml/SearchSuggest.qml": 7,
+ "desktop/qml/SearchSuggest.qml": 6,
  "desktop/qml/SearchView.qml": 30,
  "desktop/qml/SeeMoreLink.qml": 1,
  "desktop/qml/SelectCheck.qml": 1,

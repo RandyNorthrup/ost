@@ -9,6 +9,7 @@ import com.ost.desktop
 import "mark_key.mjs" as MarkKey
 import "mention_query.mjs" as MentionQuery
 import "title_nav.mjs" as TitleNav
+import "focus_within.mjs" as FocusWithin
 
 // Top bar, laid out as Teams desktop's (measured from its DOM at 1x):
 // sidebar toggle, back/forward, search, settings-and-more, profile, and the
@@ -82,9 +83,10 @@ Rectangle {
     // the box (`left`: the results page was the one left). Between other
     // apps a box you're typing in keeps its words.
     function leaveResults(left) {
-        if ((field.activeFocus && !left) || root.slashCmd || root.slashDone || root.gotoOn) return
+        if (((field.activeFocus || root.suggestionsFocused) && !left) || root.slashCmd || root.slashDone || root.gotoOn) return
         field.text = ""; root.kqlPicks = []; root.searchOpen = false
         field.focus = false
+        if (root.suggestionsFocused && root.Window.activeFocusItem) root.Window.activeFocusItem.focus = false
     }
     function boxForTest() { return field.text }
     // The box and its popup in window coordinates, and the popup's pills
@@ -389,7 +391,7 @@ Rectangle {
         height: 32; radius: root.th.radius
         anchors.verticalCenter: parent.verticalCenter
         color: root.th.titleSearchFill
-        border.color: field.activeFocus || slashMessage.activeFocus ? root.th.brand : "transparent"
+        border.color: field.activeFocus || slashMessage.activeFocus || root.suggestionsFocused ? root.th.brand : "transparent"
         FluentIcon { visible: !root.gotoOn && !root.slashCmd && !root.slashDone; name: "search-20"; size: 16; x: 25; anchors.verticalCenter: parent.verticalCenter; color: root.th.onFill(search, root.th.titleSearchIcon) }
         // A status command's line: the status's badge and "Your status is
         // being set to …" (bold), in the box until it's left.
@@ -479,6 +481,7 @@ Rectangle {
             x: root.slashCmd ? gotoChip.width + 36 : root.gotoOn ? gotoChip.width + 10 : 60
             width: root.slashCmd === "chat" ? 104 : parent.width - x - (clearButton.visible ? 42 : 10)
             visible: !root.slashDone && !root.slashPerson
+            activeFocusOnTab: true
             anchors.verticalCenter: parent.verticalCenter
             font.family: root.th.font; font.pixelSize: root.th.base
             // A scope and the picked filters show in the brand colour
@@ -499,7 +502,7 @@ Rectangle {
                 if (root.gotoOn && !root.keepSuggestionsOpen) root.leaveGoto()
                 // (/chat keeps its person while the message box has it.)
                 if (root.slashCmd && !slashMessage.activeFocus && !root.keepSuggestionsOpen) Qt.callLater(() => { if (!field.activeFocus && !slashMessage.activeFocus) root.leaveSlash() })
-                if (text.length === 0 && !root.slashCmd) root.searchOpen = false
+                if (text.length === 0 && !root.slashCmd && !root.suggestionsFocused) root.searchOpen = false
             }
             // The arrows move through the suggestions; Enter opens the one
             // picked, else the results.
@@ -1003,9 +1006,10 @@ Rectangle {
 
     // Search suggestions (Teams' powerbar, SearchSuggest.qml): asked as the
     // box gets focus with nothing typed, and as you type.
+    readonly property bool suggestionsFocused: FocusWithin.within(root.Window.activeFocusItem, suggestions)
     SearchSuggest {
         id: suggestions
-        visible: field.activeFocus || root.keepSuggestionsOpen
+        visible: field.activeFocus || root.suggestionsFocused || root.keepSuggestionsOpen
         z: 100
         x: search.x; y: search.y + search.height + 2
         width: search.width
@@ -1040,6 +1044,7 @@ Rectangle {
         }
         onAction: (item, act) => root.rowAction(item, act)
         onFeedback: kind => root.searchFeedback(kind, root.searchWords)
+        onDismiss: field.forceActiveFocus()
     }
     // Put text in the box (a pill, a pick) and ask for its suggestions.
     function setBox(t) {
