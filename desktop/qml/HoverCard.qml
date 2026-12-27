@@ -5,6 +5,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import com.ost.desktop
 import QtQuick.Controls.Basic
+import "focus_scroll.mjs" as FocusScroll
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 import "profile_card.mjs" as ProfileCardJs
 
 // Teams' compact profile card, opened by hovering a person's picture or
@@ -29,6 +32,12 @@ import "profile_card.mjs" as ProfileCardJs
 // picture or name and closes 500 ms after it leaves both (Fluent's
 // mouseLeaveDelay), as Teams' does.
 // Not in OST yet: the LinkedIn button and tab.
+// By keyboard (TASK-0857): hovering moves no focus, and Tab doesn't come in
+// from the window; from the quick message (clicked) it goes round the card's
+// stops: the actions one, Left and Right along them, the direct reports'
+// pictures one, the rest one apiece. Once the keyboard goes through them the
+// pointer leaving doesn't close the card; Esc does, and the focus is back
+// where it was.
 Popup {
     id: root
     // (Closed when a meeting's masking tightens: it shows a person. TASK-0642.)
@@ -79,6 +88,25 @@ Popup {
     /// there's an org chart to show.
     readonly property var directs: loaded ? ((card.org && card.org.directs && card.org.directs.length ? card.org.directs : card.reports) || []).map(d => ({ name: d.name || d.displayName || "", mri: d.mri || (d.id ? Mri.work(d.id) : "") })) : []
     readonly property bool hasOrg: loaded && !!card.org && ((card.org.managers || []).length > 0 || (card.org.directs || []).length > 0)
+
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: root.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
+    /// The keyboard goes through the card. (Its message box alone doesn't
+    /// say so: a click puts the focus there too, and the pointer leaving
+    /// closes the card then, as ever.)
+    property bool byKeys: false
+    readonly property Item focusedItem: Overlay.overlay ? Overlay.overlay.Window.activeFocusItem : null
+    onFocusedItemChanged: {
+        const inIt = opened && FocusWithin.within(focusedItem, contentItem)
+        if (byKeys && !inIt && opened && !cardHovered) closeTimer.restart()
+        byKeys = inIt && (byKeys || focusedItem.activeFocusOnTab && focusedItem !== quickRef)
+    }
+    onClosed: byKeys = false
 
     /// The pointer reached a person's picture or name.
     /// The hovered person's name, shown until the card's data loads.
@@ -146,8 +174,10 @@ Popup {
         fullCard.show(who, { who: who, name: root.displayName, presence: root.p.availability || "" })
         fullCard.tab = tab
     }
+    /// It closes unless the pointer or the keyboard is back in 500 ms.
+    readonly property bool closingForTest: closeTimer.running
     Timer { id: openTimer; interval: 640; onTriggered: if (root.pendingItem) root.showFor(root.pendingWho, root.pendingItem) }
-    Timer { id: closeTimer; interval: 500; onTriggered: if (!root.cardHovered) root.close() }
+    Timer { id: closeTimer; interval: 500; onTriggered: if (!root.cardHovered && !root.byKeys) root.close() }
 
     // The box's lines, worded as the full card words them (ProfileCard's
     // Teams logic) with the compact card's short units ("Last seen 2 h ago
@@ -162,6 +192,11 @@ Popup {
         active: false
         sourceComponent: Component {
             Flickable {
+                id: flick
+                readonly property Item focusedItem: Window.activeFocusItem
+                // (A click in a box moves the focus too: nothing moves under a press.)
+                property bool pressed: false
+                onFocusedItemChanged: if (!pressed) FocusScroll.reveal(flick, focusedItem)
                 Binding { target: root; property: "bodyHeight"; value: body.implicitHeight }
                 Binding { target: root; property: "cardHovered"; value: cardHover.hovered }
                 Binding { target: root; property: "below"; value: availBox.y + availBox.height }
@@ -189,9 +224,11 @@ Popup {
                         Accessible.role: Accessible.Heading
                         Accessible.name: text
                     }
-                    Row {
+                    RovingRow {
+                        items: [actions]
                         x: 24; y: 106; spacing: 8
                         Repeater {
+                            id: actions
                             model: [
                                 { icon: "chat-20", label: qsTr("Start a chat with %1"), act: "chat" },
                                 { icon: "org-20", label: qsTr("Navigate to %1's org chart"), act: "org" },
@@ -207,15 +244,16 @@ Popup {
                                 color: hah.hovered ? root.th.menuHover : "transparent"
                                 FluentIcon { anchors.centerIn: parent; name: hcFill1.modelData.icon; size: 16; color: root.th.onFill(hcFill1, hcFill1.modelData.act === "linkedin" ? root.th.hc("#1177B3", "#FFFF00") : hah.hovered ? root.th.brand : root.th.textStrong) }
                                 HoverHandler { id: hah; cursorShape: Qt.PointingHandCursor }
-                                TapHandler {
-                                    onTapped: {
-                                        const n = root.displayName
-                                        if (hcFill1.modelData.act === "chat") { root.close(); root.startChat(root.mri, n) }
-                                        else if (hcFill1.modelData.act === "org") root.full("organization")
-                                        else if (hcFill1.modelData.act === "linkedin") Backends.core.openExternal("https://www.linkedin.com/search/results/people/?keywords=" + encodeURIComponent(n))
-                                        else { root.close(); root.startCall(root.mri, n, hcFill1.modelData.act === "video") }
-                                    }
+                                function press() {
+                                    const n = root.displayName
+                                    if (hcFill1.modelData.act === "chat") { root.close(); root.startChat(root.mri, n) }
+                                    else if (hcFill1.modelData.act === "org") root.full("organization")
+                                    else if (hcFill1.modelData.act === "linkedin") Backends.core.openExternal("https://www.linkedin.com/search/results/people/?keywords=" + encodeURIComponent(n))
+                                    else { root.close(); root.startCall(root.mri, n, hcFill1.modelData.act === "video") }
                                 }
+                                TapHandler { onTapped: hcFill1.press() }
+                                FocusOutline {}
+                                Accessible.onPressAction: hcFill1.press()
                                 ToolTip.visible: hah.hovered; ToolTip.delay: 500; ToolTip.text: modelData.label.arg(root.displayName)
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.label.arg(root.displayName)
@@ -227,9 +265,11 @@ Popup {
                         color: root.th.pick("#F3F2F1", "#3B3A39", "#000000")
                         TextInput {
                             id: quick
+                            PointHandler { onActiveChanged: flick.pressed = active }
                             x: 10; width: parent.width - 20; anchors.verticalCenter: parent.verticalCenter
                             clip: true; font.family: root.th.font; font.pixelSize: 14; color: root.th.text
                             Text { visible: !quick.text; text: qsTr("Send a quick message"); font: quick.font; color: root.th.textSecondary }
+                            activeFocusOnTab: true
                             Keys.onReturnPressed: send.go()
                             Accessible.role: Accessible.EditableText
                             Accessible.name: qsTr("Send a quick message")
@@ -243,6 +283,12 @@ Popup {
                         FluentIcon { anchors.centerIn: parent; name: "send-20"; size: 16; color: root.th.onFill(send, quick.text.trim() ? root.th.brand : root.th.textStrong) }
                         HoverHandler { id: sh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: send.go() }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) send.go() }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) send.go() }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) send.go() }
+                        FocusOutline {}
+                        Accessible.onPressAction: send.go()
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Send")
                     }
@@ -254,12 +300,22 @@ Popup {
                         workHours: root.workHours
                         localTime: root.localTime
                     }
-                    Row {
-                        x: 25; y: root.below + 16; height: 22; spacing: 6
-                        Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Profile"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold; color: root.th.text }
-                        FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: root.th.text }
+                    Item {
+                        x: 25; y: root.below + 16; width: profileRow.width; height: 22
+                        Row {
+                            id: profileRow
+                            height: 22; spacing: 6
+                            Text { anchors.verticalCenter: parent.verticalCenter; text: qsTr("Profile"); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold; color: root.th.text }
+                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: root.th.text }
+                        }
                         HoverHandler { cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.full("profile") }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.full("profile") }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.full("profile") }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.full("profile") }
+                        FocusOutline { anchors.margins: -2 }
+                        Accessible.onPressAction: root.full("profile")
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Profile")
                     }
@@ -274,6 +330,12 @@ Popup {
                         Text { x: 57; width: 290.7 - 57 - 8; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: parent.mail; font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill2, root.th.brand) }
                         HoverHandler { id: mh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: Backends.core.openExternal("mailto:" + parent.mail) }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal("mailto:" + hcFill2.mail) }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal("mailto:" + hcFill2.mail) }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) Backends.core.openExternal("mailto:" + hcFill2.mail) }
+                        FocusOutline {}
+                        Accessible.onPressAction: Backends.core.openExternal("mailto:" + hcFill2.mail)
                         Rectangle {
                             id: hcFill3
                             x: 290.7 - 5; anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24; radius: 4
@@ -281,6 +343,12 @@ Popup {
                             FluentIcon { anchors.centerIn: parent; name: "copy-16"; size: 14; color: root.th.onFill([hcFill3, hcFill2], root.th.textSecondary) }
                             HoverHandler { id: ch; cursorShape: Qt.PointingHandCursor }
                             TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: Backends.core.copyText(hcFill2.mail) }
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) Backends.core.copyText(hcFill2.mail) }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) Backends.core.copyText(hcFill2.mail) }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) Backends.core.copyText(hcFill2.mail) }
+                            FocusOutline {}
+                            Accessible.onPressAction: Backends.core.copyText(hcFill2.mail)
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Copy email")
                         }
@@ -294,6 +362,12 @@ Popup {
                         Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show more"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(hcFill4, root.th.brand) }
                         HoverHandler { id: smh; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: root.full("profile") }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.full("profile") }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.full("profile") }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.full("profile") }
+                        FocusOutline {}
+                        Accessible.onPressAction: root.full("profile")
                         Accessible.role: Accessible.Link
                         Accessible.name: qsTr("Show more")
                     }
@@ -307,29 +381,48 @@ Popup {
                         y: root.below + 146; width: parent.width
                         visible: root.directs.length > 0 || root.hasOrg
                         height: (root.directs.length > 0 ? 74 : 0) + 32
-                        Row {
-                            id: directsHead
+                        Item {
                             visible: root.directs.length > 0
-                            x: 24; height: 22; spacing: 2
-                            Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Direct reports (%1)").arg(root.directs.length); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold; color: root.th.text }
-                            FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: root.th.text }
+                            x: 24; width: directsHead.width; height: 22
+                            Row {
+                                id: directsHead
+                                height: 22; spacing: 2
+                                Text { anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: qsTr("Direct reports (%1)").arg(root.directs.length); font.family: root.th.font; font.pixelSize: 12; font.weight: Font.Bold; color: root.th.text }
+                                FluentIcon { anchors.verticalCenter: parent.verticalCenter; name: "chevron-right-12"; size: 12; color: root.th.text }
+                            }
                             HoverHandler { cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.full("organization") }
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.full("organization") }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.full("organization") }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.full("organization") }
+                            FocusOutline { anchors.margins: -2 }
+                            Accessible.onPressAction: root.full("organization")
                             Accessible.role: Accessible.Link
                             Accessible.name: qsTr("Direct reports (%1)").arg(root.directs.length)
                         }
-                        Row {
+                        RovingRow {
+                            items: [reports]
                             visible: root.directs.length > 0
                             x: 24; y: 30; spacing: 8
                             Repeater {
-                                model: root.directs.slice(0, 6)
+                                id: reports
+                                // (By number, all six: their data coming in
+                                // would make them anew, and lose the focus.)
+                                model: 6
                                 Avatar {
-                                    required property var modelData
+                                    id: report
+                                    required property int index
+                                    readonly property var modelData: root.directs[index] || ({})
+                                    visible: index < root.directs.length
                                     size: 40
                                     name: modelData.name || ""
                                     photoId: modelData.mri || ""
                                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                                    TapHandler { onTapped: { const m = parent.modelData.mri; root.close(); if (root.fullCard && m) root.fullCard.show(m) } }
+                                    function press() { const m = report.modelData.mri; root.close(); if (root.fullCard && m) root.fullCard.show(m) }
+                                    TapHandler { onTapped: report.press() }
+                                    FocusOutline { anchors.margins: -2; radius: width / 2 }
+                                    Accessible.onPressAction: report.press()
                                     Accessible.role: Accessible.Button
                                     Accessible.name: modelData.name || ""
                                 }
@@ -342,6 +435,12 @@ Popup {
                             Text { x: 16; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Show organization"); font.family: root.th.font; font.pixelSize: 12; color: root.th.onFill(showOrg, root.th.brand) }
                             HoverHandler { id: soh; cursorShape: Qt.PointingHandCursor }
                             TapHandler { onTapped: root.full("organization") }
+                            activeFocusOnTab: true
+                            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) root.full("organization") }
+                            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) root.full("organization") }
+                            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) root.full("organization") }
+                            FocusOutline {}
+                            Accessible.onPressAction: root.full("organization")
                             Accessible.role: Accessible.Link
                             Accessible.name: qsTr("Show organization")
                         }

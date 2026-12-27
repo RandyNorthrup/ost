@@ -5,3 +5,6 @@
   along its tabs and filters, Up and Down along the teams, Right reaches a
   team's More options, and Enter or Space presses; so do the invites to
   shared channels (TASK-0857).
+- Keyboard: the small card that opens on a person works by keyboard once you
+  click its quick message: Tab goes through its buttons and links, Left and
+  Right along its actions, and it stays open meanwhile (TASK-0857).
