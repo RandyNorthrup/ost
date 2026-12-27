@@ -695,38 +695,35 @@ async fn an_offer_with_a_two_byte_twcc_id_is_answered_without_it() {
 }
 
 /// Each call's video senders go by that call's own send-side estimate
-/// (`RtpOut::bwe`, as `set_camera` and `start_share` pass it), never the
-/// process-wide one another call (a held one, still sending its silence)
-/// last wrote: two 1:1 calls at once, one with transport-wide congestion
-/// control (its camera and share line share its estimate) and one without
-/// (none, so no cap).
+/// (`VideoOut::bwe`, as `set_camera` and `start_share` pass it), never one
+/// another call moves (a held one, still sending its silence): of three
+/// 1:1 calls at once, two have transport-wide congestion control, each with
+/// an estimate of its own that its camera and share line share, and one
+/// doesn't (none, so no cap). Whose estimate it is counts here, not its
+/// value: that moves as soon as the call's first feedback comes.
 #[cfg(feature = "video")]
 #[tokio::test]
 async fn each_calls_senders_go_by_that_calls_own_estimate() {
-    // What a sender goes by: its own call's send side (RtpOut::bwe).
-    let sender_estimate = |bwe: Option<&super::super::send_bwe::Shared>| {
-        bwe.map_or(0, |b| b.lock().unwrap_or_else(|e| e.into_inner()).bps())
-    };
-    let (la1, lb1) = (local(71, true).await, local(72, true).await);
-    let offer1 = la1.offer_sdp_with_video();
-    let answer1 = lb1.answer_sdp_with(&WebRtcOffer::parse(&offer1).unwrap(), true);
-    let (a1, _b1) = call(la1, lb1, &offer1, &answer1).await;
-    let (mut la2, mut lb2) = (local(73, true).await, local(74, true).await);
-    let offer2 = la2.offer_sdp_with_video();
-    lb2.twcc = false;
-    let answer2 = lb2.answer_sdp_with(&WebRtcOffer::parse(&offer2).unwrap(), true);
-    la2.take_answered_twcc(&WebRtcOffer::parse(&answer2).unwrap());
-    let (a2, _b2) = call(la2, lb2, &offer2, &answer2).await;
-    let camera1 = a1.video_out.as_ref().unwrap().bwe.as_ref();
-    let camera2 = a2.video_out.as_ref().unwrap().bwe.as_ref();
-    // Call 1's senders have its own (its start), call 2's none, whatever
-    // the process-wide value says (call 1 set it; other tests move it).
-    assert_eq!(sender_estimate(camera1), 600_000);
-    assert_eq!(sender_estimate(camera2), 0);
+    let mut calls = Vec::new();
+    for (n, twcc) in [(71, true), (73, true), (75, false)] {
+        let (mut la, mut lb) = (local(n, true).await, local(n + 1, true).await);
+        let offer = la.offer_sdp_with_video();
+        lb.twcc = twcc;
+        let answer = lb.answer_sdp_with(&WebRtcOffer::parse(&offer).unwrap(), true);
+        la.take_answered_twcc(&WebRtcOffer::parse(&answer).unwrap());
+        calls.push(call(la, lb, &offer, &answer).await);
+    }
+    let camera = |n: usize| calls[n].0.video_out.as_ref().unwrap().bwe.as_ref();
+    let (first, second) = (camera(0).unwrap(), camera(1).unwrap());
+    assert!(!Arc::ptr_eq(first, second), "two calls, one estimate");
+    assert!(camera(2).is_none(), "an estimate nothing feeds");
     #[cfg(feature = "screencast")]
-    {
-        let share1 = a1.share_out.as_ref().unwrap().0.bwe.as_ref();
-        assert_eq!(sender_estimate(share1), 600_000);
+    for (n, own) in [first, second].into_iter().enumerate() {
+        let share = calls[n].0.share_out.as_ref().unwrap().0.bwe.as_ref();
+        assert!(
+            Arc::ptr_eq(share.unwrap(), own),
+            "call {n}: the share's own"
+        );
     }
 }
 
