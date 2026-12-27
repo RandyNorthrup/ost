@@ -38,7 +38,7 @@ async fn reaction_settings_roam_as_user_properties() {
     server.on("PUT", PROPS, |_| Reply::status(200));
     server.json("GET", PROPS, 200, json!({"recentReactions": "[\"like\"]"}));
 
-    add_recent_reaction(&client, "fire").await.unwrap();
+    add_recent_reactions(&client, &["fire"]).await.unwrap();
     set_default_reactions(
         &client,
         &["like".to_string(), "yes".to_string(), "heart".to_string()],
@@ -78,7 +78,7 @@ async fn reaction_settings_roam_as_user_properties() {
 
     server.on("PUT", PROPS, |_| Reply::status(500));
     assert!(set_skin_tone(&client, 1).await.is_err());
-    assert!(add_recent_reaction(&client, "fire").await.is_err());
+    assert!(add_recent_reactions(&client, &["fire"]).await.is_err());
     assert!(set_default_reactions(&client, &[]).await.is_err());
 }
 

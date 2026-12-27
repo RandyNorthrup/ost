@@ -9047,7 +9047,7 @@ impl qobject::ChatBackend {
         // Adding one moves it to the front of Recent, which roams (Teams'
         // addEmojisInRecent).
         static RECENT: crate::user_actions::RecentWrites = crate::user_actions::RecentWrites::new();
-        let recent = on.then(|| RECENT.press());
+        let recent = on.then(|| RECENT.press(&key));
         if on {
             let now: Vec<String> =
                 serde_json::from_str(&core_get(|b| b.recent_reactions_json().to_string()))
@@ -9099,22 +9099,9 @@ impl qobject::ChatBackend {
                 }
             })
             .await;
-            let result = match result {
-                Ok(client) => {
-                    // (Saved into Recent as the service has it now: TASK-0883.
-                    // The reaction itself stands when that fails.)
-                    let add = || async {
-                        api::emoticons::add_recent_reaction(&client, &key).await?;
-                        anyhow::Ok(())
-                    };
-                    if let Some(n) = recent
-                        && let Err(e) = RECENT.write(n, add).await
-                    {
-                        tracing::warn!("recent reactions not saved: {}", short_error(&e));
-                    }
-                    Ok(())
-                }
-                Err(e) => Err(e),
+            let (result, went) = match result {
+                Ok(client) => (Ok(()), recent.zip(Some(client))),
+                Err(e) => (Err(e), None),
             };
             let _ = qt.queue(move |mut this| match result {
                 Ok(()) => this.as_mut().reload_where(&changed),
@@ -9148,6 +9135,14 @@ impl qobject::ChatBackend {
                     core_status(QString::from(text.as_str()));
                 }
             });
+            // (Into Recent as the service has it now, TASK-0883, after the
+            // answer is shown: it can wait out a hold too. The reaction
+            // stands when that fails.)
+            if let Some((recent, client)) = went
+                && let Err(e) = recent.save(&client).await
+            {
+                tracing::warn!("recent reactions not saved: {}", short_error(&e));
+            }
         });
     }
 

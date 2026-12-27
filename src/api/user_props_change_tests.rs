@@ -5,7 +5,7 @@
 //! (TASK-0883): the team order and the recent reactions.
 
 use super::*;
-use crate::api::emoticons::add_recent_reaction;
+use crate::api::emoticons::add_recent_reactions;
 use crate::api::teams::{move_team, team_moved};
 use crate::test_support::{MockServer, Reply};
 use serde_json::{Value, json};
@@ -108,7 +108,7 @@ async fn a_read_on_its_way_isnt_the_fresh_one() {
         while entered.try_recv().is_err() {
             tokio::task::yield_now().await;
         }
-        let (saved, ()) = tokio::join!(add_recent_reaction(&client, "fire"), async {
+        let (saved, ()) = tokio::join!(add_recent_reactions(&client, &["fire"]), async {
             release.send(()).unwrap();
         });
         saved.unwrap()
@@ -139,12 +139,12 @@ async fn a_change_waits_for_the_one_before_to_be_written() {
     });
     const OTHER: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/other";
     server.json("GET", OTHER, 200, json!({}));
-    let first = add_recent_reaction(&client, "fire");
+    let first = add_recent_reactions(&client, &["fire"]);
     let second = async {
         while entered.try_recv().is_err() {
             tokio::task::yield_now().await;
         }
-        let mut second = std::pin::pin!(add_recent_reaction(&client, "heart"));
+        let mut second = std::pin::pin!(add_recent_reactions(&client, &["heart"]));
         // (Time enough for a read of its own: other requests come and go.)
         for _ in 0..5 {
             let other = std::pin::pin!(client.chat_get(OTHER));
@@ -182,7 +182,7 @@ async fn a_failed_fresh_read_writes_nothing() {
         let said = format!("{e:#}");
         assert!(said.contains("not written"), "{said}");
         assert!(said.contains(&format!("HTTP {status}")), "{said}");
-        assert!(add_recent_reaction(&client, "fire").await.is_err());
+        assert!(add_recent_reactions(&client, &["fire"]).await.is_err());
         assert!(
             asked(&server).iter().all(|r| r == "GET"),
             "{status}: {:?}",
@@ -208,7 +208,7 @@ async fn an_account_with_no_properties_saves_its_first() {
         .await
         .unwrap();
     assert_eq!(saved, ids(&["b", "a", "c"]));
-    let recent = add_recent_reaction(&client, "fire").await.unwrap();
+    let recent = add_recent_reactions(&client, &["fire"]).await.unwrap();
     assert_eq!(recent[0], "fire");
     assert!(recent.len() > 1);
     assert!(
@@ -244,7 +244,7 @@ async fn a_sign_in_that_ended_writes_nothing() {
     let (saved, ()) = tokio::join!(move_team(&client, &shown, "b"), switch);
     assert!(saved.is_err());
     assert_eq!(asked(&server), ["GET"]);
-    assert!(add_recent_reaction(&client, "fire").await.is_err());
+    assert!(add_recent_reactions(&client, &["fire"]).await.is_err());
     assert_eq!(asked(&server), ["GET"], "not even read any more");
 }
 

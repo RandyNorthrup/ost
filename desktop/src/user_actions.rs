@@ -361,44 +361,147 @@ where
     go(p, || {}, Some(one), act).await
 }
 
-/// The writes of your recent reactions, which roam as one list the service
-/// replaces whole: one at a time, and an earlier press's list never after
-/// a later one's (that one has the earlier reaction in it already).
-/// Reactions to two messages can go in another order than they were
-/// pressed in (one waits its turn), so each press has its number
-/// (TASK-1179; Codex on #1155).
+/// The emoticons you reacted with on their way into Recent, which roams as
+/// one list ([`add_recent_reactions`]). A reaction can go after one pressed
+/// later (it waits its turn on its message), and saving its emoticon can
+/// fail: so each is kept from its press until it is in the list. A save puts
+/// in every one still missing, and those pressed after it once more, in the
+/// order of the presses: none is left out, and the last one pressed is in
+/// front (TASK-1179; Codex on #1155).
+///
+/// [`add_recent_reactions`]: teams_cli::api::emoticons::add_recent_reactions
 pub(crate) struct RecentWrites {
-    presses: std::sync::atomic::AtomicU64,
-    written: tokio::sync::Mutex<u64>,
+    presses: Mutex<Vec<RecentPress>>,
+    /// One save at a time.
+    turn: tokio::sync::Mutex<()>,
+}
+
+struct RecentPress {
+    n: u64,
+    key: String,
+    stage: RecentStage,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RecentStage {
+    /// Its reaction hasn't gone yet.
+    Open,
+    /// Its reaction went in this sign-in's session; not in the list yet.
+    Missing(u64),
+    /// In the list; kept while an earlier press isn't.
+    Saved(u64),
+}
+
+/// One press's place in [`RecentWrites`]. Let go of before [`Self::save`]
+/// (its reaction failed, or never went): nothing goes into the list.
+pub(crate) struct Recent<'a> {
+    list: &'a RecentWrites,
+    n: u64,
 }
 
 impl RecentWrites {
     pub(crate) const fn new() -> Self {
         Self {
-            presses: std::sync::atomic::AtomicU64::new(0),
-            written: tokio::sync::Mutex::const_new(0),
+            presses: Mutex::new(Vec::new()),
+            turn: tokio::sync::Mutex::const_new(()),
         }
     }
 
-    /// A press's number, in the order of the presses.
-    pub(crate) fn press(&self) -> u64 {
-        self.presses
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-            + 1
+    fn lock(&self) -> std::sync::MutexGuard<'_, Vec<RecentPress>> {
+        self.presses.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// `write` press `n`'s list, once no other write is under way; nothing
-    /// when a later press's list is written already.
-    pub(crate) async fn write<Fut>(&self, n: u64, write: impl FnOnce() -> Fut) -> anyhow::Result<()>
-    where
-        Fut: std::future::Future<Output = anyhow::Result<()>>,
-    {
-        let mut written = self.written.lock().await;
-        if n > *written {
-            write().await?;
-            *written = n;
+    /// `key` pressed, after all pressed so far.
+    pub(crate) fn press(&self, key: &str) -> Recent<'_> {
+        static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = LAST.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.lock().push(RecentPress {
+            n,
+            key: key.to_string(),
+            stage: RecentStage::Open,
+        });
+        Recent { list: self, n }
+    }
+
+    /// Change the presses `which` names to `stage`; those in the list that
+    /// no earlier press waits before are let go of.
+    fn set(&self, which: impl Fn(&RecentPress) -> bool, stage: RecentStage) {
+        let mut all = self.lock();
+        for p in all.iter_mut().filter(|p| which(p)) {
+            p.stage = stage;
         }
-        Ok(())
+        Self::tidy(&mut all);
+    }
+
+    fn tidy(all: &mut Vec<RecentPress>) {
+        let done = all
+            .iter()
+            .take_while(|p| matches!(p.stage, RecentStage::Saved(_)))
+            .count();
+        all.drain(..done);
+    }
+
+    /// What a save in `session` puts in: the first one missing and all that
+    /// went after it, in the order of the presses, with their numbers.
+    /// Another sign-in's are forgotten, never put into this one's list.
+    fn missing(&self, session: u64) -> (Vec<u64>, Vec<String>) {
+        use RecentStage::{Missing, Open, Saved};
+        let mut all = self.lock();
+        all.retain(|p| match p.stage {
+            Open => true,
+            Missing(s) | Saved(s) => s == session,
+        });
+        Self::tidy(&mut all);
+        all.iter()
+            .skip_while(|p| !matches!(p.stage, Missing(_)))
+            .filter(|p| p.stage != Open)
+            .map(|p| (p.n, p.key.clone()))
+            .unzip()
+    }
+}
+
+impl Recent<'_> {
+    /// Its reaction went, with `client`: its emoticon goes into the list
+    /// the service has now, through a hold and again after a 429, once more
+    /// after any other failure. One that still isn't saved goes in with the
+    /// next press's.
+    pub(crate) async fn save(
+        self,
+        client: &teams_cli::api::client::TeamsClient,
+    ) -> anyhow::Result<()> {
+        use teams_cli::api::{client::user_action, emoticons::add_recent_reactions};
+        let session = client.session();
+        self.list
+            .set(|p| p.n == self.n, RecentStage::Missing(session));
+        let _turn = self.list.turn.lock().await;
+        let url = client.chat_service_url().to_string();
+        let still = || teams_cli::auth::session() == session;
+        let mut again = true;
+        loop {
+            let list = self.list;
+            let saved = user_action::run(&url, still, |_| async move {
+                let (put_in, keys) = list.missing(session);
+                // (None: a save before this one had it already.)
+                if !keys.is_empty() {
+                    add_recent_reactions(client, &keys).await?;
+                    list.set(|p| put_in.contains(&p.n), RecentStage::Saved(session));
+                }
+                Ok(())
+            })
+            .await;
+            match saved {
+                Err(e) if again && still() && !held(&e) => again = false,
+                done => return done,
+            }
+        }
+    }
+}
+
+impl Drop for Recent<'_> {
+    fn drop(&mut self) {
+        let mut all = self.list.lock();
+        all.retain(|p| p.n != self.n || p.stage != RecentStage::Open);
+        RecentWrites::tidy(&mut all);
     }
 }
 

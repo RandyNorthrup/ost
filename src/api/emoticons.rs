@@ -474,16 +474,21 @@ pub fn note_recent(list: &[String], key: &str) -> Vec<String> {
     out
 }
 
-/// Put `key` first in the roamed Recent list, as Teams writes it: from the
-/// list as a fresh read gives it, which another device may have changed.
-/// The list saved; nothing is written when that read fails.
-pub async fn add_recent_reaction(
+/// Put `keys`, one after the other (the last one ends up first), in front of
+/// the roamed Recent list, as Teams writes it: from the list as a fresh read
+/// gives it, which another device may have changed. The list saved; nothing
+/// is written when that read fails.
+pub async fn add_recent_reactions(
     client: &super::client::TeamsClient,
-    key: &str,
+    keys: &[impl AsRef<str>],
 ) -> Result<Vec<String>> {
     let mut saved = Vec::new();
     super::user_props::change(client, "recentReactions", |now| {
-        saved = note_recent(&ReactionPrefs::from_properties(now).recent, key);
+        saved = keys
+            .iter()
+            .fold(ReactionPrefs::from_properties(now).recent, |list, key| {
+                note_recent(&list, key.as_ref())
+            });
         Ok(serde_json::json!({ "recentReactions": serde_json::to_string(&saved)? }))
     })
     .await?;

@@ -1119,49 +1119,175 @@ async fn a_first_try_after_a_wait_takes_the_sign_in_as_it_is_then() {
     let _ = std::fs::remove_dir_all(path.parent().unwrap());
 }
 
-// Your recent reactions' list is replaced whole at the service: two writes
-// never overlap, and an earlier press's list is never written after a later
-// one's (TASK-1179; Codex on #1155).
+/// Your recent reactions as the service keeps them, "like" at first: a write
+/// changes what the next read gives. The first `refused` writes are
+/// answered with `status` (429: a second's wait) and change nothing.
+struct RecentAtService {
+    list: std::sync::Arc<Mutex<Vec<String>>>,
+    refused: std::sync::Arc<Mutex<(u32, u16)>>,
+}
+
+impl RecentAtService {
+    fn on(server: &teams_cli::test_support::MockServer) -> Self {
+        use teams_cli::test_support::Reply;
+        const PROPS: &str = "https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties";
+        let list = std::sync::Arc::new(Mutex::new(vec!["like".to_string()]));
+        let refused = std::sync::Arc::new(Mutex::new((0, 500)));
+        let (read, written, no) = (list.clone(), list.clone(), refused.clone());
+        server.on("GET", PROPS, move |_| {
+            let now = serde_json::to_string(&*read.lock().unwrap()).unwrap();
+            Reply::json(200, serde_json::json!({ "recentReactions": now }))
+        });
+        server.on("PUT", PROPS, move |r| {
+            let mut no = no.lock().unwrap();
+            if no.0 > 0 {
+                no.0 -= 1;
+                let reply = Reply::json(no.1, serde_json::json!({}));
+                return match no.1 {
+                    429 => reply.header("retry-after", "1"),
+                    _ => reply,
+                };
+            }
+            *written.lock().unwrap() =
+                serde_json::from_str(r.json()["recentReactions"].as_str().unwrap()).unwrap();
+            Reply::json(200, serde_json::json!({}))
+        });
+        Self { list, refused }
+    }
+
+    fn list(&self) -> Vec<String> {
+        self.list.lock().unwrap().clone()
+    }
+
+    fn refuse(&self, times: u32, status: u16) {
+        *self.refused.lock().unwrap() = (times, status);
+    }
+}
+
+// Every emoticon you react with ends up in Recent, in the order of the
+// presses: also one whose reaction waited, and so was saved after one
+// pressed later (TASK-1179, with TASK-0883's list; coordinator).
 #[tokio::test]
-async fn a_recent_list_is_never_replaced_by_an_earlier_one() {
-    use std::sync::atomic::{AtomicBool, Ordering};
-    let lists = std::sync::Mutex::new(Vec::new());
-    let busy = AtomicBool::new(false);
-    let write = |list: &'static str, ok: bool| {
-        let (lists, busy) = (&lists, &busy);
-        move || async move {
-            assert!(!busy.swap(true, Ordering::SeqCst), "two writes at once");
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            busy.store(false, Ordering::SeqCst);
-            anyhow::ensure!(ok, "refused");
-            lists.lock().unwrap().push(list);
-            Ok(())
+async fn every_emoticon_pressed_gets_into_recent_in_the_order_of_the_presses() {
+    use teams_cli::api;
+    use teams_cli::test_support::{MockServer, Reply};
+    let _one = TEST_LOCK.lock().await;
+    open_gate().await;
+    let server = MockServer::start();
+    server.sign_in();
+    server.on("PUT", CONVERSATIONS, |_| Reply::status(200));
+    let service = RecentAtService::on(&server);
+    let path = temp_path();
+    reset_for_test(Some(path.clone()));
+    let (recent, one) = (RecentWrites::new(), tokio::sync::Mutex::new(()));
+    // A press as toggle_reaction has it: its place in Recent, the reaction
+    // through its wait, then the list.
+    let react = |message: &'static str, key: &'static str| {
+        let place = recent.press(key);
+        let w = kept(Kind::Reaction).on_message(message).reaction(key, true);
+        let (p, one) = (press(Some(w)), &one);
+        async move {
+            let act = |c: teams_cli::api::client::TeamsClient| async move {
+                api::messages::set_reaction(&c, CHAT, message, key, true).await?;
+                anyhow::Ok(c)
+            };
+            let client = run_one_at_a_time(p, one, act).await?;
+            place.save(&client).await
         }
     };
-    let recent = RecentWrites::new();
-    let (a, b, c) = (recent.press(), recent.press(), recent.press());
-    // In their order, at once: one after the other.
-    let (ra, rb) = tokio::join!(
-        recent.write(a, write("a", true)),
-        recent.write(b, write("b", true))
-    );
-    assert!(ra.is_ok() && rb.is_ok());
-    assert_eq!(*lists.lock().unwrap(), ["a", "b"]);
-    // A later one's is refused: the earlier one's still goes.
-    let d = recent.press();
-    assert!(recent.write(d, write("d", false)).await.is_err());
-    assert!(recent.write(c, write("c", true)).await.is_ok());
-    assert_eq!(*lists.lock().unwrap(), ["a", "b", "c"]);
-    // A later one's went first: the earlier one's is left out.
-    let (e, f) = (recent.press(), recent.press());
-    assert!(recent.write(f, write("f", true)).await.is_ok());
-    assert!(recent.write(e, write("e", true)).await.is_ok());
-    assert_eq!(*lists.lock().unwrap(), ["a", "b", "c", "f"]);
-    // The reaction's own write goes through it.
+    // (An action pressed before the first one holds its message.)
+    let before = press(Some(kept(Kind::Edit)));
+    let first = react("1798000011790", "fire");
+    let second = react("1798000011791", "heart");
+    let rest = async {
+        let second = second.await;
+        assert!(second.is_ok(), "{second:?}");
+        assert_eq!(service.list(), ["heart", "like"], "the first one waits");
+        drop(before);
+    };
+    let (first, ()) = tokio::join!(first, rest);
+    assert!(first.is_ok(), "{first:?}");
+    assert_eq!(service.list(), ["heart", "fire", "like"]);
+    // Nothing is kept once all are in.
+    assert!(recent.lock().is_empty());
+    // The reaction's own way: the press, the answer shown, then the list.
     let src = include_str!("backend_chat.rs");
     let toggle = item(src, "pub fn toggle_reaction(", "\n    }\n");
-    assert!(toggle.contains("RECENT.write(n, add).await"));
-    assert_eq!(src.matches("add_recent_reaction(&client").count(), 1);
+    let at = |t: &str| toggle.find(t).unwrap_or_else(|| panic!("no {t}"));
+    assert!(at("RECENT.press(&key)") < at("crate::user_actions::press("));
+    assert!(at("reload_where(&changed)") < at("recent.save(&client).await"));
+    assert!(!src.contains("add_recent_reactions("), "only through save");
+    let _ = std::fs::remove_dir_all(path.parent().unwrap());
+}
+
+// A save of Recent that fails is made once more, one that is throttled
+// waits; what still isn't in goes with the next press's, in its place. A
+// reaction that never went leaves nothing, and another sign-in's emoticon
+// never gets into this one's list (TASK-1179).
+#[tokio::test]
+async fn a_recent_emoticon_not_saved_goes_with_the_next() {
+    use teams_cli::test_support::MockServer;
+    let _one = TEST_LOCK.lock().await;
+    open_gate().await;
+    let server = MockServer::start();
+    let client = server.sign_in();
+    let service = RecentAtService::on(&server);
+    let recent = RecentWrites::new();
+    // The earlier press's save comes last, and fails once.
+    for (status, a, b) in [(500, "fire", "heart"), (429, "rock", "party")] {
+        let before = service.list();
+        let (first, second) = (recent.press(a), recent.press(b));
+        second.save(&client).await.unwrap();
+        service.refuse(1, status);
+        let r = first.save(&client).await;
+        assert!(r.is_ok(), "{status}: {r:?}");
+        assert_eq!(service.list()[..2], [b, a], "{status}");
+        assert_eq!(service.list()[2..], before, "{status}");
+    }
+    open_gate().await;
+    // Not saved at all: the next press's takes it along, behind its own.
+    let (first, second) = (recent.press("think"), recent.press("giggle"));
+    service.refuse(2, 500);
+    assert!(first.save(&client).await.is_err());
+    assert_eq!(service.list()[0], "party", "nothing written");
+    second.save(&client).await.unwrap();
+    assert_eq!(service.list()[..3], ["giggle", "think", "party"]);
+    // One whose reaction failed isn't in; one pressed twice stands where it
+    // was pressed last, though the first of the two is saved after it.
+    let failed = recent.press("cool");
+    let (once, other, twice) = (
+        recent.press("rofl"),
+        recent.press("whew"),
+        recent.press("rofl"),
+    );
+    drop(failed);
+    twice.save(&client).await.unwrap();
+    other.save(&client).await.unwrap();
+    once.save(&client).await.unwrap();
+    assert_eq!(service.list()[..3], ["rofl", "whew", "giggle"]);
+    assert!(recent.lock().is_empty());
+    // Two reactions went while another save was under way: one write has
+    // both.
+    let (first, second) = (recent.press("relieved"), recent.press("unamused"));
+    let puts = || {
+        let all = server.requests_to(CHAT_SERVICE);
+        all.iter().filter(|r| r.method == "PUT").count()
+    };
+    let before = puts();
+    let under_way = recent.turn.lock().await;
+    let (a, b, ()) = tokio::join!(first.save(&client), second.save(&client), async {
+        drop(under_way);
+    });
+    assert!(a.is_ok() && b.is_ok(), "{a:?} {b:?}");
+    assert_eq!(service.list()[..3], ["unamused", "relieved", "rofl"]);
+    assert_eq!(puts() - before, 1);
+    // What the sign-in before this one couldn't save is forgotten.
+    let (old, new) = (recent.press("highfive"), recent.press("stareyes"));
+    let now = client.session();
+    recent.set(|p| p.n == old.n, RecentStage::Missing(now.wrapping_sub(1)));
+    new.save(&client).await.unwrap();
+    assert_eq!(service.list()[..2], ["stareyes", "unamused"]);
+    assert!(recent.lock().is_empty());
 }
 
 // Two actions on one message go in the order they were pressed, whatever
