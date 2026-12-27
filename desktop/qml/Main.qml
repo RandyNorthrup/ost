@@ -3295,7 +3295,7 @@ Window {
         }
         onCurrentChanged: {
             window.navRecord()
-            if (current !== "search") titleBar.leaveResults()
+            if (current !== "search") titleBar.leaveResults(false)
             if (current === "calls") callBackend.loadCalls()
             if (current === "activity") chatBackend.markActivityRead()
             Qt.callLater(window.focusApp)
@@ -4299,6 +4299,7 @@ Window {
     LazyView {
         id: searchHolder
         shown: rail.current === "search"
+        onShownChanged: if (!shown) titleBar.leaveResults(true)
         // (Shown once made: what it does on showing runs as before.)
         visible: status === Loader.Ready && (rail.current === "search")
         anchors { top: statusBar.bottom; bottom: parent.bottom; left: rail.right; right: parent.right }

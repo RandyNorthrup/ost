@@ -70,10 +70,13 @@ Rectangle {
     function setSearchText(t) { field.text = t }
     // Leaving the results page empties the box, as Teams 26334 does
     // (TASK-0945: its box keeps the query only while the page it opened
-    // shows; Back to the page leaves it empty). Not while you type in it.
-    function leaveResults() {
-        if (field.activeFocus || root.slashCmd || root.slashDone || root.gotoOn) return
+    // shows; Back to the page leaves it empty), also with the keyboard in
+    // the box (`left`: the results page was the one left). Between other
+    // apps a box you're typing in keeps its words.
+    function leaveResults(left) {
+        if ((field.activeFocus && !left) || root.slashCmd || root.slashDone || root.gotoOn) return
         field.text = ""; root.kqlPicks = []; root.searchOpen = false
+        field.focus = false
     }
     function boxForTest() { return field.text }
     // The box and its popup in window coordinates, and the popup's pills
@@ -82,7 +85,7 @@ Rectangle {
         const b = search.mapToItem(null, 0, 0)
         const pills = suggestions.pillsForTest ? suggestions.pillsForTest() : []
         return { winW: root.Window.window ? root.Window.window.width : 0, x: b.x, y: b.y, w: search.width, h: search.height,
-                 focused: field.activeFocus, popup: suggestions.visible ? { w: suggestions.width, h: suggestions.height } : null, pills: pills }
+                 focused: field.activeFocus, clear: clearButton.visible, popup: suggestions.visible ? { w: suggestions.width, h: suggestions.height } : null, pills: pills }
     }
     function focusForTest() { root.searchOpen = true; field.forceActiveFocus(); root.askSuggestions() }
     function suggestionsForTest() { return suggestions.items }
@@ -128,8 +131,9 @@ Rectangle {
     readonly property AppHostBackend ahb: Backends.appHost
     signal togglePin()
     // (Out of a slash command first: its rows hide the field, and a hidden
-    // field can't take the focus.)
-    function focusSearch() { if (root.slashCmd || root.slashDone || root.slashPerson) root.leaveSlash(); field.forceActiveFocus() }
+    // field can't take the focus; a folded box unfolds first for the same
+    // reason.)
+    function focusSearch() { if (root.slashCmd || root.slashDone || root.slashPerson) root.leaveSlash(); root.searchOpen = true; field.forceActiveFocus() }
     readonly property Item searchFieldItem: field
     // The profile flyout's parts (pages and menus), once what it shows is
     // made; profileParts() makes it first.
@@ -473,6 +477,9 @@ Rectangle {
             selectedTextColor: boxText.visible ? "transparent" : root.th.textOnBrand
             clip: true
             onTextEdited: peopleDebounce.restart()
+            // (Words in the box, typed or the results page's query, keep it
+            // unfolded in a narrow window.)
+            onTextChanged: if (text) root.searchOpen = true
             Keys.onEscapePressed: {
                 if (root.gotoOn) { root.leaveGoto(); return }
                 if (root.slashCmd || root.slashDone) { root.leaveSlash(); focus = false; root.searchOpen = false; return }
@@ -549,7 +556,7 @@ Rectangle {
             anchors.right: parent.right; anchors.rightMargin: 1; anchors.verticalCenter: parent.verticalCenter
             width: 32; height: 30; radius: root.th.radius
             color: clh.hovered ? root.th.titleHover : "transparent"
-            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill(search, root.th.titleSearchIcon) }
+            FluentIcon { anchors.centerIn: parent; name: "dismiss-16"; size: 16; color: root.th.onFill([clearButton, search], root.th.titleSearchIcon) }
             HoverHandler { id: clh; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: { if (root.slashCmd || root.slashDone) root.leaveSlash(); else if (root.gotoOn && !field.text) root.leaveGoto(); else { field.text = ""; root.kqlPicks = [] } field.forceActiveFocus(); root.askSuggestions() } }
             Accessible.role: Accessible.Button
