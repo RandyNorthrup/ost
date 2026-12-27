@@ -242,6 +242,30 @@
  },
  {
   "method": "GET",
+  "prefix": "https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowgroup%40thread.v2",
+  "json": {
+   "id": "19:flowgroup@thread.v2",
+   "members": [
+    {
+     "id": "8:orgid:11111111-2222-3333-4444-555555555555",
+     "role": "Admin"
+    },
+    {
+     "id": "8:orgid:55555555-0000-4000-8000-000000000002",
+     "role": "Admin"
+    },
+    {
+     "id": "8:orgid:55555555-0000-4000-8000-000000000003",
+     "role": "User"
+    }
+   ],
+   "properties": {
+    "topic": "Flow check group"
+   }
+  }
+ },
+ {
+  "method": "GET",
   "prefix": "https://teams.microsoft.com/api/csa/amer/api/v3/teams/users/me?",
   "json": {
    "chats": [],

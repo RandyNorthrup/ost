@@ -422,11 +422,12 @@ async fn a_group_chats_picture_merges_its_first_three_other_members() {
     let server = MockServer::start();
     let client = server.sign_in();
     mint(&server);
-    let thread = "19:abc@thread.v2";
+    // (An id of its own: members once read are known, TASK-1087.)
+    let thread = "19:merged531@thread.v2";
     let me = format!("8:orgid:{ME_OID}");
     server.json(
         "GET",
-        "https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aabc%40thread.v2",
+        "https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Amerged531%40thread.v2",
         200,
         json!({"members": [
             {"id": me}, {"id": "8:orgid:B"}, {"id": "8:orgid:c"}, {"id": "28:bot"}

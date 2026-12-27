@@ -26,3 +26,10 @@ norequest GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3A11111111-2
 norequest GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3A77777777-0000-4000-8000-000000000002
 # The settings, loaded once (the window and its chat list each asked).
 requests GET https://teams.microsoft.com/api/mt/amer/beta/users/automaticRepliesSetting == 1
+# Everything else of the chat service, and the teams and chat syncs of CSA
+# (TASK-1087): the properties are read once for all their readers, a thread
+# once for the chat's name and its picture, the teams once.
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/users/ME/properties == 1
+requests GET https://amer.ng.msg.teams.microsoft.com/v1/threads/19%3Aflowuntitled%40thread.v2 == 1
+once GET https://amer.ng.msg.teams.microsoft.com/
+once GET https://teams.microsoft.com/api/csa/
