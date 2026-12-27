@@ -5,6 +5,9 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import com.ost.desktop
+import "focus_scroll.mjs" as FocusScroll
+import "focus_within.mjs" as FocusWithin
+import "key_press.mjs" as KeyPress
 
 // Manage team ▸ Settings (Teams' tab, measured on winpc 2026-11-09;
 // docs/spec/chat-list-and-header.md §5.6.6). Sections 52 in, 20.3 down,
@@ -26,6 +29,10 @@ import com.ost.desktop
 // - Tags: Apps, and a Shifts switch for automatic tags.
 // Everything but the details and tags is the team thread's
 // spaceAdminSettings, written back whole on each change as Teams does.
+// By keyboard (TASK-0857): the sections' headers, the buttons, the check
+// boxes, the Giphy filter (its list opens by Enter, Space or Down; Up and
+// Down move in it, Esc or Tab close it) and the Shifts switch are a Tab stop
+// each, in the order they read; the view scrolls along.
 Item {
     id: view
     /// The window's theme, typed (one context lookup for the whole file).
@@ -73,13 +80,32 @@ Item {
                 if (r.ok) view.tags = r.data.tags
                 else Backends.core.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
             } else if (r.op === "team-code") {
-                if (r.ok) view.code = r.data.code || ""
+                if (r.ok) {
+                    // (Generate and the code's buttons take turns: the
+                    // keyboard goes on to Full screen, or up to the section.
+                    // Not to Generate: an Enter too many would make a new
+                    // code at once.)
+                    const f = view.Window.activeFocusItem
+                    const from = f === generate || FocusWithin.within(f, codeButtons)
+                    view.code = r.data.code || ""
+                    if (from && f && !f.visible) (view.code ? fullScreen : codeSection.header).forceActiveFocus(Qt.OtherFocusReason)
+                }
                 else Backends.core.showToast(qsTr("Something went wrong on our end. Please try again."), "error")
             }
         }
     }
 
+    // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    component FocusOutline: Rectangle {
+        anchors.fill: parent; radius: 4
+        visible: parent.activeFocus
+        color: "transparent"
+        border.width: 2; border.color: view.th.pick("#000000", "#FFFFFF", "#FFFFFF")
+    }
     Flickable {
+        id: flick
+        readonly property Item focusedItem: Window.activeFocusItem
+        onFocusedItemChanged: FocusScroll.reveal(flick, focusedItem)
         anchors.fill: parent
         contentHeight: col.implicitHeight + 40
         clip: true
@@ -144,8 +170,14 @@ Item {
                         }
                         HoverHandler { id: picHover; cursorShape: Qt.PointingHandCursor }
                         TapHandler { onTapped: pictureDialog.start() }
+                        activeFocusOnTab: true
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pictureDialog.start() }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pictureDialog.start() }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pictureDialog.start() }
+                        FocusOutline {}
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Change picture")
+                        Accessible.onPressAction: pictureDialog.start()
                     }
                 }
             }
@@ -187,11 +219,12 @@ Item {
                 }
             }
             Section {
+                id: codeSection
                 key: "code"; title: qsTr("Team code")
                 hint: view.team["public"] ? qsTr("Share this code so people can join the team directly - you won't get join requests for public teams") : qsTr("Share this code so people can join the team directly - you won't get join requests")
                 Item {
                     width: parent.width; height: view.code ? 228 - 64 : 160.3 - 64
-                    Btn { visible: view.codeLoaded && !view.code && view.owner; x: 39; y: 10; text: qsTr("Generate"); primary: true; onClicked: Backends.chat.channelAction("team-code", view.teamId, view.teamThread, "generate") }
+                    Btn { id: generate; visible: view.codeLoaded && !view.code && view.owner; x: 39; y: 10; text: qsTr("Generate"); primary: true; onClicked: Backends.chat.channelAction("team-code", view.teamId, view.teamThread, "generate") }
                     // The code (Teams: 28/36, then Full screen and Reset, Remove and Copy).
                     Text {
                         visible: !!view.code
@@ -203,9 +236,10 @@ Item {
                         color: view.th.text
                     }
                     Grid {
+                        id: codeButtons
                         visible: !!view.code
                         x: 31; y: 34; columns: 2; columnSpacing: 8; rowSpacing: 18.7
-                        Plain { icon: "arrow-maximize-20"; text: qsTr("Full screen"); tip: qsTr("Show team code full screen"); onClicked: codeFull.open() }
+                        Plain { id: fullScreen; icon: "arrow-maximize-20"; text: qsTr("Full screen"); tip: qsTr("Show team code full screen"); onClicked: codeFull.open() }
                         Plain { visible: view.owner; icon: "arrow-clockwise-20"; text: qsTr("Reset"); tip: qsTr("Resetting team code will generate a new join code"); onClicked: Backends.chat.channelAction("team-code", view.teamId, view.teamThread, "generate") }
                         Plain { visible: view.owner; icon: "delete-20"; text: qsTr("Remove"); tip: qsTr("Removing team code will delete the current code and prevent future user from joining this team with a code"); onClicked: Backends.chat.channelAction("team-code", view.teamId, view.teamThread, "remove") }
                         Plain { icon: "copy-20"; text: qsTr("Copy"); onClicked: Backends.core.copyText(view.code) }
@@ -240,15 +274,38 @@ Item {
                         FluentIcon { x: parent.width - 30; anchors.verticalCenter: parent.verticalCenter; name: "chevron-down-20"; size: 20; color: view.th.onFill(rating, rating.on ? view.th.textSecondary : view.th.disabled) }
                         HoverHandler { id: ratingHover; enabled: rating.on; cursorShape: Qt.PointingHandCursor }
                         TapHandler { enabled: rating.on; onTapped: ratingMenu.open() }
+                        activeFocusOnTab: on || activeFocus
+                        function openByKeys() { if (on) { ratingMenu.close(); ratingMenu.byKeys = true; ratingMenu.open() } }
+                        Keys.onPressed: e => {
+                            if (e.key !== Qt.Key_Return && e.key !== Qt.Key_Enter && e.key !== Qt.Key_Space && e.key !== Qt.Key_Down) return
+                            e.accepted = true
+                            if (KeyPress.acts(e)) rating.openByKeys()
+                        }
+                        FocusOutline {}
+                        Accessible.onPressAction: rating.openByKeys()
                         Accessible.role: Accessible.ComboBox
                         Accessible.name: qsTr("Filter out inappropriate content using one of the settings below:")
                         Popup {
                             id: ratingMenu
+                            // Opened by keyboard it takes the focus, and
+                            // closing gives it back (Qt's Popup does).
+                            property bool byKeys: false
+                            focus: byKeys
+                            onOpened: if (byKeys) {
+                                ratingRows.current = ratingRep.itemAt(view.user.giphyRating === 0 ? 0 : 1)
+                                ratingRows.forceActiveFocus(Qt.TabFocusReason)
+                            }
+                            onClosed: byKeys = false
                             y: rating.height + 2; width: rating.width; height: 74; padding: 4
                             background: FluentSurface { depth: 16; radius: 4; color: view.th.surface }
-                            Column {
+                            RovingColumn {
+                                id: ratingRows
+                                items: [ratingRep]
+                                Keys.onTabPressed: ratingMenu.close()
+                                Keys.onBacktabPressed: ratingMenu.close()
                                 spacing: 2
                                 Repeater {
+                                    id: ratingRep
                                     model: [[0, qsTr("G (based on the GIPHY Content Rating)")], [1, qsTr("PG (based on the GIPHY Content Rating)")]]
                                     Rectangle {
                                         id: ropt
@@ -257,9 +314,12 @@ Item {
                                         color: roptHover.hovered ? view.th.menuHover : "transparent"
                                         Text { x: 32; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ropt.modelData[1]; font.family: view.th.font; font.pixelSize: 14; font.weight: (view.user.giphyRating === 0) === (ropt.modelData[0] === 0) ? Font.Bold : Font.Normal; color: view.th.onFill(ropt, view.th.text) }
                                         HoverHandler { id: roptHover; cursorShape: Qt.PointingHandCursor }
-                                        TapHandler { onTapped: { ratingMenu.close(); view.change("userSettings", { giphyRating: ropt.modelData[0] }) } }
+                                        function pick() { ratingMenu.close(); view.change("userSettings", { giphyRating: ropt.modelData[0] }) }
+                                        TapHandler { onTapped: ropt.pick() }
+                                        FocusOutline {}
                                         Accessible.role: Accessible.ListItem
                                         Accessible.name: ropt.modelData[1]
+                                        Accessible.onPressAction: ropt.pick()
                                     }
                                 }
                             }
@@ -287,10 +347,19 @@ Item {
                         }
                         Text { x: 50; y: 3; text: qsTr("Shifts"); font.family: view.th.font; font.pixelSize: 14; color: view.th.text }
                         HoverHandler { enabled: view.owner; cursorShape: Qt.PointingHandCursor }
-                        TapHandler { enabled: view.owner && !!view.tags; onTapped: Backends.chat.channelAction("team-tag-settings", view.teamId, view.teamThread, JSON.stringify({ shifts: !shifts.on })) }
+                        readonly property bool usable: view.owner && !!view.tags
+                        function flip() { if (usable) Backends.chat.channelAction("team-tag-settings", view.teamId, view.teamThread, JSON.stringify({ shifts: !shifts.on })) }
+                        TapHandler { enabled: shifts.usable; onTapped: shifts.flip() }
+                        activeFocusOnTab: usable || activeFocus
+                        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) shifts.flip() }
+                        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) shifts.flip() }
+                        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) shifts.flip() }
+                        FocusOutline { anchors.margins: -2 }
                         Accessible.role: Accessible.CheckBox
                         Accessible.checked: on
                         Accessible.name: qsTr("Automatically apply tags from other apps. Shifts")
+                        Accessible.onPressAction: shifts.flip()
+                        Accessible.onToggleAction: shifts.flip()
                     }
                 }
             }
@@ -298,19 +367,29 @@ Item {
     }
 
     EditTeamDialog { id: editDialog; teamId: view.teamId; teamThread: view.teamThread }
-    TeamPictureDialog { id: pictureDialog; teamId: view.teamId; teamThread: view.teamThread; teamName: view.team.name || "" }
+    // (focus: Esc closes it, and the keyboard is back on Change picture.)
+    TeamPictureDialog { id: pictureDialog; focus: true; teamId: view.teamId; teamThread: view.teamThread; teamName: view.team.name || "" }
     // The code, full screen.
     Popup {
         id: codeFull
         parent: Overlay.overlay
         anchors.centerIn: Overlay.overlay
         width: Overlay.overlay ? Overlay.overlay.width : 800; height: Overlay.overlay ? Overlay.overlay.height : 600
-        modal: true
+        modal: true; focus: true
+        onAboutToShow: contentItem.focus = true
         background: Rectangle { color: view.th.surface }
         Text { anchors.centerIn: parent; textFormat: Text.PlainText; text: view.code; font.family: view.th.font; font.pixelSize: 96; font.weight: Font.Bold; color: view.th.text }
         FluentIcon {
             x: parent.width - 48; y: 16; name: "dismiss-20"; size: 20; color: view.th.textStrong
             TapHandler { onTapped: codeFull.close() }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) codeFull.close() }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) codeFull.close() }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) codeFull.close() }
+            FocusOutline { anchors.margins: -6 }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Close")
+            Accessible.onPressAction: codeFull.close()
         }
     }
 
@@ -322,6 +401,7 @@ Item {
         property string hint
         default property alias body: bodyCol.data
         readonly property bool expanded: !!view.open[key]
+        readonly property alias header: hcFill2
         width: parent ? parent.width : 0
         Rectangle {
             id: hcFill2
@@ -332,10 +412,21 @@ Item {
             Text { x: 38; y: 32; width: parent.width - 50; elide: Text.ElideRight; textFormat: Text.PlainText; text: sec.hint; font.family: view.th.font; font.pixelSize: 14; lineHeight: 20; lineHeightMode: Text.FixedHeight; color: view.th.onFill(hcFill2, view.th.text) }
             HoverHandler { id: secHover; cursorShape: Qt.PointingHandCursor }
             TapHandler { onTapped: view.toggle(sec.key) }
+            activeFocusOnTab: true
+            Keys.onReturnPressed: e => { if (KeyPress.acts(e)) view.toggle(sec.key) }
+            Keys.onEnterPressed: e => { if (KeyPress.acts(e)) view.toggle(sec.key) }
+            Keys.onSpacePressed: e => { if (KeyPress.acts(e)) view.toggle(sec.key) }
+            FocusOutline {}
             Accessible.role: Accessible.Button
             Accessible.name: sec.title + ", " + sec.hint
+            Accessible.onPressAction: view.toggle(sec.key)
         }
-        Column { id: bodyCol; visible: sec.expanded; width: parent.width }
+        Column {
+            id: bodyCol
+            visible: sec.expanded; width: parent.width
+            // (Closed around the keyboard: hidden items keep the focus.)
+            onVisibleChanged: if (!visible && !sec.expanded && FocusWithin.within(view.Window.activeFocusItem, bodyCol)) hcFill2.forceActiveFocus(Qt.OtherFocusReason)
+        }
         Rectangle { width: parent.width; height: view.th.tableBorder; color: view.th.divider }
     }
     // Checkbox rows: [label, checked, set(bool), indent].
@@ -346,9 +437,12 @@ Item {
         width: parent ? parent.width : 0
         bottomPadding: 13
         Repeater {
-            model: checks.model
+            // (By number: each change makes the array anew, and rows made
+            // anew with it would lose the focus.)
+            model: checks.model.length
             Item {
-                required property var modelData
+                required property int index
+                readonly property var modelData: checks.model[index]
                 width: checks.width; height: checks.rowHeight
                 Check {
                     x: 39 + 25 * parent.modelData[3]; y: 0
@@ -386,10 +480,18 @@ Item {
             color: cb.on ? view.th.text : view.th.textSecondary
         }
         HoverHandler { enabled: cb.on; cursorShape: Qt.PointingHandCursor }
-        TapHandler { enabled: cb.on; onTapped: cb.toggled(!cb.checked) }
+        TapHandler { enabled: cb.on; onTapped: cb.press() }
+        function press() { if (cb.on) cb.toggled(!cb.checked) }
+        activeFocusOnTab: on || activeFocus
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) cb.press() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) cb.press() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) cb.press() }
+        FocusOutline {}
         Accessible.role: Accessible.CheckBox
         Accessible.checked: checked
         Accessible.name: label
+        Accessible.onPressAction: cb.press()
+        Accessible.onToggleAction: cb.press()
     }
     component Plain: Rectangle {
         id: pb
@@ -408,11 +510,17 @@ Item {
         }
         HoverHandler { id: pbHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: pb.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) pb.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) pb.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) pb.clicked() }
+        FocusOutline {}
         ToolTip.visible: pb.tip.length > 0 && pbHover.hovered
         ToolTip.text: pb.tip
         ToolTip.delay: 500
         Accessible.role: Accessible.Button
         Accessible.name: text
+        Accessible.onPressAction: pb.clicked()
     }
     component Btn: Rectangle {
         id: btn
@@ -425,8 +533,14 @@ Item {
         Text { id: btnText; anchors.centerIn: parent; textFormat: Text.PlainText; text: btn.text; font.family: view.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: view.th.onFill(btn, btn.primary ? view.th.textOnBrand : view.th.text) }
         HoverHandler { id: btnHover; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: btn.clicked() }
+        activeFocusOnTab: true
+        Keys.onReturnPressed: e => { if (KeyPress.acts(e)) btn.clicked() }
+        Keys.onEnterPressed: e => { if (KeyPress.acts(e)) btn.clicked() }
+        Keys.onSpacePressed: e => { if (KeyPress.acts(e)) btn.clicked() }
+        FocusOutline {}
         Accessible.role: Accessible.Button
         Accessible.name: text
+        Accessible.onPressAction: btn.clicked()
     }
 
     // Test hooks.
