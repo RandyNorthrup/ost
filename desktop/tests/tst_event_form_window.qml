@@ -579,9 +579,10 @@ Item {
             verify(!named(w, "accessNote").visible)
             compare(choice(w, "Public").usable, d.free)
             compare(String(choice(w, "Public").Accessible.description).indexOf("restricted by your organization's webinar policy") >= 0, !d.free)
+            compare(sentAccess(w), d.free ? "Public" : "Organization", "sent as first chosen")
             choice(w, other).Accessible.pressAction()
             compare(chosen(w), [d.free ? other : d.first])
-            compare(sentAccess(w), d.free ? "Organization" : "Organization")
+            compare(sentAccess(w), "Organization")
         }
 
         // The policy that comes late leaves what was picked, if it may be.
