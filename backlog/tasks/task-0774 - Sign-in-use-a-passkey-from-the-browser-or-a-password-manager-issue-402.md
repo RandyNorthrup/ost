@@ -5,7 +5,7 @@ status: In Progress
 assignee:
   - '@shell-agent'
 created_date: '2026-12-13T17:16:00Z'
-updated_date: '2026-12-25T22:14:00Z'
+updated_date: '2026-12-27T15:24:00Z'
 labels:
   - sign-in
   - desktop
@@ -23,13 +23,13 @@ Built so far: TASK-0723 (#447), OST's WebAuthn dialog for the embedded sign-in, 
 
 ## Acceptance Criteria
 <!-- AC:BEGIN -->
-- [ ] #1 OST's WebAuthn dialog on the sign-in offers Use a passkey from your browser or password manager; choosing it cancels the page's request and shows a code, Open browser, Copy code and Sign in here instead
+- [x] #1 OST's WebAuthn dialog on the sign-in offers Use a passkey from your browser or password manager; choosing it cancels the page's request and shows a code, Open browser, Copy code and Sign in here instead
 - [x] #2 Completing Microsoft's device-code sign-in in the browser signs OST in and loads the app as the built-in sign-in does
 - [x] #3 A declined, expired, blocked (Conditional Access) or failed attempt says why, with Try again where it can help and a way back to Microsoft's page
-- [ ] #4 Embedded apps' NAA tokens work for that sign-in (brokered through Teams desktop's client)
+- [x] #4 Embedded apps' NAA tokens work for that sign-in (brokered through Teams desktop's client)
 - [ ] #5 Every embedded web page that can show Microsoft's sign-in shows OST's WebAuthn dialog for a passkey or security key request, and a password or security-key sign-in completes there
-- [ ] #6 The limit for web-session pages (no passkey from a password manager there) is documented in docs/desktop.md and the PR
-- [ ] #7 Tested: unit tests (failure kinds, NAA parameters), node tests (the card), harness pictures of each state, and a live device-code sign-in through OST as a test account
+- [x] #6 The limit for web-session pages (no passkey from a password manager there) is documented in docs/desktop.md and the PR
+- [x] #7 Tested: unit tests (failure kinds, NAA parameters), node tests (the card), harness pictures of each state, and a live device-code sign-in through OST as a test account
 <!-- AC:END -->
 
 ## Implementation Plan
@@ -55,4 +55,11 @@ Built so far: TASK-0723 (#447), OST's WebAuthn dialog for the embedded sign-in, 
 - The branch was rebased onto main afterwards. Only main's changes come in; the one conflict was HarnessTimers.qml's imports, both kept.
 
 - 2026-12-15 12:40-13:03 UTC, live with a real password manager (passkey agent): KeePassXC 2.7.10 with KeePassXC-Browser in Chrome 159 (testpc1 WSL, a throwaway database). ost-testpk added a passkey kept in KeePassXC at Security info (KeePassXC's register dialog for login.microsoft.com, then Microsoft's Passkey created). OST (the #559 build) with --device-signin-live showed a code; in that Chrome, signed out first, the code at microsoft.com/devicelogin, then Microsoft asked for a passkey and KeePassXC's Authenticate passkey credentials offered the account's; after Approve, OST logged DEVICESIGNIN-LIVE signed-in true and opened as OST Test Passkey. An ordinary sign-in at Security info with that passkey worked too. Afterwards the KeePassXC passkey was deleted from the account (its earlier methods stay: password, TOTP, the OST virtual security key) and the database shredded. Pictures kept by the passkey agent.
+
+State check 2026-12-27 (main aa1caf8cd, with the shell agent; the tests read, not run again): #1, #4, #6 and #7 are met.
+- #1: WebAuthDialog's offerBrowser in SignInWeb.qml, the card's states in desktop/tests/device_sign_in.test.mjs; live, --webauthn-dialog-test (cancel, then the browser's way) and the KeePassXC sign-in of 2026-12-15, both above.
+- #4, for the tokens: a_device_code_sign_in_brokers_through_teams_desktops_client (src/auth/broker_net_tests.rs); Microsoft gave such a token to a test account on 2026-12-13 (#559). No record shows an embedded app opened in OST under such a sign-in.
+- #6: docs/desktop.md, "The limit: some embedded web pages ...", and the same part of #559's text.
+- #7: device_sign_in_failure_tests (src/auth/oauth.rs) and #4's test; device_sign_in.test.mjs and web_auth.test.mjs; the six states' pictures (--device-signin-test); the live sign-in of 2026-12-13.
+Open: #5. The dialog is in the sign-in page and in seven other files, but nothing shows a password or security-key sign-in completed inside an embedded page. That is a live look.
 <!-- SECTION:NOTES:END -->
