@@ -752,6 +752,12 @@ fn a_post_named_for_another_call_moves_nothing() {
 #[test]
 fn a_post_joins_a_call_without_a_roster_with_what_was_kept_under_it() {
     let _alone = alone();
+    // (Whoever lets go of the call slot notes its call's post, none in a
+    // test: held here, nobody does between the note and its reading.)
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let _slot = rt.block_on(crate::backend::call_slot().lock());
     // Before the app has named what publishes the views, there is nothing
     // to ask: the masking changes all the same.
     let kept = with_post(attendee(ROOM, &[hidden(IDA, "Ida Moss")]), POST);
