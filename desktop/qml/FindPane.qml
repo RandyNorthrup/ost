@@ -7,6 +7,7 @@ import QtQuick.Controls.Basic
 import com.ost.desktop
 import "cell_rows.mjs" as CellRows
 import "focus_onward.mjs" as FocusOnward
+import "focus_scroll.mjs" as FocusScroll
 import "focus_within.mjs" as FocusWithin
 import "key_press.mjs" as KeyPress
 import "mark_key.mjs" as MarkKey
@@ -192,6 +193,61 @@ Rectangle {
         to.face.forceActiveFocus(Qt.OtherFocusReason)
     }
     // Fluent's keyboard outline (strokeFocus2, 2 px) on what has the focus.
+    // A list by keyboard, round d's KeysRadioMenu (CaptionsSettingsMenu.qml):
+    // RadioMenu draws its rows for the pointer; here they take the focus, the
+    // outline on them, their keys read where they end up. Its two outside
+    // names are the pane's: Tab leaves for the stop after the chip, and both
+    // Left and Right close it (no row here opens a list with Right). Take it
+    // out when RadioMenu.qml gets keys of its own.
+    component KeysRadioMenu: RadioMenu {
+        id: list
+        property bool byKeys: false
+        property int at: 0
+        focus: byKeys
+        function openList(keys) {
+            if (keys) { byKeys = true; at = Math.max(0, items.findIndex(i => i.checked)) }
+            const reuse = opened
+            open()
+            if (keys && reuse) goTo(at)
+        }
+        onOpened: if (byKeys) goTo(at)
+        onClosed: byKeys = false
+        Component.onCompleted: contentItem.Keys.pressed.connect(list.keyPressed)
+        /// Its rows, in order.
+        function choiceRows() {
+            const out = []
+            const go = it => { if (it.Accessible.role === Accessible.RadioButton) out.push(it); else for (var c of it.children) go(c) }
+            go(contentItem)
+            return out
+        }
+        function goTo(i) {
+            const row = choiceRows()[i]
+            if (!row) return
+            at = i
+            listRing.parent = row
+            row.forceActiveFocus(Qt.TabFocusReason)
+            FocusScroll.reveal(contentItem, row, 0)
+        }
+        function tabOut(forward) {
+            const w = contentItem.Window.window
+            close()
+            const on = forward && w && w.activeFocusItem ? w.activeFocusItem.nextItemInFocusChain(true) : null
+            if (on) on.forceActiveFocus(Qt.TabFocusReason)
+        }
+        function keyPressed(e) {
+            e.accepted = true
+            if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) {
+                if (!e.isAutoRepeat) { const i = at; close(); picked(i) }
+            } else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) tabOut(e.key === Qt.Key_Tab)
+            else if (e.key === Qt.Key_Left || e.key === Qt.Key_Right) close()
+            else {
+                const to = Roving.gridStep(e.key, at, items.length, 1)
+                if (to >= 0) goTo(to)
+                else e.accepted = false
+            }
+        }
+        FocusOutline { id: listRing }
+    }
     component FocusOutline: Rectangle {
         anchors.fill: parent; radius: 4
         visible: !!parent && parent.activeFocus
@@ -497,40 +553,9 @@ Rectangle {
             icon: pane.files ? "document-20" : "chat-bubbles-20"
             text: pane.files ? qsTr("Files") : qsTr("Messages")
             name: pane.files ? qsTr("Files") : qsTr("Messages")
-            onClicked: { modeMenu.byKeys = face.activeFocus; modeMenu.open() }
-            RadioMenu {
+            onClicked: modeMenu.openList(face.activeFocus)
+            KeysRadioMenu {
                 id: modeMenu
-                // RadioMenu draws its rows for the pointer. Opened by a key
-                // they take the focus here, the outline on them: Up and Down
-                // go round, Enter or Space picks, Esc and Tab close it.
-                property bool byKeys: false
-                property int at: 0
-                focus: byKeys
-                onOpened: if (byKeys) goTo(pane.files ? 1 : 0)
-                onClosed: byKeys = false
-                Component.onCompleted: contentItem.Keys.pressed.connect(modeMenu.keyPressed)
-                function choices(it) {
-                    if (it.Accessible.role === Accessible.RadioButton) return [it]
-                    return Array.from(it.children).reduce((all, c) => all.concat(choices(c)), [])
-                }
-                function goTo(i) {
-                    const row = choices(contentItem)[i]
-                    if (!row) return
-                    at = i
-                    modeRing.parent = row
-                    row.forceActiveFocus(Qt.TabFocusReason)
-                }
-                function keyPressed(e) {
-                    e.accepted = true
-                    if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter || e.key === Qt.Key_Space) { if (KeyPress.acts(e)) picked(at) }
-                    else if (e.key === Qt.Key_Tab || e.key === Qt.Key_Backtab) close()
-                    else {
-                        const to = Roving.gridStep(e.key, at, items.length, 1)
-                        if (to >= 0) goTo(to)
-                        else e.accepted = false
-                    }
-                }
-                FocusOutline { id: modeRing }
                 y: parent.height + 4
                 items: [{ label: qsTr("Messages"), checked: !pane.files }, { label: qsTr("Files"), checked: pane.files }]
                 onPicked: i => {

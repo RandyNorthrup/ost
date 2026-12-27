@@ -244,6 +244,30 @@ Item {
             on("File type Images selected")
         }
 
+        function test_tab_out_of_messages_or_files() {
+            // (Round d's KeysRadioMenu: Tab leaves the open list for the stop
+            // after its chip, Shift+Tab goes back to the chip, Left or Right
+            // closes it.)
+            toFilters()
+            keyClick(Qt.Key_Return)
+            on("Messages", "its list")
+            compare(focused().Accessible.role, Accessible.RadioButton)
+            keyClick(Qt.Key_Tab)
+            on("This was helpful", "Tab: on past the chips")
+            keyClick(Qt.Key_Backtab)
+            on("Messages")
+            compare(focused().Accessible.role, Accessible.Button)
+            keyClick(Qt.Key_Return)
+            compare(focused().Accessible.role, Accessible.RadioButton)
+            keyClick(Qt.Key_Backtab)
+            on("Messages", "Shift+Tab: back on the chip")
+            compare(focused().Accessible.role, Accessible.Button)
+            keyClick(Qt.Key_Return)
+            keyClick(Qt.Key_Right)
+            on("Messages", "Right closes it")
+            compare(focused().Accessible.role, Accessible.Button)
+            compare(v.files, false)
+        }
         function test_date() {
             toFilters()
             keyClick(Qt.Key_Right)
