@@ -15,6 +15,10 @@ import "title_nav.mjs" as TitleNav
 // window buttons. Empty areas drag the window; double-click maximises.
 Rectangle {
     id: root
+    // Over the window's views; while the search suggestions show, over what
+    // covers those too (Main.qml: an open file, a picture, a call that
+    // failed, all at z 50), or a click couldn't reach them.
+    z: suggestions.visible ? 60 : 10
     property string userName
     /// Your own availability (from the presence service; "" until it
     /// answers).
@@ -61,6 +65,9 @@ Rectangle {
     /// Enter in search: Teams' results page for the text (with any
     /// "is:Messages" style tab in it).
     signal searchSubmitted(string text, var filters)
+    /// What was picked or searched for in the box opens now, in the window:
+    /// Main.qml closes what covers its views.
+    signal opening()
     /// Copilot in search (Teams' Serp catalyst, a licensed user with ECS
     /// autosuggest.enableSerpCatalystEntrySuggestion): the placeholders
     /// name Copilot and a query of two words or more is offered as "Ask
@@ -806,6 +813,7 @@ Rectangle {
     signal startCallWith(string mri, string name)
     function runSlash(c) {
         if (c.kind === "moreapps" || c.app) {
+            root.opening()
             root.keepSuggestionsOpen = false; field.text = ""; field.focus = false
             root.openAppStore(c.app ? c.app.id : "")
             return
@@ -1089,10 +1097,15 @@ Rectangle {
         root.setBox((t.trim() ? t + " " : "") + k.token + " ")
     }
     function submit(text, filters) {
-        root.keepSuggestionsOpen = false
         field.text = text
+        root.submitWords(text, filters || null)
+    }
+    // The results for `words`, the box as it is (its filters stay in it).
+    function submitWords(words, filters) {
+        root.opening()
+        root.keepSuggestionsOpen = false
         field.focus = false
-        root.searchSubmitted(text, filters || null)
+        root.searchSubmitted(words, filters)
     }
     // The results page's filters for the picked KQL filters (Person ▾,
     // In ▾, File Type ▾, More ▾).
@@ -1136,9 +1149,7 @@ Rectangle {
             const f = root.resultFilters()
             if (!root.searchWords && !f) return
             const words = root.searchWords + (root.searchScope ? " is:" + root.scopeKeys[root.searchScope] : "")
-            root.keepSuggestionsOpen = false
-            field.focus = false
-            root.searchSubmitted(words.trim(), f)
+            root.submitWords(words.trim(), f)
             return
         }
         if (!root.searchWords) return
@@ -1167,6 +1178,7 @@ Rectangle {
             break
         case "card": root.showContactCard(item.mri || ("8:orgid:" + item.oid)); break
         case "pcs":
+            root.opening()
             close(); field.text = item.plain_name || item.name
             root.searchPerson({ name: item.plain_name || item.name, mail: item.mail || item.upn || "", mri: item.mri || "", from: false })
             return
@@ -1174,7 +1186,7 @@ Rectangle {
             if (item.kind === "file") Backends.core.copyText(item.url)
             else Backends.core.copyText("https://teams.microsoft.com/l/channel/" + encodeURIComponent(item.thread) + "/" + encodeURIComponent(item.title) + "?groupId=" + (item.group || ""))
             return
-        case "meetingchat": root.openChat(item.thread, item.title); break
+        case "meetingchat": root.opening(); root.openChat(item.thread, item.title); break
         case "join": root.joinMeeting(item.join, item.title); break
         case "recap": root.openMeetingRecap(item.thread, item.title, item.uid || "", item.start || "", item.end || ""); break
         default: return
@@ -1194,6 +1206,9 @@ Rectangle {
         if (item.kind === "filetype") { root.addPick({ kw: "filetype", token: "filetype:" + item.label, label: "filetype:" + item.value, value: item.value, icon: suggestions.fileIcon(item.ext) }, false); return }
         const done = () => { root.keepSuggestionsOpen = false; field.text = ""; root.kqlPicks = []; root.gotoOn = false; field.focus = false }
         const terms = root.searchWords.split(/\s+/).filter(w => !!w)
+        // (A file may open in the browser or its own app: Main.qml closes
+        // what covers its views when Office shows it in the window.)
+        if (["copilot", "person", "chat", "team", "channel", "event", "message", "image", "pcs"].indexOf(item.kind) >= 0) root.opening()
         switch (item.kind) {
         case "copilot": root.keepSuggestionsOpen = false; field.focus = false; root.askCopilot(item.title); return
         case "person": if (item.chat) root.openChat(item.chat, item.plain_name || item.name); else root.openPerson(item.oid, item.plain_name || item.name); break
@@ -1212,7 +1227,7 @@ Rectangle {
             return
         case "seemore":
             // (With the box's filters: a person's or a place's messages.)
-            if (item.from || root.kqlMode) { root.keepSuggestionsOpen = false; field.focus = false; root.searchSubmitted((item.query + " is:Messages").trim(), root.resultFilters()); return }
+            if (item.from || root.kqlMode) { root.submitWords((item.query + " is:Messages").trim(), root.resultFilters()); return }
             root.submit(item.query + " is:Messages"); return
         case "enter": root.submitResults(); return
         case "tip": root.gotoMode(); return

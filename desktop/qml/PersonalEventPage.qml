@@ -325,7 +325,7 @@ Item {
         id: scroller
         x: 0; y: header.height; width: parent.width - root.paneW; height: parent.height - y
         FocusFollow { view: scroller }
-        contentHeight: card.y + card.height + 24
+        contentHeight: Math.max(card.y + card.height + 24, found.visible ? found.y + found.height + 8 : 0)
         clip: true
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
@@ -348,6 +348,7 @@ Item {
                 }
                 // The attendees.
                 Row_ {
+                    id: attRow
                     visible: root.editing || root.attendees.some(a => !!root.nameOf(a))
                     icon: "people-20"; rowHeight: root.editing ? attCol.height + 16 : 40
                     Text { visible: !root.editing; width: parent.width; textFormat: Text.PlainText; text: root.attendees.map(a => root.nameOf(a)).filter(n => !!n).join(", "); elide: Text.ElideRight; font.family: root.th.font; font.pixelSize: 14; color: root.th.text }
@@ -356,6 +357,7 @@ Item {
                         visible: root.editing
                         width: parent.width; spacing: 8
                         Rectangle {
+                            id: attBox
                             width: parent.width; height: Math.max(40, chips.height + 16); radius: 4
                             color: root.th.surface; border.color: peopleInput.activeFocus ? root.th.brand : root.th.pick("#D1D1D1", "#666666", "#FFFFFF"); border.width: 1
                             Flow {
@@ -431,50 +433,6 @@ Item {
                                     Accessible.role: Accessible.EditableText
                                     Accessible.name: qsTr("Enter name or e-mail")
                                     Text { visible: !peopleInput.text && root.fPeople.length === 0; anchors.verticalCenter: parent.verticalCenter; text: qsTr("Enter name or e-mail"); font: peopleInput.font; color: root.th.textSecondary }
-                                }
-                            }
-                            // Suggestions under the field.
-                            Rectangle {
-                                id: found
-                                /// The person Up and Down went to ("": none), and
-                                /// where they are: a new answer may put them
-                                /// elsewhere, or leave them out (-1).
-                                property string who: ""
-                                readonly property int at: MarkKey.at(root.suggestions, who, key)
-                                /// Esc closed them until the text changes.
-                                property bool closed: false
-                                function key(p) { return String(p.mri || p.mail).toLowerCase() }
-                                function goTo(i) {
-                                    const s = root.suggestions[i]
-                                    who = key(s)
-                                    peopleInput.Accessible.announce(s.name || s.mail)
-                                }
-                                // keyboard-group: the field's Up, Down, Enter and Esc go through the rows
-                                visible: !closed && peopleInput.activeFocus && peopleInput.text.trim().length >= 2 && root.suggestions.length > 0
-                                z: 10; y: parent.height + 2; width: parent.width; height: sugCol.height + 8; radius: 4
-                                color: root.th.surface
-                                FluentSurface { z: -1; anchors.fill: parent; depth: 16; radius: 4; color: root.th.surface }
-                                Column {
-                                    id: sugCol; y: 4; width: parent.width
-                                    Repeater {
-                                        model: root.suggestions
-                                        Rectangle {
-                                            id: suggestionRow
-                                            required property var modelData
-                                            required property int index
-                                            readonly property bool current: index === found.at
-                                            width: sugCol.width; height: 52
-                                            color: sugHover.hovered || current ? root.th.menuHover : "transparent"
-                                            Avatar { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 32; name: suggestionRow.modelData.name || suggestionRow.modelData.mail; photoId: suggestionRow.modelData.mri || "" }
-                                            Text { x: 64; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: suggestionRow.modelData.name || suggestionRow.modelData.mail; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
-                                            HoverHandler { id: sugHover; cursorShape: Qt.PointingHandCursor }
-                                            TapHandler { onTapped: root.addPerson({ name: suggestionRow.modelData.name || "", address: suggestionRow.modelData.mail || "", mri: suggestionRow.modelData.mri || "" }) }
-                                            FocusOutline { visible: suggestionRow.current }
-                                            Accessible.role: Accessible.ListItem
-                                            Accessible.name: suggestionRow.modelData.name || suggestionRow.modelData.mail || ""
-                                            Accessible.selected: current
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -602,6 +560,59 @@ Item {
                 }
             }
         }
+        // Suggestions under the attendees field, over the rows below it. (Out
+        // here and not in the field: Qt 6.11 may skip an item, and all in it,
+        // for a click outside its bounds: in there only the top of the first
+        // one got any.) They keep clicks and hover from what they lie over.
+        Rectangle {
+            id: found
+            /// The person Up and Down went to ("": none), and
+            /// where they are: a new answer may put them
+            /// elsewhere, or leave them out (-1).
+            property string who: ""
+            readonly property int at: MarkKey.at(root.suggestions, who, key)
+            /// Esc closed them until the text changes.
+            property bool closed: false
+            function key(p) { return String(p.mri || p.mail).toLowerCase() }
+            function goTo(i) {
+                const s = root.suggestions[i]
+                who = key(s)
+                peopleInput.Accessible.announce(s.name || s.mail)
+            }
+            // keyboard-group: the field's Up, Down, Enter and Esc go through the rows
+            visible: !closed && peopleInput.activeFocus && peopleInput.text.trim().length >= 2 && root.suggestions.length > 0
+            x: card.x + body.x + attRow.x + attRow.contentX; y: card.y + body.y + attRow.y + attBox.height + 2
+            width: attBox.width; height: sugCol.height + 8; radius: 4
+            color: root.th.surface
+            FluentSurface { z: -1; anchors.fill: parent; depth: 16; radius: 4; color: root.th.surface }
+            MouseArea {
+                anchors.fill: parent
+                acceptedButtons: Qt.AllButtons
+                hoverEnabled: true
+            }
+            Column {
+                id: sugCol; y: 4; width: parent.width
+                Repeater {
+                    model: root.suggestions
+                    Rectangle {
+                        id: suggestionRow
+                        required property var modelData
+                        required property int index
+                        readonly property bool current: index === found.at
+                        width: sugCol.width; height: 52
+                        color: sugHover.hovered || current ? root.th.menuHover : "transparent"
+                        Avatar { x: 16; anchors.verticalCenter: parent.verticalCenter; size: 32; name: suggestionRow.modelData.name || suggestionRow.modelData.mail; photoId: suggestionRow.modelData.mri || "" }
+                        Text { x: 64; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: suggestionRow.modelData.name || suggestionRow.modelData.mail; font.family: root.th.font; font.pixelSize: 14; font.weight: Font.DemiBold; color: root.th.text }
+                        HoverHandler { id: sugHover; cursorShape: Qt.PointingHandCursor }
+                        TapHandler { gesturePolicy: TapHandler.ReleaseWithinBounds; onTapped: root.addPerson({ name: suggestionRow.modelData.name || "", address: suggestionRow.modelData.mail || "", mri: suggestionRow.modelData.mri || "" }) }
+                        FocusOutline { visible: suggestionRow.current }
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: suggestionRow.modelData.name || suggestionRow.modelData.mail || ""
+                        Accessible.selected: current
+                    }
+                }
+            }
+        }
     }
 
     // ── Participants ────────────────────────────────────────────────
@@ -703,6 +714,7 @@ Item {
         property string icon
         property real rowHeight: 40
         default property alias content: slot.data
+        readonly property alias contentX: slot.x
         width: body.width; height: visible ? rowHeight : 0
         FluentIcon { x: 32; y: rw.icon === "edit-20" && !root.editing ? 6 : root.editing ? 6 : 0; size: 20; name: rw.icon; color: root.th.text }
         Item { id: slot; x: 84; width: rw.width - 84 - (root.editing ? 32 : 88); height: rw.height }

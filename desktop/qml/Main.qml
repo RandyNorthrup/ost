@@ -2589,7 +2589,8 @@ Window {
         id: titleBar
         width: parent.width
         quickSender: cardQuickSender
-        z: 10
+        // (Its z is its own: over what covers the views while it suggests.)
+        onOpening: window.uncover()
         userName: backend.userName
         // Yours as the presence service pushes it (Teams'
         // presenceUpdateEvent), never a guess.
@@ -4266,6 +4267,7 @@ Window {
             if (id.indexOf("office:") !== 0) return
             const r = JSON.parse(json)
             if (r.error) { window.showToast({ text: r.error, intent: "error" }); return }
+            window.uncover()
             if (rail.current !== "office") window.officeFrom = rail.current
             window.officeFile = r
             rail.officeLabel = r.appName
@@ -4357,6 +4359,9 @@ Window {
     }
     readonly property var searchView: searchHolder.item
     function needSearch() { return searchHolder.get() }
+    // What was picked in the title bar's box shows now: not under an open
+    // file, a picture or a call that failed.
+    function uncover() { fileViewer.close(); imageLightbox.close(); callFailedPane.visible = false }
     // The Help app: OST's help, in place (as Teams shows its Help app).
     Loader {
         id: helpApp
