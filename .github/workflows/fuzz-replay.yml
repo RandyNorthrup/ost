@@ -53,6 +53,7 @@ on:
       - src/api/directory.rs
       - src/api/disk_cache.rs
       - src/api/downloads.rs
+      - src/api/draft_quote.rs
       - src/api/drive.rs
       - src/api/drive_speed.rs
       - src/api/ecs.rs
@@ -284,6 +285,7 @@ on:
       - src/api/directory.rs
       - src/api/disk_cache.rs
       - src/api/downloads.rs
+      - src/api/draft_quote.rs
       - src/api/drive.rs
       - src/api/drive_speed.rs
       - src/api/ecs.rs
