@@ -11900,6 +11900,10 @@ mod net_tests;
 mod event_text_tests;
 
 #[cfg(test)]
+#[path = "messages_event_branch_tests.rs"]
+mod event_branch_tests;
+
+#[cfg(test)]
 #[path = "messages_names_net_tests.rs"]
 mod names_net_tests;
 
