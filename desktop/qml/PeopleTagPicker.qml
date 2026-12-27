@@ -5,6 +5,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 
 import com.ost.desktop
+import "mark_key.mjs" as MarkKey
 // Teams' people picker in its small dialogs (Fluent TagPicker, measured on
 // winpc in Share someone's contact info and Add): a #F5F5F5 box, rounded 4,
 // 12 in, a brand line under it while focused; picked people are white
@@ -20,7 +21,24 @@ Item {
     property var picked: []
     /// MRIs not to offer (already in the chat).
     property var exclude: []
-    property int current: 0
+    /// The match Up and Down went to, by its MRI ("": none, Enter takes
+    /// the first): answers come in after the typing, and Enter adds the one
+    /// marked, not whoever took its row (TASK-1272).
+    property string marked: ""
+    readonly property int current: marked ? MarkKey.at(results, marked, p => p.mri) : 0
+    function move(step) {
+        if (!results.length) return
+        marked = results[((current < 0 ? (step > 0 ? -1 : 0) : current) + step + results.length) % results.length].mri
+    }
+    /// Gone from a new answer, Enter only marks the first (announced); a
+    /// second Enter adds them.
+    function enter() {
+        const e = MarkKey.enter(results, marked, p => p.mri)
+        if (!e) return
+        if (e.take !== undefined) { pick(results[e.take]); return }
+        marked = results[0].mri
+        field.Accessible.announce(results[0].name)
+    }
     readonly property string query: field.text.trim()
     readonly property var results: {
         if (query.length < 2 || !Backends.chat.peopleJson) return []
@@ -28,8 +46,8 @@ Item {
         return list.map(p => ({ mri: Mri.work(p.id), name: p.name, sub: p.job_title || p.mail || "" }))
             .filter(p => !root.picked.some(x => x.mri === p.mri) && root.exclude.indexOf(p.mri) < 0)
     }
-    onQueryChanged: { current = 0; if (query.length >= 2) Backends.chat.searchPeople(query) }
-    function reset() { picked = []; field.text = ""; current = 0 }
+    onQueryChanged: { marked = ""; if (query.length >= 2) Backends.chat.searchPeople(query) }
+    function reset() { picked = []; field.text = ""; marked = "" }
     function focusField() { field.forceActiveFocus() }
     function pick(p) {
         if (!p) return
@@ -87,10 +105,10 @@ Item {
                     text: root.placeholder
                     font: field.font; color: root.th.pick("#424242", "#D6D6D6", "#FFFFFF")
                 }
-                Keys.onDownPressed: if (root.results.length) root.current = (root.current + 1) % root.results.length
-                Keys.onUpPressed: if (root.results.length) root.current = (root.current - 1 + root.results.length) % root.results.length
-                Keys.onReturnPressed: if (root.results.length) root.pick(root.results[root.current])
-                Keys.onEnterPressed: if (root.results.length) root.pick(root.results[root.current])
+                Keys.onDownPressed: root.move(1)
+                Keys.onUpPressed: root.move(-1)
+                Keys.onReturnPressed: root.enter()
+                Keys.onEnterPressed: root.enter()
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_Backspace && !field.text && root.picked.length) { root.picked = root.picked.slice(0, -1); event.accepted = true }
                 }

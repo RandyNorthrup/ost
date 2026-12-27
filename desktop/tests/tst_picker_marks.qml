@@ -18,12 +18,17 @@ Item {
 
     Ost.Theme { id: theme }
     Backend { id: backend }
-    Component.onCompleted: Backends.core = backend
+    ChatBackend { id: chatBackend }
+    Component.onCompleted: { Backends.core = backend; Backends.chat = chatBackend }
     Ost.VoicemailTransferPicker {
         id: vm
         onPicked: (mri, oid, name) => t.saved.push(name)
     }
 
+    Ost.PeopleTagPicker {
+        id: tags
+        x: 380; y: 0
+    }
     Ost.PeoplePane {
         id: pane
         x: 0; y: 60; width: 360; height: 330
@@ -42,6 +47,8 @@ Item {
             saved = []
             rung = []
             pane.people = []
+            tags.reset()
+            chatBackend.peopleJson = ""
             vm.forceActiveFocus()
         }
         function find(from, test) {
@@ -131,6 +138,37 @@ Item {
             compare(lit(), "Dan", "it marks the first")
             keyClick(Qt.Key_Return)
             compare(rung, ["Dan"])
+        }
+
+        // Add people and Share contact's picker: its matches are the people
+        // search's last answer, whatever asked it.
+        function tagBox() { return find(tags, it => it.Accessible.role === Accessible.EditableText || (it.cursorPosition !== undefined && it.selectByMouse !== undefined)) }
+        function matches(names) { chatBackend.peopleJson = JSON.stringify(names.map(n => ({ id: n.toLowerCase(), name: n }))) }
+        function tagLit() { return tags.current >= 0 && tags.results.length ? tags.results[tags.current].name : "" }
+        function typeTag() { tagBox().forceActiveFocus(); keyClick("d"); keyClick("e") }
+
+        function test_tag_adds_the_one_marked() {
+            typeTag()
+            matches(["Dee", "Dev"])
+            keyClick(Qt.Key_Down)
+            compare(tagLit(), "Dev")
+            matches(["Dan", "Dot", "Dev"])
+            compare(tagLit(), "Dev", "the mark went along")
+            keyClick(Qt.Key_Return)
+            compare(tags.picked.map(p => p.name), ["Dev"])
+        }
+
+        function test_tag_gone_only_marks_the_first() {
+            typeTag()
+            matches(["Dee", "Dev"])
+            keyClick(Qt.Key_Down)
+            matches(["Dan", "Dee"])
+            compare(tagLit(), "", "gone: nothing marked")
+            keyClick(Qt.Key_Return)
+            compare(tags.picked.length, 0, "Enter adds nobody")
+            compare(tagLit(), "Dan", "it marks the first")
+            keyClick(Qt.Key_Return)
+            compare(tags.picked.map(p => p.name), ["Dan"])
         }
     }
 }
