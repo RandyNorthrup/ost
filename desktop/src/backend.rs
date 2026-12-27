@@ -14234,6 +14234,17 @@ async fn on_call_event(qt: &cxx_qt::CxxQtThread<calling::qobject::CallBackend>, 
         tracing::debug!(tag = ?call_tag, "event for a call tag this run never gave out");
         return;
     }
+    // An older update of a call's conversation that comes after a newer
+    // one: left out whole, as Teams does (TASK-1286).
+    if json.contains("conversation/conversationUpdate")
+        && tagged_call_logic::is_late_update(
+            &mut *call_slot().lock().await,
+            call_tag.as_deref(),
+            json,
+        )
+    {
+        return;
+    }
     // Each call's roster pushes, counted whoever they're for (the
     // preheat's too): whether that call's pushes reach us (TASK-0876).
     if let Some(tag) = call_tag.as_deref()

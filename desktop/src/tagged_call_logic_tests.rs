@@ -87,6 +87,147 @@ fn main_meeting() -> Option<(OutgoingCall, QString, QString)> {
     ))
 }
 
+/// `body` as the conversation's update number `n`; none without one.
+fn numbered(n: Option<u64>, mut body: Value) -> String {
+    if let Some(n) = n {
+        body["sequenceNumber"] = json!(n);
+    }
+    conversation(body)
+}
+
+/// The meeting's timer, its notes' link and a town hall's phase each follow
+/// a newer update and one with the same number; an older one, and one
+/// without a number once there was one, change nothing, as in Teams
+/// (TASK-1286).
+#[test]
+fn an_older_update_changes_neither_the_timer_nor_the_notes_nor_the_phase() {
+    use conversation_update_logic::{event_changed, notes_changed, timers_changed};
+    let _server = MockServer::start();
+    let timer = |to: &str| {
+        // (The state's own number only has to be there.)
+        json!({ "meetingStates": { "timer": { "sequenceNumber": 1, "value": {
+            "lastEditTime": "2026-01-01T00:00:00Z",
+            "data": { "adhocTimer": {
+                "state": to, "remainingDuration": 300_000,
+                "sections": [{ "title": "", "originalDuration": 300_000 }],
+                "pendingConsent": false, "consentRequested": false,
+            } },
+        } } } })
+    };
+    let notes = |to: &str| {
+        json!({ "meetingDetails": { "collabDetails": { "resources": [
+            { "type": "notes", "location": format!("https://example.com/{to}") }
+        ] } } })
+    };
+    let phase = |to: &str| {
+        json!({ "meetingDetails": { "meetingCapability": {
+            "forceAttendeeStreaming": true, "meetingLiveState": { "phase": to, "seqNum": 1 }
+        } } })
+    };
+    type Take = fn(&mut CallSlot, &Value) -> Option<String>;
+    type Body<'a> = &'a dyn Fn(&str) -> Value;
+    let of: [(Body, [&str; 3], Take); 3] = [
+        (&timer, ["InProgress", "Paused", "Cancelled"], |s, v| {
+            timers_changed(s, v).map(|t| t.adhoc.state().to_string())
+        }),
+        (&notes, ["a", "b", "c"], |s, v| {
+            notes_changed(s, v).map(|l| l.replace("https://example.com/", ""))
+        }),
+        (&phase, ["staging", "live", "ended"], |s, v| {
+            event_changed(s, v).map(|e| e.phase)
+        }),
+    ];
+    for (body, [first, second, third], take) in of {
+        let mut slot = CallSlot {
+            outgoing: Some(test_call::call()),
+            ..Default::default()
+        };
+        // As on_call_event does: a late one is read by nothing.
+        let mut comes = |n: Option<u64>, to: &str| {
+            let json = numbered(n, body(to));
+            if is_late_update(&mut slot, Some(TAG), &json) {
+                return None;
+            }
+            take(&mut slot, &serde_json::from_str(&json).unwrap())
+        };
+        assert_eq!(comes(None, first).as_deref(), Some(first), "the first");
+        assert_eq!(comes(Some(6), second).as_deref(), Some(second), "newer");
+        assert_eq!(comes(Some(5), first), None, "older: {first}");
+        assert_eq!(comes(None, first), None, "without a number: {first}");
+        assert_eq!(comes(Some(6), third).as_deref(), Some(third), "the same");
+    }
+}
+
+/// on_call_event asks it before any of the calls' handlers sees the event.
+#[test]
+fn an_older_update_is_left_out_before_anything_reads_it() {
+    let backend = include_str!("backend.rs");
+    let event = &backend[backend.find("\nasync fn on_call_event(").unwrap()..];
+    let event = &event[..event.find("\n}\n").unwrap()];
+    let late = event.find("&& tagged_call_logic::is_late_update(").unwrap();
+    assert!(event[late..].find("return;").unwrap() < event[late..].find("\n    }\n").unwrap());
+    for reader in [
+        "call_waiting::held_event(",
+        "tagged_call_logic::preheat_event(",
+        "apply_recording_consent(",
+        "conversation_update_logic::is_update(",
+    ] {
+        assert!(late < event.find(reader).unwrap(), "{reader}");
+    }
+}
+
+/// The meeting joined again (another call, its numbers from the start)
+/// takes its first updates; so do the main meeting held during a room, the
+/// one we go back to and the pre-join's, each by its own newest.
+#[test]
+fn each_call_has_its_own_newest_update() {
+    let _server = MockServer::start();
+    let late = |slot: &mut CallSlot, n: u64| {
+        is_late_update(slot, Some(TAG), &numbered(Some(n), json!({})))
+    };
+    // (Made one at a time: a slot holds its calls whole, and a few of them
+    // in one debug-build frame are more than a test thread's stack.)
+    let slots: [fn() -> CallSlot; 4] = [
+        || CallSlot {
+            outgoing: Some(test_call::call()),
+            ..Default::default()
+        },
+        || CallSlot {
+            held_main: main_meeting(),
+            ..Default::default()
+        },
+        || CallSlot {
+            lobby_return: main_meeting(),
+            ..Default::default()
+        },
+        || preheated(Some(test_call::call())),
+    ];
+    for (i, joined) in slots.into_iter().enumerate() {
+        let mut slot = joined();
+        assert!(!late(&mut slot, 40), "{i}");
+        assert!(late(&mut slot, 39), "{i}");
+        assert!(
+            !is_late_update(&mut slot, Some("nobody"), &numbered(Some(1), json!({}))),
+            "{i}: another call's"
+        );
+        assert!(!is_late_update(&mut slot, Some(TAG), "not json"), "{i}");
+        slot = joined();
+        assert!(!late(&mut slot, 1), "{i}: joined again");
+    }
+    // No call at all.
+    assert!(!late(&mut CallSlot::default(), 1));
+    // The answered call shown: by its own tag; an update without one isn't
+    // this call's.
+    let mut slot = CallSlot {
+        active: Some(ActiveCall::answered_for_tests(json!({}))),
+        ..Default::default()
+    };
+    let mut answered = |tag, n| is_late_update(&mut slot, tag, &numbered(Some(n), json!({})));
+    assert!(!answered(Some("a1b2c3d4e5f6"), 9));
+    assert!(answered(Some("a1b2c3d4e5f6"), 8));
+    assert!(!answered(None, 8) && !answered(Some(TAG), 8));
+}
+
 /// Whether a roster update and the end of the call with [`TAG`] are a left
 /// call's, as on_call_event asks: none of the handlers for the call shown
 /// sees them then.

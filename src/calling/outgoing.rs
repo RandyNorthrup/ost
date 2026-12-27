@@ -210,6 +210,8 @@ pub struct OutgoingCall {
     /// The conversation's unmute link: unmuting yourself after the meeting
     /// muted you.
     unmute_link: Option<String>,
+    /// Which conversation update is the newest it has had (TASK-1286).
+    updates: super::update_order::UpdateOrder,
     /// The meeting has muted our endpoint (its audio stream is
     /// serverMuted), as the roster last said.
     server_muted: std::sync::atomic::AtomicBool,
@@ -406,6 +408,13 @@ impl OutgoingCall {
     /// not come yet), never shuts it (TASK-1149).
     pub fn cannot_unmute_self(&self) -> bool {
         self.is_server_muted() && !self.can_ask_unmute()
+    }
+
+    /// Whether `event` is an update of the conversation older than one this
+    /// call has had: Teams leaves it out whole (update_order.rs). To be
+    /// asked once for each event.
+    pub fn is_late_update(&mut self, event: &serde_json::Value) -> bool {
+        self.updates.is_late(event)
     }
 
     /// The unmute link from a conversationUpdate ([`updated_unmute_link`]).
@@ -6679,6 +6688,7 @@ struct CallLinks {
     group_message_id: Option<String>,
     dial_in: Option<super::phone_audio::DialIn>,
     phone_audio: super::phone_audio::PhoneAudio,
+    updates: super::update_order::UpdateOrder,
     timers: super::meeting_timer::Timers,
     notes_organizer: String,
     notes: super::meeting_notes::Notes,
@@ -6732,6 +6742,9 @@ impl CallLinks {
                 );
                 (d, p)
             })
+            .unwrap_or_default();
+        let updates = serde_json::from_str::<serde_json::Value>(body)
+            .map(|v| super::update_order::UpdateOrder::from_answer(&v))
             .unwrap_or_default();
         let timers = serde_json::from_str::<serde_json::Value>(body)
             .ok()
@@ -6815,6 +6828,7 @@ impl CallLinks {
             group_message_id,
             dial_in,
             phone_audio,
+            updates,
             timers,
             notes_organizer,
             notes,
@@ -6936,6 +6950,7 @@ impl Placed<'_> {
             group_message_id,
             dial_in,
             phone_audio,
+            updates,
             timers,
             notes_organizer,
             notes,
@@ -7113,6 +7128,7 @@ impl Placed<'_> {
             room_pending: None,
             invited: Vec::new(),
             group_message_id,
+            updates,
             timers,
             notes,
             notes_organizer,

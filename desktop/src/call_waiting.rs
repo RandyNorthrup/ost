@@ -130,6 +130,17 @@ pub(super) fn compliance_answer_for_held(
     false
 }
 
+/// Whether the event is an update of the held call with `tag` that is older
+/// than one it has had (`tagged_call_logic::is_late_update`).
+pub(super) fn held_late_update(slot: &mut CallSlot, tag: &str, event: &serde_json::Value) -> bool {
+    let held = held_calls_mut(slot).find(|h| h.tag().as_deref() == Some(tag));
+    held.is_some_and(|h| match (&mut h.outgoing, &mut h.active) {
+        (Some(c), _) => c.is_late_update(event),
+        (None, Some(c)) => c.is_late_update(event),
+        (None, None) => false,
+    })
+}
+
 /// The held calls' ids (the other-device banner isn't for them).
 pub(super) fn held_ids(slot: &CallSlot) -> Vec<String> {
     held_calls(slot).filter_map(Held::call_id).collect()
@@ -2145,6 +2156,53 @@ mod tests {
         slot.waiting_held = slot.held_more.pop();
         assert_eq!(back.map(|h| h.ui.peer.to_string()).as_deref(), Some("C"));
         assert_eq!(names(&slot), ["B", "A"]);
+    }
+
+    /// An older update of a held call's conversation is late for that call
+    /// only: each has its own newest one, the call shown too, and an
+    /// update without a tag isn't judged while one is held (TASK-1286).
+    #[test]
+    fn a_held_calls_late_update_is_its_own() {
+        use tagged_call_logic::is_late_update;
+        use teams_cli::calling::outgoing::test_call;
+        let _server = teams_cli::test_support::MockServer::start();
+        let held = |active: Option<ActiveCall>, outgoing: Option<OutgoingCall>| Held {
+            active,
+            outgoing,
+            ui: Ui::default(),
+            second: None,
+            superseded_untagged: false,
+            since_ms: 0,
+            mute_untold: false,
+        };
+        let answered = || ActiveCall::answered_for_tests(serde_json::json!({}));
+        let update = |n: u64| {
+            serde_json::json!({ "callAgentPath": "conversation/conversationUpdate/",
+                "body": { "sequenceNumber": n } })
+            .to_string()
+        };
+        let mut slot = CallSlot {
+            outgoing: Some(test_call::call()),
+            ..Default::default()
+        };
+        push_held(&mut slot, held(Some(answered()), None));
+        let (shown, kept) = (Some("1234"), Some("a1b2c3d4e5f6"));
+        assert!(!is_late_update(&mut slot, kept, &update(9)));
+        assert!(!is_late_update(&mut slot, shown, &update(2)), "its first");
+        assert!(is_late_update(&mut slot, kept, &update(8)));
+        assert!(!is_late_update(&mut slot, None, &update(1)), "whose?");
+        assert!(is_late_update(&mut slot, shown, &update(1)));
+
+        // A placed call on hold, the answered one shown.
+        let mut slot = CallSlot {
+            active: Some(answered()),
+            ..Default::default()
+        };
+        push_held(&mut slot, held(None, Some(test_call::call())));
+        assert!(!is_late_update(&mut slot, Some("1234"), &update(5)));
+        assert!(!is_late_update(&mut slot, kept, &update(3)));
+        assert!(is_late_update(&mut slot, Some("1234"), &update(4)));
+        assert!(is_late_update(&mut slot, kept, &update(2)));
     }
 
     /// A held meeting call we answered follows the meeting's mute as a

@@ -129,6 +129,7 @@ pub mod transcript;
 pub mod turn;
 pub mod twcc;
 pub mod ubar;
+pub mod update_order;
 #[cfg(all(feature = "video", target_os = "linux"))]
 pub mod vaapi;
 #[cfg(all(test, feature = "video", target_os = "linux"))]

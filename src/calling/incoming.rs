@@ -1525,6 +1525,8 @@ pub struct ActiveCall {
     /// The meeting's unmute link: from the attach, then as each
     /// conversationUpdate gives or takes it (TASK-1149).
     unmute_link: Option<String>,
+    /// Which conversation update is the newest it has had (TASK-1286).
+    updates: super::update_order::UpdateOrder,
     /// The sign-in it was answered under (TASK-1172).
     key: super::call_account::CallKey,
 }
@@ -1681,6 +1683,13 @@ impl ActiveCall {
         ))
     }
 
+    /// Whether `event` is an update of the conversation older than one this
+    /// call has had: Teams leaves it out whole (update_order.rs). To be
+    /// asked once for each event.
+    pub fn is_late_update(&mut self, event: &serde_json::Value) -> bool {
+        self.updates.is_late(event)
+    }
+
     /// The unmute link from a conversationUpdate of this call (one of
     /// another call, by its callback tag ([`tag_owns`]), changes nothing),
     /// the same way
@@ -1760,6 +1769,7 @@ impl ActiveCall {
             endpoint_state: None,
             server_muted: Default::default(),
             unmute_link: None,
+            updates: Default::default(),
             key: super::call_account::CallKey::for_tests("test-skype"),
         };
         call.notification.conversation = Some(serde_json::json!({ "links": links }));
@@ -3320,6 +3330,7 @@ pub async fn answer_unless_left(
         endpoint_state: None,
         server_muted: Default::default(),
         unmute_link: None,
+        updates: Default::default(),
         key: key.clone(),
     }
     .with_conversation()
@@ -3452,6 +3463,7 @@ async fn answer_webrtc(
         endpoint_state: None,
         server_muted: Default::default(),
         unmute_link: None,
+        updates: Default::default(),
         key: key.clone(),
     }
     .with_conversation()
@@ -3594,6 +3606,7 @@ async fn answer_meeting_offer(
         endpoint_state: None,
         server_muted: Default::default(),
         unmute_link: None,
+        updates: Default::default(),
         key: key.clone(),
     }
     .with_conversation()

@@ -142,6 +142,7 @@ pub fn call() -> OutgoingCall {
         thread_id: "19:meeting_abc@thread.v2".into(),
         lobby_thread: None,
         unmute_link: Some(l("unmute")),
+        updates: Default::default(),
         server_muted: AtomicBool::new(false),
         message_link: Some(l("sendMessage")),
         endpoint_state: Some((l("updateEndpointState"), AtomicU64::new(0))),

@@ -95,6 +95,7 @@ fn active(n: CallNotification, me: Option<LocalParticipant>) -> ActiveCall {
         endpoint_state: None,
         server_muted: Default::default(),
         unmute_link: None,
+        updates: Default::default(),
         key: crate::calling::call_account::CallKey::for_tests("test-skype"),
     }
     .with_conversation()

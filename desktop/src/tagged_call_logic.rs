@@ -12,6 +12,39 @@
 
 use super::*;
 
+/// Whether the event is an update of its call's conversation that is older
+/// than one the call has had (of the call shown, one held, the one we go
+/// back to or the pre-join's): Teams leaves such an update out whole, so a
+/// stopped timer doesn't run again and an older notes link doesn't come
+/// back (TASK-1286). Asked once for each event, before anything reads it.
+pub(super) fn is_late_update(slot: &mut CallSlot, tag: Option<&str>, json: &str) -> bool {
+    let Ok(event) = serde_json::from_str::<serde_json::Value>(json) else {
+        return false;
+    };
+    let Some(tag) = tag else {
+        // (An answered call without a tag of its own has untagged updates;
+        // with a call held beside it, whose this one is isn't certain.)
+        return call_waiting::held_count(slot) == 0
+            && slot
+                .active
+                .as_mut()
+                .is_some_and(|c| c.call_tag().is_none() && c.is_late_update(&event));
+    };
+    let placed = [
+        slot.outgoing.as_mut(),
+        slot.held_main.as_mut().map(|(c, _, _)| c),
+        slot.lobby_return.as_mut().map(|(c, _, _)| c),
+        slot.preheat.as_mut().and_then(|p| p.call.as_mut()),
+    ];
+    if let Some(call) = placed.into_iter().flatten().find(|c| c.call_tag() == tag) {
+        return call.is_late_update(&event);
+    }
+    if let Some(call) = slot.active.as_mut().filter(|c| c.call_tag() == Some(tag)) {
+        return call.is_late_update(&event);
+    }
+    call_waiting::held_late_update(slot, tag, &event)
+}
+
 /// The pre-join's preheated call: its watcher (preheat_for_prejoin) reads
 /// its events; it isn't a call of ours until Join now. Whether the event is
 /// its (noted on it here, for Join now).
