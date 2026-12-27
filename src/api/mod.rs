@@ -46,6 +46,7 @@ pub mod disk_cache;
 pub mod downloads;
 pub mod draft_quote;
 pub mod drafts;
+pub mod drafts_kept;
 pub mod drive;
 pub mod drive_speed;
 pub mod ecs;
