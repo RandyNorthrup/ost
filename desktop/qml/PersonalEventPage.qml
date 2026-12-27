@@ -105,8 +105,11 @@ Item {
         return h.replace(/(<br\s*\/?>|\s|<div>\s*<\/div>)+$/i, "").replace(/(<div>)+$/i, "").trim()
     }
     function plain(html) { return String(html || "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'").replace(/&amp;/g, "&").trim() }
-    readonly property var attendees: (detail && detail.attendees && detail.attendees.length ? detail.attendees : (event.attendees || []))
-        .filter(a => (a.kind || "") !== "organizer")
+    readonly property var attendees: invitees()
+    function invitees() {
+        return (detail && detail.attendees && detail.attendees.length ? detail.attendees : (event.attendees || []))
+            .filter(a => (a.kind || "") !== "organizer")
+    }
     function nameOf(a) { return a.name || a.address || "" }
     function answer(r) {
         return ({ accepted: qsTr("Accepted"), tentativelyAccepted: qsTr("Tentative"), declined: qsTr("Declined") })[r] || qsTr("No response")
@@ -129,7 +132,8 @@ Item {
     property string fDetails: ""
     property bool dirty: false
     /// The invitees as the form holds them (an optional one stays optional).
-    function formPeople() { return attendees.map(a => ({ name: a.name || "", address: a.address || "", mri: a.mri || "", optional: (a.kind || "") === "optional" })) }
+    /// Not from `attendees`: in onDetailChanged that still has the old ones.
+    function formPeople() { return invitees().map(a => ({ name: a.name || "", address: a.address || "", mri: a.mri || "", optional: (a.kind || "") === "optional" })) }
     /// An all-day event's days are floating dates: its own day, not the
     /// UTC midnight's local time.
     function floating(t) { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(t || "")); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : new Date(t) }
@@ -137,6 +141,12 @@ Item {
     // after Edit fill only the untouched ones).
     property bool peopleTouched: false
     property bool detailsTouched: false
+    /// Whether the form holds the event's own people: the listing has none,
+    /// the detail names them. Until then a save says so, and they all stay
+    /// on the event beside those added here (TASK-1256).
+    property bool peopleKnown: false
+    /// The event had people when the form took them.
+    property bool hadAny: false
     function startEdit() {
         fTitle = event.subject || ""
         fPeople = formPeople()
@@ -146,13 +156,19 @@ Item {
         fLocation = event.location === "Microsoft Teams Meeting" ? "" : (event.location || "")
         fDetails = plain(ownDetails(detail.body_html))
         dirty = false; peopleTouched = false; detailsTouched = false
+        peopleKnown = !!detail.attendees; hadAny = fPeople.length > 0
         editing = true
     }
     function stopEdit() { editing = false; dirty = false }
     onEventChanged: stopEdit()
     // (Edit from the card opens the page before its details arrive.)
     onDetailChanged: if (editing) {
-        if (!peopleTouched) fPeople = formPeople()
+        if (!peopleKnown || !peopleTouched) {
+            // (Those added before the event's own were in: after them.)
+            const own = formPeople(), same = (a, b) => (!!a.address && a.address.toLowerCase() === (b.address || "").toLowerCase()) || (!!a.mri && a.mri === b.mri)
+            fPeople = own.concat(peopleTouched ? fPeople.filter(p => !own.some(o => same(o, p))) : [])
+            peopleKnown = !!detail.attendees; hadAny = own.length > 0
+        }
         if (!detailsTouched) fDetails = plain(ownDetails(detail.body_html))
     }
     function slots() {
@@ -176,7 +192,8 @@ Item {
         const f = {
             editingId: event.id, subject: fTitle.trim() || (event.subject || ""), location: fLocation,
             start: s, end: e, allDay: fAllDay, online: true, showAs: event.show_as || "Busy",
-            attendees: fPeople.map(p => ({ address: p.address || "", name: p.name || "", mri: p.mri || "", type: p.optional ? "Optional" : "Required" }))
+            attendees: fPeople.map(p => ({ address: p.address || "", name: p.name || "", mri: p.mri || "", type: p.optional ? "Optional" : "Required" })),
+            attendeesKnown: peopleKnown, attendeesCleared: peopleKnown && hadAny && fPeople.length === 0
         }
         if (detail.body_html !== undefined && detailsTouched && fDetails !== originalDetails) {
             // The new text above Teams' join block, as Teams saves it.

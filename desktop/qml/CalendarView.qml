@@ -778,7 +778,7 @@ Item {
             // A team calendar's meeting invites the team itself: Teams'
             // page tracks the people.
             const team = String(form.event.group_address || "").toLowerCase()
-            if (team) r.attendees = (r.attendees || []).filter(a => String(a.address || "").toLowerCase() !== team)
+            if (team && r.attendees) r.attendees = r.attendees.filter(a => String(a.address || "").toLowerCase() !== team)
             form.detail = r
             // (A team calendar's meeting is listed without its all-day flag:
             // an all-day one becomes one, on its own dates.)
@@ -791,7 +791,7 @@ Item {
             if (form.teamCalendarEvent && r.show_as && !form.dirty) form.takeShowAs(r.show_as)
             // (Your channel meeting from its team's calendar opened without
             // its people: the detail's, so Send update keeps them.)
-            if (!(form.event.attendees || []).length) form.takeAttendees(r.attendees)
+            if (r.attendees && !(form.event.attendees || []).length) form.takeAttendees(r.attendees)
         }
         else if (op === "outlookEvent") { if (!error && form && form.event && r.id === form.event.id) form.outlookInfo = r }
         else if (personalLayer.visible && personalPage && (op === "personalMeetingOptions" || op === "setPersonalMeetingOptions")) personalPage.actionDone(op, r, error)
@@ -5813,7 +5813,8 @@ Item {
                     const e = personalPage.event
                     const out = {
                         subject: f.subject || "", start: root.isoLocal(f.start), end: root.isoLocal(f.end), allDay: !!f.allDay,
-                        attendees: f.attendees || [], location: f.location || "", bodyHtml: f.bodyHtml || "", online: true,
+                        attendees: f.attendees || [], attendeesKnown: !!f.attendeesKnown, attendeesCleared: !!f.attendeesCleared,
+                        location: f.location || "", bodyHtml: f.bodyHtml || "", online: true,
                         channel: null, showAs: f.showAs || "Busy", editingId: f.editingId || "", sendPersonalInvites: false, timeZone: root.mtTimeZone,
                         templateId: "", guests: [], bodyChanged: !!f.bodyChanged, recurrenceChanged: false, targetAudience: 0, scope: "", outlook: {}
                     }
@@ -6219,7 +6220,8 @@ Item {
                     onSubmit: f => {
                         const out = {
                             subject: f.subject || "", start: root.isoLocal(f.start), end: root.isoLocal(f.end), allDay: !!f.allDay,
-                            attendees: f.attendees || [], location: f.location || "", bodyHtml: f.bodyHtml || "", online: !!f.online,
+                            attendees: f.attendees || [], attendeesKnown: !!f.attendeesKnown, attendeesCleared: !!f.attendeesCleared,
+                            location: f.location || "", bodyHtml: f.bodyHtml || "", online: !!f.online,
                             channel: f.channel && f.channel.channelId ? f.channel : null, showAs: f.showAs || "Busy",
                             editingId: f.editingId || "", sendPersonalInvites: !!f.sendPersonalInvites, timeZone: root.mtTimeZone,
                             templateId: f.templateId || "", guests: f.guests || [], bodyChanged: !!f.bodyChanged,

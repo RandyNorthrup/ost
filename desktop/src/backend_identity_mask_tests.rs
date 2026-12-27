@@ -5359,6 +5359,7 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
             "required",
             "optional",
             "roomsKnown",
+            "peopleKnown",
             "removedPlaces",
             "channel",
             "forwardDialog.people",
@@ -5466,7 +5467,7 @@ const QML_NAME_COPIES: [(&str, &[&str], QmlCopy); 131] = [
     ),
     (
         "PersonalEventPage.qml",
-        &["fPeople", "optionsDialog.people"],
+        &["fPeople", "peopleKnown", "optionsDialog.people"],
         NotMeeting("your own event's people"),
     ),
     (

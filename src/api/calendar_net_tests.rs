@@ -2438,6 +2438,12 @@ async fn a_meetings_update_goes_to_its_rest_id() {
         200,
         json!({"value": [{"targetId": "AAMk/rest+id="}]}),
     );
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/IMMUTABLE-1?"),
+        200,
+        json!({"attendees": []}),
+    );
     server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
         Reply::status(204)
     });
@@ -2855,6 +2861,7 @@ async fn a_channel_meetings_update_carries_the_loaded_meeting() {
             ..Default::default()
         },
     ];
+    f.attendees_known = true;
     f.rooms = Some(vec!["ROOM1@x.test".into()]);
     let team_event = TeamEventRef {
         team_id: "0a1b-2c".into(),

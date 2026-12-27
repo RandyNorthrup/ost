@@ -270,6 +270,12 @@ async fn a_meetings_update_through_the_middle_tier() {
             200,
             json!({"value": [{"targetId": "AAMk/rest+id="}]}),
         );
+        server.json(
+            "GET",
+            &format!("{GRAPH}/me/events/IMMUTABLE-1?"),
+            200,
+            json!({"attendees": []}),
+        );
         server.on(
             "PUT",
             &format!("{MT}/v2.0/me/calendars/events/"),

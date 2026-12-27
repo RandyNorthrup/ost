@@ -169,6 +169,12 @@ async fn an_event_deleted_since_says_teams_not_found_sentence() {
         200,
         json!({"value": [{"targetId": "AAMk/rest+id="}]}),
     );
+    server.json(
+        "GET",
+        &format!("{GRAPH}/me/events/IMMUTABLE-1?"),
+        200,
+        json!({"attendees": []}),
+    );
     server.on("PUT", &format!("{MT}/v2.0/me/calendars/events/"), |_| {
         Reply::json(
             404,

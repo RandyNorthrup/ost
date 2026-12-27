@@ -305,7 +305,8 @@ fn personal_detail_json(id: &str, v: &serde_json::Value) -> serde_json::Value {
         // Shown as rich text (the event page and form): through the one
         // sanitizer for HTML from outside (an invite's organizer wrote it).
         "body_html": crate::html_safe::sanitize(&s(v, "bodyContent")),
-        "attendees": attendees,
+        // (null: the answer didn't name them, so an update can't tell.)
+        "attendees": v["attendees"].is_array().then_some(attendees),
         // (The middle tier's repeat isn't the form's Graph shape; the form
         // shows none and a save keeps the event's own.)
         "recurrence": serde_json::Value::Null,
@@ -388,6 +389,119 @@ async fn personal_event_update(client: &TeamsClient, id: &str, form: &MeetingFor
         return Err(refused_answer(r, |_| format!("The event wasn't updated ({status})")).await);
     }
     Ok(())
+}
+
+/// What an update answers when the event's people can't be told.
+const PEOPLE_UNREAD: &str = "The people invited to this event couldn't be read, so nothing was changed. Try again in a moment.";
+
+/// The form an update of an event goes out with (TASK-1256; every update
+/// that sends people is built from it): `own` are the event's people as
+/// just read, without you, its team and its rooms; None when the answer
+/// didn't name them.
+///
+/// A form that doesn't hold them (a channel meeting is listed without its
+/// people, a personal account's events too, and one can be edited and sent
+/// before its details are in) keeps them all, each as they were invited,
+/// beside those it added. So does one that holds nobody without saying that
+/// you took the last one off ([`MeetingForm::attendees_cleared`]): an update
+/// leaves an event without its people only when you did.
+fn with_own_people(form: &MeetingForm, own: Option<Vec<FormAttendee>>) -> Result<MeetingForm> {
+    let mut out = form.clone();
+    if form.attendees_known && (form.attendees_cleared || !form.attendees.is_empty()) {
+        return Ok(out);
+    }
+    // (One that an update can't name again would come off.)
+    let own = own
+        .filter(|o| {
+            o.iter()
+                .all(|a| a.address.contains('@') || a.mri.starts_with("8:"))
+        })
+        .ok_or_else(|| for_the_person(PEOPLE_UNREAD))?;
+    let same = |a: &FormAttendee, b: &FormAttendee| {
+        (a.address.contains('@') && a.address.eq_ignore_ascii_case(&b.address))
+            || (!a.mri.is_empty()
+                && personal_mri(&a.mri).eq_ignore_ascii_case(&personal_mri(&b.mri)))
+    };
+    let added = std::mem::take(&mut out.attendees);
+    out.attendees = own;
+    for a in added {
+        if !out.attendees.iter().any(|o| same(o, &a)) {
+            out.attendees.push(a);
+        }
+    }
+    out.attendees_known = true;
+    Ok(out)
+}
+
+/// An event's people without the one of this address (you, its organizer,
+/// its team).
+fn without(own: Option<Vec<FormAttendee>>, address: &str) -> Option<Vec<FormAttendee>> {
+    let mut own = own?;
+    own.retain(|a| address.is_empty() || !a.address.eq_ignore_ascii_case(address));
+    Some(own)
+}
+
+/// A middle tier event's people ([`with_own_people`]), without its
+/// organizer and its rooms.
+fn mt_own_people(ev: &serde_json::Value) -> Option<Vec<FormAttendee>> {
+    let s = |a: &serde_json::Value, k: &str| a[k].as_str().unwrap_or_default().to_string();
+    let all = Some(
+        ev["attendees"]
+            .as_array()?
+            .iter()
+            .filter(|a| !matches!(a["type"].as_str(), Some("Organizer" | "Resource")))
+            .map(|a| FormAttendee {
+                address: s(a, "address"),
+                name: s(a, "name"),
+                mri: s(a, "mri"),
+                kind: s(a, "type"),
+            })
+            .collect(),
+    );
+    without(all, &s(ev, "organizerAddress"))
+}
+
+/// A personal account's event's people ([`with_own_people`]). Whether the
+/// middle tier leaves the list out of an event with nobody invited isn't
+/// known (every one recorded has invitees), so a whole event without the
+/// field counts as one with nobody; any other answer without a list doesn't
+/// name its people.
+fn personal_own_people(ev: &serde_json::Value) -> Option<Vec<FormAttendee>> {
+    let whole = ["objectId", "startTime", "endTime"];
+    if ev.get("attendees").is_none() && whole.iter().all(|k| ev[*k].is_string()) {
+        tracing::warn!("personal event read without an attendees field");
+        return Some(Vec::new());
+    }
+    mt_own_people(ev)
+}
+
+/// A Graph event's people ([`with_own_people`]), without its organizer (it
+/// lists them among the attendees of some meetings) and its rooms.
+fn graph_own_people(ev: &serde_json::Value) -> Option<Vec<FormAttendee>> {
+    let s = |a: &serde_json::Value, p: &str| {
+        a.pointer(p)
+            .and_then(|x| x.as_str())
+            .unwrap_or_default()
+            .to_string()
+    };
+    let all = Some(
+        ev["attendees"]
+            .as_array()?
+            .iter()
+            .filter(|a| a["type"].as_str() != Some("resource"))
+            .map(|a| FormAttendee {
+                address: s(a, "/emailAddress/address"),
+                name: s(a, "/emailAddress/name"),
+                mri: String::new(),
+                kind: if a["type"].as_str() == Some("optional") {
+                    "Optional".into()
+                } else {
+                    "Required".into()
+                },
+            })
+            .collect(),
+    );
+    without(all, &s(ev, "/organizer/emailAddress/address"))
 }
 
 /// A personal account's event settings (show as, reminder, privacy,
@@ -574,6 +688,7 @@ fn personal_update_body(
     me: &Me,
     cur: &serde_json::Value,
 ) -> Result<serde_json::Value> {
+    let form = &with_own_people(form, personal_own_people(cur))?;
     let mut ev = mt_update_event(form, me, None)?;
     if let Some(o) = ev.as_object_mut() {
         o.remove("clientOptimisticEventId");
@@ -644,61 +759,6 @@ fn personal_update_body(
             o.insert("eventType".into(), t.clone());
             o.insert("eventRecurrencePattern".into(), pattern);
             o.insert("eventRecurrenceRange".into(), range);
-        }
-        // The invitees: the form's once it holds the event's own (it was
-        // filled from them); else the event's are kept beside any added,
-        // so a save that never loaded them doesn't drop them.
-        // (By address, or a Teams contact by MRI.)
-        let address = |a: &serde_json::Value| {
-            let addr = a
-                .get("address")
-                .and_then(|x| x.as_str())
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            if addr.is_empty() {
-                personal_mri(a.get("mri").and_then(|x| x.as_str()).unwrap_or_default())
-                    .to_ascii_lowercase()
-            } else {
-                addr
-            }
-        };
-        let current: Vec<serde_json::Value> = cur
-            .get("attendees")
-            .and_then(|a| a.as_array())
-            .into_iter()
-            .flatten()
-            .filter(|a| a.get("type").and_then(|t| t.as_str()) != Some("Organizer"))
-            .cloned()
-            .map(|mut a| {
-                // The event names a Teams contact by a zero-padded cid
-                // ("8:live:.cid.0ca2…"), which the save can't resolve
-                // (FailedToInviteFewAttendees, Teams on the web too,
-                // 2026-11-29): their MRI as Teams writes it.
-                if let Some(m) = a.get("mri").and_then(|m| m.as_str()).map(personal_mri) {
-                    a["mri"] = m.into();
-                }
-                a
-            })
-            .collect();
-        let in_form: Vec<String> = form
-            .attendees
-            .iter()
-            .map(|a| {
-                if a.address.is_empty() {
-                    personal_mri(&a.mri).to_ascii_lowercase()
-                } else {
-                    a.address.to_ascii_lowercase()
-                }
-            })
-            .filter(|k| !k.is_empty())
-            .collect();
-        let loaded = current.iter().any(|a| in_form.contains(&address(a)));
-        if !loaded && let Some(list) = o.get_mut("attendees").and_then(|a| a.as_array_mut()) {
-            for a in current {
-                if !in_form.contains(&address(&a)) {
-                    list.push(a);
-                }
-            }
         }
     }
     Ok(serde_json::json!({ "updatedCalendarEvent": ev }))
@@ -2409,7 +2469,8 @@ pub async fn event_detail(
         "teams_organizer": organizer,
         "teams_thread": teams_thread(&v),
         "body_html": crate::html_safe::sanitize(v.pointer("/body/content").and_then(|c| c.as_str()).unwrap_or_default()),
-        "attendees": attendees_of(&v),
+        // (null: the answer didn't name them, so an update can't tell.)
+        "attendees": v["attendees"].is_array().then(|| attendees_of(&v)),
         "recurrence": recurrence,
         "conference_id": v.pointer("/onlineMeeting/conferenceId").and_then(|c| c.as_str()).unwrap_or_default(),
         // Outlook's event form: "Sent on …" (when the event was made),
@@ -5309,6 +5370,13 @@ pub struct MeetingForm {
     pub end: String,
     pub all_day: bool,
     pub attendees: Vec<FormAttendee>,
+    /// The form holds the event's own people (TASK-1256). Not said: they
+    /// aren't known, `attendees` are only those added, and an update keeps
+    /// the event's own beside them ([`with_own_people`]).
+    pub attendees_known: bool,
+    /// You took the last of the event's people off in the form. Without
+    /// this, an empty `attendees` takes nobody off.
+    pub attendees_cleared: bool,
     pub location: String,
     pub body_html: String,
     pub online: bool,
@@ -6729,9 +6797,30 @@ pub async fn update_meeting(
     join_url: &str,
     event_type: &str,
 ) -> Result<()> {
-    let object_id = rest_id(client, id).await?;
+    let read = event_people(client, id).await?;
     let me = &organizer(client, me).await;
+    let form = &with_own_people(form, without(graph_own_people(&read), &me.mail))?;
+    let object_id = rest_id(client, id).await?;
     let mut ev = mt_update_event(form, me, None)?;
+    // (Its rooms too, but one whose chip the form removed.)
+    if let Some(people) = ev["attendees"].as_array_mut() {
+        for a in read["attendees"].as_array().into_iter().flatten() {
+            let address = a
+                .pointer("/emailAddress/address")
+                .and_then(|x| x.as_str())
+                .unwrap_or_default();
+            let kept = form
+                .rooms
+                .as_ref()
+                .is_none_or(|k| k.iter().any(|x| x.eq_ignore_ascii_case(address)));
+            if a["type"].as_str() == Some("resource") && kept && !address.is_empty() {
+                people.push(serde_json::json!({
+                    "address": address, "name": a.pointer("/emailAddress/name"),
+                    "role": "User", "type": "Resource"
+                }));
+            }
+        }
+    }
     ev["objectId"] = serde_json::json!(object_id);
     // The meeting's chat (Teams sends it in skypeTeamsData; without it the
     // service answers "Conversation id cannot be null").
@@ -6793,7 +6882,7 @@ async fn update_from_form(
     form: &MeetingForm,
     always: bool,
 ) -> Result<bool> {
-    let select = "$select=subject,start,end,isAllDay,location,showAs,attendees,type,seriesMasterId,recurrence,originalStartTimeZone";
+    let select = "$select=subject,start,end,isAllDay,location,showAs,organizer,attendees,type,seriesMasterId,recurrence,originalStartTimeZone";
     let get = |path_id: String| async move {
         client
             .graph_get_with(
@@ -6867,6 +6956,7 @@ fn update_event_request_if(
     tz: &str,
     always: bool,
 ) -> Result<Option<serde_json::Value>> {
+    let form = &with_own_people(form, graph_own_people(cur))?;
     let item_id = serde_json::json!({ "__type": "ItemId:#Exchange", "Id": ews });
     let set = |field: &str, item: serde_json::Value| {
         let mut it = serde_json::json!({ "__type": "CalendarItem:#Exchange" });
@@ -7007,30 +7097,10 @@ fn update_event_request_if(
     // Attendees: the whole lists when they changed, and what was added and
     // removed (Teams sends both).
     let mailbox = |name: &str, address: &str| serde_json::json!({ "Mailbox": { "Name": if name.is_empty() { address } else { name }, "EmailAddress": address, "RoutingType": "SMTP" } });
-    let had: Vec<(String, String, String)> = cur
-        .get("attendees")
-        .and_then(|a| a.as_array())
+    let had: Vec<(String, String, String)> = graph_own_people(cur)
+        .unwrap_or_default()
         .into_iter()
-        .flatten()
-        .filter(|a| a["type"].as_str() != Some("resource"))
-        .map(|a| {
-            (
-                a.pointer("/emailAddress/address")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or_default()
-                    .to_ascii_lowercase(),
-                a.pointer("/emailAddress/name")
-                    .and_then(|x| x.as_str())
-                    .unwrap_or_default()
-                    .to_string(),
-                if a["type"].as_str() == Some("optional") {
-                    "Optional"
-                } else {
-                    "Required"
-                }
-                .to_string(),
-            )
-        })
+        .map(|a| (a.address.to_ascii_lowercase(), a.name, a.kind))
         .filter(|(m, _, _)| !m.is_empty())
         .collect();
     let want: Vec<(String, String, String)> = form
@@ -8384,6 +8454,8 @@ pub async fn update_team_meeting(
     } else {
         form
     };
+    let own = without(without(mt_own_people(&ev), &mail), &me.mail);
+    let form = &with_own_people(form, own)?;
     let changes = mt_update_event(form, me, Some(&mail))?;
     team_event_changes(&mut ev, &changes, form, &mail)?;
     let kind = team_event_kind(event_type);
@@ -9280,6 +9352,7 @@ mod tests {
         assert_eq!(super::personal_event_type("Occurrence"), "occurrence");
         // A form that holds the invitees decides: one removed stays removed.
         let mut loaded = form.clone();
+        loaded.attendees_known = true;
         loaded.attendees = vec![super::FormAttendee {
             address: "p2@outlook.com".into(),
             name: "OST Personal 2".into(),
@@ -12369,6 +12442,10 @@ mod groups_net_tests;
 #[cfg(test)]
 #[path = "calendar_invitees_net_tests.rs"]
 mod invitees_net_tests;
+
+#[cfg(test)]
+#[path = "calendar_people_net_tests.rs"]
+mod people_net_tests;
 
 #[cfg(test)]
 #[path = "calendar_team_event_tests.rs"]
