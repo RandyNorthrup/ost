@@ -131,6 +131,11 @@ fn ecs_setting(ns: &str, key: &str) -> Option<serde_json::Value> {
     teams_cli::api::ecs::setting(ns, key)
 }
 
+/// A setting of ECS' Host, which it spells either way.
+fn ecs_host_setting(key: &str) -> Option<serde_json::Value> {
+    ecs_setting("host", key).or_else(|| ecs_setting("Host", key))
+}
+
 fn ecs_is_loaded() -> bool {
     #[cfg(test)]
     if let Some(v) = test_roots::ecs_override() {
@@ -574,6 +579,7 @@ pub fn tenant_loaded() -> bool {
 /// Forget them (signing out: they're the account's).
 pub fn forget_tenant() {
     *TENANT.lock().unwrap() = None;
+    *TRIES.lock().unwrap() = Default::default();
 }
 
 /// An ECS Calling flag as ECS sends it (a boolean or its text), else
@@ -696,11 +702,9 @@ pub fn style_my_room_offered() -> bool {
     if !built {
         return false;
     }
-    let check = ecs_setting("host", "enableLicenseCheckForTeamsPremium")
-        .or_else(|| ecs_setting("Host", "enableLicenseCheckForTeamsPremium"))
-        .is_some_and(|v| {
-            v.as_bool() == Some(true) || v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true"))
-        });
+    let check = ecs_host_setting("enableLicenseCheckForTeamsPremium").is_some_and(|v| {
+        v.as_bool() == Some(true) || v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true"))
+    });
     if check {
         ask_tp_management();
     }
@@ -978,16 +982,27 @@ fn note_tenant(ok: bool) {
     *TENANT_FAILED.lock().unwrap() = (!ok).then(std::time::Instant::now);
 }
 
-/// A required organization image didn't load: try again a while later
-/// (three times at most), unless the effects changed meanwhile.
-fn retry_required(generation: u64) {
-    static TRIES: AtomicU64 = AtomicU64::new(0);
-    let n = TRIES.fetch_add(1, Ordering::Relaxed);
-    if n >= 3 {
+/// The required organization image that didn't load, and how often in a
+/// row: from the start again once a background is shown, for another image
+/// and after signing out.
+static TRIES: Mutex<(String, u64)> = Mutex::new((String::new(), 0));
+
+/// The required organization image `id` didn't load: try again a while
+/// later (three times at most), unless the effects changed meanwhile.
+fn retry_required(id: &str, generation: u64) {
+    let n = {
+        let mut tries = TRIES.lock().unwrap();
+        if tries.0 != id {
+            *tries = (id.to_string(), 0);
+        }
+        tries.1 += 1;
+        tries.1
+    };
+    if n > 3 {
         return;
     }
     spawn(async move {
-        tokio::time::sleep(Duration::from_secs(60 * (n + 1))).await;
+        tokio::time::sleep(Duration::from_secs(60 * n)).await;
         if GENERATION.load(Ordering::SeqCst) == generation {
             apply(&current_settings());
         }
@@ -1069,7 +1084,7 @@ pub fn video_filters_policy() -> Option<String> {
 /// enableGreenScreenVideoEffectPreference (on for the desktop app) or Host's
 /// enableGreenscreenVideoEffectPreference.
 pub fn green_screen_pref() -> bool {
-    let host = ecs_setting("host", "enableGreenscreenVideoEffectPreference").is_some_and(|v| {
+    let host = ecs_host_setting("enableGreenscreenVideoEffectPreference").is_some_and(|v| {
         v.as_bool()
             .unwrap_or_else(|| v.as_str().is_some_and(|t| t.eq_ignore_ascii_case("true")))
     });
@@ -1208,7 +1223,7 @@ fn theme_file(id: &str) -> Option<PathBuf> {
 
 /// Fetch one of your organization's backgrounds (once; kept after).
 async fn download_tenant(e: &TenantEntry) -> anyhow::Result<PathBuf> {
-    let id = e.id.trim_start_matches(TENANT_PREFIX);
+    let id = e.id.strip_prefix(TENANT_PREFIX).unwrap_or(&e.id);
     let path = tenant_file(id, "img").context("Not an organization background")?;
     if path.exists() {
         return Ok(path);
@@ -1496,6 +1511,9 @@ fn page_said(
 /// Each apply's number: a background still loading or playing stops when a
 /// newer choice is made.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
+/// Held while a choice is applied and while a loaded background is put in
+/// use: a load never puts its picture over a newer choice.
+static APPLYING: Mutex<()> = Mutex::new(());
 /// The [`GENERATION`] whose chosen background is in use now (its picture,
 /// or an animation's first frame, is what the effects put behind you).
 static SHOWN: AtomicU64 = AtomicU64::new(0);
@@ -1579,6 +1597,7 @@ pub fn choice(map: &serde_json::Map<String, serde_json::Value>) -> Choice {
 
 /// Apply the effects chosen in `map`.
 pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
+    let _applying = APPLYING.lock().unwrap();
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     *FAILED.lock().unwrap() = None;
     APPLIED_GREEN.store(green_screen_wanted(map), Ordering::SeqCst);
@@ -1631,23 +1650,17 @@ pub fn apply(map: &serde_json::Map<String, serde_json::Value>) {
                     tracing::warn!("background {id}: {e:#}");
                     // Only while no newer choice was made, the same
                     // background again included: that one's own load says
-                    // how it went. (Asked with each lock held: apply counts
-                    // up before it takes them.)
-                    let newest = || GENERATION.load(Ordering::SeqCst) == generation;
-                    let mut failed = FAILED.lock().unwrap();
-                    if newest() {
-                        *failed = Some(id.clone());
+                    // how it went.
+                    let _applying = APPLYING.lock().unwrap();
+                    if GENERATION.load(Ordering::SeqCst) != generation {
+                        return;
                     }
-                    drop(failed);
+                    *FAILED.lock().unwrap() = Some(id.clone());
                     // Not applied: the next refresh of what the
                     // organization enforces tries it again.
-                    let mut applied = APPLIED.lock().unwrap();
-                    if newest() {
-                        *applied = None;
-                    }
-                    drop(applied);
+                    *APPLIED.lock().unwrap() = None;
                     if required {
-                        retry_required(generation);
+                        retry_required(&id, generation);
                     }
                 }
             });
@@ -1703,6 +1716,7 @@ async fn load_background(id: &str, generation: u64) -> anyhow::Result<()> {
 }
 
 fn set_background(b: Background, generation: u64) -> bool {
+    let _applying = APPLYING.lock().unwrap();
     if GENERATION.load(Ordering::SeqCst) != generation {
         return false;
     }
@@ -1710,6 +1724,7 @@ fn set_background(b: Background, generation: u64) -> bool {
     s.background = b;
     ost_vfx::set(s);
     SHOWN.store(generation, Ordering::SeqCst);
+    *TRIES.lock().unwrap() = Default::default();
     true
 }
 

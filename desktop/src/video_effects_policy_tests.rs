@@ -186,6 +186,20 @@ async fn ecs_flags_and_enforcement_modes_follow_teams_rules() {
         }),
     ))));
     assert!(green_screen_pref());
+    // ECS spells Host either way; `host` counts where both are there.
+    let off = json!({ "enableGreenScreenVideoEffectPreference": false });
+    let host = |on: bool| json!({ "enableGreenscreenVideoEffectPreference": on });
+    for (settings, on) in [
+        (json!({ "calling": off, "Host": host(true) }), true),
+        (json!({ "calling": off, "Host": host(false) }), false),
+        (
+            json!({ "calling": off, "host": host(false), "Host": host(true) }),
+            false,
+        ),
+    ] {
+        test_roots::set_ecs(Some(Some(json!({ "TeamsNorthstar": settings }))));
+        assert_eq!(green_screen_pref(), on, "{settings}");
+    }
     *FILTERS_POLICY.lock().unwrap() = Some("AllFilters".into());
     assert_eq!(video_filters_policy().as_deref(), Some("AllFilters"));
 }
@@ -785,7 +799,7 @@ async fn required_background_retries_with_backoff_stops_on_change_and_caps_at_th
     settle().await;
     assert_eq!(GENERATION.load(Ordering::SeqCst), gen_changed);
 
-    // A 4th failure hits TRIES >= 3 and schedules no further retry even after 600 s.
+    // A 4th failure in a row schedules no further retry even after 600 s.
     apply(&map);
     let gen4 = GENERATION.load(Ordering::SeqCst);
     assert_eq!(gen4, gen_changed + 1);
@@ -798,5 +812,130 @@ async fn required_background_retries_with_backoff_stops_on_change_and_caps_at_th
         ost_vfx::current().background,
         Background::Blur(Blur::Standard)
     ));
+    assert!(server.requests().is_empty());
+}
+
+/// Tasks started so far run as far as they can (the clock is paused).
+async fn settle() {
+    for _ in 0..10 {
+        tokio::task::yield_now().await;
+    }
+}
+
+/// `secs` later, how often the effects were applied meanwhile.
+async fn applied_within(secs: u64) -> u64 {
+    let before = GENERATION.load(Ordering::SeqCst);
+    tokio::time::advance(Duration::from_secs(secs)).await;
+    settle().await;
+    GENERATION.load(Ordering::SeqCst) - before
+}
+
+/// The three tries of a required background that can't load are for one row
+/// of failures: they start again once a background is shown, for another
+/// image, and for whoever signs in next (TASK-1308).
+#[tokio::test(start_paused = true)]
+async fn a_required_backgrounds_tries_start_again() {
+    let (_held, _scratch) = own_folders().await;
+    let server = MockServer::start();
+    server.sign_in_with(teams_cli::config::Config::default());
+    test_roots::set_ecs(Some(Some(ecs_doc(json!({}), json!({})))));
+    let map = settings_map(json!({"videoBackground": "none"}));
+    test_roots::set_settings(Some(map.clone()));
+    let requires = |object: &str| {
+        *TENANT.lock().unwrap() = Some(vec![tenant_entry(object, true)]);
+    };
+    let used_up = async || {
+        for _ in 0..4 {
+            apply(&map);
+            settle().await;
+        }
+        assert_eq!(applied_within(600).await, 0, "used up");
+    };
+
+    requires("0-req-a");
+    used_up().await;
+    // One was shown.
+    assert!(set_background(
+        Background::None,
+        GENERATION.load(Ordering::SeqCst)
+    ));
+    apply(&map);
+    settle().await;
+    assert_eq!(applied_within(61).await, 1, "after one that worked");
+
+    used_up().await;
+    requires("0-req-b");
+    apply(&map);
+    settle().await;
+    assert_eq!(applied_within(61).await, 1, "another image");
+
+    used_up().await;
+    forget_tenant();
+    requires("0-req-b");
+    apply(&map);
+    settle().await;
+    assert_eq!(applied_within(61).await, 1, "after signing out");
+    assert!(server.requests().is_empty());
+}
+
+/// Loads that a newer choice has replaced fail too: they take none of the
+/// tries, and the newest one's first try is a minute later (TASK-1308).
+#[tokio::test(start_paused = true)]
+async fn a_replaced_loads_failure_takes_no_try() {
+    let (_held, _scratch) = own_folders().await;
+    let server = MockServer::start();
+    server.sign_in_with(teams_cli::config::Config::default());
+    test_roots::set_ecs(Some(Some(ecs_doc(json!({}), json!({})))));
+    *TENANT.lock().unwrap() = Some(vec![tenant_entry("0-req-c", true)]);
+    let map = settings_map(json!({"videoBackground": "none"}));
+    test_roots::set_settings(Some(map.clone()));
+    // (Applied three times before the first load gets to run.)
+    for _ in 0..3 {
+        apply(&map);
+    }
+    settle().await;
+    assert_eq!(background_state("tenant:0-req-c"), "failed");
+    assert_eq!(applied_within(59).await, 0);
+    assert_eq!(applied_within(2).await, 1);
+}
+
+/// A choice and a loaded picture take turns: neither gets in between the
+/// other's look at which choice is the newest and what it then sets, so a
+/// picture that is ready as another is chosen stays out (TASK-1308).
+#[test]
+fn a_loaded_picture_never_goes_over_a_newer_choice() {
+    let _held = test_roots::held();
+    let older = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    let applying = APPLYING.lock().unwrap();
+    let load = std::thread::spawn(move || set_background(Background::Loading, older));
+    let choice = std::thread::spawn(|| apply(&settings_map(json!({"videoBackground": "none"}))));
+    // (Without the turn each is done long before this.)
+    std::thread::sleep(Duration::from_millis(300));
+    let waited = (!load.is_finished(), !choice.is_finished());
+    let newest = GENERATION.load(Ordering::SeqCst);
+    // Another choice, made while both wait.
+    GENERATION.fetch_add(1, Ordering::SeqCst);
+    drop(applying);
+    let shown = load.join().unwrap();
+    choice.join().unwrap();
+    assert_eq!(waited, (true, true), "the picture's turn, the choice's");
+    assert_eq!(newest, older, "the choice hasn't begun");
+    assert!(!shown, "an older picture");
+    assert!(matches!(ost_vfx::current().background, Background::None));
+}
+
+/// An organization background's id loses its one `tenant:`; what is left
+/// has to be an object's id, or nothing is fetched (TASK-1308).
+#[tokio::test]
+async fn an_id_with_a_second_prefix_is_no_organization_background() {
+    let (_held, _scratch) = own_folders().await;
+    let server = MockServer::start();
+    server.sign_in();
+    let twice = TenantEntry {
+        id: format!("{TENANT_PREFIX}{TENANT_PREFIX}0-a"),
+        ..tenant_entry("0-a", false)
+    };
+    let refused = download_tenant(&twice).await.unwrap_err();
+    assert_eq!(refused.to_string(), "Not an organization background");
     assert!(server.requests().is_empty());
 }
