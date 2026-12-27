@@ -151,7 +151,7 @@ Rectangle {
         FluentIcon { anchors.centerIn: parent; name: ib.icon; size: ib.glyph; color: root.th.onFill(ib, root.th.textStrong) }
         HoverHandler { id: ibh; cursorShape: Qt.PointingHandCursor }
         TapHandler { onTapped: ib.clicked() }
-        activeFocusOnTab: tabStop
+        activeFocusOnTab: tabStop  // focus-stop: fixed per use, not a state
         Keys.onReturnPressed: e => { if (KeyPress.acts(e)) ib.clicked() }
         Keys.onEnterPressed: e => { if (KeyPress.acts(e)) ib.clicked() }
         Keys.onSpacePressed: e => { if (KeyPress.acts(e)) ib.clicked() }
