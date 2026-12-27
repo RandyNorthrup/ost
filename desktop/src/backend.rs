@@ -10847,20 +10847,17 @@ pub(crate) async fn cancel_client(account: &str) -> anyhow::Result<TeamsClient> 
     Ok(client)
 }
 
-/// Messages you pressed Send on that hadn't gone when OST closed
-/// (`held`, TASK-1083).
-const HELD_STEM: &str = "held";
 const PROFILE_STATE_STEMS: &[&str] = &[
     OUTBOX_STEM,
     crate::event_forms_kept::STEM,
     DRAFTS_STEM,
+    HELD_STEM,
     REQUESTS_STEM,
     USER_ACTIONS_STEM,
     ACCOUNT_STEM,
     CANCELS_STEM,
     DRAFT_DELETES_STEM,
     MISSED_CHANNELS_STEM,
-    HELD_STEM,
 ];
 
 /// The chat requests you answered here, by chat id ("Accepted" or
@@ -20112,6 +20109,10 @@ fn held_file_stands(id: &str, path: &str) -> bool {
     let leads = HELD_LEADS.lock().unwrap_or_else(|e| e.into_inner());
     crate::held::stands(&leads, id, path)
 }
+
+/// Messages you pressed Send on that hadn't gone when OST closed
+/// (`held`, TASK-1083).
+const HELD_STEM: &str = "held";
 
 /// The account's held messages (TASK-1083), as a JSON list: read from its
 /// held file, without those the outbox already has under their id (handed
